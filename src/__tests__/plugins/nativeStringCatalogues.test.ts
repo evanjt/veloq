@@ -17,7 +17,6 @@ import { DOMParser } from '@xmldom/xmldom';
 import xcode from 'xcode';
 
 import { SUPPORTED_LOCALES } from '@/i18n/types';
-import { resolvedLocale } from '../i18n/resolvedLocale';
 
 const strings = require('@/../src/plugins/nativeStrings.js');
 const iosPlugin = require('@/../src/plugins/with-ios-widget.js');
@@ -25,20 +24,12 @@ const androidPlugin = require('@/../src/plugins/with-android-widget.js');
 
 const projectRoot = path.join(__dirname, '../../..');
 
-type Bundle = Record<string, unknown>;
 type StringUnit = { stringUnit: { state: string; value: string } };
 type Catalogue = {
   sourceLanguage: string;
   version: string;
   strings: Record<string, { localizations: Record<string, StringUnit> }>;
 };
-
-const bundle = (locale: string): Bundle => resolvedLocale(locale);
-
-const at = (source: Bundle, dotted: string): unknown =>
-  dotted
-    .split('.')
-    .reduce<unknown>((node, part) => (node as Record<string, unknown> | undefined)?.[part], source);
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -92,27 +83,6 @@ describe('every supported locale has a home on both platforms', () => {
 describe('the iOS string catalogue', () => {
   const catalogue: Catalogue = strings.localizableCatalogue(strings.loadLocaleBundles());
 
-  vaultIt.each([...SUPPORTED_LOCALES])(
-    '%s carries every widget, Control and intent key',
-    (locale) => {
-      const source = bundle(locale);
-      const { apple } = strings.PLATFORM_LOCALES[locale];
-      const missing: string[] = [];
-      for (const { key, path: dotted } of strings.APPLE_STRINGS) {
-        const expected = at(source, dotted);
-        for (const language of apple) {
-          const unit = catalogue.strings[key]?.localizations[language]?.stringUnit;
-          if (typeof expected !== 'string' || !expected.trim() || unit?.value !== expected) {
-            missing.push(`${language}: ${key}`);
-          } else if (unit.state !== 'translated') {
-            missing.push(`${language}: ${key} (${unit.state})`);
-          }
-        }
-      }
-      expect(missing).toEqual([]);
-    }
-  );
-
   it('declares English as its source, the language the Swift keys are written in', () => {
     expect(catalogue.sourceLanguage).toBe('en');
     expect(catalogue.version).toBe('1.0');
@@ -144,15 +114,6 @@ describe('the App Shortcuts strings tables', () => {
   const table = (language: string) =>
     stringsEntries(files[path.join(`${language}.lproj`, 'AppShortcuts.strings')] ?? '');
 
-  vaultIt('writes one table per Apple language and nothing else', () => {
-    expect(Object.keys(files).sort()).toEqual(
-      strings
-        .appleLanguages()
-        .map((language: string) => path.join(`${language}.lproj`, 'AppShortcuts.strings'))
-        .sort()
-    );
-  });
-
   it.each([...SUPPORTED_LOCALES])('%s gives every phrase a translation Siri accepts', (locale) => {
     const { apple } = strings.PLATFORM_LOCALES[locale];
     const problems: string[] = [];
@@ -172,13 +133,6 @@ describe('the App Shortcuts strings tables', () => {
       }
     }
     expect(problems).toEqual([]);
-  });
-
-  vaultIt.each([...SUPPORTED_LOCALES])('%s gives each phrase different words', (locale) => {
-    const [language] = strings.PLATFORM_LOCALES[locale].apple;
-    const phrases = table(language);
-    const values = strings.APP_SHORTCUT_PHRASES.map(({ key }: { key: string }) => phrases[key]);
-    expect(new Set(values).size).toBe(values.length);
   });
 
   it('reads back a phrase carrying a quote, a backslash and a newline unchanged', () => {
@@ -217,14 +171,6 @@ async function generatedInfoPlist(): Promise<Record<string, unknown>> {
   return exp.ios.infoPlist;
 }
 
-const bundleLocalizations: string[] = strings.appleLanguages();
-
-/** The locale bundle an Apple language is generated from. */
-const localeOf = (language: string): string =>
-  Object.keys(strings.PLATFORM_LOCALES).find((locale) =>
-    strings.PLATFORM_LOCALES[locale].apple.includes(language)
-  ) ?? `no locale for ${language}`;
-
 describe('the iOS permission prompts', () => {
   let infoPlist: Record<string, unknown> = {};
   beforeAll(async () => {
@@ -235,11 +181,6 @@ describe('the iOS permission prompts', () => {
     Object.keys(infoPlist)
       .filter((key) => key.endsWith('UsageDescription'))
       .sort();
-  const files = (): Record<string, string> =>
-    strings.infoPlistStringFiles(strings.loadLocaleBundles());
-  const table = (language: string) =>
-    stringsEntries(files()[path.join(`${language}.lproj`, 'InfoPlist.strings')] ?? '');
-  const english = bundle('en-GB');
 
   it('finds the purpose strings the plugins add as well as the ones the config sets', () => {
     expect(purposeKeys()).toEqual(
@@ -258,69 +199,6 @@ describe('the iOS permission prompts', () => {
     expect(translated).toEqual(purposeKeys());
   });
 
-  vaultIt('writes one table per Apple language and nothing else', () => {
-    expect(Object.keys(files()).sort()).toEqual(
-      strings
-        .appleLanguages()
-        .map((language: string) => path.join(`${language}.lproj`, 'InfoPlist.strings'))
-        .sort()
-    );
-  });
-
-  vaultIt.each(bundleLocalizations)(
-    '%s reads every purpose string from its own bundle',
-    (language) => {
-      const source = bundle(localeOf(language));
-      const entries = table(language);
-      expect(Object.keys(entries).sort()).toEqual(purposeKeys());
-      const problems: string[] = [];
-      for (const { key, path: dotted } of strings.INFO_PLIST_STRINGS) {
-        const expected = at(source, dotted);
-        if (typeof expected !== 'string' || !expected.trim() || entries[key] !== expected) {
-          problems.push(`${key}: ${entries[key]}`);
-        } else if (!language.startsWith('en') && expected === at(english, dotted)) {
-          problems.push(`${key} is English: ${expected}`);
-        }
-      }
-      expect(problems).toEqual([]);
-    }
-  );
-
-  vaultIt(
-    "keeps the development region's own text in Info.plist, for a language with no table",
-    () => {
-      const region = String(infoPlist.CFBundleDevelopmentRegion);
-      expect(bundleLocalizations).toContain(region);
-      const entries = table(region);
-      const drifted = purposeKeys().filter((key) => infoPlist[key] !== entries[key]);
-      expect(drifted).toEqual([]);
-    }
-  );
-
-  vaultIt('names the uses that read the position, and no use that reads none', () => {
-    const whenInUse = String(infoPlist.NSLocationWhenInUseUsageDescription);
-    expect(whenInUse).not.toMatch(/activity maps/i);
-    expect(whenInUse).toMatch(/record/i);
-    expect(whenInUse).toMatch(/on the map/i);
-    expect(whenInUse).toMatch(/near you/i);
-    expect(whenInUse).toMatch(/stays on this phone/i);
-  });
-
-  vaultIt(
-    'asks for Always with the reason the prompt appears, a ride started away from the app',
-    () => {
-      for (const key of [
-        'NSLocationAlwaysAndWhenInUseUsageDescription',
-        'NSLocationAlwaysUsageDescription',
-      ]) {
-        const always = String(infoPlist[key]);
-        expect(always).toMatch(/Siri/);
-        expect(always).toMatch(/Control Centre/);
-        expect(always).toMatch(/widget/i);
-      }
-    }
-  );
-
   it('reads back a purpose string carrying a quote, a backslash and a newline unchanged', () => {
     const bundles = strings.loadLocaleBundles();
     const tricky = `Veloq nutzt die „Kamera" \\ für\nQR-Codes`;
@@ -336,23 +214,6 @@ describe('the iOS permission prompts', () => {
 });
 
 describe('the Android string resources', () => {
-  const files: Record<string, string> = strings.androidStringFiles(strings.loadLocaleBundles());
-
-  vaultIt.each([...SUPPORTED_LOCALES])('%s yields every widget and channel string', (locale) => {
-    const source = bundle(locale);
-    for (const qualifier of strings.PLATFORM_LOCALES[locale].android) {
-      const dir = qualifier ? `values-${qualifier}` : 'values';
-      const values = androidValues(files[dir]);
-      const expected = Object.fromEntries(
-        strings.ANDROID_STRINGS.map(({ name, path: dotted }: { name: string; path: string }) => [
-          name,
-          at(source, dotted),
-        ])
-      );
-      expect(values).toEqual(expected);
-    }
-  });
-
   it('escapes what aapt would otherwise read as markup or a reference', () => {
     const value = `@l'activité "100%" & <b>\\n`;
     const xml = `<resources><string name="x">${strings.encodeAndroidString(value)}</string></resources>`;

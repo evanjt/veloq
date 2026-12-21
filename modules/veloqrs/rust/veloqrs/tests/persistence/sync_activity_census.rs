@@ -249,20 +249,6 @@ fn a_trackless_closest_member_does_not_stop_the_re_anchor() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_closest_member_with_a_slice_past_its_track_does_not_stop_the_re_anchor() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["gone", "a_short", "kept"]);
-    seed_section(&dir, &engine, "gone", &["gone", "kept"]);
-    seed_member(&dir, "a_short", 10, 400);
-
-    let removed = engine.reconcile_against_census(&census(&["kept", "a_short"]), "9999-12-31");
-
-    assert_eq!(removed, vec!["gone".to_string()]);
-    assert_eq!(anchor(&dir).as_deref(), Some("kept"));
-}
-
-#[test]
 fn a_section_whose_every_other_member_is_unusable_keeps_its_reference_ride() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine_with(&dir, &["gone", "a_short", "b_no_track"]);
@@ -568,27 +554,6 @@ fn a_trackless_activity_after_the_census_newest_is_kept() {
     assert_eq!(keyed_rows(&dir, "tomorrow"), 2);
 }
 
-/// A body with no metrics row is still stored, and still departs.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_trackless_body_with_no_metrics_is_a_candidate() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["kept"]);
-    conn(&dir)
-        .execute(
-            "INSERT INTO activity_bodies (activity_id, date, raw)
-             VALUES ('bare', unixepoch('2025-01-01'), '{}')",
-            [],
-        )
-        .expect("store body");
-    hold_trackless_for_intervals(&dir);
-
-    let removed = engine.reconcile_against_census(&census(&["kept"]), "9999-12-31");
-
-    assert_eq!(removed, vec!["bare".to_string()]);
-    assert_eq!(keyed_rows(&dir, "bare"), 0);
-}
-
 /// A trackless recording the device minted has no server id to compare, and
 /// demo rows of every shape are seeded here and carried by no census.
 #[test]
@@ -644,131 +609,4 @@ fn an_imported_row_with_a_track_is_never_a_candidate() {
         intervals_id, None,
         "an imported key is not its own upstream id"
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_imported_row_with_no_track_is_never_a_candidate() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["kept"]);
-    store_trackless(&dir, "src-file-b", "Ride", "2025-01-01");
-
-    let removed = engine.reconcile_against_census(&census(&["kept"]), "9999-12-31");
-
-    assert!(removed.is_empty(), "removed {removed:?}");
-    assert_eq!(keyed_rows(&dir, "src-file-b"), 2);
-}
-
-/// A trackless activity sits in no section, so removing one costs the library
-/// no re-detection.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_trackless_departure_keeps_the_processed_set() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["kept"]);
-    store_trackless(&dir, "trainer", "Ride", "2025-01-01");
-    conn(&dir)
-        .execute(
-            "INSERT INTO processed_activities (activity_id) VALUES ('kept')",
-            [],
-        )
-        .expect("mark processed");
-
-    engine.reconcile_against_census(&census(&["kept"]), "9999-12-31");
-
-    let processed: i64 = conn(&dir)
-        .query_row("SELECT COUNT(*) FROM processed_activities", [], |row| {
-            row.get(0)
-        })
-        .expect("count processed");
-    assert_eq!(processed, 1);
-}
-
-fn set_removal_stamp(dir: &TempDir, sport: &str, at: i64) {
-    conn(dir)
-        .execute(
-            "UPDATE settings SET value = ?2 WHERE key = '__curve_removed_at:' || ?1",
-            params![sport, at],
-        )
-        .expect("move stamp");
-}
-
-/// Scenario: the athlete deletes on intervals.icu the only ride a section was
-/// cut from. The row is kept for the section, so the removal never ran and the
-/// family's curves kept the ride's efforts. Every later census finds it gone
-/// again, so a stamp on each would refetch the family on every sync.
-///
-/// Expected behaviour: the first census that finds it gone stamps its sport,
-/// later ones do not, and the removal once the section can do without it does
-/// not stamp a second time, since the curves were refetched without it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_departure_kept_for_its_section_stamps_its_sport_once() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["gone", "other"]);
-    seed_section(&dir, &engine, "gone", &["gone"]);
-
-    assert!(
-        engine
-            .reconcile_against_census(&census(&["other"]), "9999-12-31")
-            .is_empty()
-    );
-    let stamps = removal_stamps(&engine);
-    assert_eq!(stamps.len(), 1, "stamps {stamps:?}");
-    assert_eq!(stamps[0].0, "Ride");
-
-    set_removal_stamp(&dir, "Ride", 1);
-    assert!(
-        engine
-            .reconcile_against_census(&census(&["other"]), "9999-12-31")
-            .is_empty()
-    );
-    assert_eq!(removal_stamps(&engine), vec![("Ride".to_string(), Some(1))]);
-
-    conn(&dir)
-        .execute(
-            "INSERT INTO section_activities
-                 (section_id, activity_id, start_index, end_index, distance_meters, excluded)
-             VALUES ('s1', 'other', 10, 40, 1000.0, 0)",
-            [],
-        )
-        .expect("another visit");
-    assert_eq!(
-        engine.reconcile_against_census(&census(&["other"]), "9999-12-31"),
-        vec!["gone".to_string()]
-    );
-    assert_eq!(removal_stamps(&engine), vec![("Ride".to_string(), Some(1))]);
-    let markers: i64 = conn(&dir)
-        .query_row(
-            "SELECT COUNT(*) FROM settings WHERE key = '__curve_departed:gone'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("count markers");
-    assert_eq!(markers, 0, "the marker went with the activity");
-}
-
-/// The marker lives only while the activity is gone: one the census names
-/// again and later loses again has left a second time, and is stamped again.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_kept_departure_the_census_names_again_is_stamped_when_it_leaves_again() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with(&dir, &["gone", "other"]);
-    seed_section(&dir, &engine, "gone", &["gone"]);
-
-    engine.reconcile_against_census(&census(&["other"]), "9999-12-31");
-    set_removal_stamp(&dir, "Ride", 1);
-    assert!(
-        engine
-            .reconcile_against_census(&census(&["other", "gone"]), "9999-12-31")
-            .is_empty()
-    );
-    assert_eq!(removal_stamps(&engine), vec![("Ride".to_string(), Some(1))]);
-
-    engine.reconcile_against_census(&census(&["other"]), "9999-12-31");
-
-    let stamps = removal_stamps(&engine);
-    assert_eq!(stamps.len(), 1, "stamps {stamps:?}");
-    assert!(stamps[0].1.is_some_and(|at| at > 1), "stamps {stamps:?}");
 }

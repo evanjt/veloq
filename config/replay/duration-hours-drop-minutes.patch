@@ -1,0 +1,15 @@
+# bug: a duration over an hour reads its minutes as the minutes of the whole total
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib units::
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/units.rs b/modules/veloqrs/rust/veloqrs/src/units.rs
+--- a/modules/veloqrs/rust/veloqrs/src/units.rs
++++ b/modules/veloqrs/rust/veloqrs/src/units.rs
+@@ -17,7 +17,7 @@
+         return "0:00".to_string();
+     }
+     let total = js_round(seconds) as i64;
+-    let (hours, minutes, secs) = (total / 3600, (total % 3600) / 60, total % 60);
++    let (hours, minutes, secs) = (total / 3600, total / 60, total % 60);
+     if hours > 0 {
+         format!("{hours}:{minutes:02}:{secs:02}")
+     } else {

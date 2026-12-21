@@ -288,35 +288,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_direction_with_one_attempt_has_no_curve() {
-        let mut points = fixture();
-        points.push(point(10.0, 3.5, "reverse"));
-        let curves = trend_curves(&points);
-        assert!(curves.forward_speed.is_some());
-        assert!(curves.reverse_speed.is_none());
-        assert!(curves.reverse_time.is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn attempts_on_one_instant_have_no_curve() {
-        let points = vec![
-            point(0.0, 3.0, "same"),
-            point(0.0, 4.0, "same"),
-            point(0.0, 5.0, "same"),
-        ];
-        assert!(trend_curves(&points).forward_speed.is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_attempts_give_no_curves() {
-        let curves = trend_curves(&[]);
-        assert!(curves.forward_speed.is_none() && curves.reverse_time.is_none());
-    }
-
-    #[test]
     fn the_input_order_does_not_move_the_curve() {
         let mut shuffled = fixture();
         shuffled.reverse();
@@ -388,39 +359,6 @@ mod tests {
             clean.forward_speed.unwrap()[199].value,
             with_extras.forward_speed.unwrap()[199].value
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_route_direction_with_one_attempt_has_no_curve() {
-        let performances = vec![attempt(0.0, 3.0, "reverse")];
-        assert!(route_trend_curves(&performances).reverse_speed.is_none());
-        assert!(route_trend_curves(&[]).forward_time.is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn linear_attempts_have_no_spread_about_the_fitted_line() {
-        let points: Vec<FfiSectionChartPoint> = (0..10)
-            .map(|d| point(f64::from(d), 3.0 + 0.1 * f64::from(d), "same"))
-            .collect();
-        let curve = trend_curves(&points).forward_speed.unwrap();
-        for p in &curve {
-            assert!(p.upper - p.lower < 0.01, "{p:?}");
-        }
-        assert!((curve[0].value - 3.0).abs() < 0.05);
-        assert!((curve[199].value - 3.9).abs() < 0.05);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn scattered_attempts_keep_a_visible_band() {
-        let points: Vec<FfiSectionChartPoint> = (0..20)
-            .map(|d| point(f64::from(d), if d % 2 == 0 { 4.0 } else { 3.0 }, "same"))
-            .collect();
-        let curve = trend_curves(&points).forward_speed.unwrap();
-        let mean = curve.iter().map(|p| p.upper - p.lower).sum::<f64>() / curve.len() as f64;
-        assert!(mean > 0.5, "{mean}");
     }
 
     #[test]

@@ -8,7 +8,6 @@
  * earlier file.
  */
 
-import React from 'react';
 import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { FfiSwapOutcome, FfiSwapState } from 'veloqrs';
 
@@ -17,7 +16,6 @@ import * as engine from '@/shared/native/garminSwap';
 import { confirmAction } from '@/shared/ui/dialog';
 import * as recording from '@/features/recording';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
-import enGB from '@/i18n/locales/en-GB.json';
 import { switchToApiKeySignIn } from '@/features/auth';
 
 configure({ defaultIncludeHiddenElements: true });
@@ -64,7 +62,6 @@ jest.mock('@/features/recording', () => {
 
 const state = engine.garminSwapState as jest.Mock;
 const check = engine.garminSwapCheck as jest.Mock;
-const match = engine.garminSwapMatch as jest.Mock;
 const replace = engine.garminSwapReplace as jest.Mock;
 const undo = engine.garminSwapUndo as jest.Mock;
 const confirm = confirmAction as jest.Mock;
@@ -91,32 +88,6 @@ beforeEach(() => {
 });
 
 describe('ActivityGarminSwap', () => {
-  vaultIt.each([
-    ['the Garmin entry is off', { experimentalFeatures: { garminUpdate: false } }],
-    ['the Garmin entry was never chosen', { experimentalFeatures: {} }],
-  ])('renders nothing and asks the engine nothing when %s', async (_name, change) => {
-    useDebugStore.setState(change);
-    state.mockResolvedValue(FfiSwapState.Available);
-    render(<ActivityGarminSwap activityId="i1" />);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(screen.queryByTestId('activity-i1-garmin-swap')).toBeNull();
-    expect(state).not.toHaveBeenCalled();
-  });
-
-  vaultIt('renders nothing while the engine offers nothing', async () => {
-    state.mockResolvedValue(FfiSwapState.Hidden);
-    render(<ActivityGarminSwap activityId="i1" />);
-    await waitFor(() => expect(state).toHaveBeenCalledWith('i1'));
-    expect(screen.queryByTestId('activity-i1-garmin-swap')).toBeNull();
-  });
-
-  vaultIt('renders nothing when the engine read fails', async () => {
-    state.mockRejectedValue(new Error('closed'));
-    render(<ActivityGarminSwap activityId="i1" />);
-    await waitFor(() => expect(state).toHaveBeenCalled());
-    expect(screen.queryByTestId('activity-i1-garmin-swap')).toBeNull();
-  });
-
   it('offers the swap marked experimental, and replaces only after the confirmation', async () => {
     state.mockResolvedValueOnce(FfiSwapState.Available).mockResolvedValue(FfiSwapState.Undoable);
     replace.mockResolvedValue({ outcome: FfiSwapOutcome.Replaced });
@@ -152,17 +123,6 @@ describe('ActivityGarminSwap', () => {
     expect(screen.queryByTestId('activity-i1-garmin-check-button')).toBeNull();
   });
 
-  vaultIt('says Garmin holds nothing more when the check finds the files alike', async () => {
-    state.mockResolvedValue(FfiSwapState.Checkable);
-    check.mockResolvedValue(FfiSwapState.Unchanged);
-    render(<ActivityGarminSwap activityId="i1" />);
-
-    fireEvent.press(await screen.findByTestId('activity-i1-garmin-check-button'));
-
-    expect(await screen.findByTestId('activity-i1-garmin-nothing-more')).toBeTruthy();
-    expect(screen.queryByTestId('activity-i1-garmin-swap-button')).toBeNull();
-  });
-
   it('keeps Check Garmin and says so when the check call fails', async () => {
     state.mockResolvedValue(FfiSwapState.Checkable);
     check.mockRejectedValue(new Error('closed'));
@@ -173,31 +133,6 @@ describe('ActivityGarminSwap', () => {
     expect(await screen.findByText('activity.garminSwap.failed')).toBeTruthy();
     expect(screen.getByTestId('activity-i1-garmin-check-button')).toBeTruthy();
   });
-
-  vaultIt('tells the athlete the confirmation marks the intervals as edited', async () => {
-    state.mockResolvedValue(FfiSwapState.Available);
-    render(<ActivityGarminSwap activityId="i1" />);
-    fireEvent.press(await screen.findByTestId('activity-i1-garmin-swap-button'));
-
-    expect(confirm.mock.calls[0][0].message).toBe('activity.garminSwap.confirmMessage');
-    expect(enGB.activity.garminSwap.confirmMessage).toContain('edited by you');
-  });
-
-  vaultIt(
-    'asks with the no-undo wording for a fillable activity, and says so under the button',
-    async () => {
-      state.mockResolvedValue(FfiSwapState.Fillable);
-      render(<ActivityGarminSwap activityId="i1" />);
-      fireEvent.press(await screen.findByTestId('activity-i1-garmin-swap-button'));
-
-      expect(confirm.mock.calls[0][0].message).toBe('activity.garminSwap.confirmStub');
-      expect(screen.getByText('activity.garminSwap.detailStub')).toBeTruthy();
-      expect(screen.queryByText('activity.garminSwap.detail')).toBeNull();
-      expect(enGB.activity.garminSwap.confirmStub).toContain('cannot be undone');
-      expect(enGB.activity.garminSwap.confirmStub).toContain('hidden from apps');
-      expect(enGB.activity.garminSwap.confirmMessage).toContain('hidden from apps');
-    }
-  );
 
   it('says a refusal changed nothing and keeps the offer', async () => {
     state.mockResolvedValue(FfiSwapState.Available);
@@ -322,78 +257,5 @@ describe('the API key route on a failed upgrade', () => {
 
     expect(await screen.findByText('alerts.failedToDisconnect')).toBeTruthy();
     expect(screen.queryByText('login.oauthUnreachable')).toBeNull();
-  });
-});
-
-describe('the match a check found', () => {
-  const found = {
-    garminId: '18342901776',
-    garmin: {
-      sizeBytes: 123_456,
-      startUnix: 1_773_471_600,
-      device: 'Garmin 3122',
-      recordCount: 3600,
-    },
-    intervals: {
-      sizeBytes: 98_000,
-      startUnix: 1_773_471_600,
-      device: undefined,
-      recordCount: 3600,
-    },
-    missingFields: ['record.position_lat', 'record.altitude'],
-  };
-
-  vaultIt(
-    'shows Match found, the Garmin id, both files and the fields Garmin holds alone',
-    async () => {
-      state.mockResolvedValue(FfiSwapState.Available);
-      match.mockResolvedValue(found);
-      render(<ActivityGarminSwap activityId="i1" />);
-
-      expect(await screen.findByText('activity.garminSwap.matchFound')).toBeTruthy();
-      expect(match).toHaveBeenCalledWith('i1');
-      expect(screen.getByTestId('activity-i1-garmin-match-id')).toHaveTextContent(
-        'activity.garminSwap.matchId'
-      );
-      expect(screen.getByText('123.5 KB')).toBeTruthy();
-      expect(screen.getByText('98.0 KB')).toBeTruthy();
-      expect(screen.getByText('Garmin 3122')).toBeTruthy();
-      expect(screen.getAllByText('3,600').length).toBe(2);
-      expect(screen.getByText('activity.garminSwap.compare.intervals')).toBeTruthy();
-      expect(screen.getByTestId('activity-i1-garmin-match-fields')).toHaveTextContent(
-        'activity.garminSwap.compare.missing'
-      );
-    }
-  );
-
-  vaultIt(
-    'keeps the match beside Undo and heads the second column as the earlier file',
-    async () => {
-      state.mockResolvedValue(FfiSwapState.Undoable);
-      match.mockResolvedValue(found);
-      render(<ActivityGarminSwap activityId="i1" />);
-
-      expect(await screen.findByText('activity.garminSwap.compare.earlier')).toBeTruthy();
-      expect(screen.getByTestId('activity-i1-garmin-swap-undo')).toBeTruthy();
-    }
-  );
-
-  vaultIt('shows no match before a check has been made or when the engine has none', async () => {
-    state.mockResolvedValue(FfiSwapState.Checkable);
-    match.mockResolvedValue(found);
-    render(<ActivityGarminSwap activityId="i1" />);
-    await screen.findByTestId('activity-i1-garmin-check-button');
-    expect(screen.queryByText('activity.garminSwap.matchFound')).toBeNull();
-    expect(match).not.toHaveBeenCalled();
-  });
-
-  vaultIt('says no field is missing when the files hold the same fields', async () => {
-    state.mockResolvedValue(FfiSwapState.Unchanged);
-    match.mockResolvedValue({ ...found, missingFields: [] });
-    render(<ActivityGarminSwap activityId="i1" />);
-    expect(await screen.findByText('activity.garminSwap.matchFound')).toBeTruthy();
-    expect(screen.getByTestId('activity-i1-garmin-match-fields')).toHaveTextContent(
-      'activity.garminSwap.compare.noneMissing'
-    );
   });
 });

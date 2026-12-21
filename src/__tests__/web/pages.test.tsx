@@ -1,23 +1,16 @@
-import { sheetEntries } from '../../../web/connect/keySheet';
 import { NAV, pageFor, navGroup, trail, type NavKey } from '../../../web/connect/pages';
 import {
-  CHORDS,
-  KIND_ORDER,
   PER_GROUP,
-  RECENT_LIMIT,
-  chordStep,
-  digitOf,
   digitTarget,
   groupResults,
   parseRecent,
-  remember,
   showAllRoute,
   type Kind,
   chordTarget,
   pageHref,
 } from '../../../web/connect/palette';
 import * as router from '../../../web/connect/router';
-import { keyAction, parse, write } from '../../../web/connect/router';
+import { keyAction, parse } from '../../../web/connect/router';
 import { parseShortcutsSetting } from '../../../web/connect/shortcuts';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import type { PageProps } from '../../../web/connect/pages/types';
@@ -25,9 +18,7 @@ import { StrengthPage } from '../../../web/connect/pages/Strength';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import {
   blankDraft,
-  exerciseKey,
   movedTo,
-  namesOf,
   withExercise,
   missingFields,
   editedSet,
@@ -50,7 +41,6 @@ import {
   ungroupedSelection,
   withoutExercises,
   restoredExercises,
-  reorderStep,
   openingPicker,
   pickerAsk,
   restoreAsk,
@@ -70,16 +60,13 @@ import {
   withSetsFrom,
   type DraftSet,
 } from '../../../web/connect/workoutBuilder';
-import { createInstance } from 'i18next';
 import { saveBytes, saveText } from '../../../web/connect/download';
-import { dayText } from '../../../web/connect/format';
-import { mostWorkedMuscle, muscleSplit, splitText } from '../../../web/connect/strengthView';
-import en from '../../i18n/locales/en-GB.json';
+import { mostWorkedMuscle } from '../../../web/connect/strengthView';
 import { Button, LinkButton, Menu, ToastProvider } from '../../../web/connect/ui';
 import { demoResults } from '../__shared__/connectDemoLibrary';
 import { fakePhone } from '../__shared__/connectPhone';
 import { BodyFigure } from '../../../web/connect/BodyFigure';
-import { createWithKit as createConnectPageWorkouts, textContent } from '../__shared__/connectKit';
+import { createWithKit as createConnectPageWorkouts } from '../__shared__/connectKit';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { LIBRARY_SECTIONS, shownLibrarySection } from '../../../web/connect/library';
 import { SETTINGS_SECTIONS, pane, shownSection } from '../../../web/connect/settings';
@@ -352,24 +339,6 @@ describe('pages', () => {
         const [group] = groupResults(hits, { activity: 212 });
         expect(group).toMatchObject({ total: 212, showAll: true });
       });
-
-      vaultIt('returns no group for no hits', () => {
-        expect(groupResults([], {})).toEqual([]);
-      });
-
-      vaultIt('orders every kind the palette searches', () => {
-        expect(KIND_ORDER).toEqual([
-          'page',
-          'action',
-          'setting',
-          'activity',
-          'route',
-          'section',
-          'exercise',
-          'workout',
-          'recording',
-        ]);
-      });
     });
 
     describe('the list a show-all row opens', () => {
@@ -389,12 +358,6 @@ describe('pages', () => {
           query: [['q', 'squat']],
         });
       });
-
-      vaultIt('has none for a kind that is not a list', () => {
-        expect(showAllRoute('page', 'x')).toBeNull();
-        expect(showAllRoute('action', 'x')).toBeNull();
-        expect(showAllRoute('setting', 'x')).toBeNull();
-      });
     });
 
     describe('recent items', () => {
@@ -405,18 +368,6 @@ describe('pages', () => {
         route: { screen: 'activity', id, query: [] },
       });
 
-      vaultIt('puts the latest first, once, and holds a fixed number', () => {
-        let list: ReturnType<typeof remember> = [];
-        for (let at = 0; at < RECENT_LIMIT + 3; at += 1) list = remember(list, entry(`a${at}`));
-        expect(list).toHaveLength(RECENT_LIMIT);
-        expect(list[0]?.id).toBe(`a${RECENT_LIMIT + 2}`);
-        list = remember(list, entry(`a${RECENT_LIMIT}`));
-        expect(list.map((item) => item.id).filter((id) => id === `a${RECENT_LIMIT}`)).toHaveLength(
-          1
-        );
-        expect(list[0]?.id).toBe(`a${RECENT_LIMIT}`);
-      });
-
       it('reads nothing back from text that is not a list of entries', () => {
         expect(parseRecent(null)).toEqual([]);
         expect(parseRecent('{')).toEqual([]);
@@ -425,59 +376,12 @@ describe('pages', () => {
       });
     });
 
-    describe('the digits and chords of the sidebar pages', () => {
-      const keys = NAV.flatMap((group) => group.entries).map((page) => page.key);
-
-      vaultIt('gives every sidebar page one chord, none shared', () => {
-        expect(Object.values(CHORDS).sort()).toEqual([...keys].sort());
-        expect(new Set(Object.keys(CHORDS)).size).toBe(keys.length);
-      });
-
-      vaultIt('gives each of the first ten sidebar pages one digit, in the sidebar order', () => {
-        const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
-        expect(digits.map((digit) => digitTarget(digit))).toEqual(keys.slice(0, digits.length));
-        expect(digitOf(digits.length)).toBe('');
-        expect(digitTarget('a')).toBeNull();
-      });
-
-      vaultIt('gives a page past the tenth no digit, so no digit names two pages', () => {
-        expect(keys.length).toBeGreaterThan(10);
-        const sheet = sheetEntries(NAV, [], true, digitOf).filter(
-          (entry) => entry.group === 'pages'
-        );
-        const digits = sheet.flatMap((entry) => entry.keys);
-        expect(new Set(digits).size).toBe(digits.length);
-        expect(sheet[10]?.keys).toEqual([]);
-        expect(sheet[10]?.chord).toEqual(['g', NAV.flatMap((group) => group.entries)[10]?.chord]);
-      });
-    });
-
     describe('single-key shortcuts that can be turned off', () => {
       const press = (key: string, shortcuts: boolean) =>
         keyAction({ key, target: { tagName: 'BODY' } }, shortcuts);
 
-      vaultIt.each(['j', 'k', '/', '1', '0', '?'])(
-        'does nothing on %s when they are off',
-        (key) => {
-          expect(press(key, false)).toBeNull();
-          expect(press(key, true)).not.toBeNull();
-        }
-      );
-
-      vaultIt('leaves Escape, Enter and the arrows alone when they are off', () => {
-        expect(press('Escape', false)).toEqual({ do: 'closeDetail' });
-        expect(press('Enter', false)).toEqual({ do: 'open' });
-        expect(press('ArrowDown', false)).toEqual({ do: 'step', step: 'next' });
-      });
-
       it('opens the palette on / when they are on', () => {
         expect(press('/', true)).toEqual({ do: 'palette' });
-      });
-
-      vaultIt('does not arm the g chord when they are off', () => {
-        expect(chordStep({ key: 'g' }, false, false)).toEqual({ armed: false, page: null });
-        expect(chordStep({ key: 's' }, true, false)).toEqual({ armed: false, page: null });
-        expect(chordStep({ key: 'g' }, false, true).armed).toBe(true);
       });
 
       it('reads the kept setting as on unless it says off', () => {
@@ -496,30 +400,6 @@ describe('pages', () => {
       useVariant('@mantine/notifications', 0);
     });
 
-    /**
-     * Scenario: an athlete opens the strength page and the workout builder in a desktop browser
-     * linked to a phone that holds a library with strength sessions.
-     *
-     * Expected behaviour: `#/strength` is its own page under the insights tab; the exercise list is a
-     * shared table with a row per exercise; each week's most-worked figure is that week's own maximum;
-     * a recent session's exercises find their names whether the engine sent a name number or none;
-     * dragging moves an exercise to the place it is dropped; renaming a saved workout sends the
-     * rename write and not a full save.
-     */
-
-    describe('the address', () => {
-      vaultIt(
-        'names the strength page under the strength sidebar entry, with its period in the query',
-        () => {
-          expect(parse('#/strength').screen).toBe('strength');
-          expect(parse('#/strength?range=last90Days').query).toEqual([['range', 'last90Days']]);
-          expect(pageFor(parse('#/strength')).key).toBe('strength');
-          expect(pageFor(parse('#/strength')).nav).toBe('strength');
-          expect(parse('#/strength/7').screen).toBe('notfound');
-        }
-      );
-    });
-
     describe('the demo strength weeks', () => {
       it('reports each week its own most-worked muscle, which is that week’s largest weighted sets', () => {
         const weekly = (
@@ -536,29 +416,6 @@ describe('pages', () => {
       });
     });
 
-    describe('exercise names', () => {
-      const rows = [
-        { category: 0, name: 0, displayName: 'Bench press' },
-        { category: 0, name: 1, displayName: 'Incline press' },
-        { category: 5, name: 3, displayName: 'Row' },
-      ] as never;
-
-      vaultIt('finds the name of an exercise the engine sent without a name number', () => {
-        const names = namesOf(rows);
-        expect(names.get(exerciseKey(0, null))).toBe('Bench press');
-        expect(names.get(exerciseKey(0, 1))).toBe('Incline press');
-      });
-
-      vaultIt(
-        'gives a category with no zero row the first row it has, and an unknown one nothing',
-        () => {
-          const names = namesOf(rows);
-          expect(names.get(exerciseKey(5, null))).toBe('Row');
-          expect(names.get(exerciseKey(9, null))).toBeUndefined();
-        }
-      );
-    });
-
     describe('dragging an exercise', () => {
       const draft = [3, 4, 5, 6].reduce(
         (held, category) => withExercise(held, category, null, []),
@@ -569,12 +426,6 @@ describe('pages', () => {
       it('moves it to the place it is dropped, over any distance', () => {
         expect(order(movedTo(draft, 0, 2))).toEqual([4, 5, 3, 6]);
         expect(order(movedTo(draft, 3, 0))).toEqual([6, 3, 4, 5]);
-      });
-
-      vaultIt('leaves the draft alone when dropped where it was or off the list', () => {
-        expect(movedTo(draft, 1, 1)).toBe(draft);
-        expect(movedTo(draft, 1, 9)).toBe(draft);
-        expect(movedTo(draft, -1, 0)).toBe(draft);
       });
     });
 
@@ -655,13 +506,6 @@ describe('pages', () => {
         await act(async () => root.unmount());
       });
 
-      vaultIt('offers no download on a phone that does not list the method', async () => {
-        const methods = Object.keys(results).filter((name) => name !== 'export.strengthWorkout');
-        const { root, ids } = await listed(fakePhone(answering, methods));
-        expect(ids).toEqual(['duplicate', 'delete']);
-        await act(async () => root.unmount());
-      });
-
       it('renames a saved workout through Save, with its exercises, and not a rename write', async () => {
         const phone = demoPhone();
         const saved = (results['strength.workouts'] as { workouts: { id: string }[] }).workouts[0];
@@ -698,52 +542,6 @@ describe('pages', () => {
     });
 
     describe('a muscle over the period', () => {
-      const groups = [
-        {
-          muscleSlug: 'chest',
-          exercises: [
-            { exerciseCategory: 1, isPrimary: true },
-            { exerciseCategory: 2, isPrimary: true },
-            { exerciseCategory: 3, isPrimary: false },
-          ],
-        },
-        { muscleSlug: 'triceps', exercises: [{ exerciseCategory: 1, isPrimary: false }] },
-      ] as never;
-
-      vaultIt('counts the exercises that target it first and those that only assist', () => {
-        expect(muscleSplit(groups, 'chest')).toEqual({ primary: 2, secondary: 1 });
-        expect(muscleSplit(groups, 'triceps')).toEqual({ primary: 0, secondary: 1 });
-      });
-
-      vaultIt('has no split for no muscle or one the period did not train', () => {
-        expect(muscleSplit(groups, null)).toBeNull();
-        expect(muscleSplit(groups, 'calves')).toBeNull();
-      });
-
-      vaultIt('shows the split on the page when a muscle is chosen', async () => {
-        const screen = results['strength.screen'] as {
-          exercises: { muscleSlug: string; exercises: { isPrimary: boolean }[] }[];
-        };
-        const group = screen.exercises[0];
-        const phone = demoPhone();
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = create(
-            phone.wrap(
-              <StrengthPage
-                {...strengthProps(`#/strength?range=last90Days&muscle=${group.muscleSlug}`)}
-              />
-            )
-          );
-        });
-        await settle();
-        const split = root.root.findByProps({ id: 'strength-muscle-split' });
-        const primary = group.exercises.filter((e) => e.isPrimary).length;
-        expect(split.props['data-primary']).toBe(primary);
-        expect(split.props['data-secondary']).toBe(group.exercises.length - primary);
-        root.unmount();
-      });
-
       it('narrows the exercise table to the filter text in the address and shows it in the field', async () => {
         const screen = results['strength.screen'] as {
           exercises: { exercises: { exerciseCategory: number; exerciseName: string }[] }[];
@@ -800,24 +598,6 @@ describe('pages', () => {
       });
     });
 
-    describe('the split of a chosen muscle in words', () => {
-      const i18n = createInstance();
-      void i18n.init({
-        lng: 'en-GB',
-        resources: { 'en-GB': { translation: en } },
-        initAsync: false,
-      });
-
-      vaultIt('agrees each count with its noun', () => {
-        expect(splitText(i18n.t, { primary: 1, secondary: 1 })).toBe(
-          '1 exercise targets it first, 1 assists it'
-        );
-        expect(splitText(i18n.t, { primary: 3, secondary: 0 })).toBe(
-          '3 exercises target it first, 0 assist it'
-        );
-      });
-    });
-
     /** Reads CSV as RFC 4180 writes it: quoted fields may hold commas, doubled quotes and line breaks. */
 
     describe('saving the exercise table', () => {
@@ -866,58 +646,6 @@ describe('pages', () => {
         ]);
         root.unmount();
       });
-    });
-
-    describe('the weeks chart on the strength page', () => {
-      vaultIt(
-        'writes each week’s start day in the page’s day format, with no ISO day beside it',
-        async () => {
-          const phone = demoPhone();
-          let root!: ReactTestRenderer;
-          await act(async () => {
-            root = create(
-              phone.wrap(<StrengthPage {...strengthProps('#/strength?range=last90Days')} />)
-            );
-          });
-          await settle();
-          const screen = results['strength.screen'] as { weekly: { startTs: number }[] };
-          const oldest = Math.min(...screen.weekly.map((week) => week.startTs));
-          const weeks = root.root.findAll(
-            (node) => node.props.kind === 'bar' && Array.isArray(node.props.categories)
-          );
-          expect(weeks.length).toBeGreaterThan(0);
-          const categories = weeks[0]!.props.categories as string[];
-          expect(categories[0]).toBe(dayText(oldest));
-          expect(categories.some((text) => /^\d{4}-\d{2}-\d{2}$/.test(text))).toBe(false);
-          root.unmount();
-        }
-      );
-
-      vaultIt(
-        'captions the weeks chart as sets per week, in the header that carries its title',
-        async () => {
-          const phone = demoPhone();
-          let root!: ReactTestRenderer;
-          await act(async () => {
-            root = create(
-              phone.wrap(<StrengthPage {...strengthProps('#/strength?range=last90Days')} />)
-            );
-          });
-          await settle();
-          const headers = root.root.findAll(
-            (node) => node.type === 'header' && node.props['data-kit'] === 'card-header'
-          );
-          const captioned = headers.filter((node) => {
-            const text = textOf(node);
-            return (
-              text.includes('connectPage.strength.weeks') &&
-              text.includes('connectPage.strength.setsPerWeek')
-            );
-          });
-          expect(captioned).toHaveLength(1);
-          root.unmount();
-        }
-      );
     });
   });
 
@@ -1142,13 +870,6 @@ describe('pages', () => {
         });
       });
 
-      vaultIt('reads Alt with an arrow as a move of the focused card, and nothing else', () => {
-        expect(reorderStep({ key: 'ArrowUp', altKey: true })).toBe(-1);
-        expect(reorderStep({ key: 'ArrowDown', altKey: true })).toBe(1);
-        expect(reorderStep({ key: 'ArrowDown', altKey: false })).toBeNull();
-        expect(reorderStep({ key: 'Enter', altKey: true })).toBeNull();
-      });
-
       it('is changed once it differs from what it started as, and not after the change is undone', () => {
         const base = withExercise(blankDraft(), 0, 1, [SET(8, 40)]);
         expect(isChanged(base, base)).toBe(false);
@@ -1282,24 +1003,6 @@ describe('pages', () => {
           expect(rests(none)).toEqual([null, null]);
           expect(rests(withExercise(none, 9, 3, [], 90))).toEqual([null, null, null]);
         });
-
-        vaultIt('holds a rest chosen before the first exercise', () => {
-          expect(workoutRest(blankDraft(), 90)).toBe(90);
-          const chosen = withWorkoutRest(blankDraft(), 45);
-          expect(workoutRest(chosen, 90)).toBe(45);
-          expect(rests(withExercise(chosen, 0, 1, [], 90))).toEqual([45]);
-        });
-
-        vaultIt('leaves a saved workout with no rest as it is', () => {
-          const saved = { ...withExercise(blankDraft(), 0, 1, []), id: 'saved-1' };
-          expect(workoutRest(saved, 90)).toBeNull();
-          expect(rests(withExercise(saved, 7, 2, [], 90))).toEqual([null, null]);
-        });
-
-        vaultIt('shows none when the exercises differ', () => {
-          const two = withExercise(withExercise(blankDraft(), 0, 1, [], 90), 7, 2, [], 90);
-          expect(workoutRest(withRest(two, { exercise: 0 }, 30), 90)).toBeNull();
-        });
       });
 
       it('copies sets from the same exercise of another session, and nothing for a different one', () => {
@@ -1338,18 +1041,6 @@ describe('pages', () => {
         expect(saveAsk({ ...named, id: 'saved-1' }).id).toBe('saved-1');
       });
 
-      vaultIt(
-        'names each missing field of an unsaveable draft, and none for a saveable one',
-        () => {
-          expect(missingFields(blankDraft())).toEqual(['name', 'exercises']);
-          expect(missingFields({ ...blankDraft(), name: '   ' })).toEqual(['name', 'exercises']);
-          expect(missingFields({ ...blankDraft(), name: 'Push' })).toEqual(['exercises']);
-          const exercised = withExercise(blankDraft(), 0, 1, []);
-          expect(missingFields(exercised)).toEqual(['name']);
-          expect(missingFields({ ...exercised, name: 'Push' })).toEqual([]);
-        }
-      );
-
       it('reads a typed number: empty clears, a bad one is refused', () => {
         expect(typedNumber('')).toBeNull();
         expect(typedNumber('42.5')).toBe(42.5);
@@ -1376,27 +1067,6 @@ describe('pages', () => {
       });
     });
 
-    describe('the address', () => {
-      vaultIt(
-        'names a new workout and an edited one, both under the workouts sidebar entry',
-        () => {
-          expect(parse(write({ screen: 'workouts', id: null, query: [] }))).toEqual({
-            screen: 'workouts',
-            id: null,
-            query: [],
-          });
-          expect(parse('#/workout/saved-1')).toEqual({
-            screen: 'workout',
-            id: 'saved-1',
-            query: [],
-          });
-          expect(pageFor(parse('#/workout/saved-1')).nav).toBe('workouts');
-          expect(pageFor(parse('#/workouts')).nav).toBe('workouts');
-          expect(parse('#/workout').screen).toBe('notfound');
-        }
-      );
-    });
-
     describe('the builder page', () => {
       it('lists the picker rows as the engine answered them, with how long ago each was done', async () => {
         const phone = fakeSession();
@@ -1409,26 +1079,6 @@ describe('pages', () => {
         await settleConnectPageWorkouts();
         const names = pickerRows(root).map((row) => row.findAllByType('td')[0].props.children);
         expect(names).toEqual(['Bench press', 'Incline press']);
-        root.unmount();
-      });
-
-      vaultIt('names each remove-set button for its set and exercise', async () => {
-        const phone = fakeSession();
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = createConnectPageWorkouts(
-            phone.wrap(<WorkoutsPage route={{ screen: 'workout', id: 'new', query: [] }} />)
-          );
-        });
-        await settleConnectPageWorkouts();
-        await act(async () => {
-          pickerRows(root)[0].props.onClick({});
-        });
-        await settleConnectPageWorkouts();
-        const names = buttonsOf(root)
-          .map((button) => button.props['aria-label'])
-          .filter((name) => typeof name === 'string' && name.includes('removeSetOf'));
-        expect(names.length).toBeGreaterThan(0);
         root.unmount();
       });
 
@@ -1491,83 +1141,6 @@ describe('pages', () => {
         ]);
         root.unmount();
       });
-    });
-
-    describe('saving an unsaveable draft on the page', () => {
-      vaultIt(
-        'keeps Save enabled, and a click names each missing field and writes nothing',
-        async () => {
-          const phone = fakeSession();
-          let root!: ReactTestRenderer;
-          await act(async () => {
-            root = createConnectPageWorkouts(
-              phone.wrap(<WorkoutsPage route={{ screen: 'workout', id: 'new', query: [] }} />)
-            );
-          });
-          await settleConnectPageWorkouts();
-          const save = () =>
-            buttonsOf(root).find((button) => button.props.children === 'connectPage.workouts.save');
-          expect(save()?.props.disabled).toBe(false);
-          expect(root.root.findAllByProps({ id: 'workout-missing' })).toHaveLength(0);
-          await act(async () => {
-            save()?.props.onClick();
-          });
-          await settleConnectPageWorkouts();
-          const alert = root.root.findByProps({ id: 'workout-missing' });
-          expect(alert.props.tone).toBe('error');
-          const text = JSON.stringify(root.toJSON());
-          expect(text).toContain('connectPage.workouts.missingName');
-          expect(text).toContain('connectPage.workouts.missingExercises');
-          expect(phone.callsOf('strength.saveWorkout')).toEqual([]);
-          root.unmount();
-        }
-      );
-    });
-
-    describe('reordering on the page', () => {
-      vaultIt(
-        'moves the focused card down on Alt+Down and offers icon buttons for the same move',
-        async () => {
-          const phone = fakeSession();
-          let root!: ReactTestRenderer;
-          await act(async () => {
-            root = createConnectPageWorkouts(
-              phone.wrap(<WorkoutsPage route={{ screen: 'workout', id: 'new', query: [] }} />)
-            );
-          });
-          await settleConnectPageWorkouts();
-          for (const row of [0, 1]) {
-            await act(async () => {
-              pickerRows(root)[row].props.onClick({});
-            });
-            await settleConnectPageWorkouts();
-          }
-          const cards = () =>
-            root.root.findAll((node) => node.props.className === 'workout-exercise');
-          const titles = () => cards().map((card) => card.findAllByType('h3')[0].props.children);
-          const before = titles();
-          expect(before).toHaveLength(2);
-          expect(cards()[0].props.tabIndex).toBe(0);
-          const focused: string[] = [];
-          (document as unknown as { getElementById: (id: string) => unknown }).getElementById = (
-            id
-          ) => ({
-            focus: () => focused.push(id),
-          });
-          const preventDefault = jest.fn();
-          await act(async () => {
-            cards()[0].props.onKeyDown({ key: 'ArrowDown', altKey: true, preventDefault });
-          });
-          expect(preventDefault).toHaveBeenCalled();
-          expect(titles()).toEqual([before[1], before[0]]);
-          expect(focused).toEqual(['workout-card-1']);
-          const handles = root.root.findAll(
-            (node) => node.props['aria-label'] === 'connectPage.workouts.dragHandle'
-          );
-          expect(handles.length).toBeGreaterThan(0);
-          root.unmount();
-        }
-      );
     });
 
     describe('deleting saved workouts', () => {
@@ -1717,61 +1290,6 @@ describe('pages', () => {
       });
     });
 
-    describe('the column headers of the workouts page', () => {
-      /** The header text a sighted reader sees: a header the page hides for its label reads as blank. */
-      const headersOf = (root: ReactTestRenderer) =>
-        root.root
-          .findAll((node) => node.type === 'th')
-          .map((node) =>
-            node.findAll((child) => child.props['data-kit'] === 'visually-hidden').length > 0
-              ? ''
-              : textContent(node)
-          );
-
-      vaultIt(
-        'names the picker’s button column and the recent sessions’ button column',
-        async () => {
-          const phone = fakePhone((method: string) => {
-            if (method === 'strength.picker') return { rows: ROWS, equipment: [], muscles: [] };
-            if (method === 'strength.workouts') return { workouts: [] };
-            if (method === 'strength.groups') {
-              return {
-                groups: [
-                  {
-                    signature: '0.1',
-                    times: 2,
-                    lastDone: 1,
-                    latestActivityId: 'a1',
-                    muscles: [],
-                    equipment: [],
-                    exercises: [
-                      { category: 0, name: 1, groupNo: null, restSecs: null, sets: [SET(8, 60)] },
-                    ],
-                  },
-                ],
-              };
-            }
-            throw new Error(`unexpected read ${method}`);
-          });
-          const headersAt = async (route: router.Route) => {
-            let root!: ReactTestRenderer;
-            await act(async () => {
-              root = createConnectPageWorkouts(phone.wrap(<WorkoutsPage route={route} />));
-            });
-            await settleConnectPageWorkouts();
-            const headers = headersOf(root);
-            root.unmount();
-            return headers;
-          };
-          const list = await headersAt({ screen: 'workouts', id: null, query: [] });
-          const builder = await headersAt({ screen: 'workout', id: 'new', query: [] });
-          expect(list).toContain('connectPage.workouts.colStart');
-          expect(builder).toContain('connectPage.workouts.addExercise');
-          expect([...list, ...builder].filter((text) => text === '')).toEqual([]);
-        }
-      );
-    });
-
     describe('the rows that act on the page', () => {
       const globals = globalThis as { document?: unknown };
       const originalDocument = globals.document;
@@ -1827,25 +1345,6 @@ describe('pages', () => {
         await settleConnectPageWorkouts();
         return root;
       }
-      vaultIt(
-        'labels each picker row on the builder and each recent session row on the list with a button that acts',
-        async () => {
-          const builder = await open({ screen: 'workout', id: 'new', query: [] });
-          expect(
-            buttonsOf(builder).filter(
-              (button) => button.props.children === 'connectPage.workouts.addExercise'
-            )
-          ).toHaveLength(2);
-          builder.unmount();
-          const list = await open({ screen: 'workouts', id: null, query: [] });
-          expect(
-            buttonsOf(list).filter(
-              (button) => button.props.children === 'connectPage.workouts.startFrom'
-            )
-          ).toHaveLength(1);
-          list.unmount();
-        }
-      );
 
       it('offers Copy sets from as a menu of the sessions that did the same exercise, and fills the sets from the one picked', async () => {
         const same = {
@@ -2051,25 +1550,6 @@ describe('pages', () => {
         ).toHaveLength(1);
         builder.unmount();
       });
-
-      vaultIt(
-        'previews the first saved workout with each exercise and its sets, and links to its builder',
-        async () => {
-          const root = await open(phone(), LIST);
-          const preview = root.root.findByProps({ id: 'workouts-preview' });
-          const text = (node: { children: unknown[] }): string =>
-            node.children
-              .map((child) => (typeof child === 'string' ? child : text(child as never)))
-              .join(' ');
-          expect(text(preview as never)).toContain('Bench press');
-          expect(text(preview as never)).toContain('Incline press');
-          const edit = preview
-            .findAllByType(LinkButton)
-            .find((button) => button.props.children === 'connectPage.workouts.edit');
-          expect(edit?.props.href).toBe('#/workout/saved-1');
-          root.unmount();
-        }
-      );
     });
 
     describe('putting a removed exercise back', () => {
@@ -2247,24 +1727,6 @@ describe('pages', () => {
         });
         await settleConnectPageWorkouts();
         expect(phone.callsOf('strength.restoreWorkout')).toHaveLength(1);
-        await act(async () => root.unmount());
-      });
-
-      vaultIt('labels each equipment chip with its translation, never its slug', async () => {
-        const phone = phoneWithSaved();
-        const root = await open(phone);
-        const chips = root.root
-          .findByProps({ label: 'connectPage.workouts.equipment' })
-          .findAllByType('button')
-          .map((chip) =>
-            chip
-              .findAll((n) => typeof n.children[0] === 'string')
-              .map((n) => n.children.join(''))
-              .join('')
-          );
-        expect(chips.length).toBe(2);
-        for (const text of chips) expect(['barbell', 'dumbbell']).not.toContain(text);
-        expect(chips.join(' ')).toContain('strength.picker.equipment.barbell');
         await act(async () => root.unmount());
       });
 

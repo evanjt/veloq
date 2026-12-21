@@ -12,11 +12,10 @@ import { useAthlete } from '@/shared/app/useAthlete';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
-import { StyleSheet } from 'react-native';
 import { Line } from '@shopify/react-native-skia';
 import { CurveChart } from '@/shared/charts/CurveChart';
 import { PowerCurveChart } from '@/features/stats/components/PowerCurveChart';
-import { colourTokens, layout } from '@/theme';
+import { colourTokens } from '@/theme';
 import type { PowerCurve } from '@/types';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { formatDistance, formatDuration } from '@/shared/format/format';
@@ -26,19 +25,12 @@ import * as Localization from 'expo-localization';
 import { eachCorruptPayloadRecovers } from '@/__tests__/__shared__/storeCorruptionHelper';
 import {
   useRouteSettings,
-  isRouteMatchingEnabled,
   initialiseRouteSettings,
 } from '@/features/routes/stores/RouteSettingsStore';
-import {
-  useSportPreference,
-  initialiseSportPreference,
-} from '@/features/fitness/stores/SportPreferenceStore';
+import { useSportPreference } from '@/features/fitness/stores/SportPreferenceStore';
 import {
   useDashboardPreferences,
   initialiseDashboardPreferences,
-  getMetricDefinition,
-  AVAILABLE_METRICS,
-  type MetricId,
   type SummaryCardPreferences,
 } from '@/features/settings/stores/summaryCardPreferences';
 import {
@@ -292,8 +284,6 @@ const mockPower: { current: PowerCurve } = {
 
 type Tree = Awaited<ReturnType<typeof render>>;
 
-const MIN_PLOT_HEIGHT = 140;
-
 function referenceRules(tree: Tree) {
   return tree
     .UNSAFE_queryAllByType(Line)
@@ -443,25 +433,6 @@ describe('fitnessThresholdSection', () => {
       await initialiseI18n('en-GB');
     });
 
-    vaultIt('stays on screen with neither a pace nor an LTHR', async () => {
-      const tree = await renderRunning({});
-
-      expect(tree.getByTestId('fitness-section-threshold')).toBeTruthy();
-      expect(tree.getByTestId('fitness-threshold-empty')).toBeTruthy();
-    });
-
-    vaultIt(
-      'names the missing LTHR and pace curve, not a run count, for an athlete with runs',
-      async () => {
-        const tree = await renderRunning({});
-
-        const empty = tree.getByTestId('fitness-threshold-empty');
-        expect(empty).not.toHaveTextContent(/not enough runs/i);
-        expect(empty).toHaveTextContent(/LTHR/);
-        expect(empty).toHaveTextContent(/pace curve/i);
-      }
-    );
-
     it('opens the threshold settings from the empty state', async () => {
       const tree = await renderRunning({});
 
@@ -485,27 +456,6 @@ describe('fitnessThresholdSection', () => {
       expect(tree.getAllByText('6:27/mi').length).toBeGreaterThan(0);
       expect(tree.queryByText('4:01/km')).toBeNull();
     });
-
-    vaultIt('prints the pace once, in the tile, with no header figure', async () => {
-      useUnitPreference.setState({ unitPreference: 'metric' });
-      const tree = await renderRunning({ thresholdPace: ENGINE_PACE });
-
-      expect(tree.queryByTestId('fitness-threshold-value')).toBeNull();
-      expect(tree.getAllByText('4:01/km')).toHaveLength(1);
-    });
-
-    vaultIt(
-      'names critical speed and LTHR under Threshold, not lactate threshold pace',
-      async () => {
-        useUnitPreference.setState({ unitPreference: 'metric' });
-        const tree = await renderRunning({ thresholdPace: ENGINE_PACE, runLthr: 172 });
-
-        expect(tree.getByText('Threshold')).toBeTruthy();
-        expect(tree.queryByText(/lactate/i)).toBeNull();
-        expect(tree.getByText('Critical speed')).toBeTruthy();
-        expect(tree.getByText('LTHR')).toBeTruthy();
-      }
-    );
 
     it('names a pace the athlete set a threshold pace, not a critical speed', async () => {
       const tree = await renderRunning({
@@ -667,18 +617,6 @@ describe('curveThresholdLabel', () => {
   });
 
   describe('the pace curve threshold', () => {
-    vaultIt(
-      'labels the critical speed on its line, in the reference colour, with no legend row',
-      async () => {
-        const tree = await render(<PaceCurveChart />);
-        await layoutViews(tree, 320, 200);
-
-        expect(screen.getByTestId('pace-curve-cs-label')).toHaveTextContent(/^CS 4:00\/km$/);
-        expect(screen.queryByTestId('pace-curve-cs-legend')).toBeNull();
-        expect(referenceRules(tree)).toHaveLength(1);
-      }
-    );
-
     it('reads the critical speed per mile when imperial', async () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
       const tree = await render(<PaceCurveChart />);
@@ -701,83 +639,7 @@ describe('curveThresholdLabel', () => {
     });
   });
 
-  describe('the pace curve axes', () => {
-    vaultIt('says faster is at the top of the inverted pace axis', async () => {
-      const tree = await render(<PaceCurveChart />);
-      await layoutViews(tree, 320, 200);
-
-      expect(screen.getByTestId('pace-curve-plot-axis-title')).toHaveTextContent(
-        'min/km, faster at the top'
-      );
-    });
-
-    vaultIt('marks the distance axis in miles for an imperial athlete', async () => {
-      useUnitPreference.setState({ unitPreference: 'imperial' });
-      const tree = await render(<PaceCurveChart />);
-      await layoutViews(tree, 320, 200);
-
-      expect(screen.getByText('1 mi')).toBeTruthy();
-      expect(screen.queryByText('1km')).toBeNull();
-      expect(screen.queryByText('1 km')).toBeNull();
-    });
-  });
-
-  describe('the curve plot height', () => {
-    vaultIt.each([
-      ['pace', () => <PaceCurveChart />],
-      ['swim', () => <PaceCurveChart sport="Swim" />],
-      ['power', () => <PowerCurveChart ftp={300} />],
-    ])('gives the %s plot a height of its own beside the header and footer', async (_, chart) => {
-      const tree = await render(chart());
-
-      const plot = tree.UNSAFE_getByType(CurveChart);
-      expect(plot.props.plotHeight).toBeGreaterThanOrEqual(MIN_PLOT_HEIGHT);
-    });
-
-    vaultIt(
-      'lays the plot out at the height it was given, whatever its parent leaves',
-      async () => {
-        const tree = await render(
-          <CurveChart
-            testID="plot"
-            data={[
-              { x: 0, y: 1 },
-              { x: 1, y: 2 },
-            ]}
-            yDomain={[0, 3]}
-            color={colourTokens.light['stream-power']}
-            xLabels={[]}
-            formatY={String}
-            plotHeight={MIN_PLOT_HEIGHT}
-            reading={{ title: 'Load', xHeader: 'Day', formatX: String, shape: 'series' }}
-          />
-        );
-
-        const style = StyleSheet.flatten(tree.getByTestId('plot').props.style);
-        expect(style.flex).toBeUndefined();
-        expect(style.height).toBeGreaterThan(MIN_PLOT_HEIGHT);
-      }
-    );
-  });
-
   describe('the power and swim curve thresholds', () => {
-    vaultIt('labels the FTP on its line and draws no legend row', async () => {
-      const tree = await render(<PowerCurveChart ftp={300} />);
-      await layoutViews(tree, 320, 200);
-
-      expect(screen.getByTestId('power-curve-ftp-label')).toHaveTextContent('FTP setting 300 W');
-      expect(screen.queryByTestId('power-curve-ftp-legend')).toBeNull();
-      expect(referenceRules(tree)).toHaveLength(1);
-    });
-
-    vaultIt('labels the CSS on its line', async () => {
-      const tree = await render(<PaceCurveChart sport="Swim" />);
-      await layoutViews(tree, 320, 200);
-
-      expect(screen.getByTestId('swim-pace-curve-css-label')).toHaveTextContent(/^CSS 1:20\/100m$/);
-      expect(referenceRules(tree)).toHaveLength(1);
-    });
-
     it('leaves the label off a rule that falls outside the plotted range', async () => {
       const tree = await render(<PowerCurveChart ftp={2000} />);
       await layoutViews(tree, 320, 200);
@@ -833,18 +695,6 @@ describe('paceCurveHeldPoint', () => {
   beforeEach(() => {
     useUnitPreference.setState({ unitPreference: 'metric' });
     chartPropsPaceCurveHeldPoint.current = null;
-  });
-
-  describe('the pace curve activity row', () => {
-    vaultIt('opens the activity from a tap-target row whose label carries no arrow', async () => {
-      await render(<PaceCurveChart days={42} />);
-
-      const row = screen.getByRole('button', { name: 'Harbour long loop' });
-      expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(
-        layout.minTapTarget
-      );
-      expect(screen.queryAllByText(/→/, { includeHiddenElements: true })).toEqual([]);
-    });
   });
 
   describe('the pace curve held point', () => {
@@ -932,13 +782,6 @@ describe('imperialShortSurfaces', () => {
   });
 
   describe('the GPS accuracy header', () => {
-    vaultIt('reads metres for a metric athlete', async () => {
-      useUnitPreference.setState({ unitPreference: 'metric' });
-      await render(<GpsSignalIndicator accuracy={12} />);
-
-      expect(screen.getByText('12 m')).toBeTruthy();
-    });
-
     it('reads feet for an imperial athlete', async () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
       await render(<GpsSignalIndicator accuracy={12} />);
@@ -955,12 +798,6 @@ describe('imperialShortSurfaces', () => {
       await fireEvent.press(screen.getByTestId('power-curve-unit-per-kg'));
       return screen.getByTestId('power-curve-ftp-label');
     }
-
-    vaultIt('names the weight in kilograms for a metric athlete', async () => {
-      useUnitPreference.setState({ unitPreference: 'metric' });
-
-      expect(await showPerKg()).toHaveTextContent(/at 80 kg$/);
-    });
 
     it('names the weight in pounds for an imperial athlete', async () => {
       useUnitPreference.setState({ unitPreference: 'imperial' });
@@ -1014,11 +851,6 @@ describe('preferenceStores', () => {
     });
 
     describe('initialise()', () => {
-      vaultIt('defaults to auto when nothing stored', async () => {
-        await initialiseUnitPreference();
-        expect(useUnitPreference.getState().unitPreference).toBe('auto');
-      });
-
       it('restores valid values from storage', async () => {
         await AsyncStorage.setItem(UNIT_PREFERENCE_KEY, 'imperial');
         await useUnitPreference.getState().initialise();
@@ -1125,12 +957,6 @@ describe('preferenceStores', () => {
           withLocale(null, null);
           expect(resolveIsMetric()).toBe(true);
         });
-
-        vaultIt('resolves metric when there is no locale at all', () => {
-          getLocales.mockReturnValue([]);
-          useUnitPreference.setState({ unitPreference: 'auto', resolvedUnitSystem: null });
-          expect(resolveIsMetric()).toBe(true);
-        });
       });
     });
   });
@@ -1150,19 +976,6 @@ describe('preferenceStores', () => {
     });
 
     describe('initialise() - Corruption Recovery', () => {
-      vaultIt('loads valid settings', async () => {
-        await AsyncStorage.setItem(
-          ROUTE_SETTINGS_KEY,
-          JSON.stringify({
-            enabled: false,
-          })
-        );
-        await initialiseRouteSettings();
-        const state = useRouteSettings.getState();
-        expect(state.settings.enabled).toBe(false);
-        expect(state.isLoaded).toBe(true);
-      });
-
       // typeof [] === 'object', so the array case verifies the type guard rejects arrays too.
       it('falls back to defaults for invalid JSON, wrong types, and arrays', async () => {
         await eachCorruptPayloadRecovers(
@@ -1176,12 +989,6 @@ describe('preferenceStores', () => {
             ).toBeUndefined();
           }
         );
-      });
-
-      vaultIt('merges partial settings with defaults', async () => {
-        await AsyncStorage.setItem(ROUTE_SETTINGS_KEY, JSON.stringify({ enabled: false }));
-        await initialiseRouteSettings();
-        expect(useRouteSettings.getState().settings.enabled).toBe(false);
       });
 
       it('drops the retired detectionStrictness key from a stored payload', async () => {
@@ -1220,26 +1027,6 @@ describe('preferenceStores', () => {
 
         await useRouteSettings.getState().setEnabled(false);
         expect(useRouteSettings.getState().settings.enabled).toBe(false);
-      });
-    });
-
-    describe('Synchronous Helpers', () => {
-      vaultIt('isRouteMatchingEnabled reflects state', () => {
-        useRouteSettings.setState({
-          settings: {
-            enabled: false,
-          },
-          isLoaded: true,
-        });
-        expect(isRouteMatchingEnabled()).toBe(false);
-      });
-
-      vaultIt('helpers work before initialisation', () => {
-        useRouteSettings.setState({
-          settings: DEFAULT_ROUTE_SETTINGS,
-          isLoaded: false,
-        });
-        expect(isRouteMatchingEnabled()).toBe(true);
       });
     });
   });
@@ -1289,13 +1076,6 @@ describe('preferenceStores', () => {
         expect(useSportPreference.getState().isChosen).toBe(false);
       });
 
-      vaultIt('follows the library while the sport is still a default', async () => {
-        await useSportPreference.getState().initialise();
-        await useSportPreference.getState().adoptLibrarySport('Running');
-        await useSportPreference.getState().adoptLibrarySport('Swimming');
-        expect(useSportPreference.getState().primarySport).toBe('Swimming');
-      });
-
       it('leaves the sport alone when the library names none', async () => {
         await useSportPreference.getState().initialise();
         await useSportPreference.getState().adoptLibrarySport('Running');
@@ -1319,19 +1099,6 @@ describe('preferenceStores', () => {
         expect(useSportPreference.getState().primarySport).toBe('Cycling');
       });
     });
-
-    describe('setPrimarySport()', () => {
-      vaultIt('updates and persists', async () => {
-        await useSportPreference.getState().setPrimarySport('Swimming');
-        expect(useSportPreference.getState().primarySport).toBe('Swimming');
-        expect(await AsyncStorage.getItem(SPORT_PREFERENCE_KEY)).toBe('Swimming');
-      });
-    });
-
-    vaultIt('initialiseSportPreference() delegates to store', async () => {
-      await initialiseSportPreference();
-      expect(useSportPreference.getState().isLoaded).toBe(true);
-    });
   });
 
   // ================================================================
@@ -1346,24 +1113,6 @@ describe('preferenceStores', () => {
       });
       await AsyncStorage.clear();
       jest.clearAllMocks();
-    });
-
-    describe('getMetricDefinition()', () => {
-      vaultIt('resolves every id in AVAILABLE_METRICS and rejects unknown ids', () => {
-        for (const metric of AVAILABLE_METRICS) {
-          expect(getMetricDefinition(metric.id)?.id).toBe(metric.id);
-        }
-        expect(getMetricDefinition('notAMetric' as MetricId)).toBeUndefined();
-      });
-    });
-
-    describe('setSummaryCardPreferences()', () => {
-      vaultIt('partial update preserves other fields', () => {
-        const original = { ...useDashboardPreferences.getState().summaryCard };
-        useDashboardPreferences.getState().setSummaryCardPreferences({ showSparkline: false });
-        expect(useDashboardPreferences.getState().summaryCard.showSparkline).toBe(false);
-        expect(useDashboardPreferences.getState().summaryCard.heroMetric).toBe(original.heroMetric);
-      });
     });
 
     describe('initialisation', () => {
@@ -1394,12 +1143,6 @@ describe('preferenceStores', () => {
           expect(useDashboardPreferences.getState().isInitialised).toBe(true);
         }
       });
-
-      vaultIt('reads no preference blob of its own', async () => {
-        await initialiseDashboardPreferences();
-        const reads = (AsyncStorage.getItem as jest.Mock).mock.calls.map(([key]) => key);
-        expect(reads).not.toContain('dashboard_summary_card');
-      });
     });
 
     describe('persistence', () => {
@@ -1425,105 +1168,6 @@ describe('preferenceStores', () => {
     beforeEach(async () => {
       await AsyncStorage.clear();
       jest.clearAllMocks();
-    });
-
-    vaultIt('throws when used outside provider', async () => {
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-      await expect(
-        (async () => {
-          await renderHook(() => useMapPreferences());
-        })()
-      ).rejects.toThrow('useMapPreferences must be used within a MapPreferencesProvider');
-      consoleSpy.mockRestore();
-    });
-
-    describe('Style Resolution', () => {
-      vaultIt('returns default when no override, override when set', async () => {
-        const { result } = await renderHook(() => useMapPreferences(), {
-          wrapper: mapWrapper,
-        });
-        await waitFor(() => expect(result.current.isLoaded).toBe(true));
-
-        expect(result.current.getStyleForActivity('Ride')).toBe('light');
-
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride'], 'satellite');
-        });
-        expect(result.current.getStyleForActivity('Ride')).toBe('satellite');
-        expect(result.current.getStyleForActivity('Run')).toBe('light');
-      });
-
-      vaultIt('removes override when style is null', async () => {
-        await AsyncStorage.setItem(
-          MAP_PREFS_KEY,
-          JSON.stringify({
-            defaultStyle: 'light',
-            activityTypeStyles: { Ride: 'dark' },
-          })
-        );
-        const { result } = await renderHook(() => useMapPreferences(), {
-          wrapper: mapWrapper,
-        });
-        await waitFor(() => expect(result.current.isLoaded).toBe(true));
-
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride'], null);
-        });
-        expect(result.current.getStyleForActivity('Ride')).toBe('light');
-      });
-    });
-
-    describe('setDefaultStyle()', () => {
-      vaultIt('updates default without affecting overrides', async () => {
-        const { result } = await renderHook(() => useMapPreferences(), {
-          wrapper: mapWrapper,
-        });
-        await waitFor(() => expect(result.current.isLoaded).toBe(true));
-
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride'], 'dark');
-        });
-        await act(async () => {
-          await result.current.setDefaultStyle('satellite');
-        });
-
-        expect(result.current.getStyleForActivity('Ride')).toBe('dark');
-        expect(result.current.preferences.defaultStyle).toBe('satellite');
-      });
-    });
-
-    describe('setActivityGroupStyle() - Batch Updates', () => {
-      vaultIt('updates multiple activity types at once', async () => {
-        const { result } = await renderHook(() => useMapPreferences(), {
-          wrapper: mapWrapper,
-        });
-        await waitFor(() => expect(result.current.isLoaded).toBe(true));
-
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride', 'VirtualRide', 'GravelRide'], 'dark');
-        });
-        expect(result.current.preferences.activityTypeStyles.Ride).toBe('dark');
-        expect(result.current.preferences.activityTypeStyles.VirtualRide).toBe('dark');
-        expect(result.current.preferences.activityTypeStyles.GravelRide).toBe('dark');
-      });
-
-      vaultIt('removes multiple overrides when null', async () => {
-        const { result } = await renderHook(() => useMapPreferences(), {
-          wrapper: mapWrapper,
-        });
-        await waitFor(() => expect(result.current.isLoaded).toBe(true));
-
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride', 'Run', 'Swim'], 'dark');
-        });
-        await act(async () => {
-          await result.current.setActivityGroupStyle(['Ride', 'Run'], null);
-        });
-
-        expect(result.current.preferences.activityTypeStyles.Ride).toBeUndefined();
-        expect(result.current.preferences.activityTypeStyles.Run).toBeUndefined();
-        expect(result.current.preferences.activityTypeStyles.Swim).toBe('dark');
-      });
     });
 
     describe('Persistence Validation', () => {

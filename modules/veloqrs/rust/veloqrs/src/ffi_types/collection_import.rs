@@ -336,6 +336,9 @@ pub struct FfiImportSummary {
     pub undated: FfiImportPeriod,
     /// The refused files by reason, the commonest first.
     pub refusals: Vec<FfiImportRefusal>,
+    /// The days of wellness the collection's export files hold.
+    /// Unit: count.
+    pub wellness_days: u32,
 }
 
 /// The held ride `id`'s name, start, sport and length, `None` when it is not
@@ -613,6 +616,9 @@ pub struct FfiImportResult {
     /// Files of a format the import does not read.
     /// Unit: count.
     pub skipped: u32,
+    /// The days of wellness stored from the collection's export files.
+    /// Unit: count.
+    pub wellness_days: u32,
 }
 
 /// Which entries of a run's result a page lists.

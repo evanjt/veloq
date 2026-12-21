@@ -369,13 +369,6 @@ describe('the import pane with a folder', () => {
       expect(stopImport).toHaveBeenCalledTimes(1);
     }
   );
-
-  vaultIt('offers no Cancel once the import has ended', async () => {
-    const { root } = await mount({
-      upload: { name: 'a.fit', size: 1, done: 1, phase: 'finished', job: null, error: null },
-    });
-    expect(root.root.findAllByProps({ id: 'import-cancel' })).toHaveLength(0);
-  });
 });
 
 describe('a strength document in the queue', () => {

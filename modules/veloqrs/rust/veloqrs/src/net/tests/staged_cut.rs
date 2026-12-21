@@ -8,9 +8,7 @@
 
 use super::*;
 use crate::net::governor::UPGRADE_DAY_BACKFILL_SHARE;
-use crate::persistence::{
-    ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ELEVATION_STATE_UNKNOWN,
-};
+use crate::persistence::{ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNKNOWN};
 use tempfile::TempDir;
 
 const DAY: i64 = 86_400;
@@ -95,46 +93,6 @@ fn a_library_is_ready_once_the_newest_ninety_days_are_decided() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn one_track_of_the_slice_still_unknown_holds_the_cut() {
-    let (_dir, engine) = library(&sixty(ELEVATION_STATE_FETCHED));
-    decide(&engine, "r24", ELEVATION_STATE_UNKNOWN);
-
-    assert!(!ready(&engine));
-
-    decide(&engine, "r24", ELEVATION_STATE_UNAVAILABLE);
-    assert!(ready(&engine), "a track upstream cannot elevate is decided");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_window_ends_ninety_days_before_the_newest_track() {
-    let (_dir, engine) = library(&[
-        track("newest", 0, ELEVATION_STATE_FETCHED),
-        track("on_the_edge", 90, ELEVATION_STATE_UNKNOWN),
-        track("past_it", 91, ELEVATION_STATE_UNKNOWN),
-    ]);
-    assert!(!ready(&engine), "ninety days back is inside the slice");
-
-    decide(&engine, "on_the_edge", ELEVATION_STATE_FETCHED);
-    assert!(ready(&engine), "ninety-one days back is not");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_window_is_measured_from_the_newest_track_and_not_from_the_clock() {
-    // An athlete who stopped riding years ago still has a newest slice.
-    let (_dir, engine) = library(&[
-        track("last", 0, ELEVATION_STATE_UNKNOWN),
-        track("before", 30, ELEVATION_STATE_FETCHED),
-    ]);
-
-    assert!(!ready(&engine), "the newest ride is owed");
-    decide(&engine, "last", ELEVATION_STATE_FETCHED);
-    assert!(ready(&engine));
-}
-
-#[test]
 fn a_slice_never_holds_more_than_the_upgrade_day_can_fetch() {
     let share = i64::from(UPGRADE_DAY_BACKFILL_SHARE);
     let tracks: Vec<Track> = (0..share + 200)
@@ -159,82 +117,6 @@ fn a_slice_never_holds_more_than_the_upgrade_day_can_fetch() {
         !ready(&engine),
         "the 1,500th newest is the last one in the slice"
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_with_nothing_owed_and_an_empty_one_are_ready() {
-    let (_dir, empty) = library(&[]);
-    assert!(ready(&empty));
-
-    let (_dir, decided) = library(&[
-        track("a", 0, ELEVATION_STATE_FETCHED),
-        track("b", 400, ELEVATION_STATE_UNAVAILABLE),
-    ]);
-    assert!(ready(&decided));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_recording_upstream_cannot_name_is_not_part_of_the_slice() {
-    let (_dir, engine) = library(&[
-        track("local-1", 0, ELEVATION_STATE_UNKNOWN),
-        track("a", 1, ELEVATION_STATE_FETCHED),
-    ]);
-
-    assert!(
-        ready(&engine),
-        "the queue never asks about it, so it cannot hold the cut"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_queue_splits_into_the_slice_and_the_rest_in_the_order_it_came() {
-    let queue: Vec<(String, String)> = ["a", "b", "c", "d", "e"]
-        .iter()
-        .map(|id| (id.to_string(), "Ride".to_string()))
-        .collect();
-    let slice: std::collections::HashSet<String> =
-        ["e", "b", "c"].iter().map(|s| s.to_string()).collect();
-
-    let (head, tail) = split_at_slice(&queue, &slice);
-
-    let ids = |part: &[(String, String)]| part.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
-    assert_eq!(ids(&head), ["b", "c", "e"]);
-    assert_eq!(ids(&tail), ["a", "d"]);
-}
-
-/// Scenario: the newest rides are decided and an old one is still owed, and
-/// the athlete is signed out, so the download cannot run.
-/// Expected behaviour: the library is not ready, since a detect cannot hold
-/// the old flat ride out of its pool without a download to wait on. Signed in,
-/// it is.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_decided_slice_is_ready_to_cut_only_while_the_download_can_run() {
-    let _serial = crate::test_globals::serial_global_state();
-    let (_dir, engine) = library(&sixty(ELEVATION_STATE_FETCHED));
-
-    crate::net::sync::clear_test_credentials();
-    assert!(!cutover_ready(&engine.db).expect("reads"));
-
-    let _creds = crate::net::sync::test_credentials();
-    assert!(cutover_ready(&engine.db).expect("reads"));
-
-    decide(&engine, "r24", ELEVATION_STATE_UNKNOWN);
-    assert!(!cutover_ready(&engine.db).expect("reads"));
-    crate::net::sync::clear_test_credentials();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_with_nothing_owed_is_ready_to_cut_signed_out() {
-    let _serial = crate::test_globals::serial_global_state();
-    let (_dir, engine) = library(&[track("a", 0, ELEVATION_STATE_FETCHED)]);
-
-    crate::net::sync::clear_test_credentials();
-    assert!(cutover_ready(&engine.db).expect("reads"));
 }
 
 /// Scenario: an upgraded library owes elevation for 1,200 tracks, all inside

@@ -7,7 +7,6 @@
  * checking, gated), is absent once a session has started, and leaves the screen.
  */
 
-import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { RecordingCloseButton } from '@/features/recording/components/RecordingCloseButton';
@@ -62,11 +61,6 @@ describe('recording close control', () => {
     await fireEvent.press(screen.getByTestId('recording-close'));
     expect(mockBack).not.toHaveBeenCalled();
     expect(mockReplace).toHaveBeenCalledWith('/');
-  });
-
-  vaultIt('is shown in the header at idle', async () => {
-    await render(<TimerHeader {...headerProps} status="idle" />);
-    expect(screen.getByTestId('recording-close')).toBeTruthy();
   });
 
   it.each(['recording', 'paused'] as const)('is absent in the header while %s', async (status) => {

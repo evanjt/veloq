@@ -23,7 +23,7 @@ import {
 import { useScreenReaderEnabled } from '@/shared/ui/useScreenReaderEnabled';
 import { Txt } from '@/shared/ui/Txt';
 import { logScreenRender, PERF_DEBUG } from '@/shared/debug/renderTimer';
-import { useDashboardPreferences } from '@/features/settings';
+import { BackgroundJobsHeaderItem, useDashboardPreferences } from '@/features/settings';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { navigateTo } from '@/shared/app/navigation';
 import { releaseSplash } from '@/shared/app/splash';
@@ -615,7 +615,7 @@ function FeedScreenContent() {
         hintTextColor: textSecondary,
         headerIconColor: textPrimary,
       },
-      headerRight: () => <TabHeaderActions />,
+      headerRight: () => <TabHeaderActions trailing={<BackgroundJobsHeaderItem />} />,
     }),
     [t, isDark, textPrimary, textSecondary, openPanel, submitSearch, closeSearch]
   );

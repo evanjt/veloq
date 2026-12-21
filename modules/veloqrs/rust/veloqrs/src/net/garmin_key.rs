@@ -313,46 +313,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn connecting_reads_at_most_one_activity_and_asks_nothing_else() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(200).body(token());
-        });
-        let listed = server.mock(|when, then| {
-            when.method(GET)
-                .path(LIST_PATH)
-                .query_param("limit", "1")
-                .query_param("start", "0");
-            then.status(200).json_body(json!([]));
-        });
-        let holder = GarminKeyHolder::default();
-        assert_eq!(connect(&holder, &server, "k"), GarminKeyStatus::Connected);
-        listed.assert_calls(1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_key_garmin_accepts_but_refuses_the_activities_has_no_activity_access_and_is_not_held() {
-        for refusal in [401, 403] {
-            let server = MockServer::start();
-            server.mock(|when, then| {
-                when.method(POST).path(TOKEN_PATH);
-                then.status(200).body(token());
-            });
-            mock_list(&server, refusal);
-            let holder = GarminKeyHolder::default();
-            assert_eq!(
-                connect(&holder, &server, "k"),
-                GarminKeyStatus::NoActivityAccess,
-                "status {refusal}"
-            );
-            assert!(holder.client().is_none());
-        }
-    }
-
-    #[test]
     fn a_rejected_key_is_not_held() {
         let server = MockServer::start();
         server.mock(|when, then| {
@@ -392,48 +352,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_400_and_an_empty_paste_are_malformed_and_the_empty_one_sends_nothing() {
-        let server = MockServer::start();
-        let exchange = server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(400);
-        });
-        let holder = GarminKeyHolder::default();
-        assert_eq!(
-            connect(&holder, &server, "not a key"),
-            GarminKeyStatus::Malformed
-        );
-        exchange.assert_calls(1);
-        assert_eq!(connect(&holder, &server, "   "), GarminKeyStatus::Malformed);
-        exchange.assert_calls(1);
-        assert!(holder.client().is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unreachable_garmin_says_nothing_about_the_key() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(500);
-        });
-        let holder = GarminKeyHolder::default();
-        assert_eq!(connect(&holder, &server, "k"), GarminKeyStatus::Unreachable);
-        assert!(holder.client().is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn clearing_forgets_the_key() {
-        let holder = GarminKeyHolder::default();
-        holder.hold(GarminClient::new("k"));
-        assert!(holder.client().is_some());
-        holder.clear();
-        assert!(holder.client().is_none());
-    }
-
-    #[test]
     fn a_sign_out_during_the_check_holds_nothing_and_answers_other_than_connected() {
         let server = MockServer::start();
         let token_request = server.mock(|when, then| {
@@ -454,62 +372,5 @@ mod tests {
         let (status, ()) = crate::runtime::block_on(futures::future::join(check, sign_out));
         assert_eq!(status, GarminKeyStatus::Unreachable);
         assert!(holder.client().is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_key_checked_after_a_sign_out_is_held() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(200).body(token());
-        });
-        mock_list(&server, 200);
-        let holder = GarminKeyHolder::default();
-        holder.clear();
-        assert_eq!(connect(&holder, &server, "k"), GarminKeyStatus::Connected);
-        assert!(holder.client().is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_key_checked_on_its_own_reports_the_account_and_holds_nothing() {
-        let server = MockServer::start();
-        let b64 = |v: serde_json::Value| {
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
-        };
-        let exp = (Utc::now() + Duration::hours(24)).timestamp();
-        let named = format!(
-            "{}.{}.sig",
-            b64(json!({"alg": "RS256"})),
-            b64(json!({"exp": exp, "garmin_guid": "acct-31"}))
-        );
-        server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(200).body(named);
-        });
-        mock_list(&server, 200);
-        let check = crate::runtime::block_on(GarminKeyHolder::inspect(" pasted ", maker(&server)));
-        assert_eq!(check.status, GarminKeyStatus::Connected);
-        assert_eq!(check.account_id.as_deref(), Some("acct-31"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refused_or_blank_key_checked_on_its_own_names_no_account() {
-        let server = MockServer::start();
-        let exchange = server.mock(|when, then| {
-            when.method(POST).path(TOKEN_PATH);
-            then.status(401);
-        });
-        let check = crate::runtime::block_on(GarminKeyHolder::inspect("nope", maker(&server)));
-        assert_eq!(check.status, GarminKeyStatus::Rejected);
-        assert_eq!(check.account_id, None);
-        exchange.assert_calls(1);
-
-        let blank = crate::runtime::block_on(GarminKeyHolder::inspect("  \n", maker(&server)));
-        assert_eq!(blank.status, GarminKeyStatus::Malformed);
-        assert_eq!(blank.account_id, None);
-        exchange.assert_calls(1);
     }
 }

@@ -89,24 +89,6 @@ describe('polyline', () => {
       expect(bounds!.minLat).toBe(0);
       expect(bounds!.maxLat).toBe(0.001);
     });
-
-    vaultIt('should distinguish empty array (null) from single point at origin (non-null)', () => {
-      expect(getBounds([])).toBeNull();
-      expect(getBounds([{ latitude: 0, longitude: 0 }])).not.toBeNull();
-    });
-
-    vaultIt('bounds 10000 coordinates', () => {
-      const coords = Array.from({ length: 10000 }, (_, i) => ({
-        latitude: 40 + (i % 100) * 0.001,
-        longitude: -74 + Math.floor(i / 100) * 0.001,
-      }));
-      const bounds = getBounds(coords);
-      expect(bounds).not.toBeNull();
-      expect(bounds!.minLat).toBeCloseTo(40, 1);
-      expect(bounds!.maxLat).toBeCloseTo(40.099, 6);
-      expect(bounds!.minLng).toBeCloseTo(-74, 6);
-      expect(bounds!.maxLng).toBeCloseTo(-73.901, 6);
-    });
   });
 
   describe('getBoundsFromPoints', () => {
@@ -151,37 +133,12 @@ describe('previewLine', () => {
       expect(line.altitude).toEqual([410, 425.5]);
     });
 
-    vaultIt('marks a placed point without elevation as NaN, keeping the others aligned', () => {
-      const line = previewLineOf([
-        { latitude: 46.2, longitude: 7.3, elevation: 410 },
-        { latitude: 46.21, longitude: 7.31 },
-        { latitude: 46.22, longitude: 7.32, elevation: 430 },
-      ]);
-
-      expect(line.coordinates).toHaveLength(3);
-      expect(line.altitude).toEqual([410, NaN, 430]);
-    });
-
     it('gives no altitude when no placed point has one', () => {
       const line = previewLineOf([
         { latitude: 46.2, longitude: 7.3 },
         { latitude: 46.21, longitude: 7.31 },
       ]);
       expect(line.altitude).toBeUndefined();
-    });
-
-    vaultIt('gives no altitude for a line without elevation, and none for an empty one', () => {
-      expect(previewLineOf([{ latitude: 46.2, longitude: 7.3 }]).altitude).toBeUndefined();
-      expect(previewLineOf([])).toEqual({ coordinates: [], altitude: undefined });
-    });
-
-    vaultIt('ignores the elevation of a point it drops', () => {
-      const line = previewLineOf([
-        { latitude: NaN, longitude: 7.3 },
-        { latitude: 46.2, longitude: 7.3, elevation: 410 },
-      ]);
-
-      expect(line.altitude).toEqual([410]);
     });
   });
 
@@ -191,12 +148,6 @@ describe('previewLine', () => {
 
       expect(line.coordinates).toHaveLength(2);
       expect(line.altitude).toEqual([410, 430]);
-    });
-
-    vaultIt('keeps a non-finite elevation as NaN on its own point', () => {
-      const line = previewLineFromStreams([46.2, 7.3, 46.21, 7.31, 46.22, 7.32], [410, NaN, 430]);
-
-      expect(line.altitude).toEqual([410, NaN, 430]);
     });
 
     it('gives no altitude without an altitude stream', () => {

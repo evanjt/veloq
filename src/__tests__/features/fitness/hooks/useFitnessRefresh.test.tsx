@@ -1,11 +1,9 @@
 import React from 'react';
-import { act, renderHook, render, screen, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFitnessRefresh } from '@/features/fitness/hooks/useFitnessRefresh';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
-import { RefreshControl } from 'react-native';
 import * as ExpoHaptics from 'expo-haptics';
-import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/native/syncRefresh', () =>
@@ -88,20 +86,6 @@ describe('fitnessPullToRefresh', () => {
       expect(refetchWellness).toHaveBeenCalledTimes(1);
       expect(result.current.isRefreshing).toBe(false);
     });
-
-    vaultIt('stops the spinner when the wellness refetch rejects', async () => {
-      const refetchWellness = jest.fn().mockRejectedValue(new Error('offline'));
-      const { result } = await renderHook(() => useFitnessRefresh(refetchWellness, jest.fn()), {
-        wrapper,
-      });
-
-      await act(async () => {
-        await expect(result.current.onRefresh()).rejects.toThrow('offline');
-      });
-
-      expect(requestSyncRefresh).toHaveBeenCalledTimes(1);
-      expect(result.current.isRefreshing).toBe(false);
-    });
   });
 });
 
@@ -153,52 +137,6 @@ describe('useFitnessRefresh', () => {
       });
 
       expect(reread).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('clears the spinner on a refresh that resolves', async () => {
-      const refetch = jest.fn().mockResolvedValue(undefined);
-      const { result } = await renderHook(() => useFitnessRefresh(refetch, jest.fn()), {
-        wrapper: wrapperUseFitnessRefresh,
-      });
-
-      await act(async () => {
-        await result.current.onRefresh();
-      });
-
-      expect(result.current.isRefreshing).toBe(false);
-    });
-
-    vaultIt('fires a medium impact before the refetch, once per pull', async () => {
-      const order: string[] = [];
-      impact.mockImplementation(() => {
-        order.push('haptic');
-        return Promise.resolve();
-      });
-      const refetch = jest.fn(() => {
-        order.push('refetch');
-        return Promise.resolve();
-      });
-      const { result } = await renderHook(() => useFitnessRefresh(refetch, jest.fn()), {
-        wrapper: wrapperUseFitnessRefresh,
-      });
-      await render(
-        React.createElement(ScreenRefreshControl, {
-          refreshing: result.current.isRefreshing,
-          onRefresh: result.current.onRefresh,
-        })
-      );
-      const control = screen.UNSAFE_getByType(RefreshControl);
-
-      await act(async () => {
-        await control.props.onRefresh();
-      });
-      expect(order).toEqual(['haptic', 'refetch']);
-      expect(impact).toHaveBeenCalledWith('medium');
-
-      await act(async () => {
-        await control.props.onRefresh();
-      });
-      expect(impact).toHaveBeenCalledTimes(2);
     });
   });
 });

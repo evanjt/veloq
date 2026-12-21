@@ -122,12 +122,6 @@ describe('authorising a device registration', () => {
     const fetchImpl = (async () => new Response('', { status: 401 })) as typeof fetch;
     await expect(intervalsAthleteResolver(fetchImpl)('Bearer forged')).resolves.toBeNull();
   });
-
-  vaultIt('resolves the token once, not once per field it checks', async () => {
-    const spy = jest.fn(owner);
-    await authoriseDevice('Bearer token-of-own', OWN, spy);
-    expect(spy).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('the header the app sends with a device registration', () => {

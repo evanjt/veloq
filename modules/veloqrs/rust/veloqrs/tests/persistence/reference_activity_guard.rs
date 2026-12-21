@@ -10,7 +10,7 @@ use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::VeloqError;
 use veloqrs::objects::activities::ActivityManager;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::persistence::with_persistent_engine;
 use veloqrs::sections::CreateSectionParams;
 
@@ -32,7 +32,9 @@ fn track() -> Vec<GpsPoint> {
 /// One custom section cut from `rep`, and one plain activity beside it.
 /// Both activities are older than any retention window under test.
 fn seed(path: &Path) -> String {
-    assert!(persistent_engine_init(path.to_str().unwrap().to_string()));
+    assert!(persistent_engine_init_without_owed_work(
+        path.to_str().unwrap().to_string()
+    ));
     let section_id = with_persistent_engine(|engine| {
         for id in ["rep", "plain"] {
             engine
@@ -128,35 +130,4 @@ fn a_section_anchor_that_differs_from_its_representative_refuses_deletion() {
         Err(VeloqError::ReferenceActivity { msg }) => assert!(msg.contains(&section_id)),
         other => panic!("the source anchor was not refused: {other:?}"),
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_geometry_version_with_a_stored_line_does_not_refuse_deletion() {
-    let _serial_state = crate::serial_state();
-    let _g = serial();
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("version.db");
-    let section_id = seed(&path);
-
-    let db = rusqlite::Connection::open(&path).expect("raw open");
-    db.execute(
-        "UPDATE sections SET source_activity_id = NULL, representative_activity_id = 'plain'
-         WHERE id = ?1",
-        [&section_id],
-    )
-    .expect("move the section off the ride");
-    db.execute(
-        "INSERT INTO section_geometry (section_id, version, blob, rep_activity_id)
-         VALUES (?1, 99, x'0102', 'rep')",
-        [&section_id],
-    )
-    .expect("a self-contained version cut from the ride");
-    drop(db);
-
-    let manager = ActivityManager::new();
-    assert!(
-        manager.remove("rep".to_string()).is_ok(),
-        "a version whose line is stored does not depend on the ride"
-    );
 }

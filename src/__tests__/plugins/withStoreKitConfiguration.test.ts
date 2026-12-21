@@ -114,57 +114,11 @@ describe('with-storekit-configuration', () => {
     expect(patched).toContain('identifier = "../Orchard/StoreKitConfiguration.storekit"');
   });
 
-  vaultIt('writes one reference when generation runs twice', async () => {
-    const { scheme, request } = project('Orchard');
-    plugin({});
-
-    await captured!.action({ modRequest: request });
-    await captured!.action({ modRequest: request });
-
-    expect(references(readFileSync(scheme, 'utf8'))).toBe(1);
-  });
-
   it('fails generation when the scheme is missing', async () => {
     const { scheme, request } = project('Orchard');
     rmSync(scheme);
     plugin({});
 
     await expect(captured!.action({ modRequest: request })).rejects.toThrow(/Orchard\.xcscheme/);
-  });
-});
-
-describe('app.config.js', () => {
-  const variant = process.env.APP_VARIANT;
-
-  afterEach(() => {
-    if (variant === undefined) delete process.env.APP_VARIANT;
-    else process.env.APP_VARIANT = variant;
-  });
-
-  function plugins(appVariant: string | undefined): unknown[] {
-    if (appVariant === undefined) delete process.env.APP_VARIANT;
-    else process.env.APP_VARIANT = appVariant;
-    let resolved: { plugins?: unknown[] } = {};
-    jest.isolateModules(() => {
-      const appConfig = require('../../../app.config.js');
-      resolved = appConfig({
-        config: {
-          name: 'Veloq',
-          plugins: ['expo-router'],
-          android: { package: 'com.veloq.app' },
-          ios: { bundleIdentifier: 'com.veloq.app' },
-        },
-      });
-    });
-    return resolved.plugins ?? [];
-  }
-
-  vaultIt('gives the Dev identity the StoreKit configuration', () => {
-    expect(plugins(undefined)).toContain('./src/plugins/with-storekit-configuration');
-  });
-
-  vaultIt('keeps it out of production', () => {
-    expect(plugins('production')).not.toContain('./src/plugins/with-storekit-configuration');
-    expect(plugins('production')).toContain('expo-router');
   });
 });

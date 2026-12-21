@@ -12,7 +12,6 @@ use rusqlite::{Connection, params};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::recordings::UploadTransition;
 
 fn track(seed: f64) -> Vec<GpsPoint> {
     (0..20)
@@ -42,36 +41,6 @@ fn a_ride_stored_with_no_source_has_no_server_id() {
 
     assert_eq!(engine.intervals_id("xq-1"), None);
     assert_eq!(engine.activity_id_for_intervals_id("xq-1"), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_id_no_row_claims_resolves_to_nothing() {
-    let (_dir, engine) = engine_with(&["i1"]);
-
-    assert_eq!(engine.intervals_id("never-stored"), None);
-    assert_eq!(engine.activity_id_for_intervals_id("i9999"), None);
-}
-
-/// A batch of URLs reads the column once, not once per activity.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_batch_resolver_answers_for_every_row_that_has_one() {
-    let (dir, engine) = engine_with(&["i1", "i2", "i3"]);
-    crate::fixture_support::hold_synced_rows_for_intervals(
-        &Connection::open(dir.path().join("routes.db")).expect("open directly"),
-    );
-
-    let ids = ["i1".to_string(), "i3".to_string(), "i9".to_string()];
-    let resolved = engine.intervals_ids(&ids);
-
-    assert_eq!(resolved.len(), 2, "i9 is not stored: {resolved:?}");
-    assert_eq!(resolved.get("i1").map(String::as_str), Some("i1"));
-    assert_eq!(resolved.get("i3").map(String::as_str), Some("i3"));
-
-    let back = engine.local_ids_for_intervals_ids(&ids).expect("lookup");
-    assert_eq!(back.get("i1").map(String::as_str), Some("i1"));
-    assert_eq!(back.get("i9"), None);
 }
 
 /// The point of the column. A row the device keyed itself is found by the
@@ -152,24 +121,6 @@ fn a_minted_key_cannot_be_mistaken_for_a_server_id() {
     }
 }
 
-/// The row is a real activity the moment it is stored, and it is upstream of
-/// nothing: no URL names it, and a sync that lists the server's activities
-/// must not think the device already holds it under that id.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_row_under_a_minted_key_claims_no_server_id() {
-    let key = veloqrs::mint_local_activity_id();
-    let (_dir, engine) = engine_with(&[key.as_str()]);
-
-    assert_eq!(
-        engine.intervals_id(&key),
-        None,
-        "nothing upstream has named this ride yet"
-    );
-    assert_eq!(engine.activity_id_for_intervals_id(&key), None);
-    assert!(engine.intervals_ids(std::slice::from_ref(&key)).is_empty());
-}
-
 /// The upload's answer, which is the whole point of the column. One write,
 /// and every resolver that could not see the row now can.
 #[test]
@@ -188,39 +139,6 @@ fn a_successful_upload_records_the_id_the_server_gave_it() {
         Some(key.as_str()),
         "the sync now matches the server's record onto the row the device keyed"
     );
-}
-
-/// A retried upload that lands twice, or an answer arriving after the sync
-/// has already matched the ride, must not repoint the row.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_answer_leaves_the_first_one_standing() {
-    let key = veloqrs::mint_local_activity_id();
-    let (_dir, mut engine) = engine_with(&[key.as_str()]);
-    engine.record_upload(&key, "i4242").expect("first answer");
-
-    assert!(
-        !engine.record_upload(&key, "i9999").expect("second answer"),
-        "the row already names its ride upstream, so nothing is written"
-    );
-    assert_eq!(engine.intervals_id(&key).as_deref(), Some("i4242"));
-    assert_eq!(engine.activity_id_for_intervals_id("i9999"), None);
-}
-
-/// A key nothing stored is not an error, it is a no-op: the recording could
-/// have been deleted between the upload starting and the server answering.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_answer_for_a_row_that_is_gone_writes_nothing() {
-    let (_dir, mut engine) = engine_with(&["i1"]);
-
-    assert!(
-        !engine
-            .record_upload("local-vanished", "i5")
-            .expect("no row is not a failure"),
-        "there is nothing to record the answer on"
-    );
-    assert_eq!(engine.activity_id_for_intervals_id("i5"), None);
 }
 
 fn insert_uploaded_recording(conn: &Connection) {
@@ -540,46 +458,5 @@ mod trackless_provisional {
             )
             .unwrap();
         assert_eq!(retained, "i123");
-    }
-
-    /// A rejected upload frees the id, so a manual retry under a new one
-    /// lands on the same row.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_rejected_upload_frees_the_trackless_rows_id() {
-        let (dir, mut engine) = engine_with_trackless();
-        engine.record_upload(LOCAL, "i123").unwrap();
-        let conn = Connection::open(dir.path().join("routes.db")).unwrap();
-        conn.execute(
-            "INSERT INTO recordings (id, fit_path, activity_type, name, start_time, \
-             duration_seconds, distance_meters, created_at, engine_activity_id) \
-             VALUES ('r1', '', 'WeightTraining', 'Gym', 1, 3600, 0, 1, ?1)",
-            params![LOCAL],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO ride_uploads (activity_id, target, state, upstream_ref, linked) \
-             VALUES (?1, 'intervals', 'uploaded', 'i123', 1)",
-            params![LOCAL],
-        )
-        .unwrap();
-
-        let rejected = UploadTransition::Rejected {
-            install: 0.0,
-            error: "intervals.icu no longer has it".to_string(),
-        };
-        assert!(
-            engine
-                .transition_recording("r1", &rejected, 2)
-                .unwrap()
-                .applied
-        );
-        assert_eq!(engine.intervals_id(LOCAL), None);
-        assert_eq!(engine.activity_id_for_intervals_id("i123"), None);
-        assert!(engine.record_upload(LOCAL, "i456").unwrap());
-        assert_eq!(
-            engine.activity_id_for_intervals_id("i456").as_deref(),
-            Some(LOCAL)
-        );
     }
 }

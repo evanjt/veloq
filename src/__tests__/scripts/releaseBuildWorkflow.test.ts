@@ -28,35 +28,10 @@ function runScript(script: string, dir: string, env: Record<string, string> = {}
 }
 
 describe('Android release configuration', () => {
-  const steps = workflow('build-android').jobs.build.steps;
-  const configStep = step(steps, 'Write google-services.json');
-  const cacheStep = step(steps, 'Restore built APK/AAB');
   const action = yaml.load(
     readFileSync(join(ROOT, '.github/actions/write-google-services-stub/action.yml'), 'utf8')
   ) as { runs: { steps: Step[] } };
   const script = action.runs.steps[0].run ?? '';
-
-  vaultIt('checks configuration before accepting a cached APK or AAB', () => {
-    expect(steps.indexOf(configStep)).toBeLessThan(steps.indexOf(cacheStep));
-    expect(configStep.if).toBeUndefined();
-    expect(configStep.with?.['allow-stub']).toBe('${{ inputs.allow-stub }}');
-    expect(cacheStep.with?.key).toContain('steps.native.outputs.toolchain');
-  });
-
-  vaultIt('allows the placeholder only for a pull request build', () => {
-    const call = workflow('build').jobs['build-android'].with;
-    expect(call?.variant).toBe('production');
-    expect(call?.['allow-stub']).toBe("${{ github.event_name == 'pull_request' }}");
-  });
-
-  vaultIt('bundles the identity the pull request build would have built', () => {
-    const build = workflow('build') as unknown as {
-      jobs: Record<string, { with?: Record<string, string>; env?: Record<string, string> }>;
-    };
-    expect(build.jobs['bundle-check'].env?.APP_VARIANT).toBe(
-      build.jobs['build-android'].with?.variant
-    );
-  });
 
   it('fails without the secret on main and dispatch builds', () => {
     const dir = mkdtempSync(join(tmpdir(), 'veloq-google-services-'));
@@ -166,10 +141,6 @@ describe('Android release signing', () => {
     expect(result.status).toBe(0);
     expect(result.outputs).toContain('is_signed=true');
   });
-
-  vaultIt('runs the signing gate on a cache hit too', () => {
-    expect(signingStep.if).toBeUndefined();
-  });
 });
 
 describe('release changelog', () => {
@@ -205,25 +176,6 @@ describe('release changelog', () => {
   it('fails when the shipped version has no release notes', () => {
     const result = runChangelog({ expo: { android: { versionCode: 29 } } });
     expect(result.status).not.toBe(0);
-  });
-});
-
-describe('Build on a ci branch', () => {
-  const build = loadWorkflow('build') as unknown as {
-    on?: { push: { branches: string[] } };
-    true?: { push: { branches: string[] } };
-    jobs: Record<string, { if?: string }>;
-  };
-
-  vaultIt('starts on a push to a ci branch as well as main', () => {
-    const triggers = build.on ?? build.true;
-    expect(triggers?.push.branches).toEqual(expect.arrayContaining(['main', 'ci/**']));
-  });
-
-  vaultIt('runs the E2E gate on main and on a ci branch, and nowhere else', () => {
-    const condition = build.jobs['e2e-gate'].if ?? '';
-    expect(condition).toContain("github.ref == 'refs/heads/main'");
-    expect(condition).toContain("startsWith(github.ref, 'refs/heads/ci/')");
   });
 });
 

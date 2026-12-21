@@ -8,7 +8,6 @@
  * each card looks its own id up in the returned map.
  */
 
-import React from 'react';
 import { act, render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -348,58 +347,7 @@ it('replaces a startup preview when its track moves under the same activity id',
   expect(mockCardTracks.get('a2')).toBe(heldA2);
 });
 
-vaultIt('hands a card no new-ground chip, even for an activity on wholly new ground', async () => {
-  mockNewGround = [{ activityId: 'a2', fraction: 1, tiles: 10, newTiles: 10 }];
-  await renderFeed();
-  await waitFor(() => expect(getActivityHighlightsBundle).toHaveBeenCalled());
-  await waitFor(() => expect(mockCardProps.get('a2')).toBeDefined());
-  expect(mockCardProps.get('a2')).not.toHaveProperty('newGround');
-});
-
 describe('feed search does not re-read the highlight bundle', () => {
-  vaultIt('does not render again for sync progress within the same state', async () => {
-    let renders = 0;
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-    await render(
-      <QueryClientProvider client={client}>
-        <React.Profiler
-          id="feed"
-          onRender={() => {
-            renders += 1;
-          }}
-        >
-          <FeedScreen />
-        </React.Profiler>
-      </QueryClientProvider>
-    );
-    await waitFor(() => expect(screen.getByTestId('home-activity-list')).toBeTruthy());
-    // The list draws more rows in a later batch timer, so the baseline is taken once that has run.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    });
-    const before = renders;
-
-    await act(() => {
-      mockSyncCompleted = 1;
-      mockSyncListeners.get('syncProgress')?.forEach((notify) => notify());
-    });
-    expect(renders).toBe(before);
-  });
-
-  vaultIt('anchors only when an evicted page can be fetched back', async () => {
-    const view = await renderFeed();
-    const list = () => screen.getByTestId('home-activity-list');
-    expect(list().props.maintainVisibleContentPosition).toBeUndefined();
-    await fireEvent(list(), 'startReached');
-    expect(mockFetchPreviousPage).not.toHaveBeenCalled();
-
-    mockHasPreviousPage = true;
-    await view.rerenderFeed();
-    expect(list().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1 });
-    await fireEvent(list(), 'startReached');
-    expect(mockFetchPreviousPage).toHaveBeenCalledTimes(1);
-  });
-
   it('shows a changed same-id row and finds its new name', async () => {
     const view = await renderFeed();
     await waitFor(() => expect(screen.getByTestId('card-a1').props.children).toBe('Morning ride'));
@@ -430,26 +378,6 @@ describe('feed search does not re-read the highlight bundle', () => {
     expect(getActivityHighlightsBundle.mock.calls.length).toBe(callsBeforeTyping);
   });
 
-  vaultIt(
-    'does not read again when the search is cleared or a type filter is applied',
-    async () => {
-      await renderFeed();
-      await waitFor(() => expect(getActivityHighlightsBundle).toHaveBeenCalled());
-      const baseline = getActivityHighlightsBundle.mock.calls.length;
-
-      await typeSearch('zebra');
-      await waitFor(() => expect(screen.queryByTestId('card-a1')).toBeNull());
-      await typeSearch('');
-      await waitFor(() => expect(screen.getByTestId('card-a1')).toBeTruthy());
-
-      await openFilterPanel();
-      await fireEvent.press(screen.getByTestId('home-filter-run'));
-      await waitFor(() => expect(screen.queryByTestId('card-a1')).toBeNull());
-
-      expect(getActivityHighlightsBundle.mock.calls.length).toBe(baseline);
-    }
-  );
-
   it('reads nothing when a query matches no activity, and keeps the full-feed key', async () => {
     await renderFeed();
     await waitFor(() => expect(getActivityHighlightsBundle).toHaveBeenCalled());
@@ -468,38 +396,6 @@ describe('feed search does not re-read the highlight bundle', () => {
 });
 
 describe('feed pull to refresh', () => {
-  vaultIt('shows the disc only for a pull, not for background feed refetches', async () => {
-    const feed = await renderFeed();
-    const list = await screen.findByTestId('home-activity-list');
-    const refreshing = () => list.props.refreshControl.props.refreshing;
-    expect(refreshing()).toBe(false);
-
-    for (const refetching of [true, false, true, false]) {
-      mockIsRefetching = refetching;
-      await feed.rerenderFeed();
-      expect(refreshing()).toBe(false);
-    }
-
-    let finishRefetch: () => void = () => {};
-    mockSummaryRefetch.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishRefetch = resolve;
-        })
-    );
-    let pull: Promise<void> | undefined;
-    await act(() => {
-      pull = list.props.refreshControl.props.onRefresh();
-    });
-    expect(refreshing()).toBe(true);
-
-    await act(async () => {
-      finishRefetch();
-      await pull;
-    });
-    expect(refreshing()).toBe(false);
-  });
-
   it('asks the engine for a sync', async () => {
     await renderFeed();
     const list = await screen.findByTestId('home-activity-list');

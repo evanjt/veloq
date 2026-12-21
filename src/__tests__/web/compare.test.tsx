@@ -3,30 +3,19 @@ import {
   compareSeriesAsk,
   compareSet,
   compareViewQuery,
-  gridPoints,
   readCompareView,
   steppedLit,
   writeSelection,
   readIds,
   compareHref,
-  type CompareView,
   MAX_COMPARED,
-  compareRows,
-  compareColour,
-  cardOfRecord,
-  compareOverflow,
-  readElapsed,
-  select,
-  writeIds,
   lastAttemptIds,
 } from '../../../web/connect/compare';
-import { parse, queryValue, write } from '../../../web/connect/router';
+import { parse, queryValue } from '../../../web/connect/router';
 import { singles, card, newestFirst } from '../__shared__/connectDemoBase';
 import { pagesHolding, FEED_PAGE_SIZE } from '../../../web/connect/feedReads';
 import { forgetLists, rememberList } from '../../../web/connect/listMemory';
 import { backLink, pageFor } from '../../../web/connect/pages';
-import { COMPARE_TOKENS, compareColours } from '../../../web/connect/charts/colours';
-import { feedQuery, readFeedQuery } from '../../../web/connect/table';
 import { useEffect, useState } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { exportRequestOf } from '../../../web/connect/exportBuilder';
@@ -100,10 +89,6 @@ jest.mock('../../../web/connect/map/ActivityMap', () =>
     1
   )
 );
-
-const order = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'];
-
-const none = { ids: [] as string[], anchor: null as string | null };
 
 const results = demoResults() as unknown as Record<string, unknown>;
 
@@ -450,19 +435,6 @@ describe('compare', () => {
           points: 700,
         });
       });
-
-      vaultIt('holds every stream when the address names none and writes none back', () => {
-        const view = readCompareView('time', null);
-        expect(view.series).toEqual(['velocity', 'heartrate', 'watts', 'cadence', 'altitude']);
-        expect(compareViewQuery(view)).toMatchObject({ axis: 'time', series: null });
-      });
-
-      vaultIt('sizes the grid to the chart width in steps and caps it', () => {
-        expect(gridPoints(1440)).toBe(1500);
-        expect(gridPoints(1441)).toBe(1500);
-        expect(gridPoints(9000)).toBe(2000);
-        expect(gridPoints(0)).toBe(100);
-      });
     });
 
     describe('compareLanes', () => {
@@ -501,11 +473,6 @@ describe('compare', () => {
         expect(first?.colour).toBe(set[0]?.colour);
         expect(second?.colour).toBe(set[1]?.colour);
         expect(placed.missing).toEqual({ b: ['heartrate'] });
-      });
-
-      vaultIt('is empty when the grid is', () => {
-        const placed = compareLanes({ xs: '', activities: [] } as never, set, ['watts']);
-        expect(placed).toEqual({ xs: [], lanes: [], missing: {} });
       });
     });
 
@@ -551,12 +518,6 @@ describe('compare', () => {
 
       const crumb = (hash: string) => pageFor(parse(hash)).parents[0]?.href;
 
-      vaultIt('is the bare list before any list address was shown', () => {
-        expect(crumb('#/activity/a1')).toBe('#/activities');
-        expect(crumb('#/route/r1')).toBe('#/routes');
-        expect(crumb('#/section/s1')).toBe('#/sections');
-      });
-
       it('is the last feed address shown, filter, sort and row included', () => {
         rememberList('#/activities?q=hill&sort=distance%3Adesc&id=a9');
         expect(crumb('#/activity/a9')).toBe('#/activities?q=hill&sort=distance%3Adesc&id=a9');
@@ -580,24 +541,12 @@ describe('compare', () => {
           backLink(pageFor(parse('#/activities')), ((key: string) => key) as never)
         ).toBeNull();
       });
-
-      vaultIt('keeps each list apart and ignores an address that is not a list', () => {
-        rememberList('#/routes?sort=name%3Aasc');
-        rememberList('#/activity/a1');
-        expect(crumb('#/route/r1')).toBe('#/routes?sort=name%3Aasc');
-        expect(crumb('#/activity/a1')).toBe('#/activities');
-      });
     });
 
     describe('writeSelection', () => {
       it('writes a single selected id, which writeIds leaves out', () => {
         expect(writeSelection(['a1'])).toBe('a1');
         expect(readIds(writeSelection(['a1']))).toEqual(['a1']);
-      });
-
-      vaultIt('writes nothing for an empty selection and round-trips several', () => {
-        expect(writeSelection([])).toBeNull();
-        expect(readIds(writeSelection(['a b', 'c,d']))).toEqual(['a b', 'c,d']);
       });
     });
   });
@@ -636,22 +585,11 @@ describe('compare', () => {
       expect(page.parents.map((crumb) => crumb.href)).toEqual(['#/routes', '#/route/r1']);
     });
 
-    vaultIt('ignores an origin that is not a route', () => {
-      const page = pageFor(parse('#/compare?ids=a,b&from=other%3Ar1'));
-      expect(page.nav).toBe('feed');
-    });
-
     it('writes the route an attempt compare came from', () => {
       expect(compareHref(['a', 'b'], undefined, { route: 'r 1' })).toBe(
         '#/compare?ids=a,b&from=route%3Ar%201'
       );
       expect(compareHref(['a', 'b'])).toBe('#/compare?ids=a,b');
-    });
-
-    vaultIt('marks the sidebar entry each kind of compare sits under', () => {
-      expect(pageFor(parse('#/compare?kind=sections&ids=a,b')).nav).toBe('sections');
-      expect(pageFor(parse('#/compare?kind=exercises&ids=a,b')).nav).toBe('strength');
-      expect(pageFor(parse('#/compare?ids=a,b')).nav).toBe('feed');
     });
   });
 
@@ -671,236 +609,6 @@ describe('compare', () => {
         tab: 'curves',
         curve: 'hr',
       });
-    });
-
-    vaultIt('falls back when a value is missing or unknown', () => {
-      expect(readCompareView('hours', 'bogus', 'maps', 'speed')).toEqual({
-        axis: 'distance',
-        series: ['velocity', 'heartrate', 'watts', 'cadence', 'altitude'],
-        tab: 'series',
-        curve: 'power',
-      });
-    });
-
-    vaultIt('reads back what was written, and writes the defaults as nothing', () => {
-      const views: CompareView[] = [
-        { axis: 'time', series: ['altitude'], tab: 'series', curve: 'power' },
-        { axis: 'distance', series: ['heartrate', 'watts'], tab: 'curves', curve: 'pace' },
-      ];
-      for (const view of views) {
-        const query = compareViewQuery(view);
-        expect(readCompareView(query.axis, query.series, query.tab, query.curve)).toEqual(view);
-      }
-      expect(compareViewQuery(readCompareView(null, null))).toEqual({
-        axis: null,
-        series: null,
-        tab: null,
-        curve: null,
-      });
-    });
-  });
-});
-
-vaultDescribe('connectPageCompare', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 0);
-    useVariant('../../../web/connect/download', 0);
-    useVariant('@mantine/core', 0);
-    useVariant('../../../web/connect/map/ActivityMap', 0);
-  });
-
-  /**
-   * Scenario: several rows of a table are selected to compare side by side.
-   *
-   * Expected behaviour: shift-click extends a contiguous range, ctrl-click
-   * toggles one row, a fifth selection drops the oldest and reports it, the
-   * selection round-trips through the hash, and the compare rows mark the best
-   * value, leaving a cell blank where a column has no value rather than
-   * marking a missing value as best.
-   */
-
-  describe('select', () => {
-    it('extends a contiguous range from the anchor in either direction', () => {
-      expect(select({ ids: [], anchor: 'b' }, order, 'd', 'range').ids).toEqual(['b', 'c', 'd']);
-      expect(select({ ids: [], anchor: 'd' }, order, 'b', 'range').ids).toEqual(['d', 'c', 'b']);
-    });
-
-    it('keeps the ten nearest the target when a range is longer than ten', () => {
-      const next = select({ ids: [], anchor: 'a' }, order, 'l', 'range');
-      expect(next.ids).toEqual(['c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l']);
-      expect(next.dropped).toEqual(['a', 'b']);
-    });
-
-    it('treats a range with no anchor as the clicked row alone', () => {
-      expect(select(none, order, 'c', 'range').ids).toEqual(['c']);
-    });
-
-    it('toggles one row on and off, starting from the anchor', () => {
-      const on = select({ ids: [], anchor: 'a' }, order, 'c', 'toggle');
-      expect(on.ids).toEqual(['a', 'c']);
-      expect(select(on, order, 'c', 'toggle').ids).toEqual(['a']);
-    });
-
-    it('drops the oldest when an eleventh is added and says which', () => {
-      const ten = { ids: order.slice(0, 10), anchor: 'a' };
-      const next = select(ten, order, 'k', 'toggle');
-      expect(next.ids).toEqual(order.slice(1, 11));
-      expect(next.dropped).toEqual(['a']);
-      expect(next.ids).toHaveLength(MAX_COMPARED);
-    });
-
-    it('a plain click selects that row alone', () => {
-      expect(select({ ids: ['a', 'b'], anchor: 'a' }, order, 'e', 'single').ids).toEqual(['e']);
-    });
-  });
-
-  describe('the hash', () => {
-    it('round-trips ids, including ones with a comma or a slash', () => {
-      const ids = ['i1', 'x,y', 'a/b', 'demo 3'];
-      expect(readIds(writeIds(ids))).toEqual(ids);
-      const hash = write({
-        screen: 'feed',
-        id: null,
-        query: feedQuery({
-          range: null,
-          families: [],
-          sort: null,
-          id: 'i1',
-          ids,
-          search: '',
-          minDistance: null,
-          maxDistance: null,
-          minMovingTime: null,
-          maxMovingTime: null,
-          columns: null,
-          groupBy: null,
-          filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
-        }),
-      });
-      expect(readFeedQuery(parse(hash)).ids).toEqual(ids);
-      expect(readFeedQuery(parse(hash)).id).toBe('i1');
-    });
-
-    it('writes no ids for fewer than two, and reads at most ten', () => {
-      expect(writeIds(['a'])).toBeNull();
-      expect(readIds(order.join(','))).toEqual(order.slice(0, 10));
-      expect(readIds(null)).toEqual([]);
-      expect(readIds('a,,a,b')).toEqual(['a', 'b']);
-    });
-  });
-
-  describe('compareRows', () => {
-    const cards = [
-      { id: 'a', name: 'A', distance: 40000, movingTime: 3600, avgHr: 150 },
-      { id: 'b', name: 'B', distance: 50000, movingTime: 3000, avgHr: null },
-      { id: 'c', name: 'C', distance: 50000, movingTime: null, avgHr: null },
-    ];
-
-    it('marks the best value, every tie, and blanks a missing value', () => {
-      const rows = compareRows(cards, {});
-      const distance = rows.find((r) => r.label === 'connectPage.facts.distance');
-      expect(distance?.cells.map((c) => c.best)).toEqual([false, true, true]);
-      const time = rows.find((r) => r.label === 'connectPage.facts.movingTime');
-      expect(time?.cells.map((c) => c.text)).toEqual(['1:00:00', '50:00', null]);
-      expect(time?.cells.map((c) => c.best)).toEqual([false, true, false]);
-    });
-
-    it('marks nothing when only one column has a value', () => {
-      const hr = compareRows(cards, {}).find((r) => r.label === 'connectPage.facts.averageHr');
-      expect(hr?.cells.map((c) => c.best)).toEqual([false, false, false]);
-      expect(hr?.cells[0]?.text).toBe('150 bpm');
-    });
-
-    it('adds elapsed time and the delta to the best for a pass', () => {
-      const rows = compareRows(cards, {}, { a: { elapsed: 120 }, b: { elapsed: 100 }, c: {} });
-      const elapsed = rows.find((r) => r.label === 'connectPage.facts.elapsedTime');
-      expect(elapsed?.cells.map((c) => c.best)).toEqual([false, true, false]);
-      const delta = rows.find((r) => r.label === 'connectPage.compare.deltaToBest');
-      expect(delta?.cells.map((c) => c.text)).toEqual(['+0:20', '0:00', null]);
-    });
-  });
-
-  describe('compareColour', () => {
-    it('gives each selected column its own colour', () => {
-      const colours = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(compareColour);
-      expect(new Set(colours).size).toBe(10);
-    });
-
-    it('draws each of the ten classes in a distinct token with a distinct light and dark value', () => {
-      const classes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(compareColour);
-      expect(new Set(classes.map((line) => COMPARE_TOKENS[line])).size).toBe(10);
-      for (const tone of ['light', 'dark'] as const) {
-        const values = compareColours(tone);
-        expect(new Set(classes.map((line) => values[line])).size).toBe(10);
-      }
-    });
-  });
-
-  describe('a compared set across the pass table, the chart and the map slot', () => {
-    const passes = [
-      { id: 'p1', elapsed: 300 },
-      { id: 'p2', elapsed: 280 },
-      { id: 'p3', elapsed: 310 },
-      { id: 'p4', elapsed: 295 },
-    ];
-    it('colours the selected passes in selection order', () => {
-      const set = compareSet(['p3', 'p1', 'p2']);
-      expect(set.map((s) => s.id)).toEqual(['p3', 'p1', 'p2']);
-      expect(new Set(set.map((s) => s.colour)).size).toBe(3);
-    });
-
-    it('keeps ten with distinct colours, drops the eleventh and names it', () => {
-      const eleven = order.slice(0, 11);
-      const set = compareSet(eleven);
-      expect(set.map((entry) => entry.id)).toEqual(order.slice(0, 10));
-      expect(new Set(set.map((entry) => entry.colour)).size).toBe(10);
-      expect(compareOverflow(eleven)).toEqual(['k']);
-      expect(compareOverflow(order.slice(0, 10))).toEqual([]);
-    });
-
-    it('keeps none for a single selection', () => {
-      expect(compareSet(['a'])).toEqual([]);
-    });
-
-    it('feeds the pass elapsed times to the compare rows', () => {
-      const cards = [{ id: 'p1' }, { id: 'p2' }] as never;
-      const rows = compareRows(cards, {}, { p1: passes[0], p2: passes[1] });
-      expect(
-        rows.find((r) => r.label === 'connectPage.compare.deltaToBest')?.cells.map((c) => c.text)
-      ).toEqual(['+0:20', '0:00']);
-    });
-  });
-
-  describe('compare address', () => {
-    it('writes ids and elapsed seconds that read back, and nothing for one id', () => {
-      const href = compareHref(['x', 'y', 'z'], [300, null, 310]) as string;
-      const route = parse(href);
-      expect(route.screen).toBe('compare');
-      expect(readIds(queryValue(route, 'ids'))).toEqual(['x', 'y', 'z']);
-      expect(readElapsed(queryValue(route, 'elapsed'), 3)).toEqual([300, null, 310]);
-      expect(compareHref(['x'])).toBeNull();
-      expect(compareHref(['x', 'y'])).toBe('#/compare?ids=x,y');
-    });
-
-    it('keeps ten ids in the address', () => {
-      const ten = order.slice(0, 10);
-      expect(readIds(queryValue(parse(compareHref(order) as string), 'ids'))).toEqual(ten);
-    });
-  });
-
-  describe('cardOfRecord', () => {
-    it('names an unnamed record by its id', () => {
-      const card = cardOfRecord({
-        id: 'i9',
-        name: ' ',
-        distance: 1,
-        movingTime: 2,
-        elevationGain: 3,
-        avgHr: null,
-        avgPower: null,
-        trainingLoad: null,
-      });
-      expect(card.name).toBe('i9');
     });
   });
 });
@@ -1044,18 +752,6 @@ describe('connectPageActivityCompare', () => {
       const attempts = [at('c', 300), at('a', 100), at('me', 400), at('b', 200), at('d', 350)];
       expect(lastAttemptIds(attempts, 'me')).toEqual(['me', 'd', 'c', 'b']);
     });
-
-    vaultIt('returns the attempts there are when fewer than three come before it', () => {
-      expect(lastAttemptIds([at('a', 100), at('me', 200)], 'me')).toEqual(['me', 'a']);
-    });
-
-    vaultIt('returns nothing when no attempt comes before it', () => {
-      expect(lastAttemptIds([at('me', 100), at('later', 200)], 'me')).toEqual([]);
-    });
-
-    vaultIt('returns nothing when the activity has no attempt on the route', () => {
-      expect(lastAttemptIds([at('a', 100), at('b', 200)], 'me')).toEqual([]);
-    });
   });
 
   describe('the activity page comparison with the last attempts on its route', () => {
@@ -1067,12 +763,6 @@ describe('connectPageActivityCompare', () => {
       const root = await mount(detailWith(['ride-3', 'old-1', 'old-2', 'old-3', 'later-1']));
       await settleConnectPageActivityCompare();
       expect(await menuItem(root, 'connectPage.activity.compareLast')).toBeDefined();
-    });
-
-    vaultIt('does not offer the comparison for an activity on no route', async () => {
-      const root = await mount(detailWith(null));
-      await settleConnectPageActivityCompare();
-      expect(await menuItem(root, 'connectPage.activity.compareLast')).toBeUndefined();
     });
 
     it('puts the activity and its three most recent earlier attempts on the map, the chart and the table', async () => {

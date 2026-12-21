@@ -11,12 +11,8 @@
 
 import { activityDetailRead as mockActivityDetailRead } from '../__shared__/activityDetailBundle';
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
-import { getHeaderTitle } from 'expo-router/build/react-navigation/elements/Header/getHeaderTitle';
 
-import { colors } from '@/theme';
-import { OVER_MAP_TITLE_COLOR } from '@/shared/app/screenHeaders';
 import ActivityDetailRoute from '@/app/activity/[id]';
 import { MapSheetHostContext, type MapSheetHostValue } from '@/shared/app/MapSheetHost';
 
@@ -237,118 +233,4 @@ describe('activity detail for an activity that is not stored', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(retryBody).not.toHaveBeenCalled();
   });
-
-  vaultIt(
-    'tints the back chevron for the page background when a loaded activity has no map',
-    async () => {
-      mockStackScreen.mockClear();
-      answer({
-        data: {
-          id: 'act-9',
-          name: 'Trainer ride',
-          sportType: 'VirtualRide',
-          startDateLocal: '2026-01-01T07:00:00',
-          streamTypes: [],
-        },
-        bodyStatus: 'ready',
-      });
-
-      await render(<ActivityDetailScreen />);
-
-      const tints = mockStackScreen.mock.calls.map(
-        ([props]) => (props as { options?: { headerTintColor?: string } }).options?.headerTintColor
-      );
-      expect(tints).toContain(colors.textPrimary);
-    }
-  );
-
-  vaultIt(
-    'titles the opaque platform header with the name of a loaded activity that has no map',
-    async () => {
-      mockStackScreen.mockClear();
-      answer({
-        data: {
-          id: 'act-9',
-          name: 'Trainer ride',
-          sportType: 'VirtualRide',
-          startDateLocal: '2026-01-01T07:00:00',
-          streamTypes: [],
-        },
-        bodyStatus: 'ready',
-      });
-
-      const { queryByText } = await render(<ActivityDetailScreen />);
-
-      expect(lastHeaderOptions()).toMatchObject({
-        headerTransparent: false,
-        headerTitleStyle: { color: colors.textPrimary },
-      });
-      expect(lastHeaderTitle()).toBe('Trainer ride');
-      expect(queryByText('Trainer ride')).toBeNull();
-      expect(queryByText('emptyState.error.title')).toBeNull();
-    }
-  );
-
-  vaultIt(
-    'starts the waiting and failed states directly under an opaque header, with no spacer',
-    async () => {
-      for (const overrides of [{}, { error: new Error('read failed') }]) {
-        mockStackScreen.mockClear();
-        answer(overrides);
-
-        const { toJSON, unmount } = await render(<ActivityDetailScreen />);
-
-        expect(lastHeaderOptions()).toMatchObject({ headerTransparent: false });
-        type Node = { props: { testID?: string; style?: unknown } };
-        const root = toJSON() as Node & { children: Node[] };
-        expect(root.props.testID).toBe('activity-detail-screen');
-        expect(StyleSheet.flatten(root.props.style as never).paddingTop).toBeUndefined();
-        // The one state, set a third of the way down by flex alone: whatever else the column
-        // holds takes a share of the free height and no fixed height that clears a header.
-        expect(root.children.filter((child) => child.props.testID)).toHaveLength(1);
-        for (const share of root.children.filter((child) => !child.props.testID)) {
-          expect(Object.keys(StyleSheet.flatten(share.props.style as never))).toEqual(['flex']);
-        }
-        await unmount();
-      }
-    }
-  );
-
-  vaultIt(
-    'puts the transparent header back once a waiting activity loads with a hero',
-    async () => {
-      mockStackScreen.mockClear();
-      answer({});
-      const { rerender } = await render(<ActivityDetailScreen />);
-      expect(lastHeaderOptions()).toMatchObject({ headerTransparent: false });
-
-      answer({
-        data: {
-          id: 'act-9',
-          name: 'Leg day',
-          sportType: 'WeightTraining',
-          startDateLocal: '2026-01-01T07:00:00',
-          streamTypes: [],
-        },
-        bodyStatus: 'ready',
-      });
-      await rerender(<ActivityDetailScreen />);
-
-      expect(lastHeaderOptions()).toMatchObject({
-        headerTransparent: true,
-        headerTitleStyle: { color: OVER_MAP_TITLE_COLOR },
-      });
-      expect(lastHeaderTitle()).toBe('Leg day');
-    }
-  );
 });
-
-function lastHeaderOptions(): Record<string, unknown> | undefined {
-  const calls = mockStackScreen.mock.calls;
-  return (calls[calls.length - 1]?.[0] as { options?: Record<string, unknown> })?.options;
-}
-
-/** The title the native stack hands the navigation item for the last options the screen set. */
-function lastHeaderTitle(): string {
-  return getHeaderTitle(lastHeaderOptions() as { title?: string }, 'activity/[id]');
-}

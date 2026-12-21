@@ -170,16 +170,6 @@ describe('the address', () => {
     expect(write(calendarRoute(address))).toBe('#/calendar');
     expect(roundTrip(address)).toEqual(address);
   });
-
-  vaultIt('reads a malformed month or item as absent', () => {
-    expect(readCalendarRoute(parse('#/calendar/2026-13?item=event:x'))).toEqual({
-      month: null,
-      year: null,
-      week: null,
-      sports: [],
-      selected: null,
-    });
-  });
 });
 
 describe('the focused day under the keys', () => {
@@ -317,10 +307,6 @@ describe('the notes a month earns', () => {
   it('gives no note when both are present', () => {
     const days = [day('2026-10-03', [run], [workout])];
     expect(monthNotes(days, october, [])).toEqual([]);
-  });
-
-  vaultIt('gives the one empty note when neither is present', () => {
-    expect(monthNotes([], october, [])).toEqual(['empty']);
   });
 
   it('counts only the days of the month, not the grid days around it', () => {

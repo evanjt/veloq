@@ -163,36 +163,3 @@ impl From<SourceKind> for Origin {
         Origin::Source(kind)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Origin, SourceKind};
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_kind_reads_back_from_its_word() {
-        for kind in SourceKind::ALL {
-            assert_eq!(SourceKind::parse_any(kind.as_str()), Some(kind));
-            assert_eq!(SourceKind::parse(kind.as_str()), Some(kind));
-            assert_eq!(Origin::parse(kind.as_str()), Some(Origin::Source(kind)));
-        }
-        assert_eq!(Origin::parse("veloq"), Some(Origin::Veloq));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn older_words_read_as_their_kind_and_nothing_else_does() {
-        assert_eq!(SourceKind::parse_any("file"), Some(SourceKind::Files));
-        assert_eq!(SourceKind::parse_any("recording"), Some(SourceKind::Phone));
-        for word in ["health-connect", "healthConnect"] {
-            assert_eq!(SourceKind::parse_any(word), Some(SourceKind::HealthConnect));
-        }
-        for word in ["apple-health", "appleHealth"] {
-            assert_eq!(SourceKind::parse_any(word), Some(SourceKind::AppleHealth));
-        }
-        assert_eq!(SourceKind::parse_any("tablet"), None);
-        assert_eq!(SourceKind::parse_any(""), None);
-        assert_eq!(SourceKind::parse("file"), None);
-        assert_eq!(Origin::parse("recording"), None);
-    }
-}

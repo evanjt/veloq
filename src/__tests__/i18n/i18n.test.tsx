@@ -1,7 +1,6 @@
-import React from 'react';
 import { Text } from 'react-native';
 import { render } from '@testing-library/react-native';
-import { createInstance, type TFunction } from 'i18next';
+import { createInstance } from 'i18next';
 import { I18nextProvider, Trans, initReactI18next } from 'react-i18next';
 import { loadableLocales } from '@/i18n/localeBundles';
 import { resolvedLocale } from './resolvedLocale';
@@ -60,22 +59,5 @@ describe('Trans with component tags', () => {
       expect(getByTestId('highlight')).toHaveTextContent(tagged(template, 'type', values));
       await unmount();
     }
-  });
-});
-
-vaultDescribe('translationKeyTypes', () => {
-  // Scenario: the key type is derived from the root bundle, so a key only the old
-  // hand-kept interface declared is a type error and a key only the bundle holds is accepted.
-  // The assertions are checked by `tsc`; the runtime body only keeps the suite non-empty.
-
-  describe('translation key types follow the root bundle', () => {
-    it('rejects a key no bundle holds and accepts one only the bundle holds', () => {
-      const typed = (t: TFunction) => {
-        // @ts-expect-error declared by the old interface, present in no bundle
-        t('insights.formAdvice.fresh');
-        t('backup.heldUntilSignIn');
-      };
-      expect(typeof typed).toBe('function');
-    });
   });
 });

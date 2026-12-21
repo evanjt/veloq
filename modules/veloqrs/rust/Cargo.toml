@@ -1,6 +1,9 @@
 [workspace]
 members = ["tracematch", "veloqrs", "veloq-unseal", "veloq-link", "veloq-import", "veloq-cli", "veloq-python", "veloq-link-client"]
 resolver = "2"
+# The patched archive decoders under vendor/ are dependencies, not members: their own
+# tests need fixtures that were not copied, and the workspace test runs skip them.
+exclude = ["vendor/lzma-rust2", "vendor/sevenz-rust2"]
 
 # The version, edition and licence the first-party client crates inherit. The
 # release check reads `version` here and refuses a client whose resolved version
@@ -21,7 +24,10 @@ zeroize = "1.9"
 unicode-normalization = { version = "0.1", default-features = false }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 base64 = "0.23"
-zip = { version = "9", default-features = false, features = ["deflate"] }
+# Every method a zip entry is commonly stored with whose decoder is pure Rust,
+# so the mobile builds need no C toolchain. Zstandard entries are read through
+# `ruzstd` in the import walk instead, as the `zstd` feature binds the C library.
+zip = { version = "9", default-features = false, features = ["deflate", "deflate64", "bzip2", "lzma", "xz", "ppmd"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
 thiserror = "2"
@@ -84,3 +90,12 @@ opt-level = 3
 
 [profile.dev.package.tracematch]
 opt-level = 3
+
+# Copies of two archive decoders with their SHA-256 taken from `veloq_link::digest`,
+# which is CommonCrypto on Apple targets. The published crates name the `sha2` crate
+# for the xz SHA-256 check and the 7z AES key derivation, which the Apple build must
+# not carry. Each copy differs from its published release only in those hash calls
+# and in a manifest trimmed to the library.
+[patch.crates-io]
+lzma-rust2 = { path = "vendor/lzma-rust2" }
+sevenz-rust2 = { path = "vendor/sevenz-rust2" }

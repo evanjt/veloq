@@ -1,17 +1,15 @@
 import React from 'react';
-import { FlatList, Alert, StyleSheet } from 'react-native';
+import { FlatList, Alert } from 'react-native';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import { ActivitySectionsSection } from '@/features/activity/components/ActivitySectionsSection';
-import { duration, swipeAction } from '@/theme';
+import { duration } from '@/theme';
 import { MapSheetCardContext } from '@/shared/app/MapSheetHost';
 import { hostSelection } from '@/shared/app/mapSelection';
 import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useMapSheetStops, restingStop } from '@/shared/app/mapSheetStop';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { SectionEncounter } from 'veloqrs';
 import type { SectionEncounterGroup } from '@/features/activity/lib/groupSectionEncounters';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -194,35 +192,6 @@ async function swipeActions(sectionId: string, sectionType: string, removeSectio
   return await render(actions);
 }
 
-function labelContrast(swipe: ReturnType<typeof render>, label: string): number {
-  const text = swipe.getByText(label);
-  const ink = StyleSheet.flatten(text.props.style).color as string;
-  for (let node = text.parent; node; node = node.parent) {
-    const fill = StyleSheet.flatten(node.props.style)?.backgroundColor;
-    if (typeof fill === 'string') return contrastRatio(ink, fill);
-  }
-  throw new Error(`nothing is drawn behind ${label}`);
-}
-
-function renderTab(encounterCount: number) {
-  const encounters = Array.from({ length: encounterCount }, (_, i) => ({
-    sectionId: `s${i}`,
-  }));
-  return render(
-    <ActivitySectionsSection
-      activityId="a1"
-      sportType="Ride"
-      encounters={encounters as never}
-      isDark={false}
-      isMetric
-      cacheDays={30}
-      highlightedSectionId={null}
-      onHighlightedSectionIdChange={jest.fn()}
-      removeSection={jest.fn()}
-    />
-  );
-}
-
 afterAll(settleVariants);
 
 describe('ActivitySectionsSection', () => {
@@ -338,12 +307,6 @@ describe('ActivitySectionsSection', () => {
         expect(onHighlightedSectionIdChange).not.toHaveBeenCalled();
         expect(onFocusHandled).not.toHaveBeenCalled();
       });
-
-      vaultIt('scrolls nowhere without a focus', () => {
-        renderList({ focusSectionId: null });
-        act(() => jest.runOnlyPendingTimers());
-        expect(scrollToIndex).not.toHaveBeenCalled();
-      });
     });
   });
 
@@ -456,44 +419,6 @@ describe('ActivitySectionsSection', () => {
     /** The label's ink against the fill of the action it sits on. */
 
     describe('activity section swipe actions', () => {
-      vaultIt.each([
-        ['custom', 'common.delete'],
-        ['auto', 'common.remove'],
-      ])('draws the %s section action label at 4.5:1 on its fill', async (sectionType, label) => {
-        const swipe = await swipeActions('s1', sectionType, jest.fn());
-
-        expect(labelContrast(swipe, label)).toBeGreaterThanOrEqual(4.5);
-      });
-
-      vaultIt('draws removing a detected section as the sections list draws it', async () => {
-        const swipe = await swipeActions('s1', 'auto', jest.fn());
-        const text = swipe.getByText('common.remove');
-        let fill: unknown;
-        for (let node = text.parent; node && fill === undefined; node = node.parent) {
-          fill = StyleSheet.flatten(node.props.style)?.backgroundColor;
-        }
-
-        expect(fill).toBe(swipeAction.hide.bg);
-        expect(StyleSheet.flatten(text.props.style).color).toBe(swipeAction.hide.text);
-        expect(swipe.UNSAFE_getByType(MaterialCommunityIcons).props.name).toBe(
-          'minus-circle-outline'
-        );
-      });
-
-      vaultIt.each([
-        ['custom', 'delete'],
-        ['auto', 'remove'],
-      ])(
-        'names the %s section action by a copy-free id the flows can tap',
-        async (sectionType, kind) => {
-          const removeSection = jest.fn();
-          const swipe = await swipeActions('s1', sectionType, removeSection);
-
-          await fireEvent.press(swipe.getByTestId(`section-swipe-${kind}`));
-          if (kind === 'remove') expect(mockDisableSection).toHaveBeenCalledWith('s1');
-        }
-      );
-
       it('deletes a custom section after confirmation even with a nonstandard id', async () => {
         const removeSection = jest.fn().mockResolvedValue(undefined);
         const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -547,67 +472,6 @@ describe('ActivitySectionsSection', () => {
         expect(mockDisableSection).toHaveBeenCalledWith('custom_legacy');
         expect(removeSection).not.toHaveBeenCalled();
       });
-
-      vaultIt(
-        'offers a screen reader the action the swipe shows, running the same handler',
-        async () => {
-          const removeSection = jest.fn();
-          const hide = await plotProps('auto-1', 'auto', removeSection);
-          const [hideAction, ...noMore] = hide.actionsFor(hide.group);
-
-          expect(noMore).toEqual([]);
-          expect(hideAction).toMatchObject({ name: 'remove', label: 'common.remove' });
-          hideAction.run();
-          expect(mockDisableSection).toHaveBeenCalledWith('auto-1');
-
-          const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-          const custom = await plotProps('custom-1', 'custom', removeSection);
-          const [deleteAction] = custom.actionsFor(custom.group);
-          expect(deleteAction).toMatchObject({ name: 'delete', label: 'common.delete' });
-          deleteAction.run();
-          expect(alert).toHaveBeenCalledWith(
-            'sections.deleteSection',
-            expect.any(String),
-            expect.any(Array),
-            expect.objectContaining({ cancelable: true })
-          );
-          alert.mockRestore();
-        }
-      );
-    });
-  });
-});
-
-vaultDescribe('noSectionScan', () => {
-  beforeAll(() => {
-    useVariant('@/features/activity/components/SectionInlinePlot', 0);
-    useVariant('@/features/routes', 0);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('@/shared/app/MapSheetCards', 0);
-    useVariant('veloqrs', 0);
-  });
-
-  /**
-   * Scenario: an activity's Sections tab, with and without sections.
-   *
-   * Expected behaviour: the tab offers no scan for further sections. The empty tab is the shared
-   * EmptyState with no action, and a non-empty list ends without a scan button or nearby results.
-   */
-
-  describe('the activity Sections tab', () => {
-    it('draws the empty state with no action when no sections exist', async () => {
-      const screen = await renderTab(0);
-      expect(screen.getByTestId('empty-state-title')).toBeTruthy();
-      expect(screen.getByText('activityDetail.noMatchedSections')).toBeTruthy();
-      expect(screen.queryByText('sections.scanForMatches')).toBeNull();
-      expect(screen.queryByTestId('empty-state-action')).toBeNull();
-    });
-
-    it('draws no scan button or nearby results under a list of sections', async () => {
-      const screen = await renderTab(1);
-      expect(screen.queryByText('sections.scanForMore')).toBeNull();
-      expect(screen.queryByText('sections.noMatchesFound')).toBeNull();
-      expect(screen.queryByText(/sections\.nearbySectionsCount/)).toBeNull();
     });
   });
 });

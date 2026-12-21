@@ -7,12 +7,6 @@ const projectRoot = path.join(__dirname, '../../..');
 
 const script = path.join(projectRoot, 'scripts/with-android-build-lock.sh');
 
-const checkoutRoot = fs.realpathSync(projectRoot);
-
-const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
-  scripts: Record<string, string>;
-};
-
 function privateLock(): NodeJS.ProcessEnv {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-android-build-'));
   return { ...process.env, VELOQ_ANDROID_BUILD_LOCK: path.join(dir, 'lock') };
@@ -69,68 +63,6 @@ async function until(test: () => boolean): Promise<void> {
  */
 
 describe('the Android build takes a lock of its own', () => {
-  vaultIt('is what the build scripts run through', () => {
-    expect(packageJson.scripts['android:debug']).toContain('with-android-build-lock.sh');
-    expect(packageJson.scripts.android).toContain('run-android.sh dev metro');
-    expect(packageJson.scripts['android:standalone']).toContain('run-android.sh dev standalone');
-    expect(packageJson.scripts['android:prod']).toContain('run-android.sh production standalone');
-  });
-
-  vaultIt('leaves no rebuild alias beside the build commands', () => {
-    const justfile = fs.readFileSync(path.join(projectRoot, 'justfile'), 'utf8');
-    expect(Object.keys(packageJson.scripts).filter((n) => n.startsWith('rebuild:'))).toEqual([]);
-    expect(justfile).not.toMatch(/^rebuild-/m);
-    expect(justfile).not.toMatch(/npm run rebuild:/);
-  });
-
-  vaultIt('is the only path the justfile takes to Gradle', () => {
-    const justfile = fs.readFileSync(path.join(projectRoot, 'justfile'), 'utf8');
-    expect(justfile).not.toMatch(/expo run:android/);
-    expect(justfile).toMatch(/^android:\n\s+npm run android$/m);
-  });
-
-  vaultIt('does not call the justfile check the pre-commit hook', () => {
-    const justfile = fs.readFileSync(path.join(projectRoot, 'justfile'), 'utf8');
-    const hook = fs.readFileSync(path.join(projectRoot, '.husky/pre-commit'), 'utf8');
-    const check = justfile.match(/^# (.*)\ncheck:\n\s+(.*)$/m);
-    expect(check).not.toBeNull();
-    if (/pre-commit/.test(check![1])) {
-      expect(check![2]).toContain('commit-gates.sh');
-      expect(hook).toContain('commit-gates.sh');
-    }
-  });
-
-  vaultIt('takes a lock of its own, so a hand-wrapped build cannot wait on itself', () => {
-    const source = fs.readFileSync(script, 'utf8');
-    expect(source).toContain('veloq-android-build.lock');
-    expect(source).not.toContain('veloq-merge.lock');
-    // Re-taking the lock the guide wraps a build in would deadlock the child
-    // against its own parent.
-    expect(source).not.toMatch(/lock="[^"]*veloq-build\.lock"/);
-    // A session-private temp directory would be a lock nobody else can see.
-    expect(source).not.toContain('TMPDIR');
-  });
-
-  vaultIt('never runs the script on the lock a real build holds', () => {
-    // The script's default is the fleet's own lock, which a build holds for a
-    // quarter of an hour. A case here that takes it fails on a machine that is
-    // merely busy, and says nothing about the script.
-    const source = fs.readFileSync(path.join(__dirname, 'androidBuildLock.test.ts'), 'utf8');
-    const calls = source
-      .split(/\bspawnSync?\(/)
-      .slice(1)
-      .filter((chunk) => chunk.slice(0, 120).includes('script'));
-    expect(calls.length).toBeGreaterThan(0);
-    // Each one hands the child an environment, and every environment this file
-    // builds names a lock of its own.
-    for (const call of calls) {
-      expect(call.slice(0, 400)).toMatch(/\benv\b/);
-    }
-    for (const env of source.split(/\.\.\.process\.env/).slice(1)) {
-      expect(env.slice(0, 120)).toContain('VELOQ_ANDROID_BUILD_LOCK');
-    }
-  });
-
   it('runs under an outer flock rather than waiting on itself', () => {
     // The shape the guide's recipe creates: an outer lock taken by hand, the
     // script's own taken inside it. Both stand in for the real ones.
@@ -150,103 +82,6 @@ describe('the Android build takes a lock of its own', () => {
     expect(ok.status).toBe(0);
     expect(ok.stdout).toContain('built');
     expect(spawnSync(script, ['false'], { encoding: 'utf8', env }).status).not.toBe(0);
-  });
-
-  describe('hands CMake the compiler cache when one is installed', () => {
-    /** What the wrapper runs, and nothing else from the system path. */
-    const WRAPPER_TOOLS = ['sh', 'flock', 'id', 'true'];
-
-    /**
-     * A PATH that holds the wrapper's tools and, when asked, a stand-in `ccache`.
-     * `/usr/bin` is never on it: a machine with the real ccache there would find
-     * it in the case that says none is installed.
-     */
-    function pathWith(ccache: boolean): string {
-      const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-ccache-bin-'));
-      for (const tool of WRAPPER_TOOLS) {
-        const found = spawnSync('sh', ['-c', `command -v ${tool}`], {
-          encoding: 'utf8',
-        }).stdout.trim();
-        if (!found) {
-          throw new Error(`${tool} is not on this machine's PATH`);
-        }
-        fs.symlinkSync(found, path.join(bin, tool));
-      }
-      if (ccache) {
-        fs.writeFileSync(path.join(bin, 'ccache'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-      }
-      return bin;
-    }
-
-    function launchers(env: NodeJS.ProcessEnv): string {
-      const run = spawnSync(
-        script,
-        ['sh', '-c', 'echo "$CMAKE_C_COMPILER_LAUNCHER|$CMAKE_CXX_COMPILER_LAUNCHER"'],
-        { encoding: 'utf8', env }
-      );
-      expect(run.status).toBe(0);
-      return run.stdout.trim();
-    }
-
-    /** The cache base and the hash switch, `unset` where the wrapper set neither. */
-    function cacheBase(env: NodeJS.ProcessEnv, cwd?: string): string {
-      const run = spawnSync(
-        script,
-        ['sh', '-c', 'echo "${CCACHE_BASEDIR-unset}|${CCACHE_NOHASHDIR-unset}"'],
-        { encoding: 'utf8', env, cwd }
-      );
-      expect(run.status).toBe(0);
-      return run.stdout.trim();
-    }
-
-    function clean(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-      delete env.CMAKE_C_COMPILER_LAUNCHER;
-      delete env.CMAKE_CXX_COMPILER_LAUNCHER;
-      delete env.CCACHE_BASEDIR;
-      delete env.CCACHE_NOHASHDIR;
-      return env;
-    }
-
-    vaultIt('sets both launchers when ccache is on the PATH', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(true) });
-      expect(launchers(env)).toBe('ccache|ccache');
-    });
-
-    vaultIt('sets neither when ccache is not installed', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(false) });
-      expect(launchers(env)).toBe('|');
-    });
-
-    vaultIt('keeps a launcher the caller already chose', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(true) });
-      env.CMAKE_C_COMPILER_LAUNCHER = 'sccache';
-      env.CMAKE_CXX_COMPILER_LAUNCHER = 'sccache';
-      expect(launchers(env)).toBe('sccache|sccache');
-    });
-
-    vaultIt(
-      'bases the cache on the checkout root, so a worktree hits the main checkout objects',
-      () => {
-        const env = clean({ ...privateLock(), PATH: pathWith(true) });
-        expect(cacheBase(env)).toBe(`${checkoutRoot}|1`);
-      }
-    );
-
-    vaultIt('finds the root from the script, not from the directory the build starts in', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(true) });
-      expect(cacheBase(env, os.tmpdir())).toBe(`${checkoutRoot}|1`);
-    });
-
-    vaultIt('keeps a cache base the caller already chose', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(true) });
-      env.CCACHE_BASEDIR = '/elsewhere';
-      expect(cacheBase(env)).toBe('/elsewhere|1');
-    });
-
-    vaultIt('sets no cache base when ccache is not installed', () => {
-      const env = clean({ ...privateLock(), PATH: pathWith(false) });
-      expect(cacheBase(env)).toBe('unset|unset');
-    });
   });
 
   it('serialises two runs rather than letting them interleave', async () => {

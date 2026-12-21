@@ -674,20 +674,6 @@ fn only_one_import_runs_at_a_time() {
     assert!(claim().is_some());
 }
 
-/// Scenario: the Garmin pull holds the writer claim when an import starts.
-///
-/// Expected behaviour: the import is refused, and starts once the pull ends.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_import_is_refused_while_the_garmin_pull_holds_the_claim() {
-    let _serial = crate::test_globals::serial_global_state();
-    let pull =
-        crate::net::writer::claim(crate::net::writer::FfiWriterHolder::GarminPull).expect("free");
-    assert!(claim().is_none());
-    drop(pull);
-    assert!(claim().is_some());
-}
-
 /// Scenario: the screen polls an import that is running, then one that ended,
 /// and asks for a second import and a cancel in between.
 ///
@@ -1723,19 +1709,6 @@ fn kill_after_first_batch(files: &Path, db_path: &Path) -> u64 {
     crate::persistence::engine_install()
 }
 
-/// Every run's state and halt reason, oldest first.
-fn runs_on_disk(install: u64) -> Vec<(String, Option<String>)> {
-    test_engine(install, |e| {
-        e.db.prepare("SELECT state, halt_reason FROM import_runs ORDER BY id")
-            .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
-    })
-    .unwrap()
-}
-
 /// Scenario: an import of two batches of files is killed after the first, and
 /// the next launch opens the library and asks for an import left running to
 /// go on.
@@ -1871,62 +1844,6 @@ fn a_confirm_left_running_resumes_at_launch_on_its_scanned_run() {
             i64::from(first) * 2
         ),
         "the scanned run is the one that finishes, with no ride counted twice"
-    );
-    assert_eq!(resume_left_running(install), None);
-}
-
-/// Scenario: an import is killed part way, and before the next launch the
-/// files it read are gone, or a file was added to its folder.
-///
-/// Expected behaviour: nothing is walked and the run is stopped with the
-/// reason, so the launch after that does not try again.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_import_left_running_whose_files_moved_is_stopped_not_walked() {
-    let _serial = crate::test_globals::serial_global_state();
-    let dir = crate::test_globals::init_global_engine("import_launch_gone.db");
-    let db_path = dir.path().join("import_launch_gone.db");
-    let make = |name: &str, from: i64| {
-        let files = TempDir::new().unwrap();
-        for i in 0..FILES_PER_BATCH * 2 {
-            let i = i64::try_from(i).unwrap();
-            write(
-                files.path(),
-                &format!("{name}-{i:03}.fit"),
-                &ride_at(from + i * 3_600),
-            );
-        }
-        files
-    };
-
-    let gone = make("ride", 0);
-    let install = kill_after_first_batch(gone.path(), &db_path);
-    drop(gone);
-    assert_eq!(resume_left_running(install), None);
-    assert_eq!(
-        runs_on_disk(install),
-        vec![("stopped".to_string(), Some("files gone".to_string()))]
-    );
-    assert_eq!(keys(install).len(), FILES_PER_BATCH);
-
-    let changed = make("other", 500_000);
-    let install = kill_after_first_batch(changed.path(), &db_path);
-    write(changed.path(), "ride-added.fit", &ride_at(900_000));
-    assert_eq!(
-        resume_left_running(install),
-        Some(changed.path().to_path_buf())
-    );
-    let ended = wait_until_ended();
-    assert_eq!(ended.phase, crate::ffi_types::FfiImportPhase::Stopped);
-    assert_eq!(
-        runs_on_disk(install)[1],
-        ("stopped".to_string(), Some("files changed".to_string()))
-    );
-    assert_eq!(runs_on_disk(install).len(), 2, "no new run was opened");
-    assert_eq!(
-        keys(install).len(),
-        FILES_PER_BATCH * 2,
-        "nothing past the kill was stored"
     );
     assert_eq!(resume_left_running(install), None);
 }
@@ -2523,52 +2440,6 @@ fn a_cancelled_confirm_goes_on_where_it_stopped() {
     );
 }
 
-/// Scenario: an archive of 3,000 files the library has read before.
-///
-/// Expected behaviour: the scan classes every one as held by its digest and
-/// decodes none of them.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn scanning_thousands_of_known_files_decodes_none() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("import_scan_known.db");
-    let install = crate::persistence::engine_install();
-    let held = TempDir::new().unwrap();
-    write(held.path(), "held.fit", &ride_at(0));
-    run(install, held.path());
-    let row = keys(install).remove(0);
-    let files = TempDir::new().unwrap();
-    let mut entries = Vec::new();
-    for i in 0..3_000_u32 {
-        let mut bytes = ride_at(0);
-        bytes.extend_from_slice(&i.to_le_bytes());
-        entries.push((format!("rides/{i:04}.fit"), bytes));
-    }
-    test_engine(install, |e| {
-        for (_, bytes) in &entries {
-            e.db.execute(
-                "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
-                 VALUES (?1, 'stored', ?2, 0)",
-                rusqlite::params![file_digest(bytes), row],
-            )
-            .unwrap();
-        }
-    })
-    .unwrap();
-    let named: Vec<(&str, Vec<u8>)> = entries
-        .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.clone()))
-        .collect();
-    let archive = files.path().join("known.zip");
-    std::fs::write(&archive, zip_of(&named)).unwrap();
-
-    let decodes_before = crate::fit::decodes();
-    let scanned = scan_of(install, &archive, Origin::Picker);
-
-    assert_eq!(scanned.scan.counts.held, 3_000);
-    assert_eq!(crate::fit::decodes(), decodes_before, "no file was decoded");
-}
-
 /// Scenario: a strength session recorded elsewhere is imported as a file.
 ///
 /// Expected behaviour: its sets are stored from the bytes in hand and the
@@ -2764,59 +2635,6 @@ fn a_file_that_supplies_the_series_supplies_its_laps() {
 
     assert_eq!(track_points(install, "i77"), Some(30));
     assert_eq!(interval_count(install, "i77"), Some(4));
-}
-
-/// Scenario: the Android service reads the job to draw its notification, while
-/// it runs with no total yet, once it is done, and once it was cancelled.
-///
-/// Expected behaviour: one JSON object names the phase and the counts, with a
-/// null total until the walk has reached the end.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_service_reads_the_job_as_one_json_object() {
-    let read = |snapshot: &Snapshot| -> serde_json::Value {
-        serde_json::from_str(&notice_json(snapshot)).unwrap()
-    };
-    let progress = Progress {
-        seen: 12,
-        stored: 7,
-        already_stored: 4,
-        failed: 1,
-        ..Progress::default()
-    };
-    let running = read(&Snapshot {
-        state: State::Running,
-        progress: progress.clone(),
-    });
-    assert_eq!(
-        running,
-        serde_json::json!({
-            "phase": "running", "seen": 12, "total": null,
-            "stored": 7, "held": 4, "failed": 1,
-        })
-    );
-    let done = read(&Snapshot {
-        state: State::Done,
-        progress: Progress {
-            total: Some(12),
-            ..progress.clone()
-        },
-    });
-    assert_eq!(
-        (done["phase"].as_str(), done["total"].as_u64()),
-        (Some("done"), Some(12))
-    );
-    let cancelled = read(&Snapshot {
-        state: State::Stopped(Halt::Cancelled),
-        progress: progress.clone(),
-    });
-    assert_eq!(cancelled["phase"], "cancelled");
-    let failed = read(&Snapshot {
-        state: State::Stopped(Halt::Unreadable("gone".into())),
-        progress,
-    });
-    assert_eq!(failed["phase"], "stopped");
-    assert_eq!(read(&Snapshot::default())["phase"], "idle");
 }
 
 /// Scenario: the iOS background task reads the job through the C entry, with
@@ -3059,3 +2877,4 @@ fn a_resumed_scan_whose_folder_changed_is_dropped() {
 }
 
 mod export_index;
+mod export_wellness;

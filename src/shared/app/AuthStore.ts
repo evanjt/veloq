@@ -13,6 +13,7 @@ import {
   type StoredLibrary,
 } from '@/shared/app/storedSession';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
+import { lifecycle } from '@/shared/app/lifecycleSteps';
 import {
   forgetFilesSession,
   readFilesSession,
@@ -46,22 +47,17 @@ async function mirrorLibraryCount(): Promise<void> {
 }
 
 async function holdOutgoingRecording(athleteId: string | null): Promise<void> {
-  const { holdRecordingOnSignOut } =
-    require('@/features/recording') as typeof import('@/features/recording');
-  await holdRecordingOnSignOut(athleteId);
+  await lifecycle.session.holdOutgoing.run(athleteId);
 }
 
 /** The upload permission belongs to the session, so a session that ends drops it. */
 function resetUploadPermission(): void {
-  const { useUploadPermissionStore } =
-    require('@/features/recording/light') as typeof import('@/features/recording/light');
-  useUploadPermissionStore.getState().reset();
+  lifecycle.session.resetUploadPermission.runNow();
 }
 
 /** A key held for a sign-in still in flight goes with the session it was for. */
 async function clearPendingSignIn(): Promise<void> {
-  const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-  await clearPendingApiKey();
+  await lifecycle.session.clearPendingSignIn.run();
 }
 
 /**
@@ -71,9 +67,7 @@ async function clearPendingSignIn(): Promise<void> {
  * not theirs; theirs keep their place.
  */
 async function holdIncomingAthletesQueue(athleteId: string): Promise<void> {
-  const { holdRecordingsOfOtherAthletes } =
-    require('@/features/recording') as typeof import('@/features/recording');
-  await holdRecordingsOfOtherAthletes(athleteId);
+  await lifecycle.session.holdIncoming.run(athleteId);
 }
 
 /**
@@ -107,10 +101,7 @@ export { DEMO_ATHLETE_ID, type AuthMethod } from '@/shared/app/source';
 function disablePushForSession(): void {
   const { authMethod, isDemoMode } = useAuthStore.getState();
   if (canNotify(sourceFor({ authMethod, isDemoMode }))) return;
-  const {
-    useNotificationPreferences,
-  } = require('@/features/settings/stores/NotificationPreferencesStore');
-  useNotificationPreferences.getState().disableForApiKey();
+  lifecycle.session.disablePush.runNow();
 }
 
 export function pushCredentialsToEngine(): void {
@@ -253,45 +244,7 @@ export async function releasePushRegistration(
   try {
     const { athleteId, authMethod } = useAuthStore.getState();
     if (!athleteId || !sourceFor({ authMethod })?.can.remotePush) return;
-    const {
-      getNotificationPreferences,
-      resolvePendingUnregisterAthleteId,
-      useNotificationPreferences,
-    } = require('@/features/settings/stores/NotificationPreferencesStore');
-    const pendingFor: string | null = resolvePendingUnregisterAthleteId();
-    if (!getNotificationPreferences().enabled && !pendingFor) return;
-    const { readPushReleaseKey } = require('@/features/settings/lib/notifications/pushReleaseKey');
-    const {
-      unregisterPushToken,
-    } = require('@/features/settings/lib/notifications/pushTokenRegistration');
-    const releasing = pendingFor ?? athleteId;
-    const request: Promise<boolean> = options.credentialRejected
-      ? unregisterPushToken(releasing, { credential: false })
-      : unregisterPushToken(releasing);
-    const unregistered = await request.catch(() => false);
-    if (unregistered) {
-      useNotificationPreferences.getState().clearPendingUnregister();
-      return;
-    }
-    const retryable =
-      (!options.credentialEnds && !options.credentialRejected) ||
-      (await readPushReleaseKey()) !== null;
-    if (retryable) {
-      useNotificationPreferences.getState().markPendingUnregister(releasing);
-      return;
-    }
-    useNotificationPreferences.getState().clearPendingUnregister();
-    const { inform } = require('@/shared/ui/dialog');
-    const { i18n } = require('@/i18n');
-    inform({
-      title: i18n.t('notifications.stillRegisteredTitle', {
-        defaultValue: 'Notifications may continue',
-      }),
-      message: i18n.t('notifications.stillRegisteredMessage', {
-        defaultValue:
-          'Veloq could not reach the notification server while signing out. This device may still receive notifications for your activities for up to 30 days.',
-      }),
-    });
+    await lifecycle.session.releasePush.run({ athleteId, ...options });
   } catch {
     // Push token cleanup is best-effort
   }
@@ -549,16 +502,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // the worker knows where to deliver webhook-driven notifications for this
     // athlete. Fire-and-forget - OAuth login must not block on push setup.
     try {
-      const {
-        getNotificationPreferences,
-      } = require('@/features/settings/stores/NotificationPreferencesStore');
-      const prefs = getNotificationPreferences();
-      if (prefs.enabled) {
-        const {
-          registerPushToken,
-        } = require('@/features/settings/lib/notifications/pushTokenRegistration');
-        registerPushToken(trimmedAthleteId);
-      }
+      lifecycle.session.registerPush.runNow(trimmedAthleteId);
     } catch {
       // Push token registration is best-effort
     }
@@ -621,8 +565,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // and signing out of that session disconnects Garmin.
     if (endsGarminSession) {
       try {
-        const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
-        await disconnectGarmin();
+        await lifecycle.session.disconnectGarmin.run();
       } catch (error) {
         // The identity is already gone, so a key that could not be removed signs nobody in.
         if (__DEV__) console.warn(`[AuthStore] Garmin could not be disconnected: ${String(error)}`);
@@ -658,8 +601,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     seedDemoEngine();
     // Demo launches skip the held import, so it would wait through the demo
     // and restore into whichever athlete signs in after it.
-    const { discardHeldImport } = require('@/features/settings/lib/heldImport');
-    discardHeldImport().catch(() => {});
+    lifecycle.session.discardHeldImport.run().catch(() => {});
   },
 
   exitDemoMode: async () => {
@@ -730,8 +672,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // same step that disables the row, so no run starts on a removed source
     // while the keychain entries below are still being deleted.
     if (kind === FfiSourceKind.AppleHealth) {
-      const { removeAppleHealth } = require('@/features/health/lib/appleHealthSource');
-      await removeAppleHealth();
+      await lifecycle.session.removeAppleHealth.run();
     } else {
       settings.removeLibrarySource(kind);
     }
@@ -745,8 +686,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       resetUploadPermission();
     }
     if (kind === FfiSourceKind.Garmin) {
-      const { disconnectGarmin } = require('@/features/settings/lib/garmin/garminConnector');
-      await disconnectGarmin();
+      await lifecycle.session.disconnectGarmin.run();
     }
 
     const remaining = readStoredLibrary() ?? {

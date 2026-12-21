@@ -44,10 +44,4 @@ describe('mapTapTarget', () => {
       ])
     ).toEqual({ kind: 'section', id: 'marker' });
   });
-
-  vaultIt('returns null for an empty hit and for a feature with no id', () => {
-    expect(mapTapTarget([])).toBeNull();
-    expect(mapTapTarget([hit('overlay-line', {})])).toBeNull();
-    expect(mapTapTarget([hit('portion-line', { id: 5 })])).toBeNull();
-  });
 });

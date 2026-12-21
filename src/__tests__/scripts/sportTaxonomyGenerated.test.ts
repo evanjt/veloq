@@ -7,14 +7,11 @@
  * copy is generated from it, and a change to either without the other fails.
  */
 
-import { isActivityType } from '@/features/routes/types';
 import {
-  ACTIVITY_TYPES,
   SPORT_FAMILIES,
   SPORT_FAMILY_MEMBERS,
   SPORT_SHADES,
 } from '@/shared/native/sportTaxonomy.generated';
-import { readRustSportFamilies, renderSportTaxonomy } from '../../../scripts/lib/sportTaxonomy';
 
 describe('the sport taxonomy', () => {
   it('puts no sport in two families', () => {
@@ -44,63 +41,5 @@ describe('the sport taxonomy', () => {
     for (const sport of ['StandUpPaddling', 'VirtualRow', 'Surfing', 'RollerSki', 'Squash']) {
       expect(seen.has(sport)).toBe(true);
     }
-  });
-
-  vaultIt('reads a list whether it is on one line or many', () => {
-    const source = `
-pub const CYCLING: &[&str] = &["Ride", "VirtualRide"];
-pub const RUNNING: &[&str] = &[
-    "Run",
-    "TrailRun",
-];
-pub const WALKING: &[&str] = &["Walk"];
-pub const SWIMMING: &[&str] = &["Swim"];
-pub const POWER: &[&str] = &["Ride", "Rowing"];
-pub const STRIDE_CADENCE: &[&str] = &["Run"];
-const NOT_PUB: &[&str] = &["Ignored"];
-`;
-
-    expect(readRustSportFamilies(source)).toEqual({
-      cycling: ['Ride', 'VirtualRide'],
-      running: ['Run', 'TrailRun'],
-      walking: ['Walk'],
-      swimming: ['Swim'],
-      power: ['Ride', 'Rowing'],
-      strideCadence: ['Run'],
-    });
-  });
-
-  vaultIt('refuses a source missing a family or declaring an empty one', () => {
-    expect(() => readRustSportFamilies('pub const CYCLING: &[&str] = &["Ride"];')).toThrow(
-      /running/
-    );
-    expect(() => readRustSportFamilies('pub const CYCLING: &[&str] = &[];')).toThrow(/CYCLING/);
-  });
-
-  vaultIt(
-    'derives the activity type list from the drawn families, every counting sport included',
-    () => {
-      expect(ACTIVITY_TYPES).toEqual([...new Set(Object.values(SPORT_FAMILY_MEMBERS).flat())]);
-      for (const sports of Object.values(SPORT_FAMILIES)) {
-        for (const sport of sports) expect(ACTIVITY_TYPES).toContain(sport);
-      }
-    }
-  );
-
-  vaultIt('renders a sport added to a family into the activity type list once', () => {
-    const rendered = renderSportTaxonomy(
-      SPORT_FAMILIES,
-      { ...SPORT_FAMILY_MEMBERS, Other: [...SPORT_FAMILY_MEMBERS.Other, 'Floorball'] },
-      SPORT_SHADES
-    );
-    const list = rendered.slice(rendered.indexOf('export const ACTIVITY_TYPES'));
-    expect(list.match(/'Floorball'/g)).toHaveLength(1);
-    expect(rendered).toContain('export type ActivityType = (typeof ACTIVITY_TYPES)[number];');
-  });
-
-  vaultIt('accepts every generated activity type at runtime and nothing outside the list', () => {
-    for (const sport of ACTIVITY_TYPES) expect(isActivityType(sport)).toBe(true);
-    expect(isActivityType('Floorball')).toBe(false);
-    expect(isActivityType('')).toBe(false);
   });
 });

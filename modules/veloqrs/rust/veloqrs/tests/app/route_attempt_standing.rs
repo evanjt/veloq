@@ -232,20 +232,6 @@ fn test_route_standing_separates_sports() {
     assert!(unfiltered.best_reverse.is_none());
 }
 
-/// A first outing in a new sport has no rival, so it has no rank, and the
-/// ride's faster time is not its best.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_standing_gives_a_lone_first_outing_in_a_sport_no_rank() {
-    let dir = TempDir::new().unwrap();
-    let (engine, group_id) =
-        engine_with_attempts(&dir, &[(720, "Ride", false), (1500, "Run", false)]);
-    let run = engine.get_route_performances(&group_id, Some("attempt_1"), None);
-    assert_eq!(run.attempt_count, 1);
-    assert_eq!(run.current_rank, None);
-    assert_eq!(run.best.as_ref().unwrap().activity_id, "attempt_1");
-}
-
 #[test]
 fn test_route_standing_ignores_an_attempt_without_distance() {
     let dir = TempDir::new().unwrap();
@@ -306,22 +292,4 @@ fn test_single_sport_route_read_without_an_activity_has_both_bests() {
         "attempt_3"
     );
     assert_eq!(result.current_rank, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn excluding_an_attempt_the_route_does_not_hold_is_refused() {
-    let dir = TempDir::new().unwrap();
-    let (mut engine, group_id) = engine_with_route(&dir);
-
-    assert!(
-        engine
-            .exclude_activity_from_route(&group_id, "activity_elsewhere")
-            .is_err()
-    );
-    assert!(
-        engine
-            .include_activity_in_route(&group_id, "activity_elsewhere")
-            .is_err()
-    );
 }

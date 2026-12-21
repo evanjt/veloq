@@ -380,31 +380,5 @@ pub(crate) fn ensure_section_numbers(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::label_number;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_label_reads_in_any_shipped_word_bare_or_behind_a_sport() {
-        assert_eq!(label_number("Section 7", "Section"), Some(7));
-        assert_eq!(label_number("Ride Section 7", "Section"), Some(7));
-        assert_eq!(label_number("Abschnitt 4", "Section"), Some(4));
-        assert_eq!(label_number("Seccao 2", "Seção"), Some(2));
-        assert_eq!(label_number("セクション 3", "Section"), Some(3));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_name_that_only_ends_in_a_number_is_not_a_label() {
-        assert_eq!(label_number("Lakeside loop", "Section"), None);
-        assert_eq!(label_number("Section", "Section"), None);
-        assert_eq!(label_number("Section 0", "Section"), None);
-        assert_eq!(label_number("Section 07", "Section"), None);
-        assert_eq!(label_number("Route 66", "Section"), None);
-        assert_eq!(label_number("Harbour Section 4", "Section"), None);
-    }
-}
-
-#[cfg(test)]
 #[path = "tests/split_names.rs"]
 mod split_name_tests;

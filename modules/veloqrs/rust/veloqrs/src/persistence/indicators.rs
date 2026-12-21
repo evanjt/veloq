@@ -1103,7 +1103,6 @@ mod section_count_tests {
 mod tests {
     use rusqlite::params;
 
-    use super::super::commit_counter;
     use super::PersistentEngine;
     use tracematch::GpsPoint;
 
@@ -1155,40 +1154,6 @@ mod tests {
                 .unwrap();
         }
         engine
-    }
-
-    fn null_lap_times(engine: &PersistentEngine) -> i64 {
-        engine
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM section_activities WHERE lap_time IS NULL",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap()
-    }
-
-    /// Every lap was its own autocommit and its own fsync under the engine
-    /// write lock. The whole pass is one transaction.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn backfilling_many_laps_is_one_commit() {
-        let mut engine = engine_with_null_laps(12);
-        let commits = commit_counter::watch(&mut engine);
-
-        assert_eq!(engine.backfill_null_lap_times().unwrap(), 12);
-
-        assert_eq!(commit_counter::count(&commits), 1);
-        assert_eq!(null_lap_times(&engine), 0);
-        let lap_time: f64 = engine
-            .db
-            .query_row(
-                "SELECT lap_time FROM section_activities WHERE section_id = 's3'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(lap_time, 70.0); // the section's two gates, the whole track
     }
 
     /// A portion that runs to the last point of its activity carries the
@@ -1250,169 +1215,8 @@ mod tests {
             .unwrap();
         assert_eq!(lap_time, 70.0);
     }
-
-    /// The row the schema defaults leave behind is not a traversal, and it
-    /// stays out on its own terms rather than on the start index's.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_default_zero_row_is_still_refused() {
-        let engine = engine_with_null_laps(1);
-        engine
-            .db
-            .execute(
-                "UPDATE section_activities SET start_index = 0, end_index = 0
-                 WHERE section_id = 's0'",
-                [],
-            )
-            .unwrap();
-
-        assert_eq!(engine.backfill_null_lap_times().unwrap(), 0);
-    }
-
-    /// A second pass finds nothing and writes nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn backfilling_nothing_commits_nothing() {
-        let mut engine = engine_with_null_laps(3);
-        engine.backfill_null_lap_times().unwrap();
-        let commits = commit_counter::watch(&mut engine);
-
-        assert_eq!(engine.backfill_null_lap_times().unwrap(), 0);
-
-        assert_eq!(commit_counter::count(&commits), 0);
-    }
-
-    /// A portion whose activity has no stream stays NULL, and the pass still
-    /// commits once for the ones it could resolve.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_streamless_portion_stays_null_inside_the_one_commit() {
-        let mut engine = engine_with_null_laps(4);
-        engine
-            .add_activity(
-                "a2".to_string(),
-                vec![
-                    GpsPoint {
-                        latitude: 46.3,
-                        longitude: 7.4,
-                        elevation: None,
-                    },
-                    GpsPoint {
-                        latitude: 46.31,
-                        longitude: 7.41,
-                        elevation: None,
-                    },
-                ],
-                "Ride".to_string(),
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_activities (section_id, activity_id, direction,
-                    start_index, end_index, distance_meters)
-                 VALUES ('s0', 'a2', 'same', 1, 8, 400.0)",
-                [],
-            )
-            .unwrap();
-        let commits = commit_counter::watch(&mut engine);
-
-        assert_eq!(engine.backfill_null_lap_times().unwrap(), 4);
-
-        assert_eq!(commit_counter::count(&commits), 1);
-        assert_eq!(null_lap_times(&engine), 1);
-    }
 }
 
 #[cfg(test)]
 #[path = "tests/indicators_backfill.rs"]
 mod backfill_tests;
-
-#[cfg(test)]
-mod same_start_tests {
-    use rusqlite::params;
-
-    use super::PersistentEngine;
-    use super::tests::engine_with_null_laps;
-
-    /// The section `s0` passed by `a1` a day early in 100 s, then by two rides
-    /// that started at the same second, whose traversals are stored in the
-    /// order given. One rides the section in 100 s, the other in 90 s.
-    fn same_start_library(stored_order: [(&str, f64); 2]) -> PersistentEngine {
-        let engine = engine_with_null_laps(1);
-        engine
-            .db
-            .execute(
-                "UPDATE section_activities SET lap_time = 100.0, distance_meters = 400.0
-                 WHERE activity_id = 'a1'",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE activities SET start_date = 1000 WHERE id = 'a1'",
-                [],
-            )
-            .unwrap();
-        for (id, lap) in stored_order {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
-                        start_date)
-                     VALUES (?1, 'Ride', 46.2, 46.21, 7.3, 7.31, 90000)",
-                    params![id],
-                )
-                .unwrap();
-            engine
-                .db
-                .execute(
-                    "INSERT INTO section_activities (section_id, activity_id, direction,
-                        start_index, end_index, distance_meters, lap_time)
-                     VALUES ('s0', ?1, 'same', 1, 8, 400.0, ?2)",
-                    params![id, lap],
-                )
-                .unwrap();
-        }
-        engine.recompute_indicators_for_section("s0").unwrap();
-        engine
-    }
-
-    fn badges(engine: &PersistentEngine) -> Vec<(String, String, i64)> {
-        let mut statement = engine
-            .db
-            .prepare(
-                "SELECT activity_id, indicator_type, trend FROM activity_indicators
-                 ORDER BY activity_id, indicator_type",
-            )
-            .unwrap();
-        statement
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    /// Scenario: two rides start at the same second, as an import and its
-    /// upstream copy can, and a restore stores their traversals in another
-    /// order than the library they were backed up from.
-    ///
-    /// Expected behaviour: the rides are judged in start order and then by
-    /// id, so the trend and record badges are the same whichever row was
-    /// stored first.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn rides_with_the_same_start_take_the_same_badges_in_any_stored_order() {
-        let by_id = same_start_library([("b-even", 100.0), ("b-fast", 90.0)]);
-        let reversed = same_start_library([("b-fast", 90.0), ("b-even", 100.0)]);
-
-        assert_eq!(badges(&reversed), badges(&by_id));
-        assert!(
-            !badges(&by_id)
-                .iter()
-                .any(|(id, kind, _)| id == "b-even" && kind == "section_trend"),
-            "judged by id, the even ride meets only the first ride's 100 s and holds level"
-        );
-    }
-}

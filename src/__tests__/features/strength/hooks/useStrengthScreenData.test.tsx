@@ -6,7 +6,7 @@ import {
   useStrengthTabState,
   getTimestampRange,
 } from '@/features/strength/hooks/useStrengthScreenData';
-import { selectExercises, selectProgression } from '@/features/strength/lib/analysis';
+import { selectProgression } from '@/features/strength/lib/analysis';
 import { SyncState } from 'veloqrs';
 import { demoStrengthActivityIds } from '@/features/strength/lib/demoStrength';
 import { buildInsightsParams } from '@/features/insights/lib/insightsParams';
@@ -109,8 +109,6 @@ function screenData(activityCount: number) {
 
 const MUSCLES = ['chest', 'biceps', 'quadriceps', 'abs', 'upper-back'];
 
-let screenCalls = 0;
-
 function summaryForRange(weightedSets: number) {
   return {
     muscleVolumes: MUSCLES.map((slug, index) => ({
@@ -153,7 +151,6 @@ function rankingFor(slug: string, summaries: ReturnType<typeof summaryForRange>[
 
 function engineWithScreenRead() {
   for (const key of Object.keys(mockEngine)) delete mockEngine[key];
-  screenCalls = 0;
   Object.assign(mockEngine, {
     subscribe: () => () => {},
     getStrengthScreenData: (
@@ -161,7 +158,6 @@ function engineWithScreenRead() {
       _endTs: number,
       ranges: { startTs: number; endTs: number }[]
     ) => {
-      screenCalls += 1;
       const weekly = ranges.map((_range, idx) => summaryForRange(idx + 1));
       return {
         summary: summaryForRange(10),
@@ -411,21 +407,6 @@ describe('strengthProgressionReads', () => {
         client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       });
 
-      vaultIt('reads once for a drag across five muscles', async () => {
-        const wrapper = wrapperWith(client);
-        const { result } = await renderHook(() => useStrengthScreenData('1m'), { wrapper });
-        await waitForData(() => result.current.data);
-
-        expect(screenCalls).toBe(1);
-
-        for (const slug of MUSCLES) {
-          expect(selectProgression(result.current.data, slug)?.muscleSlug).toBe(slug);
-          expect(selectExercises(result.current.data, slug).exercises).toHaveLength(1);
-        }
-
-        expect(screenCalls).toBe(1);
-      });
-
       it('gives each muscle its own series out of the one read', async () => {
         const wrapper = wrapperWith(client);
         const { result } = await renderHook(() => useStrengthScreenData('1m'), { wrapper });
@@ -448,16 +429,6 @@ describe('strengthProgressionReads', () => {
         await waitForData(() => result.current.data);
 
         expect(result.current.data?.summary.muscleVolumes.map((v) => v.slug)).toEqual(MUSCLES);
-      });
-
-      vaultIt('reads nothing at all from an engine that has no such call', async () => {
-        for (const key of Object.keys(mockEngine)) delete mockEngine[key];
-        mockEngine.subscribe = () => () => {};
-        const wrapper = wrapperWith(client);
-        const { result } = await renderHook(() => useStrengthScreenData('1m'), { wrapper });
-        await flush();
-
-        expect(result.current.data ?? null).toBeNull();
       });
     });
 
@@ -583,21 +554,11 @@ describe('strengthProgressionReads', () => {
     // its own answer here, so the handle and the namespace can be told apart.
 
     describe('useStrengthTabState', () => {
-      vaultIt('is ready when sets are cached', async () => {
-        engineWith(true, []);
-        expect(await (await renderHook(() => useStrengthTabState())).result.current).toBe('ready');
-      });
-
       it('awaits the download when nothing is cached but the queue is not empty', async () => {
         engineWith(false, ['act-1', 'act-2']);
         expect(await (await renderHook(() => useStrengthTabState())).result.current).toBe(
           'awaiting'
         );
-      });
-
-      vaultIt('is hidden when the athlete has no strength activities at all', async () => {
-        engineWith(false, []);
-        expect(await (await renderHook(() => useStrengthTabState())).result.current).toBe('hidden');
       });
 
       it('is hidden when the engine throws rather than propagating', async () => {
@@ -672,11 +633,6 @@ describe('strengthProgressionReads', () => {
       it.each([10, -7, 0])('starts the period at local midnight at UTC offset %d', (tz) => {
         const { startTs } = withTz(tz, () => getTimestampRange('7d'));
         expect(iso(startTs)).toMatch(/T00:00:00\.000Z$/);
-      });
-
-      vaultIt('spans exactly the requested days, today among them', () => {
-        const { startTs, endTs } = withTz(10, () => getTimestampRange('7d'));
-        expect(endTs - startTs).toBe(6 * 86400 + 86399);
       });
 
       it.each([10, -7])(

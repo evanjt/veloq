@@ -96,7 +96,7 @@ jest.mock('@/features/routes/hooks/useRouteReoptimisation', () => ({
 jest.mock('@/features/routes/hooks/useRouteSettingsFollowsEngine', () => ({
   useRouteSettingsFollowsEngine: () => undefined,
 }));
-jest.mock('@/shared/app/appBackground', () => ({ handleAppBackground: jest.fn() }));
+jest.mock('@/composition/appBackground', () => ({ handleAppBackground: jest.fn() }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
   onAppForeground: jest.fn(),
   initWebdavConfig: jest.fn(async () => undefined),

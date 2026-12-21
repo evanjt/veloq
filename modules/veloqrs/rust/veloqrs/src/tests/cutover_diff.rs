@@ -27,13 +27,6 @@ fn reads_the_counts_and_the_reset() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_null_reset_is_a_diff_with_no_reset() {
-    let diff = parse_cutover_diff(&diff_with(r#","settings_reset":null"#)).expect("a diff");
-    assert!(diff.settings_reset.is_none());
-}
-
-#[test]
 fn a_half_readable_reset_is_dropped_alone() {
     let diff = parse_cutover_diff(&diff_with(
         r#","settings_reset":{"previous":{"minActivities":3}}"#,

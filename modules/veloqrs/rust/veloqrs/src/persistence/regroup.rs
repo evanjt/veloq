@@ -1039,8 +1039,12 @@ impl RegroupSnapshot {
     #[doc(hidden)]
     pub fn compute(&self) -> RegroupComputed {
         let start = Instant::now();
-        let (groups, save) = match Connection::open(&self.db_path) {
-            Ok(conn) => {
+        let opened = super::refuse_memory_path(&self.db_path, "regroup")
+            .map_err(|reason| log::error!("veloqrs: [regroup] {reason}"))
+            .ok()
+            .and_then(|()| Connection::open(&self.db_path).ok());
+        let (groups, save) = match opened {
+            Some(conn) => {
                 let _ = conn.busy_timeout(Duration::from_secs(5));
                 let _ = super::apply_write_pragmas(&conn);
                 recompute_and_save_groups(
@@ -1055,8 +1059,8 @@ impl RegroupSnapshot {
                     },
                 )
             }
-            Err(e) => {
-                log::warn!("veloqrs: [regroup] Failed to open DB: {:?}", e);
+            None => {
+                log::warn!("veloqrs: [regroup] No connection to compute on");
                 (Vec::new(), GroupSave::Kept)
             }
         };
@@ -1178,6 +1182,10 @@ impl PersistentEngine {
     #[doc(hidden)]
     pub fn schedule_regroup(&mut self) -> Option<ScheduledRegroup> {
         if !self.groups_dirty {
+            return None;
+        }
+        if let Err(reason) = self.worker_db_path("regroup") {
+            log::error!("veloqrs: [regroup] Not scheduled: {reason}");
             return None;
         }
         let claim = claim_regroup(&self.db_path)?;

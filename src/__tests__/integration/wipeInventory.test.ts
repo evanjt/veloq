@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 import fs from 'fs';
 import path from 'path';
 import type { TFunction } from 'i18next';

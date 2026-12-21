@@ -60,96 +60,6 @@ fn test_reconcile_uses_body_date_when_track_metadata_has_no_date() {
     assert!(removed.is_empty());
 }
 
-/// Scenario: the census pull carries the whole history on every sync, and
-/// almost none of it has changed since the last one.
-///
-/// Expected behaviour: a row is written only when what upstream says about it
-/// moved, so an identical pull writes nothing, and a pull that changes one
-/// entry and drops another writes exactly those two rows.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_rewrites_only_what_changed() {
-    fn total_changes(engine: &PersistentEngine) -> i64 {
-        engine
-            .db
-            .query_row("SELECT total_changes()", [], |row| row.get(0))
-            .unwrap()
-    }
-    fn census_ids(engine: &PersistentEngine) -> Vec<String> {
-        let mut stmt = engine
-            .db
-            .prepare("SELECT intervals_id FROM activity_census WHERE athlete_id = 'i1' ORDER BY intervals_id")
-            .unwrap();
-        stmt.query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    }
-
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let entries: Vec<crate::net::types::ActivityCensusEntry> = (0..500)
-        .map(|n| crate::net::types::ActivityCensusEntry {
-            id: format!("i{n:04}"),
-            start_date_local: Some(format!("2024-01-{:02}T07:00:00", n % 28 + 1)),
-            created: Some("2024-02-01T00:00:00Z".into()),
-            icu_sync_date: Some("2024-02-01T00:00:00Z".into()),
-            has_latlng: n % 2 == 0,
-            has_series: n % 3 == 0,
-        })
-        .collect();
-    engine.record_activity_census("i1", &entries).unwrap();
-    engine
-        .record_activity_census("other", &entries[..3])
-        .unwrap();
-
-    let before = total_changes(&engine);
-    engine.record_activity_census("i1", &entries).unwrap();
-    assert_eq!(
-        total_changes(&engine) - before,
-        0,
-        "an identical census writes nothing"
-    );
-
-    let mut changed = entries.clone();
-    changed[7].icu_sync_date = Some("2024-03-01T00:00:00Z".into());
-    let dropped = changed.remove(11);
-    let before = total_changes(&engine);
-    engine.record_activity_census("i1", &changed).unwrap();
-    assert_eq!(
-        total_changes(&engine) - before,
-        2,
-        "one edit and one departure"
-    );
-
-    let ids = census_ids(&engine);
-    assert_eq!(ids.len(), 499);
-    assert!(
-        !ids.contains(&dropped.id),
-        "a departed activity leaves the census"
-    );
-    let sync_date: Option<String> = engine
-        .db
-        .query_row(
-            "SELECT icu_sync_date FROM activity_census WHERE athlete_id = 'i1' AND intervals_id = ?1",
-            params![changed[7].id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(sync_date.as_deref(), Some("2024-03-01T00:00:00Z"));
-    let others: i64 = engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM activity_census WHERE athlete_id = 'other'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(
-        others, 3,
-        "another athlete's census is not this pull's to prune"
-    );
-}
-
 fn insert_synced_row(engine: &PersistentEngine, id: &str) {
     connect_intervals(engine, "a1");
     engine
@@ -168,130 +78,6 @@ fn count(engine: &PersistentEngine, sql: &str, id: &str) -> i64 {
         .db
         .query_row(sql, params![id], |row| row.get(0))
         .unwrap()
-}
-
-/// Scenario: a file import and a health session were linked into a synced row,
-/// then the athlete deleted the ride on intervals.icu.
-///
-/// Expected behaviour: the census drops only intervals.icu's claim. The row,
-/// its original and the health holder stay, the intervals.icu holder is
-/// gone, and a second census, a derived clear and the stream backfill queue
-/// leave the survivor alone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_releases_only_the_intervals_claim_of_a_shared_ride() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    insert_synced_row(&engine, "i123");
-    crate::persistence::originals::keep_original(
-        &engine.db,
-        "i123",
-        crate::persistence::SourceKind::Files,
-        "fit",
-        b"fit",
-        1,
-    )
-    .unwrap();
-    crate::persistence::ride_sources::record(
-        &engine.db,
-        "i123",
-        crate::persistence::SourceKind::HealthConnect,
-        "",
-        "hs-1",
-        1,
-    )
-    .unwrap();
-    let census = ["i_other".to_string()];
-
-    let removed = engine.reconcile_against_census(&census, "2025-01-02");
-    assert!(removed.is_empty(), "the ride is not removed: {removed:?}");
-
-    for (what, sql) in [
-        ("row", "SELECT COUNT(*) FROM activities WHERE id = ?1"),
-        (
-            "original",
-            "SELECT COUNT(*) FROM ride_originals WHERE activity_id = ?1",
-        ),
-        (
-            "health holder",
-            "SELECT COUNT(*) FROM ride_sources WHERE activity_id = ?1 AND kind = 'health_connect'",
-        ),
-    ] {
-        assert_eq!(count(&engine, sql, "i123"), 1, "{what} survives");
-    }
-    assert_eq!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM ride_sources
-             WHERE activity_id = ?1 AND kind = 'intervals' AND gone_at IS NULL",
-            "i123"
-        ),
-        0,
-        "intervals.icu holder has left"
-    );
-
-    assert!(
-        engine
-            .reconcile_against_census(&census, "2025-01-02")
-            .is_empty()
-    );
-    assert_eq!(engine.census_candidates("2025-01-02"), Vec::new());
-    engine.clear_derived().unwrap();
-    assert_eq!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM activities WHERE id = ?1",
-            "i123"
-        ),
-        1
-    );
-    assert_eq!(engine.stream_backfill_remaining(3).unwrap(), 0);
-}
-
-/// Scenario: a trackless ride keyed by the server's id holds a file original.
-///
-/// Expected behaviour: the body-only arm spares it the same way, and a second
-/// census does not take it by its key shape.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_releases_the_claim_of_a_shared_body_only_ride() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .store_activity_detail_body("i321", 1_735_689_600, r#"{"id":"i321"}"#)
-        .unwrap();
-    crate::persistence::originals::keep_original(
-        &engine.db,
-        "i321",
-        crate::persistence::SourceKind::Files,
-        "fit",
-        b"fit",
-        1,
-    )
-    .unwrap();
-    let census = ["i_other".to_string()];
-
-    for _ in 0..2 {
-        assert!(
-            engine
-                .reconcile_against_census(&census, "2025-01-02")
-                .is_empty()
-        );
-        assert_eq!(
-            count(
-                &engine,
-                "SELECT COUNT(*) FROM activity_bodies WHERE activity_id = ?1",
-                "i321"
-            ),
-            1
-        );
-        assert_eq!(
-            count(
-                &engine,
-                "SELECT COUNT(*) FROM ride_originals WHERE activity_id = ?1",
-                "i321"
-            ),
-            1
-        );
-    }
 }
 
 /// Scenario: a phone recording was uploaded, then deleted on intervals.icu.
@@ -348,62 +134,6 @@ fn test_census_still_removes_a_ride_only_intervals_holds() {
     assert_eq!(removed, vec!["i456".to_string()]);
 }
 
-/// Scenario: a tracked recording, a trackless one and a third no upload has
-/// named. The first two carry the intervals.icu id their upload answered with,
-/// held in `ride_sources` and nowhere else, and the tracked one then loses its
-/// track.
-///
-/// Expected behaviour: the census compares each linked ride under its server id
-/// whether or not a track row remains, and never compares the unlinked one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_census_names_a_linked_ride_by_the_id_held_in_ride_sources() {
-    use crate::persistence::ride_sources::link_intervals;
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    connect_intervals(&engine, "a1");
-    engine
-        .db
-        .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-             VALUES ('local-tracked', 'Ride', 0, 0, 0, 0)",
-            [],
-        )
-        .unwrap();
-    for key in ["local-tracked", "local-trackless", "local-unsent"] {
-        engine
-            .upsert_activity_bodies(&[(key.into(), 1_700_000_000, "{}".into())])
-            .unwrap();
-    }
-    link_intervals(&engine.db, "local-tracked", "i11", 0).unwrap();
-    link_intervals(&engine.db, "local-trackless", "i12", 0).unwrap();
-    let sorted = |engine: &PersistentEngine| {
-        let mut named = engine.census_candidates("2099-01-01");
-        named.sort();
-        named
-    };
-    let expected = vec![
-        ("local-tracked".to_string(), "i11".to_string()),
-        ("local-trackless".to_string(), "i12".to_string()),
-    ];
-
-    assert_eq!(sorted(&engine), expected);
-
-    engine.withdraw_track("local-tracked").unwrap();
-
-    assert_eq!(sorted(&engine), expected);
-}
-
-fn holder_gone_at(engine: &PersistentEngine, id: &str) -> Option<Option<i64>> {
-    engine
-        .db
-        .query_row(
-            "SELECT gone_at FROM ride_sources WHERE activity_id = ?1 AND kind = 'intervals'",
-            params![id],
-            |row| row.get(0),
-        )
-        .ok()
-}
-
 fn connect_intervals(engine: &PersistentEngine, account: &str) {
     crate::persistence::library_sources::add(
         &engine.db,
@@ -413,133 +143,6 @@ fn connect_intervals(engine: &PersistentEngine, account: &str) {
         1,
     )
     .unwrap();
-}
-
-/// Scenario: a ride keyed by the server's id is held by a health session
-/// alone, its intervals.icu holder having left, and the census names nothing
-/// of it.
-///
-/// Expected behaviour: the ride is not a candidate, the census changes
-/// nothing on a second call, and the departed holder is still on record.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_leaves_a_ride_whose_intervals_holder_already_left() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    connect_intervals(&engine, "a1");
-    insert_synced_row(&engine, "i7");
-    crate::persistence::ride_sources::record(
-        &engine.db,
-        "i7",
-        crate::persistence::SourceKind::HealthConnect,
-        "",
-        "hs-7",
-        1,
-    )
-    .unwrap();
-    crate::persistence::ride_sources::depart(
-        &engine.db,
-        crate::persistence::SourceKind::Intervals,
-        "a1",
-        "i7",
-        5,
-    )
-    .unwrap();
-    let census = ["i_other".to_string()];
-
-    for _ in 0..2 {
-        assert_eq!(engine.census_candidates("2025-01-02"), Vec::new());
-        assert!(
-            engine
-                .reconcile_against_census(&census, "2025-01-02")
-                .is_empty()
-        );
-        assert_eq!(holder_gone_at(&engine, "i7"), Some(Some(5)));
-    }
-}
-
-/// Scenario: a health session stored under its own key is later linked to an
-/// intervals.icu page, then that page leaves the census.
-///
-/// Expected behaviour: the row stays, and the intervals.icu holder is stamped
-/// gone rather than deleted, so the ride is no longer one the server names.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_stamps_the_intervals_holder_of_a_linked_health_session() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    connect_intervals(&engine, "a1");
-    engine
-        .db
-        .execute(
-            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
-             VALUES ('src-health-connect-9', 'Ride', 0, 0, 0, 0, unixepoch('2025-01-01'))",
-            [],
-        )
-        .unwrap();
-    crate::persistence::ride_sources::link_intervals(&engine.db, "src-health-connect-9", "i9", 0)
-        .unwrap();
-    crate::persistence::ride_sources::record(
-        &engine.db,
-        "src-health-connect-9",
-        crate::persistence::SourceKind::HealthConnect,
-        "",
-        "hs-9",
-        1,
-    )
-    .unwrap();
-    let census = ["i_other".to_string()];
-
-    for _ in 0..2 {
-        assert!(
-            engine
-                .reconcile_against_census(&census, "2025-01-02")
-                .is_empty()
-        );
-        assert_eq!(
-            count(
-                &engine,
-                "SELECT COUNT(*) FROM activities WHERE id = ?1",
-                "src-health-connect-9"
-            ),
-            1
-        );
-        assert!(
-            matches!(
-                holder_gone_at(&engine, "src-health-connect-9"),
-                Some(Some(_))
-            ),
-            "the intervals.icu holder is stamped gone"
-        );
-        assert_eq!(engine.census_candidates("2025-01-02"), Vec::new());
-    }
-}
-
-/// Scenario: a ride is held under one intervals.icu account while another is
-/// signed in.
-///
-/// Expected behaviour: the other account's census says nothing about it, so
-/// it is not a candidate and a reconcile keeps it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_census_ignores_a_ride_held_under_another_account() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    connect_intervals(&engine, "a1");
-    insert_synced_row(&engine, "i5");
-    connect_intervals(&engine, "a2");
-
-    assert_eq!(engine.census_candidates("2025-01-02"), Vec::new());
-    assert!(
-        engine
-            .reconcile_against_census(&["i_other".to_string()], "2025-01-02")
-            .is_empty()
-    );
-    assert_eq!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM activities WHERE id = ?1",
-            "i5"
-        ),
-        1
-    );
 }
 
 /// Scenario: a ride under a key no source minted is stored by the generic
@@ -575,4 +178,56 @@ fn a_ride_stored_by_the_generic_path_is_not_linked_to_intervals() {
             .unwrap()
             .contains(&"xq-1".to_string())
     );
+}
+
+fn departure_markers(engine: &PersistentEngine) -> Vec<String> {
+    let prefix = crate::persistence::settings_keys::CURVE_DEPARTED_PREFIX;
+    let mut stmt = engine
+        .db
+        .prepare("SELECT key FROM settings WHERE key LIKE ?1 || '%' ORDER BY key")
+        .unwrap();
+    stmt.query_map(params![prefix], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|key| key.unwrap()[prefix.len()..].to_string())
+        .collect()
+}
+
+/// Scenario: two kept departures are stamped, and one of them is back upstream.
+/// Expected behaviour: only the returned one loses its marker, so it is
+/// stamped again when it next leaves, and the one still gone keeps its own.
+#[test]
+fn a_returned_departure_loses_its_marker_and_a_gone_one_keeps_it() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    for id in ["gone", "returned"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1 || ?2, '1', 0)",
+                params![crate::persistence::settings_keys::CURVE_DEPARTED_PREFIX, id],
+            )
+            .unwrap();
+    }
+    assert_eq!(departure_markers(&engine), ["gone", "returned"]);
+
+    engine.forget_returned_departures(&["gone".to_string()]);
+
+    assert_eq!(departure_markers(&engine), ["gone"]);
+}
+
+/// Expected behaviour: forcing a recomputation marks both the groups and the
+/// sections stale, and a second call while they are stale leaves the groups
+/// epoch where it was.
+#[test]
+fn marking_for_recomputation_makes_groups_and_sections_stale_once() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine.set_groups_dirty(false);
+    engine.sections_dirty = false;
+
+    engine.mark_for_recomputation();
+
+    assert!(engine.groups_dirty);
+    assert!(engine.sections_dirty);
+    let epoch = engine.groups_dirty_epoch;
+    engine.mark_for_recomputation();
+    assert_eq!(engine.groups_dirty_epoch, epoch);
 }

@@ -43,11 +43,6 @@ static IN_FLIGHT: LazyLock<std::sync::Mutex<Waiting>> = LazyLock::new(Default::d
 /// can say an ask ran no search rather than how long it took.
 static SEARCHES: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(test)]
-pub(crate) fn searches() -> u64 {
-    SEARCHES.load(Ordering::SeqCst)
-}
-
 /// The pose of an activity: the stored one, or one chosen now and stored.
 ///
 /// None when the activity has no track, or an elevation tile cannot be had.

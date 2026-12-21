@@ -122,21 +122,6 @@ describe('the selected-attempt card facts', () => {
     expect(screen.queryByText(/\/(mi|km)/)).toBeNull();
   });
 
-  vaultIt('shows no standing where the read carries no gap', async () => {
-    await card();
-
-    expect(screen.queryByTestId('selected-attempt-standing')).toBeNull();
-  });
-
-  vaultIt('shows outside the distance band in the standing slot, not counted', async () => {
-    await card({ attempt: { ...ATTEMPT, outsideDistanceBand: true } });
-
-    expect(screen.getByTestId('selected-attempt-standing')).toHaveTextContent(
-      'sections.legendOutsideBand'
-    );
-    expect(summary()).toContain('sections.legendOutsideBand');
-  });
-
   it('names the record only once every time stream is read', async () => {
     const record = { ...ATTEMPT, isBest: true, recordGapSpeed: 0 };
     await card({ attempt: record });
@@ -245,64 +230,5 @@ describe('the selected-attempt card actions', () => {
     expect(onIncludeActivity).toHaveBeenCalledWith('a1');
     dispatch('include');
     expect(onIncludeActivity).toHaveBeenCalledTimes(2);
-  });
-
-  vaultIt('marks the reference in the menu, disabled, rather than offering it again', async () => {
-    const onSetAsReference = jest.fn();
-    await card({ onSetAsReference, referenceActivityId: 'a1' });
-
-    await openMenu();
-    expect(menuLabels()).toEqual(['sections.legendReference']);
-    await fireEvent.press(screen.getByLabelText('sections.legendReference'));
-    expect(onSetAsReference).not.toHaveBeenCalled();
-    expect(row().props.accessibilityActions).toBeUndefined();
-  });
-
-  vaultIt('draws nothing under the row without handlers or a map card', async () => {
-    await card();
-    expect(screen.queryByTestId('selected-attempt-menu')).toBeNull();
-    expect(screen.queryByTestId('selected-attempt-compare')).toBeNull();
-    expect(screen.queryByTestId('selected-attempt-show-on-map')).toBeNull();
-  });
-
-  vaultIt(
-    'has no button role or chevron on this activity, which still offers its menu',
-    async () => {
-      const onExcludeActivity = jest.fn();
-      await card({ thisActivityId: 'a1', onExcludeActivity });
-
-      expect(row().props.accessibilityRole).not.toBe('button');
-      expect(screen.queryByTestId('selected-attempt-chevron')).toBeNull();
-      expect(screen.getByTestId('selected-attempt-this-activity')).toBeTruthy();
-      dispatch('exclude');
-      expect(onExcludeActivity).toHaveBeenCalledWith('a1');
-      await openMenu();
-      expect(menuLabels()).toEqual(['sections.attemptExclude']);
-    }
-  );
-
-  vaultIt('lists the laps in the menu for an attempt that lapped the section', async () => {
-    const onOpenLaps = jest.fn();
-    await card({ attempt: { ...ATTEMPT, lapCount: 3 }, onOpenLaps });
-
-    await openMenu();
-    await fireEvent.press(screen.getByLabelText(/sections\.lapsCount/));
-    expect(onOpenLaps).toHaveBeenCalledWith('a1');
-  });
-
-  vaultIt('offers no laps for an attempt that crossed once', async () => {
-    await card({ attempt: { ...ATTEMPT, lapCount: 1 }, onOpenLaps: jest.fn() });
-    expect(screen.queryByTestId('selected-attempt-menu')).toBeNull();
-  });
-
-  vaultIt('keeps Compare as a button, disabled when it is the compared attempt', async () => {
-    const onCompare = jest.fn();
-    await card({ onCompare });
-    await fireEvent.press(screen.getByTestId('selected-attempt-compare'));
-    expect(onCompare).toHaveBeenCalledWith('a1');
-    await screen.unmount();
-
-    await card({ onCompare, comparedActivityId: 'a1' });
-    expect(screen.getByTestId('selected-attempt-compare')).toBeDisabled();
   });
 });

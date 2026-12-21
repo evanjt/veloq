@@ -57,15 +57,3 @@ pub(crate) fn peak_live_during<T>(run: impl FnOnce() -> T) -> (T, usize) {
     let answer = run();
     (answer, (PEAK.with(Cell::get) - start).max(0) as usize)
 }
-
-/// What `run` allocated on this thread: how many allocations, reallocations
-/// included, and how many bytes they asked for.
-pub(crate) fn allocated_by<T>(run: impl FnOnce() -> T) -> (T, usize, usize) {
-    let (calls, bytes) = (ALLOCATIONS.with(Cell::get), BYTES.with(Cell::get));
-    let answer = run();
-    (
-        answer,
-        ALLOCATIONS.with(Cell::get) - calls,
-        BYTES.with(Cell::get) - bytes,
-    )
-}

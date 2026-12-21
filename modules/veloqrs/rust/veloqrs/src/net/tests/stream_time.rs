@@ -96,16 +96,3 @@ fn the_stream_pass_stores_the_clock_it_received() {
     assert_eq!(time_points(), Some(POINTS as i64));
     assert!(owed_time().is_empty(), "the time pass owes nothing for it");
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_stream_pass_leaves_a_clock_of_another_length_owed() {
-    let _serial = serial_global_state();
-    let _tmp = library();
-    let server = serve(POINTS + 1);
-
-    run_stream_backfill(&transport(&server), "1");
-
-    assert_eq!(time_points(), None);
-    assert_eq!(owed_time(), vec!["i1".to_string()]);
-}

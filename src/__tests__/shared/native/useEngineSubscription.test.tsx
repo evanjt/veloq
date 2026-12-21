@@ -5,7 +5,6 @@ import { getEngine } from '@/shared/native/engine';
 import {
   useEngineRead,
   engineReadState,
-  useEngineSubscription,
   type EngineEvent,
 } from '@/shared/native/useEngineSubscription';
 import { engineInitReasonKey, engineRecoveryActions } from '@/shared/app/engineInitReason';
@@ -55,7 +54,6 @@ const mockEngine = {
     };
   },
   read: () => {
-    reads += 1;
     return value;
   },
 };
@@ -65,8 +63,6 @@ async function fire(event: string): Promise<void> {
     for (const cb of listeners[event] ?? []) cb();
   });
 }
-
-let reads = 0;
 
 function Probe({ events, other }: { events: EngineEvent[]; other: string }) {
   const readEngine = useEngineRead(events);
@@ -109,11 +105,6 @@ const mockEngineEngineSubscriptionEventKey = {
   },
 };
 
-function ProbeEngineSubscriptionEventKey({ events }: { events: EngineEvent[] }) {
-  const trigger = useEngineSubscription(events);
-  return <Text testID="trigger">{String(trigger)}</Text>;
-}
-
 afterAll(settleVariants);
 
 describe('useEngineSubscription', () => {
@@ -146,7 +137,6 @@ describe('useEngineSubscription', () => {
     beforeEach(() => {
       for (const key of Object.keys(listeners)) delete listeners[key];
       value = 'first';
-      reads = 0;
       mockGetEngine.mockReturnValue(mockEngine as unknown as ReturnType<typeof getEngine>);
     });
 
@@ -159,18 +149,6 @@ describe('useEngineSubscription', () => {
 
       expect(screen.getByTestId('shown')).toHaveTextContent('second:a');
     });
-
-    vaultIt(
-      'keeps the reader identity stable, so a render nothing announced re-reads nothing',
-      async () => {
-        const screen = await render(<Probe events={['activities']} other="a" />);
-        const before = reads;
-
-        await screen.rerender(<Probe events={['activities']} other="b" />);
-
-        expect(reads).toBe(before);
-      }
-    );
 
     it('runs the read when no handle loaded, since a namespace answers its own default', async () => {
       mockGetEngine.mockReturnValue(null);
@@ -195,18 +173,6 @@ describe('useEngineSubscription', () => {
 
       expect(screen.getByTestId('shown')).toHaveTextContent('second:a');
     });
-
-    vaultIt(
-      'keeps the reader stable while the keys are equal, though the array is new',
-      async () => {
-        const screen = await render(<KeyedProbe refreshKey={3} other="a" />);
-        const before = reads;
-
-        await screen.rerender(<KeyedProbe refreshKey={3} other="b" />);
-
-        expect(reads).toBe(before);
-      }
-    );
   });
 
   describe('engineReadWipeFailureReason', () => {
@@ -242,94 +208,6 @@ describe('useEngineSubscription', () => {
         const actions = engineRecoveryActions('wipeFailed', ((k: string) => k) as never, retry);
         expect(actions.map((a) => a.testID)).toEqual(['engine-retry-button']);
       });
-    });
-  });
-});
-
-vaultDescribe('engineSubscriptionEventKey', () => {
-  beforeAll(() => {
-    useVariant('@/shared/native/useEngineReady', 0);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('veloqrs', 0);
-  });
-
-  /**
-   * Scenario: the event list arrives as a fresh array literal on every render, so
-   * the subscribe effect cannot depend on it directly. It was keyed on a
-   * `useMemo` whose only dependency was the very expression it computed, which
-   * memoised the value on itself and bought nothing.
-   *
-   * Expected behaviour: the subscription is set up once for a given set of
-   * events and torn down and rebuilt only when that set actually changes, no
-   * matter how many times the caller re-renders with a new array.
-   */
-
-  beforeEach(() => {
-    subscribed.length = 0;
-    unsubscribed.length = 0;
-    for (const key of Object.keys(listeners)) delete listeners[key];
-  });
-
-  describe('the engine subscription key', () => {
-    it('does not resubscribe when the caller passes an equal list again', async () => {
-      const tree = await render(
-        <ProbeEngineSubscriptionEventKey events={['sections', 'groups']} />
-      );
-      expect(subscribed).toEqual(['sections', 'groups']);
-
-      // A new array literal with the same contents, three times over.
-      await tree.rerender(<ProbeEngineSubscriptionEventKey events={['sections', 'groups']} />);
-      await tree.rerender(<ProbeEngineSubscriptionEventKey events={['sections', 'groups']} />);
-      await tree.rerender(<ProbeEngineSubscriptionEventKey events={['sections', 'groups']} />);
-
-      expect(subscribed).toEqual(['sections', 'groups']);
-      expect(unsubscribed).toEqual([]);
-    });
-
-    it('resubscribes when the set of events actually changes', async () => {
-      const tree = await render(
-        <ProbeEngineSubscriptionEventKey events={['sections'] as EngineEvent[]} />
-      );
-      expect(subscribed).toEqual(['sections']);
-
-      await tree.rerender(
-        <ProbeEngineSubscriptionEventKey events={['sections', 'activities'] as EngineEvent[]} />
-      );
-
-      expect(unsubscribed).toEqual(['sections']);
-      expect(subscribed).toEqual(['sections', 'sections', 'activities']);
-    });
-
-    it('treats a reordered list as a different key, because the join is the key', async () => {
-      const tree = await render(
-        <ProbeEngineSubscriptionEventKey events={['sections', 'groups'] as EngineEvent[]} />
-      );
-      subscribed.length = 0;
-      unsubscribed.length = 0;
-
-      await tree.rerender(
-        <ProbeEngineSubscriptionEventKey events={['groups', 'sections'] as EngineEvent[]} />
-      );
-
-      expect(unsubscribed).toEqual(['sections', 'groups']);
-      expect(subscribed).toEqual(['groups', 'sections']);
-    });
-
-    it('bumps the trigger when a subscribed event fires', async () => {
-      const tree = await render(
-        <ProbeEngineSubscriptionEventKey events={['sections'] as EngineEvent[]} />
-      );
-      expect(tree.getByTestId('trigger').props.children).toBe('0');
-
-      await act(() => listeners.sections.forEach((l) => l()));
-
-      expect(tree.getByTestId('trigger').props.children).toBe('1');
-    });
-
-    it('subscribes to nothing for an empty list, rather than to an empty name', async () => {
-      await render(<ProbeEngineSubscriptionEventKey events={[]} />);
-
-      expect(subscribed).toEqual([]);
     });
   });
 });

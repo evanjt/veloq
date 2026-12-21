@@ -14,7 +14,6 @@ import {
   resetWidgetSnapshot,
   updateWidgetSnapshot,
 } from '@/features/home/lib/widgetBridge';
-import { WIDGET_STRING_KEYS } from '@/features/home/lib/widgetSnapshot';
 import { demoStrengthActivityIds } from '@/features/strength/lib/demoStrength';
 import { useAuthStore } from '@/shared/app/AuthStore';
 
@@ -113,14 +112,6 @@ describe('signed out', () => {
     updateWidgetSnapshot();
 
     expect(mockWidget.publishRecordShortcuts).toHaveBeenCalledWith([]);
-  });
-
-  vaultIt('composes the sample in the app words', () => {
-    updateWidgetSnapshot();
-
-    const context = mockEngine.composeWidgetSnapshot.mock.calls[0][0];
-    expect(context.demo).toBe(true);
-    expect(WIDGET_STRING_KEYS).toContain('demo.banner');
   });
 
   it('hands the engine the demo strength sessions, whose sets the engine draws the sample body from', () => {

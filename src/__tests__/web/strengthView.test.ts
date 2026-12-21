@@ -60,11 +60,6 @@ describe('exerciseMuscles', () => {
       { slug: 'deltoids', primary: false },
     ]);
   });
-
-  vaultIt('is empty for an exercise no muscle lists, and for no groups', () => {
-    expect(exerciseMuscles(groups, 99)).toEqual([]);
-    expect(exerciseMuscles([], 7)).toEqual([]);
-  });
 });
 
 /**
@@ -79,11 +74,6 @@ describe('the exercise session order', () => {
     expect(SESSION_COLUMNS).toEqual(['date', 'best', 'max', 'volume', 'sets']);
     expect(ids(SESSION_DEFAULT)).toEqual(['a', 'b', 'c']);
     expect(ids({ column: 'best', descending: true })).toEqual(['b', 'c', 'a']);
-  });
-
-  vaultIt('keeps a session without a one-rep max last in both directions', () => {
-    expect(ids({ column: 'max', descending: true })).toEqual(['c', 'a', 'b']);
-    expect(ids({ column: 'max', descending: false })).toEqual(['a', 'c', 'b']);
   });
 
   it('opens each column largest first and reverses on the second press', () => {

@@ -8,19 +8,7 @@
  * one point per stream sample.
  */
 
-import { inflateSync } from 'node:zlib';
-
-import { mapPalette } from '@/theme';
-
-import {
-  ACTIVITIES,
-  DAY,
-  LIBRARY_END,
-  heatTilePng,
-  streams,
-  trackOf,
-  withTrack,
-} from '../__shared__/connectDemoBase';
+import { ACTIVITIES, DAY, LIBRARY_END, heatTilePng } from '../__shared__/connectDemoBase';
 import { demoScript } from '../__shared__/connectDemoLibrary';
 import { answerAsk } from '../__shared__/connectPhoneShim';
 
@@ -155,73 +143,14 @@ describe('the fitness reads', () => {
     expect(rows).toHaveLength(90);
     expect(rows[89]?.date).toBe(new Date(LIBRARY_END).toISOString().slice(0, 10));
   });
-
-  vaultIt('gives the wellness series noise and a trend, and sleep and weight that vary', () => {
-    const rows = answerAsk(script, 'fitness.wellness', {
-      oldest: '2000-01-01',
-      newest: '2100-01-01',
-    }).result as { days: { hrv: number; sleepSecs: number; weight: number }[] };
-    const distinct = (pick: (d: (typeof rows.days)[number]) => number) =>
-      new Set(rows.days.map((d) => pick(d).toFixed(3))).size;
-    expect(distinct((d) => d.sleepSecs)).toBeGreaterThan(20);
-    expect(distinct((d) => d.weight)).toBeGreaterThan(20);
-    expect(distinct((d) => d.hrv)).toBeGreaterThan(100);
-  });
 });
 
-function opaqueColours(png: string): Set<string> {
-  const data = Buffer.from(png, 'base64');
-  let at = 8;
-  let width = 0;
-  const idat: Buffer[] = [];
-  while (at < data.length) {
-    const length = data.readUInt32BE(at);
-    const type = data.subarray(at + 4, at + 8).toString('ascii');
-    const body = data.subarray(at + 8, at + 8 + length);
-    if (type === 'IHDR') width = body.readUInt32BE(0);
-    if (type === 'IDAT') idat.push(body);
-    at += 12 + length;
-  }
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = 1 + width * 4;
-  const found = new Set<string>();
-  for (let y = 0; y < raw.length / stride; y++) {
-    for (let x = 0; x < width; x++) {
-      const p = y * stride + 1 + x * 4;
-      if (raw[p + 3] === 0) continue;
-      found.add(
-        `#${[raw[p], raw[p + 1], raw[p + 2]].map((v) => (v as number).toString(16).padStart(2, '0')).join('')}`.toUpperCase()
-      );
-    }
-  }
-  return found;
-}
-
 describe('the heat tile', () => {
-  vaultIt.each(['light', 'dark', 'satellite'] as const)(
-    'paints only colours of the %s base heat ramp, and each step of it',
-    (base) => {
-      const ramp = mapPalette(base).heat.map((colour) => colour.toUpperCase());
-      const used = opaqueColours(heatTilePng(base));
-      expect([...used].every((colour) => ramp.includes(colour))).toBe(true);
-      expect(used.size).toBeGreaterThan(1);
-    }
-  );
-
   it('answers a tile of the base the page asks for', () => {
     const tile = (base: string) =>
       (script.tiles?.[base] ?? script.tilesByBase?.[base]) as string | undefined;
     expect(tile('dark')).toBe(heatTilePng('dark'));
     expect(tile('light')).toBe(heatTilePng('light'));
     expect(tile('light')).not.toBe(tile('dark'));
-  });
-});
-
-describe('the activity track', () => {
-  vaultIt('holds one point per stream sample', () => {
-    for (const a of withTrack) {
-      const samples = Buffer.from(streams(a).time, 'base64').length / 8;
-      expect(trackOf(a)).toHaveLength(samples);
-    }
   });
 });

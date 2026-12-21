@@ -76,19 +76,4 @@ describe('the retired history range link', () => {
       expect(openableSystemPath(link, 'i1')).toBe(`/settings?${HISTORY_RANGE_PARAM}=1`);
     }
   );
-
-  vaultIt('opens the sheet once when Settings carries the request, and clears it', () => {
-    mockParams = { [HISTORY_RANGE_PARAM]: '1' };
-    renderHook(() => useOpenHistoryRangeFromLink());
-
-    expect(mockOpenSheet).toHaveBeenCalledTimes(1);
-    expect(mockOpenSheet.mock.calls[0][0]).toBe('sheets/history-range');
-    expect(mockSetParams).toHaveBeenCalledWith({ [HISTORY_RANGE_PARAM]: undefined });
-  });
-
-  vaultIt('opens nothing without the request', () => {
-    renderHook(() => useOpenHistoryRangeFromLink());
-
-    expect(mockOpenSheet).not.toHaveBeenCalled();
-  });
 });

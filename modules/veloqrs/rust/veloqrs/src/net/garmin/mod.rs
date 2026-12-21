@@ -114,16 +114,6 @@ impl GarminClient {
         Self::build(base_url.into(), false, key.into(), governor)
     }
 
-    /// A test client that holds to HTTPS as production does.
-    #[cfg(test)]
-    pub(crate) fn with_governor_requiring_https(
-        base_url: impl Into<String>,
-        key: impl Into<String>,
-        governor: Arc<Governor>,
-    ) -> Self {
-        Self::build(base_url.into(), true, key.into(), governor)
-    }
-
     fn build(base_url: String, https_only: bool, key: String, governor: Arc<Governor>) -> Self {
         Self {
             base_url,

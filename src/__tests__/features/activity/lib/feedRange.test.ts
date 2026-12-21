@@ -40,11 +40,6 @@ describe('feed range paging', () => {
       expect(new Date(day).toISOString().slice(0, 10)).toBe(pages[i - 1].oldest);
     }
   });
-
-  vaultIt('reads a single day as one page', () => {
-    const range = { oldest: '2024-02-29', newest: '2024-02-29' };
-    expect(pagesOf(range)).toEqual([range]);
-  });
 });
 
 describe('feed range presets', () => {

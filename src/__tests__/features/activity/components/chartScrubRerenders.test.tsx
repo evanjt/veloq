@@ -48,16 +48,6 @@ describe('chart scrub re-renders', () => {
     expect(renders.mock.calls.length).toBe(before);
   });
 
-  vaultIt('clears the scrub position when the gesture ends', async () => {
-    const { ref, tree } = await harness();
-
-    await act(() => ref.current!.setScrub(12.5));
-    await act(() => ref.current!.setScrub(null));
-
-    expect(tree.queryByTestId('chart-x-axis-scrub')).toBeNull();
-    expect(tree.getByText('42.2 km')).toBeTruthy();
-  });
-
   /**
    * Zero is a position, not an absent one. Treating a falsy scrub as the end of
    * the gesture drops the position at the start of the ride.

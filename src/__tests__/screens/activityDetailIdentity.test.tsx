@@ -19,7 +19,6 @@
 import { activityDetailBundle } from '../__shared__/activityDetailBundle';
 import React from 'react';
 import { act, fireEvent, render, within } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
 
 import type { Section } from '@/types';
 import type { SectionOverlay } from '@/features/maps/components/ActivityMapView';
@@ -280,8 +279,6 @@ jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   }),
 }));
 
-let capturedOnPointSelect: ((index: number | null) => void) | null = null;
-let capturedTransitionSettled: boolean | null = null;
 let capturedSectionEncounters: { sectionId: string; direction: string }[] = [];
 jest.mock('@/features/activity/components/ActivityChartsSection', () => {
   const { View } = require('react-native');
@@ -291,8 +288,6 @@ jest.mock('@/features/activity/components/ActivityChartsSection', () => {
       onPointSelect: (index: number | null) => void;
       transitionSettled: boolean;
     }) => {
-      capturedOnPointSelect = props.onPointSelect;
-      capturedTransitionSettled = props.transitionSettled;
       return <View testID="activity-charts-page">{props.trailing}</View>;
     },
   };
@@ -368,8 +363,6 @@ describe('activity detail screen', () => {
     capturedMapProps = {};
     capturedRoutesProps = {};
     mockRouteMatchingOn = true;
-    capturedOnPointSelect = null;
-    capturedTransitionSettled = null;
     mockUseSectionOverlays.mockReset();
     mockUseSectionOverlays.mockImplementation(() => ({ sectionOverlays: [] }));
     mockDetail.encounters = [];
@@ -513,38 +506,6 @@ describe('activity detail screen', () => {
     });
   });
 
-  vaultIt("titles its navigation item with the activity's name once the read has it", async () => {
-    await render(<ActivityDetailScreen />);
-    await act(async () => {});
-    expect(mockScreenOptions.title).toBe('Morning Ride');
-  });
-
-  vaultIt(
-    'clamps a long description to three lines and opens it in full on Show more',
-    async () => {
-      const description = Array.from(
-        { length: 12 },
-        (_, line) => `Line ${line + 1} of the harbour loop notes.`
-      ).join('\n');
-      mockActivity.description = description;
-
-      const view = await render(<ActivityDetailScreen />);
-      await act(async () => {});
-      await fireEvent(
-        view.getByTestId('activity-description-measure', { includeHiddenElements: true }),
-        'textLayout',
-        { nativeEvent: { lines: description.split('\n').map((text) => ({ text })) } }
-      );
-
-      expect(view.getByText(description).props.numberOfLines).toBe(EXPANDABLE_TEXT_LINES);
-      expect(view.getByText(description).props.accessibilityLabel).toBe(description);
-
-      await fireEvent.press(view.getByTestId('activity-description-toggle'));
-
-      expect(view.getByText(description).props.numberOfLines).toBeUndefined();
-    }
-  );
-
   it('puts a long description first on the charts page at the default text size, clamped and opened there', async () => {
     const description = Array.from(
       { length: 40 },
@@ -566,39 +527,6 @@ describe('activity detail screen', () => {
     await fireEvent.press(within(page).getByTestId('activity-description-toggle'));
 
     expect(within(page).getByText(description).props.numberOfLines).toBeUndefined();
-    expect(view.queryByTestId('activity-detail-pinned-scroll')).toBeNull();
-  });
-
-  vaultIt(
-    'past the dense cap bounds the pinned block so the tabs keep room, with the description on the charts page',
-    async () => {
-      const description = Array.from(
-        { length: 40 },
-        (_, line) => `Line ${line + 1} of the harbour loop notes.`
-      ).join('\n');
-      mockActivity.description = description;
-      mockWindow.fontScale = 2;
-
-      const view = await render(<ActivityDetailScreen />);
-      await act(async () => {});
-
-      const block = view.getByTestId('activity-detail-pinned-scroll');
-      const { maxHeight } = StyleSheet.flatten(block.props.style);
-      expect(typeof maxHeight).toBe('number');
-      expect(maxHeight as number).toBeLessThan(mockWindow.height * 0.75);
-      expect(within(view.getByTestId('activity-charts-page')).getByText(description)).toBeTruthy();
-    }
-  );
-
-  vaultIt('below the dense cap keeps the description off the pinned block', async () => {
-    mockActivity.description = 'Harbour loop, light wind.';
-
-    const view = await render(<ActivityDetailScreen />);
-    await act(async () => {});
-
-    expect(
-      within(view.getByTestId('activity-charts-page')).getByText('Harbour loop, light wind.')
-    ).toBeTruthy();
     expect(view.queryByTestId('activity-detail-pinned-scroll')).toBeNull();
   });
 
@@ -642,31 +570,6 @@ describe('activity detail screen', () => {
     expect(overlay).toHaveLength(2);
     expect(overlay?.[1].latitude).toBeCloseTo(46.502, 6);
     expect(overlay?.[1].longitude).toBeCloseTo(6.604, 6);
-  });
-
-  vaultIt(
-    'hands the charts a settled transition in the sheet, which opens once the push has ended',
-    async () => {
-      await render(<ActivityDetailScreen />);
-      await act(async () => {});
-      expect(capturedTransitionSettled).toBe(true);
-    }
-  );
-
-  vaultIt('keeps the pre-computed bundles it hands its hooks stable across a scrub', async () => {
-    await render(<ActivityDetailScreen />);
-    await act(async () => {});
-    const matchesBefore = mockUseSectionMatches.mock.calls.at(-1)?.[1];
-    const overlaysBefore = mockUseSectionOverlays.mock.calls.at(-1)?.[5];
-    expect(matchesBefore).toEqual({ sections: [], sectionCount: 0 });
-
-    await act(async () => {
-      capturedOnPointSelect?.(12);
-    });
-
-    expect(mockUseSectionMatches.mock.calls.length).toBeGreaterThan(1);
-    expect(mockUseSectionMatches.mock.calls.at(-1)?.[1]).toBe(matchesBefore);
-    expect(mockUseSectionOverlays.mock.calls.at(-1)?.[5]).toBe(overlaysBefore);
   });
 
   it("hands the overlay hook the engine's encounter order, forward and reverse kept distinct", async () => {

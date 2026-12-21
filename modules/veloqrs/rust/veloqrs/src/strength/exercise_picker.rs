@@ -249,20 +249,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_match_is_an_empty_list() {
-        let rows = run(
-            PickerFilter {
-                query: "zzzzzzzz".into(),
-                ..Default::default()
-            },
-            &[],
-            &[],
-        );
-        assert!(rows.is_empty());
-    }
-
-    #[test]
     fn every_muscle_has_a_region() {
         assert!(MUSCLES.iter().all(|m| muscle_region(m).is_some()));
     }

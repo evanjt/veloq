@@ -2,9 +2,18 @@
 # The landing gate and the canary the lander runs. The `gate` and `canary` facts call this script,
 # so what each runs is written here and nowhere else.
 #
-# The gate proves the merged tree builds: `tsc -b`, and `cargo check` of the engine when the
-# landing touches Rust, and it runs the commit guards. It runs no rustfmt, no Jest suite and no engine test. CI runs those on push,
-# and the canary runs them after each landed batch.
+# The gate ends its wait at the first lane that fails and stops the lanes still running with their
+# children, naming each as not judged; the canary waits for every lane. Every gate run prints each
+# lane's wall seconds (`gate: lane types 79 s`) ahead of the failing blocks.
+#
+# The gate proves the merged tree builds: `tsc -b`, and `cargo build` of the engine and its tests when the
+# landing touches Rust, and it runs the commit guards. When the landing touches Rust it also runs the
+# core engine tests with nextest (the vault tests are ignored), so a failing test refuses the batch
+# before main moves. It runs no rustfmt, no doctest and no vault test. When a
+# landing touches app source, tests or their config it runs the app and dom Jest projects once, in
+# the first CI zone, and the tooling project when `land-jest.sh` finds a path it tests. A landing
+# that changes only a locale bundle runs the locale suites alone. CI runs the rest on push, and the
+# canary runs the second zone after each landed batch.
 #
 # It runs no Android JVM test either, and the canary does not. The Gradle tests of the modules
 # with tracked files under `android/src/test` run only in CI's build-android step, so a landing
@@ -12,17 +21,22 @@
 # that step's module list complete. Running them here would need the Gradle toolchain and an
 # Android SDK on the gate machine.
 #
+# The gate runs in a systemd user scope at a raised CPU weight, so the jobs building on the machine do
+# not stretch it (`gate_cpu_weight`). The canary, the listings and a job's settle run keep their weight.
+#
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
-#   (none)         the gate lanes: types, the commit guards, and cargo check when Rust changed
+#   (none)         the gate lanes: types, the commit guards, cargo build and the core engine tests when Rust changed, and the
+#                  core Jest suites in the first zone when the app changed
 #   --canary       the whole-suite lanes: `tsc -b`, the core Jest suites once in each CI zone, the
 #                  engine tests of every binary including the synthetic ones and the doctests, `cargo audit`, the bitwise
 #                  goldens when the tracematch pin moved since the last pin the canary judged, and
 #                  every guard with `cargo fmt --check`. The zones are ZONES in
-#                  scripts/ci-required.mjs. The first zone also runs the tooling project. Each
+#                  scripts/ci-required.mjs, run one after another at full width. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
-#                  are printed as a table with the verdict on config/suite-budget.json, which
-#                  reports and never fails the canary.
+#                  are printed as a table with the verdict on config/suite-budget.json. The gate
+#                  prints the same table, and either fails over its wall ceiling.
 #   --list-lanes   print the lanes and exit, before anything is built
+#   --list-steps   print the steps planned before the lanes (`regenerate-link-files`), and exit
 #   --list-bounds  print each Jest lane's bound and the link-file regeneration's, in seconds, and
 #                  exit
 # VELOQ_LAND_BASE: the head the batch was carried onto. Unset, the merge base with main.
@@ -34,6 +48,12 @@
 # VELOQ_JEST_TIMEOUT replaces that default.
 set -eu
 export LANG=en_AU.UTF-8
+# The CPU weight the gate runs at in its systemd scope, against the default of 100 that every job's
+# processes run at. Measured on the 32-thread build host with the real gate on one touched engine
+# file: 148 to 169 s with only the fleet's jobs running, 412 s with 32 busy loops in 12 scopes and
+# 1,020 s with 128 loops, all at the default weight; 222 s with 128 loops at CPUWeight=1000, and 221 s
+# with 32 loops at CPUWeight=10000.
+gate_cpu_weight=${VELOQ_GATE_CPU_WEIGHT:-1000}
 # shellcheck source=bounded-step.sh
 . "$(dirname "$0")/bounded-step.sh"
 trap bounded_reap EXIT
@@ -42,11 +62,13 @@ trap 'exit 1' HUP INT TERM
 canary=
 list=
 bounds=
+steps_only=
 base_arg=
 while [ $# -gt 0 ]; do
   case $1 in
     --canary) canary=yes ;;
     --list-bounds) bounds=yes ;;
+    --list-steps) steps_only=yes ;;
     --list-lanes)
       list=yes
       if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then
@@ -55,12 +77,23 @@ while [ $# -gt 0 ]; do
       fi
       ;;
     *)
-      echo "usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]] [--list-bounds]" >&2
+      echo "usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]] [--list-steps] [--list-bounds]" >&2
       exit 2
       ;;
   esac
   shift
 done
+
+# The gate, and not the canary, a listing or a job's own settle run, runs in a systemd user scope at
+# gate_cpu_weight. The weighted run carries VELOQ_GATE_WEIGHTED so it does not re-execute again. Where
+# the probe fails (no systemd, no user manager, macOS) the gate runs unweighted.
+if [ -z "$canary$list$bounds$steps_only" ] && [ "${VELOQ_JOB_GATE:-}" != 1 ] && [ -z "${VELOQ_GATE_WEIGHTED:-}" ]; then
+  if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --quiet --scope true >/dev/null 2>&1; then
+    export VELOQ_GATE_WEIGHTED=1
+    exec systemd-run --user --quiet --scope -p "CPUWeight=$gate_cpu_weight" sh "$0" "$@"
+  fi
+  echo "gate: no user systemd scope answers, so the gate runs unweighted" >&2
+fi
 
 # step LABEL DEFAULT_SECONDS COMMAND...: one step under its bound. A step that outlives it is
 # killed with everything it started, and the gate refuses naming the step.
@@ -93,6 +126,11 @@ fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
 RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
+LOCALE_PATHS='^(src/i18n/locales/|src/__tests__/i18n/)'
+# The app, its tests and the config Jest reads. A path under the locale bundles alone is left to the
+# locale suites.
+APP_PATHS='^(src/|config/|package(-lock)?\.json$|babel\.config\.|tsconfig[^/]*\.json$|jest\.)'
+touches_app() { printf '%s\n' "$changed" | grep -E "$APP_PATHS" | grep -Evq "$LOCALE_PATHS"; }
 
 # The canary's Jest lanes take the zones from the list CI runs, so the two cannot drift. The first
 # zone runs the tooling project, and each other zone runs the app and dom projects alone, so the
@@ -103,7 +141,21 @@ if [ -n "$canary" ]; then
   JEST_ZONES=$(node -e "import('./scripts/ci-required.mjs').then((m) => console.log(m.ZONES.join(' ')))") ||
     { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no canary ran" >&2; exit 1; }
   tooling_zone=${JEST_ZONES%% *}
+elif touches_app; then
+  JEST_ZONES=$(node -e "import('./scripts/ci-required.mjs').then((m) => console.log(m.ZONES[0]))") ||
+    { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no Jest lane ran" >&2; exit 1; }
 fi
+
+# What the link-file generators read: the engine crates' Rust source and manifests (a doc comment
+# alone moves a UniFFI checksum, so any Rust source counts), the lockfile, the connect sources, the
+# bindings generator and the generator scripts. A TypeScript edit under the engine module is none of these.
+GENERATOR_INPUTS='^(modules/veloqrs/rust/.*(\.rs|Cargo\.toml|\.udl|\.json)|modules/veloqrs/(scripts/|package\.json)|Cargo\.lock|web/connect/|scripts/(regenerate-link-files\.mjs|generate-link-schema\.mjs|build-api-reference\.mjs|docs-facts\.ts|lib/generated-files\.txt))'
+
+planned_steps() {
+  if [ -z "$canary" ] && touches "$GENERATOR_INPUTS"; then
+    echo regenerate-link-files
+  fi
+}
 
 planned_lanes() {
   echo types
@@ -115,6 +167,15 @@ planned_lanes() {
     echo goldens
   elif touches "$RUST_PATHS"; then
     echo rust-check
+    echo rust-core-tests
+  fi
+  # The Jest lane covers the locale suites, so a landing that plans it plans no locale lane.
+  if [ -z "$canary" ]; then
+    if [ -n "$JEST_ZONES" ]; then
+      echo "jest-$JEST_ZONES"
+    elif touches "$LOCALE_PATHS"; then
+      echo locale-suites
+    fi
   fi
 }
 
@@ -129,9 +190,14 @@ regenerate_default=1800
 
 if [ -n "$bounds" ]; then
   for name in $(planned_lanes); do
-    case $name in jest-*) echo "$name ${VELOQ_STEP_TIMEOUT:-$jest_bound}" ;; esac
+    case $name in jest-* | locale-suites) echo "$name ${VELOQ_STEP_TIMEOUT:-$jest_bound}" ;; esac
   done
   echo "regenerate-link-files ${VELOQ_STEP_TIMEOUT:-$regenerate_default}"
+  exit 0
+fi
+
+if [ -n "$steps_only" ]; then
+  planned_steps
   exit 0
 fi
 
@@ -170,18 +236,6 @@ fi
 step 'the tracematch submodule' 600 scripts/gate-tracematch.sh
 
 if [ -z "$canary" ]; then
-  GENERATED=$(tr '\n' ' ' <scripts/lib/generated-files.txt)
-  if touches '^(modules/veloqrs/|web/connect/|Cargo\.lock)'; then
-    step 'regenerating the link files' "$regenerate_default" node scripts/regenerate-link-files.mjs
-    # The generated files follow from the merged tree, so a landing commits them over the batch.
-    # shellcheck disable=SC2086
-    if [ -n "$landing" ] && [ -n "$(git status --porcelain -- $GENERATED)" ]; then
-      # shellcheck disable=SC2086
-      git add -- $GENERATED
-      git -c core.hooksPath=/dev/null commit --quiet -m 'Regenerate the engine bindings over the merged tree'
-      echo "gate: regenerated the generated files over the batch and committed them"
-    fi
-  fi
   # The batch's files are formatted and committed over it before the lanes read the tree, so a
   # layout-only difference lands rather than refusing it.
   if [ -n "$landing" ]; then
@@ -191,9 +245,10 @@ fi
 
 logs=$(mktemp -d)
 trap 'bounded_reap; rm -rf "$logs"' EXIT
+: >"$logs/.exits"
 
-# The canary times each lane with a function, since the lanes are functions of this shell.
-[ -z "$canary" ] || . "$PWD/scripts/gate-lane-time.sh"
+# Each lane is timed with a function, since the lanes are functions of this shell.
+. "$PWD/scripts/gate-lane-time.sh"
 
 # Independent checks run side by side, so the wall clock is the slowest lane's.
 lane() {
@@ -201,12 +256,38 @@ lane() {
   shift
   file=$logs/$(printf %s "$name" | tr / _)
   if [ -n "$canary" ]; then
-    # The canary records each lane's wall and CPU seconds in `<lane>.time`.
+    # Each lane's wall and CPU seconds go to `<lane>.time`, which the summary judges.
     (lane_time "$file.time" "$@") >"$file" 2>&1 &
   else
-    ("$@") >"$file" 2>&1 &
+    # The gate also writes each lane's exit status to `<lane>.status` when it ends, and its wall
+    # seconds to `<lane>.secs`, so the wait below can act on the first failure.
+    (
+      lane_start=$(date +%s)
+      lane_exit=0
+      (lane_time "$file.time" "$@") || lane_exit=$?
+      echo $(($(date +%s) - lane_start)) >"$file.secs"
+      echo "$lane_exit" >"$file.status.tmp"
+      mv "$file.status.tmp" "$file.status"
+      exit "$lane_exit"
+    ) >"$file" 2>&1 &
   fi
   echo "$name $!" >>"$logs/.pids"
+}
+
+lane_base() { printf '%s/%s' "$logs" "$(printf %s "$1" | tr / _)"; }
+
+# Whether a lane's process is still running. A process that has ended is not, and neither is a zombie:
+# `kill -0` still answers for a zombie until the gate waits on it, so the state is read from `ps`.
+lane_running() {
+  lr_state=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || lr_state=
+  [ -n "$lr_state" ] && [ "${lr_state#Z}" = "$lr_state" ]
+}
+
+# Whether a lane is gone with no status file. A lane writes its status before its process exits, so
+# the status file is checked after the process is seen gone. A lane gone without one was killed before
+# it could write it, as the out-of-memory killer ends a process.
+lane_died() {
+  ! lane_running "$2" && [ ! -f "$(lane_base "$1").status" ]
 }
 
 start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
@@ -214,15 +295,45 @@ start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
 # The test lanes run through the lane wrapper: no global git config, as in CI, and workers capped
 # from the free memory so the OOM killer is not what ends them.
 LANE_ENV="$PWD/scripts/gate-lane-env.sh"
-types() { step 'the type check' 900 ./scripts/typecheck.sh; }
+types() { await_regeneration || return 1; step 'the type check' 900 ./scripts/typecheck.sh; }
 rust_check() {
-  cd modules/veloqrs/rust
-  cargo check -p veloqrs --tests --features synthetic
+  cd modules/veloqrs/rust || return 1
+  # One compile serves the type check and the link-file generators: the generator examples run from
+  # this build, so the regeneration compiles no engine of its own.
+  cargo build -p veloqrs --tests --examples --features synthetic
+}
+# The core engine tests of a landing that touches Rust: the vault tests are ignored without their
+# feature, so this is the set the canary runs, less the doctests and the empty-target check. It
+# shares the build directory with `rust_check`, so the test binaries compile once between them.
+rust_core_tests() {
+  cd modules/veloqrs/rust || return 1
+  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --no-fail-fast \
+    --failure-output immediate-final
+}
+# The link files follow from the merged tree. The regeneration runs beside the lanes, and the lanes
+# that read what it writes wait for it. A landing commits its output over the batch after the lanes.
+regenerate() { step 'regenerating the link files' "$regenerate_default" node scripts/regenerate-link-files.mjs; }
+# A lane that reads the regeneration's files waits for its status. If the regeneration is killed
+# before it writes one, the wait ends and the lane fails, rather than polling a file that never comes.
+await_regeneration() {
+  if [ -z "$(planned_steps)" ]; then return 0; fi
+  aw_pid=$(awk '$1 == "regenerate-link-files" { print $2 }' "$logs/.pids")
+  while [ ! -f "$logs/regenerate-link-files.status" ]; do
+    if lane_died regenerate-link-files "$aw_pid"; then
+      echo "gate: lane regenerate-link-files died without a status, so this lane does not run" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
 }
 jest_zone() {
   zone=$1
   shift
   step "the core Jest suites in $zone" "$jest_bound" env "TZ=$zone" "$LANE_ENV" scripts/land-jest.sh "$@"
+}
+locale_suites() {
+  await_regeneration || return 1
+  step 'the locale suites' "$jest_bound" "$LANE_ENV" scripts/land-jest.sh --no-tooling --locale
 }
 # Every engine test binary with the synthetic ones, as CI runs them, then the doctests and the empty
 # target check. The lane runs inside `lane_time`, where errexit is off, so each run's status is kept
@@ -260,6 +371,7 @@ goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
 # gate runs them on every landing and a batch that breaks one is refused. The gate formats the batch's
 # files itself, and rustfmt runs in the sweep.
 guards() {
+  await_regeneration || return 1
   # A build's change is not committed when its gate runs, and several guards read the index. The
   # change is staged while they run, so they judge what would land, and the tree's index is put
   # back afterwards. They drop GIT_INDEX_FILE, so a second index would not reach them.
@@ -273,54 +385,184 @@ guards() {
   if [ -n "$canary" ]; then
     # Style guards and rustfmt run in the daily sweep, whose failure files a normal item and does
     # not turn the head red.
-    node scripts/run-guards.mjs --set canary || guards_status=1
+    "$LANE_ENV" node scripts/run-guards.mjs --set canary || guards_status=1
   else
-    node scripts/run-guards.mjs --set commit || guards_status=1
+    "$LANE_ENV" node scripts/run-guards.mjs --set commit || guards_status=1
   fi
   [ -z "$index" ] || cp "$logs/index" "$index" || return 1
   return "$guards_status"
 }
 cargo_audit() { "$LANE_ENV" scripts/gate-cargo-audit.sh cargo audit --deny warnings; }
 
+if [ -n "$(planned_steps)" ]; then lane regenerate-link-files regenerate; fi
+queued_zones=
 for name in $(planned_lanes); do
   case $name in
     types) lane "$name" types ;;
     rust-check) lane "$name" rust_check ;;
+    rust-core-tests) lane "$name" rust_core_tests ;;
     jest-*)
-      zone=${name#jest-}
-      if [ "$zone" = "$tooling_zone" ]; then flag=--tooling; else flag=--no-tooling; fi
-      lane "$name" jest_zone "$zone" "$flag" --all
+      # The canary's zones are queued and run in turn below, once the other lanes are running.
+      if [ -n "$canary" ]; then
+        queued_zones="$queued_zones $name"
+      else
+        zone=${name#jest-}
+        lane "$name" jest_zone "$zone" --all
+      fi
       ;;
     rust-tests) lane "$name" rust_tests ;;
     cargo-audit) lane "$name" cargo_audit ;;
     goldens) lane "$name" goldens ;;
     guards) lane "$name" guards ;;
+    locale-suites) lane "$name" locale_suites ;;
   esac
+done
+
+# The canary's Jest zones run one after another, each at full width, since two zones side by side
+# do not fit the machine's memory. Each zone's status goes to .exits, which the report reads.
+for name in $queued_zones; do
+  zone=${name#jest-}
+  # The first zone runs every suite. A later zone runs only the suites that reach local time.
+  if [ "$zone" = "$tooling_zone" ]; then scope='--tooling --all'; else scope='--no-tooling --local-time'; fi
+  file=$logs/$(printf %s "$name" | tr / _)
+  zone_status=0
+  (lane_time "$file.time" jest_zone "$zone" $scope) >"$file" 2>&1 || zone_status=$?
+  echo "$name $zone_status" >>"$logs/.exits"
 done
 
 failed=''
 killed=''
-while read -r name pid; do
-  lane_status=0
-  wait "$pid" || lane_status=$?
-  if [ "$lane_status" -ne 0 ]; then
-    failed="$failed $name"
-    if scripts/gate-oom.sh "$logs/$(printf %s "$name" | tr / _)" "$lane_status"; then killed="$killed $name"; fi
+stopped=''
+record_lane() {
+  if [ "$2" -ne 0 ]; then
+    failed="$failed $1"
+    if scripts/gate-oom.sh "$logs/$(printf %s "$1" | tr / _)" "$2"; then killed="$killed $1"; fi
   fi
-done <"$logs/.pids"
+}
 
-# The canary prints each lane's time and the suite budget's verdict. It reports and never fails.
-if [ -n "$canary" ]; then
-  # shellcheck disable=SC2046
-  node scripts/gate-lane-summary.mjs "$logs" "$start_load" $(cut -d' ' -f1 "$logs/.pids") || true
+# Every process below a pid, found from the parent column of `ps`.
+descendants() {
+  ps -e -o pid= -o ppid= | awk -v root="$1" '
+    { parent[$1] = $2; order[++n] = $1 }
+    END {
+      for (i = 1; i <= n; i++) {
+        x = order[i]
+        for (depth = 0; depth < 64 && (x in parent); depth++) {
+          if (parent[x] == root) { print order[i]; break }
+          x = parent[x]
+        }
+      }
+    }'
+}
+
+# Ends a lane and everything it started, the way a bound ends a step's group: the lane's shell
+# first, so it writes no status of its own, then the processes below it.
+stop_lane() {
+  sl_pid=$1
+  sl_kids=$(descendants "$sl_pid")
+  kill -s TERM "$sl_pid" 2>/dev/null || true
+  # shellcheck disable=SC2086
+  [ -z "$sl_kids" ] || kill -s TERM $sl_kids 2>/dev/null || true
+  sl_waited=0
+  # shellcheck disable=SC2086
+  while [ -n "$sl_kids" ] && kill -s 0 $sl_kids 2>/dev/null && [ "$sl_waited" -lt 20 ]; do
+    sleep 0.1
+    sl_waited=$((sl_waited + 1))
+  done
+  # shellcheck disable=SC2086
+  [ -z "$sl_kids" ] || kill -s KILL $sl_kids 2>/dev/null || true
+  kill -s KILL "$sl_pid" 2>/dev/null || true
+  wait "$sl_pid" 2>/dev/null || true
+}
+
+if [ -z "$canary" ]; then
+  # The gate needs one verdict to split a batch, so it ends the wait at the first lane that
+  # failed and stops the lanes still running. A lane that failed before the poll saw it is
+  # reported with it. A lane gone with no status counts as failed.
+  while :; do
+    total=0
+    ended=0
+    bad=0
+    while read -r name pid; do
+      total=$((total + 1))
+      if [ -f "$(lane_base "$name").status" ]; then
+        ended=$((ended + 1))
+        [ "$(cat "$(lane_base "$name").status")" = 0 ] || bad=1
+      elif lane_died "$name" "$pid"; then
+        ended=$((ended + 1))
+        bad=1
+      fi
+    done <"$logs/.pids"
+    [ "$ended" -lt "$total" ] || break
+    [ "$bad" -eq 0 ] || break
+    sleep 0.2
+  done
+  while read -r name pid; do
+    if [ -f "$(lane_base "$name").status" ]; then
+      wait "$pid" 2>/dev/null || true
+      record_lane "$name" "$(cat "$(lane_base "$name").status")"
+    elif lane_died "$name" "$pid"; then
+      lane_status=0
+      wait "$pid" 2>/dev/null || lane_status=$?
+      [ "$lane_status" -ne 0 ] || lane_status=1
+      echo "gate: lane $name died without a status, so it failed" >>"$(lane_base "$name")"
+      record_lane "$name" "$lane_status"
+    else
+      stopped="$stopped $name"
+      stop_lane "$pid"
+    fi
+  done <"$logs/.pids"
+  while read -r name pid; do
+    if [ -f "$(lane_base "$name").secs" ]; then
+      echo "gate: lane $name $(cat "$(lane_base "$name").secs") s"
+    fi
+  done <"$logs/.pids"
+else
+  while read -r name pid; do
+    lane_status=0
+    wait "$pid" || lane_status=$?
+    record_lane "$name" "$lane_status"
+  done <"$logs/.pids"
+  while read -r name lane_status; do
+    record_lane "$name" "$lane_status"
+  done <"$logs/.exits"
 fi
 
-[ -z "$failed" ] && exit 0
+# The gate and the canary print each lane's time and the suite budget's verdict. A run over its
+# wall ceiling that started under the load ceiling fails.
+over_budget=
+summary_lanes=$(cut -d' ' -f1 "$logs/.pids" "$logs/.exits")
+if [ -n "$summary_lanes" ]; then
+  if [ -n "$canary" ]; then summary_mode=canary; else summary_mode=gate; fi
+  # shellcheck disable=SC2086
+  node scripts/gate-lane-summary.mjs --mode "$summary_mode" "$logs" "$start_load" $summary_lanes || over_budget=yes
+fi
+
+if [ -z "$failed" ] && [ -n "$landing" ] && [ -n "$(planned_steps)" ]; then
+  GENERATED=$(tr '\n' ' ' <scripts/lib/generated-files.txt)
+  # shellcheck disable=SC2086
+  if [ -n "$(git status --porcelain -- $GENERATED)" ]; then
+    # shellcheck disable=SC2086
+    git add -- $GENERATED
+    git -c core.hooksPath=/dev/null commit --quiet -m 'Regenerate the engine bindings over the merged tree'
+    echo "gate: regenerated the generated files over the batch and committed them"
+  fi
+fi
+
+if [ -z "$failed" ]; then
+  [ -z "$over_budget" ] && exit 0
+  echo "gate: over the suite budget in config/suite-budget.json" >&2
+  exit 1
+fi
 
 # The failing lanes last, so the tail kept on a sent-back build is theirs.
 for name in $failed; do
   echo "--- gate: $name failed"
   tail -n 40 "$logs/$(printf %s "$name" | tr / _)"
+done
+# A lane the gate stopped judged nothing, and is never passed to the out-of-memory check.
+for name in $stopped; do
+  echo "gate: $name not judged, stopped when$failed failed"
 done
 # A lane the OOM killer ended says nothing about the build, so the failure is reported as such.
 if [ -n "$killed" ]; then

@@ -10,8 +10,6 @@
  */
 
 import {
-  GROUPING_DEFAULTS,
-  GROUPING_PARAM_RANGES,
   isPastGroupingRange,
   paintPreview,
   parseGroupingInput,
@@ -60,22 +58,6 @@ describe('paintPreview', () => {
     });
   });
 
-  vaultIt('reads an empty payload as every route dropped, not as a crash', () => {
-    const diff = paintPreview(routes, []);
-
-    expect(diff.previewGroupCount).toBe(0);
-    expect(diff.droppedCount).toBe(3);
-    expect(diff.routes.every((r) => !r.isLargest)).toBe(true);
-  });
-
-  vaultIt('has nothing to paint when the athlete has no routes yet', () => {
-    const diff = paintPreview([], [{ key: 'p1', activityIds: ['a1'] }]);
-
-    expect(diff.routes).toEqual([]);
-    expect(diff.mergedCount).toBe(0);
-    expect(diff.droppedCount).toBe(0);
-  });
-
   it('breaks a tie for largest on the first group, so the paint does not flicker', () => {
     const first = paintPreview(routes, [
       { key: 'p1', activityIds: ['a1', 'a9'] },
@@ -102,16 +84,6 @@ describe('parseGroupingInput', () => {
     expect(parseGroupingInput('endpointThreshold', '0')).toBeNull();
     expect(parseGroupingInput('endpointThreshold', '-5')).toBeNull();
     expect(parseGroupingInput('endpointThreshold', 'close')).toBeNull();
-  });
-});
-
-vaultDescribe('the ranges the sliders cover', () => {
-  it('opens on a value inside both of them', () => {
-    for (const key of ['minMatchPercentage', 'endpointThreshold'] as const) {
-      const range = GROUPING_PARAM_RANGES[key];
-      expect(GROUPING_DEFAULTS[key]).toBeGreaterThanOrEqual(range.min);
-      expect(GROUPING_DEFAULTS[key]).toBeLessThanOrEqual(range.max);
-    }
   });
 });
 

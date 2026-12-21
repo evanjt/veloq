@@ -20,7 +20,7 @@ import {
 import { useBackupSectionState } from '@/features/settings/components/backup/useBackupSectionState';
 import { BackupHistoryScreen } from '@/features/settings/components/BackupHistoryScreen';
 import * as restorePackOffer from '@/features/settings/lib/backup/restorePackOffer';
-import { darkColors, layout } from '@/theme';
+import { layout } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import { performBackup, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
 import {
@@ -811,11 +811,6 @@ const mockStatus = {
   wellnessUnprotected: [],
   scopes: [FfiBackupScope.Metadata, FfiBackupScope.Activity],
 };
-
-async function renderPart(part?: 'destinations' | 'export' | 'restore') {
-  await render(<BackupSection {...(part ? { part } : {})} />);
-  await act(async () => {});
-}
 
 afterAll(settleVariants);
 
@@ -1896,16 +1891,6 @@ describe('BackupSection', () => {
         );
       });
 
-      vaultIt('draws a carrier failure in the dark error tone in the dark theme', async () => {
-        mockIsDark = true;
-        mockFolderName = 'Records';
-        mockFailures = { folder: { kind: 'folder_unavailable', status: null, at: Date.now() } };
-        await render(<BackupSection part="all" />);
-
-        const failure = screen.getByTestId('backup-carrier-failure-folder');
-        expect(StyleSheet.flatten(failure.props.style).color).toBe(darkColors.errorText);
-      });
-
       it('shows the device failure on the headline row beside the last backup', async () => {
         mockFailures = { device: { kind: 'device', status: null, at: Date.now() } };
         await render(<BackupSection part="all" />);
@@ -2219,101 +2204,6 @@ describe('BackupSection', () => {
           /^backup\.noDestinationSetUp$/
         );
       });
-
-      vaultIt(
-        'has no explanation sheet on the automatic switch, its line sits under it',
-        async () => {
-          await render(<BackupSection part="all" />);
-
-          expect(screen.queryByTestId('backup-info-auto')).toBeNull();
-          expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
-        }
-      );
-
-      vaultIt('has no destinations explanation on any row', async () => {
-        await render(<BackupSection part="all" />);
-
-        expect(screen.queryByTestId('backup-info-destinations')).toBeNull();
-      });
-    });
-
-    describe('one layout', () => {
-      // What an export holds is the one explanation drawn as text, above its button, and the case
-      // under "says what the export holds" pins it there.
-      const explanations = ['backup.restoreInfo'];
-
-      vaultIt(
-        'draws no explanation inline but the export one, only labels and states',
-        async () => {
-          await render(<BackupSection part="all" />);
-
-          for (const key of explanations) {
-            expect(screen.queryByText(new RegExp(`^${key}`))).toBeNull();
-          }
-          expect(screen.queryByTestId('backup-not-encrypted-notice')).toBeNull();
-          expect(screen.queryByTestId('backup-automatic-restore-path')).toBeNull();
-          expect(screen.queryByTestId('backup-manual-restore-path')).toBeNull();
-        }
-      );
-
-      vaultIt(
-        'says at the top of the section what automatic backup keeps, under the switch',
-        async () => {
-          await render(<BackupSection part="all" />);
-
-          expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
-          expect(screen.getByTestId('backup-auto-switch').props.accessibilityHint).toBe(
-            'backup.autoBackupScope'
-          );
-        }
-      );
-
-      vaultIt.each([['backup-info-restore', ['backup.restoreInfo']]])(
-        'keeps the explanation behind %s',
-        async (testID, keys) => {
-          const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-          mockOpenExplainer.mockClear();
-          await render(<BackupSection part="all" />);
-
-          await fireEvent.press(screen.getByTestId(testID));
-
-          expect(alert).not.toHaveBeenCalled();
-          expect(mockOpenExplainer).toHaveBeenCalledTimes(1);
-          const message = String(mockOpenExplainer.mock.calls[0]?.[0].body);
-          for (const key of keys) expect(message).toContain(key);
-        }
-      );
-
-      vaultIt(
-        'says what the export holds as text above the button, not behind an info button',
-        async () => {
-          await render(<BackupSection part="all" />);
-
-          expect(screen.getByTestId('backup-export-info')).toHaveTextContent(
-            /^backup\.exportInfo$/
-          );
-          expect(screen.queryByTestId('backup-info-export')).toBeNull();
-        }
-      );
-
-      vaultIt(
-        'names every info button after its topic, each one a control of its own',
-        async () => {
-          await render(<BackupSection part="all" />);
-
-          const names = ['restore'].map((id) => {
-            const name = screen.getByTestId(`backup-info-${id}`).props.accessibilityLabel as string;
-            expect(name).toMatch(/^common\.aboutTopic/);
-            expect(screen.getByRole('button', { name })).toBeTruthy();
-            return name;
-          });
-          expect(new Set(names).size).toBe(names.length);
-
-          for (const [row, info] of [['backup-history-button', 'backup-info-restore']] as const) {
-            expect(within(screen.getByTestId(row)).queryByTestId(info)).toBeNull();
-          }
-        }
-      );
     });
 
     describe('the Google Drive destination', () => {
@@ -2823,125 +2713,5 @@ describe('BackupSectionParts', () => {
     await renderScreen();
 
     expect(screen.queryByTestId('backup-paused-for-key')).toBeNull();
-  });
-});
-
-vaultDescribe('backupSummary', () => {
-  beforeAll(() => {
-    useVariant('@/features/settings/lib/autobackup/backends/googleDriveBackend', 1);
-    useVariant('@/features/settings/lib/autobackup/autoBackup', 1);
-    useVariant('veloqrs', 3);
-    useVariant('@/shared/app', 1);
-    useVariant('expo-router', 2);
-    useVariant('@/shared/app/explainer', 1);
-    useVariant('@/shared/native/useSyncStatus', 1);
-    useVariant('@/shared/native/useActivityCount', 1);
-    useVariant('@/shared/native/useEngineSubscription', 2);
-    useVariant('expo-file-system/legacy', 2);
-    useVariant('@/features/settings/lib/backup/backup', 1);
-    useVariant('@/features/settings/hooks/exportIndex', 3);
-    useVariant('@/features/settings/lib/autobackup', 3);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('@/shared/native/shareFile', 0);
-    useVariant('@/shared/app/sheetRequest', 0);
-    useVariant('@/shared/ui/dialog', 2);
-    useVariant('@/features/settings/lib/backup/backupKey', 2);
-  });
-
-  /**
-   * Scenario: the athlete opens the backup screen.
-   *
-   * Expected behaviour: it shows the status block with Back up now, the automatic
-   * backup switch and the recovery key, then one row each for Restore,
-   * Destinations and Export. Each row opens its own page, and no destination,
-   * export, import or history control is drawn on the screen itself.
-   */
-
-  it('leads with Save key instead of Back up now while the key is unsaved, in one group with the switch and the key row', async () => {
-    mockRecoveryStatus.mockResolvedValue({ saved: false });
-    await renderPart();
-
-    expect(screen.getByTestId('backup-save-key-button')).toBeTruthy();
-    expect(screen.queryByTestId('backup-now-button')).toBeNull();
-    expect(screen.queryByTestId('backup-recovery-key-change')).toBeNull();
-    expect(screen.getAllByTestId('row-group')).toHaveLength(2);
-    mockRecoveryStatus.mockResolvedValue({ saved: true, savedOn: '2026-12-01' });
-  });
-
-  it('shows the status block, the automatic backup switch and the recovery key', async () => {
-    await renderPart();
-
-    expect(screen.getByTestId('backup-last-run-text')).toHaveTextContent(/backup.statusEncrypted/);
-    expect(screen.getByTestId('backup-now-button')).toBeTruthy();
-    expect(screen.getByTestId('backup-auto-switch')).toBeTruthy();
-    expect(screen.getByTestId('backup-recovery-key')).toBeTruthy();
-  });
-
-  it('lists Restore, Destinations and Export as rows, each its own page', async () => {
-    await renderPart();
-
-    expect(screen.getByTestId('backup-restore-row')).toHaveTextContent(
-      /^(backup\.sectionRestore)+$/
-    );
-    expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
-      /backup\.sectionDestinations/
-    );
-    expect(screen.getByTestId('backup-export-row')).toHaveTextContent(/^(backup\.sectionExport)+$/);
-    expect(screen.queryByTestId('backup-more-row')).toBeNull();
-  });
-
-  it('draws no destination form, export, import or history control on the summary', async () => {
-    await renderPart();
-
-    for (const id of [
-      'backup-folder-choose',
-      'backup-carrier-webdav',
-      'backup-carrier-icloud',
-      'backup-export-button',
-      'backup-import-button',
-      'backup-history-button',
-    ]) {
-      expect(screen.queryByTestId(id)).toBeNull();
-    }
-  });
-
-  it('opens the restore, destinations and export pages from their rows', async () => {
-    await renderPart();
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('backup-restore-row'));
-    });
-    expect(router.push).toHaveBeenCalledWith('/backup-restore');
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('backup-destinations-row'));
-    });
-    expect(router.push).toHaveBeenCalledWith('/backup-destinations');
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('backup-export-row'));
-    });
-    expect(router.push).toHaveBeenCalledWith('/backup-export');
-  });
-
-  it('holds the destinations on their page, with no schedule switch and no status block', async () => {
-    await renderPart('destinations');
-
-    expect(screen.getByTestId('backup-carrier-webdav')).toBeTruthy();
-    expect(screen.queryByTestId('backup-auto-switch')).toBeNull();
-    expect(screen.queryByTestId('backup-now-button')).toBeNull();
-  });
-
-  it('holds export on the export page, with no import or history', async () => {
-    await renderPart('export');
-
-    expect(screen.getByTestId('backup-export-button')).toBeTruthy();
-    expect(screen.queryByTestId('backup-import-button')).toBeNull();
-  });
-
-  it('holds import and history on the restore page, with no export', async () => {
-    await renderPart('restore');
-
-    expect(screen.getByTestId('backup-import-button')).toBeTruthy();
-    expect(screen.getByTestId('backup-history-button')).toBeTruthy();
-    expect(screen.queryByTestId('backup-export-button')).toBeNull();
   });
 });

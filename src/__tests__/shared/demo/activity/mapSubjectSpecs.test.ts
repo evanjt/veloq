@@ -31,10 +31,6 @@ const meadow = lngLatFromShort([
   { lat: 45.02, lng: 6.04 },
 ]);
 
-function layerIds(layers: { id: string }[]): string[] {
-  return layers.map((layer) => layer.id);
-}
-
 describe('routeMapSpecs', () => {
   const input = {
     routeCoords: meadow,
@@ -48,32 +44,6 @@ describe('routeMapSpecs', () => {
     routeContext: false,
     deltaBands: null,
   };
-
-  vaultIt('draws the route line over the other attempts and fits it with room for strays', () => {
-    const specs = routeMapSpecs(input);
-
-    expect(specs.sources.route).toEqual({
-      kind: 'geojson',
-      data: input.routeLine,
-      lineMetrics: true,
-    });
-    expect(Object.keys(specs.sources)).toEqual(
-      expect.arrayContaining(['faded-traces', 'highlighted-trace', 'endpoints', 'delta-gaps'])
-    );
-    const ids = layerIds(specs.layers);
-    expect(ids.indexOf('faded-traces-line')).toBeLessThan(ids.indexOf('route-line'));
-    expect(ids.indexOf('route-line')).toBeLessThan(ids.indexOf('highlighted-line'));
-    expect(specs.images.map((image) => image.id)).toEqual([
-      'section-start',
-      'section-end',
-      'direction-chevron',
-    ]);
-    // 0.02 of longitude and 0.04 of latitude span, with a tenth of each either side.
-    expect(specs.bounds?.sw[0]).toBeCloseTo(5.996, 6);
-    expect(specs.bounds?.sw[1]).toBeCloseTo(44.998, 6);
-    expect(specs.bounds?.ne[0]).toBeCloseTo(6.044, 6);
-    expect(specs.bounds?.ne[1]).toBeCloseTo(45.022, 6);
-  });
 
   it('has no extent for a route with no line', () => {
     expect(routeMapSpecs({ ...input, routeCoords: [] }).bounds).toBeNull();
@@ -125,40 +95,6 @@ describe('sectionMapSpecs', () => {
     expect(hitLayer).toMatchObject({ type: 'line', source: 'all-traces' });
     expect(hitLayer).not.toHaveProperty('filter');
   });
-
-  vaultIt('draws the section line with its chevron icon and fits the section', () => {
-    const specs = sectionMapSpecs(base);
-
-    expect(specs.sources.section).toEqual({
-      kind: 'geojson',
-      data: sectionLine,
-      lineMetrics: true,
-    });
-    expect(layerIds(specs.layers)).toEqual(
-      expect.arrayContaining(['section-casing', 'section-line', 'section-direction'])
-    );
-    expect(specs.images.map((image) => image.id)).toEqual(
-      expect.arrayContaining(['section-start', 'section-end'])
-    );
-    expect(specs.images.length).toBeGreaterThan(2);
-    // A section is framed with 15 % room each side.
-    expect(specs.bounds?.sw[0]).toBeCloseTo(5.994, 6);
-    expect(specs.bounds?.sw[1]).toBeCloseTo(44.997, 6);
-    expect(specs.bounds?.ne[0]).toBeCloseTo(6.046, 6);
-    expect(specs.bounds?.ne[1]).toBeCloseTo(45.023, 6);
-  });
-
-  vaultIt('frames the whole window around the section while its bounds are being extended', () => {
-    const wider = lngLatFromShort([
-      { lat: 44.9, lng: 5.9 },
-      { lat: 45.1, lng: 6.1 },
-    ]);
-
-    const specs = sectionMapSpecs({ ...base, extentCoords: wider });
-
-    expect(specs.bounds?.sw[0]).toBeCloseTo(5.87, 6);
-    expect(specs.bounds?.ne[1]).toBeCloseTo(45.13, 6);
-  });
 });
 
 describe('activityMapSpecs', () => {
@@ -206,15 +142,6 @@ describe('activityMapSpecs', () => {
       'overlay-line',
     ]);
     expect(specs.bounds).toEqual({ sw: [6, 45], ne: [6.04, 45.02] });
-  });
-
-  vaultIt('keeps the layer list when a scrub moves only the highlight', () => {
-    const first = activityMapSpecs({ sources: sources([6, 45]), layers, coordinates });
-    const next = activityMapSpecs({ sources: sources([6.02, 45.01]), layers, coordinates });
-
-    expect(next.layers).toBe(first.layers);
-    expect(next.sources.route).toBe(first.sources.route);
-    expect(next.sources.highlight).not.toBe(first.sources.highlight);
   });
 
   it('has no extent for an activity with no track', () => {

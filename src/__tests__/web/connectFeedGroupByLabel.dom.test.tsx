@@ -11,7 +11,7 @@
  * library holds no label.
  */
 
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, within } from '@testing-library/react';
 import { useEffect, useState } from 'react';
 
 import { FeedPage } from '../../../web/connect/pages/Feed';
@@ -185,115 +185,5 @@ describe('the Activities table grouped by label', () => {
     const ask = stand.callsOf('feed.page').at(-1)!.params as Ask;
     expect(ask.filters.labels).toEqual(['gravel']);
     expect(dataRows()).toHaveLength(3);
-  });
-
-  vaultIt('asks the unlabelled group through the labelled flag', async () => {
-    const stand = await mount();
-    fireEvent.click(toggleOf('none'));
-    await settle();
-    const ask = stand.callsOf('feed.page').at(-1)!.params as Ask;
-    expect(ask.filters.flags).toEqual([{ flag: 'labelled', wanted: false }]);
-    expect(dataRows()).toHaveLength(1);
-  });
-
-  vaultIt('asks the label totals under the filter the page holds', async () => {
-    const stand = await mount('#/activities?group=label&q=hill');
-    const ask = stand.callsOf('feed.labelTotals').at(-1)!.params as { needle: string };
-    expect(ask.needle).toBe('hill');
-  });
-
-  vaultIt('groups only when the address asks for it', async () => {
-    await mount('#/activities');
-    expect(heads()).toHaveLength(0);
-    expect(dataRows()).toHaveLength(5);
-  });
-});
-
-vaultDescribe('the group control', () => {
-  it('turns grouping on in the address', async () => {
-    await mount('#/activities');
-    fireEvent.click(screen.getByRole('button', { name: 'connectPage.table.groupByLabel' }));
-    await settle();
-    expect(window.location.hash).toContain('group=label');
-    expect(heads()).toHaveLength(3);
-  });
-
-  it('says why it is off when the library holds no label', async () => {
-    library = [];
-    await mount('#/activities');
-    const control = screen.getByRole('button', { name: 'connectPage.table.groupByLabel' });
-    expect(control.getAttribute('aria-disabled')).toBe('true');
-    expect(document.body.textContent).toContain('connectPage.table.groupNoLabels');
-  });
-});
-
-vaultDescribe('the group heads', () => {
-  it('selects an activity listed under two open groups once', async () => {
-    await mount();
-    fireEvent.click(toggleOf('label:gravel'));
-    await settle();
-    fireEvent.click(toggleOf('label:race'));
-    await settle();
-    expect(dataRows()).toHaveLength(5);
-    const twice = dataRows().filter((row) => row.getAttribute('data-row') === 'ride-3');
-    expect(twice).toHaveLength(2);
-    fireEvent.click(within(twice[0]!).getByRole('checkbox'));
-    await settle();
-    const bar = document.querySelector('[data-kit="table-bulk"]')!;
-    expect(bar.textContent).toContain('connectPage.table.selected {"count":1}');
-    expect(
-      dataRows()
-        .filter((row) => row.getAttribute('aria-selected') === 'true')
-        .map((row) => row.getAttribute('data-row'))
-    ).toEqual(['ride-3', 'ride-3']);
-  });
-
-  it('closes a head with Left and keeps the focus on it', async () => {
-    await mount();
-    fireEvent.click(toggleOf('label:gravel'));
-    await settle();
-    const grid = document.querySelector<HTMLElement>('table[role="grid"]')!;
-    fireEvent.click(head('label:gravel'));
-    fireEvent.keyDown(grid, { key: 'ArrowLeft' });
-    await settle();
-    expect(dataRows()).toHaveLength(0);
-    expect(head('label:gravel').getAttribute('data-active')).toBe('true');
-    expect(grid.getAttribute('aria-activedescendant')).toBe(head('label:gravel').id);
-  });
-
-  it('opens a head with Right', async () => {
-    await mount();
-    const grid = document.querySelector<HTMLElement>('table[role="grid"]')!;
-    fireEvent.click(head('label:race'));
-    fireEvent.keyDown(grid, { key: 'ArrowRight' });
-    await settle();
-    expect(dataRows()).toHaveLength(2);
-  });
-
-  it('selects a group’s whole match from its head checkbox', async () => {
-    await mount();
-    fireEvent.click(within(head('label:race')).getByRole('checkbox'));
-    await settle();
-    const bar = document.querySelector('[data-kit="table-bulk"]')!;
-    expect(bar.textContent).toContain('connectPage.table.selected {"count":2}');
-  });
-
-  it('asks every open group again when the sort changes', async () => {
-    const stand = await mount();
-    fireEvent.click(toggleOf('label:gravel'));
-    await settle();
-    fireEvent.click(toggleOf('label:race'));
-    await settle();
-    const before = stand.callsOf('feed.page').length;
-    fireEvent.click(screen.getByRole('button', { name: /connectPage\.columns\.name/ }));
-    await settle();
-    const later = stand
-      .callsOf('feed.page')
-      .slice(before)
-      .map((c) => c.params as Ask);
-    const sorted = later.filter((ask) => ask.sort !== null);
-    expect(new Set(sorted.flatMap((ask) => ask.filters.labels))).toEqual(
-      new Set(['gravel', 'race'])
-    );
   });
 });

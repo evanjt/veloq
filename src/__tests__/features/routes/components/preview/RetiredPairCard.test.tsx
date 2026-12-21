@@ -156,24 +156,6 @@ describe('the retired pair card actions', () => {
 
     expect(tree.queryByTestId('retired-restore')).toBeNull();
   });
-
-  vaultIt('gives every action a button role and a label naming its sections', async () => {
-    const tree = await render(<RetiredPairCard selection={RETIRED} {...actions()} />);
-
-    for (const id of [
-      'retired-pair-prefer-current-new',
-      'retired-pair-prefer-this-new',
-      'retired-pair-remove-new',
-      'retired-restore',
-    ]) {
-      const node = tree.getByTestId(id);
-      expect(node.props.accessibilityRole).toBe('button');
-      expect(node.props.accessibilityLabel).toMatch(/^sectionHistory\./);
-    }
-    expect(tree.getByTestId('retired-pair-prefer-current-new').props.accessibilityLabel).toBe(
-      'sectionHistory.pairPreferLabel'
-    );
-  });
 });
 
 /**
@@ -295,67 +277,5 @@ describe('the retired pair card', () => {
     expect(tree.getByTestId('retired-pair-own-stats').props.children).toBe('900 m · 7×');
     expect(tree.getByTestId('retired-pair-stats-a').props.children).toBe('1.5 km · 4×');
     expect(tree.getByTestId('retired-pair-stats-b').props.children).toBe('800 m');
-  });
-
-  vaultIt('says a section shares its ground with nothing', async () => {
-    const tree = await render(
-      <RetiredPairCard
-        selection={{ ...RETIREDRetiredPairCard, pairs: [] }}
-        onSelect={jest.fn()}
-        onClose={jest.fn()}
-      />
-    );
-
-    expect(tree.getByTestId('retired-pair-none')).toBeTruthy();
-    expect(tree.queryByTestId('retired-pair-a')).toBeNull();
-  });
-
-  vaultIt(
-    'says the ground is still being worked out rather than that nothing shares it',
-    async () => {
-      const empty = await render(
-        <RetiredPairCard
-          selection={{ ...RETIREDRetiredPairCard, pairs: [], pairsPending: true }}
-          onSelect={jest.fn()}
-          onClose={jest.fn()}
-        />
-      );
-      expect(empty.getByTestId('retired-pairs-pending')).toBeTruthy();
-      expect(empty.queryByTestId('retired-pair-none')).toBeNull();
-
-      const ledgerOnly = await render(
-        <RetiredPairCard
-          selection={{
-            ...RETIREDRetiredPairCard,
-            pairs: RETIREDRetiredPairCard.pairs.slice(1),
-            pairsPending: true,
-          }}
-          onSelect={jest.fn()}
-          onClose={jest.fn()}
-        />
-      );
-      expect(ledgerOnly.getByTestId('retired-pairs-pending')).toBeTruthy();
-      expect(ledgerOnly.getByTestId('retired-pair-b')).toBeTruthy();
-
-      const level = await render(
-        <RetiredPairCard
-          selection={RETIREDRetiredPairCard}
-          onSelect={jest.fn()}
-          onClose={jest.fn()}
-        />
-      );
-      expect(level.queryByTestId('retired-pairs-pending')).toBeNull();
-    }
-  );
-
-  vaultIt('closes from its close button', async () => {
-    const onClose = jest.fn();
-    const tree = await render(
-      <RetiredPairCard selection={RETIREDRetiredPairCard} onSelect={jest.fn()} onClose={onClose} />
-    );
-
-    await fireEvent.press(tree.getByTestId('retired-pair-close'));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

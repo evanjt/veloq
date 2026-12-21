@@ -1034,6 +1034,8 @@ fn notification_agreement_measure() {
             section_pr: true,
             fitness_milestone: false,
             slower_than_usual: false,
+            faster_than_usual: false,
+            strength_session: false,
         },
     );
     let mut shape = Tally::default();

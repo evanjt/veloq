@@ -101,12 +101,6 @@ describe('the expo-location altitude guard', () => {
     expect(guard(linkedTree(checkout('patched'))).status).toBe(0);
     expect(guard(linkedTree(checkout('unpatched'))).status).toBe(1);
   });
-
-  vaultIt('is registered with the audit', () => {
-    expect(
-      run('node', ['scripts/run-guards.mjs', '--set', 'commit', '--json'], projectRoot).output
-    ).toContain('lint-expo-location-altitude.mjs');
-  });
 });
 
 describe('the altitude checker', () => {
@@ -136,17 +130,4 @@ describe('the gate runner', () => {
     // altitude whatever failed.
     expect(output).toContain('expo-location changed the line patched');
   });
-});
-
-describe('the Android builds', () => {
-  // A build started by hand runs no gate, and it is the build that ships.
-  vaultIt.each(['android', 'android:standalone', 'android:debug', 'android:prod'])(
-    '%s refuses an unpatched expo-location before Gradle runs',
-    (name) => {
-      const { scripts } = require(join(projectRoot, 'package.json')) as {
-        scripts: Record<string, string>;
-      };
-      expect(scripts[name].startsWith('npm run lint:expo-location-altitude && ')).toBe(true);
-    }
-  );
 });

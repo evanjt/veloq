@@ -5906,7 +5906,9 @@
         "planNotDone": "Een plan bevat niets dat gedaan is, dus is het geen voltooide sessie.",
         "activityFile": "Dit bestand is een opgenomen activiteit, geen training. Importeer het als activiteit.",
         "unmatchedNames": "Geen oefening komt overeen met: {{names}}. Importeer dit bestand op de telefoon om ze te kiezen."
-      }
+      },
+      "wellnessDays": "Dagen met welzijn: {{count}}",
+      "wellnessDaysAdded": "Toegevoegde dagen met welzijn: {{count}}"
     },
     "export": {
       "title": "Bibliotheek exporteren",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "Er is niets toegevoegd",
     "resultFeed": "Bekijk ze in de feed",
     "copyFailures": "Fouten kopiëren",
-    "noReason": "Geen reden vastgelegd"
+    "noReason": "Geen reden vastgelegd",
+    "wellnessDays_one": "Welzijn van {{count}} dag",
+    "wellnessDays_other": "Welzijn van {{count}} dagen",
+    "resultWellnessDays_one": "Welzijn toegevoegd voor {{count}} dag",
+    "resultWellnessDays_other": "Welzijn toegevoegd voor {{count}} dagen"
   },
   "filesSource": {
     "authLabel": "Alleen bestanden",

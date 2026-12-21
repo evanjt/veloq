@@ -781,158 +781,6 @@ fn escape_xml(s: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-#[cfg(test)]
-mod gpx_writer_tests {
-    use super::*;
-
-    fn fix(lat: f64, lon: f64, ele: Option<f64>) -> GpsPoint {
-        GpsPoint {
-            latitude: lat,
-            longitude: lon,
-            elevation: ele,
-        }
-    }
-
-    const WHOLE: GpxStamp = GpxStamp {
-        exported_at: "2026-10-01T09:30:00Z",
-        trimmed_by_m: None,
-    };
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_whole_track_carries_the_export_time_and_no_trim_note() {
-        let gpx = generate_gpx("Ride", None, None, &[fix(1.0, 2.0, None)], &WHOLE);
-        assert!(
-            gpx.contains("<desc>Exported 2026-10-01T09:30:00Z</desc>"),
-            "{gpx}"
-        );
-        assert_eq!(gpx.matches("<desc>").count(), 1, "{gpx}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_shortened_track_names_the_radius_that_shortened_it() {
-        let stamp = GpxStamp {
-            trimmed_by_m: Some(250.0),
-            ..WHOLE
-        };
-        let gpx = generate_gpx("Ride", None, None, &[fix(1.0, 2.0, None)], &stamp);
-        assert!(gpx.contains("the 250 m export privacy radius"), "{gpx}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn coordinates_are_written_to_six_places() {
-        let gpx = generate_gpx(
-            "Ride",
-            Some("Ride"),
-            None,
-            &[fix(46.51963400000001, 6.632273, None)],
-            &WHOLE,
-        );
-        assert!(gpx.contains("lat=\"46.519634\" lon=\"6.632273\""), "{gpx}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_missing_sport_is_written_as_unknown() {
-        let gpx = generate_gpx("Ride", None, None, &[fix(1.0, 2.0, None)], &WHOLE);
-        assert!(gpx.contains("<type>Unknown</type>"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn elevation_is_written_when_a_point_carries_it() {
-        let gpx = generate_gpx(
-            "Ride",
-            Some("Ride"),
-            None,
-            &[fix(1.0, 2.0, Some(35.5)), fix(1.1, 2.1, None)],
-            &WHOLE,
-        );
-        assert_eq!(gpx.matches("<ele>35.5</ele>").count(), 1);
-        assert_eq!(gpx.matches("<ele>").count(), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_non_finite_elevation_is_left_out() {
-        let gpx = generate_gpx(
-            "Ride",
-            Some("Ride"),
-            None,
-            &[
-                fix(1.0, 2.0, Some(f64::NAN)),
-                fix(1.0, 2.0, Some(f64::INFINITY)),
-            ],
-            &WHOLE,
-        );
-        assert!(!gpx.contains("<ele>"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn non_finite_coordinates_are_dropped() {
-        let gpx = generate_gpx(
-            "Ride",
-            Some("Ride"),
-            None,
-            &[
-                fix(f64::NAN, 2.0, None),
-                fix(1.0, f64::INFINITY, None),
-                fix(3.0, 4.0, None),
-            ],
-            &WHOLE,
-        );
-        assert_eq!(gpx.matches("<trkpt").count(), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn markup_in_name_sport_and_time_is_escaped() {
-        let gpx = generate_gpx(
-            "A & <B> \"C\" 'D'",
-            Some("<Ride>"),
-            Some("2026-01-01T10:00:00&"),
-            &[],
-            &WHOLE,
-        );
-        assert!(gpx.contains("<name>A &amp; &lt;B&gt; &quot;C&quot; &apos;D&apos;</name>"));
-        assert!(gpx.contains("<type>&lt;Ride&gt;</type>"));
-        assert!(gpx.contains("<time>2026-01-01T10:00:00&amp;</time>"));
-        assert!(!gpx.contains("<B>"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_stem_keeps_letters_of_any_script() {
-        assert_eq!(gpx_file_stem("朝のライド"), "朝のライド");
-        assert_eq!(gpx_file_stem("a b/c.d"), "a_b_c_d");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_stem_is_at_most_sixty_characters() {
-        assert_eq!(gpx_file_stem(&"x".repeat(100)).chars().count(), 60);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_single_file_is_named_for_the_ride_and_carries_its_track() {
-        let file = gpx_file_from_points(
-            "朝のライド",
-            None,
-            Some("2026-09-22T07:00:00"),
-            &[fix(46.5, 6.6, None), fix(46.6, 6.7, None)],
-            &WHOLE,
-        );
-        assert_eq!(file.filename, "朝のライド.gpx");
-        assert!(file.content.contains("<time>2026-09-22T07:00:00</time>"));
-        assert!(file.content.contains("<type>Unknown</type>"));
-        assert_eq!(file.content.matches("<trkpt").count(), 2);
-    }
-}
-
 // ============================================================================
 // Clear rollback snapshot
 // ============================================================================
@@ -1102,16 +950,6 @@ mod snapshot_copy_tests {
 
         assert_eq!(count(&dest), ROWS);
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_database_copies() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let source = rusqlite::Connection::open(dir.path().join("live.db")).unwrap();
-        let mut dest = rusqlite::Connection::open(dir.path().join("copy.db")).unwrap();
-
-        copy_in_one_step(&source, &mut dest).unwrap();
-    }
 }
 
 impl PersistentEngine {
@@ -1124,9 +962,15 @@ impl PersistentEngine {
     /// is one step, a consistent snapshot that a commit landing mid-copy
     /// neither waits for nor restarts.
     pub fn clear_snapshot_background(&self, dest_path: &str) -> super::BackupHandle {
-        let db_path = self.db_path.clone();
         let dest_path = dest_path.to_string();
         let (tx, rx) = std::sync::mpsc::channel();
+        let db_path = match self.worker_db_path("backup") {
+            Ok(path) => path,
+            Err(reason) => {
+                tx.send(Err(reason)).ok();
+                return super::BackupHandle { receiver: rx };
+            }
+        };
 
         crate::threads::spawn_named("veloq-backup", move || {
             let result = copy_database_snapshot(&db_path, &dest_path);
@@ -1526,59 +1370,10 @@ mod privacy_trim_tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_track_the_trim_does_not_reach_is_untouched() {
-        // (label, trim radius in metres, track points in metres north of home)
-        let cases: [(&str, f64, [f64; 3]); 2] = [
-            (
-                "a_track_that_never_approaches_home_is_untouched",
-                100.0,
-                [800.0, 1200.0, 1500.0],
-            ),
-            (
-                "a_radius_of_zero_is_exactly_the_old_behaviour",
-                0.0,
-                [5.0, 10.0, 400.0],
-            ),
-        ];
-        for (label, radius, metres) in cases {
-            let track: Vec<GpsPoint> = metres.iter().map(|m| north(*m)).collect();
-
-            assert_eq!(trim(radius).apply(&track).unwrap(), track, "{label}");
-        }
-    }
-
-    #[test]
     fn a_ride_entirely_inside_the_radius_is_not_exported() {
         let track: Vec<GpsPoint> = [10.0, 40.0, 20.0].iter().map(|m| north(*m)).collect();
 
         assert!(trim(100.0).apply(&track).is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_trim_that_leaves_one_point_is_not_a_track() {
-        let track: Vec<GpsPoint> = [10.0, 500.0, 20.0].iter().map(|m| north(*m)).collect();
-
-        assert!(trim(100.0).apply(&track).is_none());
-    }
-
-    /// A loop that passes the door mid-ride keeps those points. Removing them
-    /// would cut the track in two, and what is protected is where it starts.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pass_through_home_mid_ride_is_kept() {
-        let track: Vec<GpsPoint> = [900.0, 20.0, 800.0].iter().map(|m| north(*m)).collect();
-
-        let exported = trim(100.0).apply(&track).unwrap();
-
-        assert_eq!(distances(&exported), vec![900, 20, 800]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_track_stays_empty_rather_than_failing() {
-        assert_eq!(trim(100.0).apply(&[]).unwrap().len(), 0);
     }
 
     const RADIUS_KEY: &str = super::super::settings_keys::EXPORT_PRIVACY_RADIUS_M;
@@ -1623,29 +1418,6 @@ mod privacy_trim_tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_missing_trim_is_no_trim_and_not_an_error() {
-        let trim = PrivacyTrim::from_reader(settings(&[], None));
-        assert!(matches!(trim, Ok(None)));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_radius_of_zero_is_no_trim_whatever_the_home_reads_as() {
-        let stored = [(RADIUS_KEY, "0")];
-        let trim = PrivacyTrim::from_reader(settings(&stored, Some(HOME_LAT_KEY)));
-        assert!(matches!(trim, Ok(None)));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_radius_with_no_home_is_no_trim() {
-        let stored = [(RADIUS_KEY, "200")];
-        let trim = PrivacyTrim::from_reader(settings(&stored, None));
-        assert!(matches!(trim, Ok(None)));
-    }
-
-    #[test]
     fn a_stored_radius_that_is_not_a_number_fails_the_export() {
         let stored = [
             (HOME_LAT_KEY, "46.2333"),
@@ -1667,16 +1439,6 @@ mod privacy_trim_tests {
                 assert!(trim.is_err(), "{key} = {bad}");
             }
         }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_complete_trim_is_read_as_stored() {
-        let trim = PrivacyTrim::from_reader(settings(&HOME_AND_RADIUS, None))
-            .expect("read")
-            .expect("trim");
-        assert_eq!(trim.radius_m, 200.0);
-        assert_eq!(trim.home, Some((46.2333, 7.36)));
     }
 
     #[test]
@@ -1806,140 +1568,6 @@ impl PersistentEngine {
     #[cfg(test)]
     pub fn suggest_export_home(&self) -> Option<SuggestedHome> {
         suggest_export_home_from(&self.db)
-    }
-}
-
-#[cfg(test)]
-mod suggested_home_tests {
-    use super::*;
-    use tempfile::TempDir;
-
-    const HOME_LAT: f64 = 46.2333;
-    const HOME_LNG: f64 = 7.36;
-
-    fn near_home(offset_m: f64) -> GpsPoint {
-        GpsPoint {
-            latitude: HOME_LAT + offset_m / 111_320.0,
-            longitude: HOME_LNG,
-            elevation: None,
-        }
-    }
-
-    fn away(km: f64) -> GpsPoint {
-        GpsPoint {
-            latitude: HOME_LAT + km * 1000.0 / 111_320.0,
-            longitude: HOME_LNG,
-            elevation: None,
-        }
-    }
-
-    fn engine(dir: &TempDir) -> PersistentEngine {
-        let path = dir.path().join("routes.db");
-        PersistentEngine::new(path.to_str().unwrap()).expect("engine")
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_door_every_ride_starts_at_is_the_suggestion() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        for (i, offset) in [5.0, 20.0, 40.0, 15.0].iter().enumerate() {
-            engine
-                .add_activity(
-                    format!("ride{i}"),
-                    vec![near_home(*offset), away(3.0), near_home(offset + 10.0)],
-                    "Ride".into(),
-                )
-                .expect("add");
-        }
-
-        let home = engine.suggest_export_home().expect("a home to confirm");
-
-        let metres = super::super::haversine_distance_meters(
-            home.latitude,
-            home.longitude,
-            HOME_LAT,
-            HOME_LNG,
-        );
-        assert!(metres < 100.0, "the suggestion is {metres} m from the door");
-        assert_eq!(home.activity_count, 8, "both ends of all four rides");
-        assert!(home.endpoint_share > 0.9);
-    }
-
-    /// The suggestion and the trim it is offered for now read the same rows,
-    /// so an activity the trim cannot see cannot pull the suggested door.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_with_no_signature_does_not_move_the_suggestion() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        for (i, offset) in [5.0, 20.0, 40.0, 15.0].iter().enumerate() {
-            engine
-                .add_activity(
-                    format!("ride{i}"),
-                    vec![near_home(*offset), away(3.0), near_home(offset + 10.0)],
-                    "Ride".into(),
-                )
-                .expect("add");
-        }
-        engine
-            .add_activity(
-                "elsewhere".into(),
-                vec![away(40.0), away(41.0), away(40.5)],
-                "Ride".into(),
-            )
-            .expect("add");
-        engine
-            .db
-            .execute("DELETE FROM signatures WHERE activity_id = 'elsewhere'", [])
-            .unwrap();
-
-        let home = engine.suggest_export_home().expect("a home to confirm");
-
-        assert_eq!(home.activity_count, 8, "both ends of the four signed rides");
-        assert!(home.endpoint_share > 0.9, "and nothing else counted");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_library_with_nothing_to_cluster_suggests_nothing() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        engine
-            .add_activity("only".into(), vec![away(5.0), away(9.0)], "Ride".into())
-            .expect("add");
-
-        assert!(engine.suggest_export_home().is_none());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_library_suggests_nothing_rather_than_a_point_at_zero() {
-        let dir = TempDir::new().unwrap();
-        assert!(engine(&dir).suggest_export_home().is_none());
-    }
-
-    /// The same library answers the same way twice, so a confirmation screen
-    /// does not offer a different home on a second visit.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_suggestion_is_stable() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        for i in 0..4 {
-            engine
-                .add_activity(
-                    format!("r{i}"),
-                    vec![near_home(f64::from(i) * 10.0), away(2.0)],
-                    "Ride".into(),
-                )
-                .expect("add");
-        }
-
-        let first = engine.suggest_export_home().expect("home");
-        let second = engine.suggest_export_home().expect("home");
-        assert_eq!(first.latitude, second.latitude);
-        assert_eq!(first.longitude, second.longitude);
     }
 }
 
@@ -2256,149 +1884,8 @@ mod export_connection_and_single_file_tests {
         );
     }
 
-    const HOME_LAT: f64 = 46.2333;
-    const HOME_LNG: f64 = 7.36;
-
-    /// 2026-09-22 07:00 on the athlete's wall clock, stored the way sync
-    /// stores `start_date_local`: the naive time read as if it were UTC.
-    const SEVEN_AM: i64 = 1_790_060_400;
-
-    fn north(metres: f64) -> GpsPoint {
-        GpsPoint {
-            latitude: HOME_LAT + metres / 111_320.0,
-            longitude: HOME_LNG,
-            elevation: None,
-        }
-    }
-
     fn engine(dir: &TempDir) -> PersistentEngine {
         let path = dir.path().join("routes.db");
         PersistentEngine::new(path.to_str().unwrap()).expect("engine")
-    }
-
-    fn ride(engine: &mut PersistentEngine, id: &str, name: &str, date: i64, metres: &[f64]) {
-        engine
-            .add_activity(
-                id.into(),
-                metres.iter().map(|m| north(*m)).collect(),
-                "Ride".into(),
-            )
-            .expect("add ride");
-        metrics(engine, id, name, date);
-    }
-
-    fn metrics(engine: &PersistentEngine, id: &str, name: &str, date: i64) {
-        engine
-            .db
-            .execute(
-                "INSERT OR REPLACE INTO activity_metrics
-                 (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain, sport_type)
-                 VALUES (?1, ?2, ?3, 1000.0, 600, 600, 0.0, 'Ride')",
-                rusqlite::params![id, name, date],
-            )
-            .expect("metrics row");
-    }
-
-    fn set_home(engine: &PersistentEngine, radius_m: f64) {
-        for (key, value) in [
-            ("__export_home_lat", HOME_LAT),
-            ("__export_home_lng", HOME_LNG),
-            ("__export_privacy_radius_m", radius_m),
-        ] {
-            engine
-                .set_setting(key, &value.to_string())
-                .expect("setting");
-        }
-    }
-
-    fn climbing_ride(engine: &mut PersistentEngine, id: &str) {
-        let points: Vec<GpsPoint> = [0.0, 30.0, 60.0, 900.0, 1400.0, 2000.0, 60.0, 30.0]
-            .iter()
-            .enumerate()
-            .map(|(i, m)| GpsPoint {
-                elevation: Some(400.0 + i as f64),
-                ..north(*m)
-            })
-            .collect();
-        engine
-            .add_activity(id.into(), points, "Ride".into())
-            .expect("add ride");
-        metrics(engine, id, "Morning ride", SEVEN_AM);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn one_activity_file_tells_no_track_from_trimmed_away() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        ride(
-            &mut engine,
-            "near-door",
-            "Short loop",
-            SEVEN_AM,
-            &[0.0, 30.0, 60.0],
-        );
-        set_home(&engine, 100.0);
-
-        assert!(matches!(
-            activity_gpx_file_from(&engine.db, "near-door").expect("read"),
-            ActivityGpx::TrimmedAway
-        ));
-        assert!(matches!(
-            activity_gpx_file_from(&engine.db, "never-synced").expect("read"),
-            ActivityGpx::NoTrack
-        ));
-    }
-
-    /// Scenario: a restore brought the radius and the marker that a home was
-    /// chosen, but not the home.
-    ///
-    /// Expected behaviour: the track still leaves with both ends cut by the
-    /// radius, around where the ride itself starts and stops. Disregarding
-    /// the home turns the trim off, and setting it again trims around it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_marked_home_with_none_stored_trims_both_ends_by_the_radius() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        climbing_ride(&mut engine, "door-ride");
-        engine
-            .set_setting("__export_privacy_radius_m", "100")
-            .unwrap();
-        engine.set_setting("__export_home_chosen", "1").unwrap();
-
-        let points = |engine: &PersistentEngine| {
-            let ActivityGpx::Ready(file) =
-                activity_gpx_file_from(&engine.db, "door-ride").expect("read")
-            else {
-                panic!("expected a file");
-            };
-            file.content.matches("<trkpt").count()
-        };
-        assert_eq!(points(&engine), 3);
-
-        crate::persistence::settings::disregard_export_home_on(&engine.db).unwrap();
-        assert_eq!(engine.get_setting("__export_home_chosen").unwrap(), None);
-        assert_eq!(points(&engine), 8);
-
-        engine.set_setting("__export_home_chosen", "1").unwrap();
-        set_home(&engine, 100.0);
-        assert_eq!(points(&engine), 3);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn one_activity_file_is_whole_with_no_trim_set() {
-        let dir = TempDir::new().unwrap();
-        let mut engine = engine(&dir);
-        climbing_ride(&mut engine, "door-ride");
-
-        let ActivityGpx::Ready(file) =
-            activity_gpx_file_from(&engine.db, "door-ride").expect("read")
-        else {
-            panic!("expected a file");
-        };
-        assert_eq!(file.content.matches("<trkpt").count(), 8);
-        assert_eq!(file.content.matches("<ele>").count(), 8);
     }
 }

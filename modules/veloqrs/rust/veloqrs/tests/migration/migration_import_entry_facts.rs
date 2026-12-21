@@ -1,6 +1,6 @@
 //! Scenario: a library holding a scanned import, written before a scanned
-//! entry kept its ride's length, local start and rivals, is opened by this
-//! build, and so is the library the latest release shipped.
+//! entry kept its ride's length, local start, rivals and listed name, is
+//! opened by this build, and so is the library the latest release shipped.
 //!
 //! Expected behaviour: every entry is kept as it was, the new columns read
 //! empty on the entries written before them, and an entry recorded afterwards
@@ -50,6 +50,7 @@ fn entries_scanned_before_the_facts_read_back_with_them_empty() {
     assert_eq!(kept[0].facts.elapsed_s, None);
     assert_eq!(kept[0].facts.distance_m, None);
     assert!(kept[0].rivals.is_empty());
+    assert_eq!(kept[0].listed_name, None);
 
     import_runs::record_scanned(
         &conn,
@@ -72,6 +73,7 @@ fn entries_scanned_before_the_facts_read_back_with_them_empty() {
                 sport: Some("Ride".into()),
                 ..FileFacts::default()
             },
+            listed_name: Some("Lakeside loop".into()),
         },
         1_700_000_200,
     )
@@ -81,6 +83,7 @@ fn entries_scanned_before_the_facts_read_back_with_them_empty() {
     assert_eq!(page[1].facts.start_local, Some(1_700_010_800));
     assert_eq!(page[1].facts.elapsed_s, Some(1_800));
     assert_eq!(page[1].facts.distance_m, Some(9_500.5));
+    assert_eq!(page[1].listed_name.as_deref(), Some("Lakeside loop"));
 }
 
 #[test]

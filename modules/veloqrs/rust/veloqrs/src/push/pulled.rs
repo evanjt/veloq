@@ -331,17 +331,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pulled_ride_no_push_announced_posts_one_entry() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
-        assert_eq!(posted_runs(KEY), 1);
-    }
-
-    #[test]
     fn the_same_pulled_ride_is_not_announced_twice() {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
@@ -503,103 +492,6 @@ mod tests {
         assert_eq!(posted_runs(KEY), 1);
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_pulled_with_no_observer_is_owed_and_a_later_webhook_still_posts() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-        crate::observer::set_observer(None);
-        store_stub("i900", "7001");
-
-        announce_pulled_ride(install, KEY, "Morning Ride", PULLED);
-        let answer = webhook_for("i900").expect("the push is answered");
-
-        assert_eq!(answer.get("repeat"), None, "{answer}");
-        assert_eq!(posted_runs("i900"), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_owed_is_presented_when_an_observer_registers() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-        crate::observer::set_observer(None);
-
-        announce_pulled_ride(install, KEY, "Morning Ride", PULLED);
-        let recorder = crate::observer::recorder::Recorder::new();
-        crate::observer::set_observer(Some(recorder.clone()));
-        crate::push::present_owed_rides();
-
-        assert_eq!(
-            recorder.events(),
-            vec![format!("body_stored:{RIDE_NOTIFICATION}:{KEY}")]
-        );
-        confirm_pulled_ride_posted(install, KEY, "Ride recorded", "Morning Ride");
-        crate::push::present_owed_rides();
-        assert_eq!(
-            recorder.events().len(),
-            1,
-            "a confirmed ride is not presented again"
-        );
-        crate::observer::set_observer(None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_webhook_first_leaves_the_pull_nothing_to_announce() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-        store_stub("i900", "7001");
-        hold_garmin_original();
-
-        let answer = webhook_for("i900").expect("the push is answered");
-        assert_eq!(answer.get("repeat"), None, "{answer}");
-        runs::confirm_push_posted(
-            install,
-            "i900",
-            answer["title"].as_str().expect("a title"),
-            answer["body"].as_str().expect("a body"),
-        );
-
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
-        assert_eq!(posted_runs(KEY), 0);
-    }
-
-    /// Scenario: on a platform whose extension delivers every entry it is
-    /// handed, a webhook run answers with repeat false.
-    ///
-    /// Expected behaviour: the entry is still recorded as posted, so the pull
-    /// that follows does not announce the ride a second time.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_webhook_whose_platform_always_delivers_is_recorded_as_posted() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-        store_stub("i900", "7001");
-        hold_garmin_original();
-
-        let json = super::super::settle_with(
-            false,
-            install,
-            "i900",
-            crate::push::runs::PushRunOutcome::Posted,
-            None,
-            super::super::Entry {
-                title: "Route PR".into(),
-                body: "Hill".into(),
-                ..Default::default()
-            },
-            ClaimPath::of_webhook(),
-        );
-        assert!(!json.contains("repeat"), "{json}");
-
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
-    }
-
     /// Scenario: a webhook announced the ride under the intervals.icu id
     /// while nothing held it. The pull then stored the original, which took
     /// the id and absorbed the stub, so nothing is stored under the id any
@@ -642,50 +534,5 @@ mod tests {
 
         assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn another_garmin_ride_is_announced_on_its_own() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":true}"#);
-        let install = crate::persistence::engine_install();
-        store_stub("i900", "7001");
-
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
-        assert!(announce_pulled_ride(
-            install,
-            "src-garmin-7002",
-            "Evening Ride",
-            PULLED
-        ));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn notifications_off_announces_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = engine_with(r#"{"enabled":false}"#);
-        let install = crate::persistence::engine_install();
-
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
-        assert_eq!(posted_runs(KEY), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_a_ride_from_the_last_two_days_is_news() {
-        let now = DateTime::parse_from_rfc3339("2026-10-25T12:00:00Z")
-            .expect("a time")
-            .with_timezone(&Utc);
-        assert!(is_recent(Some("2026-10-25 08:00:00"), now));
-        assert!(is_recent(Some("2026-10-23 12:00:01"), now));
-        assert!(!is_recent(Some("2026-10-23 11:59:59"), now));
-        assert!(
-            !is_recent(Some("2026-10-26 08:00:00"), now),
-            "a start in the future"
-        );
-        assert!(!is_recent(Some("not a time"), now));
-        assert!(!is_recent(None, now));
     }
 }

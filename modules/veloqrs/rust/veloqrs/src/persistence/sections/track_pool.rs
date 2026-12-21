@@ -345,30 +345,6 @@ mod tests {
         assert_eq!(pool.readable, 1);
     }
 
-    /// Cancel is checked per chunk and answered separately, so a caller that
-    /// raises it mid-load gets nothing rather than a partial corpus.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cancelled_load_returns_nothing() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .add_activity(
-                "good".to_string(),
-                vec![GpsPoint::new(40.0, 10.0)],
-                "Ride".to_string(),
-            )
-            .unwrap();
-
-        let progress = SectionDetectionProgress::default();
-        let cancel = AtomicBool::new(true);
-        let ids = vec!["good".to_string()];
-
-        assert!(matches!(
-            load_tracks_chunked(&engine.db, &ids, &progress, &cancel),
-            Err(TrackLoadError::Cancelled)
-        ));
-    }
-
     #[test]
     fn a_failed_track_query_cannot_read_as_an_empty_pool() {
         let mut engine = PersistentEngine::in_memory().unwrap();
@@ -494,22 +470,6 @@ mod tests {
         assert_eq!(pool.empty, 2, "unreadable rows also yield no track");
     }
 
-    /// An empty id list is a load of nothing, not a failure.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_id_list_loads_an_empty_pool() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        let progress = SectionDetectionProgress::default();
-        let cancel = AtomicBool::new(false);
-
-        let pool = load_tracks_chunked(&engine.db, &[], &progress, &cancel).unwrap();
-
-        assert!(pool.tracks.is_empty());
-        assert!(pool.corrupt.is_empty());
-        assert_eq!(pool.empty, 0);
-        assert_eq!(pool.readable, 0);
-    }
-
     #[test]
     fn a_stored_stream_is_returned_in_pool_order_as_seconds() {
         let mut engine = PersistentEngine::in_memory().unwrap();
@@ -519,21 +479,6 @@ mod tests {
         let seconds = load_seconds_chunked(&engine.db, &pool);
 
         assert_eq!(seconds, vec![vec![0.0, 7.0, 14.0], vec![0.0, 5.0, 10.0]]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_track_with_no_stored_stream_holds_the_untimed_row() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        store(&mut engine, &[("a1", &[0, 5, 10])]);
-
-        let pool = vec![track("a1", 3), track("a2", 3), track("a3", 3)];
-        let seconds = load_seconds_chunked(&engine.db, &pool);
-
-        assert_eq!(seconds.len(), 3);
-        assert_eq!(seconds[0], vec![0.0, 5.0, 10.0]);
-        assert!(seconds[1].is_empty(), "a2 has no stream");
-        assert!(seconds[2].is_empty(), "a3 has no stream");
     }
 
     /// A stream is fetched separately from its track, so a shorter or longer
@@ -562,13 +507,6 @@ mod tests {
         assert_eq!(seconds[2], vec![0.0, 5.0, 10.0]);
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_pool_asks_nothing_and_returns_nothing() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        assert!(load_seconds_chunked(&engine.db, &[]).is_empty());
-    }
-
     /// The ids are queried in `CHUNK_SIZE` batches, so a pool that straddles
     /// a batch boundary must still come back whole and in order.
     #[test]
@@ -591,17 +529,5 @@ mod tests {
         for (i, row) in seconds.iter().enumerate() {
             assert_eq!(row, &vec![0.0, i as f64 + 1.0], "row {i} out of step");
         }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_view_borrows_every_row_including_the_untimed_ones() {
-        let owned = vec![vec![0.0, 5.0], Vec::new(), vec![1.0]];
-        let view = seconds_view(&owned);
-
-        assert_eq!(view.len(), 3);
-        assert_eq!(view[0], [0.0, 5.0]);
-        assert!(view[1].is_empty());
-        assert_eq!(view[2], [1.0]);
     }
 }

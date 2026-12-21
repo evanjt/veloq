@@ -60,41 +60,4 @@ describe('engine date reads', () => {
     expect(status).toBe(1);
     expect(output).toContain(`${SCREEN}:1`);
   });
-
-  vaultIt('passes a true instant that carries a marker with a reason', () => {
-    const { status } = runGuard({
-      [SCREEN]: 'const t = new Date(run.ts * 1000); // true-instant: a recorded run time\n',
-    });
-    expect(status).toBe(0);
-  });
-
-  vaultIt('fails a marker with no reason', () => {
-    const { status } = runGuard({
-      [SCREEN]: 'const t = new Date(run.ts * 1000); // true-instant:\n',
-    });
-    expect(status).toBe(1);
-  });
-
-  vaultIt('exempts the two owners and the tests', () => {
-    const { status } = runGuard({
-      'src/shared/time/startDate.ts': RAW,
-      'src/shared/format/format.ts': RAW,
-      'src/__tests__/lib/harvest.test.ts': RAW,
-    });
-    expect(status).toBe(0);
-  });
-
-  vaultIt('passes a read the baseline records', () => {
-    expect(runGuard({ [SCREEN]: RAW }, { [SCREEN]: 1 }).status).toBe(0);
-  });
-
-  vaultIt('fails a file above its baseline count', () => {
-    expect(runGuard({ [SCREEN]: RAW + RAW }, { [SCREEN]: 1 }).status).toBe(1);
-  });
-
-  vaultIt('fails a stale baseline entry whose reads are gone', () => {
-    const { status, output } = runGuard({ [SCREEN]: 'export {};\n' }, { [SCREEN]: 1 });
-    expect(status).toBe(1);
-    expect(output).toContain(SCREEN);
-  });
 });

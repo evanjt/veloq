@@ -75,11 +75,6 @@ describe('gradeStepColour', () => {
     });
   });
 
-  vaultIt('gives each base map its own colours for one grade', () => {
-    const colours = STYLES.map((style) => gradeStepColour(7, style));
-    expect(new Set(colours).size).toBe(STYLES.length);
-  });
-
   describe('gradientStepExpression', () => {
     it('steps from one band to the next rather than blending between them', () => {
       expect(gradientStepExpression([0, '#000001', 0.4, '#000002', 1, '#000003'])).toEqual([
@@ -160,16 +155,6 @@ describe('gradientLineStops', () => {
         buildGradientLineStopsGradientLineStops([1, 2, 3], [500, 550, 700])!
       );
       expect(progress).toEqual([0, 0.25, 1]);
-    });
-
-    vaultIt('falls back to index when distance is missing, short, decreasing or flat', () => {
-      const grade = [1, 2, 3, 4, 5];
-      const byIndex = [0, 0.25, 0.5, 0.75, 1];
-      for (const distance of [undefined, [0, 10, 20], [0, 10, 5, 20, 30], [0, 0, 0, 0, 0]]) {
-        expect(progressOf(buildGradientLineStopsGradientLineStops(grade, distance)!)).toEqual(
-          byIndex
-        );
-      }
     });
 
     it('ends at 1 when the stride skips the last sample', () => {

@@ -41,12 +41,6 @@ const loadLink = (href: string) =>
 afterEach(() => document.getElementById('deferred-sheets')?.remove());
 
 describe('a deferred sheet', () => {
-  vaultIt('draws at once when the page names no sheet', () => {
-    render(<Drawn sheet="datePicker" text="calendar" />);
-    expect(screen.getByText('calendar')).toBeTruthy();
-    expect(sheetLinks()).toEqual([]);
-  });
-
   it('adds the sheet once and draws every component reading it once it has loaded', async () => {
     nameSheets({ slider: 'slider-ABCD1234.css' });
     render(

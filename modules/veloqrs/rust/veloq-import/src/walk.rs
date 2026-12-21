@@ -1,11 +1,12 @@
 //! The entries of a collection, one at a time.
 //!
-//! A collection is a directory, a file, or an archive of any of them: a `.zip`
-//! or a `.tar` whose entries may be archives or gzipped files in turn. A zip is
-//! read through its central directory and a tar front to back, and an entry is
-//! read into memory only when it is the next one to import, never the archive
-//! whole. A nested archive too large for the memory budget is copied to an
-//! unnamed temporary file and walked from there.
+//! A collection is a directory, a file, or an archive of any of them: a zip, a
+//! 7z or a tar, whose entries may be archives or compressed files in turn, and a
+//! file compressed with gzip, bzip2, xz or Zstandard, which holds one file. A
+//! zip and a 7z are read through their own directory and a tar front to back,
+//! and an entry is read into memory only when it is the next one to import,
+//! never the archive whole. A nested zip or 7z too large for the memory budget
+//! is copied to an unnamed temporary file and walked from there.
 //!
 //! Every file that is not a container is one entry, numbered from zero in a
 //! fixed order (directories by name, archives in their own order, a nested
@@ -13,18 +14,19 @@
 //! walk of the same collection reaches again. Entries before `resume_at` are
 //! numbered and not read.
 //!
-//! An entry is named by its extension and then, when the extension is not one
-//! it knows, by the `.FIT` magic at byte 8 of the file header, so a misnamed
-//! ride is tried and a file that is nothing the import reads is skipped rather
-//! than failed.
+//! What an entry is comes from its first bytes when they carry a known magic
+//! number, and from its name otherwise, so a zip saved as `rides.bin` is opened
+//! and a file that is nothing the import reads is skipped rather than failed.
+//! [`READABLE`] is the one list of the names the walk knows.
 //!
 //! An entry is named by its path below the collection, joined with `/`: a
 //! file in a picked folder is `sub/ride.fit`, an entry of an archive in it is
 //! `pack.zip/ride.fit`, and an archive that is the collection names its entries
 //! from itself, `ride.fit`. The names are what the import screen shows.
 
+use sevenz_rust2::Password;
 use std::fs::File;
-use std::io::{BufReader, Cursor, Read, Seek, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use veloq_link::digest::Sha256Stream;
@@ -40,8 +42,18 @@ pub const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 /// archive past what is left spills to disk instead.
 const MAX_NESTED_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Archives inside archives, counting the outermost.
+/// Containers inside containers, counting the outermost. A compressed layer
+/// counts as one, so a stream that decompresses to itself ends here.
 const MAX_DEPTH: u32 = 4;
+
+/// The most memory one xz or Zstandard decoder may take for its window: the
+/// largest window either tool writes at its highest preset, 64 MiB for xz and
+/// 128 MiB for Zstandard's long mode.
+const DECODER_WINDOW_BYTES: u64 = 128 * 1024 * 1024;
+
+/// How much of an entry is read to say what it is: past the tar magic at 257,
+/// and as far as a GPX or TCX root is looked for.
+const HEAD_BYTES: usize = 2048;
 
 /// What one entry is, and the bytes of a FIT.
 #[derive(Debug)]
@@ -70,32 +82,288 @@ impl From<std::io::Error> for WalkError {
     }
 }
 
-/// What a name says an entry is.
+/// A format the walk reads: a container it opens or a ride file it hands over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Zip,
+    Tar,
+    SevenZip,
+    Gzip,
+    Bzip2,
+    Xz,
+    Zstd,
+    Fit,
+    Gpx,
+    Tcx,
+}
+
+impl Format {
+    /// Whether the format holds other files rather than being a ride.
+    pub fn is_container(self) -> bool {
+        !matches!(self, Format::Fit | Format::Gpx | Format::Tcx)
+    }
+}
+
+/// One name the walk reads, with the types a platform gives a file of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Readable {
+    /// The lowercase end of a file name, with its dot.
+    pub suffix: &'static str,
+    pub format: Format,
+    /// The suffix the name takes once the compressed layer is opened: a `.tgz`
+    /// holds a `.tar`. `None` strips the suffix.
+    pub opens_to: Option<&'static str>,
+    /// The MIME types a file of this suffix is shared or picked as.
+    pub mime_types: &'static [&'static str],
+    /// The uniform type identifiers a file of this suffix carries on Apple
+    /// platforms. A format with no system type has the app's own identifier.
+    pub uttypes: &'static [&'static str],
+}
+
+const fn readable(
+    suffix: &'static str,
+    format: Format,
+    opens_to: Option<&'static str>,
+    mime_types: &'static [&'static str],
+    uttypes: &'static [&'static str],
+) -> Readable {
+    Readable {
+        suffix,
+        format,
+        opens_to,
+        mime_types,
+        uttypes,
+    }
+}
+
+/// Every name the walk reads. Every entry point that offers files to the
+/// import reads this list rather than keeping its own. A compressed tar written
+/// in full, `.tar.gz`, is read through `.gz`.
+pub const READABLE: &[Readable] = &[
+    readable(
+        ".zip",
+        Format::Zip,
+        None,
+        &["application/zip", "application/x-zip-compressed"],
+        &["public.zip-archive"],
+    ),
+    readable(
+        ".7z",
+        Format::SevenZip,
+        None,
+        &["application/x-7z-compressed"],
+        &["org.7-zip.7-zip-archive"],
+    ),
+    readable(
+        ".tar",
+        Format::Tar,
+        None,
+        &["application/x-tar"],
+        &["public.tar-archive"],
+    ),
+    readable(
+        ".gz",
+        Format::Gzip,
+        None,
+        &["application/gzip", "application/x-gzip"],
+        &["org.gnu.gnu-zip-archive"],
+    ),
+    readable(
+        ".tgz",
+        Format::Gzip,
+        Some(".tar"),
+        &["application/x-compressed-tar", "application/gzip"],
+        &["org.gnu.gnu-zip-tar-archive"],
+    ),
+    readable(
+        ".bz2",
+        Format::Bzip2,
+        None,
+        &["application/x-bzip2", "application/x-bzip"],
+        &["public.bzip2-archive"],
+    ),
+    readable(
+        ".tbz2",
+        Format::Bzip2,
+        Some(".tar"),
+        &["application/x-bzip-compressed-tar"],
+        &["public.bzip2-archive"],
+    ),
+    readable(
+        ".tbz",
+        Format::Bzip2,
+        Some(".tar"),
+        &["application/x-bzip-compressed-tar"],
+        &["public.bzip2-archive"],
+    ),
+    readable(
+        ".xz",
+        Format::Xz,
+        None,
+        &["application/x-xz"],
+        &["org.tukaani.xz-archive"],
+    ),
+    readable(
+        ".txz",
+        Format::Xz,
+        Some(".tar"),
+        &["application/x-xz-compressed-tar"],
+        &["org.tukaani.xz-archive"],
+    ),
+    readable(
+        ".zst",
+        Format::Zstd,
+        None,
+        &["application/zstd"],
+        &["com.veloq.app.zstd-archive"],
+    ),
+    readable(
+        ".tzst",
+        Format::Zstd,
+        Some(".tar"),
+        &["application/x-zstd-compressed-tar"],
+        &["com.veloq.app.zstd-archive"],
+    ),
+    readable(
+        ".fit",
+        Format::Fit,
+        None,
+        &["application/vnd.ant.fit", "application/fit"],
+        &["com.veloq.app.fit-activity"],
+    ),
+    readable(
+        ".gpx",
+        Format::Gpx,
+        None,
+        &["application/gpx+xml"],
+        &["com.topografix.gpx"],
+    ),
+    readable(
+        ".tcx",
+        Format::Tcx,
+        None,
+        &["application/vnd.garmin.tcx+xml"],
+        &["com.veloq.app.tcx-activity"],
+    ),
+];
+
+/// The row of [`READABLE`] a name ends with, the longest when two do.
+fn readable_row(name: &str) -> Option<&'static Readable> {
+    let lower = name.to_ascii_lowercase();
+    READABLE
+        .iter()
+        .filter(|row| lower.ends_with(row.suffix))
+        .max_by_key(|row| row.suffix.len())
+}
+
+/// A stream compression the walk opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Codec {
+    Gzip,
+    Bzip2,
+    Xz,
+    Zstd,
+}
+
+impl Codec {
+    fn label(self) -> &'static str {
+        match self {
+            Codec::Gzip => "gzip",
+            Codec::Bzip2 => "bzip2",
+            Codec::Xz => "xz",
+            Codec::Zstd => "zstd",
+        }
+    }
+}
+
+/// What a name or a head says an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Named {
     Zip,
+    SevenZip,
     Tar,
-    Gzip,
+    Compressed(Codec),
     Fit,
     Other,
     Unknown,
 }
 
+impl Named {
+    fn of(format: Format) -> Self {
+        match format {
+            Format::Zip => Named::Zip,
+            Format::SevenZip => Named::SevenZip,
+            Format::Tar => Named::Tar,
+            Format::Gzip => Named::Compressed(Codec::Gzip),
+            Format::Bzip2 => Named::Compressed(Codec::Bzip2),
+            Format::Xz => Named::Compressed(Codec::Xz),
+            Format::Zstd => Named::Compressed(Codec::Zstd),
+            Format::Fit => Named::Fit,
+            Format::Gpx | Format::Tcx => Named::Other,
+        }
+    }
+
+    fn is_container(self) -> bool {
+        matches!(
+            self,
+            Named::Zip | Named::SevenZip | Named::Tar | Named::Compressed(_)
+        )
+    }
+}
+
 fn named(name: &str) -> Named {
-    let lower = name.to_ascii_lowercase();
-    let ends = |suffix: &str| lower.ends_with(suffix);
-    if ends(".zip") {
-        Named::Zip
-    } else if ends(".tar") {
-        Named::Tar
-    } else if ends(".gz") || ends(".tgz") {
-        Named::Gzip
-    } else if ends(".fit") {
-        Named::Fit
-    } else if ends(".gpx") || ends(".tcx") {
-        Named::Other
+    readable_row(name).map_or(Named::Unknown, |row| Named::of(row.format))
+}
+
+/// What the first bytes of a file say it is, by the magic number each format
+/// opens with, or `None` when they carry none the walk knows.
+fn magic(head: &[u8]) -> Option<Named> {
+    let starts = |magic: &[u8]| head.starts_with(magic);
+    let zip = head.starts_with(b"PK") && matches!(head.get(2..4), Some([3, 4] | [5, 6] | [7, 8]));
+    // A Zstandard frame, or a skippable frame ahead of one.
+    let zstd = starts(&[0x28, 0xB5, 0x2F, 0xFD])
+        || (head.first().is_some_and(|b| b & 0xF0 == 0x50)
+            && head.get(1..4) == Some(&[0x2A, 0x4D, 0x18]));
+    if zip {
+        Some(Named::Zip)
+    } else if starts(&[0x1F, 0x8B]) {
+        Some(Named::Compressed(Codec::Gzip))
+    } else if starts(&[0xFD, b'7', b'z', b'X', b'Z', 0x00]) {
+        Some(Named::Compressed(Codec::Xz))
+    } else if starts(b"BZh") && head.get(3).is_some_and(|b| (b'1'..=b'9').contains(b)) {
+        Some(Named::Compressed(Codec::Bzip2))
+    } else if zstd {
+        Some(Named::Compressed(Codec::Zstd))
+    } else if starts(&[b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C]) {
+        Some(Named::SevenZip)
+    } else if head.get(257..262) == Some(b"ustar") {
+        // Before the FIT magic: a tar whose first entry is named `ABCD1234.FIT`
+        // carries `.FIT` at byte 8.
+        Some(Named::Tar)
+    } else if has_fit_magic(head) {
+        Some(Named::Fit)
+    } else if has_xml_ride_root(head) {
+        Some(Named::Other)
     } else {
-        Named::Unknown
+        None
+    }
+}
+
+/// What an entry is: its magic when it has one, else its name.
+fn kind_of(name: &str, head: &[u8]) -> Named {
+    magic(head).unwrap_or_else(|| named(name))
+}
+
+/// The name of the one file a compressed `name` holds: the name without its
+/// compression suffix, or the name itself when the magic, not the name, said it
+/// was compressed.
+fn opened_name(name: &str) -> String {
+    match readable_row(name) {
+        Some(row) if matches!(Named::of(row.format), Named::Compressed(_)) => {
+            let stem = &name[..name.len() - row.suffix.len()];
+            format!("{stem}{}", row.opens_to.unwrap_or(""))
+        }
+        _ => name.to_string(),
     }
 }
 
@@ -273,30 +541,56 @@ impl Walk<'_> {
         reader: &mut dyn Read,
         depth: u32,
     ) -> Result<ControlFlow<()>, WalkError> {
+        self.entry_as(name, name, reader, depth)
+    }
+
+    /// An entry shown as `shown`, whose kind its head and `name` decide. The two
+    /// differ for the file a compressed stream holds: `run.gpx.gz` holds
+    /// `run.gpx`, is shown by its own name when it holds a ride, and names the
+    /// entries of an archive it holds under the inner name.
+    fn entry_as(
+        &mut self,
+        shown: &str,
+        name: &str,
+        reader: &mut dyn Read,
+        depth: u32,
+    ) -> Result<ControlFlow<()>, WalkError> {
         if is_litter(name) {
             return Ok(ControlFlow::Continue(()));
         }
+        let mut head = Vec::with_capacity(HEAD_BYTES);
+        if let Err(e) = reader.take(HEAD_BYTES as u64).read_to_end(&mut head) {
+            return Ok(self.emit(|| failed(shown, &e.to_string())));
+        }
+        let kind = kind_of(name, &head);
+        let mut reader = Cursor::new(head).chain(reader);
         if let Some(indexes) = self.indexes.as_mut()
-            && named(name) == Named::Unknown
+            && kind == Named::Unknown
         {
             if crate::sidecar::is_index_name(name)
-                && let Ok(Some(bytes)) = read_capped(reader, MAX_ENTRY_BYTES)
+                && let Ok(Some(bytes)) = read_capped(&mut reader, MAX_ENTRY_BYTES)
             {
                 indexes(name, &bytes);
             }
             return Ok(ControlFlow::Continue(()));
         }
-        Ok(match named(name) {
-            Named::Zip | Named::Tar => self.nested_archive(name, named(name), reader, depth)?,
-            Named::Gzip => self.gzipped(name, reader, depth)?,
-            Named::Fit => self.emit(|| fit_entry(name, reader)),
-            Named::Other => self.emit(|| other_entry(name, reader)),
-            Named::Unknown => self.emit(|| sniffed(name, reader)),
+        if kind.is_container() && depth >= MAX_DEPTH {
+            return Ok(self.emit(|| failed(name, "archives nest deeper than the import reads")));
+        }
+        Ok(match kind {
+            Named::Zip | Named::SevenZip => self.nested_archive(name, kind, &mut reader, depth)?,
+            Named::Tar => self.tar(name, &mut reader, depth + 1)?,
+            Named::Compressed(codec) => self.compressed(shown, name, codec, &mut reader, depth)?,
+            Named::Fit => self.emit(|| fit_entry(shown, &mut reader)),
+            Named::Other => self.emit(|| other_entry(shown, &mut reader)),
+            Named::Unknown => self.emit(|| Entry::Skipped {
+                name: shown.to_string(),
+            }),
         })
     }
 
-    /// An archive entry: held in memory while the budget has room, else copied
-    /// to a temporary file. A tar is read as a stream and needs neither.
+    /// A zip or 7z entry, read through the directory at its end: held in
+    /// memory while the budget has room, else copied to a temporary file.
     fn nested_archive(
         &mut self,
         name: &str,
@@ -304,12 +598,6 @@ impl Walk<'_> {
         reader: &mut dyn Read,
         depth: u32,
     ) -> Result<ControlFlow<()>, WalkError> {
-        if depth >= MAX_DEPTH {
-            return Ok(self.emit(|| failed(name, "archives nest deeper than the import reads")));
-        }
-        if kind == Named::Tar {
-            return self.tar(name, reader, depth + 1);
-        }
         let room = self.budget - self.held;
         let mut head = Vec::new();
         if let Err(e) = reader.take(room + 1).read_to_end(&mut head) {
@@ -319,7 +607,7 @@ impl Walk<'_> {
             let charged = head.len() as u64;
             self.held += charged;
             self.peak = self.peak.max(self.held);
-            let flow = self.archive(name, name, Cursor::new(head), depth + 1);
+            let flow = self.seekable(kind, name, name, Cursor::new(head), depth + 1);
             self.held -= charged;
             return flow;
         }
@@ -327,60 +615,47 @@ impl Walk<'_> {
             file.write_all(&head)?;
             drop(head);
             std::io::copy(reader, &mut file)?;
+            file.seek(SeekFrom::Start(0))?;
             Ok(file)
         });
         match spilled {
-            Ok(file) => self.archive(name, name, BufReader::new(file), depth + 1),
+            Ok(file) => self.seekable(kind, name, name, BufReader::new(file), depth + 1),
             Err(e) => {
                 Ok(self.emit(|| failed(name, &format!("the archive could not be spilled: {e}"))))
             }
         }
     }
 
-    fn gzipped(
+    /// A zip or a 7z read from `source`, named `name` when it fails to open and
+    /// with its entries named under `prefix`.
+    fn seekable<R: Read + Seek>(
         &mut self,
+        kind: Named,
         name: &str,
+        prefix: &str,
+        source: R,
+        depth: u32,
+    ) -> Result<ControlFlow<()>, WalkError> {
+        if kind == Named::SevenZip {
+            self.seven(name, prefix, source, depth)
+        } else {
+            self.archive(name, prefix, source, depth)
+        }
+    }
+
+    /// A compressed stream, which holds one file: a ride is shown under the
+    /// stream's own name, and an archive names its entries under the name of
+    /// the file the stream holds.
+    fn compressed(
+        &mut self,
+        shown: &str,
+        name: &str,
+        codec: Codec,
         reader: &mut dyn Read,
         depth: u32,
     ) -> Result<ControlFlow<()>, WalkError> {
-        let inner = match name.to_ascii_lowercase().strip_suffix(".tgz") {
-            Some(stem) => format!("{}.tar", &name[..stem.len()]),
-            None => name[..name.len() - ".gz".len()].to_string(),
-        };
-        let inner = inner.as_str();
-        if matches!(named(inner), Named::Zip | Named::Tar) {
-            let mut inflated = flate2::read::GzDecoder::new(reader);
-            return self.nested_archive(inner, named(inner), &mut inflated, depth);
-        }
-        Ok(self.emit(|| {
-            let mut inflated = flate2::read::GzDecoder::new(reader);
-            let bytes = match read_capped(&mut inflated, MAX_ENTRY_BYTES) {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => return failed(name, "the file inflates past what the import reads"),
-                Err(e) => return failed(name, &format!("the gzip did not inflate: {e}")),
-            };
-            match named(inner) {
-                Named::Other => Entry::OtherFormat {
-                    name: name.to_string(),
-                    bytes: Ok(bytes),
-                },
-                Named::Fit => Entry::Fit {
-                    name: name.to_string(),
-                    bytes: Ok(bytes),
-                },
-                _ if has_fit_magic(&bytes) => Entry::Fit {
-                    name: name.to_string(),
-                    bytes: Ok(bytes),
-                },
-                _ if has_xml_ride_root(&bytes) => Entry::OtherFormat {
-                    name: name.to_string(),
-                    bytes: Ok(bytes),
-                },
-                _ => Entry::Skipped {
-                    name: name.to_string(),
-                },
-            }
-        }))
+        let mut opened = open_stream(codec, reader);
+        self.entry_as(shown, &opened_name(name), &mut opened, depth + 1)
     }
 
     /// A tar read front to back from `reader`, its entries named under
@@ -448,8 +723,8 @@ impl Walk<'_> {
         }
     }
 
-    /// An archive read from `source`, named `name` when it fails to open and
-    /// with its entries named under `prefix`.
+    /// A zip read from `source`, named `name` when it fails to open and with
+    /// its entries named under `prefix`.
     fn archive<R: Read + Seek>(
         &mut self,
         name: &str,
@@ -472,23 +747,69 @@ impl Walk<'_> {
                 Some(inner) => within(prefix, &inner),
                 None => within(prefix, &format!("entry {i}")),
             };
-            let mut file = match archive.by_index(i) {
-                Ok(file) => file,
-                Err(e) => {
-                    let flow =
-                        self.emit(|| failed(&entry_name, &format!("the entry did not open: {e}")));
-                    if flow.is_break() {
-                        return Ok(flow);
-                    }
-                    continue;
-                }
+            let stored = archive
+                .by_index_data(i)
+                .map(|data| (data.encrypted(), data.compression()));
+            let opened = match stored {
+                Ok((true, _)) => Err(ENCRYPTED_ENTRY.to_string()),
+                Ok((false, method)) if is_zip_zstd(method) => archive
+                    .by_index_raw(i)
+                    .map(|raw| open_stream(Codec::Zstd, raw))
+                    .map_err(|e| format!("the entry did not open: {e}")),
+                Ok(_) => archive
+                    .by_index(i)
+                    .map(|file| Box::new(file) as Box<dyn Read + '_>)
+                    .map_err(|e| format!("the entry did not open: {e}")),
+                Err(e) => Err(format!("the entry did not open: {e}")),
             };
-            let flow = self.entry(&entry_name, &mut file, depth)?;
+            let flow = match opened {
+                Ok(mut file) => self.entry(&entry_name, &mut file, depth)?,
+                Err(reason) => self.emit(|| failed(&entry_name, &reason)),
+            };
             if flow.is_break() {
                 return Ok(flow);
             }
         }
         Ok(ControlFlow::Continue(()))
+    }
+
+    /// A 7z read from `source`, named `name` when it fails to open and with its
+    /// entries named under `prefix`. Entries come in the archive's own order, a
+    /// solid block decoded front to back.
+    fn seven<R: Read + Seek>(
+        &mut self,
+        name: &str,
+        prefix: &str,
+        source: R,
+        depth: u32,
+    ) -> Result<ControlFlow<()>, WalkError> {
+        let mut archive = match sevenz_rust2::ArchiveReader::new(source, Password::empty()) {
+            Ok(archive) => archive,
+            Err(e) => {
+                let reason = seven_reason("the archive did not open", &e);
+                return Ok(self.emit(|| failed(name, &reason)));
+            }
+        };
+        let mut outcome = Ok(ControlFlow::Continue(()));
+        let walked = archive.for_each_entries(|entry, data| {
+            if entry.is_directory() || entry.is_anti_item() {
+                return Ok(true);
+            }
+            let entry_name = within(prefix, entry.name());
+            outcome = self.entry(&entry_name, data, depth);
+            if !matches!(outcome, Ok(ControlFlow::Continue(()))) {
+                return Ok(false);
+            }
+            // The next entry of a solid block starts where this one ends, so
+            // what the entry left unread is read through.
+            std::io::copy(data, &mut std::io::sink())?;
+            Ok(true)
+        });
+        if let Err(e) = walked {
+            let reason = seven_reason("the archive did not decode", &e);
+            return Ok(self.emit(|| failed(name, &reason)));
+        }
+        outcome
     }
 
     fn directory(&mut self, dir: &Path, depth: u32) -> Result<ControlFlow<()>, WalkError> {
@@ -519,31 +840,27 @@ impl Walk<'_> {
         if is_litter(&name) {
             return Ok(ControlFlow::Continue(()));
         }
-        if named(&name) == Named::Zip {
-            // The collection itself is an archive, so its entries are named
-            // from it and not under its own name.
-            let prefix = if path == self.root.as_path() {
-                ""
-            } else {
-                name.as_str()
-            };
-            let file = File::open(path)?;
-            return self.archive(&name, prefix, BufReader::new(file), depth + 1);
-        }
-        if named(&name) == Named::Tar {
-            let prefix = if path == self.root.as_path() {
-                ""
-            } else {
-                name.as_str()
-            };
-            return match File::open(path) {
-                Ok(file) => self.tar(prefix, &mut BufReader::new(file), depth + 1),
-                Err(e) => Ok(self.emit(|| failed(&name, &e.to_string()))),
-            };
-        }
-        match File::open(path) {
-            Ok(file) => self.entry(&name, &mut BufReader::new(file), depth),
-            Err(e) => Ok(self.emit(|| failed(&name, &e.to_string()))),
+        let opened = File::open(path).and_then(|mut file| {
+            let mut head = Vec::with_capacity(HEAD_BYTES);
+            (&mut file).take(HEAD_BYTES as u64).read_to_end(&mut head)?;
+            file.seek(SeekFrom::Start(0))?;
+            Ok((kind_of(&name, &head), BufReader::new(file)))
+        });
+        let (kind, mut file) = match opened {
+            Ok(opened) => opened,
+            Err(e) => return Ok(self.emit(|| failed(&name, &e.to_string()))),
+        };
+        // An archive that is the collection names its entries from itself, not
+        // under its own name, and a zip or 7z on disk is read where it lies.
+        let prefix = if path == self.root.as_path() {
+            ""
+        } else {
+            name.as_str()
+        };
+        match kind {
+            Named::Zip | Named::SevenZip => self.seekable(kind, &name, prefix, file, depth + 1),
+            Named::Tar => self.tar(prefix, &mut file, depth + 1),
+            _ => self.entry(&name, &mut file, depth),
         }
     }
 }
@@ -578,37 +895,109 @@ fn other_entry(name: &str, reader: &mut dyn Read) -> Entry {
     }
 }
 
-/// An entry whose name says nothing: a FIT by its header, a GPX or TCX by the
-/// root element at its head, else not a ride.
-fn sniffed(name: &str, reader: &mut dyn Read) -> Entry {
-    let skipped = || Entry::Skipped {
-        name: name.to_string(),
+/// Why an encrypted zip entry is not read.
+const ENCRYPTED_ENTRY: &str = "the entry is encrypted, and the import reads no password";
+
+/// Whether a zip entry is stored with Zstandard, under its current method
+/// number or the one it had before.
+fn is_zip_zstd(method: zip::CompressionMethod) -> bool {
+    method == zip::CompressionMethod::ZSTD || method == zip::CompressionMethod::ZSTD_DEPRECATED
+}
+
+/// What a 7z failure says to the athlete, an encrypted archive named as one.
+fn seven_reason(context: &str, error: &sevenz_rust2::Error) -> String {
+    match error {
+        sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
+            "the archive is encrypted, and the import reads no password".to_string()
+        }
+        other => format!("{context}: {other}"),
+    }
+}
+
+/// The decoder of a compressed stream, its failures named for the format.
+fn open_stream<'a>(codec: Codec, reader: impl Read + 'a) -> Box<dyn Read + 'a> {
+    let decoder: Box<dyn Read + 'a> = match codec {
+        Codec::Gzip => Box::new(flate2::read::MultiGzDecoder::new(reader)),
+        Codec::Bzip2 => Box::new(bzip2::read::MultiBzDecoder::new(reader)),
+        Codec::Xz => Box::new(lzma_rust2::XzReader::new_mem_limit(
+            reader,
+            true,
+            (DECODER_WINDOW_BYTES / 1024) as u32,
+        )),
+        Codec::Zstd => Box::new(ZstdFrames::new(reader)),
     };
-    let mut prefix = Vec::new();
-    if reader.take(2048).read_to_end(&mut prefix).is_err() {
-        return skipped();
+    Box::new(Labelled {
+        inner: decoder,
+        label: codec.label(),
+    })
+}
+
+/// A decoder whose errors say which format failed to inflate.
+struct Labelled<R> {
+    inner: R,
+    label: &'static str,
+}
+
+impl<R: Read> Read for Labelled<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buf).map_err(|e| {
+            std::io::Error::new(e.kind(), format!("the {} did not inflate: {e}", self.label))
+        })
     }
-    let fit = has_fit_magic(&prefix);
-    if !fit && !has_xml_ride_root(&prefix) {
-        return skipped();
+}
+
+/// A Zstandard stream of one frame or several, skippable frames passed over,
+/// as a parallel compressor writes it.
+struct ZstdFrames<R: Read> {
+    source: BufReader<R>,
+    frame: ruzstd::decoding::FrameDecoder,
+    /// Whether `frame` is decoding a frame, rather than waiting for the next.
+    live: bool,
+}
+
+impl<R: Read> ZstdFrames<R> {
+    fn new(reader: R) -> Self {
+        let mut frame = ruzstd::decoding::FrameDecoder::new();
+        frame.set_max_window_size(DECODER_WINDOW_BYTES);
+        Self {
+            source: BufReader::new(reader),
+            frame,
+            live: false,
+        }
     }
-    match read_capped(reader, MAX_ENTRY_BYTES) {
-        Ok(Some(rest)) => {
-            prefix.extend_from_slice(&rest);
-            if fit {
-                Entry::Fit {
-                    name: name.to_string(),
-                    bytes: Ok(prefix),
+}
+
+impl<R: Read> Read for ZstdFrames<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use ruzstd::decoding::BlockDecodingStrategy;
+        use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+        loop {
+            if !self.live {
+                if self.source.fill_buf()?.is_empty() {
+                    return Ok(0);
                 }
-            } else {
-                Entry::OtherFormat {
-                    name: name.to_string(),
-                    bytes: Ok(prefix),
+                match self.frame.init(&mut self.source) {
+                    Ok(()) => self.live = true,
+                    Err(FrameDecoderError::ReadFrameHeaderError(
+                        ReadFrameHeaderError::SkipFrame { length, .. },
+                    )) => skip(&mut self.source, u64::from(length))?,
+                    Err(e) => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
                 }
+                continue;
+            }
+            while self.frame.can_collect() == 0 && !self.frame.is_finished() {
+                self.frame
+                    .decode_blocks(&mut self.source, BlockDecodingStrategy::UptoBlocks(1))
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            }
+            let read = self.frame.read(buf)?;
+            if read > 0 || buf.is_empty() {
+                return Ok(read);
+            }
+            if self.frame.is_finished() {
+                self.live = false;
             }
         }
-        Ok(None) => failed(name, "the file is larger than the import reads"),
-        Err(e) => failed(name, &e.to_string()),
     }
 }
 
@@ -690,10 +1079,21 @@ pub(crate) fn walk_indexes(
 }
 
 /// How many entries the walk of `root` will number, when the collection says
-/// so without being walked: the files of a folder holding no archive, or the
-/// files of a zip's central directory. `None` for anything else, since an
-/// archive nested in the collection opens only when the walk reaches it.
+/// so without being walked: the files of a folder holding no container, or the
+/// files of a zip's central directory when none is a container. `None` for
+/// anything else, since an archive nested in the collection opens only when
+/// the walk reaches it. A file is a container by its magic or its name, as the
+/// walk reads it.
 pub fn entry_total(root: &Path) -> Option<u64> {
+    let file_kind = |path: &Path, name: &str| -> Option<Named> {
+        let mut head = Vec::with_capacity(HEAD_BYTES);
+        File::open(path)
+            .ok()?
+            .take(HEAD_BYTES as u64)
+            .read_to_end(&mut head)
+            .ok()?;
+        Some(kind_of(name, &head))
+    };
     if std::fs::metadata(root).ok()?.is_dir() {
         let mut listing = Vec::new();
         list(root, root, &mut listing).ok()?;
@@ -702,26 +1102,35 @@ pub fn entry_total(root: &Path) -> Option<u64> {
             if is_litter(&relative) {
                 continue;
             }
-            if matches!(named(&relative), Named::Zip | Named::Tar | Named::Gzip) {
+            if file_kind(&root.join(&relative), &relative)?.is_container() {
                 return None;
             }
             total += 1;
         }
         return Some(total);
     }
-    if named(&root.file_name()?.to_string_lossy()) != Named::Zip {
+    if file_kind(root, &root.file_name()?.to_string_lossy())? != Named::Zip {
         return None;
     }
-    let archive = zip::ZipArchive::new(BufReader::new(File::open(root).ok()?)).ok()?;
+    let mut archive = zip::ZipArchive::new(BufReader::new(File::open(root).ok()?)).ok()?;
     let mut total = 0_u64;
     for i in 0..archive.len() {
-        let name = archive.name_for_index(i)?.ok()?;
-        let name = name.as_ref();
-        if name.ends_with('/') || is_litter(name) {
+        let name = archive.name_for_index(i)?.ok()?.into_owned();
+        if name.ends_with('/') || is_litter(&name) {
             continue;
         }
-        if matches!(named(name), Named::Zip | Named::Tar | Named::Gzip) {
+        if named(&name).is_container() {
             return None;
+        }
+        // An entry that does not open is one failed entry; one that opens is a
+        // container when its head says so.
+        if let Ok(file) = archive.by_index(i) {
+            let mut head = Vec::with_capacity(HEAD_BYTES);
+            if file.take(HEAD_BYTES as u64).read_to_end(&mut head).is_ok()
+                && kind_of(&name, &head).is_container()
+            {
+                return None;
+            }
         }
         total += 1;
     }

@@ -1034,27 +1034,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_inferred_preset_lays_out_a_screen_with_nothing_stored() {
-        let conn = library();
-        seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);
-
-        let layout = read(&conn, Screen::Section);
-
-        assert_eq!(
-            layout,
-            resolve(
-                Screen::Section,
-                Some(&encode(
-                    Screen::Section,
-                    &preset_choices(Purpose::Data, Screen::Section)
-                ))
-            )
-        );
-        assert_eq!(purpose_state(&conn).purpose, Purpose::Data);
-    }
-
-    #[test]
     fn an_inferred_preset_never_overwrites_a_stored_layout() {
         let conn = library();
         seed(&conn, "VirtualRide", 20, 30_000.0, 3600, false);

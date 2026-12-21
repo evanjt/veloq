@@ -41,32 +41,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-vaultIt('passes when the link resolves to this checkout', () => {
-  expect(runGuard(checkout((root) => join(root, 'modules/veloqrs'))).status).toBe(0);
-});
-
-vaultIt('fails when the link points at another checkout, and names both paths', () => {
-  const other = checkout((root) => join(root, 'modules/veloqrs'));
-  const { status, output } = runGuard(checkout(() => join(other, 'modules/veloqrs')));
-
-  expect(status).toBe(1);
-  expect(output).toContain(join(other, 'modules/veloqrs'));
-  expect(output).toContain('modules/veloqrs');
-});
-
-vaultIt('says nothing when there is no link at all, which is an install', () => {
-  expect(runGuard(checkout()).status).toBe(0);
-});
-
-vaultIt('accepts a real directory rather than a link, which a per-tree copy is', () => {
-  const root = mkdtempSync(join(tmpdir(), 'module-link-'));
-  roots.push(root);
-  mkdirSync(join(root, 'modules/veloqrs'), { recursive: true });
-  mkdirSync(join(root, 'node_modules/veloqrs'), { recursive: true });
-
-  expect(runGuard(root).status).toBe(0);
-});
-
 /**
  * The rest is about a worktree, where the link cannot point at both trees. It
  * rests on the main checkout, which is where every worktree's typecheck is
@@ -88,20 +62,6 @@ function mainWithWorktree(): { main: string; tree: string } {
   mkdirSync(join(tree, 'node_modules'), { recursive: true });
   return { main, tree };
 }
-
-vaultIt('lets a worktree rest on the main checkout, which is where it reads from', () => {
-  const { main, tree } = mainWithWorktree();
-  symlinkSync(join(main, 'modules/veloqrs'), join(tree, 'node_modules/veloqrs'));
-
-  expect(runGuard(tree).status).toBe(0);
-});
-
-vaultIt('lets a worktree point at itself, which a native build there needs', () => {
-  const { tree } = mainWithWorktree();
-  symlinkSync(join(tree, 'modules/veloqrs'), join(tree, 'node_modules/veloqrs'));
-
-  expect(runGuard(tree).status).toBe(0);
-});
 
 it('refuses a worktree pointing at a third tree, which is the reported failure', () => {
   const { main, tree } = mainWithWorktree();

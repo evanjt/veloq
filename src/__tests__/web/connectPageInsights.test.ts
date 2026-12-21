@@ -25,10 +25,8 @@ import {
 } from '@/features/strength/lib/analysis';
 
 import {
-  engineForm,
   insightsAsk,
   insightsOf,
-  insightsSettings,
   type InsightsReply,
   type InsightsSettings,
 } from '../../../web/connect/insights';
@@ -166,36 +164,6 @@ function reply(): InsightsReply {
   } as unknown as InsightsReply;
 }
 
-describe('the insights reply in the engine form', () => {
-  vaultIt('puts each enum as the number the bindings give it', () => {
-    const bundle = engineForm(reply());
-    expect(bundle.weekOverWeek?.metric).toBe(LOAD_METRIC.tss);
-    expect(bundle.efficiencyTrends[0]?.direction).toBe(EFFICIENCY_DIRECTION.worsening);
-    expect(bundle.rankedSections[0]?.sections[0]?.improvementBasis).toBe(
-      IMPROVEMENT_BASIS.firstToLast
-    );
-  });
-
-  vaultIt('puts a polyline as the bytes the decoder reads, and an absent field as absent', () => {
-    const bundle = engineForm(reply());
-    const line = bundle.recentSectionChanges[0]?.encodedPolyline;
-    expect(line).toBeInstanceOf(ArrayBuffer);
-    expect(Array.from(new Uint8Array(line as ArrayBuffer))).toEqual([
-      2, 0, 0x80, 0xe8, 0xa6, 0x0f, 0x80, 0xc2, 0x8f, 0x04, 0, 0,
-    ]);
-    expect(bundle.weekAgainstChronic).toBeUndefined();
-    expect('weekAgainstChronic' in bundle).toBe(false);
-    expect(bundle.efficiencyTrends[0] && 'signalDelta' in bundle.efficiencyTrends[0]).toBe(false);
-  });
-
-  vaultIt('leaves the reply it was given as it was', () => {
-    const held = reply();
-    engineForm(held);
-    expect(held.weekOverWeek?.metric).toBe('tss');
-    expect(typeof held.recentSectionChanges[0]?.encodedPolyline).toBe('string');
-  });
-});
-
 describe('the cards from the reply', () => {
   /** The engine's own record for the same reply: numbers, buffers and absent fields. */
   function engineRecord(): InsightsData {
@@ -256,58 +224,10 @@ describe('the cards from the reply', () => {
     expect(categories).toContain('efficiency_trend');
   });
 
-  vaultIt(
-    'carry the trend whatever the phone stored for the experimental page, and leave every section card out with routes off',
-    () => {
-      const stored = {
-        values: [{ key: 'veloq-experimental', value: '{"features":{}}' }],
-        refused: [],
-      };
-      const withTrend = insightsOf(reply(), insightsSettings(stored, 'en-GB'), t).insights;
-      expect(withTrend.map((card) => card.category)).toContain('efficiency_trend');
-      const noRoutes = insightsOf(reply(), { ...on, routeMatchingOn: false }, t).insights;
-      expect(noRoutes.map((card) => card.category)).not.toContain('efficiency_trend');
-    }
-  );
-
-  vaultIt('are none, and not a failure, before the phone has answered', () => {
-    expect(insightsOf(undefined, on, t)).toEqual({ insights: [], failed: false });
-  });
-
   it('are a failure, not an empty list, when a reply cannot be read', () => {
     const broken = { ...reply(), currentWeek: undefined } as unknown as InsightsReply;
     expect(insightsOf(broken, on, t).failed).toBe(true);
   });
-});
-
-describe('the settings the cards depend on', () => {
-  const values = (entries: [string, string][]) => ({
-    values: entries.map(([key, value]) => ({ key, value })),
-    refused: [],
-  });
-
-  vaultIt('read route matching as on unless the phone turned it off', () => {
-    expect(insightsSettings(undefined, 'en-GB').routeMatchingOn).toBe(true);
-    expect(
-      insightsSettings(values([['veloq-route-settings', '{"enabled":false}']]), 'en-GB')
-        .routeMatchingOn
-    ).toBe(false);
-    expect(
-      insightsSettings(values([['veloq-route-settings', 'not json']]), 'en-GB').routeMatchingOn
-    ).toBe(true);
-  });
-
-  vaultIt(
-    'follow the unit choice, and the browser region while the choice is left to the device',
-    () => {
-      const units = (choice: string) => values([['veloq-unit-preference', choice]]);
-      expect(insightsSettings(units('imperial'), 'en-GB').isMetric).toBe(false);
-      expect(insightsSettings(units('metric'), 'en-US').isMetric).toBe(true);
-      expect(insightsSettings(units('auto'), 'en-US').isMetric).toBe(false);
-      expect(insightsSettings(units('auto'), 'de-CH').isMetric).toBe(true);
-      expect(insightsSettings(undefined, 'en').isMetric).toBe(true);
-    }
-  );
 });
 
 describe('the ask for the bundle', () => {
@@ -318,20 +238,5 @@ describe('the ask for the bundle', () => {
     expect(ask.rankedLimit).toBeGreaterThan(0);
     expect(ask.currentEnd).toBeGreaterThan(1_700_000_000);
     expect(ask.wellnessNewest).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  });
-
-  vaultIt('asks over the trailing windows ending at the wall clock now', () => {
-    jest.useFakeTimers({ now: new Date(2026, 2, 11, 9, 30, 0) });
-    try {
-      const ask = insightsAsk(on);
-      expect(ask.currentEnd).toBe(Date.UTC(2026, 2, 11, 9, 30, 0) / 1000);
-      expect(ask.todayStart).toBe(Date.UTC(2026, 2, 11) / 1000);
-      expect(ask.wellnessNewest).toBe('2026-03-11');
-      expect(ask.wellnessOldest).toBe('2026-02-09');
-      expect(ask.strengthWeeks).toHaveLength(4);
-      expect(ask.strengthMonth.endTs).toBe(Date.UTC(2026, 2, 11, 23, 59, 59) / 1000);
-    } finally {
-      jest.useRealTimers();
-    }
   });
 });

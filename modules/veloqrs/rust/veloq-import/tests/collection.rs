@@ -291,3 +291,42 @@ fn an_export_index_names_its_rides_with_no_library() {
     let (index, unread) = sidecar::read(bare.path());
     assert!(index.is_empty() && unread.is_none());
 }
+
+/// Every entry the walk of a folder holding one file hands over.
+fn walk_one(name: &str, bytes: &[u8]) -> Vec<(u64, Entry)> {
+    let folder = tempfile::tempdir().unwrap();
+    write(folder.path(), name, bytes);
+    entries(folder.path(), 0)
+}
+
+/// Scenario: an xz stream written with the SHA-256 integrity check, then the
+/// same stream with one stored check byte changed.
+///
+/// Expected behaviour: the intact stream walks to the ride and the damaged one
+/// is a failed entry, so the check is verified on every target.
+#[test]
+fn an_xz_stream_with_a_sha256_check_is_verified() {
+    let ride = recorded_ride();
+    let mut options = lzma_rust2::XzOptions::with_preset(0);
+    options.set_check_sum_type(lzma_rust2::CheckType::Sha256);
+    let mut writer = lzma_rust2::XzWriter::new(Vec::new(), options).unwrap();
+    writer.write_all(&ride).unwrap();
+    let intact = writer.finish().unwrap();
+
+    let walked = walk_one("ride.fit.xz", &intact);
+    assert!(
+        matches!(walked.as_slice(), [(_, Entry::Fit { bytes: Ok(bytes), .. })] if **bytes == *ride),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+
+    let mut damaged = intact.clone();
+    let check_at = damaged.len() - 12 - 8 - 32;
+    damaged[check_at] ^= 0xFF;
+    let walked = walk_one("ride.fit.xz", &damaged);
+    assert!(
+        matches!(walked.as_slice(), [(_, Entry::Fit { bytes: Err(_), .. })]),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}

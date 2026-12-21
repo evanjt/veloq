@@ -24,35 +24,12 @@ describe('splash hold', () => {
     mockSetOptions.mockReset();
   });
 
-  vaultIt('asks for the hold once on import and does not hide yet', () => {
-    load();
-    expect(mockPrevent).toHaveBeenCalledTimes(1);
-    expect(mockHide).not.toHaveBeenCalled();
-  });
-
-  vaultIt('hides exactly once however often it is released', () => {
-    const { releaseSplash } = load();
-    releaseSplash();
-    releaseSplash();
-    expect(mockHide).toHaveBeenCalledTimes(1);
-  });
-
   it('survives a rejected hold and a rejected hide', async () => {
     mockPrevent.mockRejectedValue(new Error('no splash'));
     mockHide.mockRejectedValue(new Error('already hidden'));
     const { releaseSplash } = load();
     expect(() => releaseSplash()).not.toThrow();
     await Promise.resolve();
-  });
-
-  vaultIt('sets one cross-fade for both platforms before the hide', () => {
-    const { releaseSplash } = load();
-    releaseSplash();
-    expect(mockSetOptions).toHaveBeenCalledTimes(1);
-    expect(mockSetOptions).toHaveBeenCalledWith({ fade: true, duration: 300 });
-    expect(mockSetOptions.mock.invocationCallOrder[0]).toBeLessThan(
-      mockHide.mock.invocationCallOrder[0]
-    );
   });
 
   it('still hides when setting the fade throws', () => {

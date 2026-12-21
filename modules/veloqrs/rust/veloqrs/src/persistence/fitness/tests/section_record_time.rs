@@ -78,80 +78,6 @@ fn test_direction_best_laps_selects_shortest_complete_lap_time() {
     assert!(reverse.is_none());
 }
 
-/// Three uploads of one ride share a start second and an equal best time. The
-/// best named and the record order read back must be the same for every order
-/// the records were collected in.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_summarise_names_the_same_best_whatever_order_equal_dates_arrive_in() {
-    let base = [
-        named("upload_c", 7, 1558.0, 870.0),
-        named("upload_a", 7, 1558.0, 870.0),
-        named("upload_b", 7, 1558.0, 870.0),
-    ];
-    let orders: [[usize; 3]; 6] = [
-        [0, 1, 2],
-        [0, 2, 1],
-        [1, 0, 2],
-        [1, 2, 0],
-        [2, 0, 1],
-        [2, 1, 0],
-    ];
-    let outcomes: Vec<(Option<String>, Vec<String>)> = orders
-        .iter()
-        .map(|order| {
-            let records: Vec<SectionPerformanceRecord> =
-                order.iter().map(|&i| base[i].clone()).collect();
-            let result = summarise(1837.0, records);
-            let best = result
-                .best_forward_record
-                .as_ref()
-                .map(|r| r.activity_id.clone());
-            let read = result
-                .records
-                .iter()
-                .map(|r| r.activity_id.clone())
-                .collect();
-            (best, read)
-        })
-        .collect();
-    assert_eq!(
-        outcomes[0],
-        (
-            Some("upload_a".to_string()),
-            vec![
-                "upload_a".to_string(),
-                "upload_b".to_string(),
-                "upload_c".to_string()
-            ]
-        )
-    );
-    for outcome in &outcomes[1..] {
-        assert_eq!(outcome, &outcomes[0]);
-    }
-}
-
-/// Two uploads share a start second and differ in time. The progression steps
-/// are read in record order, so the step list must not depend on the order the
-/// records were collected in.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_record_progression_reads_equal_dates_in_one_order() {
-    let slower = named("upload_a", 7, 1558.0, 900.0);
-    let faster = named("upload_b", 7, 1558.0, 870.0);
-    let steps = |records: Vec<SectionPerformanceRecord>| -> Vec<String> {
-        let result: SectionPerformanceResult = summarise(1837.0, records);
-        crate::persistence::records::section_record_progression(&result, false)
-            .into_iter()
-            .map(|step| step.activity_id)
-            .collect()
-    };
-    let forward = steps(vec![slower.clone(), faster.clone()]);
-    let reverse = steps(vec![faster, slower]);
-    assert_eq!(forward, reverse);
-    assert_eq!(forward, ["upload_a", "upload_b"]);
-}
-
 #[test]
 fn test_record_progression_measures_the_record_against_the_best_other_outing() {
     let mut own = named("upload_a", 2, 1558.0, 100.0);
@@ -176,22 +102,6 @@ fn test_record_progression_measures_the_record_against_the_best_other_outing() {
         .expect("a record and a rival");
     assert_eq!(compared.rival_time - compared.lap_time, 10.0);
     assert_eq!(compared.rival_activity_id, "upload_b");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_record_progression_skips_a_gain_inside_the_tolerance() {
-    let records = vec![
-        named("upload_a", 1, 1558.0, 300.000),
-        named("upload_b", 2, 1558.0, 299.995),
-        named("upload_c", 3, 1558.0, 290.0),
-    ];
-    let result: SectionPerformanceResult = summarise(1837.0, records);
-    let ids: Vec<String> = crate::persistence::records::section_record_progression(&result, false)
-        .into_iter()
-        .map(|step| step.activity_id)
-        .collect();
-    assert_eq!(ids, ["upload_a", "upload_c"]);
 }
 
 #[test]

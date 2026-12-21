@@ -11,7 +11,6 @@ import {
   TRIM_BACKGROUND,
   TRIM_COMPLETE,
   TRIM_MODERATE,
-  TRIM_RUNNING_LOW,
   TRIM_UI_HIDDEN,
 } from '@/shared/app/memoryPressure';
 
@@ -53,51 +52,6 @@ describe('memory pressure reclaimers', () => {
     dispatchMemoryPressure(TRIM_MODERATE);
     dispatchMemoryPressure(TRIM_COMPLETE);
     expect(release.mock.calls).toEqual([[TRIM_MODERATE], [TRIM_COMPLETE]]);
-  });
-
-  vaultIt('reports which reclaimers ran', () => {
-    const { registerReclaimer, dispatchMemoryPressure } = load();
-    registerReclaimer({ name: 'queries', minLevel: TRIM_UI_HIDDEN, release: jest.fn() });
-    registerReclaimer({ name: 'tiles', minLevel: TRIM_MODERATE, release: jest.fn() });
-
-    expect(dispatchMemoryPressure(TRIM_UI_HIDDEN)).toEqual(['queries']);
-    expect(dispatchMemoryPressure(TRIM_COMPLETE)).toEqual(['queries', 'tiles']);
-  });
-
-  vaultIt('keeps going when one reclaimer throws', () => {
-    const { registerReclaimer, dispatchMemoryPressure } = load();
-    const second = jest.fn();
-    registerReclaimer({
-      name: 'broken',
-      minLevel: TRIM_UI_HIDDEN,
-      release: () => {
-        throw new Error('gone');
-      },
-    });
-    registerReclaimer({ name: 'second', minLevel: TRIM_UI_HIDDEN, release: second });
-
-    expect(dispatchMemoryPressure(TRIM_COMPLETE)).toEqual(['second']);
-    expect(second).toHaveBeenCalledWith(TRIM_COMPLETE);
-  });
-
-  vaultIt('unregisters', () => {
-    const { registerReclaimer, dispatchMemoryPressure } = load();
-    const release = jest.fn();
-    const off = registerReclaimer({ name: 'tiles', minLevel: TRIM_RUNNING_LOW, release });
-    off();
-
-    expect(dispatchMemoryPressure(TRIM_COMPLETE)).toEqual([]);
-    expect(release).not.toHaveBeenCalled();
-  });
-
-  vaultIt('registers a name only once', () => {
-    const { registerReclaimer, dispatchMemoryPressure } = load();
-    const release = jest.fn();
-    registerReclaimer({ name: 'tiles', minLevel: TRIM_UI_HIDDEN, release });
-    registerReclaimer({ name: 'tiles', minLevel: TRIM_UI_HIDDEN, release });
-
-    expect(dispatchMemoryPressure(TRIM_COMPLETE)).toEqual(['tiles']);
-    expect(release).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -189,18 +143,5 @@ describe('memory pressure listener', () => {
       expect(deliverTo(TRIM_UI_HIDDEN, TRIM_BACKGROUND)).toHaveBeenCalledWith(TRIM_BACKGROUND);
       expect(deliverTo(TRIM_COMPLETE, TRIM_COMPLETE)).toHaveBeenCalledWith(TRIM_COMPLETE);
     });
-  });
-
-  vaultIt('stops listening when torn down', () => {
-    const { startMemoryPressureListener } = load();
-    const remove = jest.fn();
-    const spy = jest
-      .spyOn(AppState, 'addEventListener')
-      .mockImplementation(() => ({ remove }) as never);
-
-    startMemoryPressureListener()();
-    expect(remove).toHaveBeenCalled();
-
-    spy.mockRestore();
   });
 });

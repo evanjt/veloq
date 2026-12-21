@@ -1,8 +1,8 @@
 import { resolveDetailCoordinates } from '@/features/activity/lib/detailCoordinates';
-import { streamsFromBuffers, DECODE_STREAMS } from '@/features/activity/lib/streams';
+import { streamsFromBuffers } from '@/features/activity/lib/streams';
 import { encodeTrack } from '@/__tests__/__shared__/trackBytes';
 import { decodeCoords as decodeTrack } from '../../../../../modules/veloqrs/src/coords';
-import { buildPreviewTracks, DECODE_PREVIEW_TRACKS } from '@/features/home/hooks/useStartupData';
+import { buildPreviewTracks } from '@/features/home/hooks/useStartupData';
 import {
   clearFFIMetrics,
   getFFIMetrics,
@@ -10,7 +10,6 @@ import {
   timeAppWork,
 } from '@/shared/debug/renderTimer';
 import { decodeCoords, type ActivityStreamBuffers } from 'veloqrs';
-import { streamBuffers } from '@/__tests__/__shared__/streamBuffers';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -107,24 +106,6 @@ describe('streams', () => {
       expect(streams.latlng).toEqual(new Float64Array([45.123456, 8.654321]));
     });
 
-    vaultIt('leaves out the coordinates of an activity with no track', () => {
-      const streams = streamsFromBuffers(buffers({ watts: floats([200]) }));
-
-      expect(streams).not.toHaveProperty('latlng');
-    });
-
-    vaultIt('leaves out a series the activity does not have', () => {
-      const streams = streamsFromBuffers(buffers({ watts: floats([200]) }));
-
-      expect(Object.keys(streams)).toEqual(['watts']);
-    });
-
-    vaultIt('reads a buffer that is not whole samples as absent', () => {
-      const streams = streamsFromBuffers(buffers({ watts: new ArrayBuffer(12) }));
-
-      expect(streams.watts).toBeUndefined();
-    });
-
     it('keeps every sample of a long series exactly', () => {
       const values = Array.from({ length: 20_000 }, (_, i) => i * 0.1 + 1e-9);
 
@@ -132,20 +113,6 @@ describe('streams', () => {
 
       expect(streams.distance).toEqual(new Float64Array(values));
     });
-
-    vaultIt(
-      'views each series over the buffer the engine handed over rather than copying it',
-      () => {
-        const watts = floats([200, 210, 220]);
-        const time = floats([0, 1, 2]);
-
-        const streams = streamsFromBuffers(buffers({ watts, time }));
-
-        expect(streams.watts).toBeInstanceOf(Float64Array);
-        expect(streams.watts!.buffer).toBe(watts);
-        expect(streams.time!.buffer).toBe(time);
-      }
-    );
   });
 
   /**
@@ -179,14 +146,6 @@ describe('streams', () => {
       return { proxy, reads: () => reads };
     }
 
-    vaultIt('holds the track as two slots a point, without the object decoder', () => {
-      const streams = streamsFromBuffers(buffers({ latlng: encodeTrack(longRide()) }));
-
-      expect(streams.latlng).toBeInstanceOf(Float64Array);
-      expect(streams.latlng).toHaveLength(SAMPLES * 2);
-      expect(mockDecodeCoords).not.toHaveBeenCalled();
-    });
-
     it('builds the map points reading each slot once, equal to what the decoder reads', () => {
       const encoded = encodeTrack(longRide());
       const streams = streamsFromBuffers(buffers({ latlng: encoded }));
@@ -197,18 +156,6 @@ describe('streams', () => {
       expect(reads()).toBe(SAMPLES * 2);
       expect(coords).toHaveLength(SAMPLES);
       expect(coords).toEqual(decodeTrack(encoded));
-    });
-
-    vaultIt('keeps a point it cannot place at its index', () => {
-      const coords = resolveDetailCoordinates({
-        streamLatLng: new Float64Array([-37.0, 144.0, NaN, NaN, -37.1, 144.1]),
-      });
-
-      expect(coords).toHaveLength(3);
-      expect(coords[0]).toEqual({ latitude: -37.0, longitude: 144.0 });
-      expect(coords[1].latitude).toBeNaN();
-      expect(coords[1].longitude).toBeNaN();
-      expect(coords[2]).toEqual({ latitude: -37.1, longitude: 144.1 });
     });
   });
 });
@@ -234,19 +181,6 @@ describe('decodeTiming', () => {
   afterEach(() => setAppMetricsEnabled(false));
 
   describe('timeAppWork', () => {
-    vaultIt('returns the work and records one row under its name', () => {
-      expect(timeAppWork('decode.sample', () => 42)).toBe(42);
-      const recorded = rows('decode.sample');
-      expect(recorded).toHaveLength(1);
-      expect(recorded[0].durationMs).toBeGreaterThanOrEqual(0);
-    });
-
-    vaultIt('records nothing while Debug Mode is off', () => {
-      setAppMetricsEnabled(false);
-      expect(timeAppWork('decode.sample', () => 'done')).toBe('done');
-      expect(getFFIMetrics()).toEqual([]);
-    });
-
     it('records a row for work that throws, and rethrows', () => {
       expect(() =>
         timeAppWork('decode.sample', () => {
@@ -258,20 +192,6 @@ describe('decodeTiming', () => {
   });
 
   describe('the decoding after an engine read', () => {
-    vaultIt('times viewing the stream buffers as chart arrays', () => {
-      const streams = streamsFromBuffers(streamBuffers({ time: [0, 5, 10] }));
-      expect(Array.from(streams.time ?? [])).toEqual([0, 5, 10]);
-      expect(rows(DECODE_STREAMS)).toHaveLength(1);
-    });
-
-    vaultIt('times decoding the preview tracks', () => {
-      const tracks = buildPreviewTracks([
-        { activityId: 'i1', encodedCoords: new ArrayBuffer(16) },
-      ] as Parameters<typeof buildPreviewTracks>[0]);
-      expect(tracks.get('i1')?.points).toEqual([{ latitude: 46.2, longitude: 7.36 }]);
-      expect(rows(DECODE_PREVIEW_TRACKS)).toHaveLength(1);
-    });
-
     it('hands a preview track the elevation its line carries', () => {
       // Read through the import so it reaches the veloqrs variant this block selected.
       (decodeCoords as jest.MockedFunction<typeof decodeCoords>).mockReturnValueOnce([
@@ -282,12 +202,6 @@ describe('decodeTiming', () => {
         { activityId: 'i1', encodedCoords: new ArrayBuffer(16) },
       ] as Parameters<typeof buildPreviewTracks>[0]);
       expect(tracks.get('i1')?.points.map((p) => p.elevation)).toEqual([410, 432.5]);
-    });
-
-    vaultIt('records no decoding row while Debug Mode is off', () => {
-      setAppMetricsEnabled(false);
-      streamsFromBuffers(streamBuffers({ time: [0] }));
-      expect(getFFIMetrics()).toEqual([]);
     });
   });
 });

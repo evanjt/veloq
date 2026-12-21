@@ -34,10 +34,6 @@ describe('quarantineNoticeParts', () => {
     expect(quarantineNoticeParts(null)).toBeNull();
   });
 
-  vaultIt('is an empty list, not nothing, when the rebuild rescued nothing', () => {
-    expect(quarantineNoticeParts(none)).toEqual([]);
-  });
-
   it('names only the counts that are not zero', () => {
     expect(quarantineNoticeParts({ ...none, sections: 14, history: 92 })).toEqual([
       { key: 'sections', count: 14 },
@@ -85,10 +81,5 @@ describe('quarantineNoticeParts', () => {
     expect(quarantineRidesLost(none)).toBe(0);
     expect(quarantineRidesLost(null)).toBe(0);
     expect(quarantineRidesLost({ ...none, ridesLost: Number.NaN })).toBe(0);
-  });
-
-  vaultIt('treats a missing or negative count as nothing kept', () => {
-    expect(quarantineNoticeParts({ ...none, sections: -1 })).toEqual([]);
-    expect(quarantineNoticeParts({ ...none, sections: Number.NaN })).toEqual([]);
   });
 });

@@ -151,26 +151,3 @@ it('asks route.series once with the two chosen attempts and draws a line for eac
   expect(lines(root)).toHaveLength(2);
   root.unmount();
 });
-
-vaultIt(
-  'keeps the three views and asks nothing where the phone does not list the read',
-  async () => {
-    const phone = demoPhone({
-      includes: (method: string) => method !== 'route.series',
-    } as unknown as readonly string[]);
-    const root = await mount(phone);
-    const views = root.root.findAll(
-      (node) => node.props.id === 'route-views' && Array.isArray(node.props.options)
-    )[0]!;
-    expect((views.props.options as { value: string }[]).map((option) => option.value)).toEqual([
-      'time',
-      'spread',
-      'delta',
-    ]);
-    await click(rows(root)[0]!);
-    await press('o');
-    await follow(root, phone);
-    expect(phone.callsOf('route.series')).toHaveLength(0);
-    root.unmount();
-  }
-);

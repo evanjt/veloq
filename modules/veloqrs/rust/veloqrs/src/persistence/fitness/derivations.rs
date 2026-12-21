@@ -420,6 +420,58 @@ pub(crate) mod pooled {
 
     use std::collections::HashSet;
 
+    /// How one traversal stands against the history of its section, direction
+    /// and sport.
+    #[derive(Debug, PartialEq)]
+    pub(crate) struct EncounterStanding {
+        pub is_pr: bool,
+        pub rank: Option<u32>,
+        pub best_time: Option<f64>,
+    }
+
+    /// The record decision for one traversal: `history` holds the laps of the
+    /// section in this direction and sport as (activity id, time, estimated),
+    /// the traversal's own among them.
+    ///
+    /// The laps that may stand for a record are timed on the ground when any
+    /// is, else the estimated ones, the same tier every record surface applies.
+    /// An estimated traversal stands only where that tier keeps estimates, and
+    /// an incomplete one stands nowhere. This activity's own rows are not its
+    /// rivals, so a lapped session cannot manufacture a record against its own
+    /// laps, nor lose one.
+    pub(crate) fn judge_encounter(
+        activity_id: &str,
+        lap_time: f64,
+        complete: bool,
+        estimated: bool,
+        history: &[(&str, f64, bool)],
+    ) -> EncounterStanding {
+        let standing = crate::persistence::records::standing_tier(history.to_vec(), |lap| lap.2);
+        let rivals: Vec<f64> = standing
+            .iter()
+            .filter(|(id, _, _)| *id != activity_id)
+            .map(|(_, time, _)| *time)
+            .collect();
+        let best_time = standing.iter().map(|lap| lap.1).min_by(f64::total_cmp);
+        let eligible = complete && (!estimated || standing.iter().any(|lap| lap.2));
+        let rank = if eligible {
+            crate::persistence::records::podium_place(lap_time, &rivals)
+        } else {
+            None
+        };
+        let is_pr = eligible
+            && crate::persistence::records::holds_section_record(
+                lap_time,
+                activity_id,
+                standing.iter().map(|(id, time, _)| (*id, *time)),
+            );
+        EncounterStanding {
+            is_pr,
+            rank,
+            best_time,
+        }
+    }
+
     /// Every section this activity traversed, with the history each traversal
     /// is measured against.
     ///
@@ -603,10 +655,6 @@ pub(crate) mod pooled {
             }
             debug_assert_eq!(history_times.len(), history_ids.len());
 
-            // The laps that may stand for a record here: timed on the ground when
-            // any is, else the estimated ones, the same tier every record surface
-            // applies. A traversal's own row is among them, so an estimate of
-            // this activity stands only where the tier keeps estimates.
             let laps: Vec<(&str, f64, bool)> = history_ids
                 .iter()
                 .map(String::as_str)
@@ -614,27 +662,17 @@ pub(crate) mod pooled {
                 .zip(history_estimated.iter().copied())
                 .map(|((id, time), estimated)| (id, time, estimated))
                 .collect();
-            let standing = crate::persistence::records::standing_tier(laps, |lap| lap.2);
-            let rivals: Vec<f64> = standing
-                .iter()
-                .filter(|(id, _, _)| *id != activity_id)
-                .map(|(_, time, _)| *time)
-                .collect();
-            let best_time = standing.iter().map(|lap| lap.1).min_by(f64::total_cmp);
-            let eligible = trav.complete && (!trav.estimated || standing.iter().any(|lap| lap.2));
-            let rank = if eligible {
-                crate::persistence::records::podium_place(trav.lap_time, &rivals)
-            } else {
-                None
-            };
-            // This activity's own rows are not its rivals, so a lapped session
-            // cannot manufacture a record against its own laps, nor lose one.
-            let is_pr = eligible
-                && crate::persistence::records::holds_section_record(
-                    trav.lap_time,
-                    activity_id,
-                    standing.iter().map(|(id, time, _)| (*id, *time)),
-                );
+            let EncounterStanding {
+                is_pr,
+                rank,
+                best_time,
+            } = judge_encounter(
+                activity_id,
+                trav.lap_time,
+                trav.complete,
+                trav.estimated,
+                &laps,
+            );
 
             let (lap_pace_metric_text, lap_pace_imperial_text) =
                 crate::units::sport_pace_text(trav.lap_pace, &sport_name).unzip();

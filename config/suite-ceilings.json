@@ -1,15 +1,14 @@
 {
-  "appJestFiles": 1753,
+  "appJestFiles": 1159,
   "bugsFiles": 0,
   "secondHomeFiles": 0,
-  "sourceReadingFiles": 6,
-  "toolingSourceReadingFiles": 131,
+  "sourceReadingFiles": 4,
+  "toolingSourceReadingFiles": 56,
   "misplacedFiles": 0,
   "restatedGlobalMocks": 0,
   "storeCeiling": 16,
   "gitEnvSpawns": 0,
-  "guards": 191,
-  "coreRustTests": 3898,
   "taggedFlows": 68,
-  "coreJestFiles": 1052
+  "coreJestFiles": 991,
+  "rustTempDirs": 1997
 }

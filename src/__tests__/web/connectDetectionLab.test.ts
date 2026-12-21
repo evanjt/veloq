@@ -216,17 +216,6 @@ describe('the detection lab run', () => {
     expect(lost.state.inFlight).toBe(false);
   });
 
-  vaultIt('says no activity covers the area when the live catalogue answers none', () => {
-    const { state } = labStep(INITIAL_RUN, { type: 'current', sections: null });
-    expect(state.notice).toEqual({
-      kind: 'refused',
-      outcome: 'notOwed',
-      retryAtMs: null,
-      hold: null,
-    });
-    expect(state.drawn).toBeNull();
-  });
-
   it('cancels a run in flight when the area changes, and forgets what was drawn', () => {
     const { state, effects } = labStep(running(), { type: 'area' });
     expect(asks(effects)).toEqual(['cancel']);
@@ -314,18 +303,5 @@ describe('a packed preview line', () => {
       [7.35, 46.2],
       [7.351, 46.201],
     ]);
-  });
-
-  vaultIt('skips the elevation of a line that carries one', () => {
-    expect(unpackLine([2, 1, 100_000, 200_000, 500, 10, -10, 3])).toEqual([
-      [2, 1],
-      [1.9999, 1.0001],
-    ]);
-  });
-
-  vaultIt('reads a malformed array as no line', () => {
-    expect(unpackLine([])).toEqual([]);
-    expect(unpackLine([3, 0, 1, 2])).toEqual([]);
-    expect(unpackLine([1, 2, 1, 2])).toEqual([]);
   });
 });

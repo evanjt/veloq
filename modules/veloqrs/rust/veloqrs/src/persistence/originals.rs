@@ -62,13 +62,6 @@ fn export_stream(codec: &str, body: Vec<u8>, bytes: &[u8]) -> std::io::Result<Ve
     }
 }
 
-/// How many times this thread has compressed a body, so a test can pin the
-/// work a read does and not only its answer.
-#[cfg(test)]
-pub(crate) fn deflate_calls() -> u64 {
-    DEFLATE_CALLS.with(std::cell::Cell::get)
-}
-
 /// The body is one raw deflate stream of the file.
 const CODEC_DEFLATE: &str = "deflate";
 /// The body is the container of [`super::fit_columns`].

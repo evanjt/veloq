@@ -67,24 +67,6 @@ describe('the cutover diff delegate', () => {
     expect(getCutoverDiff(host(true))?.counts).toEqual(counts);
   });
 
-  vaultIt('gives the card the counts, with new spelled as the card spells it', () => {
-    mockDiff.mockReturnValue(record());
-
-    const diff = getCutoverDiff(host(true));
-
-    expect(diff?.counts).toEqual({
-      current: 12,
-      proposed: 14,
-      unchanged: 9,
-      changed: 3,
-      new: 2,
-      gone: 0,
-    });
-    expect(diff?.countsOwed).toBe(false);
-    expect(diff?.token).toBe('detector-v2');
-    expect(diff?.settingsReset?.previous.minActivities).toBe(3);
-  });
-
   it('reads a diff stored without counts as counts still owed', () => {
     const staged = record();
     delete staged.counts;

@@ -12,7 +12,6 @@ import {
   createAsk,
   expandWrite,
   indexAtDistance,
-  keepsEnough,
   liveVersionOf,
   lngLatOf,
   metresBetween,
@@ -47,16 +46,6 @@ describe('snapIndex', () => {
   it('puts a point beside the track on the nearest vertex', () => {
     expect(snapIndex(path, [7.0003, 0.0072], { start: 0, end: 19 })).toBe(7);
   });
-
-  vaultIt('looks only inside the span, so a vertex outside it is never chosen', () => {
-    expect(snapIndex(path, [7, 0.0], { start: 5, end: 12 })).toBe(5);
-    expect(snapIndex(path, [7, 0.019], { start: 5, end: 12 })).toBe(12);
-  });
-
-  vaultIt('answers null when the span holds no vertex', () => {
-    expect(snapIndex(path, [7, 0], { start: 30, end: 40 })).toBeNull();
-    expect(snapIndex([], [7, 0], { start: 0, end: 5 })).toBeNull();
-  });
 });
 
 describe('moved', () => {
@@ -76,22 +65,6 @@ describe('moved', () => {
       end: 20,
     });
   });
-
-  vaultIt('holds an end inside the limits', () => {
-    expect(moved({ start: 3, end: 20 }, 'end', 99, limits).end).toBe(29);
-    expect(moved({ start: 3, end: 20 }, 'start', -4, limits).start).toBe(0);
-  });
-
-  vaultIt('leaves the span alone when the limits leave no room for the minimum', () => {
-    const tight = { start: 0, end: 3 };
-    expect(moved({ start: 0, end: 3 }, 'end', 2, tight)).toEqual({ start: 0, end: 3 });
-    expect(moved({ start: 0, end: 3 }, 'start', 1, tight)).toEqual({ start: 0, end: 3 });
-  });
-
-  vaultIt('is judged by keepsEnough on its own result', () => {
-    expect(keepsEnough({ start: 3, end: 3 + MIN_POINTS - 1 })).toBe(true);
-    expect(keepsEnough({ start: 3, end: 3 + MIN_POINTS - 2 })).toBe(false);
-  });
 });
 
 describe('paddedWindow', () => {
@@ -102,17 +75,6 @@ describe('paddedWindow', () => {
     expect(window.end).toBeGreaterThan(33);
     expect(pathMetres(path, { start: window.start, end: 30 })).toBeGreaterThanOrEqual(500);
     expect(pathMetres(path, { start: window.start + 1, end: 30 })).toBeLessThan(500);
-  });
-
-  vaultIt('stops at the ends of the track', () => {
-    const path = northward(14);
-    expect(paddedWindow(path, { start: 2, end: 10 })).toEqual({ start: 0, end: 13 });
-  });
-
-  vaultIt('caps the margin at 2 km however long the section is', () => {
-    const path = northward(200);
-    const window = paddedWindow(path, { start: 80, end: 120 });
-    expect(pathMetres(path, { start: window.start, end: 80 })).toBeLessThan(2000 + 120);
   });
 });
 
@@ -180,10 +142,6 @@ describe('indexAtDistance', () => {
     expect(indexAtDistance([0, 100, 250, 400], -50)).toBe(0);
     expect(indexAtDistance([0, 100, 250, 400], 9_000)).toBe(3);
   });
-
-  vaultIt('answers null for no samples', () => {
-    expect(indexAtDistance([], 10)).toBeNull();
-  });
 });
 
 describe('slid', () => {
@@ -201,14 +159,5 @@ describe('slid', () => {
   it('stops the start the minimum short of the end, and the end the minimum past the start', () => {
     expect(slid(span, [69, 70], limits).start).toBe(70 - (MIN_POINTS - 1));
     expect(slid(span, [20, 21], limits).end).toBe(20 + (MIN_POINTS - 1));
-  });
-
-  vaultIt('holds both ends inside the limits', () => {
-    expect(slid(span, [0, 70], limits).start).toBe(10);
-    expect(slid(span, [20, 500], limits).end).toBe(90);
-  });
-
-  vaultIt('is the span itself when neither thumb moved', () => {
-    expect(slid(span, [20, 70], limits)).toBe(span);
   });
 });

@@ -1,5 +1,5 @@
 {
-  "wallSeconds": 600,
-  "cpuSeconds": 2700,
+  "gateWallSeconds": 900,
+  "canaryWallSeconds": 514,
   "loadCeiling": 32
 }

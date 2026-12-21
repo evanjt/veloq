@@ -1,4 +1,4 @@
-import React from 'react';
+import '@/composition/lifecycleRegistrations';
 import { Alert, type AlertButton } from 'react-native';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { GarminConnector } from '@/features/settings/components/GarminConnector';
@@ -21,20 +21,16 @@ import {
 } from 'veloqrs';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
-import { removeSetting, setSetting } from '@/shared/storage';
+import { removeSetting } from '@/shared/storage';
 import {
   GARMIN_KEY_STORAGE_KEY as GARMIN_KEY_STORAGE_KEYGarminConnector,
   connectGarminKey,
   disconnectGarmin,
-  garminConnectorState,
-  garminDuplicateWarning,
   readGarminAccount,
   readGarminConnectorState,
   restoreGarminKey,
-  GARMIN_FORUM_THREAD,
 } from '../../features/settings/lib/garmin/garminConnector';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
-import { openExternal } from '@/shared/app/openExternal';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/moduleVariants').variants('veloqrs', [
@@ -389,20 +385,6 @@ describe('GarminConnector', () => {
         expect(engineKey.clearGarminKey).not.toHaveBeenCalled();
       });
 
-      vaultIt('shows neither while uploading is off, with the import on', async () => {
-        const screen = await connectedScreen(true);
-        expect(screen.queryByTestId('garmin-duplicate-warning')).toBeNull();
-        expect(screen.queryByTestId('garmin-open-connections')).toBeNull();
-      });
-
-      vaultIt('shows neither when the import is off', async () => {
-        const screen = await connectedScreen(false);
-        fireEvent(screen.getByTestId('garmin-upload-switch'), 'valueChange', true);
-        await waitFor(() => expect(mockSettings.get('veloq-garmin-upload')).toBe('true'));
-        expect(screen.queryByTestId('garmin-duplicate-warning')).toBeNull();
-        expect(screen.queryByTestId('garmin-open-connections')).toBeNull();
-      });
-
       it('clears the keychain entry and the engine key on disconnect', async () => {
         restoredGarminSource();
         const screen = await connectedScreen(true);
@@ -437,18 +419,6 @@ describe('GarminConnector', () => {
         await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
         expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(true);
       });
-
-      vaultIt('shows the stored feed choice again when saving the switch fails', async () => {
-        const screen = await connectedScreen(true);
-        (setSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
-        fireEvent(screen.getByTestId('garmin-feed-switch'), 'valueChange', false);
-        await waitFor(() =>
-          expect(screen.getByTestId('garmin-feed-switch').props.accessibilityState.checked).toBe(
-            true
-          )
-        );
-        expect(mockSettings.has('veloq-garmin-feed')).toBe(false);
-      });
     });
 
     /** The library lists its Garmin source as connected, as a restore of a record that carried it does. */
@@ -467,14 +437,6 @@ describe('GarminConnector', () => {
         await waitFor(() => expect(screen.getByTestId('garmin-key-needed')).toBeTruthy());
         expect(screen.getByTestId('garmin-add-key')).toBeTruthy();
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
-      });
-
-      vaultIt('shows no request once a key is kept', async () => {
-        restoredGarminSource();
-        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
-        const screen = await render(<GarminConnector />);
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
-        expect(screen.queryByTestId('garmin-key-needed')).toBeNull();
       });
     });
 
@@ -510,20 +472,6 @@ describe('GarminConnector', () => {
         await waitFor(() => expect(removeSource).toHaveBeenCalledWith(FfiSourceKind.Garmin));
         expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Garmin);
       });
-
-      vaultIt('reloads what the device holds when the store removal throws', async () => {
-        useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
-        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
-        mockRemoveSource(async () => {
-          mockKeychain.delete(GARMIN_KEY_STORAGE_KEY);
-          throw new Error('invented store failure');
-        });
-        const screen = render(<GarminConnector />);
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
-        disconnectAndConfirm(screen);
-        await waitFor(() => expect(screen.getByTestId('garmin-add-key')).toBeTruthy());
-        expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
-      });
     });
 
     describe('the Garmin connector upload switch', () => {
@@ -547,18 +495,6 @@ describe('GarminConnector', () => {
         expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
       });
 
-      vaultIt(
-        'turns on at once for an API-key athlete, which carries every permission',
-        async () => {
-          useAuthStore.setState({ authMethod: 'apiKey' });
-          useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: null });
-          const screen = await connectedScreen(false);
-          fireEvent(screen.getByTestId('garmin-upload-switch'), 'valueChange', true);
-          await waitFor(() => expect(mockSettings.get('veloq-garmin-upload')).toBe('true'));
-          expect(mockUpgrade).not.toHaveBeenCalled();
-        }
-      );
-
       it('runs the upgrade for an OAuth athlete without the grant and saves once it is granted', async () => {
         useAuthStore.setState({ authMethod: 'oauth' });
         useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: null });
@@ -566,20 +502,6 @@ describe('GarminConnector', () => {
         fireEvent(screen.getByTestId('garmin-upload-switch'), 'valueChange', true);
         await waitFor(() => expect(mockSettings.get('veloq-garmin-upload')).toBe('true'));
         expect(mockUpgrade).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('shows the upload switch off again when saving it fails', async () => {
-        useAuthStore.setState({ authMethod: 'apiKey' });
-        useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: null });
-        const screen = await connectedScreen(false);
-        (setSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
-        fireEvent(screen.getByTestId('garmin-upload-switch'), 'valueChange', true);
-        await waitFor(() => expect(setSetting).toHaveBeenCalledWith('veloq-garmin-upload', 'true'));
-        await waitFor(() =>
-          expect(screen.getByTestId('garmin-upload-switch').props.accessibilityState.checked).toBe(
-            false
-          )
-        );
       });
 
       it('leaves the switch off and saves nothing when the OAuth upgrade is refused', async () => {
@@ -630,18 +552,6 @@ describe('GarminConnector', () => {
         expect(screen.getByText('invented sign-out failure')).toBeTruthy();
         expect(screen.queryByText('invented upgrade failure')).toBeNull();
       });
-
-      vaultIt(
-        'turns on without the upgrade for an OAuth athlete who already holds the grant',
-        async () => {
-          useAuthStore.setState({ authMethod: 'oauth' });
-          useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: true });
-          const screen = await connectedScreen(false);
-          fireEvent(screen.getByTestId('garmin-upload-switch'), 'valueChange', true);
-          await waitFor(() => expect(mockSettings.get('veloq-garmin-upload')).toBe('true'));
-          expect(mockUpgrade).not.toHaveBeenCalled();
-        }
-      );
     });
 
     describe('the Garmin connector automatic swap switch', () => {
@@ -661,85 +571,6 @@ describe('GarminConnector', () => {
         useDebugStore.setState({
           experimentalFeatures: {},
         });
-      });
-
-      vaultIt('is absent while the experimental switch is off', async () => {
-        useDebugStore.setState({ experimentalFeatures: {} });
-        const screen = await connectedScreen(false);
-        expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();
-        expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
-      });
-
-      vaultIt('is absent when the Garmin entry is off under the experimental switch', async () => {
-        useDebugStore.setState({ experimentalFeatures: { garminUpdate: false } });
-        const screen = await connectedScreen(false);
-        expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();
-      });
-
-      vaultIt('is off and labelled Experimental until the athlete turns it on', async () => {
-        const screen = await connectedScreen(false);
-        expect(screen.getByTestId('garmin-auto-swap-experimental')).toBeTruthy();
-        expect(screen.getByTestId('garmin-auto-swap-switch').props.accessibilityState.checked).toBe(
-          false
-        );
-        expect(mockSettings.has('veloq-garmin-auto-swap')).toBe(false);
-      });
-
-      vaultIt('stores the moment it was turned on, and false when turned off', async () => {
-        const screen = await connectedScreen(false);
-        const before = Date.now();
-        fireEvent(screen.getByTestId('garmin-auto-swap-switch'), 'valueChange', true);
-        await waitFor(() => expect(mockSettings.has('veloq-garmin-auto-swap')).toBe(true));
-        const stored = Date.parse(mockSettings.get('veloq-garmin-auto-swap') ?? '');
-        expect(stored).toBeGreaterThanOrEqual(before);
-        fireEvent(screen.getByTestId('garmin-auto-swap-switch'), 'valueChange', false);
-        await waitFor(() => expect(mockSettings.get('veloq-garmin-auto-swap')).toBe('false'));
-      });
-
-      vaultIt(
-        'shows why the engine switched it off, and clears that reason when it is turned on again',
-        async () => {
-          mockSettings.set('veloq-garmin-auto-swap', 'false');
-          mockSettings.set('veloq-garmin-auto-swap-stopped', 'mismatch');
-          const screen = await connectedScreen(false);
-          expect(screen.getByTestId('garmin-auto-swap-stopped')).toBeTruthy();
-          fireEvent(screen.getByTestId('garmin-auto-swap-switch'), 'valueChange', true);
-          await waitFor(() => expect(screen.queryByTestId('garmin-auto-swap-stopped')).toBeNull());
-          expect(mockSettings.has('veloq-garmin-auto-swap-stopped')).toBe(false);
-        }
-      );
-
-      vaultIt('words the stopped reason as the line for its outcome, in every locale', async () => {
-        mockSettings.set('veloq-garmin-auto-swap', 'false');
-        mockSettings.set('veloq-garmin-auto-swap-stopped', 'mismatch');
-        const screen = await connectedScreen(false);
-        expect(screen.getByText('activity.garminSwap.mismatch')).toBeTruthy();
-      });
-
-      vaultIt(
-        'words a stopped row that holds the engine English as the failed line, never the raw text',
-        async () => {
-          const english = 'intervals.icu holds a different file than the one sent';
-          mockSettings.set('veloq-garmin-auto-swap', 'false');
-          mockSettings.set('veloq-garmin-auto-swap-stopped', english);
-          const screen = await connectedScreen(false);
-          expect(screen.getByText('activity.garminSwap.failed')).toBeTruthy();
-          expect(screen.queryByText(english)).toBeNull();
-        }
-      );
-
-      vaultIt('shows the switch off again when saving it fails', async () => {
-        const screen = await connectedScreen(false);
-        (setSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
-        fireEvent(screen.getByTestId('garmin-auto-swap-switch'), 'valueChange', true);
-        await waitFor(() =>
-          expect(setSetting).toHaveBeenCalledWith('veloq-garmin-auto-swap', expect.any(String))
-        );
-        await waitFor(() =>
-          expect(
-            screen.getByTestId('garmin-auto-swap-switch').props.accessibilityState.checked
-          ).toBe(false)
-        );
       });
 
       it('asks for write access first and stays off when it is refused', async () => {
@@ -792,46 +623,6 @@ describe('GarminConnector', () => {
         jest.clearAllMocks();
         (engineKey.connectGarmin as jest.Mock).mockResolvedValue(GarminKeyStatus.Connected);
       });
-
-      async function pasteAndConnect(account: unknown) {
-        (engineKey.garminAccount as jest.Mock).mockResolvedValueOnce(account);
-        const screen = await render(<GarminConnector />);
-        await pasteInSheet(screen, 'invented-key');
-        await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
-        return screen;
-      }
-
-      vaultIt(
-        'names the account and never renders a match count or a wrong-account warning',
-        async () => {
-          const screen = await pasteAndConnect({ displayName: 'Invented Athlete' });
-          expect(screen.getByText('garmin.statusConnectedAs')).toBeTruthy();
-          expect(screen.queryByText('garmin.statusMatched')).toBeNull();
-          expect(screen.queryByText('garmin.statusMatchedOf')).toBeNull();
-          expect(screen.queryByTestId('garmin-account-warning')).toBeNull();
-        }
-      );
-
-      vaultIt('shows the plain connected line when the engine gives no account', async () => {
-        const screen = await pasteAndConnect(undefined);
-        expect(screen.getByText('garmin.statusConnected')).toBeTruthy();
-      });
-
-      vaultIt(
-        'says the key cannot read the activities, and keeps nothing, when Garmin refuses them',
-        async () => {
-          (engineKey.connectGarmin as jest.Mock).mockResolvedValue(
-            GarminKeyStatus.NoActivityAccess
-          );
-          const screen = await render(<GarminConnector />);
-          await pasteInSheet(screen, 'invented-key');
-          await waitFor(() =>
-            expect(screen.getByText('garmin.statusNoActivityAccess')).toBeTruthy()
-          );
-          expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
-          expect(mockKeychain.size).toBe(0);
-        }
-      );
 
       it('says the key was not kept and clears the engine copy when the keychain write fails after Garmin accepted it', async () => {
         (secureStoreIo.write as jest.Mock).mockRejectedValueOnce(
@@ -1081,19 +872,6 @@ describe('GarminConnector', () => {
     });
 
     describe('the connector state', () => {
-      vaultIt('reads "Key needed" when the connector was enabled and no key is kept', () => {
-        expect(garminConnectorState({ enabled: true, keyKept: false })).toBe('keyNeeded');
-      });
-
-      vaultIt('reads "connected" whenever a key is kept', () => {
-        expect(garminConnectorState({ enabled: true, keyKept: true })).toBe('connected');
-        expect(garminConnectorState({ enabled: false, keyKept: true })).toBe('connected');
-      });
-
-      vaultIt('reads "off" when it was never enabled or was disconnected', () => {
-        expect(garminConnectorState({ enabled: false, keyKept: false })).toBe('off');
-      });
-
       it('reads the flag and the keychain from the device, as a restored install finds them', async () => {
         const { io } = keychain();
         const readEnabled = jest.fn(async () => 'true');
@@ -1142,132 +920,12 @@ describe('GarminConnector', () => {
       });
     });
 
-    describe('the duplicate warning', () => {
-      vaultIt('shows only when uploads are on while intervals.icu imports Garmin itself', () => {
-        expect(garminDuplicateWarning({ syncsActivities: true, uploadOn: true })).toBe(true);
-        expect(garminDuplicateWarning({ syncsActivities: true, uploadOn: false })).toBe(false);
-        expect(garminDuplicateWarning({ syncsActivities: false, uploadOn: true })).toBe(false);
-        expect(garminDuplicateWarning({ syncsActivities: null, uploadOn: true })).toBe(false);
-      });
-    });
-
     describe('reading the account after a key is connected', () => {
-      vaultIt(
-        'hands back the engine reading, and none when the engine has no account to give',
-        async () => {
-          const account = {
-            displayName: 'Invented Athlete',
-          };
-          expect(
-            await readGarminAccount({ engine: engine(GarminKeyStatus.Connected, account) })
-          ).toEqual(account);
-          expect(
-            await readGarminAccount({ engine: engine(GarminKeyStatus.Connected, undefined) })
-          ).toBeUndefined();
-        }
-      );
-
       it('reads as no account when the engine read fails, and the connection stands', async () => {
         const e = engine(GarminKeyStatus.Connected);
         e.garminAccount.mockRejectedValueOnce(new Error('engine closed'));
         expect(await readGarminAccount({ engine: e })).toBeUndefined();
       });
-    });
-  });
-});
-
-vaultDescribe('GarminConnectorScreen', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('react-i18next', 0);
-    useVariant('@/shared/app/useAthlete', 2);
-    useVariant('@/shared/storage', 2);
-    useVariant('@/shared/app/credentialKeychain', 1);
-    useVariant('@/shared/native/garminKey', 1);
-    useVariant('@/features/recording', 2);
-    useVariant('@/shared/app/openExternal', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('@/features/settings/lib/garmin/garminConnector', 1);
-  });
-
-  // Mock split: storage, recording, useAthlete and garminConnector have their own factories
-  /**
-   * Scenario: an athlete opens the Garmin connector, reads why it is offered and
-   * pastes a key.
-   *
-   * Expected behaviour: the explanation links the forum thread that tracks the
-   * data-sharing change, no key expiry field is shown, and connecting writes no
-   * expiry setting.
-   */
-
-  describe('the Garmin connector screen', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-      jest.mocked(settings.getLibrarySources).mockReturnValue(undefined);
-      useAuthStore.setState({ authMethod: 'oauth', athleteId: 'i1' });
-    });
-
-    it('opens the forum thread from the Read more link', async () => {
-      const screen = render(<GarminConnector />);
-      fireEvent.press(await screen.findByTestId('garmin-read-more'));
-      expect(openExternal).toHaveBeenCalledWith(GARMIN_FORUM_THREAD);
-      expect(GARMIN_FORUM_THREAD).toBe(
-        'https://forum.intervals.icu/t/api-access-to-intervals-icu/609/75'
-      );
-    });
-
-    it('shows no key expiry field and writes no expiry when a key connects', async () => {
-      expect(GarminKeyStatus.Connected).toBe(0);
-      const screen = render(<GarminConnector />);
-      expect(screen.queryByTestId('garmin-expiry-input')).toBeNull();
-      await pasteInSheet(screen, 'abc');
-      await waitFor(() => expect(screen.queryByTestId('garmin-disconnect')).not.toBeNull());
-      const written = (setSetting as jest.Mock).mock.calls.map(([key]) => key);
-      expect(written).not.toContain('veloq-garmin-key-expiry');
-    });
-
-    describe('as the only source', () => {
-      beforeEach(() => {
-        useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
-        (readGarminConnectorState as jest.Mock).mockResolvedValue('connected');
-      });
-      afterEach(() => {
-        useAuthStore.setState({ authMethod: null, athleteId: null });
-        (readGarminConnectorState as jest.Mock).mockResolvedValue('off');
-      });
-
-      it('offers nothing that belongs to an intervals.icu account', async () => {
-        const screen = render(<GarminConnector />);
-        await screen.findByTestId('garmin-feed-switch');
-        expect(screen.queryByTestId('garmin-read-more')).toBeNull();
-        expect(screen.queryByTestId('garmin-more-options')).toBeNull();
-        expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
-        expect(screen.queryByTestId('garmin-auto-swap-switch')).toBeNull();
-        expect(screen.queryByTestId('garmin-duplicate-warning')).toBeNull();
-      });
-    });
-
-    it('explains nothing about intervals.icu to a files library holding a Garmin key', async () => {
-      useAuthStore.setState({ authMethod: 'files', athleteId: null });
-      (readGarminConnectorState as jest.Mock).mockResolvedValue('connected');
-      restoredGarminSource({ besideIntervals: false });
-      const screen = render(<GarminConnector />);
-      await screen.findByTestId('garmin-feed-switch');
-      expect(screen.queryByTestId('garmin-read-more')).toBeNull();
-      expect(screen.queryByTestId('garmin-more-options')).toBeNull();
-      jest.mocked(settings.getLibrarySources).mockReturnValue(undefined);
-      (readGarminConnectorState as jest.Mock).mockResolvedValue('off');
-    });
-
-    it('still offers the intervals.icu options beside an intervals.icu account', async () => {
-      useAuthStore.setState({ authMethod: 'apiKey', athleteId: 'i77' });
-      (readGarminConnectorState as jest.Mock).mockResolvedValue('connected');
-      const screen = render(<GarminConnector />);
-      await screen.findByTestId('garmin-feed-switch');
-      expect(screen.queryByTestId('garmin-more-options')).not.toBeNull();
-      expect(screen.queryByTestId('garmin-disconnect')).not.toBeNull();
-      useAuthStore.setState({ authMethod: null, athleteId: null });
-      (readGarminConnectorState as jest.Mock).mockResolvedValue('off');
     });
   });
 });

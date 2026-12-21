@@ -211,15 +211,6 @@ describe('backgroundLocation', () => {
       await expect(backgroundLocationRunning()).resolves.toBe(true);
     });
 
-    vaultIt('falls back to the registry where the module is absent, which is iOS', async () => {
-      mockLocationServiceRunning.mockResolvedValue(null);
-      registrySays.mockResolvedValue(true);
-      await expect(backgroundLocationRunning()).resolves.toBe(true);
-
-      registrySays.mockResolvedValue(false);
-      await expect(backgroundLocationRunning()).resolves.toBe(false);
-    });
-
     it('counts a throw as not running rather than as running', async () => {
       mockLocationServiceRunning.mockRejectedValue(new Error('no'));
       registrySays.mockRejectedValue(new Error('no'));

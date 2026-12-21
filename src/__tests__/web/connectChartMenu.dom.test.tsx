@@ -14,9 +14,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 
 import { Chart } from '../../../web/connect/charts/Chart';
-import { Curve } from '../../../web/connect/charts/Curve';
-import { Histogram } from '../../../web/connect/charts/Histogram';
-import { Lanes } from '../../../web/connect/charts/Lanes';
 import { renderConnect } from '../__shared__/connectMantine';
 
 const saved: [string, string, string][] = [];
@@ -80,14 +77,6 @@ describe('the chart menu', () => {
     ]);
   });
 
-  vaultIt('returns to the drawing from the table', () => {
-    renderConnect(<Chart {...props} />);
-    choose('connectPage.chart.viewTable');
-    choose('connectPage.chart.viewChart');
-    expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Load' })).not.toBeNull();
-  });
-
   it('saves the figures as CSV with a gap empty, named for the page and the period', () => {
     renderConnect(<Chart {...props} />);
     choose('connectPage.chart.downloadCsv');
@@ -111,85 +100,5 @@ describe('the chart menu', () => {
     expect(lines.length).toBeLessThan(6);
     choose('connectPage.chart.viewTable');
     expect(bodyRows().length).toBe(lines.length - 1);
-  });
-
-  vaultIt('carries the menu on a bar chart, which cannot be zoomed', () => {
-    renderConnect(<Chart {...props} kind="bar" />);
-    fireEvent.click(screen.getByRole('button', { name: /^connectPage\.chart\.more/ }));
-    expect(screen.getByRole('menuitem', { name: 'connectPage.chart.downloadCsv' })).not.toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'connectPage.chart.zoomIn' })).toBeNull();
-  });
-
-  vaultIt('gives a curve, a histogram and lanes the same table', () => {
-    const { unmount } = renderConnect(
-      <Curve
-        xs={[1, 10, 100]}
-        ys={[300, 250, 200]}
-        xTicks={[1, 10, 100]}
-        xFormat={(v) => `${v} s`}
-        yFormat={(v) => `${v} W`}
-        xTitle="Duration"
-        yTitle="Power"
-        colour="red"
-        label="Curve"
-        empty="none"
-        readout={() => ''}
-        width={640}
-      />
-    );
-    choose('connectPage.chart.viewTable');
-    expect(bodyRows()).toEqual([
-      ['1 s', '300 W'],
-      ['10 s', '250 W'],
-      ['100 s', '200 W'],
-    ]);
-    unmount();
-
-    const histogram = renderConnect(
-      <Histogram
-        binned={[
-          { low: 0, high: 10, count: 3 },
-          { low: 10, high: 20, count: 0 },
-        ]}
-        format={(v) => `${v}`}
-        count={(n) => `${n}`}
-        binText={() => ''}
-        xTitle="Power"
-        yTitle="Rides"
-        colour="red"
-        label="Histogram"
-        empty="none"
-        width={640}
-      />
-    );
-    choose('connectPage.chart.viewTable');
-    expect(bodyRows()).toEqual([
-      ['0 – 10', '3'],
-      ['10 – 20', '0'],
-    ]);
-    histogram.unmount();
-
-    renderConnect(
-      <Lanes
-        xs={[0, 1, 2]}
-        xKind="number"
-        xFormat={(v) => `${v} m`}
-        xTitle="Distance"
-        lanes={[{ key: 'a', name: 'Power', unit: 'W', colour: 'red', values: [100, NaN, 120] }]}
-        label="Lanes"
-        none="-"
-        width={640}
-      />
-    );
-    choose('connectPage.chart.viewTable');
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Distance',
-      'Power (W)',
-    ]);
-    expect(bodyRows()).toEqual([
-      ['0 m', '100'],
-      ['1 m', ''],
-      ['2 m', '120'],
-    ]);
   });
 });

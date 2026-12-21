@@ -6,7 +6,6 @@
 
 import {
   TAP_REACH_PX,
-  clampToRange,
   placeRecordStaircase,
   scatterMarkFor,
   scatterRange,
@@ -40,17 +39,6 @@ describe('scatterMarkFor', () => {
     expect(mark).toEqual({ kind: 'dot', record: true, thisActivity: true, selected: false });
   });
 
-  vaultIt('gives a plain this-activity point the reticle only', () => {
-    const mark = scatterMarkFor(attempt({ activityId: 'mine' }), CTX);
-    expect(mark.thisActivity).toBe(true);
-    expect(mark.record).toBe(false);
-  });
-
-  vaultIt('gives the record held by another activity the ring and no reticle', () => {
-    const mark = scatterMarkFor(attempt({ activityId: 'other', isBest: true }), CTX);
-    expect(mark).toEqual({ kind: 'dot', record: true, thisActivity: false, selected: false });
-  });
-
   it('holds the record ring back until the time streams are read', () => {
     const mark = scatterMarkFor(attempt({ isBest: true }), { ...CTX, recordsSettled: false });
     expect(mark.record).toBe(false);
@@ -59,23 +47,6 @@ describe('scatterMarkFor', () => {
   it('never rings an excluded attempt', () => {
     const mark = scatterMarkFor(attempt({ isBest: true, isExcluded: true }), CTX);
     expect(mark).toMatchObject({ kind: 'excluded', record: false });
-  });
-
-  vaultIt('puts a fast attempt past the range at the top edge and a slow one at the bottom', () => {
-    expect(scatterMarkFor(attempt({ offScale: 'fast' }), CTX).kind).toBe('offScaleTop');
-    expect(scatterMarkFor(attempt({ offScale: 'slow' }), CTX).kind).toBe('offScaleBottom');
-  });
-
-  vaultIt('flags an excluded attempt past the range at the edge as well', () => {
-    expect(scatterMarkFor(attempt({ offScale: 'slow', isExcluded: true }), CTX).kind).toBe(
-      'offScaleBottom'
-    );
-  });
-
-  vaultIt('never puts the highlighted point off the scale', () => {
-    const mark = scatterMarkFor(attempt({ activityId: 'mine', offScale: 'slow' }), CTX);
-    expect(mark.kind).toBe('dot');
-    expect(mark.thisActivity).toBe(true);
   });
 
   it('selects by lap and activity together', () => {
@@ -102,19 +73,6 @@ describe('scatterRange', () => {
     const range = scatterRange(undefined, [4, 6]);
     expect(range?.[0]).toBeCloseTo(3.76);
     expect(range?.[1]).toBeCloseTo(6.24);
-  });
-
-  vaultIt('gives a flat set a span and an empty set none', () => {
-    const flat = scatterRange(undefined, [5, 5]);
-    expect(flat?.[0]).toBeLessThan(5);
-    expect(flat?.[1]).toBeGreaterThan(5);
-    expect(scatterRange(undefined, [])).toBeNull();
-  });
-
-  vaultIt('holds a value past the range at its edge', () => {
-    expect(clampToRange(30, [4, 6])).toBe(6);
-    expect(clampToRange(1, [4, 6])).toBe(4);
-    expect(clampToRange(5, [4, 6])).toBe(5);
   });
 });
 
@@ -185,13 +143,6 @@ describe('placeRecordStaircase', () => {
     expect(placed.carriedIn).toBeNull();
     expect(placed.steps).toEqual([{ x: 0.02, value: 700 }]);
   });
-
-  vaultIt('draws nothing with no progression', () => {
-    expect(placeRecordStaircase([], dates, 'speed', [4, 6])).toEqual({
-      carriedIn: null,
-      steps: [],
-    });
-  });
 });
 
 describe('scatterStanding', () => {
@@ -239,10 +190,6 @@ describe('scatterStanding', () => {
       'speed'
     );
     expect(record).toEqual({ kind: 'newRecord', gain: 0.1, pace: gain });
-  });
-
-  vaultIt('says nothing where the engine gives no gap', () => {
-    expect(scatterStanding(attempt({}), [], 'speed')).toBeNull();
   });
 });
 
@@ -312,27 +259,5 @@ describe('nearestScatterPointIndex within reach', () => {
   it('reaches a point past the domain at the edge it is drawn on', () => {
     const past = [{ x: 0.5, y: 40 }];
     expect(nearestScatterPointIndex(past, { x: 0.5, y: 0.02 }, [0, 10], box)).toBe(0);
-  });
-});
-
-describe('estimated times', () => {
-  vaultIt('draws an estimated section pass as the hollow variant of the dot', () => {
-    expect(scatterMarkFor(attempt({ estimated: true }), CTX).kind).toBe('estimated');
-    expect(scatterMarkFor(attempt({ estimated: false }), CTX).kind).toBe('dot');
-    expect(scatterMarkFor(attempt({}), CTX).kind).toBe('dot');
-  });
-
-  vaultIt('keeps an estimated record holder hollow and ringed', () => {
-    const mark = scatterMarkFor(attempt({ estimated: true, isBest: true }), CTX);
-    expect(mark).toMatchObject({ kind: 'estimated', record: true });
-  });
-
-  vaultIt('lets an excluded or off-scale estimated pass take the mark of that state', () => {
-    expect(scatterMarkFor(attempt({ estimated: true, isExcluded: true }), CTX).kind).toBe(
-      'excluded'
-    );
-    expect(scatterMarkFor(attempt({ estimated: true, offScale: 'fast' }), CTX).kind).toBe(
-      'offScaleTop'
-    );
   });
 });

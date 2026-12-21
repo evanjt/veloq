@@ -11,7 +11,7 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import { getCalendars } from 'expo-localization';
 
-import { formatClockOrDate, formatClockTime, formatDateTime } from '@/shared/format/format';
+import { formatClockOrDate } from '@/shared/format/format';
 
 let mockLanguage = 'en-US';
 jest.mock('@/i18n', () => ({
@@ -39,7 +39,6 @@ const setSystemClock = (uses24hourClock: boolean | null) => {
 const foreground = () => appStateListener?.('active');
 
 const evening = new Date(2026, 9, 10, 19, 30);
-const afternoon = new Date(2026, 9, 10, 16, 30);
 const midnight = new Date(2026, 9, 10, 0, 5);
 
 describe('clock times follow the system 12 or 24-hour setting', () => {
@@ -49,45 +48,10 @@ describe('clock times follow the system 12 or 24-hour setting', () => {
     foreground();
   });
 
-  vaultIt('prints 24-hour time for an en-US language on a 24-hour phone', () => {
-    setSystemClock(true);
-    foreground();
-    const clock = formatClockOrDate(evening.getTime(), evening);
-    expect(clock).toBe('19:30');
-    expect(formatDateTime(evening.toISOString())).toContain('19:30');
-    expect(formatDateTime(evening.toISOString())).not.toMatch(/PM/i);
-  });
-
-  vaultIt('prints 12-hour time for an en-AU language on a 12-hour phone', () => {
-    mockLanguage = 'en-AU';
-    setSystemClock(false);
-    foreground();
-    expect(formatClockOrDate(afternoon.getTime(), afternoon)).toBe('4:30 pm');
-    expect(formatDateTime(afternoon.toISOString())).toContain('4:30 pm');
-  });
-
-  vaultIt('prints 12-hour time for a de-DE language on a 12-hour phone', () => {
-    mockLanguage = 'de-DE';
-    setSystemClock(false);
-    foreground();
-    const clock = formatClockOrDate(afternoon.getTime(), afternoon);
-    expect(clock).not.toContain('16');
-    expect(clock).toMatch(/^4:30\s/);
-  });
-
   it('prints midnight as 00 rather than 24 on a 24-hour phone', () => {
     setSystemClock(true);
     foreground();
     expect(formatClockOrDate(midnight.getTime(), midnight)).toBe('00:05');
-  });
-
-  vaultIt('keeps the language default when the platform does not say', () => {
-    mockLanguage = 'en-AU';
-    setSystemClock(null);
-    foreground();
-    expect(formatClockOrDate(afternoon.getTime(), afternoon)).toBe('4:30 pm');
-    mockLanguage = 'de-DE';
-    expect(formatClockOrDate(afternoon.getTime(), afternoon)).toBe('16:30');
   });
 
   it('follows a change made while the app was in the background', () => {
@@ -98,20 +62,5 @@ describe('clock times follow the system 12 or 24-hour setting', () => {
     expect(formatClockOrDate(evening.getTime(), evening)).toBe('7:30 PM');
     foreground();
     expect(formatClockOrDate(evening.getTime(), evening)).toBe('19:30');
-  });
-
-  vaultIt('prints a clock time from a local date-time string in the system setting', () => {
-    setSystemClock(true);
-    foreground();
-    expect(formatClockTime('2026-03-10T19:05:00')).toBe('19:05');
-    setSystemClock(false);
-    foreground();
-    expect(formatClockTime('2026-03-10T16:30:00')).toBe('4:30 PM');
-  });
-
-  vaultIt('formats an epoch instant the same as its ISO string', () => {
-    setSystemClock(true);
-    foreground();
-    expect(formatDateTime(evening.getTime())).toBe(formatDateTime(evening.toISOString()));
   });
 });

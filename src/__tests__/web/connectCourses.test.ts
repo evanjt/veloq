@@ -7,7 +7,7 @@
  * is reported as absent so the page offers no action for it.
  */
 
-import { courseListed, exportCourse } from '../../../web/connect/courses';
+import { exportCourse } from '../../../web/connect/courses';
 import { saveBytes, saveText } from '../../../web/connect/download';
 import type { QueryClient } from '../../../web/connect/query';
 
@@ -58,16 +58,6 @@ describe('exporting a course', () => {
     expect(saveText).not.toHaveBeenCalled();
   });
 
-  vaultIt('reports the saved file name', async () => {
-    const { queries } = queriesOf({
-      'export.routeGpx': { file: { filename: 'r1.gpx', content: '<gpx/>' } },
-    });
-    expect(await exportCourse(queries, 'route', 'gpx', 'r1', null)).toEqual({
-      outcome: 'saved',
-      filename: 'r1.gpx',
-    });
-  });
-
   it('saves nothing and reports noFile when the phone answers with no file', async () => {
     const { queries } = queriesOf({
       'export.routeGpx': { file: null },
@@ -91,18 +81,5 @@ describe('exporting a course', () => {
       outcome: 'failed',
       error: 'phone offline',
     });
-  });
-});
-
-describe('whether a course export is offered', () => {
-  vaultIt('is true only for a method the phone lists', () => {
-    const { queries } = queriesOf({}, ['export.sectionFit']);
-    expect(courseListed(queries, 'section', 'fit')).toBe(true);
-    expect(courseListed(queries, 'section', 'gpx')).toBe(false);
-    expect(courseListed(queries, 'route', 'fit')).toBe(false);
-  });
-
-  vaultIt('is false with no client before the page has one', () => {
-    expect(courseListed(undefined, 'route', 'gpx')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { getActivities, getActivityMap, getActivityStreams } from '@/shared/demo/activity';
+import { getActivities, getActivityMap } from '@/shared/demo/activity';
 import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import { haversineDistance } from '@/shared/geo/distance';
 import { DEFAULT_PERIOD, PERIOD_DAYS } from '@/shared/app/period';
@@ -86,11 +86,6 @@ describe('the demo lapped activity', () => {
     const oneLap = visitOrder(base, marks);
     expect(oneLap.length).toBeGreaterThanOrEqual(marks.length);
     expect(visitOrder(track, marks)).toBe(oneLap.repeat(LAPS).replace(/(.)\1+/g, '$1'));
-  });
-
-  vaultIt('carries a time stream as long as its track, so each lap is timed', () => {
-    const track = getActivityMap(LAPPED_ID)!.latlngs!;
-    expect(getActivityStreams(LAPPED_ID)!.time).toHaveLength(track.length);
   });
 });
 

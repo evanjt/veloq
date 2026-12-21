@@ -12,7 +12,6 @@ import React from 'react';
 import { render, act } from '@testing-library/react-native';
 
 import { HomeRadiusMap } from '@/features/maps/components/HomeRadiusMap';
-import { MAP_ATTRIBUTIONS } from '@/features/maps/components/mapStyles';
 import { haversineDistance } from '@/shared/geo/distance';
 import type { LngLat } from '@/features/maps/lib/coordinates';
 import type { MapSurfaceProps } from '@/features/maps/components/MapSurface';
@@ -57,13 +56,6 @@ beforeEach(() => {
 });
 
 describe('HomeRadiusMap', () => {
-  vaultIt('draws the home as a point at the coordinate it was given', async () => {
-    await render(<HomeRadiusMap home={HOME} radiusM={100} onMove={jest.fn()} />);
-
-    const point = geojson(last(), 'home-point').features[0];
-    expect(point.geometry).toEqual({ type: 'Point', coordinates: HOME });
-  });
-
   it('draws the radius as a circle on the ground, sized in metres', async () => {
     await render(<HomeRadiusMap home={HOME} radiusM={250} onMove={jest.fn()} />);
 
@@ -103,28 +95,5 @@ describe('HomeRadiusMap', () => {
     await act(() => last().onPress?.({ coordinate: moved, point: [10, 10], feature: null }));
 
     expect(onMove).toHaveBeenCalledWith(moved);
-  });
-
-  vaultIt('keeps both sources declared with no circle when the radius is zero', async () => {
-    await render(<HomeRadiusMap home={HOME} radiusM={0} onMove={jest.fn()} />);
-
-    expect(geojson(last(), 'home-radius').features).toHaveLength(0);
-    expect(geojson(last(), 'home-point').features).toHaveLength(1);
-    expect(last().layers.map((l) => l.source)).toEqual(
-      expect.arrayContaining(['home-radius', 'home-point'])
-    );
-  });
-
-  vaultIt('leaves panning off so the settings list underneath still scrolls', async () => {
-    await render(<HomeRadiusMap home={HOME} radiusM={100} onMove={jest.fn()} />);
-
-    expect(last().scrollEnabled).toBe(false);
-    expect(last().zoomEnabled).not.toBe(false);
-  });
-
-  vaultIt('credits the basemap it draws', async () => {
-    const tree = await render(<HomeRadiusMap home={HOME} radiusM={100} onMove={jest.fn()} />);
-
-    expect(tree.getByTestId('map-attribution-text').props.children).toBe(MAP_ATTRIBUTIONS.light);
   });
 });

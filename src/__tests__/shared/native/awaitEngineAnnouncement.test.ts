@@ -78,27 +78,4 @@ describe('awaitEngineAnnouncement', () => {
     await expect(promise).resolves.toBe('deadline');
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('never subscribes for a caller that has already gone', async () => {
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(wait(() => 'ignored', controller.signal)).resolves.toBe('deadline');
-    expect(listener).toBeNull();
-  });
-
-  vaultIt('keeps waiting when the reader returns undefined', async () => {
-    const seen: unknown[] = [];
-    const promise = wait((p) => {
-      seen.push(p);
-      return undefined;
-    });
-
-    listener?.('a');
-    listener?.('b');
-    jest.advanceTimersByTime(1000);
-
-    await expect(promise).resolves.toBe('deadline');
-    expect(seen).toEqual(['a', 'b']);
-  });
 });

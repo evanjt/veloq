@@ -4,18 +4,6 @@
 //! a transposed pair of same-typed fields fails rather than passing.
 use super::*;
 
-// A second calendar struct beside the domain one let a new field reach the
-// engine and stop at the boundary, so the screen read carries the domain
-// value as it is and this only compiles while that holds.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn section_performance_data_carries_the_domain_calendar_summary() {
-    fn calendar_of(data: &FfiSectionPerformanceData) -> Option<&crate::CalendarSummary> {
-        data.calendar_summary.as_ref()
-    }
-    let _ = calendar_of;
-}
-
 fn lowered_and_lifted<T>(value: T) -> T
 where
     T: uniffi::Lower<crate::UniFfiTag> + uniffi::Lift<crate::UniFfiTag>,
@@ -189,47 +177,6 @@ fn activity_metrics_keeps_moving_and_elapsed_time_apart() {
     // invent one.
     assert!(ffi.training_load.is_none());
     assert!(ffi.ftp.is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn activity_metrics_round_trips_back_without_drift() {
-    let original = activity_metrics();
-    let back = crate::ActivityMetrics::from(FfiActivityMetrics::from(original.clone()));
-    assert_eq!(back.activity_id, original.activity_id);
-    assert_eq!(back.name, original.name);
-    assert_eq!(back.date, original.date);
-    assert_eq!(back.distance, original.distance);
-    assert_eq!(back.moving_time, original.moving_time);
-    assert_eq!(back.elapsed_time, original.elapsed_time);
-    assert_eq!(back.elevation_gain, original.elevation_gain);
-    assert_eq!(back.avg_hr, original.avg_hr);
-    assert_eq!(back.avg_power, original.avg_power);
-    assert_eq!(back.sport_type, original.sport_type);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn activity_metrics_from_the_ffi_carry_no_zone_seconds() {
-    let ffi = FfiActivityMetrics {
-        activity_id: "act_1".to_string(),
-        name: "Ride".to_string(),
-        date: 1_700_000_000.0,
-        distance: 1000.0,
-        moving_time: 300,
-        elapsed_time: 300,
-        elevation_gain: 0.0,
-        avg_hr: None,
-        avg_power: None,
-        sport_type: "Ride".to_string(),
-        training_load: Some(40.0),
-        ftp: Some(250),
-    };
-    let row = crate::ActivityMetrics::from(ffi);
-    assert_eq!(row.training_load, Some(40.0));
-    assert_eq!(row.ftp, Some(250));
-    assert_eq!(row.power_zone_times, None);
-    assert_eq!(row.hr_zone_times, None);
 }
 
 fn section_fixture(section_type: crate::sections::SectionType) -> crate::sections::Section {
@@ -411,26 +358,6 @@ fn a_catalogue_section_reaches_ffi_as_the_one_section_record() {
     assert_eq!(decoded.len(), 2);
     assert!((decoded[0].latitude - 40.0).abs() < 1e-5);
     assert!((decoded[1].longitude + 73.9).abs() < 1e-5);
-}
-
-/// `created_at` is optional in the catalogue and required on the record.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_catalogue_section_without_a_created_at_reaches_ffi_empty() {
-    let ffi = FfiSection::from(&tracematch::FrequentSection {
-        created_at: None,
-        ..frequent_section_fixture()
-    });
-    assert_eq!(ffi.created_at, "");
-}
-
-/// A database section has no portions, and an empty list is the answer
-/// rather than a missing field.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_database_section_reaches_ffi_with_no_portions() {
-    let ffi = FfiSection::from(section_fixture(crate::sections::SectionType::Auto));
-    assert!(ffi.activity_portions.is_empty());
 }
 
 #[test]

@@ -1,0 +1,15 @@
+# bug: clearing the library leaves the link marks that name items of the library that went
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::link::feed::tests::clearing_the_library_leaves_no_mark_naming_what_it_held
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs b/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
+index a5cdb0641b..7d61c53b14 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
+@@ -1042,7 +1042,6 @@ impl PersistentEngine {
+         // an item mark names an activity, section or route of the one that
+         // went. Those go last, since every delete above fed them; the domain
+         // marks name nothing and stay with the clock.
+-        tx.execute("DELETE FROM link_marks WHERE item <> ''", [])?;
+         super::super::link_feed::mint_epoch(&tx)?;
+         // The library that went took its id, and the empty one is another.
+         super::super::settings::mint_library_id(&tx)?;

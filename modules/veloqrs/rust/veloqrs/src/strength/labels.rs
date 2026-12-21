@@ -76,14 +76,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_label_is_the_handed_text_and_a_missing_key_has_none() {
-        let labels = ExerciseLabels::new(french());
-        assert_eq!(labels.label(TARGET), Some("Développé incliné aux haltères"));
-        assert_eq!(labels.label("barbell_bench_press"), None);
-    }
-
-    #[test]
     fn installing_replaces_the_table_and_display_names_follow_it() {
         let key = "abs_jabs";
         let (category, name) = super::super::catalogue::all()

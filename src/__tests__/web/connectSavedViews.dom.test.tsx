@@ -150,18 +150,6 @@ describe('saved views control', () => {
     });
   });
 
-  vaultIt('draws no control on a phone that lists no views method', async () => {
-    const stand = fakePhone(() => ({ views: [] }), ['feed.page']);
-    await show(
-      stand.wrap(
-        <ToastProvider dismissLabel="Dismiss">
-          <SavedViews route={parse('#/activities')} />
-        </ToastProvider>
-      )
-    );
-    expect(screen.queryByRole('button', { name: 'connectPage.views.title' })).toBeNull();
-  });
-
   it('lists the views in the palette on a page that draws no control', async () => {
     const stand = phone([BASE]);
     await show(

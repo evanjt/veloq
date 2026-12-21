@@ -9,7 +9,7 @@
  * no sign.
  */
 
-import { localizeFormText } from '@/shared/format/number';
+import { formatDecimalTrimmed, localizeFormText } from '@/shared/format/number';
 import {
   formatCalories,
   formatDecimal,
@@ -95,12 +95,9 @@ describe('formatSigned', () => {
     expect(formatSigned(value, digits)).toBe(text);
   });
 
-  vaultIt('writes one minus glyph, the one a negative decimal carries', () => {
-    expect(formatSigned(-2, 1)).toBe(formatDecimal(-2, 1));
-  });
-
-  vaultIt('prints the absent mark for a value that is not a number', () => {
-    expect(formatSigned(Number.NaN, 1)).toBe('--');
-    expect(formatDecimal(Number.POSITIVE_INFINITY, 1)).toBe('--');
+  it('prints the absent mark for a NaN decimal, trimmed or not, and for a missing one', () => {
+    expect(formatDecimal(Number.NaN, 1)).toBe('--');
+    expect(formatDecimalTrimmed(Number.NaN, 1)).toBe('--');
+    expect(formatDecimal(null, 1)).toBe('--');
   });
 });

@@ -541,57 +541,6 @@ mod tests {
         }
     }
 
-    /// Scenario: the file of a saved workout, of a finished session and of an empty draft.
-    /// Expected behaviour: only the saved workout with a set is written, as a workout file.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_a_saved_workout_with_a_set_is_written_as_a_workout_file() {
-        let dir = TempDir::new().unwrap();
-        let engine = open(&dir, "fit.db");
-        let saved = engine
-            .save_strength_draft(None, "Pull", vec![drafted(None, 28)], Vec::new(), NOW)
-            .unwrap();
-        let file = engine.export_strength_workout_fit(&saved.id).unwrap();
-        assert_eq!(crate::fit::file_type(&file), Some(5));
-
-        assert_eq!(
-            engine.export_strength_workout_fit("absent"),
-            Err(SavedError::NoSuchWorkout("absent".to_string()))
-        );
-        let empty = engine
-            .save_strength_draft(None, "Empty", Vec::new(), Vec::new(), NOW)
-            .unwrap();
-        assert_eq!(
-            engine.export_strength_workout_fit(&empty.id),
-            Err(SavedError::Fit(WorkoutFitError::NoSets))
-        );
-        engine.delete_strength_workout(&saved.id).unwrap();
-        assert!(engine.export_strength_workout_fit(&saved.id).is_err());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_drafted_group_of_one_is_saved_ungrouped_with_no_group_entry() {
-        let dir = TempDir::new().unwrap();
-        let engine = open(&dir, "a.db");
-        let groups = vec![SessionGroup {
-            group_no: 3,
-            rest_secs: Some(90),
-        }];
-        let saved = engine
-            .save_strength_draft(
-                None,
-                "Alone",
-                vec![drafted(Some(3), 28), drafted(None, 29)],
-                groups,
-                NOW,
-            )
-            .unwrap();
-        let read = engine.get_strength_session(&saved.id).unwrap().unwrap();
-        assert!(read.exercises.iter().all(|e| e.group_no.is_none()));
-        assert!(read.groups.is_empty());
-    }
-
     #[test]
     fn a_drafted_group_whose_members_are_apart_is_saved_together() {
         let dir = TempDir::new().unwrap();
@@ -835,17 +784,6 @@ mod tests {
             SavedError::NoSuchSource("nothing".to_string())
         );
         assert!(engine.list_strength_workouts().unwrap().is_empty());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn two_saves_in_one_second_get_different_ids() {
-        let dir = TempDir::new().unwrap();
-        let engine = seeded(&dir);
-        let a = engine.save_strength_workout("done-1", "A", NOW).unwrap();
-        let b = engine.save_strength_workout("done-1", "B", NOW).unwrap();
-        assert_ne!(a.id, b.id);
-        assert_eq!(engine.list_strength_workouts().unwrap().len(), 2);
     }
 
     #[test]

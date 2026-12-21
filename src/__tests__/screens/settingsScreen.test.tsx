@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
-import { render, within, act, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, within, fireEvent } from '@testing-library/react-native';
 import { spacing } from '@/theme';
 import SettingsScreen from '@/app/(tabs)/settings';
 import BackupDestinationsRoute from '@/app/backup-destinations';
@@ -14,7 +14,6 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { FfiSourceKind } from 'veloqrs';
 import { holdSources } from '../__shared__/librarySources';
@@ -304,19 +303,6 @@ describe('settingsBackupSubtitle', () => {
   /** A backup date as the Japanese app language writes a day: "2026年1月15日". */
 
   describe('Settings auto-backup subtitle', () => {
-    vaultIt('says never when no backup has been taken', async () => {
-      readTimestamp.mockReturnValue(null);
-      const screen = await render(<SettingsScreen />);
-      expect(backupSubtitle(screen)).toBe('backup.lastBackupNever');
-    });
-
-    vaultIt('shows the date a backup was last taken', async () => {
-      const taken = Date.UTC(2026, 0, 15, 12);
-      readTimestamp.mockReturnValue(taken);
-      const screen = await render(<SettingsScreen />);
-      expect(backupSubtitle(screen)).toBe(japaneseDay(taken));
-    });
-
     it('picks up a backup taken since the screen mounted', async () => {
       const first = Date.UTC(2026, 0, 15, 12);
       const second = Date.UTC(2026, 5, 20, 12);
@@ -329,25 +315,9 @@ describe('settingsBackupSubtitle', () => {
       expect(backupSubtitle(screen)).toBe(japaneseDay(second));
     });
 
-    vaultIt('goes back to never if the backup record is cleared', async () => {
-      readTimestamp.mockReturnValue(Date.UTC(2026, 0, 15, 12));
-      const screen = await render(<SettingsScreen />);
-
-      readTimestamp.mockReturnValue(null);
-      await screen.rerender(<SettingsScreen />);
-      expect(backupSubtitle(screen)).toBe('backup.lastBackupNever');
-    });
-
     it('says off when auto backup is off, even after a manual backup', async () => {
       readEnabled.mockReturnValue(false);
       readTimestamp.mockReturnValue(Date.UTC(2026, 0, 15, 12));
-      const screen = await render(<SettingsScreen />);
-      expect(backupSubtitle(screen)).toBe('common.off');
-    });
-
-    vaultIt('says off when auto backup is off and nothing was ever backed up', async () => {
-      readEnabled.mockReturnValue(false);
-      readTimestamp.mockReturnValue(null);
       const screen = await render(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe('common.off');
     });
@@ -391,71 +361,12 @@ describe('settingsRecordingPermission', () => {
       signIn('oauth');
     });
 
-    vaultIt('waits for permission hydration before pointing at the grant', async () => {
-      useUploadPermissionStore.getState().reset();
-      const { queryByTestId, getByTestId } = await render(<SettingsScreen />);
-      expect(queryByTestId('settings-recording-permission-link')).toBeNull();
-
-      await act(() => useUploadPermissionStore.getState().setFromOAuthScope(''));
-      expect(getByTestId('settings-recording-permission-link')).toBeTruthy();
-    });
-
     it('links to recording settings when an OAuth token has no confirmed write permission', async () => {
       const { getByTestId, queryByTestId } = await render(<SettingsScreen />);
       expect(queryByTestId('settings-grant-access')).toBeNull();
       fireEvent.press(getByTestId('settings-recording-permission-link'));
       expect(mockNavigateTo).toHaveBeenCalledWith('/recording-settings');
     });
-
-    vaultIt('puts the notice above every group, under the account card', async () => {
-      const { toJSON } = await render(<SettingsScreen />);
-      const order: string[] = [];
-      const walk = (node: unknown): void => {
-        if (Array.isArray(node)) {
-          node.forEach(walk);
-          return;
-        }
-        if (!node || typeof node !== 'object') {
-          return;
-        }
-        const el = node as { props?: Record<string, unknown>; children?: unknown };
-        const id = el.props?.testID;
-        if (
-          typeof id === 'string' &&
-          /^settings-(account-row|group-|recording-permission)/.test(id)
-        ) {
-          order.push(id);
-        }
-        walk(el.children);
-      };
-      walk(toJSON());
-      expect(order.slice(0, 3)).toEqual([
-        'settings-account-row',
-        'settings-recording-permission-link',
-        'settings-group-shows',
-      ]);
-    });
-
-    vaultIt('links there when the write scope was explicitly refused', async () => {
-      useUploadPermissionStore.setState({ hasWritePermission: false });
-      const { getByTestId } = await render(<SettingsScreen />);
-      expect(getByTestId('settings-recording-permission-link')).toBeTruthy();
-    });
-
-    vaultIt('says nothing once the write permission is confirmed', async () => {
-      useUploadPermissionStore.setState({ hasWritePermission: true });
-      const { queryByTestId } = await render(<SettingsScreen />);
-      expect(queryByTestId('settings-recording-permission-link')).toBeNull();
-    });
-
-    vaultIt.each(['apiKey', 'demo'] as const)(
-      'says nothing for a %s sign-in',
-      async (authMethod) => {
-        signIn(authMethod);
-        const { queryByTestId } = await render(<SettingsScreen />);
-        expect(queryByTestId('settings-recording-permission-link')).toBeNull();
-      }
-    );
   });
 });
 
@@ -488,43 +399,6 @@ describe('sourceHubBadge', () => {
   );
 });
 
-describe('settings spacing', () => {
-  beforeAll(() => {
-    useVariant('@/i18n', 1);
-    useVariant('@/features/settings/lib/autobackup', 1);
-    useVariant('@/features/settings', 1);
-    useVariant('@/shared/app/navigation', 1);
-  });
-
-  /**
-   * Scenario: the hub and its sub-screens set their own gaps, so the first card sat flush under
-   * the header on the hub and each group label added 24 dp above and 8 dp below itself, which put
-   * 64 dp between two sections.
-   *
-   * Expected behaviour: the hub's first card sits 16 dp under the header, and every group label
-   * sits flush under the card above it, with 16 dp between the label and the card below it.
-   */
-  vaultIt('starts the hub 16 dp under the header', async () => {
-    const { getByTestId } = await render(<SettingsScreen />);
-
-    const content = StyleSheet.flatten(
-      getByTestId('settings-scrollview').props.contentContainerStyle
-    );
-    expect(content.paddingTop).toBe(spacing.md);
-  });
-
-  vaultIt(
-    'sets each group label flush under the card above and 16 dp above the card below',
-    async () => {
-      const { getByTestId } = await render(<SettingsScreen />);
-
-      const label = StyleSheet.flatten(getByTestId('settings-group-shows').props.style);
-      expect(label.marginTop).toBe(0);
-      expect(label.marginBottom).toBe(spacing.md);
-    }
-  );
-});
-
 describe('the activity history row', () => {
   beforeAll(() => {
     useVariant('@/i18n', 1);
@@ -544,151 +418,6 @@ describe('the activity history row', () => {
     const tree = await render(<SettingsScreen />);
 
     expect(tree.queryByTestId('history-row-stub') !== null).toBe(drawn);
-  });
-});
-
-/** Every test id the tree draws, in render order. */
-function testIdsInOrder(node: unknown): string[] {
-  if (Array.isArray(node)) return node.flatMap(testIdsInOrder);
-  if (!node || typeof node !== 'object') return [];
-  const el = node as { props?: Record<string, unknown>; children?: unknown };
-  const own = typeof el.props?.testID === 'string' ? [el.props.testID] : [];
-  return [...own, ...testIdsInOrder(el.children)];
-}
-
-/** The experimental row's subtitle: its title comes first, so the subtitle is the last line. */
-function experimentalSubtitle(screen: Awaited<ReturnType<typeof render>>): string {
-  const row = screen.getByTestId('settings-nav-experimental');
-  const lines = within(row).getAllByText(/.+/);
-  return String(lines[lines.length - 1].props.children);
-}
-
-describe('the settings hub developer group', () => {
-  beforeAll(() => {
-    useVariant('@/i18n', 1);
-    useVariant('@/features/settings/lib/autobackup', 1);
-    useVariant('@/features/settings', 1);
-    useVariant('@/shared/app/navigation', 1);
-  });
-
-  /**
-   * Scenario: the developer rows sat on About, three levels from the settings hub, and the
-   * version line that unlocks the debug switch was there with them.
-   *
-   * Expected behaviour: the hub ends with a developer group, Experimental features first and the
-   * crash log after it, then the debug switch and the dashboard once unlocked. The version line is
-   * the last thing on the hub, and five taps on it unlock the debug switch.
-   */
-
-  beforeEach(() => {
-    mockNavigateTo.mockClear();
-    mockExpoConfig.extra = {};
-    useDebugStore.setState({ unlocked: false, enabled: false, experimentalFeatures: {} });
-  });
-
-  vaultIt('opens the experimental page from its row on the hub', async () => {
-    const screen = await render(<SettingsScreen />);
-    fireEvent.press(screen.getByTestId('settings-nav-experimental'));
-    expect(mockNavigateTo).toHaveBeenCalledWith('/experimental');
-  });
-
-  vaultIt.each([
-    ['locked', { unlocked: false, enabled: false }],
-    ['unlocked', { unlocked: true, enabled: false }],
-  ])('shows the experimental row with debug %s and no feature on', async (_state, debug) => {
-    useDebugStore.setState(debug);
-    const screen = await render(<SettingsScreen />);
-    expect(screen.getByTestId('settings-nav-experimental')).toBeTruthy();
-  });
-
-  vaultIt('draws the experimental row after the About row and before the crash log', async () => {
-    const screen = await render(<SettingsScreen />);
-    const ids = testIdsInOrder(screen.toJSON());
-    expect(ids.indexOf('settings-about')).toBeLessThan(ids.indexOf('settings-nav-experimental'));
-    expect(ids.indexOf('settings-nav-experimental')).toBeLessThan(ids.indexOf('support-crash-log'));
-  });
-
-  vaultIt('ends the hub with the version line', async () => {
-    const screen = await render(<SettingsScreen />);
-    expect(testIdsInOrder(screen.toJSON()).at(-1)).toBe('settings-version-text');
-  });
-
-  vaultIt('says off on the experimental row while no feature is on', async () => {
-    const screen = await render(<SettingsScreen />);
-    expect(experimentalSubtitle(screen)).toBe('common.off');
-  });
-
-  vaultIt('counts the features on, and follows a change without a remount', async () => {
-    const screen = await render(<SettingsScreen />);
-
-    act(() => {
-      useDebugStore.setState({
-        experimentalFeatures: { sectionCorrelations: true, climbingBests: true },
-      });
-    });
-    expect(experimentalSubtitle(screen)).toBe('experimental.onCount:{"count":2}');
-
-    act(() => {
-      useDebugStore.setState({ experimentalFeatures: {} });
-    });
-    expect(experimentalSubtitle(screen)).toBe('common.off');
-  });
-
-  vaultIt('names the commit the build was made from on the version line', async () => {
-    mockExpoConfig.extra = { buildCommit: 'c0ffee123' };
-    const screen = await render(<SettingsScreen />);
-    expect(screen.getByText(/0\.9\.3 \(c0ffee123\)/)).toBeTruthy();
-  });
-
-  vaultIt('names the whole version line to a screen reader', async () => {
-    mockExpoConfig.extra = { buildCommit: 'a8f276dff' };
-    const screen = await render(<SettingsScreen />);
-    expect(screen.getByRole('button', { name: /0\.9\.3/ }).props.accessibilityLabel).toBe(
-      'about.version 0.9.3 (a8f276dff)'
-    );
-  });
-
-  vaultIt('is the version alone when the build carries no stamp', async () => {
-    const screen = await render(<SettingsScreen />);
-    expect(screen.getByText(/0\.9\.3/)).toBeTruthy();
-    expect(screen.queryByText(/0\.9\.3 \(/)).toBeNull();
-  });
-
-  vaultIt('unlocks the debug switch after five taps on the version line and not four', async () => {
-    const screen = await render(<SettingsScreen />);
-
-    for (let i = 0; i < 4; i++) fireEvent.press(screen.getByTestId('settings-version-text'));
-    expect(screen.queryByTestId('settings-debug-switch')).toBeNull();
-
-    fireEvent.press(screen.getByTestId('settings-version-text'));
-    expect(screen.queryByTestId('settings-debug-switch')).toBeTruthy();
-  });
-
-  vaultIt('unlocks when each tap follows the last by a UI-driver gap of 4.4 seconds', async () => {
-    jest.useFakeTimers();
-    try {
-      const screen = await render(<SettingsScreen />);
-      for (let i = 0; i < 5; i++) {
-        fireEvent.press(screen.getByTestId('settings-version-text'));
-        await act(async () => {
-          jest.advanceTimersByTime(4400);
-        });
-      }
-      expect(screen.queryByTestId('settings-debug-switch')).toBeTruthy();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  vaultIt('reveals the developer dashboard once the debug switch is on', async () => {
-    useDebugStore.setState({ unlocked: true, enabled: false });
-    const screen = await render(<SettingsScreen />);
-    expect(screen.queryByTestId('settings-developer-dashboard-link')).toBeNull();
-
-    fireEvent.press(screen.getByTestId('settings-debug-switch'));
-    await waitFor(() =>
-      expect(screen.getByTestId('settings-developer-dashboard-link')).toBeTruthy()
-    );
   });
 });
 

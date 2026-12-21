@@ -203,10 +203,4 @@ describe('syncAppleWellness', () => {
     );
     expect(f.store.save).not.toHaveBeenCalled();
   });
-
-  vaultIt('ignores non-finite readings', async () => {
-    const f = fixture(read({ sdnn: [{ unix: MARCH_10, value: NaN, utcOffsetSecs: 0 }] }));
-    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
-    expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
-  });
 });

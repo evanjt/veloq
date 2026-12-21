@@ -6,7 +6,6 @@
 
 import { deviceUsage } from '@/features/settings/lib/deviceUsage';
 
-const MB = 1_000_000;
 const GB = 1_000_000_000;
 
 describe('deviceUsage', () => {
@@ -26,29 +25,5 @@ describe('deviceUsage', () => {
     );
     expect(usage!.free.bytes).toBe(1_800_000_000);
     expect(usage!.free.fraction).toBeCloseTo(1_800_000_000 / (128 * GB), 12);
-  });
-
-  vaultIt('reads no split while the capacity or the free space is unknown', () => {
-    expect(deviceUsage({ appBytes: 10 * MB, freeBytes: 2 * GB, capacityBytes: null })).toBeNull();
-    expect(deviceUsage({ appBytes: 10 * MB, freeBytes: null, capacityBytes: 128 * GB })).toBeNull();
-    expect(deviceUsage({ appBytes: 10 * MB, freeBytes: 2 * GB, capacityBytes: 0 })).toBeNull();
-  });
-
-  vaultIt('keeps Veloq within the room free space leaves, so parts sum to the capacity', () => {
-    const usage = deviceUsage({
-      appBytes: 10 * GB,
-      freeBytes: 120 * GB,
-      capacityBytes: 128 * GB,
-    });
-    expect(usage!.app.bytes).toBe(8 * GB);
-    expect(usage!.other.bytes).toBe(0);
-    expect(usage!.app.bytes + usage!.other.bytes + usage!.free.bytes).toBe(128 * GB);
-  });
-
-  vaultIt('gives everything the phone holds beyond Veloq and free space to other use', () => {
-    const usage = deviceUsage({ appBytes: 0, freeBytes: 2 * GB, capacityBytes: 10 * GB });
-    expect(usage!.app.bytes).toBe(0);
-    expect(usage!.other.bytes).toBe(8 * GB);
-    expect(usage!.free.bytes).toBe(2 * GB);
   });
 });

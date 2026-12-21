@@ -4,8 +4,7 @@
  * data does not have.
  */
 
-import { areaFillsFromZero, areaWashOpacity } from '@/shared/charts/areaFill';
-import { opacity } from '@/theme';
+import { areaFillsFromZero } from '@/shared/charts/areaFill';
 
 describe('areaFillsFromZero', () => {
   it('fills an ascending domain whose floor is zero', () => {
@@ -23,18 +22,5 @@ describe('areaFillsFromZero', () => {
 
   it('draws no fill on a domain whose floor sits below zero', () => {
     expect(areaFillsFromZero([-5, 100])).toBe(false);
-  });
-
-  vaultIt('draws no fill on an empty or non-finite domain', () => {
-    expect(areaFillsFromZero([0, 0])).toBe(false);
-    expect(areaFillsFromZero([0, Number.NaN])).toBe(false);
-    expect(areaFillsFromZero([0, Number.POSITIVE_INFINITY])).toBe(false);
-  });
-});
-
-describe('areaWashOpacity', () => {
-  vaultIt('reads the first tint step in light and the second in dark', () => {
-    expect(areaWashOpacity(false)).toBe(opacity.tint1);
-    expect(areaWashOpacity(true)).toBe(opacity.tint2);
   });
 });

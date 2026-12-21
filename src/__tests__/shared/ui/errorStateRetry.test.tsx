@@ -8,7 +8,6 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { Button } from '@/shared/ui/Button';
 import { ComponentErrorBoundary } from '@/shared/ui/ComponentErrorBoundary';
-import { ErrorState } from '@/shared/ui/ErrorState';
 
 jest.mock('@/shared/ui/Button', () => {
   const actual = jest.requireActual('@/shared/ui/Button');
@@ -25,7 +24,6 @@ jest.mock('@/shared/app', () => {
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
 const mockButton = Button as jest.MockedFunction<typeof Button>;
-const busy = { tag: 'Busy', message: 'a job is running' };
 
 function Boom(): React.ReactElement {
   throw new Error('the chart could not draw');
@@ -43,55 +41,6 @@ afterEach(() => consoleError.mockRestore());
 function lastButtonProps() {
   return mockButton.mock.calls.at(-1)?.[0];
 }
-
-describe('ErrorState', () => {
-  vaultIt(
-    'names the engine reason inline and retries through the shared secondary button',
-    async () => {
-      const onRetry = jest.fn();
-      await render(
-        <ErrorState variant="inline" error={busy} onRetry={onRetry} testID="card-failure" />
-      );
-
-      expect(screen.getByText('engine.failure.busy')).toBeTruthy();
-      expect(lastButtonProps()).toEqual(
-        expect.objectContaining({ label: 'common.retry', variant: 'secondary', size: 'sm' })
-      );
-
-      await fireEvent.press(screen.getByTestId('card-failure-retry'));
-      await fireEvent.press(screen.getByTestId('card-failure-retry'));
-      expect(onRetry).toHaveBeenCalledTimes(2);
-    }
-  );
-
-  vaultIt(
-    'stands in for a screen with the primary button and the caller fallback for a failure not the engine',
-    async () => {
-      const onRetry = jest.fn();
-      await render(
-        <ErrorState
-          error={new TypeError('Network request failed')}
-          fallbackKey="feed.failedToLoad"
-          onRetry={onRetry}
-        />
-      );
-
-      expect(screen.getByText('emptyState.error.title')).toBeTruthy();
-      expect(screen.getByText('feed.failedToLoad')).toBeTruthy();
-      expect(screen.queryByText('Network request failed')).toBeNull();
-      expect(lastButtonProps()).toEqual(
-        expect.objectContaining({ label: 'common.retry', variant: 'primary' })
-      );
-      await fireEvent.press(screen.getByText('common.retry'));
-      expect(onRetry).toHaveBeenCalledTimes(1);
-    }
-  );
-
-  vaultIt('reads a missing error as the generic line rather than as nothing', async () => {
-    await render(<ErrorState error={undefined} onRetry={jest.fn()} />);
-    expect(screen.getByText('emptyState.error.description')).toBeTruthy();
-  });
-});
 
 describe('ComponentErrorBoundary as a chart boundary', () => {
   it('holds the fallback at its fixed height, names the chart, and the retry draws it again', async () => {

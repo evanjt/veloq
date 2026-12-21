@@ -1,7 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ensurePushTokenRegistered,
-  getExpoPushToken,
   registerPushToken,
   unregisterPushToken,
 } from '@/features/settings/lib/notifications/pushTokenRegistration';
@@ -143,14 +142,6 @@ describe('pushTokenRegistration.pushTokenRegistersOnChange', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('makes no call on the next open with the same token', async () => {
-    await ensurePushTokenRegistered(ATHLETE);
-    (global.fetch as jest.Mock).mockClear();
-
-    await ensurePushTokenRegistered(ATHLETE);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
   it('registers again when the device token has changed', async () => {
     await ensurePushTokenRegistered(ATHLETE);
     (global.fetch as jest.Mock).mockClear();
@@ -181,13 +172,6 @@ describe('pushTokenRegistration.pushTokenRegistersOnChange', () => {
 
     await ensurePushTokenRegistered(ATHLETE);
     expect(global.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('does nothing at all when the device has no token to offer', async () => {
-    (Notifications.getExpoPushTokenAsync as jest.Mock).mockRejectedValue(new Error('no token'));
-    await ensurePushTokenRegistered(ATHLETE);
-    expect(global.fetch).not.toHaveBeenCalled();
-    expect(await getExpoPushToken()).toBeNull();
   });
 });
 

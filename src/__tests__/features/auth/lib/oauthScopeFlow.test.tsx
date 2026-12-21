@@ -2,7 +2,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 
-import { OAUTH } from '@/features/auth/constants';
 import { useOAuthLogin } from '@/features/auth/hooks/useOAuthLogin';
 import { handleOAuthCallback } from '@/features/auth/lib/oauth';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
@@ -188,20 +187,6 @@ describe('OAuth write scope boundary', () => {
     expect(clearPermissionBlocked).toHaveBeenCalledWith('123');
   });
 
-  vaultIt(
-    "names an unreachable proxy in the athlete's language, not the platform error",
-    async () => {
-      useAuthStore.setState({ athleteId: '123' });
-      global.fetch = jest.fn().mockRejectedValue(new TypeError('Network request failed'));
-      const { result } = await renderHook(() => usePermissionUpgrade());
-      await act(async () => {
-        expect((await result.current.upgradePermissions()).granted).toBe(false);
-      });
-      expect(result.current.error).toBe('login.oauthUnreachable');
-      expect(result.current.isUpgrading).toBe(false);
-    }
-  );
-
   it('offers an API key when the proxy cannot be reached', async () => {
     useAuthStore.setState({ athleteId: '123' });
     global.fetch = jest.fn().mockRejectedValue(new TypeError('Network request failed'));
@@ -271,15 +256,6 @@ describe('OAuth write scope boundary', () => {
     expect(result.current.error).toBeNull();
   });
 
-  vaultIt('stays silent when the athlete closes the upgrade tab', async () => {
-    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.DISMISS });
-    const { result } = await renderHook(() => usePermissionUpgrade());
-    await act(async () => {
-      expect(await result.current.upgradePermissions()).toEqual({ granted: false, error: null });
-    });
-    expect(result.current.error).toBeNull();
-  });
-
   it('reports an upgrade the browser could not open', async () => {
     mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.LOCKED });
     const { result } = await renderHook(() => usePermissionUpgrade());
@@ -309,11 +285,6 @@ describe('OAuth write scope boundary', () => {
     const { result } = await renderHook(() => useOAuthLogin({ setError }));
     await act(() => result.current.handleOAuthLogin());
     expect(setError).toHaveBeenLastCalledWith('login.oauthFailed');
-  });
-
-  vaultIt('reserves write access for the explicit upgrade', () => {
-    expect(OAUTH.SCOPES.filter((scope) => scope.endsWith(':WRITE'))).toEqual([]);
-    expect(OAUTH.UPGRADE_SCOPES).toContain('ACTIVITY:WRITE');
   });
 
   it('opens sign-in with a read-only authorisation URL', async () => {

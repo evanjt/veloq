@@ -1,4 +1,3 @@
-import React from 'react';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { render, within, fireEvent, act, waitFor } from '@testing-library/react-native';
@@ -153,10 +152,6 @@ function fieldsRow(view: ReturnType<typeof render>) {
 
 let mockIsMetric = true;
 
-function disabled(node: { props: { accessibilityState?: { disabled?: boolean } } }) {
-  return node.props.accessibilityState?.disabled === true;
-}
-
 const mockUpgradePermissions = jest.fn();
 
 const mockSettings = new Map<string, string>();
@@ -197,21 +192,6 @@ describe('recordingSettingsFieldsRow', () => {
       ).toBeTruthy();
       expect(fieldsRow(view).queryByText(/fieldsSelectedInMode/)).toBeNull();
     });
-
-    vaultIt('keeps the mode wording when no GPS sport is recorded', async () => {
-      const view = await render(<RecordingSettingsScreen />);
-      expect(fieldsRow(view).getByText(/recording\.fieldsSelectedInMode:/)).toBeTruthy();
-      expect(fieldsRow(view).queryByText(/fieldsSelectedFor/)).toBeNull();
-    });
-
-    vaultIt('names the first GPS sport recorded when several are', async () => {
-      useRecordingPreferences.setState({ recordedActivityTypes: ['Ride', 'Run'] });
-      const view = await render(<RecordingSettingsScreen />);
-      expect(
-        fieldsRow(view).getByText(/recording\.fieldsSelectedFor:.*activityTypes\.Ride/)
-      ).toBeTruthy();
-      expect(fieldsRow(view).queryByText(/activityTypes\.Run/)).toBeNull();
-    });
   });
 });
 
@@ -248,53 +228,6 @@ describe('recordingSettingsSteppers', () => {
   });
 
   describe('recording settings steppers', () => {
-    vaultIt(
-      'exposes the accuracy filter at its ceiling as one adjustable element with plus disabled',
-      async () => {
-        useRecordingPreferences.setState({ accuracyRejectThreshold: 100 });
-        const view = await render(<RecordingSettingsScreen />);
-        const stepper = view.getByTestId('settings-accuracy-filter-value');
-        expect(stepper.props.accessibilityRole).toBe('adjustable');
-        expect(stepper.props.accessibilityLabel).toBe('Accuracy filter');
-        expect(stepper.props.accessibilityValue).toEqual({ text: '100 m' });
-        expect(disabled(view.getByTestId('settings-accuracy-filter-plus'))).toBe(true);
-        expect(disabled(view.getByTestId('settings-accuracy-filter-minus'))).toBe(false);
-      }
-    );
-
-    vaultIt('gives every stepper row exactly one adjustable element', async () => {
-      const view = await render(<RecordingSettingsScreen />);
-      expect(view.getAllByRole('adjustable')).toHaveLength(5);
-    });
-
-    vaultIt('disables minus on the accuracy filter at its floor', async () => {
-      useRecordingPreferences.setState({ accuracyRejectThreshold: 10 });
-      const view = await render(<RecordingSettingsScreen />);
-      expect(disabled(view.getByTestId('settings-accuracy-filter-minus'))).toBe(true);
-      await fireEvent.press(view.getByTestId('settings-accuracy-filter-minus'));
-      expect(useRecordingPreferences.getState().accuracyRejectThreshold).toBe(10);
-    });
-
-    vaultIt('disables the auto-pause delay at both ends', async () => {
-      useRecordingPreferences.setState({ autoPauseDurationMs: 10_000 });
-      const top = await render(<RecordingSettingsScreen />);
-      expect(disabled(top.getByTestId('settings-auto-pause-delay-plus'))).toBe(true);
-      await top.unmount();
-
-      useRecordingPreferences.setState({ autoPauseDurationMs: 1000 });
-      const bottom = await render(<RecordingSettingsScreen />);
-      expect(disabled(bottom.getByTestId('settings-auto-pause-delay-minus'))).toBe(true);
-    });
-
-    vaultIt('disables a sport threshold at its ceiling', async () => {
-      useRecordingPreferences.setState({
-        autoPauseThresholds: { cycling: 10, running: 1, walking: 0.5 },
-      });
-      const view = await render(<RecordingSettingsScreen />);
-      expect(disabled(view.getByTestId('settings-threshold-cycling-plus'))).toBe(true);
-      expect(disabled(view.getByTestId('settings-threshold-walking-minus'))).toBe(true);
-    });
-
     it('steps metric rows by 5 m, 0.5 s and 0.5 km/h', async () => {
       const view = await render(<RecordingSettingsScreen />);
       await fireEvent.press(view.getByTestId('settings-accuracy-filter-plus'));
@@ -445,15 +378,6 @@ describe('recordingSettingsWritePermission', () => {
       expect(view.getByTestId('settings-grant-access')).toBeTruthy();
     });
 
-    vaultIt(
-      'offers it with Auto-upload off too, since a manual upload needs the same scope',
-      async () => {
-        useRecordingPreferences.setState({ autoUploadEnabled: false });
-        const view = await render(<RecordingSettingsScreen />);
-        expect(view.getByTestId('settings-grant-access')).toBeTruthy();
-      }
-    );
-
     it('waits for permission hydration before offering it', async () => {
       useUploadPermissionStore.getState().reset();
       const view = await render(<RecordingSettingsScreen />);
@@ -462,22 +386,6 @@ describe('recordingSettingsWritePermission', () => {
       await act(() => useUploadPermissionStore.getState().setFromOAuthScope(''));
       expect(view.getByTestId('settings-grant-access')).toBeTruthy();
     });
-
-    vaultIt('says nothing once the write scope is confirmed', async () => {
-      useUploadPermissionStore.setState({ hasWritePermission: true });
-      const view = await render(<RecordingSettingsScreen />);
-      expect(view.queryByTestId('settings-grant-access')).toBeNull();
-      expect(view.queryByText(/Write permission not granted/)).toBeNull();
-    });
-
-    vaultIt.each(['apiKey', 'demo'] as const)(
-      'says nothing for a %s sign-in',
-      async (authMethod) => {
-        useAuthStore.setState({ authMethod });
-        const view = await render(<RecordingSettingsScreen />);
-        expect(view.queryByTestId('settings-grant-access')).toBeNull();
-      }
-    );
   });
 });
 
@@ -558,13 +466,6 @@ describe('recordingUploadStrengthSummary', () => {
   describe('rest between sets', () => {
     const chosen = (screen: Awaited<ReturnType<typeof render>>, secs: number) =>
       screen.getByTestId(`settings-set-rest-${secs}`).props.accessibilityState.selected;
-
-    vaultIt('is off when the setting is absent', async () => {
-      const screen = await render(<RecordingSettingsScreen />);
-      await screen.findByTestId('settings-set-rest-0');
-      expect(chosen(screen, 0)).toBe(true);
-      expect(chosen(screen, 90)).toBe(false);
-    });
 
     it('stores the rest chosen, and zero when turned off again', async () => {
       const screen = await render(<RecordingSettingsScreen />);
@@ -703,32 +604,6 @@ describe('strengthEquipment', () => {
     expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(EMPTY);
     expect(view.getByTestId('equipment-add')).toBeTruthy();
     alert.mockRestore();
-  });
-
-  vaultIt('keeps the draft and says so when the engine refuses the setup', async () => {
-    jest.mocked(settings.replaceEquipmentSetup).mockImplementation(() => {
-      throw new Error('refused');
-    });
-    const view = await render(<StrengthEquipmentScreen />);
-    await fireEvent.press(view.getByTestId('equipment-add'));
-    await fireEvent.press(view.getByTestId('equipment-add-plate'));
-    await fireEvent.press(view.getByTestId('equipment-add-plate'));
-    await fireEvent.press(view.getByTestId('equipment-save'));
-    expect(view.getByTestId('equipment-not-saved')).toBeTruthy();
-    expect(view.getByTestId('equipment-plate-1-weight-value')).toBeTruthy();
-  });
-
-  vaultIt('will not save while a typed weight is not a positive number', async () => {
-    const view = await render(<StrengthEquipmentScreen />);
-    await fireEvent.press(view.getByTestId('equipment-add'));
-    await fireEvent.press(view.getByTestId('equipment-add-plate'));
-    await fireEvent.press(view.getByTestId('equipment-plate-0-weight-open-keypad'));
-    await fireEvent.changeText(view.getByTestId('equipment-plate-0-weight-input'), '0');
-    await fireEvent.press(view.getByTestId('equipment-save'));
-    expect(settings.replaceEquipmentSetup).not.toHaveBeenCalled();
-    await fireEvent.press(view.getByTestId('equipment-plate-0-remove'));
-    await fireEvent.press(view.getByTestId('equipment-save'));
-    expect(settings.replaceEquipmentSetup).toHaveBeenCalledWith(EMPTY);
   });
 
   const pickFile = (content: string) => {

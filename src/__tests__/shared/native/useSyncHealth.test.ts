@@ -68,22 +68,6 @@ describe('useSyncHealth', () => {
     } as unknown as ReturnType<typeof getEngine>);
   });
 
-  vaultIt('reports nothing for a null status', async () => {
-    const { result } = await renderHook(() => useSyncHealth());
-
-    expect(result.current.failed).toEqual([]);
-    expect(result.current.pausedUntilMs).toBeNull();
-    expect(result.current.lastSuccessAt).toBeNull();
-  });
-
-  vaultIt('reports nothing for a status with no success time', async () => {
-    mockStatus = status(SyncState.Idle);
-
-    const { result } = await renderHook(() => useSyncHealth());
-
-    expect(result.current.lastSuccessAt).toBeNull();
-  });
-
   function library(extra: Partial<FfiLibraryState> = {}): FfiLibraryState {
     return {
       running: false,

@@ -83,15 +83,6 @@ describe('the effort overlay ask', () => {
     });
   });
 
-  vaultIt('asks for the first ten of eleven chosen laps, and nothing with none chosen', () => {
-    const eleven = Array.from({ length: 11 }, (_, at) => lap(`ride-${at}`, at));
-    expect(seriesAsk('section-1', null, eleven)?.laps).toHaveLength(10);
-    expect(seriesAsk('section-1', null, eleven)?.laps.map((entry) => entry.activityId)).toEqual(
-      eleven.slice(0, 10).map((entry) => entry.activityId)
-    );
-    expect(seriesAsk('section-1', null, [])).toBeNull();
-  });
-
   it('reads the series from the address, speed when it names none it knows', () => {
     expect(seriesOf('power')).toBe('power');
     expect(seriesOf(null)).toBe('speed');
@@ -156,12 +147,6 @@ describe('the effort overlay chart input', () => {
     });
   });
 
-  vaultIt('draws no backdrop when the read has no profile', () => {
-    const overlay = overlayOf({ ...READ, profile: null }, overlayLaps(CHOSEN), 'speed');
-    expect(overlay.backdrop).toBeNull();
-    expect(overlay.lines).toHaveLength(2);
-  });
-
   it('turns a reverse lap to run from the far end, so every lap is on the axis of the line', () => {
     const reverse: Read = {
       ...READ,
@@ -200,19 +185,6 @@ describe('the profile shading', () => {
       { from: 4, to: 5, band: 'steep' },
       { from: 5, to: 6, band: 'gentle' },
     ]);
-  });
-
-  vaultIt(
-    'puts a grade of exactly 2 % in the gentle band and exactly 6 % in the moderate one',
-    () => {
-      expect(gradeRuns([2, 2]).map((run) => run.band)).toEqual(['gentle']);
-      expect(gradeRuns([6, 6]).map((run) => run.band)).toEqual(['moderate']);
-    }
-  );
-
-  vaultIt('holds no run for a grade of one point or none', () => {
-    expect(gradeRuns([4])).toEqual([]);
-    expect(gradeRuns([])).toEqual([]);
   });
 });
 

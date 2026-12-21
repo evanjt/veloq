@@ -8,16 +8,30 @@
 # config and the projects, for a tree that is not this one.
 # `--all` runs every suite of the projects, as the canary does. VELOQ_LAND_PATHS replaces the diff
 # against the base.
+# `--local-time` runs only the core suites that reach a local-date API, as scripts/lib/local-time-suites.mjs
+# reads them from the import graph. The canary passes it to every zone after the first, which ran
+# everything, since a suite that reaches no local time gives the same result in any zone.
+# `--locale` runs only the locale suites under src/__tests__/i18n/. The gate plans it when a locale
+# bundle changed, since a key added to one bundle without its translations fails those suites and no
+# source file imports the JSON a landing changes.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
 # The tooling project runs when the landing touches a path it tests. `--tooling` selects it whatever
 # the paths are, and `--no-tooling` never selects it. The canary's first zone passes `--tooling`
 # and each other zone `--no-tooling`, so the tooling suites run once per canary.
 tooling=auto
-case ${1:-} in
-  --tooling) tooling=always; shift ;;
-  --no-tooling) tooling=never; shift ;;
-esac
+locale=
+local_time=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --tooling) tooling=always ;;
+    --no-tooling) tooling=never ;;
+    --locale) locale=yes ;;
+    --local-time) local_time=yes ;;
+    *) break ;;
+  esac
+  shift
+done
 base=${VELOQ_MERGE_BASE:-}
 if [ -n "${VELOQ_LAND_PATHS:-}" ]; then
   changed=$VELOQ_LAND_PATHS
@@ -39,8 +53,27 @@ if [ "${1:-}" = --all ]; then
   # shellcheck disable=SC2086
   exec npx jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" $select --passWithNoTests
 fi
+if [ -n "$local_time" ]; then
+  local_files=$(node scripts/lib/local-time-suites.mjs .)
+  if [ -z "$local_files" ]; then
+    echo "land-jest: no core suite reaches local time"
+    exit 0
+  fi
+  # shellcheck disable=SC2086
+  exec npx jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" $select --passWithNoTests $local_files
+fi
+if [ -n "$locale" ]; then
+  # A vault suite is left to `npm run test:vault`, as the core projects leave it.
+  locale_files=
+  for path in src/__tests__/i18n/*.test.*; do
+    case $path in *.vault.test.*) continue ;; esac
+    if [ -f "$path" ]; then locale_files="$locale_files $path"; fi
+  done
+  # shellcheck disable=SC2086
+  exec npx jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" $select --passWithNoTests $locale_files
+fi
 files=
-for path in $(printf '%s\n' "$changed" | grep -E '\.(js|jsx|ts|tsx|mjs|cjs)$' || true); do
+for path in $(printf '%s\n' "$changed" | grep -E '\.(js|jsx|ts|tsx|mjs|cjs)$|^(src|modules)/.*\.json$' || true); do
   if [ -f "$path" ]; then files="$files $path"; fi
 done
 if [ -z "$files" ]; then
@@ -48,4 +81,10 @@ if [ -z "$files" ]; then
   exit 0
 fi
 # shellcheck disable=SC2086
-exec npx jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" $select --findRelatedTests --passWithNoTests $files
+suites=$(node scripts/related-suites.mjs --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" --projects "$projects" $files)
+if [ -z "$suites" ]; then
+  echo "land-jest: no suite reaches the changed files"
+  exit 0
+fi
+# shellcheck disable=SC2086
+exec npx jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" $select --passWithNoTests --runTestsByPath $suites

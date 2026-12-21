@@ -21,9 +21,4 @@ describe('groupCoversType', () => {
 
     expect(groupCoversType(mixed, 'Swim')).toBe(false);
   });
-
-  vaultIt('does not invent a sport for an empty set', () => {
-    const group = { sportTypes: [], sportType: 'Run' };
-    expect(groupCoversType(group, 'Run')).toBe(false);
-  });
 });

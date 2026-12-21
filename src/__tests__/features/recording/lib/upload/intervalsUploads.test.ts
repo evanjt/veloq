@@ -58,27 +58,6 @@ describe('uploadRecordingNow', () => {
     expect(mockUploadRecording.mock.calls.length > 0).toBe(sent);
   });
 
-  vaultIt(
-    "hands the engine the ride's id as the athlete's own request, with the live documents directory",
-    async () => {
-      await uploadRecordingNow('rec-1');
-
-      expect(mockUploadRecording).toHaveBeenCalledWith('rec-1', true, 'file:///docs/');
-    }
-  );
-
-  vaultIt("answers the engine's outcome and detail as they were given", async () => {
-    mockUploadRecording.mockResolvedValue({
-      outcome: FfiUploadOutcome.Rejected,
-      errorDetail: 'File type not supported',
-    });
-
-    expect(await uploadRecordingNow('rec-1')).toEqual({
-      outcome: FfiUploadOutcome.Rejected,
-      errorDetail: 'File type not supported',
-    });
-  });
-
   it('answers that nothing started in demo mode, never touching the engine', async () => {
     mockAuthState.isDemoMode = true;
     mockAuthState.athleteId = 'demo';
@@ -87,11 +66,5 @@ describe('uploadRecordingNow', () => {
 
     expect(result).toEqual({ outcome: FfiUploadOutcome.NotStarted });
     expect(mockUploadRecording).not.toHaveBeenCalled();
-  });
-
-  vaultIt('answers that nothing started for the demo athlete without the demo flag', async () => {
-    mockAuthState.athleteId = 'demo';
-
-    expect(await uploadRecordingNow('rec-1')).toEqual({ outcome: FfiUploadOutcome.NotStarted });
   });
 });

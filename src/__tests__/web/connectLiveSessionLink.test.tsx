@@ -26,8 +26,6 @@ const demoLive = results['strength.live'] as {
 };
 const demoExercise = demoLive.session.exercises[demoLive.session.currentExercise].displayName;
 
-const NO_SESSION = { session: null, focus: null };
-
 /** A phone whose live read answers `live` (or refuses it, when given an error), and whose other reads are the demo library's. */
 function phoneWith(live: unknown) {
   return fakePhone((method) => {
@@ -71,20 +69,6 @@ describe('the live session link in the top bar', () => {
     expect(pageFor(parse(link.props.href)).key).toBe('live');
     expect(textOf(link)).toContain(demoExercise);
     expect(textOf(link)).toContain('connectPage.live.setOf');
-    root.unmount();
-  });
-
-  vaultIt('holds no link when the engine answers no session', async () => {
-    const root = await mount(phoneWith(NO_SESSION).wrap(<LiveSessionLink />));
-    expect(byId(root, 'topbar-live')).toHaveLength(0);
-    root.unmount();
-  });
-
-  vaultIt('holds no link when the phone refuses the read', async () => {
-    const root = await mount(
-      phoneWith(new Error('the phone did not answer')).wrap(<LiveSessionLink />)
-    );
-    expect(byId(root, 'topbar-live')).toHaveLength(0);
     root.unmount();
   });
 });

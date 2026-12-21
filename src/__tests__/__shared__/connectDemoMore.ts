@@ -2915,6 +2915,7 @@ export function moreResults(
         years: [],
         undated: { new: 0, enhances: 0, held: 0 },
         refusals: [],
+        wellnessDays: 0,
       },
     },
     'import.result': {
@@ -2934,6 +2935,7 @@ export function moreResults(
         failed: 0,
         failures: [],
         skipped: 1,
+        wellnessDays: 0,
       },
     },
     'import.resultPage': { entries: [] },

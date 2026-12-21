@@ -6374,7 +6374,9 @@
         "planNotDone": "Plan nie zawiera nic wykonanego, więc nie jest ukończoną sesją.",
         "activityFile": "Ten plik to zarejestrowana aktywność, a nie trening. Zaimportuj go jako aktywność.",
         "unmatchedNames": "Żadne ćwiczenie nie pasuje do: {{names}}. Zaimportuj ten plik na telefonie, aby je wybrać."
-      }
+      },
+      "wellnessDays": "Dni ze zdrowiem: {{count}}",
+      "wellnessDaysAdded": "Dodane dni ze zdrowiem: {{count}}"
     },
     "export": {
       "title": "Eksportuj bibliotekę",
@@ -8562,7 +8564,15 @@
     "resultNothingAdded": "Nic nie dodano",
     "resultFeed": "Zobacz w kanale",
     "copyFailures": "Kopiuj błędy",
-    "noReason": "Brak zapisanej przyczyny"
+    "noReason": "Brak zapisanej przyczyny",
+    "wellnessDays_one": "Zdrowie z {{count}} dnia",
+    "wellnessDays_few": "Zdrowie z {{count}} dni",
+    "wellnessDays_many": "Zdrowie z {{count}} dni",
+    "wellnessDays_other": "Zdrowie z {{count}} dnia",
+    "resultWellnessDays_one": "Dodano zdrowie z {{count}} dnia",
+    "resultWellnessDays_few": "Dodano zdrowie z {{count}} dni",
+    "resultWellnessDays_many": "Dodano zdrowie z {{count}} dni",
+    "resultWellnessDays_other": "Dodano zdrowie z {{count}} dnia"
   },
   "filesSource": {
     "authLabel": "Tylko pliki",

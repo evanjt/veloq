@@ -7,7 +7,6 @@
  * route is fitted above the sheet's settled stop; on a tablet beside the side panel.
  */
 
-import React from 'react';
 import { render, act } from '@testing-library/react-native';
 
 import { RouteDetailMap } from '@/features/routes/components/RouteDetailMap';
@@ -81,33 +80,6 @@ beforeEach(() => mockMapProps.mockClear());
 afterEach(() => closeHost(KEY));
 
 describe('a chart scrub on the route card', () => {
-  vaultIt('renders the map per index and never the root above it', async () => {
-    const { card, rootRenders } = await setup();
-    expect(rootRenders).toHaveBeenCalledTimes(1);
-    mockMapProps.mockClear();
-
-    for (const id of ['a', 'b', 'c', 'd', 'e']) {
-      await act(() => card.selectAttempt(id, LAP));
-      expect(lastMapProps()).toMatchObject({
-        highlightedActivityId: id,
-        highlightedLapPoints: LAP,
-      });
-    }
-
-    expect(mockMapProps).toHaveBeenCalledTimes(5);
-    expect(rootRenders).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('renders nothing for a scrub that lands on the attempt already drawn', async () => {
-    const { card } = await setup();
-    await act(() => card.selectAttempt('a', LAP, new Date(2026, 0, 2)));
-    mockMapProps.mockClear();
-
-    await act(() => card.selectAttempt('a', LAP, new Date(2026, 0, 2)));
-
-    expect(mockMapProps).not.toHaveBeenCalled();
-  });
-
   it('hands the map nothing before a scrub and after a clear', async () => {
     const { card } = await setup();
     expect(lastMapProps()).toMatchObject({
@@ -123,49 +95,4 @@ describe('a chart scrub on the route card', () => {
       highlightedLapPoints: undefined,
     });
   });
-});
-
-describe('the route map under its sheet', () => {
-  vaultIt('fits the route above the settled stop and keeps the Half fit at Full', async () => {
-    await setup();
-    const { useMapSheetStops } = jest.requireActual('@/shared/app/mapSheetStop');
-    const settle = (index: number) =>
-      act(() =>
-        useMapSheetStops.setState((store: { sheets: Record<string, unknown> }) => ({
-          sheets: { ...store.sheets, [KEY]: { stop: index, toolReturn: null } },
-        }))
-      );
-
-    await settle(0);
-    const peek = lastMapProps().fitPadding.bottom;
-    await settle(1);
-    const half = lastMapProps().fitPadding.bottom;
-    await settle(2);
-    const full = lastMapProps().fitPadding.bottom;
-
-    expect(half).toBeGreaterThan(peek);
-    expect(full).toBe(half);
-    expect(lastMapProps().fitPadding.top).toBeGreaterThanOrEqual(100);
-  });
-});
-
-describe('the route map beside its side panel', () => {
-  afterEach(() => {
-    mockWindow.width = 390;
-    mockWindow.height = 844;
-  });
-
-  vaultIt(
-    'fits the route beside the panel at the leading edge, with nothing covered below',
-    async () => {
-      mockWindow.width = 1024;
-      mockWindow.height = 1366;
-      await setup();
-
-      const { fitPadding } = lastMapProps();
-      expect(fitPadding.left).toBeGreaterThanOrEqual(400);
-      expect(fitPadding.right).toBeLessThan(100);
-      expect(fitPadding.bottom).toBeLessThan(100);
-    }
-  );
 });

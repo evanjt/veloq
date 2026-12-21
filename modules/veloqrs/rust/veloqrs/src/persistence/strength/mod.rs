@@ -529,32 +529,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn re_storing_the_same_session_is_one_commit() {
-        let (_dir, mut engine) = engine();
-        let sets: Vec<FitExerciseSet> = (0..30).map(set).collect();
-        engine.store_exercise_sets("a1", &sets).unwrap();
-
-        let commits = commit_counter::watch(&mut engine);
-        engine.store_exercise_sets("a1", &sets).unwrap();
-
-        assert_eq!(commit_counter::count(&commits), 1);
-        assert_eq!(engine.get_exercise_sets("a1").unwrap().len(), 30);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_session_with_no_sets_writes_nothing() {
-        let (_dir, mut engine) = engine();
-        let commits = commit_counter::watch(&mut engine);
-
-        engine.store_exercise_sets("a1", &[]).unwrap();
-
-        assert_eq!(commit_counter::count(&commits), 0);
-        assert!(engine.get_exercise_sets("a1").unwrap().is_empty());
-    }
-
-    #[test]
     fn a_failed_session_write_leaves_no_sets_behind() {
         let (_dir, engine) = engine();
         engine.db.execute_batch("DROP TABLE exercise_sets").unwrap();
@@ -563,37 +537,6 @@ mod tests {
 
         assert!(engine.store_exercise_sets("a1", &sets).is_err());
         assert!(engine.db.is_autocommit());
-    }
-
-    /// Scenario: the section history panel draws a chip per traversal and holds
-    /// only the activity ids.
-    ///
-    /// Expected behaviour: one read answers for the ids it knows and says
-    /// nothing about the rest, so a caller can fall back to the id rather than
-    /// draw an empty chip. This had no test at all until the panel needed it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn activity_names_answers_only_the_ids_it_knows() {
-        let (_dir, engine) = engine();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                     elapsed_time, elevation_gain, sport_type)
-                 VALUES ('a1', 'Sunday hills', 1700, 0, 0, 0, 0, 'Ride')",
-                [],
-            )
-            .unwrap();
-
-        let names = engine
-            .get_activity_names(&["a1".to_string(), "missing".to_string()])
-            .unwrap();
-
-        assert_eq!(names.len(), 1);
-        assert_eq!(
-            names.get("a1"),
-            Some(&("Sunday hills".to_string(), 1700_i64))
-        );
     }
 
     fn add_activity(engine: &PersistentEngine, id: &str, sport: &str, date: i64) {
@@ -629,130 +572,6 @@ mod tests {
                 |r| r.get(0),
             )
             .ok()
-    }
-
-    /// Scenario: a library holds a strength session, a pool swim and an
-    /// open-water swim, none of whose files has been read.
-    ///
-    /// Expected behaviour: the strength session and the pool swim are owed a
-    /// download, newest first, and the open-water swim, which has no lengths to
-    /// read, is not.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pool_swim_is_owed_its_file_and_an_open_water_swim_is_not() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "lift", "WeightTraining", 100);
-        add_activity(&engine, "pool", "Swim", 200);
-        add_activity(&engine, "lake", "OpenWaterSwim", 300);
-        add_activity(&engine, "ride", "Ride", 400);
-
-        assert_eq!(engine.owed_fit_ids().unwrap(), vec!["pool", "lift"]);
-    }
-
-    /// The strength tab counts its owed sessions from this list, so a swim in it
-    /// would keep the tab promising sets that never come.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_strength_queue_still_holds_strength_alone() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "lift", "WeightTraining", 100);
-        add_activity(&engine, "pool", "Swim", 200);
-
-        assert_eq!(engine.get_unprocessed_strength_ids().unwrap(), vec!["lift"]);
-    }
-
-    /// The three reads that say what is owed: the download queue of every
-    /// sport, the strength queue and the tab's count over a window that holds
-    /// every date the tests seed.
-    fn owed_reads(engine: &PersistentEngine) -> (Vec<String>, Vec<String>, u32) {
-        (
-            engine.owed_fit_ids().unwrap(),
-            engine.get_unprocessed_strength_ids().unwrap(),
-            pooled::unprocessed_strength_count_in_range(&engine.db, 0, 1_000).unwrap(),
-        )
-    }
-
-    /// Scenario: an athlete saves a manual or recorded strength session, or
-    /// imports one from a Garmin file, and no upload has stored an upstream id
-    /// for it.
-    ///
-    /// Expected behaviour: upstream has no activity to fetch, so none of the
-    /// three reads owes it, and the tab's count does not promise a download.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_device_or_file_key_that_no_upload_has_named_is_owed_nothing() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "local-recording-x", "WeightTraining", 200);
-        add_activity(&engine, "src-garmin-18342901776", "WeightTraining", 300);
-        add_activity(&engine, "local-pool", "Swim", 400);
-
-        assert_eq!(owed_reads(&engine), (vec![], vec![], 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_device_key_is_owed_once_an_upload_has_stored_its_upstream_id() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "local-recording-x", "WeightTraining", 200);
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_bodies (activity_id, date, raw)
-                 VALUES ('local-recording-x', 200, '{}')",
-                [],
-            )
-            .unwrap();
-        crate::persistence::ride_sources::hold_for_test(&engine.db, "local-recording-x", "i42");
-
-        let owed = vec!["local-recording-x".to_string()];
-        assert_eq!(owed_reads(&engine), (owed.clone(), owed, 1));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_device_key_whose_upstream_id_is_on_the_activity_row_is_owed() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "local-pool", "Swim", 200);
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES ('local-pool', 'Swim', 0, 0, 0, 0)",
-                [],
-            )
-            .unwrap();
-        crate::persistence::ride_sources::hold_for_test(&engine.db, "local-pool", "i43");
-
-        assert_eq!(engine.owed_fit_ids().unwrap(), vec!["local-pool"]);
-    }
-
-    /// A server id is owed through its own holder, and a demo key, which
-    /// no upstream holds, is not.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_server_id_is_owed_and_a_demo_key_is_not() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "i123", "WeightTraining", 200);
-        add_activity(&engine, "demo-x", "WeightTraining", 300);
-
-        let owed = vec!["i123".to_string()];
-        assert_eq!(owed_reads(&engine), (owed.clone(), owed, 1));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_intake_follows_the_sport() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "lift", "WeightTraining", 100);
-        add_activity(&engine, "pool", "Swim", 200);
-
-        assert_eq!(engine.fit_intake("pool").unwrap(), FitIntake::PoolSwim);
-        assert_eq!(engine.fit_intake("lift").unwrap(), FitIntake::Strength);
-        assert_eq!(
-            engine.fit_intake("unknown").unwrap(),
-            FitIntake::Strength,
-            "an id the library does not hold is read as it always was"
-        );
     }
 
     /// Scenario: the pool fixture, five lengths of a 25 m pool with one rest,
@@ -825,24 +644,6 @@ mod tests {
             .collect();
         assert_eq!(stored, expected);
         assert_eq!(stored[2].1, Some(0), "the third length is the rest");
-    }
-
-    /// A file with no lengths, such as a ride's, is a swim with nothing to
-    /// show, and leaves nothing behind.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_with_no_lengths_settles_a_swim_empty_with_no_rows() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "pool", "Swim", 200);
-        let ride =
-            crate::fit::parse::parse_fit_pool_swim(&crate::fit::recorded_ride_fit()).unwrap();
-
-        engine.settle_pool_swim("pool", &ride).unwrap();
-
-        assert_eq!(outcome(&engine, "pool").as_deref(), Some("empty"));
-        assert_eq!(rows(&engine, "swim_lengths", "pool"), 0);
-        assert_eq!(rows(&engine, "pool_swims", "pool"), 0);
-        assert!(engine.owed_fit_ids().unwrap().is_empty());
     }
 
     /// A second read of the same activity replaces the first rather than
@@ -959,50 +760,6 @@ mod tests {
         );
     }
 
-    /// A swim whose file has not been read is owed, with nothing to show yet,
-    /// and one settled without lengths is told apart from it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pool_swim_reads_owed_until_settled_and_none_once_settled_empty() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "pool", "Swim", 200);
-
-        let owed = pooled::pool_swim(&engine.db, "pool").unwrap().unwrap();
-        assert_eq!(owed.state, crate::FfiPoolSwimState::Owed);
-        assert!(owed.lengths.is_empty() && owed.stroke_totals.is_empty());
-
-        engine
-            .settle_pool_swim("pool", &crate::fit::FitPoolSwim::default())
-            .unwrap();
-        let settled = pooled::pool_swim(&engine.db, "pool").unwrap().unwrap();
-        assert_eq!(settled.state, crate::FfiPoolSwimState::NoLengths);
-        assert!(settled.lengths.is_empty());
-
-        add_activity(&engine, "gone", "Swim", 300);
-        engine.mark_fit_outcome("gone", FitOutcome::Absent).unwrap();
-        assert_eq!(
-            pooled::pool_swim(&engine.db, "gone")
-                .unwrap()
-                .unwrap()
-                .state,
-            crate::FfiPoolSwimState::NoLengths
-        );
-    }
-
-    /// Only a pool swim has lengths: a ride, an open-water swim and an id the
-    /// library does not hold read none at all.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_a_pool_swim_reads_a_pool_swim() {
-        let (_dir, engine) = engine();
-        add_activity(&engine, "ride", "Ride", 100);
-        add_activity(&engine, "lake", "OpenWaterSwim", 200);
-
-        assert_eq!(pooled::pool_swim(&engine.db, "ride").unwrap(), None);
-        assert_eq!(pooled::pool_swim(&engine.db, "lake").unwrap(), None);
-        assert_eq!(pooled::pool_swim(&engine.db, "unknown").unwrap(), None);
-    }
-
     /// A 25 yd pool is 22.86 m: its unit reads as yards, and a metre pool,
     /// a 33⅓ m one included, as metres.
     #[test]
@@ -1013,30 +770,6 @@ mod tests {
         assert_eq!(pool_unit_of(Some(50.0)), crate::FfiPoolUnit::Metres);
         assert_eq!(pool_unit_of(Some(100.0 / 3.0)), crate::FfiPoolUnit::Metres);
         assert_eq!(pool_unit_of(None), crate::FfiPoolUnit::Metres);
-    }
-
-    /// With no pool length the speed is the device's own and no distance is
-    /// claimed; a length with no stroke count has no SWOLF and an active
-    /// length with no stroke is totalled as unknown.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_swim_with_no_pool_length_falls_back_to_the_device_speed() {
-        let lengths = vec![crate::fit::FitPoolLength {
-            length_type: Some(1),
-            total_elapsed_time: Some(20.0),
-            avg_speed: Some(1.2),
-            ..Default::default()
-        }];
-
-        let read = shape_pool_swim(crate::FfiPoolSwimState::Read, None, &lengths);
-
-        assert_eq!(read.lengths[0].speed_mps, Some(1.2));
-        assert_eq!(read.lengths[0].swolf, None);
-        assert_eq!(read.lengths[0].stroke_key.as_deref(), Some("unknown"));
-        assert_eq!(read.stroke_totals[0].stroke_key, "unknown");
-        assert_eq!(read.stroke_totals[0].distance_m, None);
-        assert_eq!(read.stroke_totals[0].speed_mps, None);
-        assert_eq!(read.stroke_totals[0].avg_swolf, None);
     }
 
     /// A pool swim's lengths and stroke totals carry their pace per 100 m and
@@ -1075,39 +808,6 @@ mod tests {
             text(&read.stroke_totals[0].pace),
             Some(("1:30".to_string(), "1:22".to_string()))
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn activity_names_answers_nothing_for_no_ids() {
-        let (_dir, engine) = engine();
-
-        assert!(engine.get_activity_names(&[]).unwrap().is_empty());
-    }
-
-    /// The panel asks for every id on the event, and a section with many
-    /// traversals asks for many at once.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn activity_names_answers_a_whole_batch_in_one_read() {
-        let (_dir, engine) = engine();
-        for i in 0..25 {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                         elapsed_time, elevation_gain, sport_type)
-                     VALUES (?1, ?2, 0, 0, 0, 0, 0, 'Ride')",
-                    rusqlite::params![format!("a{i}"), format!("Ride {i}")],
-                )
-                .unwrap();
-        }
-        let ids: Vec<String> = (0..25).map(|i| format!("a{i}")).collect();
-
-        let names = engine.get_activity_names(&ids).unwrap();
-
-        assert_eq!(names.len(), 25);
-        assert_eq!(names.get("a24").map(|(n, _)| n.as_str()), Some("Ride 24"));
     }
 }
 

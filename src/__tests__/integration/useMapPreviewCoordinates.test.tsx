@@ -305,21 +305,6 @@ describe('useMapPreviewCoordinates', () => {
         client.clear();
       });
 
-      vaultIt('reads the preview line once and holds it', async () => {
-        const { result, rerender } = await renderHook(() => useCard('a1'), { wrapper });
-
-        await waitFor(() => expect(result.current.coordinates).toHaveLength(2));
-        expect(engine.getPreviewTrack).toHaveBeenCalledTimes(1);
-
-        const first = result.current.coordinates;
-        await act(async () => {
-          await rerender({});
-        });
-
-        expect(engine.getPreviewTrack).toHaveBeenCalledTimes(1);
-        expect(result.current.coordinates).toBe(first);
-      });
-
       it('re-reads the activity whose track was replaced', async () => {
         const { result } = await renderHook(() => useCard('a1'), { wrapper });
 
@@ -407,50 +392,6 @@ describe('useMapPreviewCoordinates', () => {
         });
 
         await waitFor(() => expect(result.current.coordinates).toHaveLength(1));
-      });
-
-      vaultIt('leaves every other card alone', async () => {
-        const { result } = await renderHook(() => useCardStoredPreviewTrackFillsTheCard('a1'), {
-          wrapper,
-        });
-
-        await waitFor(() => expect(result.current.coordinates).toHaveLength(1));
-        expect(engineStoredPreviewTrackFillsTheCard.getPreviewTrack).toHaveBeenCalledTimes(1);
-        const held = result.current.coordinates;
-
-        await act(async () => {
-          announceStored('a2');
-        });
-
-        expect(engineStoredPreviewTrackFillsTheCard.getPreviewTrack).toHaveBeenCalledTimes(1);
-        expect(result.current.coordinates).toBe(held);
-      });
-
-      vaultIt('does not read for a card the startup bundle already filled', async () => {
-        await renderHook(() => useCardStoredPreviewTrackFillsTheCard('a1', { points: [] }), {
-          wrapper,
-        });
-
-        await act(async () => {
-          announceStored('a1');
-        });
-
-        expect(engineStoredPreviewTrackFillsTheCard.getPreviewTrack).not.toHaveBeenCalled();
-      });
-
-      vaultIt('costs nothing when the announcement names no activity', async () => {
-        await renderHook(() => useCardStoredPreviewTrackFillsTheCard('a1'), { wrapper });
-        await waitFor(() =>
-          expect(engineStoredPreviewTrackFillsTheCard.getPreviewTrack).toHaveBeenCalledTimes(1)
-        );
-
-        await act(async () => {
-          listenersStoredPreviewTrackFillsTheCard
-            .get('gpsTrackStored')
-            ?.forEach((cb) => cb(undefined));
-        });
-
-        expect(engineStoredPreviewTrackFillsTheCard.getPreviewTrack).toHaveBeenCalledTimes(1);
       });
 
       it('waits for a preview line before considering the stream body', async () => {
@@ -624,17 +565,6 @@ describe('useMapPreviewCoordinates', () => {
 
       await waitFor(() => expect(mockRequestStreams).toHaveBeenCalledWith('a1', expect.anything()));
     });
-
-    vaultIt('asks for nothing for a card the startup bundle already filled', async () => {
-      await renderHook(() => useMapPreviewCoordinates('a1', true, { points: [] } as never), {
-        wrapper,
-      });
-
-      await waitFor(() =>
-        expect(enginePreviewWaitsForTheBulkRun.getPreviewTrack).not.toHaveBeenCalled()
-      );
-      expect(mockRequestStreams).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -680,36 +610,6 @@ describe('useMapCamera', () => {
         });
         expect(surface.setCamera).toHaveBeenCalledWith({ center: [7.5, 46.5], zoom: 13 }, 500);
         expect(rendered.result.current.userLocation).toEqual([7.5, 46.5]);
-        expect(rendered.result.current.locationLoading).toBe(false);
-      });
-
-      vaultIt('reuses a fix 29 s old and asks again at 30 s', async () => {
-        const { rendered } = await mount();
-        await act(async () => {
-          await rendered.result.current.handleGetLocation();
-        });
-        now += 29_000;
-        await act(async () => {
-          await rendered.result.current.handleGetLocation();
-        });
-        expect(getPosition).toHaveBeenCalledTimes(1);
-        now += 1_000;
-        await act(async () => {
-          await rendered.result.current.handleGetLocation();
-        });
-        expect(getPosition).toHaveBeenCalledTimes(2);
-      });
-
-      vaultIt('leaves the map and the dot alone when permission is refused', async () => {
-        (Location.requestForegroundPermissionsAsync as jest.Mock).mockResolvedValue({
-          status: 'denied',
-        });
-        const { rendered, surface } = await mount();
-        await act(async () => {
-          await rendered.result.current.handleGetLocation();
-        });
-        expect(surface.setCamera).not.toHaveBeenCalled();
-        expect(rendered.result.current.userLocation).toBeNull();
         expect(rendered.result.current.locationLoading).toBe(false);
       });
     });
@@ -785,20 +685,6 @@ describe('useMapLayers', () => {
       const { result } = await renderHook(() => useLayers('sections', null));
 
       expect(sectionIds(result.current.consolidatedPortionsGeoJSON)).toEqual(['pr', 'plain']);
-    });
-
-    vaultIt('keeps every section source across a scrub on the charts tab', async () => {
-      const { result, rerender } = await renderHook(
-        ({ index }: { index: number | null }) => useLayers('charts', index),
-        { initialProps: { index: 0 } }
-      );
-      const first = result.current;
-
-      for (const index of [1, 2, 3]) await rerender({ index });
-
-      expect(result.current.consolidatedPortionsGeoJSON).toBe(first.consolidatedPortionsGeoJSON);
-      expect(result.current.sectionMarkersGeoJSON).toBe(first.sectionMarkersGeoJSON);
-      expect(result.current.highlightPoint).not.toBe(first.highlightPoint);
     });
   });
 

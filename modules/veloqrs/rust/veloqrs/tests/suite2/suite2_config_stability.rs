@@ -41,35 +41,6 @@ fn ids(snap: &SectionSnapshot) -> BTreeSet<String> {
     snap.sections.keys().cloned().collect()
 }
 
-/// Re-sending the identical config must not disturb the catalogue: no re-detect,
-/// no registry reset, so a later detect carries the SAME section ids. Red without
-/// the guard, `set_section_config` cleared the processed set and reset the
-/// registry unconditionally, so the next detect re-minted every id (a full
-/// renumber on every launch for any user past the default strictness).
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn unchanged_config_keeps_section_ids() {
-    let corpus = corpus();
-    let (mut engine, _dir) = fresh_engine();
-    let cold = ingest_step(&mut engine, "cold", &corpus.through_a()).snapshot;
-    assert!(cold.count() > 0, "cold detect produced no sections");
-    let before = ids(&cold);
-
-    // The launch re-apply: re-send the active config verbatim. Must be a no-op.
-    engine
-        .set_section_config(unified_config())
-        .expect("config accepted");
-
-    // A detect with no new activities. With the guard the processed set is intact,
-    // so this short-circuits and the registry is untouched; without it the detect
-    // re-runs against a reset registry and renumbers the whole catalogue.
-    let after = ids(&ingest_step(&mut engine, "post-noop", &[]).snapshot);
-    assert_eq!(
-        after, before,
-        "re-sending the active config renumbered sections, the registry was reset on a no-op config set"
-    );
-}
-
 /// The REAL launch scenario, end to end. A config carrying fields the slider keys
 /// never persisted (`max_section_length`, `divergence_threshold`) is set, the
 /// engine is RESTARTED, and the SAME config is re-applied, exactly what

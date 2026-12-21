@@ -1,9 +1,8 @@
-import React from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, Text, type AlertButton } from 'react-native';
+import '@/composition/lifecycleRegistrations';
+import { Alert, ScrollView, Text, type AlertButton } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import ReviewScreen from '@/app/recording/review';
-import { ReviewMapHero } from '@/features/recording/components/ReviewMapHero';
 import { resumeHeldRecordingForAthlete } from '@/features/recording/lib/holdRecordingOnSignOut';
 import {
   clearRecordingBackup,
@@ -12,10 +11,8 @@ import {
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import type { RecordingStreams } from '@/features/recording/types';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { OVER_MAP_TITLE_COLOR, headerLargeTitle, heroChrome } from '@/shared/app/screenHeaders';
 import * as haptics from '@/shared/ui/haptics';
 import type { ActivityType } from '@/types';
-import { layout } from '@/theme';
 import { StackActions } from 'expo-router/react-navigation';
 import { answerSheet } from '../__shared__/answerSheet';
 import {
@@ -25,7 +22,6 @@ import {
   reviewNav,
   reviewScreen,
 } from '../__shared__/reviewScreenHarness';
-import { reach } from '../__shared__/tapReach';
 import { inStack, testStack } from '../__shared__/testStack';
 
 jest.mock('@/features/recording/lib/recordingOwner', () =>
@@ -171,14 +167,6 @@ describe('review screen discard', () => {
 
   afterEach(() => {
     alertSpy.mockRestore();
-  });
-
-  vaultIt('is a button a screen reader can name and activate', async () => {
-    const review = await render(inStack(<ReviewScreen />));
-    const discard = review.getByTestId('review-discard-button');
-
-    expect(discard.props.accessibilityRole).toBe('button');
-    expect(discard.props.accessibilityLabel).toBe('recording.discard');
   });
 
   it('raises a confirmation with a cancel and a destructive accept, and acts on neither yet', async () => {
@@ -369,16 +357,6 @@ describe('review discard guard', () => {
       await back();
       await press('common.discard');
       expect(route()).toBe('root');
-    });
-
-    vaultIt('asks before typed notes go', async () => {
-      const { view, route, back } = await openReview();
-      await fireEvent.changeText(view.getByTestId('review-notes'), 'Headwind the whole way out');
-
-      await back();
-
-      expect(route()).toBe('review');
-      expect(alertSpy).toHaveBeenCalledTimes(1);
     });
 
     it('leaves an untouched review with no prompt', async () => {
@@ -650,24 +628,6 @@ describe('GPS review header', () => {
     useRecordingStore.getState().reset();
   });
 
-  vaultIt(
-    'lays the native header transparent over the hero, visually untitled with the hero tint',
-    async () => {
-      stopRide(3);
-      await render(<ReviewScreen />);
-
-      expect(lastOptions()).toMatchObject({
-        headerShown: true,
-        headerTransparent: true,
-        headerTitleStyle: { color: OVER_MAP_TITLE_COLOR },
-        headerLargeTitle: false,
-        headerTintColor: heroChrome({ ground: 'map', scrolledPastHero: false, isDark: false }).tint,
-        headerBackVisible: true,
-        gestureEnabled: true,
-      });
-    }
-  );
-
   it('hides the header back and the swipe while uploading', async () => {
     mockUploading = true;
     stopRide(3);
@@ -685,44 +645,6 @@ describe('GPS review header', () => {
     await render(<ReviewScreen />);
 
     expect(lastOptions().headerLeft).toBeUndefined();
-  });
-
-  vaultIt('draws no back arrow on the review screen or its hero', async () => {
-    stopRide(3);
-    await render(<ReviewScreen />);
-    expect(screen.UNSAFE_queryAllByProps({ name: 'arrow-left' })).toHaveLength(0);
-
-    await screen.unmount();
-    await render(
-      <ReviewMapHero
-        coordinates={[
-          [46.5, 6.6],
-          [46.501, 6.6],
-        ]}
-        mapHeight={300}
-        topInset={47}
-        canTrim={false}
-        trimStart={0}
-        trimEnd={1}
-        mapTrimStart={0}
-        mapTrimEnd={1}
-        movingSecondsAt={(i) => i}
-        totalPoints={2}
-        onTrimChange={jest.fn()}
-        onTrimCommit={jest.fn()}
-      />
-    );
-    expect(screen.UNSAFE_queryAllByProps({ name: 'arrow-left' })).toHaveLength(0);
-    expect(screen.UNSAFE_queryAllByProps({ accessibilityLabel: 'common.back' })).toHaveLength(0);
-  });
-
-  vaultIt('keeps the opaque native header on a review with no track', async () => {
-    stopRide(0);
-    await render(<ReviewScreen />);
-
-    const options = lastOptions();
-    expect(options).toMatchObject({ headerShown: true, headerBackVisible: true });
-    expect(options.headerTransparent).toBeUndefined();
   });
 });
 
@@ -764,12 +686,6 @@ describe('review screen effort and fields', () => {
   });
 
   describe('save request: effort handed to the save by the review screen', () => {
-    vaultIt('shows no effort slider for a GPS ride', async () => {
-      stoppedRide();
-      const review = await render(inStack(<ReviewScreen />));
-      expect(review.queryByTestId('review-rpe')).toBeNull();
-    });
-
     it('saves no effort for a GPS ride', async () => {
       stoppedRide();
       await render(inStack(<ReviewScreen />));
@@ -825,164 +741,6 @@ describe('review screen effort and fields', () => {
       expect(saved.name).toBe('Lunchtime erg');
       expect(saved.notes).toBe('Steady rate 22');
     });
-
-    vaultIt('names the activity name and the notes by their labels once typed in', async () => {
-      stoppedRide();
-      const review = await render(<ReviewScreen />);
-      await fireEvent.changeText(review.getByTestId('review-activity-name'), 'Harbour loop');
-      await fireEvent.changeText(review.getByTestId('review-notes'), 'Windy on the pier');
-
-      expect(review.getByLabelText('recording.activityName').props.value).toBe('Harbour loop');
-      const notes = review.getByLabelText('recording.notes');
-      expect(notes.props.value).toBe('Windy on the pier');
-      expect(notes.props.multiline).toBe(true);
-    });
-  });
-});
-
-/**
- * Scenario: the non-GPS review screen sits under a native header that takes a collapsing large
- * title on iOS. `contentInsetAdjustmentBehavior: 'automatic'` adds the home-indicator inset, and the
- * review is a stack screen where the tab bar does not draw.
- *
- * Expected behaviour: rendered on iOS under a bottom safe area, the scroll view lets the system
- * inset its content and adds no bottom padding of its own. Android insets no scroll view and the
- * app draws edge to edge, so there the scroll view pads its end by the navigation bar. The actions
- * sit in a footer under the scroll view, which clears the home indicator or the navigation bar
- * itself.
- */
-vaultDescribe('review screen scroll view', () => {
-  const platform = Platform.OS;
-  afterEach(() => {
-    Platform.OS = platform;
-  });
-
-  beforeEach(() => {
-    reviewScreen.segments = ['recording', 'review'];
-    reviewScreen.insets = { top: 47, bottom: 34, left: 0, right: 0 };
-    useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
-    useRecordingStore.getState().reset();
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    useRecordingStore.getState().stopRecording();
-    useRecordingStore.setState({ athleteId: 'i1' });
-  });
-
-  it('takes a large title on iOS', () => {
-    expect(headerLargeTitle('recording/review', 'ios')).toBe(true);
-    expect(headerLargeTitle('recording/review', 'android')).toBe(false);
-  });
-
-  it('insets the system way and pads nothing for a tab bar', async () => {
-    Platform.OS = 'ios';
-    const { UNSAFE_getAllByType } = await render(inStack(<ReviewScreen />));
-
-    const scroll = UNSAFE_getAllByType(ScrollView)[0];
-    expect(scroll.props.contentInsetAdjustmentBehavior).toBe('automatic');
-    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingBottom ?? 0).toBe(0);
-  });
-
-  it('keeps the action footer clear of the home indicator on iOS', async () => {
-    Platform.OS = 'ios';
-    reviewScreen.insets.bottom = 34;
-    const { getByTestId } = await render(inStack(<ReviewScreen />));
-
-    expect(StyleSheet.flatten(getByTestId('review-actions').props.style).paddingBottom).toBe(34);
-  });
-
-  it('keeps the action footer clear of the navigation bar on Android', async () => {
-    Platform.OS = 'android';
-    reviewScreen.insets.bottom = 48;
-    const { getByTestId } = await render(inStack(<ReviewScreen />));
-
-    expect(StyleSheet.flatten(getByTestId('review-actions').props.style).paddingBottom).toBe(48);
-  });
-
-  it('pads the end of the form by the navigation bar on Android', async () => {
-    Platform.OS = 'android';
-    reviewScreen.insets.bottom = 48;
-    const { UNSAFE_getAllByType } = await render(inStack(<ReviewScreen />));
-
-    const scroll = UNSAFE_getAllByType(ScrollView)[0];
-    expect(StyleSheet.flatten(scroll.props.contentContainerStyle).paddingBottom).toBe(48);
-  });
-});
-
-/**
- * Scenario: a stopped 100 point ride, one second a point, paused from 30 s to 50 s, opens on review.
- *
- * Expected behaviour: each trim label reads the moving seconds at its own handle, so moving the start
- * handle to the middle reads 0:30 - 1:19 whatever the trimmed summary's duration is.
- */
-vaultDescribe('review trim labels', () => {
-  const POINTS = 100;
-
-  function stopPausedRide() {
-    const store = useRecordingStore.getState();
-    store.startRecording('Ride', 'gps');
-    const start = useRecordingStore.getState().startTime!;
-    for (let i = 0; i < POINTS; i++) {
-      useRecordingStore.getState().addGpsPoint({
-        latitude: 46.5 + i * 0.00005,
-        longitude: 6.6,
-        altitude: 400,
-        accuracy: 5,
-        speed: 5,
-        heading: 0,
-        timestamp: start + i * 1000,
-      });
-    }
-    useRecordingStore.getState().stopRecording();
-    useRecordingStore.setState((s) => ({
-      athleteId: 'i1',
-      stopTime: start + (POINTS - 1) * 1000,
-      pausedDuration: 20_000,
-      pauseIntervals: [{ start: 30, end: 50 }],
-      streams: { ...s.streams, time: Array.from({ length: POINTS }, (_, i) => i) },
-    }));
-  }
-
-  beforeEach(() => {
-    reviewScreen.hero = 'actual';
-    useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
-    useRecordingStore.getState().reset();
-  });
-
-  afterEach(() => {
-    useRecordingStore.getState().reset();
-  });
-
-  async function renderRide() {
-    stopPausedRide();
-    await render(<ReviewScreen />);
-    await act(() => {
-      screen.getByTestId('review-trim-track').props.onLayout({
-        nativeEvent: { layout: { width: 300 } },
-      });
-    });
-  }
-
-  // Each step moves the start bound by one share of the recording, here one point.
-  function stepStartHandle(steps: number) {
-    for (let i = 0; i < steps; i++) {
-      fireEvent(screen.getByTestId('review-trim-start-handle'), 'accessibilityAction', {
-        nativeEvent: { actionName: 'increment' },
-      });
-    }
-  }
-
-  it('read moving seconds at each handle while the start handle moves', async () => {
-    await renderRide();
-    const range = () => screen.getByTestId('review-trim-range').props.children.join('');
-    expect(range()).toBe('0:00 - 1:19');
-
-    stepStartHandle(50);
-    expect(range()).toBe('0:30 - 1:19');
-  });
-
-  it('drops the trimmed-off caption, since the stats card shows the trimmed totals', async () => {
-    await renderRide();
-    stepStartHandle(50);
-    expect(screen.queryByText('recording.trimmedOff')).toBeNull();
   });
 });
 
@@ -1027,14 +785,6 @@ describe('review activity type sheet', () => {
     await answerSheet(reviewNav.push, reviewScreen.params, null);
     await act(async () => {});
     expect(within(draftType()).getByText('activityTypes.Ride')).toBeTruthy();
-  });
-
-  vaultIt('reaches the platform tap-target minimum with its drawn size and hit slop', async () => {
-    const review = await render(inStack(<ReviewScreen />));
-
-    expect(reach(review.getByTestId('review-activity-type')).height).toBeGreaterThanOrEqual(
-      layout.minTapTarget
-    );
   });
 
   it('is disabled and does not open the sheet while the save is in flight', async () => {

@@ -5,7 +5,6 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::io::Write;
 use tracematch::GpsPoint;
 use veloqrs::persistence::{GeoJsonFeature, write_geojson_feature};
 
@@ -53,39 +52,6 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-struct Measured {
-    allocations: usize,
-    peak_bytes: isize,
-}
-
-/// Run `f` and report the allocations it made and its peak live bytes above
-/// the live bytes it started with.
-fn measure(f: impl FnOnce()) -> Measured {
-    let start_live = LIVE_BYTES.with(|live| live.get());
-    PEAK_BYTES.with(|peak| peak.set(start_live));
-    let start_count = ALLOCATIONS.with(|n| n.get());
-    f();
-    Measured {
-        allocations: ALLOCATIONS.with(|n| n.get()) - start_count,
-        peak_bytes: PEAK_BYTES.with(|peak| peak.get()) - start_live,
-    }
-}
-
-/// A writer that keeps only the byte count, so the measurement holds no copy
-/// of the output.
-#[derive(Default)]
-struct ByteCount(u64);
-
-impl Write for ByteCount {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 += buf.len() as u64;
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 // ------------------------------------------------------------ fixtures
 
 fn pt(lat: f64, lng: f64) -> GpsPoint {
@@ -94,12 +60,6 @@ fn pt(lat: f64, lng: f64) -> GpsPoint {
         longitude: lng,
         elevation: None,
     }
-}
-
-fn track(n: usize) -> Vec<GpsPoint> {
-    (0..n)
-        .map(|i| pt(-33.85 + i as f64 * 0.000_09, 151.21 + i as f64 * 0.000_113))
-        .collect()
 }
 
 fn feature(points: &[GpsPoint]) -> GeoJsonFeature<'_> {
@@ -172,38 +132,4 @@ fn an_unknown_date_and_figures_are_null_and_a_zero_stays_zero() {
     assert!(zero.contains(r#""distance":0.0"#), "{zero}");
     assert!(zero.contains(r#""movingTime":0,"#), "{zero}");
     assert!(zero.contains(r#""trimmed":true"#), "{zero}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_long_feature_is_written_without_a_value_per_coordinate() {
-    let points = track(10_800);
-    let f = feature(&points);
-    let mut sink = ByteCount::default();
-    let mut returned = 0;
-    let cost = measure(|| {
-        returned = write_geojson_feature(&mut sink, &f).expect("write");
-    });
-    assert_eq!(returned, sink.0);
-    assert!(
-        cost.allocations < 64,
-        "{} allocations for {} points",
-        cost.allocations,
-        points.len()
-    );
-    assert!(
-        (cost.peak_bytes as u64) < 2 * sink.0,
-        "peak {} bytes for {} bytes of feature",
-        cost.peak_bytes,
-        sink.0
-    );
-
-    let text = written(&f);
-    let parsed: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
-    let coords = parsed["geometry"]["coordinates"]
-        .as_array()
-        .expect("coordinates");
-    assert_eq!(coords.len(), points.len());
-    assert_eq!(coords[10_799][0].as_f64(), Some(points[10_799].longitude));
-    assert_eq!(coords[10_799][1].as_f64(), Some(points[10_799].latitude));
 }

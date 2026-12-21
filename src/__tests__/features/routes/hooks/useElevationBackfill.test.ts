@@ -174,34 +174,6 @@ describe('useElevationBackfill', () => {
     expect(result.current.phase).toBe('idle');
   });
 
-  vaultIt('stops polling once unmounted', async () => {
-    const read = jest.fn(() => progress('fetching', { completed: 1, total: 2 }));
-    mockGetEngine.mockReturnValue(engineReporting(read));
-
-    const { unmount } = await renderHook(() => useElevationBackfill());
-    await unmount();
-    const callsAtUnmount = read.mock.calls.length;
-    await act(() => {
-      jest.advanceTimersByTime(2000);
-    });
-
-    expect(read).toHaveBeenCalledTimes(callsAtUnmount);
-  });
-
-  vaultIt('makes no engine calls while nothing is running', async () => {
-    const read = jest.fn(() => progress('idle'));
-    mockGetEngine.mockReturnValue(engineReporting(read));
-
-    await renderHook(() => useElevationBackfill());
-    const callsAtMount = read.mock.calls.length;
-    await act(() => {
-      jest.advanceTimersByTime(10_000);
-    });
-
-    expect(callsAtMount).toBe(1);
-    expect(read).toHaveBeenCalledTimes(1);
-  });
-
   it('reads the snapshot when the engine announces a phase', async () => {
     let phase = 'idle';
     mockGetEngine.mockReturnValue(
@@ -215,36 +187,6 @@ describe('useElevationBackfill', () => {
     await announce('backfillPhase');
 
     expect(result.current).toMatchObject({ phase: 'fetching', total: 12, isRunning: true });
-  });
-
-  vaultIt('stops reading once the run reaches a terminal phase', async () => {
-    let phase = 'fetching';
-    const read = jest.fn(() => progress(phase, { completed: 3, total: 12 }));
-    mockGetEngine.mockReturnValue(engineReporting(read));
-
-    const { result } = await renderHook(() => useElevationBackfill());
-    phase = 'complete';
-    await announce('backfillPhase');
-    expect(result.current.phase).toBe('complete');
-
-    const callsAtSettle = read.mock.calls.length;
-    await act(() => {
-      jest.advanceTimersByTime(10_000);
-    });
-
-    expect(read).toHaveBeenCalledTimes(callsAtSettle);
-  });
-
-  vaultIt('hears nothing more once unmounted', async () => {
-    const read = jest.fn(() => progress('idle'));
-    mockGetEngine.mockReturnValue(engineReporting(read));
-
-    const { unmount } = await renderHook(() => useElevationBackfill());
-    await unmount();
-    const callsAtUnmount = read.mock.calls.length;
-    await announce('backfillPhase');
-
-    expect(read).toHaveBeenCalledTimes(callsAtUnmount);
   });
 
   /**

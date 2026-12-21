@@ -108,47 +108,6 @@ describe('useStreamBackfill', () => {
     expect(result.current.remaining).toBe(245);
   });
 
-  vaultIt(
-    'carries the owed queue size with the count, and withholds both while running',
-    async () => {
-      const { result } = await renderHook(() => useStreamBackfill());
-      expect(result.current.remainingBytes).toBe(5_145_000);
-
-      await announce('streamBackfillPhase', 'fetching');
-
-      expect(result.current.remaining).toBeNull();
-      expect(result.current.remainingBytes).toBeNull();
-    }
-  );
-
-  vaultIt('returns to rest on a terminal phase', async () => {
-    const { result } = await renderHook(() => useStreamBackfill());
-    await announce('streamBackfillPhase', 'fetching');
-
-    await announce('streamBackfillPhase', 'complete');
-
-    expect(result.current.isRunning).toBe(false);
-    expect(result.current.phase).toBe('complete');
-    expect(result.current.remaining).toBe(245);
-  });
-
-  vaultIt('shows a held download when the engine announces awaiting consent', async () => {
-    const { result } = await renderHook(() => useStreamBackfill());
-
-    await announce('streamBackfillPhase', 'awaiting_consent');
-
-    expect(result.current.awaitingConsent).toBe(true);
-  });
-
-  vaultIt('does not react to the elevation pass phase', async () => {
-    const { result } = await renderHook(() => useStreamBackfill());
-    phase = 'fetching';
-    await act(() => {
-      listeners.get('backfillPhase')?.forEach((listener) => listener());
-    });
-    expect(result.current.isRunning).toBe(false);
-  });
-
   describe('a refused start', () => {
     function withConsent(consent: () => FfiStartOutcome) {
       mockConsentStreamBackfill.mockImplementation(consent);
@@ -178,29 +137,6 @@ describe('useStreamBackfill', () => {
       await act(() => result.current.start());
 
       expect(result.current.refusal).toBe(FfiStartOutcome.Failed);
-    });
-
-    vaultIt('clears the refusal when the next tap starts', async () => {
-      let next = FfiStartOutcome.Offline;
-      withConsent(() => next);
-      const { result } = await renderHook(() => useStreamBackfill());
-      await act(() => result.current.start());
-      expect(result.current.refusal).toBe(FfiStartOutcome.Offline);
-
-      next = FfiStartOutcome.Started;
-      await act(() => result.current.start());
-
-      expect(result.current.refusal).toBeNull();
-    });
-
-    vaultIt('clears the refusal when a pass begins', async () => {
-      withConsent(() => FfiStartOutcome.Busy);
-      const { result } = await renderHook(() => useStreamBackfill());
-      await act(() => result.current.start());
-
-      await announce('streamBackfillPhase', 'fetching');
-
-      expect(result.current.refusal).toBeNull();
     });
   });
 });

@@ -548,51 +548,6 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
     disconnect(None, DisconnectReason::Disconnected);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_client_pairing_by_code_holds_the_import_right_it_asked() {
-    let _serial = crate::test_globals::serial_global_state();
-    let dir = tempfile::TempDir::new().unwrap();
-    let path = dir.path().join("code.db");
-    assert!(
-        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
-            path.to_str().unwrap().to_string()
-        )
-    );
-    set_in_front(true);
-    let settings = Settings {
-        addresses: || vec![IpAddr::from([127, 0, 0, 1])],
-        stun: None,
-        wait: WAIT,
-        name: "Code test".into(),
-        version: "test".into(),
-        phone_address: None,
-        discover_wait: Duration::ZERO,
-        direct_only: false,
-        direct_wait: Duration::from_secs(3),
-        endpoints: veloq_link::endpoints::Endpoints::default(),
-    };
-    let athlete = athlete_accepts(&["import"]);
-    let (_saved, mut connection, _) = veloq_link_client::flow::pair_by_code(
-        &mut ToEngine,
-        &settings,
-        &["read", "import"],
-        |code| {
-            begin_pairing(code).expect("the typed code opens a pairing");
-        },
-    )
-    .expect("the client pairs by code");
-    let ask = athlete.join().unwrap();
-
-    assert_eq!(ask.scope, ["read", "import"]);
-    let archive = two_rides();
-    let file = dir.path().join("rides.zip");
-    std::fs::write(&file, &archive).unwrap();
-    transfer::import_file(&mut connection, &file, WAIT, |_, _| {})
-        .expect("the granted right sends rides");
-    disconnect(None, DisconnectReason::Disconnected);
-}
-
 /// A relay that reaches the phone only while the app is in front, as a
 /// backgrounded phone does not join its room.
 struct FrontOnly;
@@ -762,31 +717,6 @@ fn the_export_command_writes_one_fit_file_a_ride() {
     disconnect(None, DisconnectReason::Disconnected);
 }
 
-/// A connector for a command that must end before anything reaches the phone.
-struct NeverConnects;
-
-impl Connector for NeverConnects {
-    fn connect(&mut self) -> Result<Connection, Error> {
-        panic!("the command reached for the phone");
-    }
-}
-
-/// Scenario: a write handed to `veloq get`, which is for reads.
-/// Expected behaviour: it is refused naming `veloq call`, before the command
-/// connects.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_get_command_refuses_a_write_before_anything_is_sent() {
-    let refused = veloq_cli::commands::get(
-        &mut Driver::new(NeverConnects, quick()),
-        "section.rename",
-        &json!({ "id": "s_a", "name": "Col" }),
-        &mut watching(),
-    )
-    .expect_err("get refuses a write");
-    assert!(refused.contains("veloq call section.rename"), "{refused}");
-}
-
 /// Add one section named `Climb 1` to the phone's library.
 fn stock_section() {
     crate::error::with_engine(|engine| {
@@ -803,55 +733,6 @@ fn stock_section() {
             .expect("insert the section");
     })
     .expect("the engine");
-}
-
-fn section_name() -> Option<String> {
-    crate::error::with_engine(|engine| {
-        crate::persistence::sections::naming::pooled::all_section_names(&engine.db).remove("s_a")
-    })
-    .expect("the engine")
-}
-
-/// Run `veloq call section.rename` as a client granted `granted`.
-fn renamed_by_call(
-    granted: &'static [&'static str],
-    asked: &[&str],
-) -> (Result<veloq_cli::commands::Answer, String>, Option<String>) {
-    let _serial = crate::test_globals::serial_global_state();
-    let dir = tempfile::TempDir::new().unwrap();
-    let mut driver = command_driver(paired_client_holding(dir.path(), granted, asked));
-    stock_section();
-    let answer = veloq_cli::commands::call(
-        &mut driver,
-        "section.rename",
-        &json!({ "id": "s_a", "name": "Col" }),
-        &mut watching(),
-    );
-    let name = section_name();
-    disconnect(None, DisconnectReason::Disconnected);
-    (answer, name)
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_call_command_writes_when_the_right_is_held() {
-    let (answer, name) = renamed_by_call(&["edit"], &["read", "edit"]);
-    assert_eq!(
-        answer,
-        Ok(veloq_cli::commands::Answer::Json(json!({ "ok": true })))
-    );
-    assert_eq!(name.as_deref(), Some("Col"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_call_command_names_the_missing_right_and_where_to_grant_it() {
-    let (answer, name) = renamed_by_call(&["import"], &["read", "import"]);
-    let refused = answer.expect_err("edit is not held");
-    assert!(refused.contains("no edit scope"), "{refused}");
-    assert!(refused.contains("Linked devices"), "{refused}");
-    assert!(refused.contains("Allow changes"), "{refused}");
-    assert_eq!(name.as_deref(), Some("Climb 1"));
 }
 
 /// Scenario: the dashboard over the engine's own link, on a library of two

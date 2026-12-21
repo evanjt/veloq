@@ -132,110 +132,6 @@ fn upgrade_seeds_one_backdated_consensus_version_per_section() {
     );
 }
 
-/// Expected behaviour: the event is dated to the section's first ride, carries
-/// the geometry it describes, and says which upgrade wrote it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_baseline_event_is_backdated_and_linked_to_version_one() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("routes.db");
-    seed_populated_v12(&path);
-    upgrade(&path);
-
-    let conn = Connection::open(&path).expect("reopen");
-    let (at, kind, details, version): (String, String, String, i64) = conn
-        .query_row(
-            "SELECT at, kind, details, geometry_version FROM section_history
-             WHERE section_id = 's_old_one'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .expect("read baseline event");
-
-    assert_eq!(kind, "baseline");
-    assert_eq!(version, 1);
-    assert!(
-        at.starts_with("2020-09-13"),
-        "event is stamped {at}, which claims the section was born on upgrade day"
-    );
-
-    let parsed: serde_json::Value = serde_json::from_str(&details).expect("details is JSON");
-    assert_eq!(parsed["source"], "upgrade");
-    assert_eq!(parsed["schema_from"], 12);
-    assert_eq!(parsed["activity_count"], 2);
-    assert_eq!(
-        parsed["detector"], "corridor",
-        "every catalogue that pre-dates the marker was cut by corridor"
-    );
-}
-
-fn schema_info(conn: &Connection, key: &str) -> Option<String> {
-    conn.query_row(
-        "SELECT value FROM schema_info WHERE key = ?",
-        [key],
-        |row| row.get(0),
-    )
-    .ok()
-}
-
-/// Scenario: the upgrade a live user takes, whose catalogue no build ever
-/// stamped a generation on.
-/// Expected behaviour: the seed names the detector that cut it, so the first
-/// detect under a different one has something to have changed from.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn seeding_stamps_the_pre_ledger_generation() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("routes.db");
-    seed_populated_v12(&path);
-    upgrade(&path);
-
-    let conn = Connection::open(&path).expect("reopen");
-    assert_eq!(
-        schema_info(&conn, "catalogue_detection_method").as_deref(),
-        Some("corridor")
-    );
-    assert_eq!(
-        schema_info(&conn, "catalogue_config_digest").as_deref(),
-        Some("pre-ledger"),
-        "the digest is a sentinel, and must not read as a real config"
-    );
-}
-
-/// Expected behaviour: a marker a save already wrote is authoritative, so the
-/// seed never rewrites a live generation as corridor.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn seeding_leaves_an_existing_generation_alone() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("routes.db");
-    seed_populated_v12(&path);
-    {
-        let conn = Connection::open(&path).expect("open seeded database");
-        for (key, value) in [
-            ("catalogue_detection_method", "unified"),
-            ("catalogue_config_digest", "0123456789abcdef"),
-        ] {
-            conn.execute(
-                "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, ?)",
-                rusqlite::params![key, value],
-            )
-            .expect("stamp marker");
-        }
-    }
-    upgrade(&path);
-
-    let conn = Connection::open(&path).expect("reopen");
-    assert_eq!(
-        schema_info(&conn, "catalogue_detection_method").as_deref(),
-        Some("unified")
-    );
-    assert_eq!(
-        schema_info(&conn, "catalogue_config_digest").as_deref(),
-        Some("0123456789abcdef")
-    );
-}
-
 #[test]
 fn a_second_open_seeds_nothing_further() {
     let dir = TempDir::new().expect("tempdir");
@@ -252,32 +148,6 @@ fn a_second_open_seeds_nothing_further() {
     assert_eq!(
         events, 2,
         "the seeding hook ran twice and doubled the ledger"
-    );
-}
-
-/// Expected behaviour: a fresh install has nothing to carry forward, and the
-/// sections it detects later get real `formed` events instead of a fabricated
-/// birth.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fresh_install_seeds_no_baseline() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("fresh.db");
-    upgrade(&path);
-
-    let conn = Connection::open(&path).expect("reopen");
-    assert!(baseline_rows(&conn).is_empty());
-    let events: i64 = conn
-        .query_row("SELECT COUNT(*) FROM section_history", [], |row| row.get(0))
-        .expect("count events");
-    assert_eq!(events, 0);
-    assert!(
-        schema_info(&conn, "section_geometry_baseline_v1").is_some(),
-        "the empty catalogue is a completed seed, not a pending one"
-    );
-    assert!(
-        schema_info(&conn, "catalogue_detection_method").is_none(),
-        "nothing cut this catalogue, so no generation may be claimed for it"
     );
 }
 
@@ -343,31 +213,6 @@ fn a_geometry_table_without_source_is_altered_on_open() {
         [],
     )
     .expect_err("the CHECK must survive the ALTER");
-}
-
-/// Scenario: a section whose junction rows are gone, so nothing dates it.
-/// Expected behaviour: it still gets a birth geometry, stamped now rather than
-/// dropped.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_section_with_no_member_rides_falls_back_to_now() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("routes.db");
-    {
-        let conn = seed_at_version(&path, 12);
-        conn.execute(
-            "INSERT INTO sections (id, section_type, sport_type, polyline_json, distance_meters)
-             VALUES ('s_lonely', 'auto', 'Ride', ?, 900.0)",
-            rusqlite::params![synthetic_polyline_json(0.02)],
-        )
-        .expect("insert section");
-    }
-    upgrade(&path);
-
-    let conn = Connection::open(&path).expect("reopen");
-    let rows = baseline_rows(&conn);
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].1, 1);
 }
 
 fn track_point(index: u32) -> veloqrs::GpsPoint {

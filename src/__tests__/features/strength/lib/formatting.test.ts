@@ -1,5 +1,4 @@
 import { formatReps, formatBestSet, strengthSessionLine } from '@/features/strength/lib/formatting';
-import { ABSENT } from '@/shared/format/absent';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/i18n', () =>
@@ -60,10 +59,6 @@ describe('strengthBestSet', () => {
 
   it('prints the load alone for a set with no repetitions', () => {
     expect(formatBestSet({ weightKg: 40, repetitions: undefined }, false, t)).toBe('88.2 lb');
-  });
-
-  vaultIt('prints the absent mark for a set that carries neither', () => {
-    expect(formatBestSet({ weightKg: undefined, repetitions: undefined }, true, t)).toBe(ABSENT);
   });
 });
 

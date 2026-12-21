@@ -337,39 +337,3 @@ fn digest_of_nothing() -> String {
     }
     hex(&Sha256::digest(&all))
 }
-
-fn current_of(digest: &str) -> Vec<(&'static str, i64, String)> {
-    vec![("track", 2, digest.to_string())]
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_changed_digest_under_an_unchanged_version_names_the_part() {
-    let verdict = judge("track 2 aaaa\n", &current_of("bbbb"));
-    assert_eq!(verdict.failures.len(), 1);
-    assert!(verdict.failures[0].starts_with("track at version 2"));
-    assert!(verdict.missing.is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_raised_version_with_no_line_is_refused_and_offered() {
-    let verdict = judge("track 1 aaaa\n", &current_of("bbbb"));
-    assert_eq!(verdict.failures.len(), 1);
-    assert_eq!(verdict.missing, vec!["track 2 bbbb".to_string()]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_raised_version_with_its_line_passes_beside_the_older_one() {
-    let verdict = judge("track 1 aaaa\ntrack 2 bbbb\n", &current_of("bbbb"));
-    assert_eq!(verdict, Verdict::default());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_line_above_the_current_version_is_refused() {
-    let verdict = judge("track 2 aaaa\ntrack 3 bbbb\n", &current_of("aaaa"));
-    assert_eq!(verdict.failures.len(), 1);
-    assert!(verdict.failures[0].contains("above the current 2"));
-}

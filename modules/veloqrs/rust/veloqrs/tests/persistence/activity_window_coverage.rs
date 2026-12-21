@@ -71,30 +71,6 @@ fn covered_library() -> (TempDir, PersistentEngine) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_that_owes_nothing_is_covered() {
-    let (_dir, engine) = covered_library();
-    // (label, window start, window end). The athlete rode nothing in April.
-    // There is nothing to download, and a window that owes nothing is covered
-    // whether or not it is empty.
-    let cases = [
-        (
-            "a_window_whose_ids_are_all_local_and_current_owes_nothing",
-            "2026-03-01",
-            "2026-03-31",
-        ),
-        (
-            "a_window_the_census_names_nothing_in_is_covered",
-            "2026-04-01",
-            "2026-04-30",
-        ),
-    ];
-    for (label, from, to) in cases {
-        assert!(engine.window_is_covered("i1", from, to), "{label}");
-    }
-}
-
-#[test]
 fn one_id_the_device_never_stored_owes_the_window() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
@@ -131,17 +107,6 @@ fn an_activity_that_moved_upstream_since_it_was_fetched_owes_the_window() {
         .expect("census");
 
     assert!(!engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_athlete_with_no_census_at_all_owes_every_window() {
-    let (_dir, engine) = covered_library();
-
-    // Never pulled for this athlete, so nothing is known. Reading an empty
-    // table as "nothing missing" is how a second sign-in shows an empty feed
-    // and never fetches.
-    assert!(!engine.window_is_covered("i2", "2026-03-01", "2026-03-31"));
 }
 
 #[test]
@@ -182,51 +147,4 @@ fn a_fetch_mark_names_the_version_it_fetched_rather_than_the_time_it_ran() {
         .expect("census");
 
     assert!(!engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_uploaded_trackless_ride_stored_under_its_local_key_is_not_owed() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine(&dir);
-    let date = 1_772_000_000;
-    let body = |id: &str| {
-        format!(
-            r#"{{"id":"{id}","name":"Gym","type":"WeightTraining","start_date_local":"2026-03-02T07:00:00","moving_time":3600,"elapsed_time":3600,"distance":0}}"#
-        )
-    };
-    engine
-        .save_provisional_activity(
-            "local-abc",
-            Vec::new(),
-            &veloqrs::FfiActivityBody {
-                activity_id: "local-abc".to_string(),
-                date: date as f64,
-                raw: body("local-abc"),
-            },
-        )
-        .expect("trackless provisional row");
-    assert!(engine.record_upload("local-abc", "i77").expect("upload"));
-    engine
-        .record_activity_census("i1", &[entry("i77", "2026-03-02", "2026-03-02T00:10:00Z")])
-        .expect("census");
-    engine
-        .store_synced_activity_bodies(
-            "i1",
-            &[("local-abc".to_string(), date, body("i77"))],
-            &["i77".to_string()],
-            vec![veloqrs::ActivityMetrics {
-                activity_id: "local-abc".to_string(),
-                date,
-                ..Default::default()
-            }],
-        )
-        .expect("sync page");
-
-    assert_eq!(
-        engine.owed_dates_in_window("i1", "2026-03-01", "2026-03-31"),
-        Some(vec![])
-    );
-    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-    assert_eq!(engine.library_coverage("i1").fetched, 1);
 }

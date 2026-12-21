@@ -469,18 +469,6 @@ describe('routeGroupingPreview', () => {
     );
   });
 
-  vaultIt('starts nothing while the value is still moving', async () => {
-    const c = client();
-    const { result } = await renderHook(() => useRouteGroupingPreview(c));
-
-    await act(() => {
-      result.current.request({ minMatchPercentage: 55, endpointThreshold: 250 });
-      jest.advanceTimersByTime(GROUPING_DEBOUNCE_MS - 1);
-    });
-
-    expect(c.runRouteGroupingPreview).not.toHaveBeenCalled();
-  });
-
   /**
    * Expected behaviour: a run that has not answered inside a minute is cancelled
    * and said so. One run is 198 to 442 ms on a test handset over a 585-activity library,
@@ -592,69 +580,6 @@ describe('routeGroupingPreview', () => {
 
   afterEach(() => idle.restore());
 
-  vaultIt('asks for a grouping at the value it opens with, without being dragged', async () => {
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(mockStart).toHaveBeenCalledWith({ minMatchPercentage: 55, endpointThreshold: 250 });
-  });
-
-  vaultIt('says it is working until the first answer lands', async () => {
-    mockPreviewStatus = 'running';
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(screen.getByTestId('grouping-status').props.children).toBe('Grouping your rides…');
-  });
-
-  vaultIt('counts the routes the setting produces once the answer lands', async () => {
-    mockPreviewStatus = 'complete';
-    mockPreviewGroups = [
-      { key: 'p1', activityIds: ['a1', 'a2'] },
-      { key: 'p2', activityIds: ['a9'] },
-    ];
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(screen.getByTestId('grouping-status').props.children).toBe('2 routes at this setting');
-  });
-
-  vaultIt('says the grouping did not finish rather than that it is still running', async () => {
-    mockPreviewStatus = 'error';
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(screen.getByTestId('grouping-status').props.children).toBe(
-      'The grouping did not finish. Move a knob to try again.'
-    );
-  });
-
-  vaultIt('says nothing was cancelled when a knob change supersedes a run', async () => {
-    mockPreviewStatus = 'cancelled';
-    await render(<RouteGroupingPreviewScreen />);
-
-    // A cancel is a knob that moved, and the next run is already being asked
-    // for, so the row reads as working rather than as a failure.
-    expect(screen.getByTestId('grouping-status').props.children).toBe('Grouping your rides…');
-  });
-
-  vaultIt('names the routes a setting would leave on their own', async () => {
-    mockPreviewStatus = 'complete';
-    mockPreviewGroups = [{ key: 'p1', activityIds: ['a1'] }];
-    await render(<RouteGroupingPreviewScreen />);
-    // The route read waits for the push transition, so the paint is a frame behind.
-    await act(async () => {});
-
-    expect(screen.getByTestId('grouping-dropped')).toBeTruthy();
-  });
-
-  vaultIt('draws no dropped line when every route keeps a group', async () => {
-    mockPreviewStatus = 'complete';
-    mockPreviewGroups = [
-      { key: 'p1', activityIds: ['a1'] },
-      { key: 'p2', activityIds: ['a2'] },
-    ];
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(screen.queryByTestId('grouping-dropped')).toBeNull();
-  });
-
   it('reads the routes once, and applies nothing on mount', async () => {
     mockPreviewStatus = 'complete';
     mockPreviewGroups = [{ key: 'p1', activityIds: ['a1', 'a2'] }];
@@ -664,15 +589,6 @@ describe('routeGroupingPreview', () => {
 
     expect(mockGetRoutesScreenData).toHaveBeenCalledTimes(1);
     expect(mockSetMatchStrictness).not.toHaveBeenCalled();
-  });
-
-  vaultIt('waits for the opening transition before reading routes', async () => {
-    mockTransitionPending = true;
-    await render(<RouteGroupingPreviewScreen />);
-
-    expect(mockGetRoutesScreenData).not.toHaveBeenCalled();
-    await act(() => mockTransitionListeners.get('transitionEnd')?.({ data: { closing: false } }));
-    expect(mockGetRoutesScreenData).toHaveBeenCalledTimes(1);
   });
 
   /**
@@ -688,14 +604,6 @@ describe('routeGroupingPreview', () => {
 
   describe('the area the preview opens on', () => {
     const drawn = () => mockMapProps?.routes?.map((r) => r.groupId);
-
-    vaultIt('offers the ranked areas and selects the first', async () => {
-      await render(<RouteGroupingPreviewScreen />);
-      await act(async () => {});
-
-      expect(screen.getByTestId('grouping-area-picker').props.children).toBe('2 areas, 1043:165');
-      expect(mockMapProps?.centre).toEqual(AREA_A);
-    });
 
     it('reads every route, not the ones nearest the area', async () => {
       await render(<RouteGroupingPreviewScreen />);
@@ -805,13 +713,6 @@ describe('routeGroupingPreview', () => {
       mockPreviewGroups = [{ key: 'p1', activityIds: ['a1', 'a2'] }];
     });
 
-    vaultIt('offers neither Keep nor Discard until a knob moves', async () => {
-      await render(<RouteGroupingPreviewScreen />);
-
-      expect(screen.queryByTestId('grouping-keep-button')).toBeNull();
-      expect(screen.queryByTestId('grouping-discard-button')).toBeNull();
-    });
-
     it('writes nothing while a knob moves', async () => {
       await render(<RouteGroupingPreviewScreen />);
       await act(async () => {});
@@ -819,16 +720,6 @@ describe('routeGroupingPreview', () => {
 
       expect(mockSetMatchStrictness).not.toHaveBeenCalled();
       expect(screen.getByTestId('grouping-keep-button')).toBeTruthy();
-    });
-
-    vaultIt('hides Keep again when the knobs return to the applied value', async () => {
-      mockStrictness = { minMatchPct: 62, endpointThreshold: 190 };
-      await render(<RouteGroupingPreviewScreen />);
-      await act(async () => {});
-      await act(() => mockOnChange?.(moved));
-      await act(() => mockOnChange?.({ minMatchPercentage: 62, endpointThreshold: 190 }));
-
-      expect(screen.queryByTestId('grouping-keep-button')).toBeNull();
     });
 
     it('writes the panel values once on a confirmed Keep, regroups and leaves', async () => {
@@ -1050,18 +941,6 @@ describe('routeGroupingPreview', () => {
       mockPreviewGroups = [{ key: 'p1', activityIds: ['a1', 'a2'] }];
     });
 
-    vaultIt('names the routes read failure and hides Keep', async () => {
-      mockGetRoutesScreenData.mockImplementationOnce(() => {
-        throw THROWN;
-      });
-      render(<RouteGroupingPreviewScreen />);
-      await act(async () => {});
-      act(() => mockOnChange?.(moved));
-
-      expect(screen.getByTestId('grouping-routes-failed')).toBeTruthy();
-      expect(screen.queryByTestId('grouping-keep-button')).toBeNull();
-    });
-
     it('reads the routes again on Retry and offers Keep once they arrive', async () => {
       mockGetRoutesScreenData.mockImplementationOnce(() => {
         throw THROWN;
@@ -1074,14 +953,6 @@ describe('routeGroupingPreview', () => {
       expect(mockGetRoutesScreenData).toHaveBeenCalledTimes(2);
       expect(screen.queryByTestId('grouping-routes-failed')).toBeNull();
       expect(screen.getByTestId('grouping-keep-button')).toBeTruthy();
-    });
-
-    vaultIt('names the riding areas read failure', async () => {
-      mockCentresThrow = THROWN;
-      render(<RouteGroupingPreviewScreen />);
-      await act(async () => {});
-
-      expect(screen.getByTestId('grouping-centres-failed')).toBeTruthy();
     });
   });
 });

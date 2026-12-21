@@ -1,23 +1,16 @@
 import React from 'react';
-import { fireEvent, render, act, waitFor, screen } from '@testing-library/react-native';
+import { fireEvent, render, act, waitFor } from '@testing-library/react-native';
 import { StorageStatsPanel } from '@/features/settings/components/StorageStatsPanel';
 import { mapCacheTotal } from '@/features/settings/lib/mapCacheTotal';
-import { libraryCaption } from '@/features/settings/lib/libraryCaption';
-import { createInstance, type TFunction } from 'i18next';
 import { formatFileSize } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
 import { StyleSheet } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
-import { storagePalette, darkColors, spacing, themePalette } from '@/theme';
+import { themePalette } from '@/theme';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/features/settings/lib/insightsListRoutes';
 import { navigateTo } from '@/shared/app/navigation';
 import { answerSheet } from '@/__tests__/__shared__/answerSheet';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import * as fs from 'fs';
-import * as path from 'path';
-import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import { SyncRangePanel } from '@/features/settings/components/SyncRangePanel';
-import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -305,54 +298,6 @@ function renderPanel() {
   return render(<StorageStatsPanel {...baseProps} />);
 }
 
-const LOCALES_DIR = path.join(__dirname, '../../../../i18n/locales');
-
-const SEGMENT_KEYS = [
-  'storageOriginals',
-  'storageWorkingData',
-  'storageMapCache',
-  'storageLayersNote',
-  'storageHeatmap',
-  'storageVector',
-  'storageGround',
-  'storagePreviews',
-  'storageBackups',
-  'storageOther',
-] as const;
-
-function fullPanel(athleteFilesSize = 4_000_000) {
-  return render(
-    <StorageStatsPanel
-      isDark={false}
-      totalActivities={10}
-      routeGroupCount={2}
-      totalSections={3}
-      routeMatchingEnabled
-      dateRangeText="range"
-      lastSync={null}
-      onClearMapCache={jest.fn()}
-      originalFilesBytes={0}
-      workingDataBytes={1_000_000}
-      terrainCacheSize={2_000_000}
-      heatmapCacheSize={3_000_000}
-      basemapTiles={{ totalBytes: 5_000_000, vectorBytes: 3_000_000 }}
-      athleteFilesSize={athleteFilesSize}
-      freeStorage={5_000_000}
-    />
-  );
-}
-
-const AA_MARK = 3;
-
-const DARK_GROUNDS = [darkColors.surfacePage, darkColors.surface, darkColors.surfaceRaised];
-
-function expectDarkMark(colour: unknown) {
-  expect(colour).toBe(darkColors.actionPrimary);
-  for (const ground of DARK_GROUNDS) {
-    expect(contrastRatio(colour as string, ground)).toBeGreaterThanOrEqual(AA_MARK);
-  }
-}
-
 afterAll(settleVariants);
 
 describe('StorageStatsPanel', () => {
@@ -537,25 +482,6 @@ describe('StorageStatsPanel', () => {
      */
 
     describe('the storage breakdown bar', () => {
-      vaultIt.each([false, true])(
-        'draws each segment and its key dot in the category hue, dark %s',
-        async (isDark) => {
-          const { getAllByTestId } = await panel(isDark);
-          const hues = storagePalette[isDark ? 'dark' : 'light'];
-          const labelKeys = [
-            'settings.storageHeatmap',
-            'settings.storageGround',
-            'settings.storageBackups',
-            'settings.storageVector',
-            'settings.storagePreviews',
-            'settings.storageWorkingData',
-          ] as const;
-          const expected = labelKeys.map((key) => hues[key].toUpperCase());
-          expect(getAllByTestId('storage-bar-segment').map(fill)).toEqual(expected);
-          expect(getAllByTestId('storage-legend-dot').map(fill)).toEqual(expected);
-        }
-      );
-
       it('prints one key row per segment, largest first, each with its size', async () => {
         const { getAllByTestId } = await panel(false);
         const rows = getAllByTestId('storage-legend-label').map((n) =>
@@ -592,16 +518,6 @@ describe('StorageStatsPanel', () => {
         expect(queryByText('settings.storageMapCache')).not.toBeNull();
       });
 
-      vaultIt('shows no original files row when the library keeps none', async () => {
-        const { getAllByTestId } = await render(
-          <StorageStatsPanel {...baseProps} originalFilesBytes={0} workingDataBytes={25_000_000} />
-        );
-        const rows = getAllByTestId('storage-legend-label').map((n) =>
-          (n.props.children as unknown[]).join('')
-        );
-        expect(rows.some((row) => row.includes('storageOriginals'))).toBe(false);
-      });
-
       it('draws the phone as a progress bar of Veloq, other use and free space', async () => {
         const { getByTestId } = await panel(false);
         const bar = getByTestId('storage-device-usage');
@@ -623,26 +539,10 @@ describe('StorageStatsPanel', () => {
         expect(fill(getByTestId('storage-device-usage'))).toBe(palette.track.toUpperCase());
       });
 
-      vaultIt('draws Veloq at least a spacing step wide', async () => {
-        const { getAllByTestId } = await panel(false);
-        const [veloq] = getAllByTestId('storage-device-segment');
-        expect(StyleSheet.flatten(veloq.props.style).minWidth).toBe(spacing.xxs);
-      });
-
-      vaultIt('draws no other-use segment when the phone holds none', async () => {
-        const { getAllByTestId } = await panel(false, 128_000_000_000 - 21_000_000);
-        expect(getAllByTestId('storage-device-segment')).toHaveLength(1);
-      });
-
       it('states the database size once, as its legend segment', async () => {
         const view = await panel(false, null, 300_000_000);
         const printed = JSON.stringify(view.toJSON()).split(`"${formatFileSize(300_000_000)}"`);
         expect(printed).toHaveLength(2);
-      });
-
-      vaultIt('draws no device bar while the free space is unknown', async () => {
-        const { queryByTestId } = await panel(false, null);
-        expect(queryByTestId('storage-device-usage')).toBeNull();
       });
     });
   });
@@ -674,11 +574,6 @@ describe('StorageStatsPanel', () => {
         expect(String(line)).not.toContain('total=');
       });
 
-      vaultIt('draws no line without a free-space reading', async () => {
-        const { queryByText } = await panelStorageUsedAndFree(null);
-        expect(queryByText(/storageUsed/)).toBeNull();
-      });
-
       it('counts the backups and set-aside copies in the figure and the legend', async () => {
         const { getByText, getAllByTestId } = await panelStorageUsedAndFree(
           20_000_000_000,
@@ -702,12 +597,6 @@ describe('StorageStatsPanel', () => {
           (n.props.children as unknown[]).join('')
         );
         expect(labels).toContain(`settings.storageOther ${formatFileSize(31_100_000)}`);
-      });
-
-      vaultIt('draws no backups segment when there are none', async () => {
-        const { getAllByTestId } = await panelStorageUsedAndFree(20_000_000_000, 0);
-        const labels = getAllByTestId('storage-legend-label').map((n) => String(n.props.children));
-        expect(labels.some((l) => l.includes('settings.storageBackups'))).toBe(false);
       });
     });
 
@@ -744,42 +633,6 @@ describe('StorageStatsPanel', () => {
         expect(line).toContain(`share=${formatPercent((app / capacity) * 100, 2)}|`);
         expect(line).toContain(`free=${formatFileSize(4_000_000_000)}`);
       });
-
-      vaultIt('prints a share under a hundredth of a percent as a bound', () => {
-        const { getByText } = render(
-          <StorageStatsPanel {...baseProps} deviceCapacity={10_000_000_000_000} />
-        );
-        const line = String(getByText(/^settings\.storageDeviceShare\|/).props.children);
-        const bound = formatPercent(0.01, 2);
-        expect(line).toContain(`share=settings.storageShareBelow|percent=${bound}`);
-      });
-
-      vaultIt('keeps the used-and-free line and no device bar without a capacity', () => {
-        const { getByText, queryByTestId } = render(
-          <StorageStatsPanel {...baseProps} deviceCapacity={null} />
-        );
-        expect(getByText(/^settings\.storageUsedAndFree\|/)).toBeTruthy();
-        expect(queryByTestId('storage-device-usage')).toBeNull();
-      });
-    });
-
-    describe('the library caption', () => {
-      vaultIt('leaves the route and section counts out while matching is off', async () => {
-        const { getByTestId } = await panelStorageUsedAndFree(null, 0, false);
-        const caption = String(getByTestId('settings-library-caption').props.children);
-
-        expect(caption).toContain('stats.activitiesCount|count=10');
-        expect(caption).not.toContain('trainingScreen.routesListCount');
-        expect(caption).not.toContain('sections.summaryTotal');
-      });
-
-      vaultIt('keeps the route and section counts out of the caption', async () => {
-        const { getByTestId } = await panelStorageUsedAndFree(null);
-        const caption = String(getByTestId('settings-library-caption').props.children);
-
-        expect(caption).not.toContain('trainingScreen.routesListCount');
-        expect(caption).not.toContain('sections.summaryTotal');
-      });
     });
 
     /**
@@ -806,46 +659,6 @@ describe('StorageStatsPanel', () => {
         fireEvent.press(row);
 
         expect(navigateTo).toHaveBeenCalledWith(route);
-      });
-
-      vaultIt.each(['settings.routesCount', 'settings.sectionsCount'])(
-        'disables %s and says why while matching is off',
-        async (key) => {
-          jest.mocked(navigateTo).mockClear();
-          const { getByTestId } = await panelStorageUsedAndFree(null, 0, false);
-          const row = getByTestId(`storage-count-${key}`);
-
-          expect(row.props.accessibilityState).toMatchObject({ disabled: true });
-          expect(row.props.accessibilityLabel).toBe(`${key}, settings.routeMatchingOff`);
-          fireEvent.press(row);
-          expect(navigateTo).not.toHaveBeenCalled();
-        }
-      );
-    });
-
-    describe('the rows that moved under the caption', () => {
-      beforeAll(() => {
-        useVariant('react-i18next', 1);
-      });
-
-      vaultIt('draws no Last synced row while no sync has a time', () => {
-        const view = renderPanel();
-
-        expect(view.queryByText('settings.lastSynced')).toBeNull();
-      });
-
-      vaultIt('draws the Last synced row once a sync has a time', () => {
-        const view = render(<StorageStatsPanel {...baseProps} lastSync="2026-12-04T10:00:00Z" />);
-
-        expect(view.getByText('settings.lastSynced')).toBeTruthy();
-      });
-
-      vaultIt('draws no date range row and no count tiles', () => {
-        const view = renderPanel();
-
-        expect(view.queryByText('settings.dateRange')).toBeNull();
-        expect(view.queryByTestId('storage-stat-settings.routesCount')).toBeNull();
-        expect(view.queryByTestId('storage-stat-settings.sectionsCount')).toBeNull();
       });
     });
   });
@@ -925,364 +738,6 @@ describe('StorageStatsPanel', () => {
 
         expect(style.minHeight).toBeGreaterThanOrEqual(44);
       });
-
-      vaultIt('says what raising the limit buys', async () => {
-        const view = await renderPanel();
-
-        expect(view.getByTestId('settings-tile-cache-subtitle').props.children).toBe(
-          'settings.tileCacheLimitHint'
-        );
-      });
-
-      vaultIt('draws what the store holds against the budget', async () => {
-        const view = await renderPanel();
-        const used = view.getByTestId('settings-tile-cache-used');
-
-        // 12 MB held against a 50 MB budget.
-        expect(used.props.children).toBe('settings.tileCacheUsedOfBudget');
-      });
-
-      vaultIt('states the free space once, in the breakdown line', async () => {
-        const view = await renderPanel();
-
-        expect(view.getAllByText('settings.storageUsedAndFree')).toHaveLength(1);
-        expect(view.queryByTestId('settings-tile-cache-free')).toBeNull();
-      });
-
-      vaultIt('does not claim a usage figure while a store has not answered', async () => {
-        const view = await render(<StorageStatsPanel {...baseProps} basemapTiles={null} />);
-
-        expect(view.getByTestId('settings-tile-cache-used').props.children).toBe(
-          'settings.tileCacheUsedOfBudgetAtLeast'
-        );
-      });
     });
-
-    describe('the limit bar in the category hues', () => {
-      beforeEach(() => {
-        mockBudget.mb = 80;
-      });
-
-      /**
-       * Scenario: the limit bar drew every tile byte as one blue fill, while the
-       * breakdown above draws the same bytes as Vector and Ground in their hues.
-       *
-       * Expected behaviour: the limit bar draws Vector then Ground in their category
-       * hues at their share of the limit, the unfilled rest is the track, and a store
-       * over the limit ends at the bar's full width.
-       */
-
-      vaultIt('draws the vector and ground tiles in their category hues', () => {
-        const view = render(
-          <StorageStatsPanel
-            {...baseProps}
-            basemapTiles={{ totalBytes: 40_000_000, vectorBytes: 30_000_000 }}
-          />
-        );
-
-        const parts = view.getAllByTestId('settings-tile-cache-part');
-        expect(parts.map(fill)).toEqual([
-          storagePalette.light['settings.storageVector'].toUpperCase(),
-          storagePalette.light['settings.storageGround'].toUpperCase(),
-        ]);
-        expect(parts.map((p) => StyleSheet.flatten(p.props.style).width)).toEqual([
-          '37.5%',
-          '12.5%',
-        ]);
-      });
-
-      vaultIt('reads as a progress bar of the used tiles against the limit', () => {
-        const view = render(
-          <StorageStatsPanel
-            {...baseProps}
-            basemapTiles={{ totalBytes: 40_000_000, vectorBytes: 30_000_000 }}
-          />
-        );
-
-        const bar = view.getByTestId('settings-tile-cache-bar');
-        expect(bar.props.accessibilityRole).toBe('progressbar');
-        expect(bar.props.accessibilityLabel).toBe('settings.tileCacheLimit');
-        expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 80_000_000, now: 40_000_000 });
-      });
-
-      vaultIt('draws the track alone while the store holds nothing', () => {
-        const view = render(
-          <StorageStatsPanel {...baseProps} basemapTiles={{ totalBytes: 0, vectorBytes: 0 }} />
-        );
-
-        expect(view.getByTestId('settings-tile-cache-bar')).toBeTruthy();
-        expect(view.queryAllByTestId('settings-tile-cache-part')).toHaveLength(0);
-      });
-
-      vaultIt('ends the parts at the bar width when the store is over the limit', () => {
-        const view = render(
-          <StorageStatsPanel
-            {...baseProps}
-            basemapTiles={{ totalBytes: 100_000_000, vectorBytes: 60_000_000 }}
-          />
-        );
-
-        const parts = view.getAllByTestId('settings-tile-cache-part');
-        expect(parts.map((p) => StyleSheet.flatten(p.props.style).width)).toEqual(['75%', '25%']);
-      });
-    });
-
-    describe('what a screen reader hears in the storage stats', () => {
-      beforeEach(() => {
-        mockBudget.mb = 50;
-      });
-
-      vaultIt('speaks the tile limit by name with the size it draws, and never the chevron', () => {
-        const view = renderPanel();
-
-        const label: string = view.getByTestId('settings-tile-cache-limit').props
-          .accessibilityLabel;
-        expect(label).toBe(`settings.tileCacheLimit, ${formatFileSize(50_000_000)}`);
-        expect(label).not.toContain('›');
-      });
-    });
-  });
-});
-
-vaultDescribe('StorageStatsPanel', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 4);
-    useVariant('@/shared/app/navigation', 0);
-    useVariant('@/features/maps/lib/storage/tileCacheSettings', 0);
-    useVariant('expo-router', 0);
-    useVariant('@/shared/app', 0);
-    useVariant('@/shared/app/useCacheDays', 0);
-    useVariant('@/features/maps', 0);
-    useVariant('@/features/activity/hooks', 0);
-    useVariant('@/shared/app/useOldestActivityDate', 0);
-    useVariant('@/features/settings/hooks/useHistoryRangeEstimate', 0);
-    useVariant('@/shared/app/SyncDateRangeStore', 0);
-    useVariant('@/shared/native/useSyncStatus', 0);
-  });
-
-  describe('storageLegendStrings', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 4);
-      useVariant('@/shared/app/navigation', 0);
-      useVariant('@/features/maps/lib/storage/tileCacheSettings', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('@/shared/app/useCacheDays', 0);
-      useVariant('expo-router', 0);
-      useVariant('@/features/maps', 0);
-      useVariant('@/features/activity/hooks', 0);
-      useVariant('@/shared/app/useOldestActivityDate', 0);
-      useVariant('@/features/settings/hooks/useHistoryRangeEstimate', 0);
-      useVariant('@/shared/app/SyncDateRangeStore', 0);
-      useVariant('@/shared/native/useSyncStatus', 0);
-    });
-
-    /**
-     * Scenario: the storage bar's legend named its segments with literals, so the
-     * one chart on the cache screen read `3D previews` in every locale while every
-     * label around it was translated.
-     *
-     * Expected behaviour: every segment name is a key, and a literal reaching the
-     * legend fails here rather than on a device in Japanese.
-     */
-
-    // The maps barrel reaches the engine binding, which registers a TurboModule at
-    // import time, so the graph this renders cannot load without the stub.
-
-    describe('the storage legend', () => {
-      it('names every segment through a key', async () => {
-        const { getAllByTestId } = await fullPanel();
-        const names = getAllByTestId('storage-legend-label').map((n) =>
-          String(n.props.children[0])
-        );
-        expect(names).toHaveLength(6);
-        for (const name of names) {
-          expect(name).toMatch(/^t\(settings\./);
-        }
-      });
-
-      it('draws a segment for every store that holds something, largest first', async () => {
-        const { getAllByTestId } = await fullPanel(0);
-        const names = getAllByTestId('storage-legend-label').map((n) =>
-          String(n.props.children[0])
-        );
-        expect(names).toEqual(
-          [
-            'storageHeatmap',
-            'storageVector',
-            'storageGround',
-            'storagePreviews',
-            'storageWorkingData',
-          ].map((key) => `t(settings.${key})`)
-        );
-      });
-
-      // Every other locale is held to the reference one in translations.test.ts,
-      // key for key and leaf for leaf.
-      vaultIt('names every segment in the reference locale', () => {
-        const settings = JSON.parse(
-          fs.readFileSync(path.join(LOCALES_DIR, 'en-GB.json'), 'utf-8')
-        ).settings;
-        for (const name of SEGMENT_KEYS.map((key) => settings[key])) {
-          expect(typeof name).toBe('string');
-          expect(name.length).toBeGreaterThan(0);
-        }
-      });
-
-      vaultIt('leaves no locale with the whole legend in English', () => {
-        const locales = fs.readdirSync(LOCALES_DIR).filter((f) => f.endsWith('.json'));
-        const english = resolvedLocale('en-AU').settings;
-        for (const file of locales.filter((f) => !f.startsWith('en-'))) {
-          const settings = resolvedLocale(file.replace('.json', '')).settings;
-          // Individual names are compared as a set, not one by one: `Database` and
-          // `Heatmap` are the real words in Danish, Dutch and Italian, so a
-          // per-key comparison flags a correct translation. A locale whose whole
-          // legend equals the English one has translated none of it, which is the
-          // defect this file exists for.
-          expect(SEGMENT_KEYS.map((key) => settings[key])).not.toEqual(
-            SEGMENT_KEYS.map((key) => english[key])
-          );
-        }
-      });
-    });
-  });
-
-  describe('darkPrimaryReads', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 5);
-      useVariant('@/shared/app/navigation', 2);
-      useVariant('@/features/maps/lib/storage/tileCacheSettings', 2);
-      useVariant('@/shared/app', 1);
-      useVariant('@/shared/app/useCacheDays', 1);
-      useVariant('expo-router', 2);
-      useVariant('@/features/maps', 1);
-      useVariant('@/features/activity/hooks', 1);
-      useVariant('@/shared/app/useOldestActivityDate', 1);
-      useVariant('@/features/settings/hooks/useHistoryRangeEstimate', 1);
-      useVariant('@/shared/app/SyncDateRangeStore', 1);
-      useVariant('@/shared/native/useSyncStatus', 1);
-    });
-
-    /**
-     * Scenario: the history sync progress bar draws the primary as a mark on a dark
-     * card. It read `colors.primary`, which is the light theme's primary, so the
-     * dark theme drew the light value. The tile budget bar in storage settings
-     * draws its parts in the storage category hues instead, checked here as marks.
-     *
-     * Expected behaviour: in the dark theme each mark is its dark value, and that
-     * holds the 3:1 a mark owes against every dark card it sits on.
-     */
-
-    /** WCAG 2.2 AA for a graphical object the athlete needs to read the screen. */
-
-    /** Every dark ground a settings card sits on. */
-
-    describe('the primary drawn as a mark in the dark theme', () => {
-      it('draws the tile budget parts in the dark category hues', async () => {
-        await render(
-          <StorageStatsPanel
-            isDark
-            totalActivities={10}
-            routeGroupCount={2}
-            totalSections={3}
-            routeMatchingEnabled
-            dateRangeText="range"
-            lastSync={null}
-            onClearMapCache={jest.fn()}
-            originalFilesBytes={0}
-            workingDataBytes={100}
-            athleteFilesSize={0}
-            freeStorage={4_000_000_000}
-            terrainCacheSize={4_000_000}
-            heatmapCacheSize={2_000_000}
-            basemapTiles={{ totalBytes: 6_000_000, vectorBytes: 4_000_000 }}
-          />
-        );
-
-        const hues = storagePalette.dark;
-        const parts = screen.getAllByTestId('settings-tile-cache-part');
-        expect(parts.map(fill)).toEqual([
-          hues['settings.storageVector'].toUpperCase(),
-          hues['settings.storageGround'].toUpperCase(),
-        ]);
-        for (const part of parts) {
-          const colour = StyleSheet.flatten(part.props.style).backgroundColor as string;
-          for (const ground of DARK_GROUNDS) {
-            expect(contrastRatio(colour, ground)).toBeGreaterThanOrEqual(AA_MARK);
-          }
-        }
-      });
-
-      it('fills the history sync progress bar with the dark primary', async () => {
-        await render(<SyncRangePanel />);
-
-        const fill = screen.getByTestId('settings-sync-range-progress-fill');
-        expectDarkMark(StyleSheet.flatten(fill.props.style).backgroundColor);
-      });
-    });
-  });
-});
-
-vaultDescribe('libraryCaption', () => {
-  async function englishT(): Promise<TFunction> {
-    const instance = createInstance();
-    await instance.init({
-      lng: 'en-GB',
-      resources: { 'en-GB': { translation: resolvedLocale('en-GB') } },
-      interpolation: { escapeValue: false },
-    });
-    return instance.t.bind(instance);
-  }
-
-  /**
-   * Scenario: the caption under the storage total reads the library's counts
-   * and its range as one line, for a library of 80 activities, 9 routes and 52 sections.
-   *
-   * Expected behaviour: routes and sections join the activities while matching
-   * is on, leave with it while off, and the range follows after a dot when
-   * there is one. A count of one takes the singular.
-   */
-
-  it('reads the counts and the range as one line', async () => {
-    const t = await englishT();
-
-    expect(
-      libraryCaption(t, { activities: 80, routes: 9, sections: 52 }, '6 Dec 2025 to 4 Dec 2026')
-    ).toBe('80 activities, 9 routes, 52 sections · 6 Dec 2025 to 4 Dec 2026');
-  });
-
-  it('leaves the routes and sections out while route matching is off', async () => {
-    const t = await englishT();
-
-    expect(
-      libraryCaption(
-        t,
-        { activities: 80, routes: null, sections: null },
-        '6 Dec 2025 to 4 Dec 2026'
-      )
-    ).toBe('80 activities · 6 Dec 2025 to 4 Dec 2026');
-  });
-
-  it('leaves the range out when the library has none', async () => {
-    const t = await englishT();
-
-    expect(libraryCaption(t, { activities: 80, routes: 9, sections: 52 }, null)).toBe(
-      '80 activities, 9 routes, 52 sections'
-    );
-  });
-
-  it('takes the singular for a count of one', async () => {
-    const t = await englishT();
-
-    expect(libraryCaption(t, { activities: 1, routes: 1, sections: 1 }, null)).toBe(
-      '1 activity, 1 route, 1 section'
-    );
-  });
-
-  it('states a zero count as a reading', async () => {
-    const t = await englishT();
-
-    expect(libraryCaption(t, { activities: 0, routes: 0, sections: 0 }, null)).toBe(
-      '0 activities, 0 routes, 0 sections'
-    );
   });
 });

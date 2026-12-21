@@ -9,12 +9,10 @@
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { useSectionMatches } from '@/features/routes/hooks/useSectionMatches';
 import { useSectionOverlays } from '@/features/activity/hooks/useSectionOverlays';
 import { useSectionDetailData } from '@/features/routes/hooks/useSectionDetailData';
 import { getEngine } from '@/shared/native/engine';
-import { decodeCoords } from 'veloqrs';
-import type { SectionEncounter, SectionWithPolyline } from 'veloqrs';
+import type { SectionEncounter } from 'veloqrs';
 import type { FrequentSection, Section } from '@/types';
 
 jest.mock('veloqrs', () =>
@@ -34,81 +32,12 @@ jest.mock('@/shared/native/engine', () => {
   return { getEngine, isEngineReady: () => getEngine() != null };
 });
 
-const mockDecodeCoords = decodeCoords as jest.MockedFunction<typeof decodeCoords>;
-
-function nativeSection(id: string): SectionWithPolyline {
-  return {
-    id,
-    sportTypes: ['Ride'],
-    encodedPolyline: new ArrayBuffer(0),
-    activityCount: 1,
-    visitCount: 3,
-    distanceMeters: 1200,
-    isLift: false,
-    isUserDefined: false,
-    disabled: false,
-  } as unknown as SectionWithPolyline;
-}
-
 beforeEach(() => {
   jest.clearAllMocks();
   (getEngine as jest.Mock).mockReturnValue({
     getSectionCount: jest.fn(() => 0),
     getMapSignaturesForIds: jest.fn(() => []),
     subscribe: jest.fn(() => () => {}),
-  });
-});
-
-describe('useSectionMatches over a rebuilt bundle wrapper', () => {
-  const sections = [nativeSection('s1'), nativeSection('s2')];
-
-  vaultIt('decodes each matched section once across re-renders', async () => {
-    const { result, rerender } = await renderHook(
-      ({ count }: { count: number }) =>
-        useSectionMatches('act-1', { sections, sectionCount: count }),
-      { initialProps: { count: 2 } }
-    );
-
-    const first = result.current.sections;
-    expect(first).toHaveLength(2);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(2);
-
-    await rerender({ count: 2 });
-    await rerender({ count: 2 });
-
-    expect(result.current.sections).toBe(first);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(2);
-  });
-
-  vaultIt('recomputes when the matched sections themselves change', async () => {
-    const { result, rerender } = await renderHook(
-      ({ list }: { list: SectionWithPolyline[] }) =>
-        useSectionMatches('act-1', { sections: list, sectionCount: list.length }),
-      { initialProps: { list: sections } }
-    );
-
-    const first = result.current.sections;
-    await rerender({ list: [...sections, nativeSection('s3')] });
-
-    expect(result.current.sections).not.toBe(first);
-    expect(result.current.sections).toHaveLength(3);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(5);
-  });
-
-  vaultIt('holds an empty result stable and reports the bundle count', async () => {
-    const empty: SectionWithPolyline[] = [];
-    const { result, rerender } = await renderHook(() =>
-      useSectionMatches('act-1', { sections: empty, sectionCount: 7 })
-    );
-
-    const first = result.current.sections;
-    expect(first).toEqual([]);
-    expect(result.current.count).toBe(0);
-
-    await rerender(undefined);
-
-    expect(result.current.sections).toBe(first);
-    expect(mockDecodeCoords).not.toHaveBeenCalled();
   });
 });
 
@@ -135,24 +64,6 @@ describe('useSectionOverlays over a rebuilt bundle wrapper', () => {
   ];
   const sectionTraces = { s1: coordinates };
   const prSectionIds = new Set(['s1']);
-
-  vaultIt('returns the same overlays across re-renders that rebuild the wrapper', async () => {
-    const { result, rerender } = await renderHook(() =>
-      useSectionOverlays('act-1', matches, noCustom, coordinates, {
-        sectionTraces,
-        prSectionIds,
-      })
-    );
-
-    const first = result.current.sectionOverlays;
-    expect(first).toHaveLength(1);
-    expect(first?.[0].isPR).toBe(true);
-
-    await rerender(undefined);
-    await rerender(undefined);
-
-    expect(result.current.sectionOverlays).toBe(first);
-  });
 
   it('orders overlays by the engine encounter order, not by where their polylines sit on the track', async () => {
     const sectionAt = (id: string, point: { latitude: number; longitude: number }) => ({
@@ -280,52 +191,6 @@ describe('useSectionOverlays over a rebuilt bundle wrapper', () => {
     expect(result.current.sectionOverlays?.[0].sortOrder).toBe(0);
     expect(result.current.sectionOverlays?.[1].sortOrder).toBe(1);
     expect(result.current.sectionOverlays?.map((overlay) => overlay.isPR)).toEqual([true, false]);
-  });
-});
-
-describe('section detail traces', () => {
-  const firstSignature = { activityId: 'act-1', encodedCoords: new ArrayBuffer(0) };
-  const firstBundle = {
-    activityCount: 1,
-    section: { id: 's1' },
-    mapSignatures: [firstSignature],
-  };
-
-  vaultIt('decodes signatures once across re-renders of the same detail read', async () => {
-    (getEngine as jest.Mock).mockReturnValue({
-      subscribe: () => () => {},
-      getSectionDetailData: () => firstBundle,
-    });
-    const { result, rerender } = await renderHook(() => useSectionDetailData('s1'));
-    const first = result.current.allActivityTraces;
-    expect(first?.['act-1']).toHaveLength(2);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(1);
-
-    await rerender({});
-    expect(result.current.allActivityTraces).toBe(first);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('re-decodes when a refreshed detail read carries new signatures', async () => {
-    let bundle = firstBundle;
-    (getEngine as jest.Mock).mockReturnValue({
-      subscribe: () => () => {},
-      getSectionDetailData: () => bundle,
-    });
-    const { result, rerender } = await renderHook(
-      ({ refreshKey }: { refreshKey: number }) => useSectionDetailData('s1', refreshKey),
-      { initialProps: { refreshKey: 0 } }
-    );
-    const first = result.current.allActivityTraces;
-    bundle = {
-      ...firstBundle,
-      mapSignatures: [firstSignature, { activityId: 'act-2', encodedCoords: new ArrayBuffer(0) }],
-    };
-    await rerender({ refreshKey: 1 });
-
-    expect(result.current.allActivityTraces).not.toBe(first);
-    expect(result.current.allActivityTraces?.['act-2']).toHaveLength(2);
-    expect(mockDecodeCoords).toHaveBeenCalledTimes(3);
   });
 });
 

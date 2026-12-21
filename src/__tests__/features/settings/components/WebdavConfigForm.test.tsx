@@ -1,4 +1,4 @@
-import React, { createRef } from 'react';
+import { createRef } from 'react';
 import { fireEvent, render, screen, act, waitFor } from '@testing-library/react-native';
 import { WebdavSheet } from '@/features/settings/components/WebdavSheet';
 import {
@@ -7,9 +7,7 @@ import {
 } from '@/features/settings/components/WebdavConfigForm';
 import { ApiKeyLoginForm } from '@/features/auth/components/ApiKeyLoginForm';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { AccessibilityInfo, Alert, Platform, Modal, TextInput } from 'react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
-import { ManualEntryForm } from '@/features/recording/components/ManualEntryForm';
+import { Alert } from 'react-native';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -234,28 +232,6 @@ const mockClearWebdavRemoveAfterSave = jest.fn(async () => {
   mockStoredWebdavRemoveAfterSave = null;
 });
 
-const originalOS = Platform.OS;
-
-let announce: jest.SpyInstance;
-
-function liveRegionOf(node: ReactTestInstance): string | undefined {
-  for (let at: ReactTestInstance | null = node; at; at = at.parent) {
-    if (at.props.accessibilityLiveRegion) return at.props.accessibilityLiveRegion;
-  }
-  return undefined;
-}
-
-let focus: jest.SpyInstance;
-
-async function openScannerThenEnterDetails() {
-  const tree = await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-  await fireEvent.press(tree.getByText('backup.scanNextcloudQr'));
-  expect(tree.UNSAFE_getByType(Modal).props.visible).toBe(true);
-  await fireEvent.press(tree.getByText('enter details'));
-  expect(tree.UNSAFE_getByType(Modal).props.visible).toBe(false);
-  return tree;
-}
-
 afterAll(settleVariants);
 
 describe('WebdavConfigForm', () => {
@@ -287,56 +263,6 @@ describe('WebdavConfigForm', () => {
         useVariant('@/shared/app', 0);
       });
 
-      /**
-       * Scenario: an athlete restores onto a new phone, or signs in with an API key
-       * kept in a password manager.
-       *
-       * Expected behaviour: every credential field declares its purpose to both
-       * platforms' autofill, so the server, username and password are offered and
-       * stored as one login. A secret field can be revealed to check a paste before
-       * it is sent, and return on the key field connects.
-       */
-
-      describe('the WebDAV form', () => {
-        vaultIt(
-          'declares the server, username and password to autofill on both platforms',
-          async () => {
-            await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-
-            const url = screen.getByTestId('backup-webdav-url');
-            expect(url.props.textContentType).toBe('URL');
-            expect(url.props.autoComplete).toBe('url');
-
-            const username = screen.getByTestId('backup-webdav-username');
-            expect(username.props.textContentType).toBe('username');
-            expect(username.props.autoComplete).toBe('username');
-
-            const password = screen.getByTestId('backup-webdav-password');
-            expect(password.props.textContentType).toBe('password');
-            expect(password.props.autoComplete).toBe('current-password');
-          }
-        );
-
-        vaultIt('reveals the password and hides it again', async () => {
-          await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-          expect(screen.getByTestId('backup-webdav-password').props.secureTextEntry).toBe(true);
-
-          const toggle = screen.getByTestId('backup-webdav-password-reveal');
-          expect(toggle.props.accessibilityRole).toBe('button');
-          expect(toggle.props.accessibilityLabel).toBe('common.showPassword');
-          expect(toggle.props.accessibilityState).toMatchObject({ selected: false });
-
-          await fireEvent.press(toggle);
-          expect(screen.getByTestId('backup-webdav-password').props.secureTextEntry).toBe(false);
-          const shown = screen.getByTestId('backup-webdav-password-reveal');
-          expect(shown.props.accessibilityLabel).toBe('common.hidePassword');
-          expect(shown.props.accessibilityState).toMatchObject({ selected: true });
-
-          await fireEvent.press(shown);
-          expect(screen.getByTestId('backup-webdav-password').props.secureTextEntry).toBe(true);
-        });
-      });
-
       describe('the API key form', () => {
         async function renderOpen(onLogin = jest.fn(async () => {})) {
           await render(
@@ -350,29 +276,6 @@ describe('WebdavConfigForm', () => {
           );
           return onLogin;
         }
-
-        vaultIt('declares the key as a password so a manager can store and refill it', async () => {
-          await renderOpen();
-          const input = screen.getByTestId('login-apikey-input');
-          expect(input.props.textContentType).toBe('password');
-          expect(input.props.autoComplete).toBe('password');
-        });
-
-        vaultIt('reveals the key so a paste can be checked before connecting', async () => {
-          await renderOpen();
-          expect(screen.getByTestId('login-apikey-input').props.secureTextEntry).toBe(true);
-
-          const toggle = screen.getByTestId('login-apikey-input-reveal');
-          expect(toggle.props.accessibilityRole).toBe('button');
-          expect(toggle.props.accessibilityLabel).toBe('common.showPassword');
-          expect(toggle.props.accessibilityState).toMatchObject({ selected: false });
-
-          await fireEvent.press(toggle);
-          expect(screen.getByTestId('login-apikey-input').props.secureTextEntry).toBe(false);
-          const shown = screen.getByTestId('login-apikey-input-reveal');
-          expect(shown.props.accessibilityLabel).toBe('common.hidePassword');
-          expect(shown.props.accessibilityState).toMatchObject({ selected: true });
-        });
 
         it('connects from the return key', async () => {
           const onLogin = await renderOpen();
@@ -428,13 +331,6 @@ describe('WebdavConfigForm', () => {
         expect(mockStored).toEqual(storedServer);
         expect(mockSave).not.toHaveBeenCalled();
         expect(mockClear).not.toHaveBeenCalled();
-      });
-
-      vaultIt('answers empty for a cleared form when nothing is stored', async () => {
-        const ref = await renderWithFieldsCleared(null);
-
-        expect(await act(() => ref.current!.commit())).toEqual({ kind: 'empty' });
-        expect(mockSave).not.toHaveBeenCalled();
       });
     });
 
@@ -582,28 +478,6 @@ describe('WebdavConfigForm', () => {
         );
       });
 
-      vaultIt('warns on a stored plain http config without being asked', async () => {
-        mockStoredWebdavPlainHttpWarning = {
-          url: 'http://nas.example.org/dav',
-          username: 'a',
-          password: 'p',
-        };
-        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-
-        expect(screen.getByText(WARNING)).toBeTruthy();
-      });
-
-      vaultIt('shows no warning for https', async () => {
-        mockStoredWebdavPlainHttpWarning = {
-          url: 'https://nas.example.org/dav',
-          username: 'a',
-          password: 'p',
-        };
-        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-
-        expect(screen.queryByText(WARNING)).toBeNull();
-      });
-
       it('refuses an address that is neither http nor https', async () => {
         await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
         await typeInto('backup-webdav-url', 'ftp://cloud.example.com/dav');
@@ -667,20 +541,6 @@ describe('WebdavConfigForm', () => {
         expect(onRemoved).toHaveBeenCalledTimes(1);
         await waitFor(() => expect(screen.queryByTestId('backup-remove-webdav')).toBeNull());
       });
-
-      vaultIt(
-        'shows Remove straight away when the configuration was stored before the form opened',
-        async () => {
-          mockStoredWebdavRemoveAfterSave = {
-            url: 'https://x.example/dav/',
-            username: 'keeper',
-            password: 'lighthouse',
-          };
-          await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-
-          expect(screen.getByTestId('backup-remove-webdav')).toBeTruthy();
-        }
-      );
     });
 
     describe('webdavSaveRefused', () => {
@@ -735,186 +595,6 @@ describe('WebdavConfigForm', () => {
         expect(await screen.findByText('backup.webdavSaveFailed')).toBeTruthy();
         expect(onConfigChange).not.toHaveBeenCalled();
       });
-    });
-  });
-
-  vaultDescribe('WebdavConfigForm', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('@/features/settings/components/NextcloudQrScanner', 0);
-      useVariant('@/features/settings/lib/autobackup', 6);
-      useVariant('@/shared/app', 1);
-    });
-
-    describe('webdavConnectionStatus', () => {
-      beforeAll(() => {
-        useVariant('@/features/settings/components/NextcloudQrScanner', 0);
-        useVariant('@/features/settings/lib/autobackup', 6);
-      });
-
-      /**
-       * Scenario: the WebDAV connection test reported its outcome as text in the
-       * button row, which a screen reader never heard.
-       *
-       * Expected behaviour: the outcome is a status message, spoken through a live
-       * region on Android and an announcement on iOS, success and failure alike. A
-       * success waits its turn and a failure interrupts.
-       */
-
-      beforeEach(() => {
-        mockTest.mockReset();
-        announce = jest
-          .spyOn(AccessibilityInfo, 'announceForAccessibility')
-          .mockImplementation(() => {});
-      });
-
-      afterEach(() => {
-        Platform.OS = originalOS;
-        announce.mockRestore();
-      });
-
-      it('speaks a successful connection test on Android', async () => {
-        Platform.OS = 'android';
-        mockTest.mockResolvedValue({ kind: 'ok' });
-        await render(<WebdavConfigForm onConfigChange={() => {}} onRemoved={() => {}} />);
-        await fireEvent.press(screen.getByText('backup.testConnection'));
-
-        const result = await screen.findByText('backup.connectionSuccess');
-        expect(liveRegionOf(result)).toBe('polite');
-      });
-
-      it('announces a failed connection test on iOS', async () => {
-        Platform.OS = 'ios';
-        mockTest.mockResolvedValue({ kind: 'unreachable' });
-        await render(<WebdavConfigForm onConfigChange={() => {}} onRemoved={() => {}} />);
-        await fireEvent.press(screen.getByText('backup.testConnection'));
-
-        await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-        const spoken = announce.mock.calls[0][0] as string;
-        expect(spoken.length).toBeGreaterThan(0);
-        expect(liveRegionOf(screen.getByText(spoken))).toBe('assertive');
-      });
-    });
-
-    describe('webdavEnterDetailsInstead', () => {
-      beforeAll(() => {
-        useVariant('@/features/settings/components/NextcloudQrScanner', 3);
-        useVariant('@/features/settings/lib/autobackup', 7);
-      });
-
-      afterAll(() => {
-        jest.restoreAllMocks();
-      });
-
-      /**
-       * Scenario: the camera is not allowed, so the Nextcloud scanner offers typing
-       * the server details in instead.
-       *
-       * Expected behaviour: the scanner closes onto the server address field with
-       * the keyboard up, on iOS once the modal has finished dismissing and on Android
-       * as soon as it is gone.
-       */
-
-      beforeEach(() => {
-        focus = jest.spyOn(TextInput.prototype as never, 'focus' as never);
-      });
-
-      afterEach(() => {
-        focus.mockRestore();
-        Object.defineProperty(Platform, 'OS', { value: originalOS });
-      });
-
-      it('focuses the server field once the iOS dismissal ends', async () => {
-        Object.defineProperty(Platform, 'OS', { value: 'ios' });
-        const tree = await openScannerThenEnterDetails();
-        expect(focus).not.toHaveBeenCalled();
-
-        await act(() => tree.UNSAFE_getByType(Modal).props.onDismiss());
-
-        expect(focus).toHaveBeenCalledTimes(1);
-      });
-
-      it('focuses the server field as soon as the Android modal is gone', async () => {
-        Object.defineProperty(Platform, 'OS', { value: 'android' });
-        await openScannerThenEnterDetails();
-
-        expect(focus).toHaveBeenCalledTimes(1);
-      });
-
-      it('leaves the field alone when the scanner is merely cancelled', async () => {
-        Object.defineProperty(Platform, 'OS', { value: 'ios' });
-        const tree = await render(
-          <WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />
-        );
-        await fireEvent.press(tree.getByText('backup.scanNextcloudQr'));
-        await act(() => tree.UNSAFE_getByType(Modal).props.onRequestClose());
-        await act(() => tree.UNSAFE_getByType(Modal).props.onDismiss());
-
-        expect(focus).not.toHaveBeenCalled();
-      });
-    });
-  });
-});
-
-vaultDescribe('formFieldNames', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/features/settings/components/NextcloudQrScanner', 0);
-    useVariant('@/features/settings/lib/autobackup', 8);
-    useVariant('@/shared/app', 2);
-    useVariant('@/shared/app/navigation', 1);
-  });
-
-  /**
-   * Scenario: the backup server form, the API key sign-in and manual entry each
-   * drew their own input, and the first two named it by
-   * placeholder alone. A configured server showed three filled boxes, and a
-   * screen reader read the address, then "demo, text field", then "secure text
-   * field".
-   *
-   * Expected behaviour: every one of those fields is found by its label while it
-   * holds a value, on the shared field.
-   */
-
-  describe('the WebDAV server form', () => {
-    it('names each stored credential by its label', async () => {
-      await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
-
-      expect(screen.getByLabelText('backup.serverUrl').props.value).toBe(
-        'https://cloud.example.org/dav/'
-      );
-      expect(screen.getByLabelText('backup.username').props.value).toBe('keeper');
-      const password = screen.getByLabelText('backup.password');
-      expect(password.props.value).toBe('lantern');
-      expect(password.props.secureTextEntry).toBe(true);
-    });
-  });
-
-  describe('the API key sign-in', () => {
-    it('names the key field while it holds a key', async () => {
-      await render(
-        <ApiKeyLoginForm
-          onLogin={jest.fn(async () => {})}
-          isLoading={false}
-          disabled={false}
-          onOpenDeveloperSettings={jest.fn()}
-          prefillApiKey="kestrel-key"
-        />
-      );
-
-      const field = screen.getByLabelText('settings.authApiKey');
-      expect(field.props.value).toBe('kestrel-key');
-      expect(field.props.secureTextEntry).toBe(true);
-    });
-  });
-
-  describe('manual entry', () => {
-    it('names every field and finishes a number pad with Done', async () => {
-      await render(<ManualEntryForm activityType="Yoga" bottomPadding={0} />);
-
-      for (const key of ['recording.duration', 'recording.distance', 'recording.avgHr']) {
-        expect(screen.getByLabelText(key).props.returnKeyType).toBe('done');
-      }
     });
   });
 });

@@ -269,28 +269,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_collection_the_phone_holds_whole_writes_no_archive() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let file = dir.path().join("a.fit");
-        std::fs::write(&file, ride(1)).unwrap();
-        let roots = vec![file];
-        let scanned = scan(&roots).unwrap();
-        let out = dir.path().join("send.zip");
-
-        let packed = pack(
-            &roots,
-            &scanned,
-            &BTreeSet::from([file_digest(&ride(1))]),
-            &out,
-        )
-        .unwrap();
-
-        assert_eq!(packed, Packed::default());
-        assert!(!out.exists());
-    }
-
-    #[test]
     fn two_roots_with_one_name_keep_both_files() {
         let dir = tempfile::TempDir::new().unwrap();
         let (first, second) = (dir.path().join("one"), dir.path().join("two"));

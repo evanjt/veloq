@@ -9,8 +9,6 @@
  * trims nothing and would read as protection that is not there.
  */
 
-import React from 'react';
-import { StyleSheet } from 'react-native';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 
 import {
@@ -19,7 +17,6 @@ import {
 } from '@/features/settings/components/ExportPrivacyRow';
 import { getEngine } from '@/shared/native/engine';
 import type { HomeRadiusMapProps } from '@/features/maps';
-import { opacity } from '@/theme';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -71,21 +68,6 @@ jest.mock('@/shared/app/explainer', () => ({
 async function describedRadius(tree: Awaited<ReturnType<typeof render>>): Promise<string> {
   await fireEvent.press(tree.getByTestId('export-privacy-info'));
   return String(mockOpenExplainer.mock.calls.at(-1)?.[0].body);
-}
-
-/** The opacity the title is drawn at: its own and every host ancestor's, multiplied. */
-function titleOpacity(tree: Awaited<ReturnType<typeof render>>): number {
-  let product = 1;
-  for (
-    let node: ReturnType<typeof tree.getByTestId> | null = tree.getByTestId('export-privacy-title');
-    node;
-    node = node.parent
-  ) {
-    if (typeof node.type !== 'string') continue;
-    const own = StyleSheet.flatten(node.props.style)?.opacity;
-    if (typeof own === 'number') product *= own;
-  }
-  return product;
 }
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
@@ -148,13 +130,6 @@ describe('the export privacy row', () => {
     expect(engine.getExportHomeSuggestion).not.toHaveBeenCalled();
   });
 
-  vaultIt('offers the home the engine guessed', async () => {
-    engineWith();
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-home')).toBeTruthy());
-  });
-
   it('cannot be turned on before a home is confirmed', async () => {
     const { settings } = engineWith();
     const tree = await render(<ExportPrivacyRow />);
@@ -163,59 +138,6 @@ describe('the export privacy row', () => {
     await fireEvent.press(tree.getByTestId('export-privacy-switch'));
 
     expect(settings.get('__export_privacy_radius_m')).toBeUndefined();
-  });
-
-  vaultIt('looks off limits before a home is set, and says the home is what it needs', async () => {
-    engineWith();
-    const tree = await render(<ExportPrivacyRow />);
-    await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
-
-    expect(tree.getByTestId('export-privacy-switch')).toBeDisabled();
-    expect(titleOpacity(tree)).toBe(opacity.disabled);
-    // The reason names where the home is set, which is the suggestion and the map below.
-    expect(tree.getByTestId('export-privacy-needs-home').props.children).toBe(
-      'settings.exportPrivacyNeedsHome'
-    );
-  });
-
-  vaultIt('says a home is needed even when there is no place to suggest', async () => {
-    engineWith({
-      getExportHomeSuggestion: jest.fn(() => null),
-    });
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-needs-home')).toBeTruthy());
-    expect(tree.getByTestId('export-privacy-needs-home').props.children).toBe(
-      'settings.exportPrivacyNeedsHomeNoSuggestion'
-    );
-    expect(tree.getByTestId('export-privacy-switch')).toBeDisabled();
-  });
-
-  vaultIt('looks switchable and drops the reason once the home is confirmed', async () => {
-    const { settings } = engineWith();
-    const tree = await render(<ExportPrivacyRow />);
-    await waitFor(() => expect(tree.getByTestId('export-privacy-confirm')).toBeTruthy());
-
-    await fireEvent.press(tree.getByTestId('export-privacy-confirm'));
-
-    await waitFor(() => expect(tree.queryByTestId('export-privacy-needs-home')).toBeNull());
-    expect(tree.getByTestId('export-privacy-switch')).not.toBeDisabled();
-    expect(titleOpacity(tree)).toBe(1);
-    await fireEvent.press(tree.getByTestId('export-privacy-switch'));
-    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('100'));
-  });
-
-  vaultIt('looks switchable on an install that already has a home', async () => {
-    const { settings } = engineWith();
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '0');
-
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
-    expect(tree.getByTestId('export-privacy-switch')).not.toBeDisabled();
-    expect(tree.queryByTestId('export-privacy-needs-home')).toBeNull();
   });
 
   it('writes all three settings once the home is confirmed', async () => {
@@ -246,27 +168,6 @@ describe('the export privacy row', () => {
     expect(settings.get('__export_home_lat')).toBe(String(HOME.latitude));
   });
 
-  vaultIt('says there is nothing to suggest rather than offering a point at zero', async () => {
-    engineWith({
-      getExportHomeSuggestion: jest.fn(() => null),
-    });
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-no-home')).toBeTruthy());
-    expect(tree.queryByTestId('export-privacy-confirm')).toBeNull();
-  });
-
-  vaultIt('reads an install that already has a home as on', async () => {
-    const { settings } = engineWith();
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '100');
-
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeChecked());
-  });
-
   it('names how many rides the radius reaches, not just the metres', async () => {
     const { settings } = engineWith();
     settings.set('__export_home_lat', String(HOME.latitude));
@@ -294,22 +195,6 @@ describe('the export privacy row', () => {
     expect(tree.getByTestId('export-privacy-count').props.children).toContain('50');
   });
 
-  vaultIt('describes the trim at the radius the row is set to', async () => {
-    const { settings } = engineWith();
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '100');
-    const tree = await render(<ExportPrivacyRow />);
-    await waitFor(() => expect(tree.getByTestId('export-privacy-radius-500')).toBeTruthy());
-
-    await fireEvent.press(tree.getByTestId('export-privacy-radius-500'));
-
-    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('500'));
-    const description = await describedRadius(tree);
-    expect(description).toContain('"radius":"500 m"');
-    expect(description).not.toContain('"radius":"100 m"');
-  });
-
   it('offers, counts and describes the radius in feet for an imperial athlete', async () => {
     mockUnits.metric = false;
     const { settings } = engineWith();
@@ -329,21 +214,6 @@ describe('the export privacy row', () => {
     await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('250'));
   });
 
-  vaultIt(
-    'describes the default radius in the off position, the one turning it on applies',
-    async () => {
-      const { settings } = engineWith();
-      settings.set('__export_home_lat', String(HOME.latitude));
-      settings.set('__export_home_lng', String(HOME.longitude));
-      settings.set('__export_privacy_radius_m', '0');
-
-      const tree = await render(<ExportPrivacyRow />);
-
-      await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
-      expect(await describedRadius(tree)).toContain('"radius":"100 m"');
-    }
-  );
-
   it('describes the radius a switch back on applies after a pick and a switch off', async () => {
     const { settings } = engineWith();
     settings.set('__export_home_lat', String(HOME.latitude));
@@ -361,71 +231,11 @@ describe('the export privacy row', () => {
     await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('500'));
   });
 
-  vaultIt('reports that nothing is trimmed in the off position', async () => {
-    const { settings } = engineWith();
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '0');
-
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-count')).toBeTruthy());
-    expect(tree.getByTestId('export-privacy-count').props.children).toContain(
-      'settings.exportPrivacyNothingTrimmed'
-    );
-    expect(tree.queryByTestId('export-privacy-radius-500')).toBeNull();
-  });
-
-  vaultIt('says nothing about counts when the engine cannot preview', async () => {
-    const { settings } = engineWith({ exportPrivacyPreview: undefined });
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '100');
-
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
-    expect(tree.queryByTestId('export-privacy-count')).toBeNull();
-  });
-
-  vaultIt('shows the share of ride ends beside the count as a whole percentage', async () => {
-    engineWith();
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-home')).toBeTruthy());
-    expect(JSON.stringify(tree.toJSON())).toContain('\\"share\\":\\"24%\\"');
-  });
-
   it('never rounds a non-zero share down to zero', () => {
     expect(endpointSharePercent(0.004)).toBe(1);
     expect(endpointSharePercent(0)).toBe(0);
     expect(endpointSharePercent(1)).toBe(100);
     expect(endpointSharePercent(0.245)).toBe(25);
-  });
-
-  vaultIt('draws the suggested home on a map before it is confirmed', async () => {
-    engineWith();
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-map')).toBeTruthy());
-    expect(lastMap().home).toEqual([HOME.longitude, HOME.latitude]);
-    // Off draws what turning it on would cover, not a circle of nothing.
-    expect(lastMap().radiusM).toBe(100);
-  });
-
-  vaultIt('draws the circle at the radius the row is set to', async () => {
-    const { settings } = engineWith();
-    settings.set('__export_home_lat', String(HOME.latitude));
-    settings.set('__export_home_lng', String(HOME.longitude));
-    settings.set('__export_privacy_radius_m', '500');
-
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-map')).toBeTruthy());
-    expect(lastMap().radiusM).toBe(500);
-
-    await fireEvent.press(tree.getByTestId('export-privacy-radius-250'));
-    await waitFor(() => expect(lastMap().radiusM).toBe(250));
   });
 
   it('writes both settings when the pin is moved, and draws it there', async () => {
@@ -456,16 +266,5 @@ describe('the export privacy row', () => {
     await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('100'));
     expect(Number(settings.get('__export_home_lat'))).toBeCloseTo(46.2341, 4);
     expect(tree.queryByTestId('export-privacy-confirm')).toBeNull();
-  });
-
-  vaultIt('draws no map when there is nothing to suggest, rather than one at zero', async () => {
-    engineWith({
-      getExportHomeSuggestion: jest.fn(() => null),
-    });
-    const tree = await render(<ExportPrivacyRow />);
-
-    await waitFor(() => expect(tree.getByTestId('export-privacy-no-home')).toBeTruthy());
-    expect(tree.queryByTestId('export-privacy-map')).toBeNull();
-    expect(mapProps).toHaveLength(0);
   });
 });

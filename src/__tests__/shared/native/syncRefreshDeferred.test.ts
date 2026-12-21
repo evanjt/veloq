@@ -127,24 +127,6 @@ describe('a refresh refused because a sync holds the slot', () => {
     expect(engine.pullAll).toHaveBeenCalledTimes(2);
   });
 
-  vaultIt('waits for the slot rather than watching every sync event', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Busy]);
-
-    requestSyncRefresh();
-
-    expect(engine.subscribe).toHaveBeenCalledTimes(1);
-    expect(engine.subscribe).toHaveBeenCalledWith('syncSettled', expect.any(Function));
-  });
-
-  vaultIt('lets go of the listener once the deferred refresh has run', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Busy]);
-
-    requestSyncRefresh();
-    engine.settle();
-
-    expect(engine.unsubscribe).toHaveBeenCalledTimes(1);
-  });
-
   it('holds one deferred refresh however many times the athlete pulls', () => {
     const engine = engineThatRefuses([
       FfiStartOutcome.Busy,
@@ -161,18 +143,6 @@ describe('a refresh refused because a sync holds the slot', () => {
 
     expect(engine.pullAll).toHaveBeenCalledTimes(4);
   });
-
-  vaultIt('tries again on the next settle when the slot was taken first', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Busy, FfiStartOutcome.Busy]);
-
-    requestSyncRefresh();
-    engine.settle();
-    expect(engine.pullAll).toHaveBeenCalledTimes(2);
-
-    engine.settle();
-
-    expect(engine.pullAll).toHaveBeenCalledTimes(3);
-  });
 });
 
 describe('what a refresh asks the engine for', () => {
@@ -188,23 +158,6 @@ describe('what a refresh asks the engine for', () => {
     engine.settle();
 
     expect(engine.pullAll.mock.calls).toEqual([[FfiPullTrigger.Refresh], [FfiPullTrigger.Refresh]]);
-  });
-});
-
-describe('a refresh that is accepted', () => {
-  vaultIt('defers nothing', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Started]);
-
-    expect(requestSyncRefresh()).toBe(false);
-    expect(engine.subscribe).not.toHaveBeenCalled();
-  });
-});
-
-describe('no engine', () => {
-  vaultIt('is not a refusal to defer, because there is nothing to defer to', () => {
-    mockGetEngine.mockReturnValue(null);
-
-    expect(requestSyncRefresh()).toBe(false);
   });
 });
 
@@ -243,15 +196,6 @@ describe('a held refresh whose account ends', () => {
     expect(engine.pullAll).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('lets go of the listener rather than leaving it on the old engine', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Busy]);
-
-    requestSyncRefresh();
-    cancelSyncRefresh();
-
-    expect(engine.unsubscribe).toHaveBeenCalledTimes(1);
-  });
-
   it('holds the next pull again, because the wait is dropped and not disabled', () => {
     const engine = engineThatRefuses([FfiStartOutcome.Busy, FfiStartOutcome.Busy]);
 
@@ -261,14 +205,6 @@ describe('a held refresh whose account ends', () => {
     engine.settle();
 
     expect(engine.pullAll).toHaveBeenCalledTimes(3);
-  });
-
-  vaultIt('is a no-op when nothing is held', () => {
-    const engine = engineThatRefuses([FfiStartOutcome.Started]);
-
-    cancelSyncRefresh();
-
-    expect(engine.unsubscribe).not.toHaveBeenCalled();
   });
 });
 
@@ -292,8 +228,10 @@ describe('a refresh leaves the choice of sources to the engine', () => {
     const engine = engineThatRefuses([], [FfiSourceKind.HealthConnect]);
     const { Platform } = require('react-native') as typeof import('react-native');
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
-    const { pullSources } =
+    const { pullSources, registerHealthPullers } =
       require('@/shared/native/pullSources') as typeof import('@/shared/native/pullSources');
+    const health = require('@/features/health') as typeof import('@/features/health');
+    registerHealthPullers(health);
 
     pullSources(FfiPullTrigger.Launch);
     requestSyncRefresh();

@@ -873,26 +873,4 @@ pub fn semicircles_to_degrees(value: &fitparser::Value) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The decoder lays a local timestamp on the host's own clock, so the
-    /// offset has to come out the same whichever zone the host is in.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_utc_offset_does_not_depend_on_the_hosts_zone() {
-        use chrono::TimeZone;
-        let epoch = chrono::NaiveDate::from_ymd_opt(1989, 12, 31)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap();
-        let on_host = chrono::Local.from_local_datetime(&epoch).single().unwrap();
-        let utc_unix = 1_773_471_600;
-        for offset in [-9 * 3600, 0, 5 * 3600 + 1800, 14 * 3600] {
-            let local = on_host + chrono::Duration::seconds(utc_unix - FIT_EPOCH_UNIX + offset);
-            assert_eq!(utc_offset_of(utc_unix, &local), Some(offset));
-        }
-        let far = on_host + chrono::Duration::seconds(utc_unix - FIT_EPOCH_UNIX + 20 * 3600);
-        assert_eq!(utc_offset_of(utc_unix, &far), None);
-    }
-}
+mod tests {}

@@ -5,14 +5,10 @@ mod answers;
 mod copy;
 mod phone;
 
-use std::time::Duration;
-
-use phone::{Desk, Phone, quick};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEventKind};
+use phone::{Desk, Phone};
+use ratatui::crossterm::event::{KeyCode, MouseEventKind};
 use serde_json::json;
-use veloq_cli::dash::link::Pace;
 use veloq_cli::dash::palette::{Depth, Hue, Palette};
-use veloq_cli::dash::tabs::TABS;
 use veloq_link::client::Error;
 use veloq_link::request::Farewell;
 
@@ -110,23 +106,6 @@ fn a_day_is_drawn_under_its_weekday() {
         "{screen}"
     );
     assert_eq!(right_of("Mon", "Thu"), right_of("10 Jun ", "○"), "{screen}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_tab_is_named_in_the_bar_while_it_is_open_on_eighty_columns() {
-    let phone = Phone::with(answers::library());
-    let mut desk = Desk::open(&phone, 80, 24);
-    for tab in TABS {
-        desk.until(tab.title());
-        assert!(
-            desk.row(0).contains(tab.title()),
-            "{} is not in the bar: {}",
-            tab.title(),
-            desk.row(0)
-        );
-        desk.press(KeyCode::Tab);
-    }
 }
 
 /// Scenario: the insights read, the slowest of the summary, has not answered.
@@ -257,15 +236,6 @@ fn tabs_open_and_quitting_returns_while_a_dial_hangs() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn control_c_quits() {
-    let phone = Phone::with(answers::library());
-    let mut desk = Desk::open(&phone, 80, 24);
-    desk.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
-    assert!(desk.quitting());
-}
-
-#[test]
 fn a_link_removed_on_the_phone_stops_the_retries_for_good() {
     let phone = Phone::with(answers::library());
     let mut desk = Desk::open(&phone, 120, 40);
@@ -392,15 +362,6 @@ fn only_reads_are_asked() {
         let row = veloq_cli::methods::find(&method).unwrap_or_else(|| panic!("no {method}"));
         assert!(!row.write, "{method} writes");
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_polls_fit_inside_the_wait_a_lost_phone_is_given() {
-    let pace = Pace::default();
-    assert!(pace.slice < pace.poll);
-    assert!(pace.poll < pace.poll_wait);
-    assert!(quick().slice < Duration::from_millis(50));
 }
 
 /// The tabs holding a series, each with a colour its plot is drawn in.

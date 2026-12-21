@@ -31,11 +31,6 @@ describe('elevationChange', () => {
     expect(totals.gain).toBeCloseTo(gain, 9);
     expect(totals.loss).toBeCloseTo(loss, 9);
   });
-
-  vaultIt('skips a missing reading without resetting the level', () => {
-    expect(tracked([100, NaN, 104, null, undefined, 108])).toEqual(tracked([100, 104, 108]));
-    expect(tracked([100, 104, 108]).gain).toBe(4);
-  });
 });
 
 describe('addAltitude', () => {

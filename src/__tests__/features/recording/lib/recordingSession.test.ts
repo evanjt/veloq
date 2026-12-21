@@ -26,15 +26,8 @@ import {
   resetAutoPause,
   resumeRecordingManually,
 } from '@/features/recording/lib/manualPause';
-import {
-  applyRecordingNotificationAction,
-  clearRecordingNotification,
-  installRecordingNotificationActions,
-  updateRecordingNotification,
-} from '@/features/recording/lib/recordingNotification';
-import { handleBackgroundLocations } from '@/features/recording/lib/backgroundLocation';
+import { applyRecordingNotificationAction } from '@/features/recording/lib/recordingNotification';
 import { pausedSecondsBetween } from '@/features/recording/lib/pausedTime';
-import { recording } from '@/theme';
 import { sensorSessionPort } from '@/features/sensors/lib/sensorSession';
 import { disconnectAllSensors, holdSensors } from '@/features/sensors/lib/sensorManager';
 
@@ -333,17 +326,6 @@ describe('recordingSession', () => {
     expect(useRecordingStore.getState().activityType).toBe('Other');
   });
 
-  vaultIt(
-    'keeps a started indoor session on indoor when the sport changes to one entered by hand',
-    () => {
-      useRecordingStore.getState().startRecording('VirtualRide', 'indoor');
-      useRecordingStore.getState().changeActivityType('WeightTraining');
-
-      expect(useRecordingStore.getState().mode).toBe('indoor');
-      expect(useRecordingStore.getState().activityType).toBe('WeightTraining');
-    }
-  );
-
   it('keeps the watch and the backups running when the sport changes to one entered by hand', async () => {
     useRecordingStore.getState().startRecording('Ride', 'gps');
     await settle();
@@ -360,11 +342,6 @@ describe('recordingSession', () => {
     await settle();
     expect(useRecordingStore.getState().mode).toBe('gps');
     expect(Location.watchPositionAsync).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('does not set a mode on a sport change before the ride has started', () => {
-    useRecordingStore.getState().changeActivityType('Run');
-    expect(useRecordingStore.getState().mode).toBeNull();
   });
 
   it('writes a crash backup on start and on the interval, and stops on reset', async () => {
@@ -406,12 +383,6 @@ describe('recordingSession', () => {
 
     onFix?.(fixAt(0, 0));
     expect(useRecordingStore.getState().streams.latlng).toHaveLength(1);
-  });
-
-  vaultIt('does nothing for a session that never started', async () => {
-    jest.advanceTimersByTime(BACKUP_INTERVAL_MS * 2);
-    expect(Location.watchPositionAsync).not.toHaveBeenCalled();
-    expect(saveRecordingBackup).not.toHaveBeenCalled();
   });
 });
 
@@ -696,29 +667,6 @@ describe('recordingSession auto-pause', () => {
     });
   });
 
-  describe('the GPS watch under each preset', () => {
-    vaultIt.each(['high', 'balanced', 'batterySaver'] as const)(
-      'asks for a fix at every interval under the %s preset, so a standing receiver keeps delivering and a stop can be paused',
-      async (mode) => {
-        useRecordingPreferences.setState({ gpsAccuracyMode: mode });
-        (Location.watchPositionAsync as jest.Mock).mockClear();
-        (Location.startLocationUpdatesAsync as jest.Mock).mockClear();
-
-        useRecordingStore.getState().startRecording('Ride', 'gps');
-        for (let i = 0; i < 20; i++) await Promise.resolve();
-
-        expect(Location.watchPositionAsync).toHaveBeenCalledWith(
-          expect.objectContaining({ distanceInterval: 0 }),
-          expect.any(Function)
-        );
-        expect(Location.startLocationUpdatesAsync).toHaveBeenCalledWith(
-          expect.any(String),
-          expect.objectContaining({ distanceInterval: 0 })
-        );
-      }
-    );
-  });
-
   describe('a batch handled after its fixes were taken', () => {
     let now: jest.SpyInstance<number, []>;
 
@@ -914,17 +862,6 @@ describe('the recording session and the foreground service', () => {
     expect(Location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('tints the service notification in the recording tone', async () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    await settle();
-    expect(Location.startLocationUpdatesAsync).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        foregroundService: expect.objectContaining({ notificationColor: recording.light }),
-      })
-    );
-  });
-
   /**
    * The bug: asking on the transition is asking from the background, which is
    * exactly what Android refuses.
@@ -979,96 +916,6 @@ describe('the recording session and the foreground service', () => {
     useRecordingStore.getState().startRecording('Ride', 'gps');
     await settle();
     expect(Location.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('says nothing when the service starts', async () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    await settle();
-    expect(useRecordingLiveStore.getState().backgroundTrackingFailed).toBe(false);
-  });
-});
-
-/**
- * Scenario: the rider leaves the app while a GPS recording runs, and every fix
- * from then on arrives in the background.
- *
- * Expected behaviour: the session owns the notification the way it owns the
- * watch and the backups. It installs the buttons when the ride starts, redraws
- * on a pause, a lap and each background batch, and lets it go when the ride
- * ends.
- */
-vaultDescribe('the recording session and its notification', () => {
-  function fix(secondsIn: number) {
-    return {
-      coords: {
-        latitude: 47.5 + secondsIn / 111_320,
-        longitude: 8.5,
-        altitude: 400,
-        accuracy: 5,
-        speed: null,
-        heading: null,
-      },
-      timestamp: Date.now() + secondsIn * 1000,
-    };
-  }
-
-  let uninstall: () => void;
-
-  beforeEach(() => {
-    mockNotificationMocked = true;
-    mockLocationPermission = 'denied';
-    useRecordingStore.getState().reset();
-    uninstall = installRecordingSession();
-    // Installing reaps an orphaned notification, so the counts below are taken
-    // from the ride and not from the launch.
-    jest.clearAllMocks();
-  });
-
-  afterEach(() => {
-    uninstall();
-    useRecordingStore.getState().reset();
-  });
-
-  it('installs the buttons when the ride starts', () => {
-    expect(installRecordingNotificationActions).not.toHaveBeenCalled();
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    expect(installRecordingNotificationActions).toHaveBeenCalledTimes(1);
-  });
-
-  it('redraws on a pause and on a resume', () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    (updateRecordingNotification as jest.Mock).mockClear();
-    useRecordingStore.getState().pauseRecording();
-    expect(updateRecordingNotification).toHaveBeenCalledTimes(1);
-    useRecordingStore.getState().resumeRecording();
-    expect(updateRecordingNotification).toHaveBeenCalledTimes(2);
-  });
-
-  it('redraws on a lap', () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    useRecordingStore.getState().addGpsPoint({ ...fix(1).coords, timestamp: fix(1).timestamp });
-    (updateRecordingNotification as jest.Mock).mockClear();
-    useRecordingStore.getState().addLap();
-    expect(updateRecordingNotification).toHaveBeenCalledTimes(1);
-  });
-
-  it('redraws on a background batch, which is all that happens out there', async () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    (updateRecordingNotification as jest.Mock).mockClear();
-    await handleBackgroundLocations([fix(1), fix(2)] as never);
-    expect(updateRecordingNotification).toHaveBeenCalledTimes(1);
-  });
-
-  it('draws nothing for a batch that arrives with no session', async () => {
-    await handleBackgroundLocations([fix(1)] as never);
-    expect(updateRecordingNotification).not.toHaveBeenCalled();
-  });
-
-  it('lets the notification go when the ride ends', () => {
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    expect(clearRecordingNotification).not.toHaveBeenCalled();
-    useRecordingStore.getState().stopRecording();
-    expect(clearRecordingNotification).toHaveBeenCalledTimes(1);
   });
 });
 

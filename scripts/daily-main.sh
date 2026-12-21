@@ -1,6 +1,6 @@
 #!/bin/sh
 # The checks a hand landing no longer runs, in one pass over the tree on main. The daily run calls
-# this script, and a hand landing runs the land gate and not these lanes.
+# this script, and a hand landing runs the merge gates and not these lanes.
 #
 # Usage: scripts/daily-main.sh
 # VELOQ_LAND_SUMMARY: a file the failed lanes' blocks are written to. It is emptied when every lane
@@ -27,6 +27,10 @@
 #   test-tree   `cargo check --tests` for veloqrs and tracematch, synthetic on
 #   android     `cargo ndk check` for the library and for its test tree
 #   clippy      clippy with warnings denied, for veloqrs and tracematch
+#   replay      `scripts/replay-known-bugs.mjs`, after the lanes above: every patch under
+#               `config/replay` puts a fixed bug back, and a patch no core test catches fails the run
+#   nightly     `scripts/nightly-suites.sh`, after the lanes above: the Rust and Jest vault suites and
+#               the app and dom projects in full in the second timezone
 export LANG=en_AU.UTF-8
 set -u
 
@@ -112,6 +116,10 @@ check_clippy() {
   step 'clippy, tracematch' cargo clippy -p tracematch -- -D clippy::iter_over_hash_type
 }
 
+check_replay() {
+  step 'the known-bug replay' node scripts/replay-known-bugs.mjs
+}
+
 # The prelude. The install is checked first, as the land gate checks it, so a stale link set is
 # provisioned even when `node_modules/.bin/tsc` is present.
 links_stale=0
@@ -151,8 +159,18 @@ fi
 ) &
 wait
 
+# The replay runs after the lanes above, so its scratch tree builds without sharing the cargo lanes'
+# load, and its failing report joins the summary below.
+lane replay check_replay
+
+# The suites no landing runs. They run after the lanes above, niced, and a failed lane's block
+# joins the summary below.
+nightly_status=0
+VELOQ_LAND_SUMMARY=$logs/nightly.summary scripts/nightly-suites.sh >"$logs/nightly.log" 2>&1 || nightly_status=$?
+echo "$nightly_status" >"$logs/nightly.status"
+
 failed=
-for name in guards counts lint format docs rustfmt test-tree android clippy; do
+for name in guards counts lint format docs rustfmt test-tree android clippy replay; do
   if [ "$(cat "$logs/$name.status" 2>/dev/null)" != 0 ]; then
     failed="$failed $name"
   fi
@@ -166,6 +184,10 @@ for name in $failed; do
     tail -n 40 "$logs/$name.log"
   } >>"$summary"
 done
+if [ "$nightly_status" -ne 0 ]; then
+  failed="$failed nightly"
+  cat "$logs/nightly.summary" >>"$summary" 2>/dev/null
+fi
 if [ -n "${VELOQ_LAND_SUMMARY:-}" ]; then
   cp "$summary" "$VELOQ_LAND_SUMMARY" || echo "daily-main: could not write $VELOQ_LAND_SUMMARY" >&2
 fi

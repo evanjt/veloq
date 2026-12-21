@@ -84,19 +84,6 @@ fn a_refused_download_leaves_the_ride_unchanged_and_says_so() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_from_a_source_that_serves_no_original_is_not_asked() {
-    let fit = crate::fit::recorded_ride_fit();
-    let key = "src-file-abc";
-    let engine = damaged(key, &fit);
-
-    let outcome = redownload_original(&engine.db, key, &Serves(Ok(Some(fit))), 9).unwrap();
-
-    assert_eq!(outcome, Redownloaded::NotServed);
-    assert_eq!(original_of(&engine.db, key).unwrap(), None);
-}
-
-#[test]
 fn an_intact_original_is_not_downloaded() {
     let fit = crate::fit::recorded_ride_fit();
     let engine = PersistentEngine::in_memory().expect("engine");

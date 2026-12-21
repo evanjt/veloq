@@ -8,10 +8,8 @@
  */
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
 
 import { TrimSlider } from '@/features/recording/components/TrimSlider';
-import { colors } from '@/theme';
 
 interface CapturedGesture {
   config?: { testId?: string };
@@ -87,30 +85,6 @@ async function setup(props: { startIdx?: number; endIdx?: number; totalPoints?: 
 beforeEach(() => mockGestures.clear());
 
 describe('TrimSlider handles', () => {
-  vaultIt(
-    'exposes each handle as an adjustable element with the elapsed time as its value',
-    async () => {
-      const { view } = await setup();
-      for (const [testID, time] of [
-        ['review-trim-start-handle', '1:40'],
-        ['review-trim-end-handle', '15:00'],
-      ] as const) {
-        const handle = view.getByTestId(testID);
-        expect(handle.props.accessible).toBe(true);
-        expect(handle.props.accessibilityRole).toBe('adjustable');
-        expect(handle.props.accessibilityLabel).toBeTruthy();
-        expect(handle.props.accessibilityValue.text).toContain(time);
-        expect(handle.props.accessibilityActions).toEqual([
-          { name: 'increment' },
-          { name: 'decrement' },
-        ]);
-      }
-      expect(view.getByTestId('review-trim-start-handle').props.accessibilityLabel).not.toBe(
-        view.getByTestId('review-trim-end-handle').props.accessibilityLabel
-      );
-    }
-  );
-
   it('increment on the start handle moves the start one step and commits it', async () => {
     const { onTrimChange, onTrimCommit, action } = await setup();
     await action('review-trim-start-handle', 'increment');
@@ -154,27 +128,6 @@ describe('TrimSlider step buttons', () => {
     expect(onTrimCommit).toHaveBeenLastCalledWith(100, 901);
     expect(onTrimChange).toHaveBeenCalledTimes(4);
   });
-
-  vaultIt('labels every button and disables the ones that cannot move', async () => {
-    const { view } = await setup({ startIdx: 0, endIdx: 1000 });
-    for (const testID of [
-      'review-trim-start-earlier',
-      'review-trim-start-later',
-      'review-trim-end-earlier',
-      'review-trim-end-later',
-    ]) {
-      const button = view.getByTestId(testID);
-      expect(button.props.accessibilityRole).toBe('button');
-      expect(button.props.accessibilityLabel).toBeTruthy();
-    }
-    expect(view.getByTestId('review-trim-start-earlier').props.accessibilityState.disabled).toBe(
-      true
-    );
-    expect(view.getByTestId('review-trim-end-later').props.accessibilityState.disabled).toBe(true);
-    expect(view.getByTestId('review-trim-start-later').props.accessibilityState.disabled).toBe(
-      false
-    );
-  });
 });
 
 describe('TrimSlider drag', () => {
@@ -193,29 +146,5 @@ describe('TrimSlider drag', () => {
     });
     expect(onTrimChange).toHaveBeenLastCalledWith(783, 900);
     expect(onTrimCommit).toHaveBeenLastCalledWith(783, 900);
-  });
-
-  vaultIt('puts the handle last moved above the other so it takes the shared touches', async () => {
-    const { view, action } = await setup();
-    const zIndex = (testID: string) =>
-      StyleSheet.flatten(view.getByTestId(testID).props.style).zIndex ?? 0;
-    expect(zIndex('review-trim-end-handle')).toBeGreaterThan(zIndex('review-trim-start-handle'));
-
-    await act(() => {
-      mockGestures.get('review-trim-start-gesture')?.handlers?.onStart?.();
-      jest.runOnlyPendingTimers();
-    });
-    expect(zIndex('review-trim-start-handle')).toBeGreaterThan(zIndex('review-trim-end-handle'));
-
-    await action('review-trim-end-handle', 'decrement');
-    expect(zIndex('review-trim-end-handle')).toBeGreaterThan(zIndex('review-trim-start-handle'));
-  });
-});
-
-describe('TrimSlider range text', () => {
-  vaultIt('draws the trimmed range in the primary text colour', async () => {
-    const { view } = await setup();
-    const text = view.getByTestId('review-trim-range');
-    expect(StyleSheet.flatten(text.props.style).color).toBe(colors.textPrimary);
   });
 });

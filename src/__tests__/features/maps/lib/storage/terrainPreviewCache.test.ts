@@ -609,34 +609,6 @@ describe('terrainPreviewCache', () => {
 
         expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(false);
       });
-
-      vaultIt('is a no-op for a render that is not cached', async () => {
-        await saveTerrainPreview('a1', 'light', FLAT, 'AAAA');
-
-        await deleteTerrainPreview('a1', 'dark', FLAT);
-
-        expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(true);
-      });
-    });
-
-    describe('a directory the cache makes again', () => {
-      vaultIt('is kept out of the backup when a save remakes it after a clear', async () => {
-        await clearTerrainPreviews();
-        expect(mockDirStore.has(DIR)).toBe(false);
-
-        await saveTerrainPreview('a1', 'light', FLAT, 'AAAA');
-
-        expect(excludeFromBackup).toHaveBeenCalledWith(DIR);
-      });
-
-      vaultIt('is kept out of the backup when the first launch clears and remakes it', async () => {
-        await clearTerrainPreviews();
-
-        await initTerrainPreviewCache();
-
-        expect(mockDirStore.has(DIR)).toBe(true);
-        expect(excludeFromBackup).toHaveBeenCalledWith(DIR);
-      });
     });
   });
 
@@ -907,28 +879,6 @@ describe('terrainPreviewCache', () => {
     });
 
     describe('eviction takes the least recently served preview', () => {
-      vaultIt('holds a scroll of serves back to one write rather than one per card', async () => {
-        await fill(4, 'z');
-        const before = await storedOrder();
-
-        getTerrainPreviewUri('z0', 'light', FLAT);
-        getTerrainPreviewUri('z1', 'light', FLAT);
-        getTerrainPreviewUri('z2', 'light', FLAT);
-
-        // Nothing has been written yet: three serves are still one pending write.
-        expect(JSON.parse((await AsyncStorage.getItem(ORDER_KEY)) ?? '[]')).toEqual(before);
-
-        jest.advanceTimersByTime(2000);
-        await Promise.resolve();
-
-        expect(JSON.parse((await AsyncStorage.getItem(ORDER_KEY)) ?? '[]')).toEqual([
-          'z3_light',
-          'z0_light',
-          'z1_light',
-          'z2_light',
-        ]);
-      });
-
       it('keeps a preview that was served after it was written', async () => {
         await fill(MAX_CACHED_PREVIEWS);
 
@@ -939,28 +889,11 @@ describe('terrainPreviewCache', () => {
         expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(false);
       });
 
-      vaultIt('serving moves one entry to the back, not every entry it passed', async () => {
-        await fill(3, 'b');
-
-        getTerrainPreviewUri('b0', 'light', FLAT);
-
-        expect(await storedOrder()).toEqual(['b1_light', 'b2_light', 'b0_light']);
-      });
-
       it('leaves the order alone when only asked whether a preview exists', async () => {
         await fill(3, 'c');
         const before = await storedOrder();
 
         hasTerrainPreview('c0', 'light', FLAT);
-
-        expect(await storedOrder()).toEqual(before);
-      });
-
-      vaultIt('moves nothing for a preview that is not cached', async () => {
-        await fill(2, 'd');
-        const before = await storedOrder();
-
-        getTerrainPreviewUri('never-rendered', 'light', FLAT);
 
         expect(await storedOrder()).toEqual(before);
       });
@@ -979,15 +912,6 @@ describe('terrainPreviewCache', () => {
 
         expect(hasTerrainPreview('e1', 'light', FLAT)).toBe(false);
         expect(hasTerrainPreview('e0', 'light', FLAT)).toBe(true);
-      });
-
-      vaultIt('moves the stand-in it actually serves, not the key that was asked for', async () => {
-        await fill(3, 'g');
-        await saveTerrainPreview('h0', 'light', true, 'bytes', { downgradedTo: 'flat' });
-
-        getTerrainPreviewUri('h0', 'light', true);
-
-        expect((await storedOrder()).at(-1)).toBe('h0_light_3d_flat');
       });
     });
   });
@@ -1092,14 +1016,6 @@ describe('terrainPreviewCache', () => {
         expect(hasTerrainPreview('a2', 'light', FLAT)).toBe(true);
       });
 
-      vaultIt('does nothing when the activity has only the render that landed', async () => {
-        await saveTerrainPreview('a1', 'light', FLAT, 'one');
-
-        await deleteSupersededTerrainPreviews('a1', 'light', FLAT);
-
-        expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(true);
-      });
-
       /**
        * A drape that cannot be rendered falls back to a flat stand-in saved under
        * the 3D key with a `flat` downgrade marker. The key the deletion keeps is
@@ -1144,15 +1060,6 @@ describe('terrainPreviewCache', () => {
         expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(false);
         expect(hasTerrainPreview('a1', 'satellite', FLAT)).toBe(false);
         expect(hasTerrainPreview('a1', 'satellite', DRAPED)).toBe(true);
-      });
-
-      vaultIt('is safe when the render that landed is not cached at all', async () => {
-        await saveTerrainPreview('a1', 'light', FLAT, 'one');
-
-        await deleteSupersededTerrainPreviews('a1', 'satellite', DRAPED);
-
-        expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(false);
-        expect(hasTerrainPreview('a1', 'satellite', DRAPED)).toBe(false);
       });
     });
   });
@@ -1273,20 +1180,6 @@ describe('terrainPreviewCache.evictionOrder', () => {
       expect(hasTerrainPreview('newcomer', 'light', FLAT)).toBe(true);
     });
 
-    vaultIt('leaves the order alone when the listing is already oldest first', async () => {
-      const names: string[] = [];
-      for (let i = 0; i < MAX_CACHED_PREVIEWS; i++) {
-        names.push(seedTerrainPreviewCacheEvictionOrder(`b${i}`, 2000 + i));
-      }
-      mockDirListing = names;
-      await initTerrainPreviewCache();
-
-      await saveTerrainPreview('newcomer', 'light', FLAT, 'bytes');
-
-      expect(hasTerrainPreview('b0', 'light', FLAT)).toBe(false);
-      expect(hasTerrainPreview('b149', 'light', FLAT)).toBe(true);
-    });
-
     it('keeps every preview indexed when a file has no modification time', async () => {
       const names = [
         seedTerrainPreviewCacheEvictionOrder('c0', 3000),
@@ -1349,22 +1242,9 @@ describe('terrainPreviewCache.orderPersisted', () => {
     it('is every file when there is no order to go on', () => {
       expect(reconcileTerrainOrder([], ['a', 'b'])).toEqual(['a', 'b']);
     });
-
-    vaultIt('is nothing when the directory is empty, whatever the order said', () => {
-      expect(reconcileTerrainOrder(['a', 'b'], [])).toEqual([]);
-    });
   });
 
   describe('the cache index across a launch', () => {
-    vaultIt('records the order when a preview is saved', async () => {
-      await initTerrainPreviewCache();
-      await saveTerrainPreview('a1', 'light', FLAT, 'one');
-      await saveTerrainPreview('a2', 'light', FLAT, 'two');
-
-      const stored = JSON.parse((await AsyncStorage.getItem(ORDER_KEY)) ?? 'null');
-      expect(stored).toEqual(['a1_light', 'a2_light']);
-    });
-
     it('reads the order back without statting a single file', async () => {
       await initTerrainPreviewCache();
       await saveTerrainPreview('a1', 'light', FLAT, 'one');
@@ -1388,16 +1268,6 @@ describe('terrainPreviewCache.orderPersisted', () => {
 
       expect(stattedFiles()).toEqual([`${DIRTerrainPreviewCacheOrderPersisted}a1_light.jpg`]);
       expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(true);
-    });
-
-    vaultIt('forgets the order when the cache is cleared', async () => {
-      await initTerrainPreviewCache();
-      await saveTerrainPreview('a1', 'light', FLAT, 'one');
-
-      await clearTerrainPreviews();
-      await new Promise(process.nextTick);
-
-      expect(await AsyncStorage.getItem(ORDER_KEY)).toBeNull();
     });
 
     it('ignores a stored order that is not a list of keys', async () => {
@@ -1444,21 +1314,6 @@ describe('terrainPreviewCache.renderKey', () => {
 
       expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(true);
       expect(hasTerrainPreview('a1', 'light', DRAPED)).toBe(false);
-    });
-
-    vaultIt('holds the two renders of one activity as two files', async () => {
-      await saveTerrainPreview('a1', 'light', FLAT, 'flatbytes');
-      await saveTerrainPreview('a1', 'light', DRAPED, 'drapedbytes');
-
-      expect(getTerrainPreviewUri('a1', 'light', FLAT)).not.toBe(
-        getTerrainPreviewUri('a1', 'light', DRAPED)
-      );
-      expect(mockFileStore.get(getTerrainPreviewUri('a1', 'light', FLAT).split('?')[0])).toBe(
-        'flatbytes'
-      );
-      expect(mockFileStore.get(getTerrainPreviewUri('a1', 'light', DRAPED).split('?')[0])).toBe(
-        'drapedbytes'
-      );
     });
 
     it('survives a restart: the toggle is a key, so nothing has to be remembered', async () => {

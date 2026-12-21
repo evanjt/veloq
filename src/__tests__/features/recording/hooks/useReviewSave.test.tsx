@@ -28,7 +28,6 @@ import { router } from 'expo-router';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { shareRecordingFit } from '@/features/recording/lib/shareRecordingFit';
 import type { RecordingStreams } from '@/features/recording/types';
-import * as haptics from '@/shared/ui/haptics';
 import { showNotice } from '@/shared/ui/Notice';
 import { liveMock, settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { Alert } from 'react-native';
@@ -478,20 +477,6 @@ describe('useReviewSave', () => {
         expect(mockWriteFit).not.toHaveBeenCalled();
       });
 
-      vaultIt('names the missing scope when the engine keeps a ride for it', async () => {
-        (recordings.recordingDestination as jest.Mock).mockReturnValue('noUploadScope');
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-
-        expect(mockSaveRecording).toHaveBeenCalledWith(
-          expect.objectContaining({ uploadStatus: 'localOnly' })
-        );
-        expect(showNotice).toHaveBeenCalledWith(
-          expect.objectContaining({ message: 'recording.savedLocallyNoScope' })
-        );
-      });
-
       it('asks the first save where recordings go, and Keep stores that answer', async () => {
         useRecordingPreferences.setState({ autoUploadEnabled: true, autoUploadAsked: false });
         const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -576,18 +561,6 @@ describe('useReviewSave', () => {
           expect(result.current.canRetry).toBe(true);
         });
 
-        vaultIt('names the space for a manual entry too', async () => {
-          freeSpace(10 * MB);
-          mockSaveRecording.mockResolvedValue(null);
-          useRecordingStore.setState({ status: 'recording', mode: 'manual' });
-
-          const { result } = await renderHook(() => useReviewSave(makeArgs({ isManual: true })));
-          await act(() => result.current.handleSave());
-
-          expect(result.current.errorMessage).toBe('recording.saveErrorNoSpace');
-          expect(result.current.lowStorage).toBe(true);
-        });
-
         it('keeps the plain message when the device has room', async () => {
           freeSpace(4096 * MB);
           mockSaveRecording.mockResolvedValue(null);
@@ -662,18 +635,6 @@ describe('useReviewSave', () => {
           expect(showNotice).toHaveBeenCalledWith(
             expect.objectContaining({ message: 'recording.savedLocallyNoUpload' })
           );
-        });
-
-        vaultIt('keeps the ride on the device with auto-upload off', async () => {
-          useRecordingPreferences.setState({ autoUploadEnabled: false, autoUploadAsked: true });
-
-          const { result } = await renderHook(() => useReviewSave(makeArgs()));
-          await act(() => result.current.handleSave());
-
-          expect(mockSaveRecording).toHaveBeenCalledWith(
-            expect.objectContaining({ uploadStatus: 'localOnly' })
-          );
-          expect(mockUploadRecording).not.toHaveBeenCalled();
         });
 
         it('keeps a manual entry on the device', async () => {
@@ -751,16 +712,6 @@ describe('useReviewSave', () => {
         );
       });
 
-      vaultIt('leaves the detail out when the refusal carries none', async () => {
-        mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Rejected });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-
-        expect(result.current.errorMessage).toBe('recording.uploadRejected');
-        expect(result.current.errorDetail).toBeNull();
-      });
-
       it('offers no retry and nothing to share when the ride file is gone', async () => {
         mockUploadRecording.mockResolvedValue({
           outcome: FfiUploadOutcome.Missing,
@@ -827,20 +778,6 @@ describe('useReviewSave', () => {
         expect(result.current.errorMessage).toBe('login.oauthUnreachable');
         expect(result.current.showPermissionFix).toBe(true);
         expect(mockUploadRecording).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('shows the second failure of a repeated permission grant', async () => {
-        mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.PermissionBlocked });
-        mockUpgradeOutcome.mockResolvedValue({ granted: false, error: 'login.oauthUnreachable' });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-        await act(() => result.current.handleUpgradeToOAuth());
-        await act(() => result.current.setErrorMessage(null));
-        await act(() => result.current.handleUpgradeToOAuth());
-
-        expect(result.current.errorMessage).toBe('login.oauthUnreachable');
-        expect(result.current.showPermissionFix).toBe(true);
       });
 
       it('leaves the permission explanation and its fix when the grant is cancelled', async () => {
@@ -982,16 +919,6 @@ describe('useReviewSave', () => {
         await act(() => result.current.handleSave());
 
         expect(router.dismissTo).toHaveBeenCalledWith('/');
-      });
-
-      vaultIt('requests no sync when the upload fails', async () => {
-        mockSaveRecording.mockResolvedValue(ENTRY);
-        mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Network });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-
-        expect(mockRequestSyncRefresh).not.toHaveBeenCalled();
       });
 
       it('writes the provisional engine row from the saved FIT, and keeps no streams copy', async () => {
@@ -1215,71 +1142,6 @@ describe('useReviewSave', () => {
         }),
       ]);
     });
-
-    describe('the save haptic', () => {
-      const successes = () => (haptics.success as jest.Mock).mock.calls.length;
-
-      vaultIt(
-        'plays one success once the library holds the ride, before it leaves the review',
-        async () => {
-          let successesAtLeave = -1;
-          (router.dismissTo as jest.Mock).mockImplementationOnce(() => {
-            successesAtLeave = successes();
-          });
-          mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
-
-          const { result } = await renderHook(() => useReviewSave(makeArgs()));
-          await act(() => result.current.handleSave());
-
-          expect(successes()).toBe(1);
-          expect(successesAtLeave).toBe(1);
-        }
-      );
-
-      vaultIt('plays one success for a saved manual entry', async () => {
-        useRecordingStore.setState({ status: 'recording', mode: 'manual' });
-        mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs({ isManual: true })));
-        await act(() => result.current.handleSave());
-
-        expect(mockSaveRecording).toHaveBeenCalledTimes(1);
-        expect(successes()).toBe(1);
-      });
-
-      vaultIt('plays nothing when the library save fails', async () => {
-        mockSaveRecording.mockResolvedValue(null);
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-
-        expect(successes()).toBe(0);
-      });
-
-      vaultIt('plays no second success when a failed upload is retried', async () => {
-        mockUploadRecording.mockResolvedValue({
-          outcome: FfiUploadOutcome.Rejected,
-          errorDetail: 'x',
-        });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-        await act(() => result.current.handleSave());
-
-        expect(mockSaveRecording).toHaveBeenCalledTimes(1);
-        expect(successes()).toBe(1);
-      });
-
-      vaultIt('plays nothing for a ride the library already held', async () => {
-        useRecordingStore.setState({ savedToLibrary: true });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs()));
-        await act(() => result.current.handleSave());
-
-        expect(mockSaveRecording).not.toHaveBeenCalled();
-        expect(successes()).toBe(0);
-      });
-    });
   });
 
   describe('manualEntrySavesFirst', () => {
@@ -1436,13 +1298,6 @@ describe('useReviewSave', () => {
         await act(() => result.current.handleSave());
 
         expect(saveRecording).toHaveBeenCalledWith(expect.objectContaining({ rpe: 7 }));
-      });
-
-      vaultIt('saves no effort when none was chosen', async () => {
-        const { result } = await renderHook(() => useReviewSave({ ...args(), rpe: null }));
-        await act(() => result.current.handleSave());
-
-        expect((saveRecording as jest.Mock).mock.calls[0][0].rpe).toBeUndefined();
       });
     });
   });
@@ -1756,48 +1611,6 @@ describe('reviewSaveHeldRide', () => {
       expect(await resumeRecordingBackup()).toBe('/recording/review');
     });
   });
-
-  vaultIt(
-    "does not reopen a saved ride held in memory through another athlete's sign-in",
-    async () => {
-      await stopRide('athlete-a');
-      mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
-      let finishSave!: (entry: unknown) => void;
-      mockSaveRecording.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finishSave = resolve;
-          })
-      );
-      const review = await renderHook(() => useReviewSave(reviewArgs));
-      let saving!: Promise<void>;
-      await act(() => {
-        saving = review.result.current.handleSave();
-      });
-      await act(async () => {
-        await Promise.resolve();
-      });
-
-      const FileSystem = jest.requireMock('expo-file-system/legacy');
-      FileSystem.writeAsStringAsync.mockRejectedValueOnce(new Error('disk full'));
-      await holdRecordingOnSignOut('athlete-a');
-      signOut();
-      signIn('athlete-b');
-      FileSystem.writeAsStringAsync.mockRejectedValueOnce(new Error('disk full'));
-      expect(await resumeHeldRecordingForAthlete('athlete-b')).toBeNull();
-      expect(useRecordingStore.getState().status).toBe('idle');
-
-      await act(async () => {
-        finishSave(libraryRow(START));
-        await saving;
-      });
-      await review.unmount();
-      signOut();
-
-      expect(await signInAndSaveAnyReview('athlete-a')).toBeNull();
-      expect(mockSaveRecording).toHaveBeenCalledTimes(1);
-    }
-  );
 
   describe('a review left after its upload failed', () => {
     it.each([

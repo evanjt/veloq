@@ -150,18 +150,6 @@ fn ordered(a: f64, b: f64) -> (f64, f64) {
     if a <= b { (a, b) } else { (b, a) }
 }
 
-/// `EXPLAIN QUERY PLAN` detail lines for the viewport read.
-#[cfg(test)]
-pub(crate) fn viewport_query_plan(conn: &Connection) -> Vec<String> {
-    let mut stmt = conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {VIEWPORT_SQL}"))
-        .unwrap();
-    stmt.query_map(params![0.0, 1.0, 0.0, 1.0], |row| row.get::<_, String>(3))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect()
-}
-
 pub(crate) fn window_is_covered(
     conn: &Connection,
     athlete_id: &str,

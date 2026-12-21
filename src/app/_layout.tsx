@@ -18,7 +18,7 @@ import { isRetryableInit, launch, settings } from 'veloqrs';
 
 import { pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
-import { handleAppBackground } from '@/shared/app/appBackground';
+import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
 import { refreshSampleWidgets } from '@/features/home';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
@@ -27,7 +27,11 @@ import {
   registerMapSurfaceReclaimer,
   registerTileListenerResume,
 } from '@/features/maps';
-import { useRouteReoptimisation, useRouteSettingsFollowsEngine } from '@/features/routes';
+import {
+  TrackFetchPill,
+  useRouteReoptimisation,
+  useRouteSettingsFollowsEngine,
+} from '@/features/routes';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { NetworkProvider, pushInteracting } from '@/shared/app/NetworkContext';
@@ -63,6 +67,7 @@ import {
   resumeHeldRecordingForAthlete,
   RecordingReturnPill,
   installRecordingSession,
+  crashRideSource,
   startUploadQueue,
 } from '@/features/recording';
 import { sensorSessionPort } from '@/features/sensors';
@@ -74,7 +79,6 @@ import { lightTheme, darkTheme, darkColors } from '@/theme';
 import {
   ShaderWarmup,
   SyncErrorBanner,
-  TrackFetchPill,
   BottomPillStack,
   BottomTabBar,
   FloatingPillStack,
@@ -83,7 +87,7 @@ import {
   Spinner,
 } from '@/shared/ui';
 import { DemoBanner } from '@/shared/app/DemoBanner';
-import { GlobalDataSync } from '@/shared/app/GlobalDataSync';
+import { GlobalDataSync } from '@/composition/GlobalDataSync';
 import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
 import {
   captureQuarantineReport,
@@ -126,8 +130,10 @@ import { launchIdentityAction, completeLaunchIdentity, getLibraryId } from '@/fe
 
 // Registers the background insight task at module scope (required by TaskManager)
 import { registerBackgroundNotificationTask } from '@/features/insights';
+// Registers each feature's sign-out, wipe and storage-size steps; nothing runs them before it loads.
+import '@/composition/lifecycleRegistrations';
 import { debug } from '@/shared/debug/debug';
-import { initialiseApp, retryStartupAreas } from '@/shared/app/launch';
+import { initialiseApp, retryStartupAreas } from '@/composition/launch';
 // Evaluated at launch for its side effect: it holds the native splash, and a
 // lazily required module would only run when the splash is released.
 // eslint-disable-next-line import/no-duplicates
@@ -628,7 +634,7 @@ export default function RootLayout() {
   if (!appReady) return null;
 
   return (
-    <GlobalErrorBoundary>
+    <GlobalErrorBoundary rideSource={crashRideSource}>
       <ForcedRenderCrash />
       <GestureHandlerRootView style={{ flex: 1 }}>
         <ReduceMotionSync />

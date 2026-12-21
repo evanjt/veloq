@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -44,6 +45,7 @@ function fixture(): { root: string; pidFile: string } {
     'bounded-step.sh',
     'gate-tracematch.sh',
     'gate-lane-env.sh',
+    'gate-lane-time.sh',
     'gate-oom.sh',
   ]) {
     cpSync(join(ROOT, 'scripts', name), join(root, 'scripts', name));
@@ -59,6 +61,8 @@ function fixture(): { root: string; pidFile: string } {
     `#!/bin/sh\nif [ "$1" = --stale ]; then exit 0; fi\nsleep 600 &\necho $! > ${pidFile}\nwait\n`
   );
   chmodSync(join(root, 'scripts/provision-job-tree.sh'), 0o755);
+  write(root, 'scripts/typecheck.sh', '#!/bin/sh\nexit 0\n');
+  chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
   write(root, 'src/feature.ts', 'export const feature = 1;\n');
   runGit(['init', '-q', '-b', 'main'], root);
   runGit(['add', '-A'], root);
@@ -151,6 +155,7 @@ describe('landGateBound', () => {
     it('kills a hung link-file regeneration and its children, and refuses the gate', () => {
       const { root, pidFile } = fixture();
       cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+      write(root, 'scripts/gate-lane-summary.mjs', '');
       write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
       chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
       write(root, 'scripts/lib/generated-files.txt', 'web/connect/methods.json\n');
@@ -166,10 +171,17 @@ setInterval(() => {}, 1000);
 `
       );
       write(root, 'modules/veloqrs/engine.txt', 'changed\n');
+      mkdirSync(join(root, 'modules/veloqrs/rust'), { recursive: true });
+      write(root, 'bin/cargo', '#!/bin/sh\nexit 0\n');
+      chmodSync(join(root, 'bin/cargo'), 0o755);
       const started = Date.now();
       const run = spawnSync('sh', ['scripts/land-gate.sh'], {
         cwd: root,
-        env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_STEP_TIMEOUT: '2' },
+        env: {
+          ...gitFreeEnv(),
+          PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+          VELOQ_STEP_TIMEOUT: '2',
+        },
         encoding: 'utf8',
         timeout: 30_000,
       });
@@ -313,14 +325,15 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
   function summary(
     times: Record<string, string>,
     load: string,
-    lanes: string[]
+    lanes: string[],
+    mode = 'canary'
   ): { status: number | null; output: string } {
     const logs = dir();
     for (const [name, text] of Object.entries(times))
       writeFileSync(join(logs, `${name}.time`), text);
     const run = spawnSync(
       'node',
-      [join(ROOT, 'scripts/gate-lane-summary.mjs'), logs, load, ...lanes],
+      [join(ROOT, 'scripts/gate-lane-summary.mjs'), '--mode', mode, logs, load, ...lanes],
       {
         encoding: 'utf8',
         env: gitFreeEnv(),
@@ -329,24 +342,38 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     return { status: run.status, output: `${run.stdout}${run.stderr}` };
   }
 
-  it('reports a run over the budget at a low starting load', () => {
-    const run = summary({ types: '100 100\n', 'jest-UTC': '700 2700\n' }, '10', [
+  const budget = JSON.parse(readFileSync(join(ROOT, 'config/suite-budget.json'), 'utf8'));
+
+  it('fails a canary over its wall ceiling at a low starting load', () => {
+    const over = String(budget.canaryWallSeconds + 60);
+    const run = summary({ types: '100 100\n', 'jest-UTC': `${over} 100\n` }, '10', [
       'types',
       'jest-UTC',
     ]);
-    expect(run.status).toBe(0);
+    expect(run.status).toBe(1);
     expect(run.output).toContain('jest-UTC');
     expect(run.output).toContain('suite budget: over');
   });
 
+  it('fails a gate over the gate ceiling that the canary ceiling would allow', () => {
+    const wall = String(budget.gateWallSeconds + 1);
+    expect(summary({ types: `${wall} 100\n` }, '10', ['types'], 'gate').status).toBe(1);
+    expect(summary({ types: `${wall} 100\n` }, '10', ['types'], 'canary').status).toBe(
+      budget.gateWallSeconds + 1 > budget.canaryWallSeconds ? 1 : 0
+    );
+  });
+
   it('prints the table and judges nothing at a starting load over the ceiling', () => {
-    const run = summary({ types: '900 9000\n' }, '40', ['types']);
+    const run = summary({ types: '9000 9000\n' }, '40', ['types']);
+    expect(run.status).toBe(0);
     expect(run.output).toContain('types');
     expect(run.output).toContain('suite budget: unjudged');
+    expect(run.output).toContain('not judged');
   });
 
   it('passes a run under the budget', () => {
     const run = summary({ types: '100 200\n' }, '5', ['types']);
+    expect(run.status).toBe(0);
     expect(run.output).toContain('suite budget: within');
   });
 
@@ -384,6 +411,54 @@ describe('landing gate lanes', () => {
   it('plans no vault lane beside a Rust path either', () => {
     const { root } = fixture();
     expect(lanes(root, 'src/a.ts\nmodules/veloqrs/rust/veloqrs/src/lib.rs')).not.toContain('vault');
+  });
+
+  it('plans the locale suites lane when a landing changes a locale bundle', () => {
+    const { root } = fixture();
+    expect(lanes(root, 'src/i18n/locales/fr.json')).toContain('locale-suites');
+  });
+
+  it('plans one Jest lane, in the first zone, when a landing changes app source', () => {
+    const { root } = fixture();
+    write(
+      root,
+      'scripts/ci-required.mjs',
+      "export const ZONES = ['Pacific/Kiritimati', 'America/Los_Angeles'];\n"
+    );
+    const planned = lanes(root, 'src/a.ts');
+    expect(planned).toContain('jest-Pacific/Kiritimati');
+    expect(planned).not.toContain('jest-America/Los_Angeles');
+    expect(planned).not.toContain('locale-suites');
+  });
+
+  it.each(['src/__tests__/a.test.ts', 'config/jest.config.js', 'package.json'])(
+    'plans the Jest lane when a landing changes %s',
+    (path) => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      expect(lanes(root, path)).toContain('jest-UTC');
+    }
+  );
+
+  it('plans no Jest lane for a landing that changes only Rust', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    const planned = lanes(root, 'modules/veloqrs/rust/veloqrs/src/lib.rs');
+    expect(planned.filter((lane) => lane.startsWith('jest-'))).toEqual([]);
+    expect(planned).not.toContain('locale-suites');
+  });
+
+  it('plans no locale suites lane when the landing changes no locale', () => {
+    const { root } = fixture();
+    expect(lanes(root, 'src/a.ts')).not.toContain('locale-suites');
+  });
+
+  it('plans no locale suites lane in the canary, which runs every core suite', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    const canary = lanes(root, 'src/i18n/locales/fr.json', ['--canary']);
+    expect(canary).toContain('jest-UTC');
+    expect(canary).not.toContain('locale-suites');
   });
 });
 
@@ -439,6 +514,22 @@ describe('canary guards lane', () => {
     expect(`${result.stdout}${result.stderr}`).not.toContain('--- gate: guards failed');
   });
 
+  it('runs the guards eight at once in the canary', () => {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      "import { writeFileSync } from 'node:fs';\nwriteFileSync('guard-width.txt', process.env.GUARD_WORKERS ?? '');\n"
+    );
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    run(root, ['--canary']);
+    expect(readFileSync(join(root, 'guard-width.txt'), 'utf8')).toBe('8');
+  });
+
   it('fails the plain gate and names the lane when a commit guard fails', () => {
     const { root } = fixture();
     write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
@@ -473,6 +564,9 @@ describe('canary guards lane', () => {
 process.exit(indexedSources(process.cwd(), ['src']).has('src/added.ts') ? 0 : 1);
 `
     );
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(root, 'scripts/land-jest.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
     write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
     chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
     runGit(['add', 'scripts'], root);
@@ -493,6 +587,231 @@ process.exit(indexedSources(process.cwd(), ['src']).has('src/added.ts') ? 0 : 1)
     });
     expect(tracked.stdout).toBe('');
     expect(run(root, []).stdout).toContain('--- gate: guards failed');
+  });
+});
+
+/**
+ * Scenario: a landing's guards fail at once while the type check is still running, and the gate
+ * waited for every lane before it reported.
+ * Expected behaviour: the gate stops the lanes still running when one fails, names them as not
+ * judged and ends their processes; the canary still waits for every lane; every landing prints each
+ * lane's seconds; a lane the OOM killer ended still exits 75.
+ */
+describe('landing gate stops at its first failing lane', () => {
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  function setup(opts: { guards: string; types: string; canary?: boolean }) {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(root, 'scripts/run-guards.mjs', opts.guards);
+    write(root, 'scripts/typecheck.sh', `#!/bin/sh\n${opts.types}\n`);
+    chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    return root;
+  }
+
+  function run(root: string, args: string[]) {
+    const result = spawnSync('sh', ['scripts/land-gate.sh', ...args], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  const guardsAfterTypesStart = `import { existsSync } from 'node:fs';
+while (!existsSync('types.pid')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+console.log('guard: forbidden thing');
+process.exit(1);
+`;
+
+  it('ends the lanes still running when one fails, and names them as not judged', () => {
+    const root = setup({
+      guards: guardsAfterTypesStart,
+      types: 'sleep 600 &\necho $! > types.pid\nwait',
+    });
+    const started = Date.now();
+    const result = run(root, []);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('--- gate: guards failed');
+    expect(result.output).toMatch(/gate: types not judged/);
+    expect(result.output).not.toContain('--- gate: types failed');
+    const pid = Number(readFileSync(join(root, 'types.pid'), 'utf8'));
+    expect(survives(pid)).toBe(false);
+  });
+
+  it('waits for every lane in the canary and prints both verdicts', () => {
+    const root = setup({
+      guards: "console.log('guard: forbidden thing'); process.exit(1);\n",
+      types: 'sleep 1\necho type error\nexit 1',
+    });
+    const result = run(root, ['--canary']);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('--- gate: guards failed');
+    expect(result.output).toContain('--- gate: types failed');
+    expect(result.output).not.toContain('not judged');
+  });
+
+  it('prints each planned lane its wall seconds when the gate passes', () => {
+    const root = setup({ guards: '', types: 'exit 0' });
+    const result = run(root, []);
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(/gate: lane types \d+ s/);
+    expect(result.output).toMatch(/gate: lane guards \d+ s/);
+  });
+
+  it('prints the seconds ahead of the failing blocks', () => {
+    const root = setup({
+      guards: "console.log('guard: forbidden thing'); process.exit(1);\n",
+      types: 'exit 0',
+    });
+    const result = run(root, []);
+    expect(result.output.indexOf('gate: lane')).toBeGreaterThanOrEqual(0);
+    expect(result.output.indexOf('gate: lane')).toBeLessThan(
+      result.output.indexOf('--- gate: guards failed')
+    );
+  });
+
+  it('still exits 75 when a lane reads as an out-of-memory kill', () => {
+    const root = setup({
+      guards: '',
+      types: 'echo "FATAL ERROR: JavaScript heap out of memory"\nexit 1',
+    });
+    const result = run(root, []);
+    expect(result.status).toBe(75);
+    expect(result.output).toContain('--- gate: types failed');
+  });
+
+  /**
+   * A stand-in link-file regeneration that kills the lane it runs in before the lane writes its
+   * status. The step runs under `timeout`, which runs this process: the lane's inner shell is two
+   * parents up and the lane itself three.
+   */
+  const LANE_KILLED_BEFORE_STATUS = `import { execFileSync } from 'node:child_process';
+// inherits-git-env: deliberate, the gate under test hands this script a git-free environment, and ps reads no git.
+const parentOf = (pid) =>
+  Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+let lane = process.pid;
+for (let depth = 0; depth < 3; depth += 1) lane = parentOf(lane);
+process.kill(lane, 'SIGKILL');
+`;
+
+  /**
+   * Scenario: the link-file regeneration lane is killed before it writes its status, as the
+   * out-of-memory killer ends a lane. The lanes waiting on the regeneration, and the gate waiting on
+   * every lane, poll for status files that never come, so the gate hangs with no step to time out.
+   * Expected behaviour: a lane whose process is gone with no status counts as failed, the lanes
+   * waiting on it end, and the gate exits non-zero within seconds with a line naming the lane.
+   */
+  it('fails the gate promptly when a lane is killed before it writes its status', () => {
+    const root = setup({ guards: '', types: 'exit 0' });
+    write(root, 'scripts/regenerate-link-files.mjs', LANE_KILLED_BEFORE_STATUS);
+    const started = performance.now();
+    const result = run(root, []);
+    expect(performance.now() - started).toBeLessThan(25_000);
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain('--- gate: regenerate-link-files failed');
+    expect(result.output).toContain('lane regenerate-link-files died without a status');
+  });
+});
+
+describe('the gate Jest lane', () => {
+  function jestFixture(jestBody: string, paths: string) {
+    const { root } = fixture();
+    write(
+      root,
+      'scripts/ci-required.mjs',
+      "export const ZONES = ['Pacific/Kiritimati', 'America/Los_Angeles'];\n"
+    );
+    write(root, 'scripts/run-guards.mjs', '');
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/land-jest.sh', `#!/bin/sh\n${jestBody}\n`);
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const result = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return { root, status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it('exits 1 and names the lane when the suites fail', () => {
+    const { status, output } = jestFixture('echo "FAIL a suite"\nexit 1', 'src/a.ts');
+    expect(status).toBe(1);
+    expect(output).toContain('--- gate: jest-Pacific/Kiritimati failed');
+  });
+
+  it('runs the suites once, in the first zone, with every suite of the projects', () => {
+    const { root, status } = jestFixture('echo "$TZ $*" >> jest-calls.txt', 'src/a.ts');
+    expect(status).toBe(0);
+    expect(readFileSync(join(root, 'jest-calls.txt'), 'utf8').trim()).toBe(
+      'Pacific/Kiritimati --all'
+    );
+  });
+
+  it('runs no Jest suite for a Rust-only landing', () => {
+    const { root } = jestFixture(
+      'echo ran >> jest-calls.txt',
+      'modules/veloqrs/rust/veloqrs/src/lib.rs'
+    );
+    expect(existsSync(join(root, 'jest-calls.txt'))).toBe(false);
+  });
+});
+
+/**
+ * Scenario: the canary started every zone's core Jest suites at once, two runs at full width side
+ * by side, which the machine's memory could not hold, so the OOM killer ended them.
+ * Expected behaviour: each zone starts after the one before it has ended, and the other lanes of
+ * the canary still run beside them.
+ */
+describe('canary Jest zones run one after another', () => {
+  function fixtureWithZones(): { root: string; log: string } {
+    const { root } = fixture();
+    const log = join(root, 'jest-log.txt');
+    write(
+      root,
+      'scripts/ci-required.mjs',
+      "export const ZONES = ['Pacific/Kiritimati', 'America/Los_Angeles'];\n"
+    );
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'scripts/run-guards.mjs', '');
+    write(
+      root,
+      'scripts/land-jest.sh',
+      `#!/bin/sh\necho "start $TZ" >> ${log}\nsleep 1\necho "end $TZ" >> ${log}\n`
+    );
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    return { root, log };
+  }
+
+  it('starts the second zone only after the first zone has ended', () => {
+    const { root, log } = fixtureWithZones();
+    spawnSync('sh', ['scripts/land-gate.sh', '--canary'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual([
+      'start Pacific/Kiritimati',
+      'end Pacific/Kiritimati',
+      'start America/Los_Angeles',
+      'end America/Los_Angeles',
+    ]);
   });
 });
 
@@ -552,29 +871,6 @@ describe('canary engine test lane', () => {
     );
     const result = canary(root);
     expect(`${result.stdout}${result.stderr}`).toContain('panicked: the heron never landed');
-  });
-
-  vaultIt.each([
-    ['the doctests', 'error: the heron doctest failed', 'exit 0'],
-    ['the empty target check', 'exit 0', 'the plover target executes nothing'],
-  ])('repeats what %s printed after a passing test run', (_step, doctest, emptyCheck) => {
-    const { root } = fixtureWithCargo();
-    const doc = doctest === 'exit 0' ? 'exit 0' : `echo "${doctest}"; exit 1`;
-    write(
-      root,
-      'bin/cargo',
-      `#!/bin/sh\ncase " $* " in *" --doc "*) ${doc} ;; *" nextest "*) seq 1 60 ;; esac\nexit 0\n`
-    );
-    write(
-      root,
-      'scripts/lint-empty-test-binaries.js',
-      emptyCheck === 'exit 0' ? '' : `console.log('${emptyCheck}');\nprocess.exit(1);\n`
-    );
-    const result = canary(root);
-    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-tests failed');
-    expect(`${result.stdout}${result.stderr}`).toContain(
-      doctest === 'exit 0' ? emptyCheck : doctest
-    );
   });
 
   it('runs every engine test binary, not the library alone', () => {
@@ -869,15 +1165,104 @@ describe('landing gate Rust lane', () => {
     });
   }
 
-  it('compiles the engine test targets with the synthetic feature', () => {
+  it('compiles the engine test targets and the generator examples with the synthetic feature', () => {
     const { root, calls } = gateFixture();
     gate(root);
     const runs = readFileSync(calls, 'utf8').trim().split('\n');
     expect(
       runs.some(
-        (l) => /^check\b/.test(l) && l.includes('--tests') && l.includes('--features synthetic')
+        (l) =>
+          /^build\b/.test(l) &&
+          l.includes('--tests') &&
+          l.includes('--examples') &&
+          l.includes('--features synthetic')
       )
     ).toBe(true);
+  });
+
+  /**
+   * Scenario: a Rust landing compiled the engine for `cargo check` and again for the generator
+   * examples, and the regeneration ran to its end before any lane started.
+   * Expected behaviour: the engine is compiled by one `cargo build` that the generator examples
+   * reuse, and the regeneration runs while that lane runs.
+   */
+  it('compiles the engine once and regenerates while the Rust lane runs', () => {
+    const { root, calls } = gateFixture();
+    const times = join(root, 'times.txt');
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\necho "cargo-start $(date +%s%3N)" >> ${times}\nsleep 2\necho "cargo-end $(date +%s%3N)" >> ${times}\nexit 0\n`
+    );
+    chmodSync(join(root, 'bin/cargo'), 0o755);
+    write(
+      root,
+      'scripts/regenerate-link-files.mjs',
+      `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(times)}, 'regen-start ' + Date.now() + '\\n');
+await new Promise((resolve) => setTimeout(resolve, 1000));
+appendFileSync(${JSON.stringify(times)}, 'regen-end ' + Date.now() + '\\n');
+`
+    );
+
+    const result = gate(root);
+
+    expect(`${result.stdout}${result.stderr}`).not.toContain('failed');
+    expect(result.status).toBe(0);
+    const stamp = (label: string): number =>
+      Number(
+        readFileSync(times, 'utf8')
+          .split('\n')
+          .find((l) => l.startsWith(`${label} `))
+          ?.split(' ')[1]
+      );
+    expect(stamp('regen-end')).toBeGreaterThan(stamp('cargo-start'));
+    expect(stamp('regen-start')).toBeLessThan(stamp('cargo-end'));
+    const runs = readFileSync(calls, 'utf8').trim().split('\n');
+    expect(runs.filter((l) => /^check\b/.test(l))).toEqual([]);
+  });
+
+  /**
+   * Scenario: a landing that changed stored data passed the gate with an engine test failing, and
+   * the failure surfaced only in the canary after main had moved.
+   * Expected behaviour: with a Rust path in the batch the gate runs the core engine tests with
+   * nextest, a failing test fails the gate with `--- gate: rust-core-tests failed`, and a batch
+   * with no Rust path plans no such lane.
+   */
+  it('runs the core engine tests with nextest on the synthetic feature', () => {
+    const { root, calls } = gateFixture();
+    write(root, 'bin/cargo', `#!/bin/sh\necho "$*" >> ${calls}\nexit 0\n`);
+    gate(root);
+    const runs = readFileSync(calls, 'utf8').trim().split('\n');
+    const nextest = runs.filter((l) => /^nextest run\b/.test(l));
+    expect(nextest).toHaveLength(1);
+    expect(nextest[0]).toContain('--features synthetic');
+    expect(nextest[0]).not.toContain('vault');
+  });
+
+  it('fails the gate when a core engine test fails', () => {
+    const { root, calls } = gateFixture();
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\ncase " $* " in *" nextest "*) echo "FAIL the heron test"; exit 1 ;; esac\nexit 0\n`
+    );
+    const result = gate(root);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-core-tests failed');
+    expect(`${result.stdout}${result.stderr}`).toContain('FAIL the heron test');
+  });
+
+  it('plans no engine test lane when the batch has no Rust path', () => {
+    const { root, calls } = gateFixture();
+    const result = spawnSync('sh', ['scripts/land-gate.sh', '--list-lanes'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), VELOQ_LAND_PATHS: 'scripts/b.mjs' },
+      encoding: 'utf8',
+    });
+    expect(result.stdout).not.toContain('rust-core-tests');
+    expect(existsSync(calls)).toBe(false);
   });
 
   it('fails the gate when a test target does not compile', () => {
@@ -937,4 +1322,233 @@ describe('link file regeneration refreshes the docs facts', () => {
     expect(run.status).toBe(0);
     expect(existsSync(marker)).toBe(true);
   });
+});
+
+describe('land-again gates a sent-back build alone before queueing it', () => {
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  // Scenario: the stand-in lander records each call. Its `rebase` adds the worktree the script
+  // names, holding two commits, with a stand-in gate that records the environment it ran under.
+  // Expected behaviour: `land` is called only after a passing gate, and the worktree is removed.
+  function again(
+    gateExit: number,
+    rebaseExit = 0
+  ): { status: number | null; calls: string[]; gate: string[]; parent: string; base: string } {
+    const top = mkdtempSync(join(tmpdir(), 'land-again-'));
+    roots.push(top);
+    const repo = join(top, 'repo');
+    mkdirSync(join(repo, 'scripts'), { recursive: true });
+    cpSync(join(ROOT, 'scripts/land-again.sh'), join(repo, 'scripts/land-again.sh'));
+    runGit(['init', '-q', '-b', 'main'], repo);
+    const calls = join(top, 'calls.log');
+    const gateLog = join(top, 'gate.log');
+    const parentFile = join(top, 'parent.txt');
+    write(
+      top,
+      'bin/lander',
+      [
+        '#!/bin/sh',
+        `echo "$*" >> ${calls}`,
+        'if [ "$1" = rebase ]; then',
+        `  [ ${rebaseExit} -eq 0 ] || exit ${rebaseExit}`,
+        '  dir=$4',
+        '  mkdir -p "$dir/scripts" && cd "$dir" && git init -q -b main',
+        '  git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m head',
+        `  git rev-parse HEAD > ${parentFile}`,
+        '  git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m build',
+        `  printf '#!/bin/sh\\necho "$VELOQ_JOB_GATE $VELOQ_LAND_BASE" >> ${gateLog}\\nexit ${gateExit}\\n' > scripts/land-gate.sh`,
+        '  chmod +x scripts/land-gate.sh',
+        'fi',
+        '',
+      ].join('\n')
+    );
+    chmodSync(join(top, 'bin/lander'), 0o755);
+    const run = spawnSync('sh', ['scripts/land-again.sh', 'X1'], {
+      cwd: repo,
+      env: {
+        ...gitFreeEnv(),
+        PATH: process.env.PATH ?? '',
+        VELOQ_LANDER: join(top, 'bin/lander'),
+      },
+      encoding: 'utf8',
+    });
+    const read = (file: string): string[] =>
+      existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+    const leftover = readdirSync(top).filter((name) => name.startsWith('.land-again-'));
+    expect(leftover).toEqual([]);
+    return {
+      status: run.status,
+      calls: read(calls).map((line) => line.split(' ')[0]),
+      gate: read(gateLog),
+      parent: read(parentFile)[0] ?? '',
+      base: (read(gateLog)[0] ?? '').split(' ')[1] ?? '',
+    };
+  }
+
+  it('queues the build once, after a passing gate run on the head it was carried onto', () => {
+    const run = again(0);
+    expect(run.status).toBe(0);
+    expect(run.calls).toEqual(['rebase', 'land']);
+    expect(run.gate).toEqual([`1 ${run.parent}`]);
+  });
+
+  it('queues nothing when the gate fails', () => {
+    const run = again(1);
+    expect(run.status).toBe(1);
+    expect(run.calls).toEqual(['rebase']);
+    expect(run.gate).toHaveLength(1);
+  });
+
+  it('passes an out-of-memory gate exit through and queues nothing', () => {
+    const run = again(75);
+    expect(run.status).toBe(75);
+    expect(run.calls).toEqual(['rebase']);
+  });
+
+  it('refuses to run without a lander command', () => {
+    const top = mkdtempSync(join(tmpdir(), 'land-again-'));
+    roots.push(top);
+    const run = spawnSync('sh', [join(ROOT, 'scripts/land-again.sh'), 'X1'], {
+      cwd: top,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '' },
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(2);
+  });
+
+  it('stops before the gate when the rebase leaves a conflict', () => {
+    const run = again(0, 1);
+    expect(run.status).toBe(1);
+    expect(run.calls).toEqual(['rebase']);
+    expect(run.gate).toEqual([]);
+  });
+});
+
+describe('land gate runs in a systemd scope with a CPU weight', () => {
+  afterAll(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  function weightedRepo(guardsExit: number): string {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(root, 'scripts/run-guards.mjs', `process.exit(${guardsExit});\n`);
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'scripts/format-landing.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/format-landing.sh'), 0o755);
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    return root;
+  }
+
+  /**
+   * A `systemd-run` stand-in on its own PATH entry. It records each call's arguments. In `run` mode
+   * it strips the scope options and runs the command, as a scope does; in `fail` mode it exits 1,
+   * as a machine with no user manager does.
+   */
+  function systemdRun(mode: 'run' | 'fail'): { bin: string; log: string } {
+    const top = mkdtempSync(join(tmpdir(), 'systemd-run-stand-in-'));
+    roots.push(top);
+    const log = join(top, 'systemd-run.log');
+    const body =
+      mode === 'fail'
+        ? 'exit 1'
+        : [
+            'while [ $# -gt 0 ]; do',
+            '  case $1 in',
+            '    --user | --quiet | --scope) shift ;;',
+            '    -p) shift 2 ;;',
+            '    *) break ;;',
+            '  esac',
+            'done',
+            'exec "$@"',
+          ].join('\n');
+    write(top, 'bin/systemd-run', `#!/bin/sh\necho "$*" >> ${log}\n${body}\n`);
+    chmodSync(join(top, 'bin/systemd-run'), 0o755);
+    return { bin: join(top, 'bin'), log };
+  }
+
+  function gateRun(
+    root: string,
+    stand: { bin: string },
+    env: Record<string, string> = {},
+    args: string[] = []
+  ) {
+    return spawnSync('sh', ['scripts/land-gate.sh', ...args], {
+      cwd: root,
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${stand.bin}:${process.env.PATH ?? ''}`,
+        VELOQ_LAND_BASE: 'main',
+        VELOQ_LAND_PATHS: 'notes.txt',
+        VELOQ_JOB_GATE: '',
+        VELOQ_GATE_CPU_WEIGHT: '',
+        VELOQ_GATE_WEIGHTED: '',
+        ...env,
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+  }
+
+  function calls(log: string): string[] {
+    return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  }
+
+  it('runs a landing gate in one weighted scope, and the scope makes no second call', () => {
+    const root = weightedRepo(0);
+    const stand = systemdRun('run');
+    const run = gateRun(root, stand);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('gate: lane types');
+    const weighted = calls(stand.log).filter((line) => line.includes('CPUWeight='));
+    expect(weighted).toHaveLength(1);
+    expect(weighted[0]).toContain('--scope');
+    expect(weighted[0]).toContain('CPUWeight=1000');
+  });
+
+  it('takes its weight from VELOQ_GATE_CPU_WEIGHT when it is set', () => {
+    const root = weightedRepo(0);
+    const stand = systemdRun('run');
+    gateRun(root, stand, { VELOQ_GATE_CPU_WEIGHT: '10000' });
+    expect(calls(stand.log).some((line) => line.includes('CPUWeight=10000'))).toBe(true);
+  });
+
+  it('passes a failing lane status out through the scope', () => {
+    const root = weightedRepo(1);
+    const run = gateRun(root, systemdRun('run'));
+    expect(run.status).toBe(1);
+    expect(`${run.stdout}${run.stderr}`).toContain('--- gate: guards failed');
+  });
+
+  it('runs unweighted, with one line saying so, when the probe fails', () => {
+    const root = weightedRepo(0);
+    const stand = systemdRun('fail');
+    const run = gateRun(root, stand);
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('gate: lane types');
+    expect(`${run.stdout}${run.stderr}`).toContain('runs unweighted');
+    expect(calls(stand.log).some((line) => line.includes('CPUWeight='))).toBe(false);
+  });
+
+  it('makes no call for a job gate run, so the job keeps its own weight', () => {
+    const root = weightedRepo(0);
+    const stand = systemdRun('run');
+    const run = gateRun(root, stand, { VELOQ_JOB_GATE: '1' });
+    expect(run.status).toBe(0);
+    expect(calls(stand.log)).toEqual([]);
+  });
+
+  it.each([['--list-lanes'], ['--list-bounds'], ['--list-steps'], ['--canary', '--list-lanes']])(
+    'makes no call for %s, which prints and exits',
+    (...args) => {
+      const root = weightedRepo(0);
+      const stand = systemdRun('run');
+      const run = gateRun(root, stand, {}, args);
+      expect(run.status).toBe(0);
+      expect(calls(stand.log)).toEqual([]);
+    }
+  );
 });

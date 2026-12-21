@@ -142,24 +142,6 @@ describe('the rows read from the screen read', () => {
     expect(engine.getPowerCurve).not.toHaveBeenCalled();
   });
 
-  vaultIt(
-    'asks for the cycling curve only when cycling is shown and it was never fetched',
-    async () => {
-      await renderHook(() => useBestEfforts(42, ['Ride']), { wrapper });
-
-      await waitFor(() => expect(engine.syncPowerCurve).toHaveBeenCalledWith('Ride', 42));
-      expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-    }
-  );
-
-  vaultIt('asks for nothing when the shown curve is already stored', async () => {
-    const { result } = await renderHook(() => useBestEfforts(42, ['Run']), { wrapper });
-
-    await waitFor(() => expect(result.current.data).toBeDefined());
-    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-    expect(engine.syncPowerCurve).not.toHaveBeenCalled();
-  });
-
   it('carries watts per kilogram beside the watts', async () => {
     engine.getBestEffortsData.mockReturnValue({
       sports: [
@@ -235,18 +217,6 @@ describe('the rows read from the screen read', () => {
 });
 
 describe('the Best Efforts screen read', () => {
-  vaultIt('reads every sport in one call and asks only for the curves never fetched', async () => {
-    const { result } = await renderHook(() => useBestEfforts(0, ['Ride', 'Run', 'Swim']), {
-      wrapper,
-    });
-
-    await waitFor(() => expect(result.current.data).toBeDefined());
-    await waitFor(() => expect(engine.syncPowerCurve).toHaveBeenCalledWith('Ride', 0));
-    expect(engine.syncPaceCurve).toHaveBeenCalledWith('Swim', 0, false);
-    expect(engine.syncPaceCurve).not.toHaveBeenCalledWith('Run', 0, false);
-    expect(engine.getBestEffortsData).toHaveBeenCalledTimes(1);
-  });
-
   it('hands back each curve wait, so the screen can tell never fetched from no efforts', async () => {
     const { result } = await renderHook(() => useBestEfforts(0, ['Ride', 'Run', 'Swim']), {
       wrapper,

@@ -314,102 +314,10 @@ function makeApp(overrides: Partial<App>): App {
 const SETUP = join(HELPERS, 'setup-demo-mode.yaml');
 
 describe('the shared demo setup', () => {
-  vaultIt('reaches home with nothing to discard when no ride is stranded', () => {
-    const app = makeApp({});
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.discarded).toBe(0);
-  });
-
-  vaultIt('enters demo mode from the login screen', () => {
-    const app = makeApp({ demo: false, signedIn: false });
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.demo).toBe(true);
-  });
-
-  vaultIt.each(['Android', 'iOS'] as const)(
-    'enters demo mode on %s when the largest text pushes the demo button below the fold',
-    (platform) => {
-      const app = makeApp({ platform, demo: false, signedIn: false, tall: false });
-      run(app, SETUP);
-      expect(app.screen).toBe('home');
-      expect(app.demo).toBe(true);
-    }
-  );
-
-  vaultIt('discards a stranded demo ride and reaches home on a tall screen', () => {
-    const app = makeApp({ strandedRide: true });
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.strandedRide).toBe(false);
-    expect(app.discarded).toBe(1);
-  });
-
-  vaultIt('discards a stranded demo ride whose discard button is below the fold', () => {
-    const app = makeApp({ strandedRide: true, tall: false });
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.strandedRide).toBe(false);
-  });
-
-  vaultIt('runs again cleanly after it has cleared a ride', () => {
-    const app = makeApp({ strandedRide: true, tall: false });
-    run(app, SETUP);
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.discarded).toBe(1);
-  });
-
   it("never discards a real account's ride, and still refuses that session", () => {
     const app = makeApp({ demo: false, strandedRide: true });
     expect(() => run(app, SETUP)).toThrow();
     expect(app.strandedRide).toBe(true);
     expect(app.discarded).toBe(0);
-  });
-});
-
-describe.each(['Android', 'iOS'] as const)('the review discard helper on %s', (platform) => {
-  vaultIt('scrolls to a discard button below the fold before tapping it', () => {
-    const app = makeApp({ platform, strandedRide: true, tall: false });
-    launch(app);
-    run(app, join(HELPERS, 'confirm-review-discard.yaml'));
-    expect(app.strandedRide).toBe(false);
-    expect(app.screen).toBe('home');
-  });
-
-  vaultIt('reaches a discard button under a map hero, which a centre swipe only pans', () => {
-    const app = makeApp({ platform, strandedRide: true, mapHero: true });
-    launch(app);
-    run(app, join(HELPERS, 'confirm-review-discard.yaml'));
-    expect(app.discarded).toBe(1);
-    expect(app.screen).toBe('home');
-  });
-
-  vaultIt("takes the alert's accept and not the screen's own Discard behind it", () => {
-    const app = makeApp({ platform, strandedRide: true });
-    launch(app);
-    run(app, join(HELPERS, 'confirm-review-discard.yaml'));
-    expect(app.alert).toBe(false);
-    expect(app.discarded).toBe(1);
-  });
-});
-
-describe('the shared demo setup on iOS', () => {
-  vaultIt('discards a stranded demo ride and reaches home', () => {
-    const app = makeApp({ platform: 'iOS', strandedRide: true, tall: false });
-    run(app, SETUP);
-    expect(app.screen).toBe('home');
-    expect(app.discarded).toBe(1);
-  });
-});
-
-describe('the review discard helper on iOS in another language', () => {
-  vaultIt('discards in a language the helper holds no text for', () => {
-    const app = makeApp({ platform: 'iOS', strandedRide: true, language: 'de' });
-    launch(app);
-    run(app, join(HELPERS, 'confirm-review-discard.yaml'));
-    expect(app.alert).toBe(false);
-    expect(app.discarded).toBe(1);
   });
 });

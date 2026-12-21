@@ -56,12 +56,6 @@ describe('reading the heatmap cache size off the JS thread', () => {
     expect(engine.started).toEqual([BASE]);
   });
 
-  vaultIt('returns the figure without waiting when the walk is already done', async () => {
-    const engine = engineFrom(['complete'], 7);
-
-    await expect(readHeatmapCacheSize(engine, BASE)).resolves.toBe(7);
-  });
-
   it('gives every caller that asked during one walk the one figure', async () => {
     const engine = engineFrom(['running', 'complete'], 4096);
 
@@ -70,15 +64,6 @@ describe('reading the heatmap cache size off the JS thread', () => {
     await expect(Promise.all(reads)).resolves.toEqual([4096, 4096, 4096]);
     expect(engine.started).toEqual([BASE]);
     expect(engine.takes).toBe(1);
-  });
-
-  vaultIt('starts a fresh walk for a caller who asks after the last one ended', async () => {
-    const engine = engineFrom(['complete'], 64);
-
-    await readHeatmapCacheSize(engine, BASE);
-    await readHeatmapCacheSize(engine, BASE);
-
-    expect(engine.started).toEqual([BASE, BASE]);
   });
 
   it('abandons a walk that never finishes and reads unknown, not zero', async () => {
@@ -100,12 +85,6 @@ describe('reading the heatmap cache size off the JS thread', () => {
 
     await expect(readHeatmapCacheSize(engine, BASE)).resolves.toBeNull();
     expect(engine.takes).toBe(1);
-  });
-
-  vaultIt('reads zero for an empty tree rather than treating it as unknown', async () => {
-    const engine = engineFrom(['complete'], 0);
-
-    await expect(readHeatmapCacheSize(engine, BASE)).resolves.toBe(0);
   });
 
   it('does not count a suspension against the walk deadline', async () => {

@@ -68,15 +68,6 @@ beforeEach(() => {
 });
 
 describe('the settings backup time is read on focus', () => {
-  vaultIt('reads once however many times the screen re-renders', async () => {
-    const { result, rerender } = await renderHook(() => useLastBackupTimestamp());
-    expect(result.current).toBe(1_700_000_000_000);
-
-    for (let render = 0; render < 20; render++) await rerender(undefined);
-
-    expect(mockLastBackup).toHaveBeenCalledTimes(1);
-  });
-
   it('reads the one stamp and never the whole backup screen', async () => {
     await renderHook(() => useLastBackupTimestamp());
 

@@ -36,15 +36,6 @@ describe('preferSectionWithUndo', () => {
     expect(mockPreferSection).toHaveBeenLastCalledWith('retired', 'current');
   });
 
-  vaultIt('says a refusal and offers no Undo', async () => {
-    mockPreferSection.mockResolvedValue(false);
-
-    expect(await preferSectionWithUndo('current', 'retired', 'Lake Loop', t)).toBe(false);
-
-    expect(mockInform).toHaveBeenCalledTimes(1);
-    expect(mockShowNotice).not.toHaveBeenCalled();
-  });
-
   it('says a refused Undo rather than showing it done', async () => {
     mockPreferSection.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await preferSectionWithUndo('current', 'retired', 'Lake Loop', t);

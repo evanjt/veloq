@@ -61,45 +61,6 @@ fn a_ride_another_process_wrote_appears_only_after_a_reload() {
     assert_eq!(foreground.get_activity_ids(), vec!["a1".to_string()]);
 }
 
-/// Scenario: a second push lands while the app is still away, so the token
-/// moves twice before anyone reads it.
-///
-/// Expected behaviour: the token only ever goes up, and a foreground that
-/// compares what it last saw takes both rides in one reload. A flag someone
-/// has to clear would lose the second bump to the race between the read and
-/// the clear.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_token_counts_every_write_and_never_goes_backwards() {
-    let dir = TempDir::new().unwrap();
-    let (foreground, mut handler) = two_engines(&dir);
-    assert_eq!(
-        foreground.external_write_token(),
-        0,
-        "an install with no push"
-    );
-
-    handler.note_external_write().expect("the first bump");
-    assert_eq!(foreground.external_write_token(), 1);
-
-    handler.note_external_write().expect("the second bump");
-    handler.note_external_write().expect("the third bump");
-    assert_eq!(foreground.external_write_token(), 3);
-}
-
-/// The foreground reads the token off its own connection, so it has to see a
-/// bump the other process committed rather than a value cached at open.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_token_is_read_from_the_file_rather_than_from_memory() {
-    let dir = TempDir::new().unwrap();
-    let (foreground, mut handler) = two_engines(&dir);
-
-    handler.note_external_write().expect("the bump");
-
-    assert_eq!(foreground.external_write_token(), 1);
-}
-
 /// Scenario: the athlete moved the strictness slider while the push was in
 /// flight.
 ///
@@ -120,19 +81,6 @@ fn a_reload_leaves_the_config_the_athlete_set() {
     foreground.reload_external_writes().expect("the reload");
 
     assert_eq!(foreground.get_section_config().min_activities, expected);
-}
-
-/// A reload on a file nobody has written to is a no-op that still answers,
-/// which is what a foreground with no push to take does every time it runs.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_reload_with_nothing_to_take_is_not_an_error() {
-    let dir = TempDir::new().unwrap();
-    let (mut foreground, _handler) = two_engines(&dir);
-
-    foreground.reload_external_writes().expect("the reload");
-
-    assert_eq!(foreground.get_activity_ids().len(), 0);
 }
 
 #[test]

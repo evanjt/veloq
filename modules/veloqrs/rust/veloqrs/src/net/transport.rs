@@ -366,16 +366,6 @@ impl Transport {
         })
     }
 
-    /// Measure the request budget against `clock` instead of real time.
-    #[cfg(test)]
-    pub(crate) fn with_clock(
-        mut self,
-        clock: impl Fn() -> Duration + Send + Sync + 'static,
-    ) -> Self {
-        self.clock = Arc::new(clock);
-        self
-    }
-
     /// The governor this transport draws on.
     pub(crate) fn governor(&self) -> &Arc<Governor> {
         &self.governor
@@ -425,8 +415,14 @@ impl Transport {
         self.governor.cooldown_until(now)
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base_url, path)
+    /// The request URL for a path. A test build refuses a host beyond
+    /// loopback here, before a socket opens, since every request of the
+    /// transport is built through this one function.
+    fn url(&self, path: &str) -> Result<String, NetError> {
+        let url = format!("{}{}", self.base_url, path);
+        #[cfg(test)]
+        refuse_beyond_loopback(&url)?;
+        Ok(url)
     }
 
     /// GET a path and deserialize the JSON body into `T`.
@@ -449,7 +445,7 @@ impl Transport {
     ) -> Result<Vec<u8>, NetError> {
         let dispatch = dispatch.into();
         let lane = dispatch.lane;
-        let url = self.url(path);
+        let url = self.url(path)?;
         let mut attempt = 0u32;
         let started = (self.clock)();
         // What the last attempt failed with, returned as it stands when the
@@ -605,7 +601,7 @@ impl Transport {
         dispatch: Dispatch,
     ) -> Result<Vec<u8>, NetError> {
         let lane = dispatch.lane;
-        let url = self.url(path);
+        let url = self.url(path)?;
         let mut attempt = 0u32;
         let started = (self.clock)();
         loop {
@@ -676,7 +672,7 @@ impl Transport {
     ) -> Result<Vec<u8>, NetError> {
         let dispatch = dispatch.into();
         let lane = dispatch.lane;
-        let url = self.url(path);
+        let url = self.url(path)?;
         let mut attempt = 0u32;
         let started = (self.clock)();
         loop {
@@ -838,6 +834,27 @@ impl Transport {
 
 /// The error for a request whose governor wait used up its lane's budget
 /// before anything was sent.
+/// Refuses a URL whose host is not loopback. Tests run against local fakes and
+/// never reach a real server.
+#[cfg(test)]
+fn refuse_beyond_loopback(url: &str) -> Result<(), NetError> {
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_matches(['[', ']']).to_string()));
+    let loopback = host.as_deref().is_some_and(|h| {
+        h == "localhost"
+            || h.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    });
+    if loopback {
+        Ok(())
+    } else {
+        Err(NetError::Transport(format!(
+            "a test may not open a connection beyond loopback: {url}"
+        )))
+    }
+}
+
 fn budget_spent() -> NetError {
     NetError::Transport("the request budget ran out waiting for a dispatch slot".to_string())
 }
@@ -972,41 +989,18 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn connectivity_is_a_transport_failure_or_a_server_error_and_nothing_else() {
-        let status = |status: u16| NetError::Http {
-            status,
-            body: String::new(),
-        };
-        assert!(NetError::Transport("timed out".into()).is_connectivity());
-        assert!(status(500).is_connectivity());
-        assert!(status(503).is_connectivity());
-        assert!(!status(499).is_connectivity());
-        assert!(!status(404).is_connectivity());
-        assert!(!NetError::Unauthorized.is_connectivity());
-        assert!(!NetError::RateLimited.is_connectivity());
-        assert!(!NetError::Decode("bad shape".into()).is_connectivity());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_failure_counts_against_its_item_only_when_upstream_answered_about_it() {
-        let status = |status: u16| NetError::Http {
-            status,
-            body: String::new(),
-        };
-        assert!(!NetError::Transport("timed out".into()).counts_against_item());
-        assert!(!status(503).counts_against_item());
-        assert!(status(404).counts_against_item());
-        assert!(NetError::Decode("bad shape".into()).counts_against_item());
-        assert!(!NetError::RateLimited.counts_against_item());
-        assert!(!NetError::Unauthorized.counts_against_item());
-        assert!(
-            !NetError::Deferred {
-                until: chrono::Utc::now()
-            }
-            .counts_against_item()
-        );
+    fn a_request_to_a_public_host_is_refused_before_a_socket_opens() {
+        let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
+        let t =
+            Transport::with_governor("https://example.com", AuthMethod::ApiKey("k"), gov).unwrap();
+        let res = crate::runtime::block_on(t.get_bytes("/x", &[], Lane::Interactive));
+        match res {
+            Err(NetError::Transport(m)) => assert!(m.contains("beyond loopback"), "{m}"),
+            other => panic!("expected the loopback refusal, got {other:?}"),
+        }
+        for ok in ["http://127.0.0.1:9", "http://localhost:9", "http://[::1]:9"] {
+            assert!(refuse_beyond_loopback(ok).is_ok(), "{ok}");
+        }
     }
 
     #[test]
@@ -1017,77 +1011,6 @@ mod tests {
         assert!(Arc::ptr_eq(a.governor(), &governor::GOVERNOR));
         assert!(Arc::ptr_eq(b.governor(), &governor::GOVERNOR));
         assert!(Arc::ptr_eq(a.governor(), b.governor()));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn sends_basic_auth_and_parses_json() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/athlete/i1").header(
-                "authorization",
-                governor::format_auth_header(AuthMethod::ApiKey("secret")),
-            );
-            then.status(200).json_body(json!({"id": "i1", "name": "x"}));
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("secret"));
-        let got: serde_json::Value =
-            crate::runtime::block_on(t.get_json("/athlete/i1", &[], Lane::Interactive)).unwrap();
-        mock.assert();
-        assert_eq!(got["id"], "i1");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn sends_bearer_auth() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET)
-                .path("/athlete/me")
-                .header("authorization", "Bearer tok123");
-            then.status(200).json_body(json!({"id": "i1"}));
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::Bearer("tok123"));
-        let _: serde_json::Value =
-            crate::runtime::block_on(t.get_json("/athlete/me", &[], Lane::Interactive)).unwrap();
-        mock.assert();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn forwards_query_params() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET)
-                .path("/athlete/i1/activities")
-                .query_param("oldest", "2026-01-01")
-                .query_param("newest", "2026-06-26");
-            then.status(200).json_body(json!([]));
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let _: serde_json::Value = crate::runtime::block_on(t.get_json(
-            "/athlete/i1/activities",
-            &[("oldest", "2026-01-01"), ("newest", "2026-06-26")],
-            Lane::Backfill,
-        ))
-        .unwrap();
-        mock.assert();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn unauthorized_maps_to_error() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/x");
-            then.status(401);
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/x", &[], Lane::Interactive));
-        assert!(matches!(res, Err(NetError::Unauthorized)));
-        // 401 is terminal: credentials won't improve on retry, so dispatch once.
-        assert_eq!(mock.calls(), 1);
     }
 
     #[test]
@@ -1158,33 +1081,6 @@ mod tests {
                 .cooldown_until,
             Some(until)
         );
-    }
-
-    /// Expected behaviour: an edge burst is retried inline once, and a second
-    /// refusal in a row ends the retries in a cooldown, on reads and writes
-    /// alike.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_edge_burst_is_retried_once_and_the_next_refusal_cools_down() {
-        let server = MockServer::start();
-        let read = server.mock(|when, then| {
-            when.method(GET).path("/edge");
-            then.status(429).header("retry-after", "0");
-        });
-        let (t, _gov) = budgeted(server.base_url());
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/edge", &[], Lane::Interactive));
-        assert!(matches!(res, Err(NetError::Deferred { .. })), "{res:?}");
-        assert_eq!(read.calls(), 2);
-
-        let write = server.mock(|when, then| {
-            when.method(POST).path("/edge");
-            then.status(429).header("retry-after", "0");
-        });
-        let (t, _gov) = budgeted(server.base_url());
-        let res = crate::runtime::block_on(t.post_json("/edge", &json!({}), Lane::Interactive));
-        assert!(matches!(res, Err(NetError::Deferred { .. })), "{res:?}");
-        assert_eq!(write.calls(), 2);
     }
 
     fn budgeted_at(
@@ -1320,38 +1216,6 @@ mod tests {
         assert_eq!(ok.calls(), 1);
     }
 
-    /// Expected behaviour: a probe refused minutes before midnight holds only
-    /// until that midnight, not the one after, and the backfill goes again
-    /// once it passes with no success in between.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_probe_refused_just_before_midnight_holds_only_until_that_midnight() {
-        static NOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-        fn clock() -> DateTime<Utc> {
-            DateTime::from_timestamp(NOW.load(std::sync::atomic::Ordering::SeqCst), 0).unwrap()
-        }
-        let set = |at: &str| NOW.store(utc(at).timestamp(), std::sync::atomic::Ordering::SeqCst);
-        set("2026-03-04T23:57:30Z");
-        let server = MockServer::start();
-        let (t, _gov) = budgeted_at(server.base_url(), clock, || 1.0);
-        let until = refuse_the_probe(&server, &t, None, || set("2026-03-04T23:58:30Z"));
-        assert_eq!(until, utc("2026-03-05T00:00:00Z"));
-
-        let ok = server.mock(|when, then| {
-            when.method(GET).path("/ok");
-            then.status(200).json_body(json!({}));
-        });
-        set("2026-03-04T23:59:59Z");
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/ok", &[], Lane::Backfill));
-        assert!(matches!(res, Err(NetError::Deferred { .. })), "{res:?}");
-        set("2026-03-05T00:00:00Z");
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/ok", &[], Lane::Backfill));
-        assert!(res.is_ok(), "{res:?}");
-        assert_eq!(ok.calls(), 1);
-    }
-
     /// Expected behaviour: the pair a success carries reaches the shared
     /// governor's snapshot, and a success without one leaves it unseen.
     #[test]
@@ -1439,115 +1303,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refusal_record_carries_every_header_and_the_start_of_the_body() {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert("retry-after", "370".parse().unwrap());
-        headers.insert("via", "1.1 Caddy".parse().unwrap());
-        headers.insert("set-cookie", "session=private".parse().unwrap());
-        let body = "x".repeat(500);
-        let record = refusal_record(429, &headers, body.as_bytes());
-        assert!(record.contains("429"), "{record}");
-        assert!(record.contains("retry-after: 370"), "{record}");
-        assert!(record.contains("via: 1.1 Caddy"), "{record}");
-        assert!(
-            !record.contains("private"),
-            "a cookie value is never logged: {record}"
-        );
-        assert!(record.contains(&"x".repeat(REFUSAL_BODY_LOG_BYTES)));
-        assert!(!record.contains(&"x".repeat(REFUSAL_BODY_LOG_BYTES + 1)));
-
-        let empty = refusal_record(429, &reqwest::header::HeaderMap::new(), b"");
-        assert!(empty.contains("429"), "{empty}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn retries_5xx_then_returns_http_error() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/y");
-            then.status(503);
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/y", &[], Lane::Interactive));
-        // A 5xx is retried with exponential backoff, then surfaced as Http once
-        // the retry budget is exhausted (httpmock 0.7 can't sequence a transient
-        // 503-then-200, so the give-up path is what we can assert deterministically).
-        assert!(matches!(res, Err(NetError::Http { status: 503, .. })));
-        assert_eq!(mock.calls(), (MAX_RETRIES + 1) as usize);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_governor_that_skips_backoff_waits_counts_the_retry_ladder_and_sends_every_retry() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/z");
-            then.status(503);
-        });
-        let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
-        let t = Transport::with_governor(server.base_url(), AuthMethod::ApiKey("k"), governor)
-            .expect("transport");
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/z", &[], Lane::Backfill));
-        assert!(matches!(res, Err(NetError::Http { status: 503, .. })));
-        assert_eq!(mock.calls(), (MAX_RETRIES + 1) as usize);
-        assert_eq!(
-            t.governor().skipped_backoff(),
-            Duration::from_millis(400 + 800 + 1600)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_write_retry_counts_its_wait_on_a_governor_that_skips_backoff() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/w");
-            then.status(429).header("retry-after", "1");
-        });
-        let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
-        let t = Transport::with_governor(server.base_url(), AuthMethod::ApiKey("k"), governor)
-            .expect("transport");
-        let res = crate::runtime::block_on(t.post_empty("/w", Lane::Backfill));
-        assert!(matches!(res, Err(NetError::RateLimited)));
-        assert_eq!(mock.calls(), (MAX_RETRIES + 1) as usize);
-        assert!(t.governor().skipped_backoff() > Duration::ZERO);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn refusals_resume_at_the_latest_of_the_deferral_and_the_cooldown() {
-        let server = MockServer::start();
-        let (t, _) = budgeted(server.base_url());
-        let now = chrono::Utc::now();
-        let ladder = t.governor().refusal_lifts_at(now);
-        let sooner = now + chrono::Duration::seconds(1);
-        let later = ladder + chrono::Duration::minutes(10);
-        assert_eq!(t.refusals_lift_at(Some(later), false, now), later);
-        assert_eq!(t.refusals_lift_at(Some(later), true, now), later);
-        assert_eq!(t.refusals_lift_at(Some(sooner), true, now), ladder);
-        assert_eq!(t.refusals_lift_at(Some(sooner), false, now), sooner);
-        assert_eq!(t.refusals_lift_at(None, false, now), ladder);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn decode_error_on_bad_shape() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/z");
-            then.status(200).body("not json");
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/z", &[], Lane::Interactive));
-        assert!(matches!(res, Err(NetError::Decode(_))));
-    }
-
-    #[test]
     fn each_dispatch_passes_through_the_governor() {
         let _clock = crate::test_globals::real_clock();
         let server = MockServer::start();
@@ -1571,16 +1326,6 @@ mod tests {
             start.elapsed()
         );
         assert_eq!(mock.calls(), 2);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn drops_the_file_scheme_from_a_storage_uri() {
-        assert_eq!(
-            strip_file_scheme("file:///data/rec/1.fit"),
-            "/data/rec/1.fit"
-        );
-        assert_eq!(strip_file_scheme("/data/rec/1.fit"), "/data/rec/1.fit");
     }
 
     /// A FIT file on disk, plus the handle that keeps it alive for the test.
@@ -1648,71 +1393,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn multipart_accepts_a_file_scheme_path() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(200).json_body(json!({"id": "i999"}));
-        });
-
-        let (_file, path) = staged_fit();
-        let uri = format!("file://{}", path);
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let part = FilePart {
-            field: "file",
-            path: &uri,
-            filename: "ride.fit",
-        };
-        crate::runtime::block_on(t.post_multipart(
-            "/athlete/i1/activities",
-            &part,
-            &[],
-            &[],
-            Lane::Interactive,
-            Duration::from_secs(60),
-        ))
-        .unwrap();
-        mock.assert();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn multipart_403_surfaces_once_with_its_body() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(403)
-                .json_body(json!({"error": "No permission"}));
-        });
-
-        let (_file, path) = staged_fit();
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let part = FilePart {
-            field: "file",
-            path: &path,
-            filename: "ride.fit",
-        };
-        let res = crate::runtime::block_on(t.post_multipart(
-            "/athlete/i1/activities",
-            &part,
-            &upload_parts(),
-            &[],
-            Lane::Interactive,
-            Duration::from_secs(60),
-        ));
-        match res {
-            Err(NetError::Http { status, body }) => {
-                assert_eq!(status, 403);
-                assert!(body.contains("No permission"));
-            }
-            other => panic!("expected a 403, got {:?}", other),
-        }
-        // A rejected upload is dispatched once: the queue owns the retry.
-        assert_eq!(mock.calls(), 1);
-    }
-
-    #[test]
     fn multipart_429_honours_retry_after_then_gives_up() {
         let server = MockServer::start();
         let mock = server.mock(|when, then| {
@@ -1770,49 +1450,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn multipart_transport_failure_surfaces_immediately() {
-        let (_file, path) = staged_fit();
-        let t = fast_transport("http://127.0.0.1:1".to_string(), AuthMethod::ApiKey("k"));
-        let part = FilePart {
-            field: "file",
-            path: &path,
-            filename: "ride.fit",
-        };
-        let res = crate::runtime::block_on(t.post_multipart(
-            "/athlete/i1/activities",
-            &part,
-            &[],
-            &[],
-            Lane::Interactive,
-            Duration::from_secs(60),
-        ));
-        assert!(matches!(res, Err(NetError::Transport(_))));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_missing_file_is_an_io_error_not_a_network_one() {
-        // Misreading this as a network failure would queue the upload forever
-        // against a file that will never appear.
-        let t = fast_transport("http://127.0.0.1:1".to_string(), AuthMethod::ApiKey("k"));
-        let part = FilePart {
-            field: "file",
-            path: "/nonexistent/ride.fit",
-            filename: "ride.fit",
-        };
-        let res = crate::runtime::block_on(t.post_multipart(
-            "/athlete/i1/activities",
-            &part,
-            &[],
-            &[],
-            Lane::Interactive,
-            Duration::from_secs(60),
-        ));
-        assert!(matches!(res, Err(NetError::Io(_))));
-    }
-
-    #[test]
     fn post_json_sends_the_body_and_returns_the_response() {
         let server = MockServer::start();
         let mock = server.mock(|when, then| {
@@ -1833,24 +1470,6 @@ mod tests {
         assert!(String::from_utf8_lossy(&body).contains("i77"));
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn post_json_401_is_terminal() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(401);
-        });
-        let t = fast_transport(server.base_url(), AuthMethod::ApiKey("k"));
-        let res = crate::runtime::block_on(t.post_json(
-            "/athlete/i1/activities",
-            &json!({}),
-            Lane::Interactive,
-        ));
-        assert!(matches!(res, Err(NetError::Unauthorized)));
-        assert_eq!(mock.calls(), 1);
-    }
-
     /// Scenario: the server answers a create with 200 and a length it never
     /// delivers, the connection closing partway through the body.
     /// Expected behaviour: the write is reported landed with an empty answer,
@@ -1862,7 +1481,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = hits.clone();
-        std::thread::spawn(move || {
+        crate::threads::spawn_named("veloq-test-fake", move || {
             for mut stream in listener.incoming().flatten() {
                 counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let mut request = [0u8; 4096];
@@ -1886,31 +1505,6 @@ mod tests {
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
-    /// A socket that completes the TCP handshake and then never answers. This
-    /// is the captive portal and the hotel wifi, and it is the case a bare
-    /// total timeout handles worst.
-    struct HangingSocket {
-        addr: std::net::SocketAddr,
-        connections: Arc<std::sync::atomic::AtomicUsize>,
-    }
-
-    fn hanging_socket() -> HangingSocket {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let counter = connections.clone();
-        std::thread::spawn(move || {
-            // Accepted streams are parked, never read and never written, so the
-            // client sees a live connection that produces no response.
-            let mut parked = Vec::new();
-            for stream in listener.incoming().flatten() {
-                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                parked.push(stream);
-            }
-        });
-        HangingSocket { addr, connections }
-    }
-
     fn brisk_timeouts() -> LaneTimeouts {
         LaneTimeouts {
             connect: Duration::from_millis(200),
@@ -1929,397 +1523,5 @@ mod tests {
             timeouts,
         )
         .unwrap()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_hanging_socket_costs_the_interactive_lane_one_attempt_not_four() {
-        let socket = hanging_socket();
-        let t = transport_to(socket.addr, brisk_timeouts());
-        // The socket never answers, so a request with no ceiling on its
-        // attempt never returns. How much of the budget an attempt may take is
-        // `an_attempt_never_gets_more_than_the_budget_has_left`.
-        let res: Result<serde_json::Value, _> = crate::test_globals::returns_within(
-            Duration::from_secs(60),
-            "the interactive request to a socket that hangs",
-            move || crate::runtime::block_on(t.get_json("/x", &[], Lane::Interactive)),
-        );
-        assert!(matches!(res, Err(NetError::Transport(_))), "{:?}", res);
-        assert_eq!(
-            socket.connections.load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "a lane a user waits on must not spend its retries on a socket that hangs"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_backfill_lane_still_spends_every_retry_on_a_hanging_socket() {
-        // Backfill has no user waiting on it, so the retry budget is the point.
-        let socket = hanging_socket();
-        let t = transport_to(socket.addr, brisk_timeouts());
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/x", &[], Lane::Backfill));
-        assert!(matches!(res, Err(NetError::Transport(_))), "{:?}", res);
-        assert_eq!(
-            socket.connections.load(std::sync::atomic::Ordering::SeqCst),
-            (MAX_RETRIES + 1) as usize
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_repeated_429_stops_at_the_interactive_budget() {
-        // Retry-After is honoured, but not past what the waiting user is owed.
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/x");
-            then.status(429).header("retry-after", "1");
-        });
-        let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
-        let t = Transport::with_timeouts(
-            server.base_url(),
-            AuthMethod::ApiKey("k"),
-            gov,
-            brisk_timeouts(),
-        )
-        .unwrap();
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/x", &[], Lane::Interactive));
-        assert!(matches!(res, Err(NetError::RateLimited)));
-        assert_eq!(
-            mock.calls(),
-            1,
-            "a 1s Retry-After does not fit a 400ms budget"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_5xx_run_stops_at_the_interactive_budget() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/y");
-            then.status(503);
-        });
-        let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
-        let t = Transport::with_timeouts(
-            server.base_url(),
-            AuthMethod::ApiKey("k"),
-            gov,
-            brisk_timeouts(),
-        )
-        .unwrap();
-        let res: Result<serde_json::Value, _> =
-            crate::runtime::block_on(t.get_json("/y", &[], Lane::Interactive));
-        // The 503 comes back at once, so the attempt is not what runs out: the
-        // 400ms backoff no longer fits the 400ms budget, so the error surfaces
-        // instead of being retried into a wait the user is still sitting in.
-        assert!(
-            matches!(res, Err(NetError::Http { status: 503, .. })),
-            "{:?}",
-            res
-        );
-        assert_eq!(mock.calls(), 1);
-    }
-
-    /// A budget of 800 ms on a governor that paces one dispatch a second, so
-    /// the second slot is always claimed after the budget has run out.
-    fn slow_governor_transport(base: String) -> (Transport, Arc<Governor>) {
-        let gov = Arc::new(Governor::new(1, Box::new(NoopPolicy)));
-        let timeouts = LaneTimeouts {
-            connect: Duration::from_millis(200),
-            interactive: Duration::from_millis(800),
-            backfill: Duration::from_millis(800),
-            interactive_budget: Duration::from_millis(800),
-        };
-        let t =
-            Transport::with_timeouts(base, AuthMethod::ApiKey("k"), gov.clone(), timeouts).unwrap();
-        (t, gov)
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_retry_whose_governor_wait_spends_the_budget_keeps_the_503() {
-        let _clock = crate::test_globals::real_clock();
-        // The 400 ms backoff fits the 800 ms budget, but the governor's next
-        // slot is a second out. Dispatching then would go with a zero timeout,
-        // send nothing, and report a network failure in place of the 503.
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/y");
-            then.status(503).body("maintenance");
-        });
-        let (t, _gov) = slow_governor_transport(server.base_url());
-        let res = crate::runtime::block_on(t.get_bytes("/y", &[], Lane::Interactive));
-        match res {
-            Err(NetError::Http { status, body }) => {
-                assert_eq!(status, 503);
-                assert_eq!(body, "maintenance");
-            }
-            other => panic!("expected the 503, got {:?}", other),
-        }
-        assert_eq!(mock.calls(), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_429_retry_whose_governor_wait_spends_the_budget_is_rate_limited() {
-        let _clock = crate::test_globals::real_clock();
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/x");
-            then.status(429).header("retry-after", "0");
-        });
-        let (t, _gov) = slow_governor_transport(server.base_url());
-        let res = crate::runtime::block_on(t.get_bytes("/x", &[], Lane::Interactive));
-        assert!(matches!(res, Err(NetError::RateLimited)), "{:?}", res);
-        assert_eq!(mock.calls(), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_first_attempt_queued_past_the_budget_is_never_sent() {
-        let _clock = crate::test_globals::real_clock();
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/x");
-            then.status(200).body("{}");
-        });
-        let (t, gov) = slow_governor_transport(server.base_url());
-        let res = crate::runtime::block_on(async {
-            // Another request takes the slot now, so this one's is a second out.
-            gov.acquire(Lane::Interactive).await;
-            t.get_bytes("/x", &[], Lane::Interactive).await
-        });
-        match res {
-            Err(NetError::Transport(msg)) => assert!(msg.contains("budget"), "{}", msg),
-            other => panic!("expected a spent budget, got {:?}", other),
-        }
-        assert_eq!(mock.calls(), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_post_retry_whose_governor_wait_spends_the_budget_is_rate_limited() {
-        let _clock = crate::test_globals::real_clock();
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(429).header("retry-after", "0");
-        });
-        let (t, _gov) = slow_governor_transport(server.base_url());
-        let res = crate::runtime::block_on(t.post_json(
-            "/athlete/i1/activities",
-            &json!({}),
-            Lane::Interactive,
-        ));
-        assert!(matches!(res, Err(NetError::RateLimited)), "{:?}", res);
-        assert_eq!(mock.calls(), 1);
-    }
-
-    /// A transport whose request budget is read off a clock that moves a
-    /// fixed step on every reading, so the budget a retry is left is decided by
-    /// how many times the loop looked and never by how long the machine took.
-    /// The budget is 10 s and the step 3.3 s: the retry's backoff fits, and the
-    /// readings leave it 100 ms to run in.
-    fn nearly_spent_transport(base: String) -> Transport {
-        let gov = Arc::new(Governor::new(1, Box::new(NoopPolicy)));
-        let timeouts = LaneTimeouts {
-            connect: Duration::from_millis(200),
-            interactive: Duration::from_secs(10),
-            backfill: Duration::from_secs(10),
-            interactive_budget: Duration::from_secs(10),
-        };
-        let readings = std::sync::atomic::AtomicU64::new(0);
-        Transport::with_timeouts(base, AuthMethod::ApiKey("k"), gov, timeouts)
-            .unwrap()
-            .with_clock(move || {
-                let n = readings.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Duration::from_millis(3300 * n)
-            })
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_retry_left_a_sliver_of_budget_keeps_the_503() {
-        // The first answer fits the budget with its backoff, but the clock
-        // leaves the retry 100 ms. It times out before the one-second answer
-        // and must not trade the 503 for that timeout.
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(GET).path("/y");
-            then.status(503)
-                .body("maintenance")
-                .delay(Duration::from_secs(1));
-        });
-        let t = nearly_spent_transport(server.base_url());
-        let res = crate::runtime::block_on(t.get_bytes("/y", &[], Lane::Interactive));
-        match res {
-            Err(NetError::Http { status, body }) => {
-                assert_eq!(status, 503);
-                assert_eq!(body, "maintenance");
-            }
-            other => panic!("expected the 503, got {:?}", other),
-        }
-        assert_eq!(mock.calls(), 2);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_post_retry_left_a_sliver_of_budget_is_rate_limited() {
-        let _clock = crate::test_globals::real_clock();
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(429)
-                .header("retry-after", "0")
-                .delay(Duration::from_secs(1));
-        });
-        let t = nearly_spent_transport(server.base_url());
-        let res = crate::runtime::block_on(t.post_json(
-            "/athlete/i1/activities",
-            &json!({}),
-            Lane::Interactive,
-        ));
-        assert!(matches!(res, Err(NetError::RateLimited)), "{:?}", res);
-        assert_eq!(mock.calls(), 2);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_first_attempt_that_times_out_is_still_a_transport_failure() {
-        // Only a retry has an earlier answer to fall back on. A first attempt
-        // that runs out of time never reached the server as far as anyone
-        // knows, and the caller queues it for the network.
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(200)
-                .body("{}")
-                .delay(Duration::from_millis(2500));
-        });
-        let gov = Arc::new(Governor::new(1, Box::new(NoopPolicy)));
-        let timeouts = LaneTimeouts {
-            connect: Duration::from_millis(200),
-            interactive: Duration::from_millis(300),
-            backfill: Duration::from_millis(300),
-            interactive_budget: Duration::from_millis(300),
-        };
-        let t = Transport::with_timeouts(server.base_url(), AuthMethod::ApiKey("k"), gov, timeouts)
-            .unwrap();
-        let res = crate::runtime::block_on(t.post_json(
-            "/athlete/i1/activities",
-            &json!({}),
-            Lane::Interactive,
-        ));
-        assert!(matches!(res, Err(NetError::Transport(_))), "{:?}", res);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_multipart_429_stops_at_the_interactive_budget() {
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(429).header("retry-after", "120");
-        });
-        let (_file, path) = staged_fit();
-        let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
-        let t = Transport::with_timeouts(
-            server.base_url(),
-            AuthMethod::ApiKey("k"),
-            gov,
-            brisk_timeouts(),
-        )
-        .unwrap();
-        // Sleeping the two-minute backoff before giving up would outlast the
-        // guard, which is half of it.
-        let res = crate::test_globals::returns_within(
-            Duration::from_secs(60),
-            "the upload that slept a backoff the budget had no room for",
-            move || {
-                let part = FilePart {
-                    field: "file",
-                    path: &path,
-                    filename: "ride.fit",
-                };
-                crate::runtime::block_on(t.post_multipart(
-                    "/athlete/i1/activities",
-                    &part,
-                    &upload_parts(),
-                    &[],
-                    Lane::Interactive,
-                    Duration::from_secs(60),
-                ))
-            },
-        );
-        assert!(matches!(res, Err(NetError::RateLimited)), "{:?}", res);
-        assert_eq!(
-            mock.calls(),
-            1,
-            "a 120 s Retry-After does not fit a 400 ms budget"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_multipart_retry_whose_governor_wait_spends_the_budget_is_rate_limited() {
-        let _clock = crate::test_globals::real_clock();
-        let server = MockServer::start();
-        let mock = server.mock(|when, then| {
-            when.method(POST).path("/athlete/i1/activities");
-            then.status(429).header("retry-after", "0");
-        });
-        let (_file, path) = staged_fit();
-        let (t, _gov) = slow_governor_transport(server.base_url());
-        let part = FilePart {
-            field: "file",
-            path: &path,
-            filename: "ride.fit",
-        };
-        let res = crate::runtime::block_on(t.post_multipart(
-            "/athlete/i1/activities",
-            &part,
-            &upload_parts(),
-            &[],
-            Lane::Interactive,
-            Duration::from_secs(60),
-        ));
-        assert!(matches!(res, Err(NetError::RateLimited)), "{:?}", res);
-        assert_eq!(mock.calls(), 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_attempt_never_gets_more_than_the_budget_has_left() {
-        let t = LaneTimeouts::default();
-        let budget = t.interactive_budget;
-        assert_eq!(t.attempt(Lane::Interactive, Duration::ZERO), t.interactive);
-        // Backfill is unbudgeted, so it keeps the long ceiling however long the
-        // request has already run.
-        let overrun = budget + Duration::from_secs(1);
-        assert_eq!(t.attempt(Lane::Backfill, overrun), t.backfill);
-        assert_eq!(
-            t.attempt(Lane::Interactive, budget - Duration::from_secs(1)),
-            Duration::from_secs(1),
-            "an attempt gets the second the budget has left"
-        );
-        assert_eq!(t.attempt(Lane::Interactive, overrun), Duration::ZERO);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_shipped_timeouts_bound_what_a_user_can_be_made_to_wait() {
-        let t = LaneTimeouts::default();
-        assert!(
-            t.connect <= Duration::from_secs(5),
-            "a connect that never completes must not burn a whole attempt"
-        );
-        assert!(t.interactive < t.backfill);
-        // The old worst case was 4 x 30s of frozen UI. Whatever the numbers
-        // become, one interactive request stays inside ten seconds.
-        assert!(t.interactive_budget <= Duration::from_secs(10));
-        assert!(t.interactive <= t.interactive_budget);
     }
 }

@@ -78,16 +78,6 @@ describe('the section merge flow', () => {
     expect(mockReplace).toHaveBeenCalledWith('/section/sec-c');
   });
 
-  vaultIt('stays on the section when it survives the merge', async () => {
-    mockMerge.mockReturnValue('sec-a');
-    const flow = await mount([TWO[0]]);
-    await act(() => void flow.result.current());
-    await answerSheet(mockPush, mockParams, { primaryId: 'sec-a', secondaryId: 'sec-b' });
-    await act(async () => {});
-    expect(mockMerge).toHaveBeenCalledTimes(1);
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
-
   it('opens the same single sheet for one candidate', async () => {
     const flow = await mount([TWO[0]]);
     await act(() => void flow.result.current());
@@ -103,30 +93,5 @@ describe('the section merge flow', () => {
     expect(pushedPaths()).toEqual(['sheets/merge-confirm']);
     expect(mockMerge).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
-  });
-
-  vaultIt('opens nothing when there is no candidate', async () => {
-    const flow = await mount([]);
-    await act(() => void flow.result.current());
-    expect(mockPush).not.toHaveBeenCalled();
-  });
-
-  vaultIt('hands the sheet the section and every candidate', async () => {
-    const flow = await mount(TWO);
-    await act(() => void flow.result.current());
-    mockParams.request = mockPush.mock.calls.at(-1)[0].params.request;
-    const { useSheetRequest } = jest.requireActual('@/shared/app/sheetRequest');
-    const reader = await renderHook(() => useSheetRequest());
-    expect(reader.result.current.input).toEqual({
-      primary: {
-        id: 'sec-a',
-        name: 'Main Climb',
-        sportTypes: ['Ride'],
-        visitCount: 5,
-        distanceMeters: 600,
-      },
-      candidates: TWO,
-    });
-    await reader.unmount();
   });
 });

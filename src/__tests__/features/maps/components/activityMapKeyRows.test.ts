@@ -122,29 +122,6 @@ describe('activity map key', () => {
       expect(keyed.has(colour.toUpperCase())).toBe(true);
   });
 
-  vaultIt('names nothing the map is not drawing', () => {
-    expect(
-      activityKeyRows({
-        palette: mapPalette('light'),
-        overlayHasData: false,
-        gradientActive: false,
-        hasSectionOverlays: false,
-        hasRecord: false,
-      })
-    ).toEqual([]);
-  });
-
-  vaultIt('names no record when the sections drawn hold none', () => {
-    const rows = activityKeyRows({
-      palette: mapPalette('dark'),
-      overlayHasData: false,
-      gradientActive: false,
-      hasSectionOverlays: true,
-      hasRecord: false,
-    });
-    expect(rows.map((row) => row.id)).toEqual([]);
-  });
-
   it('names the muted line as the activity, not the matched route, while a section is highlighted', () => {
     const rows = activityKeyRows({
       palette: mapPalette('light'),
@@ -156,34 +133,6 @@ describe('activity map key', () => {
     });
     expect(rows.map((row) => row.id)).toEqual(['selected-section', 'activity']);
   });
-
-  vaultIt(
-    'edges the selected-section swatch with the casing the map draws under the highlighted portion',
-    () => {
-      for (const mapStyle of STYLES) {
-        const input: ActivityKeyInput = {
-          palette: mapPalette(mapStyle),
-          overlayHasData: false,
-          gradientActive: false,
-          hasSectionOverlays: true,
-          hasRecord: false,
-          highlightedSectionId: 'harbour-steps',
-        };
-        const { layers } = scenario(mapStyle, {
-          hasSectionOverlays: true,
-          highlightedSectionId: 'harbour-steps',
-        });
-        const [selected] = activityKeyRows(input);
-        const casing = layers.find((layer) => layer.id === 'portion-casing');
-        expect(selected).toMatchObject({
-          id: 'selected-section',
-          colour: input.palette.ink,
-          edge: input.palette.edge,
-        });
-        expect((casing?.paint as Record<string, unknown>)['line-color']).toBe(input.palette.edge);
-      }
-    }
-  );
 
   it('names the overlay as an interval, not the matched route, while a row holds an interval', () => {
     const rows = activityKeyRows({

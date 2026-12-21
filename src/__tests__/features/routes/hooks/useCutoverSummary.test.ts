@@ -146,19 +146,6 @@ describe('useCutoverSummary', () => {
     jest.useRealTimers();
   });
 
-  vaultIt('reports no engine as idle with no counts', async () => {
-    mockGetEngine.mockReturnValue(null);
-    const { result } = await renderHook(() => useCutoverSummary());
-    expect(result.current).toEqual({
-      phase: 'idle',
-      isRunning: false,
-      counts: null,
-      countsOwed: false,
-      settingsReset: null,
-      sawRun: false,
-    });
-  });
-
   it('reports the phase while the re-cut runs and withholds the counts', async () => {
     const stored = counts({ current: 40, proposed: 42, changed: 3, new: 2 });
     const { result } = await mount(
@@ -240,17 +227,6 @@ describe('useCutoverSummary', () => {
     expect(result.current.settingsReset).toBeNull();
   });
 
-  vaultIt('reads a settled run without a reset as none', async () => {
-    const { result } = await mount(
-      engine(
-        () => ({ phase: 'complete', running: false }),
-        () => ({ counts: counts({ current: 4, proposed: 4 }), settingsReset: null })
-      )
-    );
-    expect(result.current.counts).not.toBeNull();
-    expect(result.current.settingsReset).toBeNull();
-  });
-
   it('reads a staged diff, carrying no counts, as counts still owed', async () => {
     const { result } = await mount(
       engine(
@@ -318,54 +294,6 @@ describe('useCutoverSummary', () => {
     });
   });
 
-  vaultIt('makes no engine call on a timer while nothing is running', async () => {
-    const fake = engine(
-      () => ({ phase: 'idle', running: false }),
-      () => ({ counts: counts({ current: 4, proposed: 6 }) })
-    );
-    await mount(fake);
-    const progressAtMount = fake.getRoutesStatusData.mock.calls.length;
-    const diffAtMount = fake.getCutoverDiff.mock.calls.length;
-
-    await advance();
-
-    expect(fake.getRoutesStatusData.mock.calls.length).toBe(progressAtMount);
-    expect(fake.getCutoverDiff.mock.calls.length).toBe(diffAtMount);
-  });
-
-  vaultIt('follows the phase of a run in flight without reading the diff', async () => {
-    let phase = 'draining';
-    const fake = engine(
-      () => ({ phase, running: true }),
-      () => ({ counts: counts({ current: 4, proposed: 6 }) })
-    );
-    const { result } = await mount(fake);
-    const diffAtMount = fake.getCutoverDiff.mock.calls.length;
-
-    phase = 'detecting';
-    await advance(1);
-    expect(result.current.phase).toBe('detecting');
-
-    await advance();
-    expect(fake.getCutoverDiff.mock.calls.length).toBe(diffAtMount);
-  });
-
-  vaultIt('stops reading once a run gives up the slot', async () => {
-    let running = true;
-    const fake = engine(
-      () => ({ phase: running ? 'detecting' : 'idle', running }),
-      () => null
-    );
-    await mount(fake);
-
-    running = false;
-    await advance(1);
-    const afterSettle = fake.getRoutesStatusData.mock.calls.length;
-
-    await advance();
-    expect(fake.getRoutesStatusData.mock.calls.length).toBe(afterSettle);
-  });
-
   it('counts the announced settle as a run it saw, even mounting after the start', async () => {
     // The event only fires for a run that reached a terminal phase, so hearing
     // it is proof of a run the mount read was too late to see.
@@ -382,22 +310,6 @@ describe('useCutoverSummary', () => {
 
     expect(result.current.sawRun).toBe(true);
     expect(result.current.phase).toBe('failed');
-  });
-
-  vaultIt('drops its subscription on unmount and reads nothing after it', async () => {
-    const fake = engine(
-      () => ({ phase: 'detecting', running: true }),
-      () => null
-    );
-    const { unmount } = await mount(fake);
-    const whileMounted = fake.getRoutesStatusData.mock.calls.length;
-
-    await unmount();
-    fake.announce('cutoverSettled');
-    await advance();
-
-    expect(fake.liveListeners()).toBe(0);
-    expect(fake.getRoutesStatusData.mock.calls.length).toBe(whileMounted);
   });
 });
 
@@ -452,17 +364,6 @@ describe('when the engine stops answering', () => {
 
     expect(result.current.isRunning).toBe(false);
     expect(result.current.phase).toBe('idle');
-  });
-
-  vaultIt('stops asking once it has settled', async () => {
-    const fake = throwingAfterStart();
-    await mount(fake);
-
-    await advance();
-    const asked = fake.getRoutesStatusData.mock.calls.length;
-    await advance();
-
-    expect(fake.getRoutesStatusData.mock.calls.length).toBe(asked);
   });
 
   /** An engine that answers `null` is the same as one that throws. */

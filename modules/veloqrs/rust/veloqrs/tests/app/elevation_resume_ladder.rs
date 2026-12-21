@@ -7,372 +7,235 @@
 //!
 //! The loop is driven with its sleep, its queue read, its connectivity read and
 //! its attempt handed in, so the schedule is exercised without waiting on it.
+//! Every seed lays a different world: a queue that drains or does not, reads
+//! that fail for a moment, offline and held rungs, and the pause, the destroyed
+//! engine and the empty queue that end the climb.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::time::Duration;
-use veloqrs::net::elevation_backfill::{RESUME_WAITS, resume_ladder, resume_wait};
+use veloqrs::net::elevation_backfill::{RESUME_WAITS, resume_ladder_with_hold};
 
-/// A run of the ladder, stopped after `rungs` sleeps.
-struct Run {
-    slept: Vec<Duration>,
+const RUNGS: usize = 40;
+const SEEDS: u64 = 400;
+
+/// What one rung found when it woke.
+struct Rung {
+    wait: Duration,
+    queue: u64,
+    unreadable: bool,
+    offline: bool,
+    held: bool,
+    paused: bool,
+    engine_gone: bool,
+    attempts_so_far: usize,
+}
+
+struct World {
+    state: u64,
+    queue: u64,
     attempts: usize,
+    rungs: Vec<Rung>,
 }
 
-fn climb(rungs: usize, remaining: impl Fn(usize) -> Option<u64>, offline: bool) -> Run {
-    climb_paused(rungs, remaining, offline, |_| false)
-}
+impl World {
+    fn draw(&mut self, per_hundred: u64) -> bool {
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        self.state % 100 < per_hundred
+    }
 
-/// The same climb with the pause read handed in, per rung.
-fn climb_paused(
-    rungs: usize,
-    remaining: impl Fn(usize) -> Option<u64>,
-    offline: bool,
-    paused: impl Fn(usize) -> bool,
-) -> Run {
-    climb_with(rungs, remaining, offline, paused, |_| false)
-}
-
-/// The same climb with the engine read handed in too, per rung.
-fn climb_with(
-    rungs: usize,
-    remaining: impl Fn(usize) -> Option<u64>,
-    offline: bool,
-    paused: impl Fn(usize) -> bool,
-    engine_gone: impl Fn(usize) -> bool,
-) -> Run {
-    let slept = RefCell::new(Vec::new());
-    let round = Cell::new(0usize);
-    let attempts = Cell::new(0usize);
-    resume_ladder(
-        |d| {
-            round.set(round.get() + 1);
-            if round.get() > rungs {
-                return false;
-            }
-            slept.borrow_mut().push(d);
-            true
-        },
-        || remaining(round.get()),
-        || offline,
-        || paused(round.get()),
-        || engine_gone(round.get()),
-        || {
-            attempts.set(attempts.get() + 1);
-        },
-    );
-    Run {
-        slept: slept.into_inner(),
-        attempts: attempts.get(),
+    fn current(&self) -> &Rung {
+        self.rungs.last().expect("a rung has woken")
     }
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ladder_climbs_and_then_rests() {
-    let run = climb(8, |_| Some(5), false);
-    assert_eq!(run.slept[..RESUME_WAITS.len()], RESUME_WAITS[..]);
-    for wait in &run.slept[RESUME_WAITS.len()..] {
-        assert_eq!(*wait, RESUME_WAITS[RESUME_WAITS.len() - 1]);
-    }
-}
-
-/// Expected behaviour: an answered track never waits, so the ladder only covers
-/// an outage or pushback, and no rung of it exceeds five minutes.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn no_rung_of_the_ladder_waits_longer_than_five_minutes() {
-    let longest = RESUME_WAITS.iter().max().copied().expect("a ladder");
-    assert!(
-        longest <= std::time::Duration::from_secs(300),
-        "the longest wait is {longest:?}"
-    );
-    assert!(resume_wait(99) <= std::time::Duration::from_secs(300));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_rung_is_never_shorter_than_the_one_before_it() {
-    let run = climb(6, |_| Some(5), false);
-    for pair in run.slept.windows(2) {
-        assert!(pair[1] >= pair[0], "{:?} followed {:?}", pair[1], pair[0]);
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_queue_ends_the_ladder() {
-    let run = climb(6, |round| if round >= 2 { Some(0) } else { Some(5) }, false);
-    // The second rung read zero and stopped before attempting, so the ladder
-    // ended two rungs in rather than climbing to the six it was allowed.
-    assert_eq!(run.slept.len(), 2);
-    assert_eq!(run.attempts, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_completed_ladder_leaves_the_next_one_at_the_bottom() {
-    let first = climb(3, |_| Some(5), false);
-    let second = climb(3, |_| Some(5), false);
-    assert_eq!(first.slept, second.slept);
-    assert_eq!(second.slept[0], RESUME_WAITS[0]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_offline_rung_costs_no_attempt_and_still_climbs() {
-    let run = climb(3, |_| Some(5), true);
-    assert_eq!(run.attempts, 0);
-    assert_eq!(run.slept, RESUME_WAITS[..3].to_vec());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_queue_that_cannot_be_read_is_not_an_empty_one() {
-    let run = climb(2, |_| None, false);
-    assert_eq!(run.attempts, 2);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_wait_for_a_rung_is_the_ladder_capped_at_its_last() {
-    for (i, expected) in RESUME_WAITS.iter().enumerate() {
-        assert_eq!(resume_wait(i), *expected);
-    }
-    assert_eq!(resume_wait(99), RESUME_WAITS[RESUME_WAITS.len() - 1]);
-}
-
-/// A paused install used to climb this ladder for ever, calling a `start_pass`
-/// that declined on the pause every half hour. Resuming lays a new ladder, so
-/// ending the climb loses nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pause_ends_the_climb_rather_than_attempting_for_ever() {
-    let run = climb_paused(8, |_| Some(5), false, |round| round >= 3);
-    assert_eq!(run.slept.len(), 3, "the rung that read paused is the last");
-    assert_eq!(run.attempts, 2, "and it attempts nothing");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_install_that_is_never_paused_climbs_as_before() {
-    let run = climb_paused(4, |_| Some(5), false, |_| false);
-    assert_eq!(run.attempts, 4);
-}
-
-/// Scenario: the ladder is the one background loop in the crate with no
-/// external cancel, which is deliberate and was never written down as such.
-/// Every other terminal condition is tested above; this is the statement of
-/// what is deliberately absent.
-///
-/// Expected behaviour: nothing the ladder counts ends it. Not the number of
-/// rungs, not sitting at the capped wait, not a queue it can never read. Only
-/// the queue emptying, a pause, and the sleep refusing to wait, which is the
-/// test harness and never production.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn nothing_the_ladder_counts_ends_it_on_its_own() {
-    // Well past the last rung, so the cap is being sat on rather than climbed.
-    let long = climb(RESUME_WAITS.len() + 40, |_| Some(5), false);
-    assert_eq!(
-        long.attempts,
-        RESUME_WAITS.len() + 40,
-        "every rung past the cap still attempts"
-    );
-
-    // A queue that cannot be read is still asked. It is not an empty one, and a
-    // read that failed for a moment must not kill a ladder still owed work.
-    let unreadable = climb(20, |_| None, false);
-    assert_eq!(
-        unreadable.attempts, 20,
-        "an unreadable queue is still asked"
-    );
-    assert_eq!(unreadable.slept.len(), 20);
-
-    // Offline for the whole climb is the same: no attempt, no end.
-    let away = climb(20, |_| Some(5), true);
-    assert_eq!(away.attempts, 0);
-    assert_eq!(away.slept.len(), 20);
-}
-
-/// Scenario: a restore or a clear destroys the engine under a climbing ladder.
-/// The queue then answers `None` for ever, which is the same answer a read that
-/// failed for a moment gives, so the ladder woke twice an hour for the life of
-/// the process against a handle that was gone.
-///
-/// Expected behaviour: a destroyed engine ends the climb. It is asked
-/// separately from the queue, because only that tells "the engine is gone" from
-/// "the read failed", and the second must not end anything.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_destroyed_engine_ends_the_climb_and_a_failed_read_does_not() {
-    let gone = climb_with(20, |_| None, false, |_| false, |round| round >= 3);
-    assert_eq!(
-        gone.attempts, 2,
-        "the two rungs before the engine went, and none after"
-    );
-    assert_eq!(
-        gone.slept.len(),
-        3,
-        "it stops on the rung that finds it gone"
-    );
-
-    let transient = climb_with(
-        20,
-        |round| if round % 2 == 0 { None } else { Some(5) },
-        false,
-        |_| false,
-        |_| false,
-    );
-    assert_eq!(
-        transient.attempts, 20,
-        "a queue that reads intermittently is still owed every rung"
-    );
-}
-
-/// The engine is asked every rung, not once at the start: it can go away at any
-/// point in a climb that spans hours.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_engine_is_asked_on_every_rung() {
-    let asked = Cell::new(0usize);
-    let run = climb_with(
-        6,
-        |_| Some(5),
-        false,
-        |_| false,
-        |_| {
-            asked.set(asked.get() + 1);
-            false
-        },
-    );
-    assert_eq!(run.attempts, 6);
-    assert_eq!(asked.get(), 6, "once per rung");
-}
-
-/// Scenario: intervals.icu refused the backfill and the hold lasts an hour,
-/// past the ladder's first rungs. The resume sleeper is the one waker for a
-/// refusal that lifts.
-///
-/// Expected behaviour: the ladder keeps only the outage backoff. Every wait is
-/// its own rung, never stretched to the end of the hold, and it asks nothing
-/// while the hold stands, so the pass a lifted refusal starts comes from the
-/// sleeper alone and never from both wakers.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_hold_on_the_downloads_sends_nothing_and_does_not_stretch_a_rung() {
-    use veloqrs::net::elevation_backfill::resume_ladder_with_hold;
-
-    let hold = Duration::from_secs(3600);
-    let now = Cell::new(Duration::ZERO);
-    let slept = RefCell::new(Vec::new());
-    let attempted_at = RefCell::new(Vec::new());
+/// Runs the ladder in a seeded world and returns what each rung found, with
+/// whether the climb ended by itself rather than by the sleep refusing.
+fn climb(seed: u64) -> (Vec<Rung>, bool) {
+    let world = RefCell::new(World {
+        state: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1,
+        queue: 50 + seed % 200,
+        attempts: 0,
+        rungs: Vec::new(),
+    });
+    let mut refused = false;
     resume_ladder_with_hold(
         |wait| {
-            if slept.borrow().len() >= 20 {
+            let mut w = world.borrow_mut();
+            if w.rungs.len() >= RUNGS {
+                refused = true;
                 return false;
             }
-            slept.borrow_mut().push(wait);
-            now.set(now.get() + wait);
+            let rung = Rung {
+                wait,
+                queue: w.queue,
+                unreadable: w.draw(15),
+                offline: w.draw(25),
+                held: w.draw(15),
+                paused: w.draw(2),
+                engine_gone: w.draw(2),
+                attempts_so_far: w.attempts,
+            };
+            w.rungs.push(rung);
             true
         },
-        || Some(5),
-        || false,
-        || false,
-        || false,
-        || now.get() < hold,
-        || attempted_at.borrow_mut().push(now.get()),
-    );
-
-    assert!(
-        slept.borrow().iter().all(|wait| *wait <= RESUME_WAITS[2]),
-        "a wait was stretched to the hold: {:?}",
-        slept.borrow()
-    );
-    let attempted_at = attempted_at.into_inner();
-    assert!(
-        !attempted_at.is_empty(),
-        "the ladder never asked once the hold ended"
-    );
-    assert!(
-        attempted_at.iter().all(|at| *at >= hold),
-        "an attempt went inside the hold: {attempted_at:?}"
-    );
-}
-
-/// Scenario: a library of a few hundred tracks drains over many passes while
-/// every pass succeeds. The queue shrinks at every rung, so nothing is failing
-/// and the wait never leaves the bottom of the ladder.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_queue_that_keeps_shrinking_never_climbs_past_the_first_rung() {
-    let run = climb(6, |round| Some(300 - 40 * round as u64), false);
-    assert_eq!(run.slept, vec![RESUME_WAITS[0]; 6]);
-}
-
-/// Expected behaviour: only rungs that moved nothing climb, and a rung that
-/// moved something starts the climb again from the bottom.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_rung_that_moved_nothing_climbs_and_the_next_that_moves_something_resets() {
-    let run = climb(
-        5,
-        |round| {
-            Some(if round < 3 {
-                100
-            } else {
-                100 - 10 * round as u64
-            })
-        },
-        false,
-    );
-    assert_eq!(
-        run.slept,
-        vec![
-            RESUME_WAITS[0],
-            RESUME_WAITS[1],
-            RESUME_WAITS[2],
-            RESUME_WAITS[0],
-            RESUME_WAITS[0]
-        ]
-    );
-}
-
-/// Scenario: a library of a few hundred tracks drains over passes that each
-/// finish before the next rung. Each attempt shrinks the queue.
-///
-/// Expected behaviour: a rung that follows a pass which drained part of the
-/// queue waits nothing, and the climb is still at its first rung when a pass
-/// then moves nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pass_that_drained_part_of_the_queue_is_followed_at_once() {
-    let attempts = Cell::new(0usize);
-    let slept = RefCell::new(Vec::new());
-    let drains = 4usize;
-    resume_ladder(
-        |d| {
-            if slept.borrow().len() >= drains + 2 {
-                return false;
+        || {
+            let w = world.borrow();
+            match w.rungs.last() {
+                Some(rung) if rung.unreadable => None,
+                _ => Some(w.queue),
             }
-            slept.borrow_mut().push(d);
-            true
         },
-        || Some(300 - 40 * attempts.get().min(drains) as u64),
-        || false,
-        || false,
-        || false,
-        || attempts.set(attempts.get() + 1),
+        || world.borrow().current().offline,
+        || world.borrow().current().paused,
+        || world.borrow().current().engine_gone,
+        || world.borrow().current().held,
+        || {
+            let mut w = world.borrow_mut();
+            w.attempts += 1;
+            if w.draw(50) {
+                let taken = 1 + w.state % 60;
+                w.queue = w.queue.saturating_sub(taken);
+            }
+        },
     );
-    let slept = slept.into_inner();
-    assert_eq!(slept[0], RESUME_WAITS[0], "nothing has drained yet");
-    assert_eq!(
-        &slept[1..=drains],
-        &[Duration::ZERO; 4],
-        "each drained pass is followed at once"
-    );
-    assert_eq!(
-        slept[drains + 1],
-        RESUME_WAITS[0],
-        "a pass that moved nothing waits the first rung"
+    (world.into_inner().rungs, refused)
+}
+
+#[test]
+fn every_wait_is_a_rung_or_a_follow_up_and_none_exceeds_five_minutes() {
+    for seed in 1..=SEEDS {
+        let (rungs, _) = climb(seed);
+        for rung in &rungs {
+            assert!(
+                rung.wait == Duration::ZERO || RESUME_WAITS.contains(&rung.wait),
+                "seed {seed}: a wait of {:?} is no rung",
+                rung.wait
+            );
+            assert!(
+                rung.wait <= Duration::from_secs(300),
+                "seed {seed}: {:?}",
+                rung.wait
+            );
+        }
+    }
+}
+
+/// The climb starts again only when the queue has been seen to shrink. The
+/// rung that follows a drained pass waits nothing; a drain that a failed read
+/// hid is found by the next readable rung and restarts the climb from there.
+#[test]
+fn the_climb_starts_again_only_when_the_queue_was_seen_to_shrink() {
+    for seed in 1..=SEEDS {
+        let (rungs, _) = climb(seed);
+        for i in 1..rungs.len() {
+            let (before, after) = (&rungs[i - 1], &rungs[i]);
+            let followed_at_once = after.wait == Duration::ZERO;
+            if followed_at_once {
+                assert!(
+                    !before.unreadable && after.queue < before.queue,
+                    "seed {seed}: rung {} followed at once and nothing was seen to drain",
+                    i + 1
+                );
+            }
+            if after.wait < before.wait && !followed_at_once {
+                let earlier = rungs[..i - 1]
+                    .iter()
+                    .rev()
+                    .find(|r| !r.unreadable)
+                    .map_or(rungs[0].queue, |r| r.queue);
+                assert!(
+                    !before.unreadable && before.queue < earlier,
+                    "seed {seed}: rung {} fell to {:?} from {:?} and no shrink was seen",
+                    i + 1,
+                    after.wait,
+                    before.wait
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_climb_that_moves_nothing_reaches_the_cap_and_rests_there() {
+    let rest = RESUME_WAITS[RESUME_WAITS.len() - 1];
+    let mut checked = 0;
+    for seed in 1..=SEEDS {
+        let (rungs, _) = climb(seed);
+        for i in RESUME_WAITS.len() + 1..rungs.len() {
+            let window = &rungs[i - RESUME_WAITS.len() - 1..i];
+            let still = window
+                .iter()
+                .all(|r| r.wait != Duration::ZERO && r.attempts_so_far == rungs[i].attempts_so_far);
+            if still {
+                assert_eq!(
+                    rungs[i].wait,
+                    rest,
+                    "seed {seed}: rung {} left the cap",
+                    i + 1
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 0, "no seed sat at the cap");
+}
+
+/// An offline or held rung sends nothing and still climbs; any other rung that
+/// the climb survives attempts exactly once.
+#[test]
+fn a_surviving_rung_attempts_unless_it_is_offline_or_held() {
+    for seed in 1..=SEEDS {
+        let (rungs, _) = climb(seed);
+        for (i, pair) in rungs.windows(2).enumerate() {
+            let [rung, next] = pair else { unreachable!() };
+            let sent = next.attempts_so_far - rung.attempts_so_far;
+            let expected = usize::from(!rung.offline && !rung.held);
+            assert_eq!(
+                sent,
+                expected,
+                "seed {seed}: rung {} sent {sent} with offline={} held={}",
+                i + 1,
+                rung.offline,
+                rung.held
+            );
+        }
+    }
+}
+
+/// Only an empty queue, a destroyed engine and a pause end the climb. A queue
+/// that cannot be read is not an empty one, and nothing the ladder counts, its
+/// rungs or the cap, ends it on its own.
+#[test]
+fn only_an_empty_queue_a_gone_engine_or_a_pause_ends_the_climb() {
+    let mut ended_by = [0usize; 3];
+    for seed in 1..=SEEDS {
+        let (rungs, refused) = climb(seed);
+        let (last, survived) = rungs.split_last().expect("a first rung");
+        for (i, rung) in survived.iter().enumerate() {
+            let empty = !rung.unreadable && rung.queue == 0;
+            assert!(
+                !empty && !rung.engine_gone && !rung.paused,
+                "seed {seed}: rung {} ended nothing but the climb went on",
+                i + 1
+            );
+        }
+        if refused {
+            assert_eq!(rungs.len(), RUNGS, "seed {seed}");
+        } else {
+            let empty = !last.unreadable && last.queue == 0;
+            assert!(
+                empty || last.engine_gone || last.paused,
+                "seed {seed}: the climb ended on a rung with no reason"
+            );
+            ended_by[0] += usize::from(empty);
+            ended_by[1] += usize::from(last.engine_gone);
+            ended_by[2] += usize::from(last.paused);
+        }
+    }
+    assert!(
+        ended_by.iter().all(|n| *n > 0),
+        "a way to end went unexercised: {ended_by:?}"
     );
 }

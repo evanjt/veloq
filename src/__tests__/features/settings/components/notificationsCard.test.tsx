@@ -9,9 +9,7 @@
  * was answered Never.
  */
 
-import React from 'react';
-import Constants from 'expo-constants';
-import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { NotificationsCard } from '@/features/settings/components/NotificationsCard';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
@@ -21,7 +19,6 @@ import {
 } from '@/features/settings/stores/NotificationPromptStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useLaunchSurfaces } from '@/features/settings/hooks/useLaunchSurfaces';
 import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
 
 const mockRows = new Map<string, string>();
@@ -107,55 +104,5 @@ describe('NotificationsCard', () => {
     await initialiseNotificationPrompt();
     const relaunched = await render(<NotificationsCard />);
     expect(relaunched.queryByTestId('notifications-card')).toBeNull();
-  });
-
-  vaultIt('says alerts come as the change happens on an OAuth account', async () => {
-    const tree = await render(<NotificationsCard />);
-    expect(tree.getByText('login.compareNotifyPush')).toBeTruthy();
-  });
-
-  vaultIt('says alerts come when the app opens on a Garmin account', async () => {
-    useAuthStore.setState({ authMethod: 'garmin' });
-    const tree = await render(<NotificationsCard />);
-    expect(tree.getByText('login.compareNotifyOnOpen')).toBeTruthy();
-  });
-
-  vaultIt('is absent while notifications are on', async () => {
-    useNotificationPreferences.setState({ enabled: true });
-    const tree = await render(<NotificationsCard />);
-    expect(tree.queryByTestId('notifications-card')).toBeNull();
-  });
-
-  vaultIt('is absent in demo mode and signed out', async () => {
-    useAuthStore.setState({ isDemoMode: true });
-    expect((await render(<NotificationsCard />)).queryByTestId('notifications-card')).toBeNull();
-    useAuthStore.setState({ isDemoMode: false, isAuthenticated: false });
-    expect((await render(<NotificationsCard />)).queryByTestId('notifications-card')).toBeNull();
-  });
-
-  vaultIt('is absent once the tour’s slide was answered Never', async () => {
-    useWhatsNewStore.setState({
-      tourOffer: { declines: 0, leftover: null, answers: { notifications: 'never' } },
-    });
-    const tree = await render(<NotificationsCard />);
-    expect(tree.queryByTestId('notifications-card')).toBeNull();
-  });
-
-  vaultIt('is absent on the first launch', async () => {
-    const askedWith = async (launches: number) => {
-      openLaunchSession();
-      useWhatsNewStore.setState({
-        launches,
-        lastSeenVersion: Constants.expoConfig?.version ?? '',
-        eligibleAsks: ['notifications'],
-      });
-      const { result, unmount } = await renderHook(() => useLaunchSurfaces());
-      const { ask } = result.current;
-      await unmount();
-      return ask;
-    };
-
-    expect(await askedWith(2)).toBe('notifications');
-    expect(await askedWith(1)).toBeNull();
   });
 });

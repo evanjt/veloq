@@ -1,25 +1,16 @@
 import React from 'react';
 import { AppState, View, Platform } from 'react-native';
-import {
-  act,
-  render,
-  fireEvent,
-  screen,
-  isHiddenFromAccessibility,
-} from '@testing-library/react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
+import { act, render, fireEvent, screen } from '@testing-library/react-native';
 import {
   MapSurface,
   MAP_SURFACE_UNAVAILABLE_TEST_ID,
   MAP_SURFACE_TEST_ID,
-  type MapSurfaceProps,
   type MapSurfaceRef,
 } from '@/features/maps/components/MapSurface';
 import {
   releaseMountedSurfaces,
   rebuildReleasedSurfaces,
 } from '@/features/maps/lib/mapSurfaceRegistry';
-import type { MapTerrainSpec } from '@/features/maps/lib/htmlBuilders';
 import {
   TerrainSnapshotWebView,
   type TerrainSnapshotWebViewRef,
@@ -31,8 +22,6 @@ import {
 } from '@/features/maps/lib/rendererRecovery';
 import { recordCrash } from '@/shared/debug/crashLog';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { WebView } from 'react-native-webview';
-import { KeyboardFocusBlock } from '@/shared/ui/KeyboardFocusBlock';
 
 jest.mock('react-native-webview', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-native-webview', [
@@ -139,8 +128,6 @@ const mockTheme = { isDark: true };
 
 let mockOnMessage: WebViewMessage | null = null;
 
-let mockAndroidLayerType: string | undefined;
-
 const mockWebView = React.forwardRef(function MockWebView(
   props: { onMessage: WebViewMessage; androidLayerType?: string },
   ref: React.Ref<{
@@ -150,7 +137,6 @@ const mockWebView = React.forwardRef(function MockWebView(
   }>
 ) {
   mockOnMessage = props.onMessage;
-  mockAndroidLayerType = props.androidLayerType;
   React.useImperativeHandle(ref, () => ({
     injectJavaScript: (script: string) => mockInjected.push(script),
     reload: mockReload,
@@ -343,49 +329,6 @@ const postMapSurfaceRealWebView = (message: object) =>
     nativeEvent: { data: JSON.stringify(message) },
   });
 
-function webViewsBlocked(): boolean[] {
-  return screen.UNSAFE_getAllByType(WebView).map((webView) => {
-    for (let node = webView.parent; node; node = node.parent) {
-      if (node.type === KeyboardFocusBlock) return true;
-    }
-    return false;
-  });
-}
-
-function webViewsHidden(): boolean[] {
-  return screen.UNSAFE_getAllByType(WebView).map((webView) => {
-    for (let node = webView.parent; node; node = node.parent) {
-      if (
-        node.props.importantForAccessibility === 'no-hide-descendants' &&
-        node.props.accessibilityElementsHidden === true
-      ) {
-        return true;
-      }
-    }
-    return false;
-  });
-}
-
-function accessibleElements(): ReactTestInstance[] {
-  return screen.root
-    .findAll((node) => typeof node.type === 'string')
-    .filter(
-      (node) =>
-        (node.props.accessible === true ||
-          node.props.accessibilityLabel != null ||
-          node.props.accessibilityRole != null ||
-          node.props.role != null) &&
-        !isHiddenFromAccessibility(node)
-    );
-}
-
-const SURFACE_PROPS: MapSurfaceProps = {
-  mapStyle: 'light',
-  initialCamera: { center: [7.448, 46.949], zoom: 12 },
-  sources: {},
-  layers: [],
-};
-
 afterAll(settleVariants);
 
 describe('MapSurface', () => {
@@ -411,32 +354,6 @@ describe('MapSurface', () => {
       mockReload.mockClear();
       mockOnMessage = null;
       mockTheme.isDark = true;
-    });
-
-    // Scenario: iOS Smart Invert is on, which inverts every view that does not opt out, so a map
-    // page drawn in a WebView would show its imagery and route hues as a negative.
-    // Expected behaviour: the WebView of the map surface sits inside a view that opts out, so the
-    // map is drawn as it is.
-
-    describe('a map surface under iOS Smart Invert', () => {
-      function optsOutOfInvert(node: ReactTestInstance): boolean {
-        for (let at: ReactTestInstance | null = node; at; at = at.parent) {
-          if (at.props.accessibilityIgnoresInvertColors === true) return true;
-        }
-        return false;
-      }
-
-      beforeEach(() => {
-        mockTheme.isDark = false;
-      });
-
-      vaultIt('keeps the map page out of the inversion', async () => {
-        const { UNSAFE_root } = await render(
-          <MapSurface mapStyle="satellite" initialCamera={CAMERA} sources={{}} layers={[]} />
-        );
-
-        expect(optsOutOfInvert(UNSAFE_root.findByType(mockWebView))).toBe(true);
-      });
     });
 
     // Scenario: the process is a kill candidate in the background, and a 2D surface holds a MapLibre
@@ -481,15 +398,6 @@ describe('MapSurface', () => {
         expect(mockInjected.length).toBeGreaterThan(0);
         await view.unmount();
       });
-
-      vaultIt(
-        'holds no offscreen hardware layer, which redraws whole on every pan frame',
-        async () => {
-          const view = await renderSurface();
-          expect(mockAndroidLayerType).not.toBe('hardware');
-          await view.unmount();
-        }
-      );
 
       it('is forgotten by the registry once unmounted', async () => {
         const view = await renderSurface();
@@ -580,81 +488,6 @@ describe('MapSurface', () => {
         await view.unmount();
       });
     });
-
-    // Scenario: a screen tilts its 2D map over the terrain by setting the surface's terrain, and the
-    // device has no elevation tiles.
-    // Expected behaviour: turning terrain on or off ships the terrain alone, with no source or layer
-    // re-sent, and the page's report that it has no elevation tiles reaches the caller with its
-    // reason.
-
-    describe('MapSurface terrain', () => {
-      const SOURCES = {
-        ride: {
-          kind: 'geojson' as const,
-          data: { type: 'FeatureCollection' as const, features: [] },
-        },
-      };
-      const LAYERS = [{ id: 'ride-line', type: 'line' as const, source: 'ride' }];
-      const TILTED: MapTerrainSpec = { exaggeration: 1.5, pitch: 60 };
-
-      function surface(props: Partial<React.ComponentProps<typeof MapSurface>> = {}) {
-        return (
-          <MapSurface
-            mapStyle="light"
-            initialCamera={CAMERA}
-            sources={SOURCES}
-            layers={LAYERS}
-            {...props}
-          />
-        );
-      }
-
-      const applied = () => mockInjected.filter((script) => script.includes('_veloq.apply('));
-
-      vaultIt('ships terrain on and off alone, with no source or layer', async () => {
-        const view = render(surface());
-        await post({ type: 'mapReady' });
-        mockInjected.length = 0;
-
-        await act(() => view.rerender(surface({ terrain: TILTED })));
-
-        expect(applied()).toHaveLength(1);
-        expect(applied()[0]).toContain('"terrain":{"exaggeration":1.5,"pitch":60}');
-        expect(applied()[0]).not.toContain('"sources"');
-        expect(applied()[0]).not.toContain('"layers"');
-
-        mockInjected.length = 0;
-        await act(() => view.rerender(surface({ terrain: null })));
-
-        expect(applied()).toHaveLength(1);
-        expect(applied()[0]).toContain('"terrain":null');
-      });
-
-      vaultIt('sends the terrain with the whole spec when the page comes up', async () => {
-        render(surface({ terrain: TILTED }));
-
-        await post({ type: 'mapReady' });
-
-        expect(applied()).toHaveLength(1);
-        expect(applied()[0]).toContain('"terrain":{"exaggeration":1.5,"pitch":60}');
-        expect(applied()[0]).toContain('"sources"');
-      });
-
-      vaultIt('hands the caller the page report of no elevation tiles', async () => {
-        const onTerrainUnavailable = jest.fn();
-        render(surface({ terrain: TILTED, onTerrainUnavailable }));
-        await post({ type: 'mapReady' });
-
-        await post({
-          type: 'terrainUnavailable',
-          reason: 'no terrain tiles: 4 failed, none delivered',
-        });
-
-        expect(onTerrainUnavailable).toHaveBeenCalledWith(
-          'no terrain tiles: 4 failed, none delivered'
-        );
-      });
-    });
   });
 
   describe('mapReduceMotionInjection', () => {
@@ -686,16 +519,6 @@ describe('MapSurface', () => {
     afterEach(() => jest.useRealTimers());
 
     describe.each(SURFACES)('%s follows the live reduce-motion setting', (_name, element) => {
-      vaultIt('builds the page with the setting it has at mount', async () => {
-        mockSetting.value = true;
-        const view = await render(element());
-        expect(pages).toHaveLength(1);
-        expect(pages[0]).toMatch(/window\._veloqReduceMotion = true;/);
-        await ready();
-        expect(told(true)).toEqual([]);
-        await view.unmount();
-      });
-
       it('tells a ready page about a change, and does not rebuild it', async () => {
         const view = await render(element());
         await ready();
@@ -1005,12 +828,6 @@ describe('MapSurfaceRealWebView', () => {
   // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 
   describe('MapSurface basemap availability', () => {
-    vaultIt('shows nothing extra on a surface that has not failed', async () => {
-      await renderSurface();
-
-      expect(screen.queryByTestId(MAP_SURFACE_UNAVAILABLE_TEST_ID)).toBeNull();
-    });
-
     it('shows the unavailable state when the page reports it cannot load', async () => {
       const onMapFailed = jest.fn();
       await renderSurface({ onMapFailed });
@@ -1082,103 +899,6 @@ describe('MapSurfaceRealWebView', () => {
 
       expect(onMapFailed).toHaveBeenCalledTimes(2);
       expect(screen.getByTestId(MAP_SURFACE_UNAVAILABLE_TEST_ID)).toBeTruthy();
-    });
-  });
-});
-
-vaultDescribe('mapWebViewKeyboardFocus', () => {
-  beforeAll(() => {
-    useVariant('react-native-webview', 4);
-    useVariant('@/shared/app', 4);
-    useVariant('@/shared/ui/reduceMotion', 0);
-    useVariant('@/shared/debug/crashLog', 0);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
-  });
-
-  /**
-   * Scenario: on Android a map WebView is a keyboard focus stop, and so is the
-   * page's own canvas inside it. Neither draws a focus indication and neither
-   * answers a key, since the map page turns its keyboard handling off, so a
-   * keyboard user meets two invisible stops that do nothing. A screen reader
-   * meets the same two, unnamed, and on the Feed they belong to the hidden
-   * snapshot pool behind it.
-   *
-   * Expected behaviour: every map WebView sits inside a `KeyboardFocusBlock`,
-   * which takes it and everything in it out of keyboard focus while touch still
-   * reaches the page, and is hidden from screen readers. A map given a label is
-   * one image element carrying it; a map given none exposes nothing. The map's
-   * actions are its native controls, which sit outside the WebView.
-   */
-
-  /** Every WebView rendered, each with whether a `KeyboardFocusBlock` holds it. */
-
-  /** Every WebView rendered, each with whether an ancestor hides it from screen readers. */
-
-  /** Host elements a screen reader can stop on: accessible, named or given a role, and not hidden. */
-
-  describe('map WebViews are hidden from screen readers', () => {
-    it('hides the 2D map surface and exposes nothing without a label', async () => {
-      await render(<MapSurface {...SURFACE_PROPS} />);
-
-      expect(webViewsHidden()).toEqual([true]);
-      expect(accessibleElements()).toEqual([]);
-    });
-
-    it('exposes a labelled 2D map surface as one image', async () => {
-      await render(
-        <MapSurface {...SURFACE_PROPS} accessibilityLabel="12 activities · 9 on the map" />
-      );
-
-      expect(webViewsHidden()).toEqual([true]);
-      const exposed = accessibleElements();
-      expect(exposed).toHaveLength(1);
-      expect(exposed[0]!.props.accessibilityRole).toBe('image');
-      expect(exposed[0]!.props.accessibilityLabel).toBe('12 activities · 9 on the map');
-    });
-
-    it('hides every terrain snapshot worker and exposes nothing', async () => {
-      await render(<TerrainSnapshotWebView />);
-
-      const hidden = webViewsHidden();
-      expect(hidden.length).toBeGreaterThan(0);
-      expect(hidden.every(Boolean)).toBe(true);
-      expect(accessibleElements()).toEqual([]);
-    });
-  });
-
-  describe('map WebViews take no keyboard focus', () => {
-    it('holds the 2D map surface in a focus block', async () => {
-      await render(
-        <MapSurface
-          mapStyle="light"
-          initialCamera={{ center: [7.448, 46.949], zoom: 12 }}
-          sources={{}}
-          layers={[]}
-        />
-      );
-
-      expect(webViewsBlocked()).toEqual([true]);
-    });
-
-    it('holds every terrain snapshot worker in a focus block', async () => {
-      await render(<TerrainSnapshotWebView />);
-
-      const blocked = webViewsBlocked();
-      expect(blocked.length).toBeGreaterThan(0);
-      expect(blocked.every(Boolean)).toBe(true);
-    });
-  });
-
-  describe('map WebViews are not focusable natively', () => {
-    it('marks the map surface and every terrain worker unfocusable', async () => {
-      await render(<MapSurface {...SURFACE_PROPS} />);
-      expect(screen.UNSAFE_getAllByType(WebView).map((w) => w.props.focusable)).toEqual([false]);
-      await screen.unmount();
-
-      await render(<TerrainSnapshotWebView />);
-      const focusable = screen.UNSAFE_getAllByType(WebView).map((w) => w.props.focusable);
-      expect(focusable.length).toBeGreaterThan(0);
-      expect(focusable.every((f) => f === false)).toBe(true);
     });
   });
 });

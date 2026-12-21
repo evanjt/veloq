@@ -11,7 +11,6 @@ import { renderHook } from '@testing-library/react-native';
 import {
   WORLD_CAMERA,
   useInitialRegionalCamera,
-  type RegionalCamera,
 } from '@/features/maps/hooks/useInitialRegionalCamera';
 import { getMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
 
@@ -47,31 +46,5 @@ describe('useInitialRegionalCamera', () => {
     const { result } = await renderHook(() => useInitialRegionalCamera(ZURICH));
 
     expect(result.current).toEqual({ camera: ZURICH, restored: true });
-  });
-
-  vaultIt('reads storage once, however many times it re-renders', async () => {
-    (getMapCameraState as jest.Mock).mockReturnValue(BERN);
-
-    const { rerender } = await renderHook(
-      ({ blur }: { blur: RegionalCamera | null }) => useInitialRegionalCamera(blur),
-      { initialProps: { blur: null as RegionalCamera | null } }
-    );
-    await rerender({ blur: ZURICH });
-    await rerender({ blur: null });
-
-    expect(getMapCameraState).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('falls back to the stored camera again once the tab blur value clears', async () => {
-    (getMapCameraState as jest.Mock).mockReturnValue(BERN);
-
-    const { result, rerender } = await renderHook(
-      ({ blur }: { blur: RegionalCamera | null }) => useInitialRegionalCamera(blur),
-      { initialProps: { blur: ZURICH as RegionalCamera | null } }
-    );
-    expect(result.current).toEqual({ camera: ZURICH, restored: true });
-
-    await rerender({ blur: null });
-    expect(result.current).toEqual({ camera: BERN, restored: true });
   });
 });

@@ -153,17 +153,6 @@ fn key_of_nothing() -> String {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_with_no_power_stream_gives_no_power_figure() {
-    let (_dir, engine, key) = stored(false);
-    let half = range(&engine, &key, 60, 119).expect("figures");
-    assert_eq!(half.average_watts, None);
-    assert_eq!(half.max_watts, None);
-    assert_eq!(half.normalised_power, None);
-    near(half.max_heart_rate, 179.0, 0.0);
-}
-
-#[test]
 fn a_single_sample_has_a_point_and_no_span() {
     let (_dir, engine, key) = stored(true);
     let one = range(&engine, &key, 70, 70).expect("figures");

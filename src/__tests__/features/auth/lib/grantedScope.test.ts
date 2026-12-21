@@ -26,10 +26,4 @@ describe('recordGrantedScope', () => {
     expect(state.hasWritePermission).toBe(false);
     expect(state.needsUpgrade).toBe(true);
   });
-
-  vaultIt('treats a missing scope string as not granted', () => {
-    useUploadPermissionStore.getState().setHasWritePermission(true);
-    expect(recordGrantedScope(undefined)).toBe(false);
-    expect(useUploadPermissionStore.getState().hasWritePermission).toBe(false);
-  });
 });

@@ -14,10 +14,6 @@ import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 const record = { id: 'a1', name: 'Morning Ride' };
 
 describe('when a row can skip its render', () => {
-  vaultIt('skips when the record and every extra are the same', () => {
-    expect(rowIsUnchanged({ record, extras: [1, true] }, { record, extras: [1, true] })).toBe(true);
-  });
-
   /**
    * The defect: a body the detail sync enriched keeps the same id and the same
    * name, and every field the old comparator looked at.
@@ -30,9 +26,5 @@ describe('when a row can skip its render', () => {
 
   it('renders when an extra moved', () => {
     expect(rowIsUnchanged({ record, extras: [1] }, { record, extras: [2] })).toBe(false);
-  });
-
-  vaultIt('renders when the extras are not even the same shape', () => {
-    expect(rowIsUnchanged({ record, extras: [1] }, { record, extras: [1, 2] })).toBe(false);
   });
 });

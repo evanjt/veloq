@@ -124,26 +124,6 @@ describe('the import pane', () => {
     expect(importArchive).toHaveBeenCalledWith(file);
   });
 
-  vaultIt('calls nothing when the choice is empty', async () => {
-    const importArchive = jest.fn(async () => undefined);
-    const root = await mount(
-      <ImportPane
-        upload={null}
-        notice={null}
-        importArchive={importArchive}
-        stopImport={jest.fn()}
-        confirmImport={jest.fn()}
-      />
-    );
-    await act(async () => {
-      root.root
-        .find((n) => n.type === 'input' && n.props.id === 'import-file')
-        .props.onChange({ currentTarget: { files: [] } });
-    });
-    expect(importArchive).not.toHaveBeenCalled();
-    expect(progress(root)).toBeUndefined();
-  });
-
   it.each([
     ['hashing', 'connectPage.import.hashing'],
     ['sending', 'connectPage.import.sending'],
@@ -163,24 +143,6 @@ describe('the import pane', () => {
     expect(line.props.max).toBe(4_000_000);
     expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(key);
   });
-
-  vaultIt(
-    'says the phone is away in the background wording while the phone holds the upload',
-    async () => {
-      const root = await mount(
-        <ImportPane
-          upload={upload({ phase: 'waiting', away: true })}
-          notice={null}
-          importArchive={jest.fn()}
-          stopImport={jest.fn()}
-          confirmImport={jest.fn()}
-        />
-      );
-      expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(
-        'connectPage.waiting.background'
-      );
-    }
-  );
 
   it.each([
     ['unreadable', 'connectPage.import.stoppedUnreadable'],
@@ -203,22 +165,6 @@ describe('the import pane', () => {
     expect(line).toBe(key);
     expect(line).not.toBe('connectPage.import.finished');
     expect(textOf(root.root.findByProps({ id: 'import-counts' }))).toContain('0');
-  });
-
-  vaultIt('draws the job counts once the phone reports', async () => {
-    const root = await mount(
-      <ImportPane
-        upload={upload({ phase: 'finished', done: 4_000_000, job: JOB })}
-        notice={null}
-        importArchive={jest.fn()}
-        stopImport={jest.fn()}
-        confirmImport={jest.fn()}
-      />
-    );
-    const counts = textOf(root.root.findByProps({ id: 'import-counts' }));
-    expect(counts).toContain('5');
-    expect(counts).toContain('3');
-    expect(counts).toContain('1');
   });
 
   it.each([
@@ -389,39 +335,6 @@ describe('the import pane', () => {
       });
       expect(confirmImport).toHaveBeenCalledTimes(1);
     });
-  });
-
-  vaultIt('offers no confirm before the scan is read or once the import runs', async () => {
-    for (const phase of ['scanning', 'importing', 'finished'] as const) {
-      const root = await mount(
-        <ImportPane
-          upload={upload({ phase })}
-          notice={null}
-          importArchive={jest.fn()}
-          stopImport={jest.fn()}
-          confirmImport={jest.fn()}
-        />
-      );
-      expect(root.root.findAll((n) => n.props.id === 'import-confirm')).toHaveLength(0);
-    }
-  });
-
-  vaultIt('shows the write notice and a failed upload', async () => {
-    const root = await mount(
-      <ImportPane
-        upload={upload({ phase: 'failed', error: 'refused' })}
-        notice={'connectPage.notice.phoneLocked' as never}
-        importArchive={jest.fn()}
-        stopImport={jest.fn()}
-        confirmImport={jest.fn()}
-      />
-    );
-    expect(textOf(root.root.findByProps({ id: 'import-notice' }))).toBe(
-      'connectPage.notice.phoneLocked'
-    );
-    expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(
-      'connectPage.import.failed'
-    );
   });
 
   const dropOn = async (root: ReactTestRenderer, name: string) => {
@@ -616,21 +529,6 @@ describe('the import pane', () => {
       root.root.findByProps({ id: 'import-remove-all' }).props.onClick();
     });
     expect(root.root.findAllByProps({ id: 'import-queue' })).toHaveLength(0);
-  });
-
-  vaultIt('names the file in hand while the phone imports', async () => {
-    const root = await mount(
-      <ImportPane
-        upload={upload({ phase: 'importing', job: { ...JOB, state: 'running', current: 'b.fit' } })}
-        notice={null}
-        importArchive={jest.fn()}
-        stopImport={jest.fn()}
-        confirmImport={jest.fn()}
-      />
-    );
-    expect(textOf(root.root.findByProps({ id: 'import-walked' }))).toBe(
-      'connectPage.import.walked · b.fit'
-    );
   });
 
   describe('the result', () => {

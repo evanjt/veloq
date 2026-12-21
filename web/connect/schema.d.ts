@@ -4420,6 +4420,11 @@ export type FfiImportResult = {
    * Unit: count.
    */
   skipped: number;
+  /**
+   * The days of wellness stored from the collection's export files.
+   * Unit: count.
+   */
+  wellnessDays: number;
 };
 
 /**
@@ -4547,6 +4552,11 @@ export type FfiImportSummary = {
    * The refused files by reason, the commonest first.
    */
   refusals: FfiImportRefusal[];
+  /**
+   * The days of wellness the collection's export files hold.
+   * Unit: count.
+   */
+  wellnessDays: number;
 };
 
 /**

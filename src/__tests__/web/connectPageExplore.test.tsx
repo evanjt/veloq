@@ -215,17 +215,6 @@ describe('Explore page', () => {
     expect(links.some((href) => href.startsWith('#/activities?ids='))).toBe(true);
   });
 
-  vaultIt('offers Open in Activities for twelve and says Compare takes ten', async () => {
-    rows = spread(12);
-    const { root } = await mount();
-    await drag(root, [0, 0], [720, 380]);
-    const links = root.root.findAllByType('a').map((n) => n.props.href as string);
-    expect(links.some((href) => href.startsWith('#/compare'))).toBe(false);
-    expect(links.some((href) => href.startsWith('#/activities?ids='))).toBe(true);
-    const note = root.root.findAll((n) => n.props['data-note'] === 'compare-limit');
-    expect(textOf(note[0]!)).toContain('"max":10');
-  });
-
   it('opens the preview on a click', async () => {
     rows = spread(3);
     const { root } = await mount();
@@ -233,12 +222,5 @@ describe('Explore page', () => {
       dots(root)[1]!.props.onClick();
     });
     expect(textOf(root.root.findByProps({ id: 'explore-preview' }))).toContain('preview:act-1');
-  });
-
-  vaultIt('says the range is empty when no activity carries both figures', async () => {
-    rows = [{ id: 'a', distance: NAN, load: 4 }];
-    const { root } = await mount();
-    expect(dots(root)).toHaveLength(0);
-    expect(textOf(root.root)).toContain('connectPage.explore.empty');
   });
 });

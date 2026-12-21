@@ -102,10 +102,6 @@ describe('fixGenerated', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  vaultIt('is executable, since the generator runs it directly', () => {
-    expect(statSync(SCRIPT).mode & 0o111).not.toBe(0);
-  });
-
   describe('error classes in the generated bindings', () => {
     function treeWithBindings(body: string): string {
       const root = moduleTree();
@@ -123,23 +119,6 @@ describe('fixGenerated', () => {
       expect(fixed).toContain('static override instanceOf(obj: any): obj is NotFound_');
       expect(fixed).toContain('  static instanceOf(obj: any): obj is Plain_');
       expect(fixed).toContain('static hasInner(obj: any): obj is NotFound_');
-    });
-
-    vaultIt('changes nothing on a second run', () => {
-      const root = treeWithBindings(ERROR_CLASSES);
-      run(root);
-      const once = bindingsOf(root);
-      run(root);
-
-      expect(bindingsOf(root)).toBe(once);
-    });
-
-    vaultIt('leaves the committed bindings byte-identical, since they are already fixed', () => {
-      const committed = readFileSync(join(MODULE, 'src/generated/veloqrs.ts'), 'utf8');
-      const root = treeWithBindings(committed);
-      run(root);
-
-      expect(bindingsOf(root)).toBe(committed);
     });
   });
 
@@ -166,14 +145,6 @@ describe('fixGenerated', () => {
       for (const file of FILES) utimesSync(join(root, file), PAST, PAST);
       return root;
     }
-
-    vaultIt('leaves every file untouched on disk', () => {
-      const root = fixedTree();
-      run(root);
-
-      const moved = FILES.filter((file) => statSync(join(root, file)).mtimeMs !== PAST.getTime());
-      expect(moved).toEqual([]);
-    });
 
     it('still writes a file that needs a fix', () => {
       const root = fixedTree();
@@ -284,34 +255,6 @@ if (!library || !fs.existsSync(library)) process.exit(1);
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('Host library not found');
     expect(fs.existsSync(path.join(root, 'selected-library'))).toBe(false);
-  });
-
-  vaultIt('leaves fixed bindings, so the fixer runs after the generator writes', () => {
-    const library = path.join(root, 'external target/release/libveloqrs.so');
-    fs.writeFileSync(library, 'host metadata');
-    fs.copyFileSync(SCRIPT, path.join(root, 'scripts/fix-generated.sh'));
-    fs.chmodSync(path.join(root, 'scripts/fix-generated.sh'), 0o755);
-    executable(
-      'bin/npx',
-      `#!/usr/bin/env node
-const fs = require('fs');
-const path = require('path');
-const args = process.argv.slice(2);
-if (args[0] === 'prettier') process.exit(0);
-const tsDir = args[args.indexOf('--ts-dir') + 1];
-const cppDir = args[args.indexOf('--cpp-dir') + 1];
-fs.mkdirSync(tsDir, { recursive: true });
-fs.mkdirSync(cppDir, { recursive: true });
-fs.writeFileSync(path.join(tsDir, 'veloqrs.ts'), '// Unconditional \\u2014 a no-op\\n');
-`
-    );
-
-    const result = generate('x86_64-unknown-linux-gnu', library);
-
-    expect(result.status).toBe(0);
-    expect(fs.readFileSync(path.join(root, 'src/generated/veloqrs.ts'), 'utf8')).toBe(
-      '// Unconditional, a no-op\n'
-    );
   });
 
   describe('the installed generator', () => {

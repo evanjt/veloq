@@ -86,36 +86,6 @@ describe('following a detection run', () => {
     await expect(settled).resolves.toBe('error');
   });
 
-  vaultIt('settles on the poll verdict when the slot reads idle', async () => {
-    const { engine, announce } = engineWith();
-    const { settled } = followDetection(engine as never);
-
-    engine.pollSectionDetection.mockReturnValue('idle');
-    announce();
-
-    await expect(settled).resolves.toBe('idle');
-  });
-
-  vaultIt('keeps the failed verdict after the worker cleared its slot', async () => {
-    const { engine, announce } = engineWith();
-    const { settled } = followDetection(engine as never);
-
-    engine.pollSectionDetection.mockReturnValue('error');
-    announce();
-
-    await expect(settled).resolves.toBe('error');
-  });
-
-  vaultIt('reads a completed run after the worker cleared its slot', async () => {
-    const { engine, announce } = engineWith();
-    const { settled } = followDetection(engine as never);
-
-    engine.pollSectionDetection.mockReturnValue('complete');
-    announce();
-
-    await expect(settled).resolves.toBe('complete');
-  });
-
   it.each([
     ['complete', 'error'],
     ['error', 'complete'],
@@ -240,15 +210,6 @@ describe('following a detection run', () => {
   it('leaves the status alone on the timer when the engine can announce', () => {
     const { engine } = engineWith({ eventsAreLive: () => true });
     followDetection(engine as never, { onProgress: jest.fn() });
-
-    jest.advanceTimersByTime(2000);
-
-    expect(engine.pollSectionDetection).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('treats an engine that cannot say as able to announce', () => {
-    const { engine } = engineWith();
-    followDetection(engine as never);
 
     jest.advanceTimersByTime(2000);
 

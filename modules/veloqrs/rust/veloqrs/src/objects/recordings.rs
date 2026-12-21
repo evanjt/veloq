@@ -66,11 +66,7 @@ pub struct RecordingManager {
 }
 
 #[cfg(test)]
-impl RecordingManager {
-    fn new() -> Arc<Self> {
-        Arc::new(Self { _private: () })
-    }
-}
+impl RecordingManager {}
 
 #[uniffi::export]
 impl RecordingManager {

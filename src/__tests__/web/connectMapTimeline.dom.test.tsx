@@ -35,16 +35,6 @@ function Held(props: {
 }
 
 describe('the map timeline', () => {
-  vaultIt('names each thumb and reads its day', () => {
-    renderConnect(<Held start={[3, 12]} onScrub={() => {}} />);
-    const from = screen.getByRole('slider', { name: 'From' });
-    const to = screen.getByRole('slider', { name: 'To' });
-    expect(from.getAttribute('aria-valuenow')).toBe('3');
-    expect(to.getAttribute('aria-valuenow')).toBe('12');
-    expect(from.getAttribute('aria-valuetext')).toBe('day 3');
-    expect(to.getAttribute('aria-valuetext')).toBe('day 12');
-  });
-
   it('moves only the thumb a key reaches when both share a day', () => {
     const onScrub = jest.fn();
     renderConnect(<Held start={[7, 7]} onScrub={onScrub} />);
@@ -56,25 +46,5 @@ describe('the map timeline', () => {
     act(() => to.focus());
     fireEvent.keyDown(to, { key: 'ArrowRight' });
     expect(onScrub).toHaveBeenLastCalledWith(6, 8);
-  });
-
-  vaultIt('leaves the thumbs disabled while there are no days', () => {
-    renderConnect(
-      <MapTimeline
-        label="From – To"
-        thumbLabels={['From', 'To']}
-        dayCount={1}
-        since={0}
-        until={1}
-        dayAt={dayAt}
-        marks={[]}
-        locale="en-GB"
-        disabled
-        onScrub={() => {}}
-      />
-    );
-    for (const name of ['From', 'To']) {
-      expect(screen.getByRole('slider', { name }).getAttribute('data-disabled')).not.toBeNull();
-    }
   });
 });

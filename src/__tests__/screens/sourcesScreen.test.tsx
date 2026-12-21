@@ -27,6 +27,8 @@ import { AddSourceSheet } from '@/features/settings/components/AddSourceSheet';
 import { SourceDetail, SourcesList } from '@/features/settings/components/SourcesList';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { registerHealthPullers } from '@/shared/native/pullSources';
+import * as health from '@/features/health';
 import { colors } from '@/theme';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { formatClockOrDate } from '@/shared/format/format';
@@ -560,6 +562,8 @@ jest.mock('@/features/health', () => ({
   connectAppleHealth: () => mockConnect(),
   readAppleHealthIfEnabled: () => mockReadApple(),
 }));
+
+registerHealthPullers(health);
 
 /** The engine hands Apple Health back for the app to read. */
 function oweAppleHealth() {

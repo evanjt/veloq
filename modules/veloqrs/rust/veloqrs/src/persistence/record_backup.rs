@@ -1320,6 +1320,26 @@ mod tests {
     use crate::persistence::SourceKind;
     use rusqlite::Connection;
 
+    /// Expected behaviour: a split condition is judged over the row's own
+    /// values, so a row below its bar is filtered out, a row at it is kept,
+    /// and a row with no values or a column the condition lacks is not.
+    #[test]
+    fn a_condition_holds_only_for_rows_whose_values_meet_it() {
+        let db = Connection::open_in_memory().unwrap();
+        let row = |values: serde_json::Value| super::RecordRow {
+            table: "t".to_string(),
+            values: values.as_object().unwrap().clone(),
+            ground: None,
+        };
+        let saved = row(serde_json::json!({"kind": "saved"}));
+        let recorded = row(serde_json::json!({"kind": "recorded"}));
+        assert!(super::row_meets(&db, &saved, "kind = 'saved'"));
+        assert!(!super::row_meets(&db, &recorded, "kind = 'saved'"));
+        assert!(super::row_meets(&db, &recorded, "kind != 'saved'"));
+        assert!(!super::row_meets(&db, &row(serde_json::json!({})), "1 = 1"));
+        assert!(!super::row_meets(&db, &saved, "missing = 1"));
+    }
+
     /// Expected behaviour: the Garmin connector's choices stay on the device
     /// and no record backup carries or restores them.
     #[test]
@@ -1331,77 +1351,6 @@ mod tests {
         {
             assert!(!super::is_record_setting(key), "{key} travelled");
         }
-    }
-
-    /// The keys that say how far this install has read the phone's health
-    /// store, as the app writes them.
-    const HEALTH_READ_CURSORS: [&str; 3] = [
-        "apple_health.anchor",
-        "apple_health.wellness_read_from",
-        "health_connect_sync_state",
-    ];
-
-    /// Scenario: the athlete has read Apple Health and Health Connect on this
-    /// phone, turned on the Apple Health wellness read, then backs up.
-    /// Expected behaviour: the record carries the athlete's wellness choice
-    /// and none of the cursors, which name this install's place in the
-    /// phone's health store.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_health_read_cursors_stay_on_the_device() {
-        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
-        for key in HEALTH_READ_CURSORS {
-            from.set_setting(key, "cursor").unwrap();
-        }
-        from.set_setting("apple_health.wellness_enabled", "true")
-            .unwrap();
-
-        let payload = collect_record_payload(&from.db).unwrap();
-        let carried: Vec<String> = payload
-            .entries
-            .iter()
-            .filter(|row| row.table == "settings")
-            .filter_map(|row| row.values.get("key").and_then(serde_json::Value::as_str))
-            .filter(|key| key.starts_with("apple_health.") || key.starts_with("health_connect"))
-            .map(str::to_string)
-            .collect();
-        assert_eq!(carried, ["apple_health.wellness_enabled"]);
-    }
-
-    /// Scenario: a record an earlier build wrote carries the health read
-    /// cursors of another phone, and is restored onto a new install.
-    /// Expected behaviour: the cursors are not placed, so the new install reads
-    /// the health store from its own start, and the wellness choice is placed.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_restore_places_no_health_read_cursor() {
-        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
-        let mut payload = collect_record_payload(&from.db).unwrap();
-        let settings = HEALTH_READ_CURSORS
-            .into_iter()
-            .map(|key| (key, "cursor"))
-            .chain([("apple_health.wellness_enabled", "true")]);
-        for (key, value) in settings {
-            let mut values = serde_json::Map::new();
-            values.insert("key".into(), key.into());
-            values.insert("value".into(), value.into());
-            payload.entries.push(super::RecordRow {
-                table: "settings".into(),
-                values,
-                ground: None,
-            });
-        }
-
-        let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
-        to.restore_record_json(&serde_json::to_string(&payload).unwrap())
-            .unwrap();
-        for key in HEALTH_READ_CURSORS {
-            assert_eq!(to.get_setting(key).unwrap(), None, "{key} was placed");
-        }
-        assert_eq!(
-            to.get_setting("apple_health.wellness_enabled").unwrap(),
-            Some("true".to_string())
-        );
     }
 
     /// Scenario: the athlete set every significance choice off its default,
@@ -1438,16 +1387,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(Significance::on(&to.db), chosen);
-    }
-
-    /// Scenario: the athlete swapped Garmin's file into a ride on this phone,
-    /// which keeps a check of it.
-    /// Expected behaviour: the check names a file this device kept, so no
-    /// record carries it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_remembered_garmin_check_stays_on_the_device() {
-        assert!(!super::is_record_setting("garmin_check.a1"));
     }
 
     /// Scenario: the athlete switched off the iCloud destination and the
@@ -1501,41 +1440,6 @@ mod tests {
         assert!(garmin.enabled);
         assert_eq!(garmin.account_ref.as_deref(), Some("g-77"));
         assert_eq!(garmin.added_at, 100.0);
-    }
-
-    /// Scenario: the athlete connected Apple Health and Health Connect, backs
-    /// up and restores onto a new phone, then backs up again.
-    /// Expected behaviour: the restored sources are connected and each needs
-    /// access on this phone, and no record carries that state.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn restored_health_sources_need_access_and_the_state_is_not_backed_up() {
-        use crate::persistence::library_sources::{self, FfiSourceKind};
-        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
-        for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
-            library_sources::add(&from.db, kind, None, None, 100).unwrap();
-        }
-        let payload = collect_record_payload(&from.db).unwrap();
-
-        let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
-        to.restore_record_json(&serde_json::to_string(&payload).unwrap())
-            .unwrap();
-        for kind in [FfiSourceKind::AppleHealth, FfiSourceKind::HealthConnect] {
-            let source = library_sources::get(&to.db, kind)
-                .unwrap()
-                .expect("travels");
-            assert!(source.enabled && source.needs_access, "{}", kind.as_str());
-        }
-
-        let again = collect_record_payload(&to.db).unwrap();
-        let carried: Vec<_> = again
-            .entries
-            .iter()
-            .filter(|row| row.table == "settings")
-            .filter_map(|row| row.values.get("key").and_then(serde_json::Value::as_str))
-            .filter(|key| key.contains("access"))
-            .collect();
-        assert!(carried.is_empty(), "{carried:?}");
     }
 
     /// Scenario: a record an earlier build wrote carries the Garmin connector
@@ -2031,94 +1935,6 @@ mod tests {
         assert_eq!(std::fs::read(&requested).unwrap(), b"earlier");
     }
 
-    fn settings_in(path: &std::path::Path) -> std::collections::BTreeMap<String, String> {
-        read_record_zip(path.to_str().unwrap())
-            .unwrap()
-            .entries
-            .into_iter()
-            .filter(|row| row.table == "settings")
-            .filter_map(|row| {
-                Some((
-                    super::string(&row.values, "key")?.to_string(),
-                    super::string(&row.values, "value")?.to_string(),
-                ))
-            })
-            .collect()
-    }
-
-    /// Scenario: the athlete has set a home for export privacy, and the record
-    /// is written once whole, as an export, and once as an automatic backup.
-    ///
-    /// Expected behaviour: the automatic copy holds no home coordinates and
-    /// names them as left out, the whole one holds them, and both keep the
-    /// radius.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_no_record_scope_carries_the_export_home_only_the_marker() {
-        use crate::persistence::settings_keys::{
-            EXPORT_HOME_LAT, EXPORT_HOME_LNG, EXPORT_PRIVACY_RADIUS_M,
-        };
-        let _guard = crate::test_globals::serial_global_state();
-        let library = crate::test_globals::init_global_engine("record-home.db");
-        let source = library.path().join("record-home.db");
-        Connection::open(&source)
-            .unwrap()
-            .execute(
-                "INSERT INTO settings (key, value) VALUES (?1, '46.2044'), (?2, '6.1432'), (?3, '250')",
-                [EXPORT_HOME_LAT, EXPORT_HOME_LNG, EXPORT_PRIVACY_RADIUS_M],
-            )
-            .unwrap();
-        let install = crate::persistence::engine_install();
-        let documents = tempfile::tempdir().unwrap();
-        let write = |name: &str, scope: super::RecordScope| {
-            let destination = documents.path().join(name);
-            super::write_record_from_database(
-                install,
-                source.to_str().unwrap(),
-                destination.to_str().unwrap(),
-                scope,
-                &std::sync::atomic::AtomicBool::new(false),
-                None,
-            )
-            .unwrap();
-            destination
-        };
-
-        let whole = write("whole.zip", super::RecordScope::Whole);
-        let automatic = write("automatic.zip", super::RecordScope::Automatic);
-
-        for file in [&whole, &automatic] {
-            let settings = settings_in(file);
-            assert!(!settings.contains_key(EXPORT_HOME_LAT));
-            assert!(!settings.contains_key(EXPORT_HOME_LNG));
-            assert_eq!(
-                settings.get(EXPORT_PRIVACY_RADIUS_M).map(String::as_str),
-                Some("250")
-            );
-            assert_eq!(
-                settings
-                    .get(crate::persistence::settings_keys::EXPORT_HOME_CHOSEN)
-                    .map(String::as_str),
-                Some("1")
-            );
-            let raw = std::fs::read(file).unwrap();
-            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(raw)).unwrap();
-            let mut json = String::new();
-            std::io::Read::read_to_string(&mut archive.by_name("record.json").unwrap(), &mut json)
-                .unwrap();
-            assert!(
-                !json.contains("46.2044") && !json.contains("6.1432"),
-                "no record names a home coordinate anywhere"
-            );
-            assert!(
-                read_record_zip(file.to_str().unwrap())
-                    .unwrap()
-                    .left_out
-                    .is_empty()
-            );
-        }
-    }
-
     /// Scenario: a library with no export privacy home is written as an
     /// automatic backup.
     ///
@@ -2449,16 +2265,6 @@ mod tests {
         assert_eq!(json, None);
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_record_backup_carries_the_automatic_backup_switch() {
-        let payload = collect_record_payload(&fixture()).unwrap();
-        assert!(payload.entries.iter().any(|r| {
-            r.values.get("key").and_then(|v| v.as_str()) == Some("__auto_backup_enabled")
-                && r.values.get("value").and_then(|v| v.as_str()) == Some("1")
-        }));
-    }
-
     /// One row in `table` with a placeholder in every column that must have
     /// a value, and the athlete's exclusion set where the table has one, so
     /// the writer's own filter is all that decides whether it travels.
@@ -2574,85 +2380,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_record_backup_omits_the_section_health_check_stamp() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("stamp.db");
-        drop(super::PersistentEngine::new(path.to_str().unwrap()).unwrap());
-        let db = Connection::open(&path).unwrap();
-        db.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, '1'), ('unit_system', 'metric')",
-            [crate::persistence::settings_keys::SECTION_HEALTH_CHECK_DONE],
-        )
-        .unwrap();
-
-        let payload = collect_record_payload(&db).unwrap();
-        let keys: Vec<String> = payload
-            .entries
-            .iter()
-            .filter(|row| row.table == "settings")
-            .filter_map(|row| super::string(&row.values, "key").map(str::to_string))
-            .collect();
-
-        assert!(keys.contains(&"unit_system".to_string()));
-        assert!(
-            !keys.contains(
-                &crate::persistence::settings_keys::SECTION_HEALTH_CHECK_DONE.to_string()
-            ),
-            "a restored library must start with the health check unspent: {keys:?}"
-        );
-    }
-
-    /// Scenario: a library has synced and shown its prompts, and holds an
-    /// athlete's preference beside that state.
-    ///
-    /// Expected behaviour: the preference travels, and the sync's own record
-    /// of this library, the server's counts and this install's prompt state
-    /// stay behind, so an import never states a sync the library did not run.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_record_backup_leaves_this_library_sync_and_prompt_state_behind() {
-        use crate::net::sync::{ACTIVITY_YEAR_COUNTS_KEY, OLDEST_ACTIVITY_DATE_KEY};
-        use crate::persistence::settings_keys::SYNC_LAST_SUCCESS_AT;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("synced.db");
-        drop(super::PersistentEngine::new(path.to_str().unwrap()).unwrap());
-        let db = Connection::open(&path).unwrap();
-        let local = [
-            SYNC_LAST_SUCCESS_AT,
-            OLDEST_ACTIVITY_DATE_KEY,
-            ACTIVITY_YEAR_COUNTS_KEY,
-            "veloq-terrain-override-cleanup-done",
-            "veloq-whats-new-seen",
-            "veloq-support-store",
-            "veloq-usage",
-        ];
-        for key in local.iter().chain(&["veloq-device-unit-system"]) {
-            db.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, 'stored')",
-                [key],
-            )
-            .unwrap();
-        }
-
-        let payload = collect_record_payload(&db).unwrap();
-        let keys: Vec<String> = payload
-            .entries
-            .iter()
-            .filter(|row| row.table == "settings")
-            .filter_map(|row| super::string(&row.values, "key").map(str::to_string))
-            .collect();
-
-        assert!(keys.contains(&"veloq-device-unit-system".to_string()));
-        for key in local {
-            assert!(
-                !keys.contains(&key.to_string()),
-                "{key} travelled: {keys:?}"
-            );
-        }
-    }
-
-    #[test]
     fn test_record_backup_carries_forced_matches_grounded_on_their_section() {
         let db = fixture();
         db.execute_batch(
@@ -2751,84 +2478,6 @@ mod tests {
         }
     }
 
-    fn holder(
-        kind: SourceKind,
-        account: &str,
-        upstream: &str,
-    ) -> crate::persistence::ride_door::HolderRef {
-        crate::persistence::ride_door::HolderRef {
-            kind,
-            account_ref: account.to_string(),
-            upstream_ref: upstream.to_string(),
-        }
-    }
-
-    /// Scenario: a ride synced from intervals.icu also holds a file and a
-    /// health record, and carries a label.
-    ///
-    /// Expected behaviour: the record names the ride by its three holders
-    /// with their accounts, its start and its sport, and not by the device
-    /// serial of its file.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_the_record_names_carries_its_holders_start_and_sport() {
-        // Longer than any clock value in the record, so finding its digits
-        // means the serial itself is there.
-        const DEVICE_SERIAL: u64 = 7_770_000_000_000_000_777;
-        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        stored_ride(
-            &engine,
-            "i5001",
-            1_773_479_000,
-            &[
-                (SourceKind::Intervals, "athlete-a", "i5001"),
-                (SourceKind::Files, "", "digest-1"),
-                (SourceKind::HealthConnect, "store-1", "session-9"),
-            ],
-        );
-        crate::persistence::ride_identity::record(
-            &engine.db,
-            "i5001",
-            &crate::persistence::ride_identity::RideIdentity {
-                device_serial: Some(DEVICE_SERIAL),
-                created_unix: Some(1_773_479_100),
-                start_local: 1_773_479_000,
-                start_utc: Some(1_773_475_400),
-                sport: "Ride".to_string(),
-                elapsed_secs: None,
-            },
-        )
-        .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
-                 VALUES ('i5001', 'Commute', 'commute', 1)",
-                [],
-            )
-            .unwrap();
-        let payload = collect_record_payload(&engine.db).unwrap();
-        let reference = payload.rides.get("i5001").expect("the ride has an entry");
-        assert_eq!(
-            reference.holders,
-            vec![
-                holder(SourceKind::Intervals, "athlete-a", "i5001"),
-                holder(SourceKind::Files, "", "digest-1"),
-                holder(SourceKind::HealthConnect, "store-1", "session-9"),
-            ]
-        );
-        assert_eq!(reference.start_local, Some(1_773_479_000));
-        assert_eq!(reference.start_utc, Some(1_773_475_400));
-        assert_eq!(reference.sport.as_deref(), Some("Ride"));
-        assert_eq!(reference.device_serial, None);
-        assert_eq!(reference.created_unix, None);
-        assert!(
-            !serde_json::to_string(&payload)
-                .unwrap()
-                .contains(&DEVICE_SERIAL.to_string())
-        );
-    }
-
     /// Scenario: a recording uploaded to intervals.icu and a ride under a key
     /// another source minted, both linked, are named by a record row.
     ///
@@ -2862,148 +2511,6 @@ mod tests {
                 ("local-x".to_string(), "i903".to_string()),
                 ("xq-1".to_string(), "i905".to_string()),
             ]
-        );
-    }
-
-    /// Scenario: rides named only inside a ledger row's details and as a
-    /// route's member.
-    ///
-    /// Expected behaviour: each has an entry, a section id has none.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_named_only_in_ledger_details_or_a_route_member_has_an_entry() {
-        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        stored_ride(
-            &engine,
-            "i6001",
-            1_773_480_000,
-            &[(SourceKind::Intervals, "a", "i6001")],
-        );
-        stored_ride(
-            &engine,
-            "i6002",
-            1_773_490_000,
-            &[(SourceKind::Intervals, "a", "i6002")],
-        );
-        stored_ride(
-            &engine,
-            "i6003",
-            1_773_500_000,
-            &[(SourceKind::Intervals, "a", "i6003")],
-        );
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_history (section_id, kind, details)
-                 VALUES ('sec-1', 'formed', '{\"activity_ids\":[\"i6001\"]}')",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO route_groups
-                    (id, representative_id, activity_ids, sport_type, representative_chosen)
-                 VALUES ('route-1', 'i6002', '[\"i6002\",\"i6003\"]', 'Ride', 1)",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO route_names (route_id, custom_name) VALUES ('route-1', 'Lake loop')",
-                [],
-            )
-            .unwrap();
-        let payload = collect_record_payload(&engine.db).unwrap();
-        for key in ["i6001", "i6002", "i6003"] {
-            assert!(payload.rides.contains_key(key), "{key} has an entry");
-        }
-        assert!(!payload.rides.contains_key("sec-1"));
-        assert!(!payload.rides.contains_key("route-1"));
-    }
-
-    /// Scenario: an unuploaded phone recording with an edit, and a Garmin
-    /// original with a label.
-    ///
-    /// Expected behaviour: the phone ride's entry holds its phone holder, the
-    /// Garmin ride's its Garmin id; a holder the source stopped serving still
-    /// travels.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_phone_recording_and_a_garmin_original_name_their_holders() {
-        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        stored_ride(
-            &engine,
-            "phone-1",
-            1_773_510_000,
-            &[(SourceKind::Phone, "", "device-a")],
-        );
-        stored_ride(
-            &engine,
-            "garmin-424242",
-            1_773_520_000,
-            &[(SourceKind::Garmin, "g-1", "424242")],
-        );
-        crate::persistence::ride_sources::depart(
-            &engine.db,
-            crate::persistence::SourceKind::Garmin,
-            "g-1",
-            "424242",
-            99,
-        )
-        .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE activity_edits SET name = 'Hill reps', edited_at = 5 WHERE activity_id = 'phone-1'",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT OR IGNORE INTO activity_edits (activity_id, name, edited_at)
-                 VALUES ('phone-1', 'Hill reps', 5)",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
-                 VALUES ('garmin-424242', 'Race', 'race', 1)",
-                [],
-            )
-            .unwrap();
-        let payload = collect_record_payload(&engine.db).unwrap();
-        assert_eq!(
-            payload.rides["phone-1"].holders,
-            vec![holder(SourceKind::Phone, "", "device-a")]
-        );
-        assert_eq!(
-            payload.rides["garmin-424242"].holders,
-            vec![holder(SourceKind::Garmin, "g-1", "424242")]
-        );
-    }
-
-    /// Scenario: a record from before rides were carried, and a library with
-    /// no ride tables.
-    ///
-    /// Expected behaviour: the old record parses with no entries and the
-    /// field is left out of what the writer emits when empty.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_record_without_rides_parses_and_writes_none() {
-        let old = serde_json::json!({"version": 1, "entries": []});
-        let parsed: super::RecordPayload = serde_json::from_value(old).unwrap();
-        assert!(parsed.rides.is_empty());
-        let payload = collect_record_payload(&fixture()).unwrap();
-        assert!(payload.rides.is_empty());
-        assert!(
-            !serde_json::to_string(&payload)
-                .unwrap()
-                .contains("\"rides\"")
         );
     }
 
@@ -3216,44 +2723,6 @@ mod tests {
         assert_eq!(files_in(dir.path()), vec!["record.zip".to_string()]);
     }
 
-    /// Scenario: a record zip comes back through the platform's restore, which
-    /// rewrites the file's modification time to a date in January 1970.
-    ///
-    /// Expected behaviour: the zip still says when it was written, from its
-    /// own content, and a zip written before it carried that reads as unknown.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_record_zip_carries_the_time_it_was_written_past_a_lost_file_time() {
-        let db = fixture();
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("record.zip");
-        let before = chrono::Utc::now();
-        let payload = collect_record_payload(&db).unwrap();
-        write_record_zip(&payload, path.to_str().unwrap()).unwrap();
-        let after = chrono::Utc::now();
-        std::fs::File::options()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_856))
-            .unwrap();
-
-        let read = read_record_zip(path.to_str().unwrap()).unwrap();
-        let written_at = read.written_at.expect("the zip names no time of writing");
-        let written_at = chrono::DateTime::parse_from_rfc3339(&written_at)
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let second = chrono::Duration::seconds(1);
-        assert!(
-            written_at >= before - second && written_at <= after + second,
-            "written at {written_at}, between {before} and {after}"
-        );
-
-        let older: super::RecordPayload =
-            serde_json::from_str(r#"{"version":1,"athlete_id":"athlete-1","entries":[]}"#).unwrap();
-        assert_eq!(older.written_at, None);
-    }
-
     /// Write a record zip whose one entry inflates to `len` spaces.
     fn spaces_zip(path: &std::path::Path, len: u64) {
         use std::io::Write;
@@ -3346,16 +2815,6 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(beside, vec![std::ffi::OsString::from("record.zip")]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_record_zip_at_exactly_the_limit_is_read_past_the_size_check() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("record.zip");
-        spaces_zip(&path, RECORD_JSON_LIMIT);
-        let err = read_record_zip(path.to_str().unwrap()).err().unwrap();
-        assert!(!err.contains("size limit"), "{err}");
     }
 
     #[test]

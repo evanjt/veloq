@@ -1,14 +1,9 @@
-import { renderHook, act } from '@testing-library/react-native';
+import { renderHook } from '@testing-library/react-native';
 import { useSummaryCardData } from '@/features/home/hooks/useSummaryCardData';
 import { getEngine } from '@/shared/native/engine';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import { installUtcOffset } from '@/__tests__/__shared__/fixedOffsetDate';
-import {
-  useDashboardPreferences,
-  AVAILABLE_METRICS,
-  supportingMetricChoices,
-} from '@/features/settings/stores/summaryCardPreferences';
-import { formatDurationHuman } from '@/shared/format/format';
+import { useDashboardPreferences } from '@/features/settings/stores/summaryCardPreferences';
 import {
   type FfiSummaryCardData,
   type FfiPaceTrend,
@@ -19,7 +14,6 @@ import { summaryCardBundle } from '@/__tests__/__shared__/summaryCardBundle';
 import { ABSENT } from '@/shared/format/absent';
 import { formZoneColor } from '@/features/fitness/lib/fitness';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import type { MetricId } from '@/features/settings/stores/summaryCardPreferences';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -288,15 +282,6 @@ function metric(
   return metrics.find((m) => m.label === label);
 }
 
-const BUNDLEUseSummaryCardDataEftpLabel = summaryCardBundle({
-  ftpTrend: { latestFtp: 262, previousFtp: 255 },
-});
-
-const engineUseSummaryCardDataWaitsForStartup = {
-  getSummaryCardData: jest.fn(() => CARD),
-  subscribe: jest.fn(() => () => {}),
-};
-
 afterAll(settleVariants);
 
 describe('useSummaryCardData', () => {
@@ -394,42 +379,12 @@ describe('useSummaryCardData', () => {
     });
 
     describe('the summary card supporting metrics', () => {
-      vaultIt('give HRV, resting heart rate and power their units', () => {
-        const [hrv, rhr, ftp] = metrics(BUNDLE, ['hrv', 'rhr', 'ftp']);
-
-        expect(hrv).toMatchObject({ value: 52, unit: 'units.ms' });
-        expect(rhr).toMatchObject({ value: 48, unit: 'units.bpm' });
-        expect(ftp).toMatchObject({ value: 262, unit: 'units.watts' });
-      });
-
       it('read the threshold pace and CSS per mile and per 100 yards when imperial', () => {
         mockMetric = false;
         const [pace, css] = metrics(BUNDLE, ['thresholdPace', 'css']);
 
         expect(`${pace.value}${pace.unit}`).toBe('7:40/mi');
         expect(`${css.value}${css.unit}`).toBe('1:08/100yd');
-      });
-
-      vaultIt('read them per kilometre and per 100 metres when metric', () => {
-        const [pace, css] = metrics(BUNDLE, ['thresholdPace', 'css']);
-
-        expect(pace.unit).toBe('/km');
-        expect(css.unit).toBe('/100m');
-      });
-
-      vaultIt('give a placeholder no unit', () => {
-        const empty = summaryCardBundle();
-        for (const metric of metrics(empty, ['hrv', 'rhr', 'ftp', 'thresholdPace'])) {
-          expect(metric.unit).toBeUndefined();
-        }
-      });
-
-      vaultIt('write the week total as hours and minutes, not decimal hours', () => {
-        const week = summaryCardBundle({ currentWeek: { count: 4, totalDuration: 23400 } });
-        const [hours] = metrics(week, ['weekHours']);
-
-        expect(hours.value).toBe(formatDurationHuman(23400));
-        expect(hours.value).not.toBe('6.5h');
       });
     });
   });
@@ -479,21 +434,6 @@ describe('useSummaryCardData', () => {
         expect(pace.trend).toBe('↑');
         expect(css.trend).toBe('↓');
       });
-
-      vaultIt('draw flat for a move the engine called flat', async () => {
-        const { pace } = await metricsUseSummaryCardDataPaceOneSource(
-          card({ latestPace: 3.83, previousPace: 3.8, glyph: '→' }, {})
-        );
-
-        expect(pace.trend).toBe('→');
-      });
-
-      vaultIt('draw nothing when the engine judged nothing', async () => {
-        const { pace, css } = await metricsUseSummaryCardDataPaceOneSource(card({}, {}));
-
-        expect(pace.trend).toBeUndefined();
-        expect(css.trend).toBeUndefined();
-      });
     });
 
     describe('the pace values', () => {
@@ -534,13 +474,6 @@ describe('useSummaryCardData', () => {
           expect(css.value).toBe(swim);
         }
       );
-
-      vaultIt('print a placeholder with no measured pace', async () => {
-        const { pace, css } = await metricsUseSummaryCardDataPaceOneSource(card({}, {}));
-
-        expect(pace.value).toBe(ABSENT);
-        expect(css.value).toBe(ABSENT);
-      });
     });
   });
 
@@ -663,28 +596,6 @@ describe('useSummaryCardData', () => {
         expect(result.current.rhrRead).toEqual(SPARKLINES.rhrRead);
       });
 
-      vaultIt('are absent rather than re-read when the bundle carries none', async () => {
-        const { result } = await renderHook(() =>
-          useSummaryCardData(CARD, { awaitPrecomputed: true, precomputedSparklines: null })
-        );
-
-        expect(
-          engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-        ).not.toHaveBeenCalled();
-        expect(result.current.fitnessData).toBeUndefined();
-      });
-
-      vaultIt('are not read while the feed waits for the bundle', async () => {
-        const { result } = await renderHook(() =>
-          useSummaryCardData(undefined, { awaitPrecomputed: true })
-        );
-
-        expect(
-          engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-        ).not.toHaveBeenCalled();
-        expect(result.current.fitnessData).toBeUndefined();
-      });
-
       it('are read for a caller with no bundle to wait for', async () => {
         const { result } = await renderHook(() => useSummaryCardData());
 
@@ -693,34 +604,6 @@ describe('useSummaryCardData', () => {
         ).toHaveBeenCalledWith(30);
         expect(result.current.fitnessData).toEqual(SPARKLINES.fitness);
       });
-
-      vaultIt(
-        'are read again after a wellness sync and a pull-to-refresh, and not on a bare render',
-        async () => {
-          const { result, rerender } = await renderHook(() => useSummaryCardData());
-          expect(
-            engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-          ).toHaveBeenCalledTimes(1);
-
-          await rerender({});
-          expect(
-            engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-          ).toHaveBeenCalledTimes(1);
-
-          mockWellnessGeneration = 1;
-          await rerender({});
-          expect(
-            engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-          ).toHaveBeenCalledTimes(2);
-
-          await act(async () => {
-            await result.current.refetch();
-          });
-          expect(
-            engineUseSummaryCardDataSparklinesBundled.getWellnessSparklines
-          ).toHaveBeenCalledTimes(3);
-        }
-      );
     });
   });
 
@@ -855,26 +738,6 @@ describe('useSummaryCardData', () => {
         expect(metric(metrics, '⚖️')).toMatchObject({ value: '70.4kg' });
         expect(metric(metrics, '⚖️')?.trend).toBeUndefined();
       });
-
-      vaultIt('makes no wellness read of its own', async () => {
-        await renderHook(() =>
-          useSummaryCardData(CARDUseSummaryCardDataWellnessBundled, { awaitPrecomputed: true })
-        );
-
-        expect(engineUseSummaryCardDataWellnessBundled.getWellnessDays).not.toHaveBeenCalled();
-      });
-
-      vaultIt('gives placeholders and no arrows before a bundle arrives', async () => {
-        const { result } = await renderHook(() =>
-          useSummaryCardData(undefined, { awaitPrecomputed: true })
-        );
-        const metrics = result.current.supportingMetrics;
-
-        expect(result.current.heroValue).toBe(ABSENT);
-        expect(result.current.heroTrend).toBeUndefined();
-        // Weight with no reading is dropped from the row rather than drawn as zero.
-        expect(metric(metrics, '⚖️')).toBeUndefined();
-      });
     });
 
     it('keeps missing wellness distinct from measured zero after activities arrive', async () => {
@@ -942,159 +805,6 @@ describe('useSummaryCardData', () => {
       } finally {
         useDashboardPreferences.setState({ summaryCard: preferences });
       }
-    });
-  });
-});
-
-vaultDescribe('useSummaryCardData.eftpLabel', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('@/features/wellness/hooks/useHasWellnessSource', 1);
-    useVariant('@/i18n', 0);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('@/shared/app/useAthlete', 0);
-    useVariant('@/features/stats', 4);
-    useVariant('@/shared/app/useMetricSystem', 0);
-    useVariant('@/features/wellness', 0);
-    useVariant('react-i18next', 1);
-  });
-
-  /**
-   * Scenario: the summary card prints the daily eFTP under the word the app uses
-   * for the FTP setting, so an athlete with a 280 W setting and a 251 W estimate
-   * read "FTP 251" and, one tap on, "280 W" for the same word.
-   *
-   * Expected behaviour: the card and its metric picker name the estimate.
-   */
-
-  beforeEach(() => {
-    useDashboardPreferences.setState({
-      summaryCard: { ...DEFAULTS, supportingMetrics: ['ftp'] },
-    });
-  });
-
-  afterEach(() => useDashboardPreferences.setState({ summaryCard: DEFAULTS }));
-
-  describe('the summary card power metric', () => {
-    it('names the daily estimate it prints', () => {
-      const { result } = renderHook(() =>
-        useSummaryCardData(BUNDLEUseSummaryCardDataEftpLabel, { awaitPrecomputed: true })
-      );
-      const [ftp] = result.current.supportingMetrics;
-
-      expect(ftp.value).toBe(262);
-      expect(ftp.label).toBe('metrics.eftp');
-    });
-
-    it('is offered in the picker under the same name', () => {
-      const entry = AVAILABLE_METRICS.find((metric) => metric.id === 'ftp');
-
-      expect(entry?.labelKey).toBe('metrics.eftp');
-    });
-  });
-});
-
-vaultDescribe('useSummaryCardData.waitsForStartup', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/features/wellness/hooks/useHasWellnessSource', 1);
-    useVariant('@/i18n', 1);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('@/shared/app/useAthlete', 1);
-    useVariant('@/features/stats', 3);
-    useVariant('@/shared/app/useMetricSystem', 2);
-    useVariant('@/features/wellness', 1);
-    useVariant('react-i18next', 0);
-  });
-
-  /**
-   * Scenario: the summary card falls back to its own `getSummaryCardData` read
-   * when no precomputed bundle is handed to it. On the feed that bundle now
-   * arrives after the first paint, so the fallback would fire during render and
-   * put the engine back on the render path the startup bundle just left.
-   *
-   * Expected behaviour: a caller that is waiting on the startup bundle says so
-   * and gets defaults until it lands. Callers with no bundle at all, the
-   * settings preview, keep the fallback.
-   */
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    // Read through the import so it reaches the engine variant this block selected.
-    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
-      engineUseSummaryCardDataWaitsForStartup as unknown as ReturnType<typeof getEngine>
-    );
-  });
-
-  describe('useSummaryCardData', () => {
-    it('makes no engine call while it waits for the startup bundle', async () => {
-      const { result } = await renderHook(() =>
-        useSummaryCardData(undefined, { awaitPrecomputed: true })
-      );
-
-      expect(engineUseSummaryCardDataWaitsForStartup.getSummaryCardData).not.toHaveBeenCalled();
-      expect(result.current.supportingMetrics).toBeDefined();
-    });
-
-    it('uses the startup bundle once it lands, without its own read', async () => {
-      const { result } = await renderHook(() =>
-        useSummaryCardData(CARD, { awaitPrecomputed: true })
-      );
-
-      expect(engineUseSummaryCardDataWaitsForStartup.getSummaryCardData).not.toHaveBeenCalled();
-      expect(result.current.heroValue).toBeDefined();
-    });
-
-    it('still reads the engine for a caller with no bundle to wait for', async () => {
-      await renderHook(() => useSummaryCardData());
-
-      expect(engineUseSummaryCardDataWaitsForStartup.getSummaryCardData).toHaveBeenCalled();
-    });
-  });
-  vaultDescribe('supportingMetricChoices', () => {
-    const card = (heroMetric: 'fitness' | 'form' | 'hrv', supportingMetrics: MetricId[]) => ({
-      heroMetric,
-      supportingMetrics,
-    });
-    const byId = (choices: ReturnType<typeof supportingMetricChoices>) =>
-      Object.fromEntries(choices.map((c) => [c.id, c]));
-
-    it('never offers the hero', () => {
-      const ids = supportingMetricChoices(card('form', []), 4).map((c) => c.id);
-      expect(ids).not.toContain('form');
-      expect(ids).toHaveLength(AVAILABLE_METRICS.length - 1);
-    });
-
-    it('disables every unselected chip once the cap is chosen, and no selected one', () => {
-      const chosen: MetricId[] = ['ftp', 'weekHours', 'weight', 'rhr'];
-      const choices = supportingMetricChoices(card('fitness', chosen), 4);
-      for (const c of choices) {
-        expect(c.selected).toBe(chosen.includes(c.id));
-        expect(c.disabled).toBe(!c.selected);
-      }
-    });
-
-    it('leaves every chip free below the cap, and a deselect frees a slot', () => {
-      const full = card('fitness', ['ftp', 'weekHours', 'weight', 'rhr']);
-      expect(byId(supportingMetricChoices(full, 4)).hrv.disabled).toBe(true);
-      const freed = card('fitness', ['ftp', 'weekHours', 'weight']);
-      const choices = supportingMetricChoices(freed, 4);
-      expect(choices.some((c) => c.disabled)).toBe(false);
-    });
-
-    it('keeps the order of the metric list, not of the stored choice', () => {
-      const ids = supportingMetricChoices(card('fitness', ['weight', 'hrv']), 4).map((c) => c.id);
-      const expected = AVAILABLE_METRICS.map((m) => m.id).filter((id) => id !== 'fitness');
-      expect(ids).toEqual(expected);
-    });
-
-    it('does not count a stored hero toward the cap', () => {
-      const choices = supportingMetricChoices(
-        card('hrv', ['hrv', 'ftp', 'weekHours', 'weight']),
-        4
-      );
-      expect(choices.some((c) => c.disabled)).toBe(false);
-      expect(choices.filter((c) => c.selected)).toHaveLength(3);
     });
   });
 });

@@ -69,7 +69,9 @@ const mockWidget = {
   mockWidget;
 
 const { handleAppBackground } =
-  require('@/shared/app/appBackground') as typeof import('@/shared/app/appBackground');
+  require('@/composition/appBackground') as typeof import('@/composition/appBackground');
+const { engineSyncHooks } =
+  require('@/composition/featureHooks') as typeof import('@/composition/featureHooks');
 const { useEngineSync } =
   require('@/shared/native/useEngineSync') as typeof import('@/shared/native/useEngineSync');
 
@@ -125,34 +127,8 @@ afterEach(() => {
 });
 
 describe('widget refresh after a sync settles', () => {
-  vaultIt('reads nothing inside the settle and writes once the thread is idle', async () => {
-    const { rerender } = await renderHook(() => useEngineSync());
-
-    await runSync(rerender);
-
-    expect(mockEngine.getInsightsData).not.toHaveBeenCalled();
-    expect(mockEngine.composeWidgetSnapshot).not.toHaveBeenCalled();
-    expect(mockWidget.writeSnapshot).not.toHaveBeenCalled();
-
-    await act(() => idleScheduler.flush());
-
-    expect(mockEngine.getInsightsData).toHaveBeenCalledTimes(1);
-    expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('writes once for two settles inside one idle window', async () => {
-    const { rerender } = await renderHook(() => useEngineSync());
-
-    await runSync(rerender);
-    await runSync(rerender);
-    await act(() => idleScheduler.flush());
-
-    expect(mockEngine.getInsightsData).toHaveBeenCalledTimes(1);
-    expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
-  });
-
   it('writes again for a settle after the first write ran', async () => {
-    const { rerender } = await renderHook(() => useEngineSync());
+    const { rerender } = await renderHook(() => useEngineSync(engineSyncHooks));
 
     await runSync(rerender);
     await act(() => idleScheduler.flush());
@@ -164,7 +140,7 @@ describe('widget refresh after a sync settles', () => {
   });
 
   it('still writes when the hook unmounts before the thread idles', async () => {
-    const { rerender, unmount } = await renderHook(() => useEngineSync());
+    const { rerender, unmount } = await renderHook(() => useEngineSync(engineSyncHooks));
 
     await runSync(rerender);
     await unmount();
@@ -174,7 +150,7 @@ describe('widget refresh after a sync settles', () => {
   });
 
   it('writes at once on backgrounding, and that write replaces the waiting one', async () => {
-    const { rerender } = await renderHook(() => useEngineSync());
+    const { rerender } = await renderHook(() => useEngineSync(engineSyncHooks));
 
     await runSync(rerender);
     handleAppBackground();

@@ -89,48 +89,6 @@ fn a_wrong_platform_key_is_refused_before_the_payload_is_read() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_with_no_platform_wrap_refuses_a_platform_key() {
-    let archive = seal(
-        b"payload",
-        Kind::Record,
-        &cheap_sealing(b"1234"),
-        &mut Counter(100),
-    )
-    .unwrap();
-    assert_eq!(
-        open_with_platform_key(&archive, &PlatformKey::from_bytes([9; KEY_LEN])).unwrap_err(),
-        SealError::WrongSecret
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_platform_key_bytes_do_not_open_as_a_typed_secret() {
-    let platform = PlatformKey::from_bytes([9; KEY_LEN]);
-    let (archive, _) = archive_with_both_wraps(&platform);
-    assert_eq!(
-        open(&archive, platform.as_bytes()).unwrap_err(),
-        SealError::WrongSecret
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_platform_wrap_relabelled_as_recovery_does_not_open() {
-    let platform = PlatformKey::from_bytes([9; KEY_LEN]);
-    let (archive, _) = archive_with_both_wraps(&platform);
-    let relabelled = super::super::tests::with_header(&archive, |header| {
-        header["wraps"].as_array_mut().unwrap().remove(0);
-        header["wraps"][0]["by"] = "recovery".into();
-    });
-    assert_eq!(
-        open_with_platform_key(&relabelled, &platform).unwrap_err(),
-        SealError::WrongSecret
-    );
-}
-
-#[test]
 fn a_record_wraps_the_platform_role_once() {
     let platform = PlatformKey::from_bytes([9; KEY_LEN]);
     let (_, mut sealing) = archive_with_both_wraps(&platform);
@@ -175,21 +133,49 @@ fn rewrapping_the_platform_role_keeps_the_recovery_wrap_and_the_data_key() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_platform_key_is_32_bytes_and_each_draw_differs() {
-    let mut rng = Counter(0);
-    let first = make_platform_key(&mut rng).unwrap();
-    let second = make_platform_key(&mut rng).unwrap();
-    assert_ne!(first.as_bytes(), second.as_bytes());
-    assert_eq!(first.as_bytes().len(), KEY_LEN);
+fn every_wrap_set_and_presented_key_opens_only_what_the_model_allows() {
+    let platform = PlatformKey::from_bytes([9; KEY_LEN]);
+    let (with_both, _) = archive_with_both_wraps(&platform);
+    let recovery_only = seal(
+        b"record payload",
+        Kind::Record,
+        &cheap_sealing(b"1234"),
+        &mut Counter(100),
+    )
+    .unwrap();
+    let wrong = PlatformKey::from_bytes([10; KEY_LEN]);
 
-    assert!(PlatformKey::from_slice(first.as_bytes()).is_ok());
-    assert_eq!(
-        PlatformKey::from_slice(&[0; 31]).unwrap_err(),
-        SealError::BadPlatformKey
-    );
-    assert_eq!(
-        PlatformKey::from_slice(&[]).unwrap_err(),
-        SealError::BadPlatformKey
-    );
+    for (archive, has_platform_wrap) in [(&with_both, true), (&recovery_only, false)] {
+        let right_key = open_with_platform_key(archive, &platform);
+        let wrong_key = open_with_platform_key(archive, &wrong);
+        let as_typed = open(archive, platform.as_bytes());
+        if has_platform_wrap {
+            assert_eq!(right_key.unwrap().plaintext, b"record payload");
+        } else {
+            assert_eq!(right_key.unwrap_err(), SealError::WrongSecret);
+        }
+        assert_eq!(wrong_key.unwrap_err(), SealError::WrongSecret);
+        assert_eq!(as_typed.unwrap_err(), SealError::WrongSecret);
+    }
+}
+
+#[test]
+fn a_platform_key_is_accepted_at_exactly_32_bytes_and_each_draw_differs() {
+    let bytes = [5u8; 64];
+    for len in 0..=bytes.len() {
+        let made = PlatformKey::from_slice(&bytes[..len]);
+        if len == KEY_LEN {
+            assert_eq!(made.unwrap().as_bytes(), &[5u8; KEY_LEN]);
+        } else {
+            assert_eq!(made.unwrap_err(), SealError::BadPlatformKey, "length {len}");
+        }
+    }
+
+    let mut rng = Counter(0);
+    let draws: Vec<_> = (0..8)
+        .map(|_| *make_platform_key(&mut rng).unwrap().as_bytes())
+        .collect();
+    for (at, draw) in draws.iter().enumerate() {
+        assert!(!draws[..at].contains(draw), "draw {at} repeated");
+    }
 }

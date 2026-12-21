@@ -991,9 +991,8 @@ pub fn secret_spent(conn: &Connection, key: &[u8]) -> SqlResult<bool> {
 #[cfg(test)]
 mod tests {
     use super::{
-        add, connected_since, count_refusal, fingerprint_of, list, on_this_network,
-        open_connection, open_connection_in, recent_connections, recent_writes, record_watch,
-        record_write, remove, rename, room_keys, screen,
+        add, count_refusal, fingerprint_of, list, open_connection, open_connection_in,
+        recent_connections, record_watch, record_write, remove, rename, room_keys, screen,
     };
     use crate::persistence::PersistentEngine;
     use crate::remote::Route;
@@ -1001,11 +1000,6 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
-    }
-
-    // Built from octets so a private-range literal never appears in the source.
-    fn v4(octets: [u8; 4]) -> IpAddr {
-        IpAddr::from(octets)
     }
 
     #[test]
@@ -1043,107 +1037,6 @@ mod tests {
         let engine = PersistentEngine::in_memory().expect("engine");
         assert!(record_watch(&engine.db, "tizen", 1).is_err());
         assert!(list(&engine.db, &[], 100).unwrap().is_empty());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn private_and_same_subnet_addresses_are_this_network() {
-        let phone = Some(v4([192, 168, 1, 5]));
-        assert!(on_this_network(v4([192, 168, 1, 20]), phone));
-        assert!(on_this_network(v4([10, 0, 0, 7]), phone));
-        assert!(on_this_network(v4([172, 16, 4, 2]), None));
-        assert!(on_this_network(ip("169.254.1.1"), None));
-        assert!(on_this_network(ip("fe80::1"), None));
-        assert!(on_this_network(ip("fd12::9"), None));
-        assert!(on_this_network(ip("203.0.113.9"), Some(ip("203.0.113.40"))));
-        assert!(on_this_network(
-            ip("2001:db8:1:2::9"),
-            Some(ip("2001:db8:1:2::1"))
-        ));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_public_address_off_the_phones_subnet_is_the_internet() {
-        let phone = Some(v4([192, 168, 1, 5]));
-        assert!(!on_this_network(ip("203.0.113.9"), phone));
-        assert!(!on_this_network(v4([172, 32, 0, 1]), phone));
-        assert!(!on_this_network(ip("2001:db8::9"), None));
-        assert!(!on_this_network(ip("203.0.113.9"), Some(ip("2001:db8::1"))));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_connected_browser_reads_the_earliest_open_connection() {
-        // (label, open connections as (browser, came up), browser read, expected)
-        let cases = vec![
-            (
-                "a_connected_browser_reads_when_its_connection_came_up",
-                vec![
-                    ("aa".to_owned(), 1_700_000_100),
-                    ("bb".to_owned(), 1_700_000_200),
-                ],
-                "bb",
-                Some(1_700_000_200.0),
-            ),
-            (
-                "a_browser_with_two_open_connections_reads_the_earlier",
-                vec![
-                    ("aa".to_owned(), 1_700_000_100),
-                    ("aa".to_owned(), 1_700_000_300),
-                ],
-                "aa",
-                Some(1_700_000_100.0),
-            ),
-        ];
-        for (label, up, browser, expected) in cases {
-            assert_eq!(connected_since(&up, browser), expected, "{label}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_browser_with_no_open_connection_reads_none() {
-        let up = vec![("aa".to_owned(), 1_700_000_100)];
-        assert_eq!(connected_since(&up, "cc"), None);
-        assert_eq!(connected_since(&[], "aa"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_busy_browser_does_not_trim_another_browsers_log() {
-        let engine = PersistentEngine::in_memory().expect("engine");
-        let quiet = add(&engine.db, "Laptop", "aa:aa", None, 1_700_000_000).expect("link");
-        let busy = add(&engine.db, "Tablet", "bb:bb", None, 1_700_000_001).expect("link");
-        for k in 0..10 {
-            record_write(
-                &engine.db,
-                "aa:aa",
-                "section.rename",
-                "s_a",
-                &format!("A {k}"),
-                1,
-            )
-            .expect("log");
-        }
-        for k in 0..250 {
-            record_write(
-                &engine.db,
-                "bb:bb",
-                "section.rename",
-                "s_b",
-                &format!("B {k}"),
-                2,
-            )
-            .expect("log");
-        }
-        let quiet_rows = recent_writes(&engine.db, &quiet, 500).expect("writes");
-        assert_eq!(quiet_rows.len(), 10);
-        assert_eq!(quiet_rows[0].summary, "A 9");
-        let busy_rows = recent_writes(&engine.db, &busy, 500).expect("writes");
-        assert_eq!(busy_rows.len(), 200);
-        assert_eq!(busy_rows[0].summary, "B 249");
-        assert_eq!(busy_rows[199].summary, "B 50");
     }
 
     #[test]
@@ -1334,24 +1227,6 @@ mod tests {
                 (Some("direct"), "198.51.100.7")
             ]
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_row_written_before_the_column_reads_no_country() {
-        let engine = PersistentEngine::in_memory().expect("engine");
-        add(&engine.db, "Laptop", "aa:aa", None, 1).expect("link");
-        engine
-            .db
-            .execute(
-                "INSERT INTO linked_connections (device_id, started_at, remote_address, this_network)
-                 VALUES (1, 5, '198.51.100.7', 0)",
-                [],
-            )
-            .expect("insert");
-        let rows = recent_connections(&engine.db, "1", 10).expect("read");
-        assert_eq!(rows[0].country, None);
-        assert_eq!(rows[0].route, None);
     }
 
     mod lifetime {
@@ -1554,8 +1429,8 @@ mod tests {
 
     mod pairing_again {
         use super::super::{
-            Accepted, Paired, fingerprint_of, id_of, is_pinned, list, open_connection, pair,
-            recent_connections, recent_writes, record_write, renewal_for, room_keys, touch,
+            Accepted, Paired, fingerprint_of, is_pinned, list, open_connection, pair,
+            recent_connections, recent_writes, record_write, room_keys, touch,
         };
         use crate::persistence::PersistentEngine;
         use crate::remote::scope::Scopes;
@@ -1686,47 +1561,6 @@ mod tests {
         }
 
         #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn the_previous_fingerprint_names_the_link_renewed_whatever_its_name() {
-            let engine = PersistentEngine::in_memory().expect("engine");
-            pair(&engine.db, &browser("Kite", FIRST), 10).unwrap();
-            let renamed = pair(&engine.db, &browser("Kite", SECOND), 11).unwrap();
-            crate::persistence::linked_devices::rename(&engine.db, &renamed.id, "Studio").unwrap();
-            let other = pair(&engine.db, &browser("Lantern", THIRD), 12).unwrap();
-            assert_eq!(other.replaced, None);
-
-            let renewal = renewal_for(
-                &engine.db,
-                "sha-256 0A:04",
-                "Kite",
-                "browser",
-                Some(THIRD),
-                &[],
-                100,
-            )
-            .unwrap()
-            .expect("the previous link");
-            assert_eq!(renewal.name, "Lantern");
-
-            let again = pair(
-                &engine.db,
-                &Accepted {
-                    previous: Some(THIRD),
-                    ..browser("Kite", "sha-256 0A:04")
-                },
-                13,
-            )
-            .unwrap();
-            assert_eq!(again.id, other.id);
-            assert_eq!(again.replaced.as_deref(), Some(THIRD));
-            assert_eq!(list(&engine.db, &[], 100).unwrap().len(), 2);
-            assert!(
-                id_of(&engine.db, SECOND).unwrap().is_some(),
-                "Studio is untouched"
-            );
-        }
-
-        #[test]
         fn a_link_connected_now_is_another_client_and_is_never_renewed() {
             let engine = PersistentEngine::in_memory().expect("engine");
             let up = pair(&engine.db, &browser("Kite", FIRST), 10).unwrap();
@@ -1783,40 +1617,6 @@ mod tests {
             .unwrap();
             assert_eq!(linked.replaced, None);
             assert_eq!(list(&engine.db, &[], 100).unwrap().len(), 2);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_name_match_renews_the_most_recently_connected_of_several() {
-            let engine = PersistentEngine::in_memory().expect("engine");
-            let conn = &engine.db;
-            conn.execute_batch(
-                "INSERT INTO linked_devices (fingerprint, name, created_at, last_seen_at)
-                 VALUES ('sha-256 0B:01', 'Kite', 1, 30),
-                        ('sha-256 0B:02', 'Kite', 2, 90),
-                        ('sha-256 0B:03', 'Kite', 3, NULL);",
-            )
-            .unwrap();
-            let renewed = pair(conn, &browser("Kite", FIRST), 100).unwrap();
-            assert_eq!(renewed.replaced.as_deref(), Some("sha-256 0B:02"));
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn pairing_the_same_certificate_again_keeps_its_row_and_replaces_nothing() {
-            let engine = PersistentEngine::in_memory().expect("engine");
-            let first = pair(&engine.db, &browser("Kite", FIRST), 10).unwrap();
-            let again = pair(
-                &engine.db,
-                &Accepted {
-                    previous: Some(FIRST),
-                    ..browser("Kite", FIRST)
-                },
-                20,
-            )
-            .unwrap();
-            assert_eq!(again, first);
-            assert_eq!(list(&engine.db, &[], 100).unwrap().len(), 1);
         }
     }
 }

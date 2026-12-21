@@ -13,6 +13,27 @@ tags:
 
 - takeScreenshot: "screenshots/smoke-home-loaded"
 
+# Only the engine's own data puts a card here, so a build that never reaches the engine stops at
+# this assert. The scroll after it runs the feed's gesture worklets on whatever build is under test.
+- extendedWaitUntil:
+    visible: { id: "activity-card-demo-test-0" }
+    timeout: 60000
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 300
+- assertVisible: { id: "home-activity-list" }
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 50%, 30%
+          end: 50%, 75%
+          duration: 300
+
 # Only Settings mounted the jobs mark before, so every other tab is asserted by name.
 - runFlow:
     file: design-refs/nav/tab.yaml

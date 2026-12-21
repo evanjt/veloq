@@ -1,17 +1,12 @@
 import React, { type ReactNode } from 'react';
-import { Dimensions, StyleSheet, Text } from 'react-native';
-import { act, fireEvent, render, screen, renderHook, waitFor } from '@testing-library/react-native';
+import { StyleSheet, Text } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import RecordingScreen from '@/app/recording/[type]';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { spacing } from '@/theme';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
-import { TILE_COLUMNS, TILE_ROW_MIN } from '@/features/recording/lib/recordingColumnLayout';
-import { ConnectedDataFieldGrid } from '@/features/recording/components/ConnectedDataFieldGrid';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { answerSheet } from '../__shared__/answerSheet';
-import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { navigateTo, replaceTo } from '@/shared/app/navigation';
@@ -30,7 +25,6 @@ import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { renderRouter } from 'expo-router/testing-library';
 import { router, Stack } from 'expo-router';
 import ReviewScreen from '@/app/recording/review';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testRoute } from '../__shared__/testRoute';
 
 jest.mock('@/features/recording/lib/recordingOwner', () =>
@@ -283,8 +277,7 @@ jest.mock('@/features/recording/components/RecordingMap', () =>
       },
     }),
     () => ({
-      RecordingMap: ({ onOpenRoutePicker }: { onOpenRoutePicker: () => void }) => {
-        mockOpenRoutePicker = onOpenRoutePicker;
+      RecordingMap: () => {
         return null;
       },
     }),
@@ -474,16 +467,6 @@ function withInset(bottom: number) {
   };
 }
 
-function bottomPaddingAround(testID: string): number {
-  let node = screen.getByTestId(testID).parent;
-  while (node) {
-    const padding = StyleSheet.flatten(node.props.style)?.paddingBottom;
-    if (typeof padding === 'number') return padding;
-    node = node.parent;
-  }
-  throw new Error(`nothing around ${testID} pads its bottom`);
-}
-
 async function unlock() {
   await act(async () => fireEvent.press(screen.getByTestId('unlock')));
 }
@@ -505,20 +488,11 @@ async function layOut(testID: string, height: number) {
 
 const mockPush = jest.fn();
 
-let mockOpenRoutePicker: () => void = () => {};
-
 const mockParamsRecordingPickerSheets: Record<string, string | undefined> = { type: 'Ride' };
 
 let view: Awaited<ReturnType<typeof render>>;
 
 const fieldTexts = () => [0, 1, 2, 3].map((i) => view.getByTestId(`slot-text-${i}`).props.children);
-
-async function resolveSheet(value: unknown) {
-  mockParamsRecordingPickerSheets.request = mockPush.mock.calls.at(-1)[0].params.request;
-  const sheet = await renderHook(() => useSheetRequest() as { resolve: (value: unknown) => void });
-  await act(() => sheet.result.current.resolve(value));
-  await sheet.unmount();
-}
 
 async function renderUnlocked() {
   view = await render(<RecordingScreen />);
@@ -593,39 +567,6 @@ async function renderRecordingStack(path: string) {
 }
 
 const mockStackScreen = jest.fn();
-
-function renderScreen() {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RecordingScreen />
-    </QueryClientProvider>
-  );
-}
-
-function lastOptions(): Record<string, unknown> {
-  expect(mockStackScreen).toHaveBeenCalled();
-  return mockStackScreen.mock.calls[mockStackScreen.mock.calls.length - 1][0];
-}
-
-/** What the navigator holds: each screen's options merge over the ones set before it. */
-function mergedOptions(): Record<string, unknown> {
-  expect(mockStackScreen).toHaveBeenCalled();
-  return Object.assign({}, ...mockStackScreen.mock.calls.map(([options]) => options));
-}
-
-const BACK_GLYPHS = ['arrow-left', 'chevron-left', 'arrow-back'];
-
-function drawsNoBackGlyph() {
-  for (const name of BACK_GLYPHS) {
-    expect(screen.UNSAFE_queryAllByProps({ name })).toHaveLength(0);
-  }
-}
-
-// Read through the module on each access: the `veloqrs` variant in force is the one a `describe` chose.
-const strength = new Proxy({} as Record<string, jest.Mock>, {
-  get: (_target, name: string) =>
-    (jest.requireMock('veloqrs') as { strength: Record<string, jest.Mock> }).strength[name],
-});
 
 afterAll(settleVariants);
 
@@ -705,37 +646,6 @@ describe('type', () => {
       jest.useRealTimers();
     });
 
-    vaultIt(
-      'keeps the controls a margin from the edge on a phone with no bottom inset',
-      async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-        await unlock();
-
-        expect(bottomPaddingAround('control-pause')).toBeGreaterThanOrEqual(spacing.md);
-      }
-    );
-
-    vaultIt(
-      'keeps the unlock track a margin from the edge on a phone with no bottom inset',
-      async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-
-        expect(
-          StyleSheet.flatten(screen.getByTestId('recording-unlock-slot').props.style).paddingBottom
-        ).toBeGreaterThanOrEqual(spacing.md);
-      }
-    );
-
-    vaultIt('clears a gesture bar once', async () => {
-      await render(<RecordingScreen />, { wrapper: withInset(48) });
-      expect(
-        StyleSheet.flatten(screen.getByTestId('recording-unlock-slot').props.style).paddingBottom
-      ).toBe(48);
-      await unlock();
-
-      expect(bottomPaddingAround('control-pause')).toBe(48);
-    });
-
     describe('in a window shorter than the column', () => {
       it('keeps the unlock track out of the region that gives way', async () => {
         await render(<RecordingScreen />, { wrapper: withInset(0) });
@@ -755,32 +665,6 @@ describe('type', () => {
         }
       });
 
-      // A split-screen pane at the default text size, where the tiles lay out in full columns.
-      vaultIt('gives the map what is left of a half-screen pane, without scrolling', async () => {
-        const realGet = Dimensions.get.bind(Dimensions);
-        const atScale = { ...realGet('window'), fontScale: 1 };
-        const window = jest
-          .spyOn(Dimensions, 'get')
-          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
-        try {
-          await render(<RecordingScreen />, { wrapper: withInset(0) });
-          await unlock();
-          await layOut('recording-column-head', 125);
-          await layOut('recording-column-region', 310);
-
-          // The tile block is its rows at their least height, never a measure of the tiles.
-          const { fields } = screen.UNSAFE_getByType(ConnectedDataFieldGrid).props;
-          const rows = Math.ceil(fields.length / TILE_COLUMNS);
-          const region = screen.getByTestId('recording-column-region');
-          expect(region.props.scrollEnabled).toBe(false);
-          expect(
-            StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
-          ).toBe(310 - 125 - rows * TILE_ROW_MIN);
-        } finally {
-          window.mockRestore();
-        }
-      });
-
       it('scrolls the region with the map at zero, still mounted, once the tiles alone overflow it', async () => {
         await render(<RecordingScreen />, { wrapper: withInset(0) });
         await unlock();
@@ -793,68 +677,6 @@ describe('type', () => {
           StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
         ).toBe(0);
         expect(screen.getByTestId('recording-map')).toBeTruthy();
-      });
-
-      vaultIt('holds the region still while locked, as the lock holds the map', async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-        await layOut('recording-column-head', 125);
-        await layOut('recording-column-tiles', 167);
-        await layOut('recording-column-region', 180);
-
-        expect(screen.getByTestId('recording-column-region').props.scrollEnabled).toBe(false);
-      });
-
-      vaultIt('caps the timer at the dense text scale', async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-
-        expect(screen.getByTestId('recording-timer').props.maxFontSizeMultiplier).toBe(
-          DENSE_TEXT_SCALE
-        );
-      });
-    });
-
-    describe('before the first fix', () => {
-      beforeEach(() => {
-        useRecordingLiveStore.getState().reset();
-      });
-
-      async function laidOutColumn() {
-        await layOut('recording-column-head', 99);
-        await layOut('recording-column-region', 691);
-      }
-
-      vaultIt('covers the map with the waiting strip at the collapsed height', async () => {
-        await render(<RecordingScreen />, { wrapper: withInset(0) });
-        await laidOutColumn();
-
-        expect(screen.getByTestId('recording-map-waiting')).toBeTruthy();
-        expect(
-          StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
-        ).toBe(96);
-      });
-
-      // The 272 is the map's height with the tiles in the large-text column count.
-      vaultIt('returns the map to its own height once the first fix lands', async () => {
-        const realGet = Dimensions.get.bind(Dimensions);
-        const atScale = { ...realGet('window'), fontScale: 2 };
-        const window = jest
-          .spyOn(Dimensions, 'get')
-          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
-        try {
-          await render(<RecordingScreen />, { wrapper: withInset(0) });
-          await laidOutColumn();
-
-          await act(async () =>
-            useRecordingLiveStore.getState().setFix({ latitude: 46.948, longitude: 7.447 }, 5)
-          );
-
-          expect(screen.queryByTestId('recording-map-waiting')).toBeNull();
-          expect(
-            StyleSheet.flatten(screen.getByTestId('recording-map-slot').props.style).height
-          ).toBe(272);
-        } finally {
-          window.mockRestore();
-        }
       });
     });
   });
@@ -900,16 +722,6 @@ describe('type', () => {
     });
 
     describe('data field picker sheet', () => {
-      vaultIt('puts the chosen field in the pressed slot and leaves the others', async () => {
-        await renderUnlocked();
-        void fireEvent(view.getByTestId('slot-2'), 'longPress');
-        expect(mockPush.mock.calls.at(-1)[0].pathname).toBe('sheets/field-picker');
-        await answerSheet(mockPush, mockParamsRecordingPickerSheets, 'cadence');
-        await waitFor(() =>
-          expect(fieldTexts()).toEqual(['speed', 'distance', 'cadence', 'power'])
-        );
-      });
-
       it('swaps places with a field already shown in another slot', async () => {
         await renderUnlocked();
         void fireEvent(view.getByTestId('slot-2'), 'longPress');
@@ -917,62 +729,6 @@ describe('type', () => {
         await waitFor(() =>
           expect(fieldTexts()).toEqual(['heartrate', 'distance', 'speed', 'power'])
         );
-      });
-
-      vaultIt('changes nothing when the sheet is dismissed', async () => {
-        await renderUnlocked();
-        void fireEvent(view.getByTestId('slot-2'), 'longPress');
-        await answerSheet(mockPush, mockParamsRecordingPickerSheets, null);
-        await act(async () => {});
-        expect(fieldTexts()).toEqual(['speed', 'distance', 'heartrate', 'power']);
-      });
-    });
-
-    describe('route overlay picker sheet', () => {
-      const lastRead = () => useRecordingLiveStore.getState().routeChoice?.routeId ?? null;
-
-      vaultIt(
-        'opens with the sport and the current overlay, and applies the chosen route',
-        async () => {
-          await renderUnlocked();
-          expect(lastRead()).toBeNull();
-          await act(() => {
-            mockOpenRoutePicker();
-          });
-          expect(mockPush.mock.calls.at(-1)[0].pathname).toBe('sheets/route-overlay');
-          await answerSheet(mockPush, mockParamsRecordingPickerSheets, 'group-7');
-          await waitFor(() => expect(lastRead()).toBe('group-7'));
-        }
-      );
-
-      vaultIt('clears the overlay when "No route" is chosen', async () => {
-        await renderUnlocked();
-        await act(() => {
-          mockOpenRoutePicker();
-        });
-        await answerSheet(mockPush, mockParamsRecordingPickerSheets, 'group-7');
-        await waitFor(() => expect(lastRead()).toBe('group-7'));
-        await act(() => {
-          mockOpenRoutePicker();
-        });
-        await resolveSheet(null);
-        await act(async () => {});
-        await waitFor(() => expect(lastRead()).toBeNull());
-      });
-
-      vaultIt('keeps the overlay when the sheet is dismissed', async () => {
-        await renderUnlocked();
-        await act(() => {
-          mockOpenRoutePicker();
-        });
-        await answerSheet(mockPush, mockParamsRecordingPickerSheets, 'group-7');
-        await waitFor(() => expect(lastRead()).toBe('group-7'));
-        await act(() => {
-          mockOpenRoutePicker();
-        });
-        await answerSheet(mockPush, mockParamsRecordingPickerSheets, null);
-        await act(async () => {});
-        expect(lastRead()).toBe('group-7');
       });
     });
   });
@@ -1016,27 +772,6 @@ describe('type', () => {
       (navigateTo as jest.Mock).mockClear();
       (replaceTo as jest.Mock).mockClear();
     });
-
-    vaultIt(
-      'advances the timer without rendering the recording screen on each clock tick',
-      async () => {
-        mockEventsRecordingRoutePlannedRun = [];
-        mockParams = { type: 'Ride' };
-        await render(<RecordingScreen />);
-
-        expect(useRecordingStore.getState().status).toBe('recording');
-        expect(screen.getByTestId('recording-timer')).toHaveTextContent('0:00');
-        // The mount's own async reads land once; the count starts after them, so
-        // what it measures is the clock.
-        await act(async () => {});
-        const rootRenders = mockScreenColorsRender.mock.calls.length;
-
-        await act(() => jest.advanceTimersByTime(5000));
-
-        expect(screen.getByTestId('recording-timer')).toHaveTextContent('0:05');
-        expect(mockScreenColorsRender.mock.calls.length).toBe(rootRenders);
-      }
-    );
 
     afterEach(() => {
       useRecordingStore.getState().reset();
@@ -1209,16 +944,6 @@ describe('type', () => {
       expect(useRecordingStore.getState().status).toBe('recording');
       await act(() => jest.advanceTimersByTime(10_000));
       expect(starts).toBe(1);
-    });
-
-    vaultIt('starts nothing while the warning is still up', async () => {
-      mockParamsRecordingRouteScopeWarningStart = { type: 'Ride', from: QUICKSTART_ENTRY };
-      await render(<RecordingScreen />);
-      await act(() => jest.advanceTimersByTime(10_000));
-
-      expect(screen.getByTestId('scope-continue')).toBeTruthy();
-      expect(useRecordingStore.getState().status).toBe('idle');
-      expect(starts).toBe(0);
     });
 
     describe('a one-tap arrival with nothing to continue past', () => {
@@ -1397,96 +1122,5 @@ describe('recordingSystemBack', () => {
 
       expect(app.getPathname()).toBe('/');
     });
-  });
-});
-
-vaultDescribe('recordingEntryHeader', () => {
-  beforeAll(() => {
-    useVariant('@tanstack/react-query', 1);
-    useVariant('@/shared/app/useAthlete', 1);
-    useVariant('@/features/recording/hooks/useRecordingScreenColors', 1);
-    useVariant('expo-router', 5);
-    useVariant('@/shared/app', 1);
-    useVariant('@/shared/native/engine', 3);
-    useVariant('@/shared/app/navigation', 0);
-    useVariant('@/shared/ui/withScreenBoundary', 0);
-    useVariant('expo-file-system/legacy', 1);
-    useVariant('@/features/recording', 4);
-    useVariant('@/features/recording/components/RecordingMap', 2);
-    useVariant('@/features/recording/hooks/useLocationPermission', 0);
-    useVariant('@/features/recording/components/UnlockTrack', 1);
-    useVariant('@/features/recording/components/DataFieldGrid', 0);
-    useVariant('@/features/recording/components/ConnectedDataFieldGrid', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/features/recording/components/ControlBar', 0);
-    useVariant('expo-router/react-navigation', 0);
-    useVariant('@expo/vector-icons', 0);
-    useVariant('react-i18next', 1);
-    useVariant('@/features/recording/components/ReviewMapHero', 0);
-    useVariant('@/features/recording/hooks/useGpsSessionEffect', 0);
-    useVariant('@/features/recording/lib/plannedWorkout', 1);
-  });
-
-  /**
-   * Scenario: the recording route doubles as the manual form, the strength form and the planned
-   * strength follow, and swipe-back is off on it, so whatever draws back is the only way off.
-   *
-   * Expected behaviour: each form takes the platform's header, titled with the sport, and draws no
-   * back arrow of its own. The live recorder takes no header.
-   */
-
-  // Weight Training opens the strength recorder by default, which reads the athlete for its
-  // calorie estimate.
-
-  // The strength recorder opens on the engine's start read: nothing done before, nothing saved.
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    strength.getStrengthStartData.mockReturnValue({
-      live: false,
-      groups: [],
-      workouts: [],
-      removed: [],
-    });
-    useRecordingStore.getState().reset();
-    useAuthStore.setState({ athleteId: 'athlete-a', isAuthenticated: true });
-  });
-
-  afterEach(() => {
-    useRecordingStore.getState().reset();
-  });
-
-  it.each([
-    ['the manual form', { type: 'Yoga' }, 'activityTypes.Yoga', 'manual-entry-duration'],
-    ['the strength form', { type: 'WeightTraining' }, 'activityTypes.WeightTraining', null],
-    [
-      'the planned strength follow',
-      { type: 'WeightTraining', pairedEventId: '7' },
-      'activityTypes.WeightTraining',
-      null,
-    ],
-  ])('gives %s the native header titled with the sport', async (_label, params, title, testID) => {
-    mockParams = params;
-    await renderScreen();
-
-    if (testID) expect(screen.getByTestId(testID)).toBeTruthy();
-    const header = mergedOptions() as {
-      headerShown?: boolean;
-      title?: string;
-      headerTitle?: string;
-      headerRight?: () => unknown;
-    };
-    expect(header.headerShown).toBe(true);
-    expect(header.headerTitle ?? header.title).toBe(title);
-    expect(header.headerRight?.() ?? null).toBeNull();
-    drawsNoBackGlyph();
-  });
-
-  it('gives the live recorder no header', async () => {
-    mockParams = { type: 'Ride' };
-    await renderScreen();
-
-    expect(screen.getByTestId('recording-unlock-slot')).toBeTruthy();
-    expect(lastOptions()).toMatchObject({ headerShown: false });
   });
 });

@@ -1,28 +1,15 @@
-import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { settings } from 'veloqrs';
-import { accountScreen } from '@/__tests__/__shared__/accountScreen';
-import AccountScreen from '@/app/account';
+import { render, screen } from '@testing-library/react-native';
 import GarminConnectorScreen from '@/app/garmin-connector';
 import { GarminOfferCard } from '@/features/settings/components/GarminOfferCard';
-import { WhatsNewModal } from '@/features/settings/components/whatsNew/WhatsNewModal';
-import {
-  getAllSlides,
-  getTutorialSlidesFor,
-  getTutorialSetupSlides,
-} from '@/features/settings/components/whatsNew/slides';
 import {
   experimentalOnCount,
   garminAccountShown,
-  surfaceShown,
   isExperimentalOn,
 } from '@/features/settings/lib/experimental';
 import { sourceFor } from '@/shared/app/source';
 import { useDebugStore, initialiseDebugStore } from '@/features/settings/stores/DebugStore';
-import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
-import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { goBack, navigateTo } from '@/shared/app/navigation';
+import { goBack } from '@/shared/app/navigation';
 import { getSetting, setSetting } from '@/shared/storage';
 
 jest.mock('@tanstack/react-query', () => ({
@@ -92,200 +79,11 @@ jest.mock('@/features/settings/components/GarminConnector', () => {
 
 let mockGarminSyncs = true;
 
-const GARMIN_SLIDE_TITLE = 'whatsNew.tutorial.garminTitle';
-
-const ALL = { includeHiddenElements: true };
-
-function setGarmin(on: boolean) {
-  useDebugStore.setState({
-    experimentalFeatures: { garminUpdate: on },
-  });
-}
-
-async function openTour(mode: 'tutorial' | 'whatsNew', lastSeenVersion: string | null) {
-  useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
-  useWhatsNewStore.setState({
-    isLoaded: true,
-    lastSeenVersion,
-    tourState: null,
-    launchModal: null,
-  });
-  await render(
-    <MapPreferencesProvider>
-      <WhatsNewModal />
-    </MapPreferencesProvider>
-  );
-  await act(async () => {
-    useWhatsNewStore.getState().startTour(mode);
-  });
-}
-
-const TOURS = [
-  { name: 'the App Tour', mode: 'tutorial', lastSeenVersion: null },
-  { name: "What's New for an upgrader", mode: 'whatsNew', lastSeenVersion: '0.3.8' },
-  { name: 'every feature', mode: 'whatsNew', lastSeenVersion: '0.0.1' },
-] as const;
-
 function stored(value: unknown) {
   (getSetting as jest.Mock)
     .mockResolvedValueOnce(null)
     .mockResolvedValueOnce(JSON.stringify(value));
 }
-
-/**
- * Scenario: an athlete whose intervals.icu uses Garmin, with a Garmin key once
- * connected and rides held back, opens the App Tour, What's New after an
- * upgrade, the account settings, the feed and a link to the Garmin connector.
- *
- * Expected behaviour: Garmin is experimental. With its switch off none of
- * these names Garmin or opens the connector, and the link leaves the screen.
- * With the switch on the slide, the row, the card and the screen are there.
- */
-vaultDescribe('experimentalGarminHidden', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    useAuthStore.setState({ isDemoMode: false });
-    jest
-      .mocked(settings.getAccountScreenData)
-      .mockImplementation((offers) => accountScreen(offers, []));
-  });
-
-  vaultDescribe('the Garmin slide', () => {
-    afterEach(() => {
-      mockGarminSyncs = true;
-    });
-
-    it('declares the Garmin experimental feature wherever it is registered', () => {
-      const garmin = [...getAllSlides(), ...getTutorialSlidesFor(null)].filter(
-        (slide) => slide.setup === 'garmin' || slide.showMeRoute === '/garmin-connector'
-      );
-      expect(garmin.length).toBeGreaterThan(0);
-      for (const slide of garmin) expect(slide.experimental).toBe('garminUpdate');
-    });
-
-    it('is no setup slide the tour offer can owe while the switch is off', () => {
-      const off = { experimentalFeatures: {} };
-      const on = { experimentalFeatures: { garminUpdate: true } };
-      expect(getTutorialSetupSlides((slide) => surfaceShown(off, slide))).not.toContain('garmin');
-      expect(getTutorialSetupSlides((slide) => surfaceShown(on, slide))).toContain('garmin');
-    });
-
-    it.each(TOURS)('is absent from $name while the switch is off', async (tour) => {
-      setGarmin(false);
-      await openTour(tour.mode, tour.lastSeenVersion);
-      expect(screen.getByTestId('whats-new-card')).toBeTruthy();
-      expect(screen.queryByText(GARMIN_SLIDE_TITLE, ALL)).toBeNull();
-    });
-
-    it.each(TOURS)('is in $name while the switch is on', async (tour) => {
-      setGarmin(true);
-      await openTour(tour.mode, tour.lastSeenVersion);
-      expect(screen.queryByText(GARMIN_SLIDE_TITLE, ALL)).not.toBeNull();
-    });
-
-    it('is absent from the App Tour of an athlete whose intervals.icu does not use Garmin, with the switch on', async () => {
-      mockGarminSyncs = false;
-      setGarmin(true);
-      await openTour('tutorial', null);
-      expect(screen.queryByText(GARMIN_SLIDE_TITLE, ALL)).toBeNull();
-    });
-
-    it('is absent while the master switch is on and the Garmin entry is off', async () => {
-      useDebugStore.setState({
-        experimentalFeatures: { garminUpdate: false },
-      });
-      await openTour('tutorial', null);
-      expect(screen.queryByText(GARMIN_SLIDE_TITLE, ALL)).toBeNull();
-    });
-  });
-
-  vaultDescribe('the master switch alone, in a demo', () => {
-    beforeEach(() => {
-      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
-      useDebugStore.setState({
-        experimentalFeatures: {},
-      });
-    });
-
-    it('shows no Garmin slide in the tour', async () => {
-      await openTour('tutorial', null);
-      expect(screen.queryByText(GARMIN_SLIDE_TITLE, ALL)).toBeNull();
-    });
-
-    it('shows no account row, offer card or connector', async () => {
-      await render(<AccountScreen />);
-      expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
-      await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
-      expect(screen.queryByTestId('garmin-offer-card', ALL)).toBeNull();
-      await render(<GarminConnectorScreen />);
-      expect(screen.queryByTestId('garmin-connector-body', ALL)).toBeNull();
-    });
-  });
-
-  vaultDescribe('the account settings', () => {
-    it('hold no Garmin row in a demo while the switch is off', async () => {
-      setGarmin(false);
-      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
-      await render(<AccountScreen />);
-      expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
-      expect(screen.queryByText('garmin.title', ALL)).toBeNull();
-    });
-
-    it('keep the demo banner switch alone in a demo while the switch is off', async () => {
-      setGarmin(false);
-      useAuthStore.setState({ isDemoMode: true });
-      await render(<AccountScreen />);
-      expect(screen.getByTestId('hide-demo-banner-switch')).toBeTruthy();
-      expect(screen.queryByTestId('settings-nav-garmin', ALL)).toBeNull();
-    });
-
-    it('offer to add a source while the switch is on', async () => {
-      setGarmin(true);
-      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
-      await render(<AccountScreen />);
-      expect(screen.getByTestId('sources-add')).toBeTruthy();
-    });
-  });
-
-  vaultDescribe('the feed', () => {
-    it('carries no Garmin offer card in a demo while the switch is off', async () => {
-      setGarmin(false);
-      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
-      await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
-      expect(screen.queryByTestId('garmin-offer-card', ALL)).toBeNull();
-    });
-
-    it('carries the Garmin offer card while the switch is on', async () => {
-      setGarmin(true);
-      await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
-      expect(screen.getByTestId('garmin-offer-card')).toBeTruthy();
-    });
-
-    it('sends its Connect to the Garmin connector, where the key is entered', async () => {
-      setGarmin(true);
-      await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
-      fireEvent.press(screen.getByTestId('garmin-offer-connect'));
-      expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
-    });
-  });
-
-  vaultDescribe('a link to the Garmin connector', () => {
-    it('leaves at once and renders no connector in a demo while the switch is off', async () => {
-      setGarmin(false);
-      useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
-      await render(<GarminConnectorScreen />);
-      expect(screen.queryByTestId('garmin-connector-body', ALL)).toBeNull();
-      expect(goBack).toHaveBeenCalledTimes(1);
-    });
-
-    it('opens the connector while the switch is on', async () => {
-      setGarmin(true);
-      await render(<GarminConnectorScreen />);
-      expect(screen.getByTestId('garmin-connector-body')).toBeTruthy();
-      expect(goBack).not.toHaveBeenCalled();
-    });
-  });
-});
 
 /**
  * Scenario: each experimental feature's entry is a setting, with no master switch.

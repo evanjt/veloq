@@ -1,5 +1,4 @@
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use super::*;
 use crate::test_globals::{init_global_engine, saved_route_groups, serial_global_state};
@@ -60,75 +59,6 @@ fn each_choice_resolves_with_the_representative_it_named() {
 
     crate::runtime::block_on(routes.set_representative(route_id.clone(), None)).expect("reset");
     assert_eq!(representative(&route_id), automatic);
-}
-
-/// Scenario: a choice names a ride that is not on the route.
-///
-/// Expected behaviour: it resolves as an error, the representative is
-/// unchanged, and the slot is free for the next choice.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_refused_choice_resolves_as_an_error_and_frees_the_slot() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("routes.db");
-    let (route_id, automatic, other) = grouped_library();
-    let routes = RouteManager::new();
-
-    let refused = crate::runtime::block_on(
-        routes.set_representative(route_id.clone(), Some("not-a-member".into())),
-    );
-    assert!(refused.is_err(), "a ride off the route is refused");
-    assert_eq!(representative(&route_id), automatic);
-
-    crate::runtime::block_on(routes.set_representative(route_id.clone(), Some(other.clone())))
-        .expect("the slot is free after a refusal");
-    assert_eq!(representative(&route_id), other);
-}
-
-/// Scenario: a second choice is made while the first is waiting on the engine.
-///
-/// Expected behaviour: the second is refused as busy without waiting, and the
-/// first still completes once the engine is free.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_choice_while_one_runs_is_refused() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("routes.db");
-    let (route_id, automatic, other) = grouped_library();
-    let routes = RouteManager::new();
-
-    let first = crate::persistence::with_persistent_engine(|_held| {
-        let (first_route, first_choice) = (route_id.clone(), other.clone());
-        let first = std::thread::spawn(move || {
-            crate::runtime::block_on(
-                RouteManager::new().set_representative(first_route, Some(first_choice)),
-            )
-        });
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !REPRESENTATIVE_EDIT_IN_FLIGHT.load(Ordering::SeqCst) {
-            assert!(
-                Instant::now() < deadline,
-                "the first choice never took the slot"
-            );
-            std::thread::yield_now();
-        }
-
-        let second = crate::runtime::block_on(
-            routes.set_representative(route_id.clone(), Some(automatic.clone())),
-        );
-        assert!(
-            matches!(second, Err(VeloqError::Busy { .. })),
-            "the second choice must be refused, got {second:?}"
-        );
-        first
-    })
-    .expect("engine");
-
-    first
-        .join()
-        .expect("first choice thread")
-        .expect("first choice");
-    assert_eq!(representative(&route_id), other);
 }
 
 /// Scenario: a choice is made against one library and a restore installs

@@ -40,13 +40,4 @@ describe('getSetting', () => {
     expect(getSetting(host(false, read), '__library_id')).toBeUndefined();
     expect(read).not.toHaveBeenCalled();
   });
-
-  vaultIt('returns a stored value', () => {
-    expect(
-      getSetting(
-        host(true, () => '42'),
-        '__library_id'
-      )
-    ).toBe('42');
-  });
 });

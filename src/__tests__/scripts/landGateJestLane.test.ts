@@ -4,9 +4,10 @@
  * exits non-zero when one fails.
  */
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -42,7 +43,14 @@ function fixture(): { root: string; base: string } {
   const root = mkdtempSync(join(tmpdir(), 'land-gate-jest-'));
   roots.push(root);
   mkdirSync(join(root, 'scripts'));
-  for (const script of ['land-jest.sh']) {
+  mkdirSync(join(root, 'scripts/lib/importGraph'), { recursive: true });
+  for (const script of [
+    'land-jest.sh',
+    'related-suites.mjs',
+    'lib/indexedSources.mjs',
+    'lib/importGraph/relatedSuites.mjs',
+    'lib/importGraph/resolve.mjs',
+  ]) {
     cpSync(join(ROOT, 'scripts', script), join(root, 'scripts', script));
   }
   symlinkSync(realpathSync(join(ROOT, 'node_modules')), join(root, 'node_modules'));
@@ -53,6 +61,12 @@ function fixture(): { root: string; base: string } {
   );
   write(root, 'src/total.js', 'exports.total = (a, b) => a + b;\n');
   write(root, 'src/unrelated.js', 'exports.unrelated = 1;\n');
+  write(root, 'src/i18n/locales/fr.json', '{ "key": "translated" }\n');
+  write(
+    root,
+    'src/__tests__/i18n/bundle.test.js',
+    "const fr = require('../../i18n/locales/fr.json');\nit('has the key', () => expect(fr.key).toBe('translated'));\n"
+  );
   write(
     root,
     'src/__tests__/total.test.js',
@@ -80,13 +94,42 @@ function laneEnv(clean: NodeJS.ProcessEnv, base: string): NodeJS.ProcessEnv {
   };
 }
 
-function runLane(root: string, base: string) {
-  return spawnSync('sh', ['scripts/land-jest.sh'], {
+function runLane(root: string, base: string, args: string[] = []) {
+  return spawnSync('sh', ['scripts/land-jest.sh', ...args], {
     cwd: root,
     env: laneEnv(gitFreeEnv(), base),
     encoding: 'utf8',
     timeout: 120_000,
   });
+}
+
+/** Runs the lane with an `npx` stub that records its arguments and then runs `body`. */
+function runWithNpxStub(root: string, base: string, args: string[], body: string) {
+  mkdirSync(join(root, 'stub'), { recursive: true });
+  write(root, 'stub/npx', `#!/bin/sh\n${body}\n`);
+  spawnSync('chmod', ['+x', join(root, 'stub/npx')]);
+  const out = join(root, 'stub/out.txt');
+  const env = gitFreeEnv();
+  for (const key of Object.keys(env)) if (key.endsWith('_LAND_BASE')) delete env[key];
+  delete env.VELOQ_JEST_PROJECTS;
+  const run = spawnSync('sh', ['scripts/land-jest.sh', ...args], {
+    cwd: root,
+    env: {
+      ...gitFreeEnv(env),
+      PATH: `${join(root, 'stub')}:${env.PATH ?? ''}`,
+      STUB_OUT: out,
+      VELOQ_MERGE_BASE: base,
+    },
+    encoding: 'utf8',
+  });
+  return { run, recorded: existsSync(out) ? readFileSync(out, 'utf8') : '' };
+}
+
+/** The lane's project selection and suites, read from the `npx` stub without running Jest. */
+function selected(root: string, base: string, args: string[]): string {
+  const { run, recorded } = runWithNpxStub(root, base, args, 'echo "$@" > "$STUB_OUT"');
+  expect(run.status).toBe(0);
+  return recorded;
 }
 
 describe('the Jest lane runs the core suites a change reaches', () => {
@@ -120,32 +163,9 @@ describe('the Jest lane runs the core suites a change reaches', () => {
 });
 
 describe('the tooling project runs only when the landing touches a path it tests', () => {
-  /** `npx` stub that records its arguments, so the lane's project selection is read without running Jest. */
-  function selected(root: string, base: string, args: string[]): string {
-    mkdirSync(join(root, 'stub'), { recursive: true });
-    write(root, 'stub/npx', '#!/bin/sh\necho "$@" > "$STUB_OUT"\n');
-    spawnSync('chmod', ['+x', join(root, 'stub/npx')]);
-    const out = join(root, 'stub/out.txt');
-    const env = gitFreeEnv();
-    for (const key of Object.keys(env)) if (key.endsWith('_LAND_BASE')) delete env[key];
-    delete env.VELOQ_JEST_PROJECTS;
-    const run = spawnSync('sh', ['scripts/land-jest.sh', ...args], {
-      cwd: root,
-      env: {
-        ...gitFreeEnv(env),
-        PATH: `${join(root, 'stub')}:${env.PATH ?? ''}`,
-        STUB_OUT: out,
-        VELOQ_MERGE_BASE: base,
-      },
-      encoding: 'utf8',
-    });
-    expect(run.status).toBe(0);
-    return readFileSync(out, 'utf8');
-  }
-
   it('selects app and dom for a source change', () => {
     const { root, base } = fixture();
-    write(root, 'src/a.ts', 'export const a = 1;\n');
+    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
     commit(root, 'Add a');
 
     expect(selected(root, base, [])).toMatch(/--selectProjects app dom --/);
@@ -154,6 +174,7 @@ describe('the tooling project runs only when the landing touches a path it tests
   it('adds tooling for a change under scripts', () => {
     const { root, base } = fixture();
     write(root, 'scripts/b.mjs', 'export const b = 1;\n');
+    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
     commit(root, 'Add b');
 
     expect(selected(root, base, [])).toMatch(/--selectProjects app dom tooling --/);
@@ -169,7 +190,7 @@ describe('the tooling project runs only when the landing touches a path it tests
 
   it('leaves tooling out of --all when no tooling path changed', () => {
     const { root, base } = fixture();
-    write(root, 'src/a.ts', 'export const a = 1;\n');
+    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
     commit(root, 'Add a');
 
     expect(selected(root, base, ['--all'])).toMatch(/--selectProjects app dom --/);
@@ -177,7 +198,7 @@ describe('the tooling project runs only when the landing touches a path it tests
 
   it('selects tooling under --tooling even when no tooling path changed', () => {
     const { root, base } = fixture();
-    write(root, 'src/a.ts', 'export const a = 1;\n');
+    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
     commit(root, 'Add a');
 
     expect(selected(root, base, ['--tooling', '--all'])).toMatch(
@@ -188,8 +209,141 @@ describe('the tooling project runs only when the landing touches a path it tests
   it('never selects tooling under --no-tooling, even when scripts changed', () => {
     const { root, base } = fixture();
     write(root, 'scripts/b.mjs', 'export const b = 1;\n');
+    write(root, 'src/total.js', 'exports.total = (a, b) => b + a;\n');
     commit(root, 'Add b');
 
     expect(selected(root, base, ['--no-tooling', '--all'])).toMatch(/--selectProjects app dom --/);
+  });
+});
+
+describe('the locale suites run for a change to a locale bundle', () => {
+  it('selects the locale suites and nothing else for a landing whose only path is a locale bundle', () => {
+    const { root, base } = fixture();
+    write(root, 'src/i18n/locales/fr.json', '{ "key": "traduit" }\n');
+    commit(root, 'Translate key');
+
+    const recorded = selected(root, base, ['--locale']);
+
+    expect(recorded).toMatch(/src\/__tests__\/i18n\/bundle\.test\.js/);
+    expect(recorded).not.toMatch(/total\.test\.js|unrelated\.test\.js/);
+  });
+
+  it('exits 1 when the locale suites fail under a stand-in', () => {
+    const { root, base } = fixture();
+    write(root, 'src/i18n/locales/fr.json', '{}\n');
+    commit(root, 'Drop key');
+
+    const { run } = runWithNpxStub(root, base, ['--locale'], 'exit 1');
+
+    expect(run.status).toBe(1);
+  });
+
+  it('fails a locale-only landing whose bundle lacks a key a suite reads', () => {
+    const { root, base } = fixture();
+    write(root, 'src/i18n/locales/fr.json', '{}\n');
+    commit(root, 'Drop key');
+
+    const run = runLane(root, base, ['--locale']);
+
+    expect(run.status).not.toBe(0);
+    expect(run.stdout + run.stderr).toMatch(/bundle\.test\.js/);
+  });
+});
+
+describe('a later canary zone runs only the suites that reach local time', () => {
+  it('passes the selected suites and leaves the others out', () => {
+    const { root, base } = fixture();
+    for (const lib of ['local-time-suites.mjs', 'indexedSources.mjs', 'importGraph/resolve.mjs']) {
+      mkdirSync(dirname(join(root, 'scripts/lib', lib)), { recursive: true });
+      cpSync(join(ROOT, 'scripts/lib', lib), join(root, 'scripts/lib', lib));
+    }
+    write(root, 'src/lib/clock.ts', 'export const hour = (d: Date) => d.getHours();\n');
+    write(
+      root,
+      'src/__tests__/clock.test.ts',
+      "import { hour } from '@/lib/clock';\nit('reads', () => hour(new Date(0)));\n"
+    );
+    commit(root, 'Add clock');
+
+    const recorded = selected(root, base, ['--no-tooling', '--local-time']);
+
+    expect(recorded).toMatch(/src\/__tests__\/clock\.test\.ts/);
+    expect(recorded).not.toMatch(/total\.test\.js|unrelated\.test\.js/);
+  });
+});
+
+const SELECTOR = join(ROOT, 'scripts/lib/local-time-suites.mjs');
+
+function selectionFixture(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'local-time-suites-'));
+  for (const [path, contents] of Object.entries(files)) {
+    const full = join(root, path);
+    mkdirSync(join(full, '..'), { recursive: true });
+    writeFileSync(full, contents);
+  }
+  return root;
+}
+
+function suitesFor(files: Record<string, string>): string[] {
+  const output = execFileSync('node', [SELECTOR, selectionFixture(files)], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
+  return output.split('\n').filter(Boolean);
+}
+
+describe('local-time suite selection', () => {
+  it('selects a suite that reaches a local getter through an intermediate module, and only that one', () => {
+    const suites = suitesFor({
+      'src/lib/weekday.ts': 'export const weekday = (d: Date) => d.getDay();\n',
+      'src/lib/label.ts':
+        "import { weekday } from './weekday';\nexport const label = (d: Date) => `d${weekday(d)}`;\n",
+      'src/lib/pure.ts': 'export const double = (n: number) => n * 2;\n',
+      'src/__tests__/reaches.test.ts':
+        "import { label } from '@/lib/label';\ntest('x', () => label(new Date()));\n",
+      'src/__tests__/pure.test.ts':
+        "import { double } from '@/lib/pure';\ntest('x', () => double(2));\n",
+    });
+    expect(suites).toEqual(['src/__tests__/reaches.test.ts']);
+  });
+
+  it('selects a suite that calls a locale formatter itself', () => {
+    const suites = suitesFor({
+      'src/__tests__/own.test.ts': "test('x', () => new Date(0).toLocaleDateString('en-AU'));\n",
+      'src/__tests__/none.test.ts': "test('x', () => new Date(0).getUTCDay());\n",
+    });
+    expect(suites).toEqual(['src/__tests__/own.test.ts']);
+  });
+
+  it('follows a jest.mock path and a require, and leaves vault suites out', () => {
+    const suites = suitesFor({
+      'src/lib/clock.ts': 'export const hour = (d: Date) => d.getHours();\n',
+      'src/__tests__/mocked.test.ts': "jest.mock('@/lib/clock');\ntest('x', () => {});\n",
+      'src/__tests__/required.test.ts': "const c = require('../lib/clock');\ntest('x', () => c);\n",
+      'src/__tests__/edge.vault.test.ts':
+        "import { hour } from '@/lib/clock';\ntest('x', () => hour);\n",
+    });
+    expect(suites).toEqual(['src/__tests__/mocked.test.ts', 'src/__tests__/required.test.ts']);
+  });
+
+  it('survives an import cycle and selects nothing when no source reads local time', () => {
+    const suites = suitesFor({
+      'src/lib/a.ts': "import { b } from './b';\nexport const a = () => b;\n",
+      'src/lib/b.ts': "import { a } from './a';\nexport const b = () => a;\n",
+      'src/__tests__/cycle.test.ts': "import { a } from '@/lib/a';\ntest('x', () => a);\n",
+    });
+    expect(suites).toEqual([]);
+  });
+
+  it('treats Intl.DateTimeFormat as local only when it names no timeZone', () => {
+    const suites = suitesFor({
+      'src/lib/zoned.ts': "export const f = new Intl.DateTimeFormat('en', { timeZone: 'UTC' });\n",
+      'src/lib/floating.ts':
+        "export const f = new Intl.DateTimeFormat('en', { month: 'short' });\n",
+      'src/__tests__/zoned.test.ts': "import { f } from '@/lib/zoned';\ntest('x', () => f);\n",
+      'src/__tests__/floating.test.ts':
+        "import { f } from '@/lib/floating';\ntest('x', () => f);\n",
+    });
+    expect(suites).toEqual(['src/__tests__/floating.test.ts']);
   });
 });

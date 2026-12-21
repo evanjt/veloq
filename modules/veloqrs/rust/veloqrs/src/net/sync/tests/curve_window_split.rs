@@ -188,33 +188,6 @@ fn best_efforts_read_the_same_from_one_answer_as_from_seven() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_the_answer_leaves_out_is_stored_as_a_single_request_returns_it() {
-    let (single, split) = stored_both_ways();
-    let empty: serde_json::Value = serde_json::from_str(EMPTY_WINDOW).expect("json");
-    let mut left_out = 0;
-    for key in &KEYS {
-        let batch = &fixture(key.fixture)["batch"];
-        for &days in CURVE_DAYS {
-            let answered = batch["list"]
-                .as_array()
-                .expect("list")
-                .iter()
-                .any(|entry| entry["id"] == curve_window(days).as_str());
-            if answered {
-                continue;
-            }
-            left_out += 1;
-            let lone: serde_json::Value =
-                serde_json::from_str(&raw(&single, key, days)).expect("json");
-            assert_eq!(lone, empty, "the recorded single answer for no data");
-            assert_eq!(raw(&split, key, days), EMPTY_WINDOW);
-        }
-    }
-    assert!(left_out > 0, "the fixtures hold a window with no data");
-}
-
-#[test]
 fn a_window_ends_where_its_single_answer_ends_and_lists_only_its_own_dates() {
     let (single, split) = stored_both_ways();
     for key in &KEYS {

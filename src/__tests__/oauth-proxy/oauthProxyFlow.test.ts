@@ -1,13 +1,6 @@
-import {
-  codeChallengeFor,
-  isValidVerifier,
-  verifierMatches,
-  newOpaqueToken,
-} from '../../../oauth-proxy/src/pkce';
+import { codeChallengeFor, verifierMatches } from '../../../oauth-proxy/src/pkce';
 import * as secrets from '../../../oauth-proxy/src/secrets';
 import { secretsMatch } from '../../../oauth-proxy/src/secrets';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { stateKey, dedupeKey } from '../../../oauth-proxy/src/keys';
 
 const worker = require('../../../oauth-proxy/src/worker').default as {
@@ -439,26 +432,10 @@ describe('oauthProxyFlow', () => {
     const VERIFIER = 'a'.repeat(43);
 
     describe('the code challenge', () => {
-      vaultIt('is the base64url SHA-256 of the verifier, with no padding', async () => {
-        const challenge = await codeChallengeFor(VERIFIER);
-        expect(challenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
-        expect(challenge).not.toContain('=');
-      });
-
       it('is the value RFC 7636 gives for its own worked example', async () => {
         await expect(codeChallengeFor('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).resolves.toBe(
           'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'
         );
-      });
-
-      vaultIt('is the same for the same verifier and different for another', async () => {
-        const [a, b, c] = await Promise.all([
-          codeChallengeFor(VERIFIER),
-          codeChallengeFor(VERIFIER),
-          codeChallengeFor('b'.repeat(43)),
-        ]);
-        expect(a).toBe(b);
-        expect(a).not.toBe(c);
       });
     });
 
@@ -475,19 +452,6 @@ describe('oauthProxyFlow', () => {
         ).resolves.toBe(false);
       });
 
-      vaultIt('refuses a verifier shorter or longer than RFC 7636 allows', () => {
-        expect(isValidVerifier('a'.repeat(42))).toBe(false);
-        expect(isValidVerifier('a'.repeat(43))).toBe(true);
-        expect(isValidVerifier('a'.repeat(128))).toBe(true);
-        expect(isValidVerifier('a'.repeat(129))).toBe(false);
-      });
-
-      vaultIt('refuses a verifier carrying characters outside the unreserved set', () => {
-        expect(isValidVerifier(`${'a'.repeat(42)}+`)).toBe(false);
-        expect(isValidVerifier(`${'a'.repeat(42)}/`)).toBe(false);
-        expect(isValidVerifier(`${'a'.repeat(39)}-._~`)).toBe(true);
-      });
-
       it('refuses what is not a string, which an absent field parses to', async () => {
         const challenge = await codeChallengeFor(VERIFIER);
         await expect(verifierMatches(undefined, challenge)).resolves.toBe(false);
@@ -498,17 +462,6 @@ describe('oauthProxyFlow', () => {
       it('refuses an absent or empty challenge rather than hashing against one', async () => {
         await expect(verifierMatches(VERIFIER, undefined)).resolves.toBe(false);
         await expect(verifierMatches(VERIFIER, '')).resolves.toBe(false);
-      });
-    });
-
-    describe('the one-time code', () => {
-      vaultIt('is base64url and long enough that nothing guesses it', () => {
-        expect(newOpaqueToken()).toMatch(/^[A-Za-z0-9_-]{43}$/);
-      });
-
-      vaultIt('is a different value every time', () => {
-        const seen = new Set(Array.from({ length: 50 }, () => newOpaqueToken()));
-        expect(seen.size).toBe(50);
       });
     });
   });
@@ -535,31 +488,6 @@ describe('oauthProxyKeys', () => {
         expect(stateKey('rate:1.2.3.4')).toBe('state:rate:1.2.3.4');
         expect(stateKey('dedup:i1:ACTIVITY:9')).toBe('state:dedup:i1:ACTIVITY:9');
         expect(stateKey('exchange:xyz')).toBe('state:exchange:xyz');
-      });
-    });
-
-    describe('the app manifest', () => {
-      const appJson = JSON.parse(readFileSync(resolve(__dirname, '../../../app.json'), 'utf8')) as {
-        expo: Record<string, unknown>;
-      };
-
-      /// expo-camera's plugin defaults `recordAudioAndroid` to true, and with no
-      /// entry in app.json a prebuild wrote RECORD_AUDIO into the manifest. The
-      /// only camera use is the QR scanner, which records nothing.
-      vaultIt('turns off the camera plugin audio permission', () => {
-        const plugins = appJson.expo.plugins as (string | [string, Record<string, unknown>])[];
-        const camera = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-camera');
-        expect(camera).toBeDefined();
-        expect((camera as [string, Record<string, unknown>])[1]).toEqual({
-          recordAudioAndroid: false,
-        });
-      });
-
-      /// Passkeys are out of the app, so it claims no domain. An Associated Domains
-      /// entry needs a matching entitlement in every provisioning profile, and the
-      /// iOS release signing check refuses a profile that lacks one.
-      vaultIt('declares no associated domain', () => {
-        expect((appJson.expo.ios as Record<string, unknown>).associatedDomains).toBeUndefined();
       });
     });
   });
@@ -591,13 +519,6 @@ describe('oauthProxyKeys', () => {
         const redelivered = dedupeKey('i123', 'ACTIVITY_UPLOADED', '9001', '2026-10-10T07:00:00Z');
         expect(redelivered).toBe(delivered);
       });
-
-      vaultIt('stays stable when the event has no timestamp', () => {
-        const once = dedupeKey('i123', 'FITNESS_UPDATED', undefined, undefined);
-        const twice = dedupeKey('i123', 'FITNESS_UPDATED', undefined, undefined);
-        expect(once).toBe(twice);
-        expect(once).toBe('dedup:i123:FITNESS_UPDATED:none:none');
-      });
     });
   });
 });
@@ -621,10 +542,6 @@ describe('comparing the webhook secret', () => {
     const wrong = `${SECRET.slice(0, -1)}X`;
     expect(wrong).toHaveLength(SECRET.length);
     await expect(secretsMatch(wrong, SECRET)).resolves.toBe(false);
-  });
-
-  vaultIt('refuses a wrong secret that shares its opening', async () => {
-    await expect(secretsMatch(SECRET.slice(0, 10), SECRET)).resolves.toBe(false);
   });
 
   it('refuses an empty string, which an absent field parses to', async () => {

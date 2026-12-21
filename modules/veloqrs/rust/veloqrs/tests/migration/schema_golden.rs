@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 
-fn fixture_dir() -> PathBuf {
+pub(super) fn fixture_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/schema")
 }
 
@@ -290,7 +290,7 @@ fn foreign_key_lines(conn: &Connection, table: &str) -> Vec<String> {
 }
 
 /// Every schema object in one deterministic block of text.
-fn canonical_schema(conn: &Connection) -> String {
+pub(super) fn canonical_schema(conn: &Connection) -> String {
     let mut stmt = conn
         .prepare(
             "SELECT type, name, COALESCE(sql, '') FROM sqlite_master
@@ -351,7 +351,7 @@ fn canonical_schema(conn: &Connection) -> String {
 // Golden compare
 // ---------------------------------------------------------------------------
 
-fn diff(expected: &str, actual: &str) -> String {
+pub(super) fn diff(expected: &str, actual: &str) -> String {
     let exp: Vec<&str> = expected.lines().collect();
     let act: Vec<&str> = actual.lines().collect();
 
@@ -438,7 +438,7 @@ fn upgraded_from_schema(seed: u32) -> (TempDir, String) {
 
 /// The golden is named for the version it describes, so adding a migration
 /// asks for a new artefact instead of quietly rewriting the old one.
-fn fresh_golden_name() -> String {
+pub(super) fn fresh_golden_name() -> String {
     format!("v{:02}_fresh", latest_version())
 }
 

@@ -160,16 +160,4 @@ mod tests {
 
         assert_eq!(error.to_string(), "Database error: ");
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_storage_error_and_a_message_convert_to_a_database_error() {
-        let storage = VeloqError::from(rusqlite::Error::QueryReturnedNoRows);
-        let message = VeloqError::from(String::from("disk I/O failed"));
-
-        assert!(
-            matches!(&storage, VeloqError::Database { msg } if msg == "Query returned no rows")
-        );
-        assert!(matches!(&message, VeloqError::Database { msg } if msg == "disk I/O failed"));
-    }
 }

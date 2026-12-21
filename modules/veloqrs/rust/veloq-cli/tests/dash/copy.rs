@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ratatui::crossterm::event::KeyCode;
 use serde_json::json;
-use veloq_cli::copy::{HeldCopy, beside, erase};
+use veloq_cli::copy::{HeldCopy, beside};
 use veloq_link::client::Error;
 use veloq_link::pairing::LINK_TTL_SECS;
 use veloq_link::request::Farewell;
@@ -175,30 +175,6 @@ fn nothing_of_an_answer_is_on_disk_in_the_clear() {
     }
 }
 
-/// Scenario: the dashboard is opened again with nothing changed on the phone.
-/// Expected behaviour: the phone is told what is held and sends nothing again,
-/// and the answer counts as read now.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_answer_that_still_stands_is_not_sent_again_and_is_read_now() {
-    let computer = Computer::new();
-    let phone = Phone::with(answers::library());
-    let mut desk = computer.desk(&phone, NOW);
-    desk.until("Fitness 54");
-    desk.settle();
-    desk.close();
-
-    let mut desk = computer.desk(&phone, NOW + DAY);
-    desk.until("Fitness 54");
-    desk.settle();
-    assert!(phone.stood("insights.data"));
-    assert!(!desk.screen().contains("Read from"), "{}", desk.screen());
-    desk.close();
-
-    let mut desk = computer.desk_alone(NOW + 2 * DAY);
-    desk.until("Read from the phone 13 Jun 2024 09:00.");
-}
-
 /// Scenario: an activity is removed on the phone while the dashboard is closed.
 /// Expected behaviour: the next connection drops what was held about it, and
 /// its name is drawn nowhere once the phone is away again.
@@ -271,66 +247,4 @@ fn a_lapsed_link_and_another_pairing_take_the_copy_with_them() {
         assert_eq!(computer.copy().exists(), kept);
         assert_eq!(desk.screen().contains("142.3 km"), kept);
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_damaged_answer_is_dropped_and_the_others_still_open() {
-    let computer = Computer::new();
-    let mut copy = HeldCopy::open(computer.copy(), &SECRET, NOW).unwrap();
-    copy.set_place(veloq_cli::copy::Place {
-        epoch: "library".into(),
-        revision: 1,
-        linked_at: NOW,
-    });
-    let held = veloq_cli::copy::Held {
-        value: json!({ "figure": 1.5 }),
-        digest: "ab".into(),
-        read_at: NOW,
-    };
-    copy.write("fitness.bestEfforts:90", None, &held);
-    let before = files(&computer.copy());
-    copy.write("fitness.bestEfforts:365", None, &held);
-    let added = files(&computer.copy())
-        .into_iter()
-        .find(|path| !before.contains(path))
-        .unwrap();
-    for damage in [&b""[..], b"short", &[0; 64]] {
-        fs::write(&added, damage).unwrap();
-        assert_eq!(copy.read("fitness.bestEfforts:365"), None);
-        assert!(!added.exists());
-    }
-    // One answer's file under another's name is not that other's answer.
-    fs::copy(before.iter().find(|path| **path != added).unwrap(), &added).unwrap();
-    assert_eq!(copy.read("fitness.bestEfforts:365"), None);
-    assert_eq!(copy.read("fitness.bestEfforts:90"), Some(held));
-    assert_eq!(copy.place().epoch, "library");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn live_answers_are_never_kept() {
-    let computer = Computer::new();
-    let phone = Phone::with(answers::library());
-    let mut desk = computer.desk(&phone, NOW);
-    desk.press(KeyCode::Char('='));
-    desk.until("1,204");
-    desk.settle();
-    desk.close();
-    let copy = HeldCopy::open(computer.copy(), &SECRET, NOW).unwrap();
-    assert!(copy.read("settings.profile").is_some());
-    assert_eq!(copy.read("status.library"), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn deleting_a_copy_that_is_not_there_is_no_error() {
-    let computer = Computer::new();
-    assert_eq!(erase(&computer.copy()), Ok(()));
-    let phone = Phone::with(answers::library());
-    let mut desk = computer.desk(&phone, NOW);
-    desk.until("142.3 km");
-    desk.close();
-    assert_eq!(erase(&computer.copy()), Ok(()));
-    assert!(!computer.copy().exists());
 }

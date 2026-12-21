@@ -5906,7 +5906,9 @@
         "planNotDone": "A plan holds nothing that was done, so it is not a finished session.",
         "activityFile": "This file is a recorded activity, not a workout. Import it as an activity.",
         "unmatchedNames": "No exercise matches: {{names}}. Import this file on the phone to choose them."
-      }
+      },
+      "wellnessDays": "Days of wellness: {{count}}",
+      "wellnessDaysAdded": "Days of wellness added: {{count}}"
     },
     "export": {
       "title": "Export library",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "Nothing was added",
     "resultFeed": "See them in the feed",
     "copyFailures": "Copy failures",
-    "noReason": "No reason recorded"
+    "noReason": "No reason recorded",
+    "wellnessDays_one": "Wellness for {{count}} day",
+    "wellnessDays_other": "Wellness for {{count}} days",
+    "resultWellnessDays_one": "Wellness added for {{count}} day",
+    "resultWellnessDays_other": "Wellness added for {{count}} days"
   },
   "filesSource": {
     "authLabel": "Files only",

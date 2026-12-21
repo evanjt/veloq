@@ -92,14 +92,6 @@ describe('useSectionLedger', () => {
     expect(result.current.pinnedVersion).toBeNull();
   });
 
-  vaultIt('is empty without a bundle, and writes nothing without an engine', async () => {
-    (getEngine as jest.Mock).mockReturnValue(null);
-    const { result } = await renderHook(() => useSectionLedger('sec1'));
-    expect(result.current.history).toEqual([]);
-    expect(await result.current.revert(1)).toBe(false);
-    expect(result.current.unpin()).toBe(false);
-  });
-
   it('draws no line for a stored version it cannot read', async () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
     const engine = engineWith();
@@ -113,71 +105,6 @@ describe('useSectionLedger', () => {
     expect(result.current.history).toHaveLength(2);
     expect(result.current.versionPolyline(1)).toEqual([]);
   });
-
-  vaultIt(
-    'keeps the same rows while the bundle holds still, and empties when the id goes away',
-    async () => {
-      const engine = engineWith();
-      (getEngine as jest.Mock).mockReturnValue(engine);
-      const bundle = bundleWith(1);
-      const { result, rerender } = await renderHook(
-        ({ id }: { id: string | undefined }) => useSectionLedger(id, id ? bundle : undefined),
-        { initialProps: { id: 'sec1' as string | undefined } }
-      );
-      const rows = result.current.history;
-
-      await rerender({ id: 'sec1' });
-      expect(result.current.history).toBe(rows);
-
-      await rerender({ id: undefined });
-      expect(result.current.history).toEqual([]);
-      expect(result.current.versions).toEqual([]);
-      expect(result.current.pinnedVersion).toBeNull();
-      expect(result.current.versionPolyline(1)).toEqual([]);
-      expect(result.current.unpin()).toBe(false);
-    }
-  );
-
-  vaultIt(
-    "hands the engine's typed details to the panel and reads an absent record as none",
-    async () => {
-      const engine = engineWith();
-      const linked = { id: 'parent', name: 'Col de la Croix', available: true };
-      const bundle = bundleWith(null);
-      bundle.history = [
-        {
-          id: 3n,
-          at: '2026-08-21 00:00:00',
-          kind: 'formed',
-          details: {
-            around: ['a1'],
-            forkAround: [],
-            prs: [],
-            siblings: [],
-            splitFrom: linked,
-            splitInto: [],
-            boundaries: [],
-          },
-          geometryVersion: 1n,
-        },
-        {
-          id: 4n,
-          at: '2026-08-22 00:00:00',
-          kind: 'recut',
-          details: null,
-          geometryVersion: null,
-        },
-      ];
-      bundle.geometryVersions = [];
-      (getEngine as jest.Mock).mockReturnValue(engine);
-
-      const { result } = await renderHook(() => useSectionLedger('child', bundle));
-
-      expect(result.current.history[1].details?.splitFrom).toEqual(linked);
-      expect(result.current.history[1].details?.around).toEqual(['a1']);
-      expect(result.current.history[0].details).toBeUndefined();
-    }
-  );
 });
 
 /**

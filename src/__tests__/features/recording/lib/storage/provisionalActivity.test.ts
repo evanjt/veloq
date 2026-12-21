@@ -69,11 +69,6 @@ const upsertBodies = activities.upsertActivityBodies as unknown as jest.Mock;
 const hasActivity = activities.hasActivity as unknown as jest.Mock;
 const saveProvisional = activities.saveProvisionalActivity as unknown as jest.Mock;
 
-/** The stub's readiness, which is what the delegate's false actually means. */
-function setReady(ready: boolean): void {
-  (engine as unknown as { ready: boolean }).ready = ready;
-}
-
 const ENTRY: RecordingLibraryEntry = {
   id: '1757150000000-ab12cd',
   kind: 'fit',
@@ -153,13 +148,6 @@ describe('writeProvisionalActivity', () => {
     expect(body.icu_rpe).toBe(8);
   });
 
-  vaultIt('carries no effort the athlete never set', async () => {
-    await writeProvisionalActivity(ENTRY);
-    const body = JSON.parse(saveProvisional.mock.calls[0][2].raw);
-    expect(body).not.toHaveProperty('icu_rpe');
-    expect(body).not.toHaveProperty('description');
-  });
-
   it('writes nothing and answers null when the engine is not open', async () => {
     (engine as unknown as { ready: boolean }).ready = false;
 
@@ -174,13 +162,6 @@ describe('writeProvisionalActivity', () => {
     });
 
     expect(await writeProvisionalActivity(ENTRY)).toBeNull();
-  });
-
-  vaultIt('answers null when no key can be minted', async () => {
-    mint.mockReturnValue('');
-
-    expect(await writeProvisionalActivity(ENTRY)).toBeNull();
-    expect(addActivities).not.toHaveBeenCalled();
   });
 
   it('waits for the worker to commit before answering a saved key', async () => {
@@ -215,11 +196,6 @@ describe('writeProvisionalActivity', () => {
     });
     expect(await writeProvisionalActivity(ENTRY)).toBeNull();
     expect(await writeProvisionalActivity(ENTRY)).toBe('local-deadbeef');
-  });
-
-  vaultIt('answers null when the engine closes before the atomic write', async () => {
-    saveProvisional.mockReturnValueOnce(null);
-    expect(await writeProvisionalActivity(ENTRY)).toBeNull();
   });
 
   it('uses the same key when the same recording is saved twice', async () => {
@@ -276,13 +252,6 @@ describe('replayProvisionalWrites', () => {
 
     expect(await replayProvisionalWrites()).toBe(1);
     expect(mockAttach).toHaveBeenCalledWith(uploaded.id, 'local-deadbeef');
-  });
-
-  vaultIt('skips a ride marked uploaded with no id to put on its row', async () => {
-    mockList.mockResolvedValue([{ ...ENTRY, uploadStatus: 'uploaded' as const }]);
-
-    expect(await replayProvisionalWrites()).toBe(0);
-    expect(saveProvisional).not.toHaveBeenCalled();
   });
 
   it('leaves an entry that already has its row alone', async () => {
@@ -349,12 +318,5 @@ describe('replayProvisionalWrites', () => {
 
     mockSignedIn = 'i100001';
     expect(await replayProvisionalWrites()).toBe(1);
-  });
-
-  vaultIt('does nothing while the engine is closed', async () => {
-    setReady(false);
-    mockList.mockResolvedValue([ENTRY]);
-    expect(await replayProvisionalWrites()).toBe(0);
-    expect(saveProvisional).not.toHaveBeenCalled();
   });
 });

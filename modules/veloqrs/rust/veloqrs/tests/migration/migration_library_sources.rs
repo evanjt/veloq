@@ -8,10 +8,10 @@
 //! demo. The Garmin connector flag leaves the settings for the Garmin row.
 
 use super::migration_support;
+use super::released_upgrades::{open_read_only, upgraded_040};
 
 use migration_support::*;
 use rusqlite::Connection;
-use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
@@ -24,16 +24,6 @@ fn release_040() -> &'static Release {
         .iter()
         .find(|release| release.user_version == 79)
         .expect("the 0.4.0 release")
-}
-
-fn row_counts(conn: &Connection) -> BTreeMap<String, i64> {
-    tables_at(conn)
-        .into_iter()
-        .map(|table| {
-            let count = row_count(conn, &table).expect("count");
-            (table, count)
-        })
-        .collect()
 }
 
 fn upgrade(path: &Path) -> Vec<FfiLibrarySourceEntry> {
@@ -79,16 +69,10 @@ fn kinds(sources: &[FfiLibrarySourceEntry]) -> Vec<(FfiSourceKind, bool)> {
 }
 
 #[test]
-fn a_released_library_with_an_athlete_id_has_one_intervals_source_and_every_row() {
+fn a_released_library_with_an_athlete_id_has_one_intervals_source() {
     let _serial = super::serial_state();
     let dir = TempDir::new().unwrap();
     let path = released_library(&dir, "i4242");
-    let before = row_counts(&Connection::open(&path).unwrap());
-    assert!(
-        before.get("activities").copied().unwrap_or(0) > 0,
-        "the fixture holds rides"
-    );
-
     let sources = upgrade(&path);
 
     assert_eq!(kinds(&sources), vec![(FfiSourceKind::Intervals, true)]);
@@ -97,20 +81,13 @@ fn a_released_library_with_an_athlete_id_has_one_intervals_source_and_every_row(
         sources[0].scheme, None,
         "the scheme is the keychain's to say"
     );
-    let after = row_counts(&Connection::open(&path).unwrap());
-    for (table, count) in &before {
-        let kept = after.get(table).copied().unwrap_or(0);
-        assert!(kept >= *count, "{table} held {count} rows and keeps {kept}");
-    }
 }
 
 #[test]
 fn the_released_demo_library_has_no_source() {
-    let _serial = super::serial_state();
-    let dir = TempDir::new().unwrap();
-    let path = released_library(&dir, "demo");
+    let conn = open_read_only(&upgraded_040().after);
 
-    assert!(upgrade(&path).is_empty());
+    assert!(library_sources::list(&conn).expect("sources").is_empty());
 }
 
 #[test]

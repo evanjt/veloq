@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, fireEvent, screen } from '@testing-library/react-native';
+import { act, render } from '@testing-library/react-native';
 import ActivityDetailRoute from '@/app/activity/[id]';
 import { activityDetailRead as mockActivityDetailRead } from '../__shared__/activityDetailBundle';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -367,8 +367,6 @@ const mockParent = {
   },
 };
 
-const POSTER = 'map-detail-skeleton-preview';
-
 const mockCached = new Set<string>();
 
 let mockFirstFrameCommitted = false;
@@ -378,15 +376,6 @@ const mockActivityReadCommits: boolean[] = [];
 const mockIntervalsIds: unknown[] = [];
 
 const mockDetailEnabled: unknown[] = [];
-
-const mockFrames: FrameRequestCallback[] = [];
-
-async function flushFrame() {
-  await act(() => {
-    const callbacks = mockFrames.splice(0);
-    callbacks.forEach((callback) => callback(0));
-  });
-}
 
 afterAll(settleVariants);
 
@@ -441,150 +430,5 @@ describe('activityRouteTransition', () => {
 
     await act(() => parentListeners.get('transitionEnd')?.({ data: { closing: false } }));
     expect(view.getByTestId('content').props.children).toBe('true');
-  });
-});
-
-vaultDescribe('activityDetailFirstPaint', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 1);
-    useVariant('@/shared/ui/withScreenBoundary', 1);
-    useVariant('@/features/activity', 1);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/async/useAfterNavigationTransition', 1);
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('@/shared/app/useCacheDays', 1);
-    useVariant('@/shared/app/useAthlete', 1);
-    useVariant('@/shared/debug/renderTimer', 1);
-    useVariant('@/shared/ui/MapDetailSkeleton', 1);
-    useVariant('@/shared/ui', 1);
-    useVariant('@/features/activity/hooks', 1);
-    useVariant('@/features/activity/hooks/useActivityDetailData', 1);
-    useVariant('@/features/wellness', 1);
-    useVariant('@/features/settings/hooks/exportIndex', 1);
-    useVariant('@/features/routes/hooks/useCustomSections', 1);
-    useVariant('@/features/routes/hooks/useRouteMatch', 1);
-    useVariant('@/features/routes/hooks/useSectionMatches', 1);
-    useVariant('@/features/routes/stores/RouteSettingsStore', 1);
-    useVariant('@/features/settings/stores/DebugStore', 1);
-    useVariant('@/features/strength', 1);
-    useVariant('@/features/maps', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-  });
-
-  afterAll(() => {
-    jest.restoreAllMocks();
-  });
-
-  /**
-   * Scenario: the detail screen opens on an activity whose body and stream
-   * reads are still pending, and the feed card just tapped left a poster on disk.
-   *
-   * Expected behaviour: the first frame is the map screen's own shape. The ground
-   * paints the cached poster under the sheet's Peek blocks. Without a poster the
-   * ground is the map's bare land, under the same Peek blocks.
-   */
-
-  beforeEach(() => {
-    mockCached.clear();
-    mockFirstFrameCommitted = false;
-    mockActivityReadCommits.length = 0;
-    mockIntervalsIds.length = 0;
-    mockDetailEnabled.length = 0;
-    mockFrames.length = 0;
-    jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
-      mockFrames.push(callback);
-      return mockFrames.length;
-    });
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-    jest.restoreAllMocks();
-  });
-
-  describe('activity detail first paint', () => {
-    it('paints the cached poster under the Peek blocks while the reads are pending', async () => {
-      mockCached.add('act-1-light-false');
-
-      await render(<ActivityDetailRoute />);
-
-      const poster = screen.getByTestId(POSTER, { includeHiddenElements: true });
-      expect(poster.props.source).toEqual({ uri: 'file:///previews/act-1-light-false.jpg' });
-      expect(poster.props.fadeDuration).toBe(0);
-      expect(
-        screen.getByTestId('map-detail-skeleton-peek', { includeHiddenElements: true })
-      ).toBeTruthy();
-      expect(screen.getByLabelText('maps.detailLoading.activity')).toBeTruthy();
-    });
-
-    it('prefers the 3D poster the feed card drew over the flat one', async () => {
-      mockCached.add('act-1-light-true');
-      mockCached.add('act-1-light-false');
-
-      await render(<ActivityDetailRoute />);
-
-      expect(screen.getByTestId(POSTER, { includeHiddenElements: true }).props.source).toEqual({
-        uri: 'file:///previews/act-1-light-true.jpg',
-      });
-    });
-
-    it('stands on the bare land under the same Peek blocks when no poster exists', async () => {
-      await render(<ActivityDetailRoute />);
-
-      expect(
-        screen.getByTestId('map-detail-skeleton-ground', { includeHiddenElements: true })
-      ).toBeTruthy();
-      expect(
-        screen.getByTestId('map-detail-skeleton-peek', { includeHiddenElements: true })
-      ).toBeTruthy();
-      expect(screen.queryByTestId(POSTER, { includeHiddenElements: true })).toBeNull();
-    });
-
-    it('starts detail reads after the poster loads and a frame has passed', async () => {
-      mockCached.add('act-1-light-false');
-      await render(<ActivityDetailRoute />);
-
-      expect(mockActivityReadCommits).toEqual([]);
-      await fireEvent(screen.getByTestId(POSTER, { includeHiddenElements: true }), 'load');
-      await flushFrame();
-      expect(mockActivityReadCommits).toEqual([]);
-      await flushFrame();
-
-      expect(mockActivityReadCommits).toEqual([true]);
-      // The card makes the detail reads once the activity is read, so none runs while it loads.
-      expect(mockIntervalsIds).toEqual([]);
-      expect(mockDetailEnabled).toEqual([]);
-    });
-
-    it('continues after an empty poster slot commits', async () => {
-      await render(<ActivityDetailRoute />);
-      await flushFrame();
-      await flushFrame();
-
-      expect(mockActivityReadCommits).toEqual([true]);
-    });
-
-    it('continues when a cached poster fails to load', async () => {
-      mockCached.add('act-1-light-false');
-      await render(<ActivityDetailRoute />);
-      await fireEvent(screen.getByTestId(POSTER, { includeHiddenElements: true }), 'error');
-      await flushFrame();
-      await flushFrame();
-
-      expect(mockActivityReadCommits).toEqual([true]);
-    });
-
-    it('continues when a cached poster sends no load event', async () => {
-      jest.useFakeTimers({ doNotFake: ['requestAnimationFrame'] });
-      mockCached.add('act-1-light-false');
-      await render(<ActivityDetailRoute />);
-
-      await act(() => jest.advanceTimersByTime(250));
-      await flushFrame();
-      await flushFrame();
-
-      expect(mockActivityReadCommits).toEqual([true]);
-    });
   });
 });

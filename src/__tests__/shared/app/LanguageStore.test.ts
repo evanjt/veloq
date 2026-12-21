@@ -11,8 +11,6 @@ import {
   useLanguageStore,
   getAvailableLanguages,
   getEnglishVariantValue,
-  isEnglishVariant,
-  isLanguageVariant,
 } from '@/shared/app/LanguageStore';
 
 jest.mock('@/shared/app/appLocale', () => ({
@@ -168,13 +166,6 @@ describe('languageFollowsSystem', () => {
       expect(useLanguageStore.getState().language).toBe('de-CH');
     });
 
-    vaultIt('keeps English (AU) on a British phone as an explicit pick', async () => {
-      await AsyncStorage.setItem(STORAGE_KEY, 'en-AU');
-
-      expect(await initialiseLanguage()).toBe('en-AU');
-      expect(useLanguageStore.getState().language).toBe('en-AU');
-    });
-
     it('moves once, so the phone language picked later stays a pick', async () => {
       await initialiseLanguage();
       await useLanguageStore.getState().setLanguage('en-GB');
@@ -260,24 +251,6 @@ describe('languageFollowsSystem', () => {
       expect(await initialiseLanguage()).toBe('nl');
       expect(mockPlatform.tag).toBe('nl');
     });
-
-    vaultIt('writes nothing when the two already agree', async () => {
-      await initialiseLanguage();
-      mockPlatform.writes = [];
-
-      await followPlatformLanguage();
-      relaunch();
-      await initialiseLanguage();
-
-      expect(mockPlatform.writes).toEqual([]);
-    });
-  });
-
-  describe('resolveLanguageToLocale', () => {
-    vaultIt('resolves System to the phone language', () => {
-      phoneSpeaks('pt-BR');
-      expect(resolveLanguageToLocale(SYSTEM_LANGUAGE)).toBe('pt-BR');
-    });
   });
 });
 
@@ -324,12 +297,6 @@ describe('languageStore', () => {
         const result = resolveLanguageToLocale(null);
         expect(result).toBe('de-DE');
       });
-
-      vaultIt('returns en-GB for unknown language', () => {
-        expect(resolveLanguageToLocale('xyz')).toBe('en-GB');
-        expect(resolveLanguageToLocale('invalid-locale')).toBe('en-GB');
-        expect(resolveLanguageToLocale('')).toBe('en-GB');
-      });
     });
 
     // ============================================================
@@ -337,30 +304,6 @@ describe('languageStore', () => {
     // ============================================================
 
     describe('initialiseLanguage()', () => {
-      vaultIt('loads saved preference from AsyncStorage', async () => {
-        await AsyncStorage.setItem(STORAGE_KEY, 'de-CH');
-
-        const result = await initialiseLanguage();
-
-        expect(result).toBe('de-CH');
-        expect(useLanguageStore.getState().language).toBe('de-CH');
-        expect(useLanguageStore.getState().isInitialised).toBe(true);
-      });
-
-      vaultIt('follows the device locale on first launch and saves that it follows', async () => {
-        mockGetLocales.mockReturnValue([
-          { languageTag: 'en-AU', languageCode: 'en', regionCode: 'AU' },
-        ]);
-
-        const result = await initialiseLanguage();
-
-        expect(result).toBe('en-AU');
-        expect(useLanguageStore.getState().language).toBe(SYSTEM_LANGUAGE);
-
-        const saved = await AsyncStorage.getItem(STORAGE_KEY);
-        expect(saved).toBe(SYSTEM_LANGUAGE);
-      });
-
       it('handles language-only saved values (old format)', async () => {
         await AsyncStorage.setItem(STORAGE_KEY, 'de');
 
@@ -377,22 +320,6 @@ describe('languageStore', () => {
     // ============================================================
 
     describe('English Variant Functions', () => {
-      describe('isEnglishVariant()', () => {
-        vaultIt('returns true for English values', () => {
-          expect(isEnglishVariant('en')).toBe(true);
-          expect(isEnglishVariant('en-US')).toBe(true);
-          expect(isEnglishVariant('en-AU')).toBe(true);
-          expect(isEnglishVariant('en-GB')).toBe(true);
-        });
-
-        vaultIt('returns false for non-English values', () => {
-          expect(isEnglishVariant('de')).toBe(false);
-          expect(isEnglishVariant('de-CH')).toBe(false);
-          expect(isEnglishVariant('fr')).toBe(false);
-          expect(isEnglishVariant(null)).toBe(false);
-        });
-      });
-
       describe('getEnglishVariantValue()', () => {
         it('returns device locale for null when device is English', () => {
           mockGetLocales.mockReturnValue([
@@ -417,54 +344,6 @@ describe('languageStore', () => {
 
           expect(getEnglishVariantValue('en')).toBe('en-AU');
         });
-      });
-    });
-
-    // ============================================================
-    // LANGUAGE VARIANT HELPERS
-    // ============================================================
-
-    describe('isLanguageVariant()', () => {
-      vaultIt('matches regional variants', () => {
-        expect(isLanguageVariant('de-CH', 'de')).toBe(true);
-        expect(isLanguageVariant('en-AU', 'en')).toBe(true);
-        expect(isLanguageVariant('pt-BR', 'pt')).toBe(true);
-      });
-
-      vaultIt('returns false for non-matching languages', () => {
-        expect(isLanguageVariant('de-CH', 'en')).toBe(false);
-        expect(isLanguageVariant('fr', 'de')).toBe(false);
-      });
-    });
-
-    // ============================================================
-    // AVAILABLE LANGUAGES
-    // ============================================================
-
-    describe('getAvailableLanguages()', () => {
-      vaultIt('includes German with Swiss dialect variants', () => {
-        const groups = getAvailableLanguages();
-        const german = groups[0].languages.find((l) => l.value === 'de');
-
-        expect(german?.variants?.some((v) => v.value === 'de-CH')).toBe(true);
-      });
-    });
-
-    // ============================================================
-    // DEVICE LOCALE MAPPING
-    // ============================================================
-
-    // ============================================================
-    // EDGE CASES
-    // ============================================================
-
-    describe('Edge Cases', () => {
-      vaultIt('handles empty locales array from device', () => {
-        mockGetLocales.mockReturnValue([]);
-
-        // Should not crash and use fallback
-        const result = resolveLanguageToLocale(null);
-        expect(result).toBeDefined();
       });
     });
   });

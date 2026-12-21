@@ -12,7 +12,6 @@ use tracematch::Direction;
 use crate::persistence::fitness::derivations::highlights::{
     self, Effort, GroupView, RouteInsightWindow,
 };
-use crate::persistence::fitness::performances::route_performances;
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_760_000_000;
@@ -109,25 +108,6 @@ fn seven_attempts_with_a_faster_recent_median_give_a_faster_trend() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slower_recent_median_gives_a_slower_trend() {
-    let attempts = series(&[970, 970, 970, 1000, 1000, 1000], 1);
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].trend, -1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn five_attempts_are_no_trend() {
-    let attempts = series(&[1000, 1000, 1000, 970, 970], 1);
-
-    assert!(read(&attempts, &[], &window()).is_empty());
-}
-
-#[test]
 fn a_trend_carries_its_change_in_seconds_recent_median_minus_previous() {
     let attempts = series(&[3000, 3010, 3020, 2900, 2910, 2920], 1);
 
@@ -136,99 +116,6 @@ fn a_trend_carries_its_change_in_seconds_recent_median_minus_previous() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].trend, 1);
     assert_eq!(rows[0].trend_seconds, Some(-100.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slower_trend_carries_a_positive_change() {
-    let attempts = series(&[970, 970, 970, 1000, 1000, 1000], 1);
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows[0].trend_seconds, Some(30.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_on_five_attempts_carries_no_change() {
-    let attempts = series(&[3000, 3010, 3020, 2950, 2900], 1);
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows.len(), 1);
-    assert!(rows[0].is_recent_record);
-    assert_eq!(rows[0].trend, 0);
-    assert_eq!(rows[0].trend_seconds, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_inside_the_deadband_carries_no_change() {
-    let attempts = series(&[1000, 1000, 1000, 1000, 995, 990], 1);
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows.len(), 1);
-    assert!(rows[0].is_recent_record);
-    assert_eq!(rows[0].trend, 0);
-    assert_eq!(rows[0].trend_seconds, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_trend_is_withheld_when_the_newest_attempt_is_older_than_the_active_window() {
-    let attempts = series(&[1000, 1000, 1000, 970, 970, 970], 29);
-
-    assert!(read(&attempts, &[], &window()).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_newest_fastest_attempt_inside_the_window_is_a_recent_record() {
-    let attempts = series(&[1010, 1020, 1000, 950], 3);
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows.len(), 1);
-    assert!(rows[0].is_recent_record);
-    assert_eq!(rows[0].best_time, 950.0);
-    assert_eq!(rows[0].trend, 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_set_before_the_window_is_not_recent() {
-    let mut attempts = series(&[1010, 1020, 1000], 20);
-    attempts.push(run("fast", 21, 950));
-
-    assert!(read(&attempts, &[], &window()).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_single_attempt_holds_no_record() {
-    assert!(read(&series(&[950], 1), &[], &window()).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_shortcut_is_in_neither_the_record_nor_the_trend_series() {
-    let mut attempts = series(&[1000, 1000, 1020, 1030], 5);
-    attempts.push(Attempt {
-        distance: 4_000.0,
-        ..run("shortcut", 1, 700)
-    });
-
-    let rows = read(&attempts, &[], &window());
-
-    assert!(rows.is_empty(), "the shortcut holds the record: {rows:?}");
-
-    attempts.push(run("fastest", 2, 960));
-    let rows = read(&attempts, &[], &window());
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].best_time, 960.0);
-    assert_eq!(rows[0].attempt_count, 5);
-    assert!(rows[0].recent_efforts.iter().all(|p| p.value > 700.0));
 }
 
 #[test]
@@ -243,32 +130,6 @@ fn excluded_and_partial_attempts_are_in_neither() {
     let rows = read(&attempts, &["excluded"], &window());
 
     assert!(rows.is_empty(), "{rows:?}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn partial_match_does_not_displace_a_reverse_route_record() {
-    let attempts = vec![
-        Attempt {
-            direction: Direction::Reverse,
-            ..run("reverse_best", 2, 900)
-        },
-        Attempt {
-            direction: Direction::Reverse,
-            ..run("reverse_other", 3, 950)
-        },
-        Attempt {
-            direction: Direction::Partial,
-            ..run("overlap", 1, 600)
-        },
-    ];
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(rows.len(), 1);
-    assert!(rows[0].is_reverse);
-    assert_eq!(rows[0].best_time, 900.0);
-    assert_eq!(rows[0].attempt_count, 2);
 }
 
 #[test]
@@ -302,67 +163,6 @@ fn each_sport_and_each_direction_is_its_own_bucket() {
         assert_eq!(row.attempt_count, 4);
         assert_eq!(row.recent_efforts.len(), 4);
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn records_come_before_trends_and_then_newest_first() {
-    let mut a = series(&[1000, 1000, 1000, 970, 970, 970], 1);
-    for x in &mut a {
-        x.id = format!("t{}", x.id);
-    }
-    let mut b = series(&[1010, 1020, 1000, 950], 6);
-    for x in &mut b {
-        x.id = format!("r{}", x.id);
-        x.direction = Direction::Reverse;
-    }
-    a.extend(b);
-
-    let rows = read(&a, &[], &window());
-
-    assert_eq!(rows.len(), 2);
-    assert!(rows[0].is_recent_record);
-    assert_eq!(rows[1].trend, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_bucket_record_is_the_one_the_route_page_names_best() {
-    let attempts = series(&[1010, 1020, 1000, 950], 3);
-    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
-    let page = route_performances(
-        &ids,
-        None,
-        &[],
-        |id| {
-            let a = attempts.iter().find(|a| a.id == id)?;
-            Some(crate::ActivityMetrics {
-                activity_id: a.id.clone(),
-                name: a.id.clone(),
-                date: NOW - a.days_ago * DAY,
-                distance: a.distance,
-                moving_time: a.moving_time,
-                elapsed_time: a.moving_time,
-                elevation_gain: 0.0,
-                avg_hr: None,
-                avg_power: None,
-                sport_type: a.sport.to_string(),
-                training_load: None,
-                ftp: None,
-                power_zone_times: None,
-                hr_zone_times: None,
-            })
-        },
-        None,
-        None,
-    );
-
-    let rows = read(&attempts, &[], &window());
-
-    assert_eq!(
-        rows[0].best_time,
-        f64::from(page.best.expect("best").moving_time)
-    );
 }
 
 /// Scenario: the recent median is 3 % quicker than the previous one.

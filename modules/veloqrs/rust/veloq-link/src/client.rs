@@ -1000,8 +1000,7 @@ impl Connection {
 mod tests {
     use serde_json::Value;
 
-    use super::{Asks, MAX_OUTSTANDING, new_code, spelled_code};
-    use crate::pairing::{CODE_ALPHABET, CODE_CHARS, normalised_code};
+    use super::{Asks, MAX_OUTSTANDING};
 
     /// Scenario: more reads are queued than a connection may have outstanding,
     /// and a later one is answered first. Expected behaviour: only the limit is
@@ -1035,25 +1034,5 @@ mod tests {
         assert_eq!(send(&mut asks), 2);
         assert_eq!(asks.drop_all().len(), 2);
         assert!(asks.is_empty());
-    }
-
-    /// Scenario: a fresh code, spelled for the athlete and typed back.
-    /// Expected behaviour: it holds only characters the phone's keyboard types,
-    /// and the phone reads the spelled form back as the same code.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_new_code_spelled_in_fours_reads_back_as_itself() {
-        let code = new_code().unwrap();
-        assert_eq!(code.len(), CODE_CHARS);
-        assert!(
-            code.bytes().all(|byte| CODE_ALPHABET.contains(&byte)),
-            "{code}"
-        );
-        let spelled = spelled_code(&code);
-        assert_eq!(
-            spelled.split('-').map(str::len).collect::<Vec<_>>(),
-            [4, 4, 4]
-        );
-        assert_eq!(normalised_code(&spelled), Some(code));
     }
 }

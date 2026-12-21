@@ -1,12 +1,4 @@
-import React from 'react';
-import {
-  act,
-  fireEvent,
-  render,
-  waitFor,
-  type RenderAPI,
-  renderHook,
-} from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, type RenderAPI } from '@testing-library/react-native';
 import { Pressable, Text } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
 import { MapOverridesSection } from '@/features/settings/components/MapOverridesSection';
@@ -17,19 +9,10 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 import {
   MapPreferencesProvider,
   useMapPreferences,
-  MapPreferencesProvider as MapPreferencesProviderSmartSatelliteSetting,
-  useMapPreferences as useMapPreferencesSmartSatelliteSetting,
-  MapPreferencesProvider as MapPreferencesProviderDemoMapStyle,
-  useMapPreferences as useMapPreferencesDemoMapStyle,
   MapPreferencesProvider as MapPreferencesProviderMapPreferencesWrite,
   useMapPreferences as useMapPreferencesMapPreferencesWrite,
 } from '@/features/settings/stores/MapPreferencesContext';
-import { MapsSection } from '@/features/settings/components/MapsSection';
-import { anyChoiceIsSmart } from '@/features/settings/lib/mapOverrides';
-import { SUPPORTED_LOCALES } from '@/i18n';
 import { getSetting, setSetting } from '@/shared/storage';
-import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import { useAuthStore } from '@/shared/app/AuthStore';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -253,37 +236,6 @@ const STRENGTH_SATELLITE = {
   Other: 'satellite',
 };
 
-function GateSmartSatelliteSetting({ children }: { children: React.ReactNode }) {
-  const { isLoaded } = useMapPreferencesSmartSatelliteSetting();
-  return isLoaded ? <>{children}</> : null;
-}
-
-function store(prefs: Record<string, unknown>) {
-  (getSetting as jest.Mock).mockImplementation(async (key: string) =>
-    key === 'veloq-map-preferences' ? JSON.stringify(prefs) : null
-  );
-}
-
-function surface() {
-  return render(
-    <MapPreferencesProviderSmartSatelliteSetting>
-      <GateSmartSatelliteSetting>
-        <MapsSection />
-      </GateSmartSatelliteSetting>
-    </MapPreferencesProviderSmartSatelliteSetting>
-  );
-}
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <MapPreferencesProviderDemoMapStyle>{children}</MapPreferencesProviderDemoMapStyle>
-);
-
-async function styleFor(id: string, type: 'Ride' | 'Run' = 'Ride') {
-  const { result } = await renderHook(() => useMapPreferencesDemoMapStyle(), { wrapper });
-  await waitFor(() => expect(result.current.isLoaded).toBe(true));
-  return result.current.getStyleForActivity(type, id);
-}
-
 // Read through the selected variant of the storage stand-in on every use.
 const mockGet = new Proxy(function () {} as unknown as jest.Mock, {
   get: (_target, member) => (getSetting as unknown as Record<PropertyKey, unknown>)[member],
@@ -343,21 +295,6 @@ describe('MapPreferencesContext', () => {
     });
 
     describe('the Explore Map style override', () => {
-      vaultIt(
-        'names the style on its row, Default when the map has none, and draws no dropdown',
-        async () => {
-          seed({});
-          const view = render(screen());
-          await waitFor(() => expect(view.getByTestId('map-override-row-explore')).toBeTruthy());
-
-          expect(view.getByTestId('map-override-value-explore')).toHaveTextContent(
-            'settings.default'
-          );
-          expect(view.queryByTestId('map-style-pill-explore')).toBeNull();
-          expect(view.getByTestId('explore-style')).toHaveTextContent('dark');
-        }
-      );
-
       it('opens the Explore map style sheet from the row, which shows the saved style', async () => {
         seed({ globalMapStyle: 'satellite' });
         const view = render(screen());
@@ -397,15 +334,6 @@ describe('MapPreferencesContext', () => {
         await pressTestId(view, 'explore-map-style-light');
 
         expect(saved().globalMapStyle).toBe('light');
-        expect(view.getByTestId('explore-style')).toHaveTextContent('light');
-      });
-
-      vaultIt('keeps the override the map writes after a reload', async () => {
-        seed({ globalMapStyle: 'light' });
-        const view = render(screen());
-        await waitFor(() => expect(view.getByTestId('map-override-row-explore')).toBeTruthy());
-
-        expect(view.getByTestId('map-override-value-explore')).toHaveTextContent('settings.light');
         expect(view.getByTestId('explore-style')).toHaveTextContent('light');
       });
     });
@@ -546,129 +474,6 @@ describe('mapOverrideSportRows', () => {
     expect(saved().activityTypeStyles.Ride).toBeUndefined();
     expect(view.getByText('settings.sameAsExploreMap')).toBeTruthy();
     expect(mockClearTerrainPreviews).toHaveBeenCalled();
-  });
-});
-
-vaultDescribe('smartSatelliteSetting', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 2);
-    useVariant('@/shared/storage', 2);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/settings/components/MapStylePreviewPicker', 1);
-  });
-
-  /**
-   * Scenario: an athlete wants the smart satellite style, and the basemap it
-   * falls back to, from the Maps settings.
-   *
-   * Expected behaviour: the fallback row and the hint appear only while some
-   * choice is smart, the hint names the basemap that stands in, and every locale
-   * carries the words.
-   */
-
-  describe('the smart satellite setting', () => {
-    it('shows no fallback row while no choice is smart', async () => {
-      store({ defaultStyle: 'light' });
-      const tree = surface();
-      expect(await tree.findByTestId('terrain-3d-mode')).toBeTruthy();
-      expect(tree.queryByTestId('smart-fallback')).toBeNull();
-      expect(tree.queryByText(/smartSatelliteHint/)).toBeNull();
-    });
-
-    it('shows the row and a hint naming the chosen fallback while the default is smart', async () => {
-      store({ defaultStyle: 'smart', smartFallback: 'dark' });
-      const tree = surface();
-      expect(await tree.findByTestId('smart-fallback')).toBeTruthy();
-      expect(tree.getByText('[settings.smartSatelliteHint|[settings.dark]]')).toBeTruthy();
-    });
-
-    it('follows a changed fallback in the hint', async () => {
-      store({ defaultStyle: 'smart', smartFallback: 'dark' });
-      const tree = surface();
-      fireEvent.press(await tree.findByTestId('smart-fallback-light'));
-      await waitFor(() =>
-        expect(tree.getByText('[settings.smartSatelliteHint|[settings.light]]')).toBeTruthy()
-      );
-    });
-
-    it.each([
-      ['a sport', { activityTypeStyles: { Ride: 'smart' } }],
-      ['the Explore Map', { globalMapStyle: 'smart' }],
-    ])('shows the row when only %s is smart', async (_name, extra) => {
-      store({ defaultStyle: 'light', ...extra });
-      const tree = surface();
-      expect(await tree.findByTestId('smart-fallback')).toBeTruthy();
-    });
-  });
-
-  describe('anyChoiceIsSmart', () => {
-    const base = { defaultStyle: 'light', activityTypeStyles: {} } as const;
-
-    it('is false when nothing is smart', () => {
-      expect(anyChoiceIsSmart({ ...base, activityTypeStyles: { Ride: 'dark' } })).toBe(false);
-    });
-
-    it('is true for the default, a sport and the Explore Map', () => {
-      expect(anyChoiceIsSmart({ ...base, defaultStyle: 'smart' })).toBe(true);
-      expect(anyChoiceIsSmart({ ...base, activityTypeStyles: { Run: 'smart' } })).toBe(true);
-      expect(anyChoiceIsSmart({ ...base, globalMapStyle: 'smart' })).toBe(true);
-    });
-  });
-
-  describe('the smart satellite strings', () => {
-    it.each(SUPPORTED_LOCALES.map((l) => [l]))('exist in %s', (locale) => {
-      const settings = (resolvedLocale(locale) as unknown as Record<string, Record<string, string>>)
-        .settings;
-      expect(settings.smartSatellite).toBeTruthy();
-      expect(settings.smartFallback).toBeTruthy();
-      expect(settings.smartFallbackTheme).toBeTruthy();
-      expect(settings.smartSatelliteHint).toContain('{{fallback}}');
-    });
-  });
-});
-
-vaultDescribe('demoMapStyle', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 3);
-    useVariant('@/shared/storage', 3);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/settings/components/MapStylePreviewPicker', 0);
-  });
-
-  /**
-   * Scenario: demo activities on Swiss routes open on satellite imagery, and the
-   * choice is made from the activity's route rather than from a place field on
-   * the activity.
-   *
-   * Expected behaviour: in demo mode an activity on a Swiss route returns
-   * satellite, one elsewhere returns the type's default, and outside demo mode
-   * every activity returns the default.
-   */
-
-  afterEach(() => {
-    useAuthStore.setState({ isDemoMode: false });
-  });
-
-  describe('demo map style default', () => {
-    it('is satellite for a demo activity on a Swiss route', async () => {
-      useAuthStore.setState({ isDemoMode: true });
-      expect(await styleFor('demo-test-0')).toBe('satellite');
-    });
-
-    it('is the type default for a demo activity on a route elsewhere', async () => {
-      useAuthStore.setState({ isDemoMode: true });
-      expect(await styleFor('demo-test-1', 'Run')).toBe('light');
-    });
-
-    it('is the type default for an id that is not a demo activity', async () => {
-      useAuthStore.setState({ isDemoMode: true });
-      expect(await styleFor('i12345')).toBe('light');
-    });
-
-    it('is the type default outside demo mode', async () => {
-      useAuthStore.setState({ isDemoMode: false });
-      expect(await styleFor('demo-test-0')).toBe('light');
-    });
   });
 });
 

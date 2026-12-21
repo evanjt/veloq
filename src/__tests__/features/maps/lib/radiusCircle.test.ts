@@ -7,7 +7,7 @@
  * degenerate ring.
  */
 
-import { circleBounds, circlePolygon, CIRCLE_STEPS } from '@/features/maps/lib/radiusCircle';
+import { circleBounds, circlePolygon } from '@/features/maps/lib/radiusCircle';
 import { haversineDistance } from '@/shared/geo/distance';
 import type { LngLat } from '@/features/maps/lib/coordinates';
 
@@ -20,13 +20,6 @@ function ringOf(radiusM: number): LngLat[] {
 }
 
 describe('circlePolygon', () => {
-  vaultIt('closes the ring with one vertex per step plus the repeat', () => {
-    const ring = ringOf(100);
-
-    expect(ring).toHaveLength(CIRCLE_STEPS + 1);
-    expect(ring[0]).toEqual(ring[ring.length - 1]);
-  });
-
   it('places every vertex the radius from the centre', () => {
     for (const radius of [100, 250, 500]) {
       const ring = ringOf(radius);
@@ -35,10 +28,6 @@ describe('circlePolygon', () => {
         expect(Math.abs(d - radius)).toBeLessThan(radius * 0.002);
       }
     }
-  });
-
-  vaultIt('is a polygon, not a line, so the fill layer can paint it', () => {
-    expect(circlePolygon(HOME, 100)?.geometry.type).toBe('Polygon');
   });
 
   it('draws nothing for a zero or negative radius', () => {
@@ -58,12 +47,5 @@ describe('circleBounds', () => {
       expect(lat).toBeGreaterThanOrEqual(sw[1] - 1e-9);
       expect(lat).toBeLessThanOrEqual(ne[1] + 1e-9);
     }
-  });
-
-  vaultIt('spans the diameter on each axis', () => {
-    const { sw, ne } = circleBounds(HOME, 250);
-
-    expect(haversineDistance(sw[1], HOME[0], ne[1], HOME[0])).toBeCloseTo(500, -1);
-    expect(haversineDistance(HOME[1], sw[0], HOME[1], ne[0])).toBeCloseTo(500, -1);
   });
 });

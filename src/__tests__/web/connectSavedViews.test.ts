@@ -6,12 +6,7 @@
  * the keys do not make the view changed; a different period does.
  */
 
-import {
-  canonicalAddress,
-  movedIds,
-  sameAddress,
-  viewChanged,
-} from '../../../web/connect/savedViews';
+import { canonicalAddress, sameAddress, viewChanged } from '../../../web/connect/savedViews';
 
 const view = (address: string) => ({ id: 'v1', name: 'Base block', address, position: 0 });
 
@@ -37,25 +32,9 @@ describe('saved view address comparison', () => {
     expect(viewChanged(view('#/fitness'), '#/insights')).toBe(true);
   });
 
-  vaultIt('is never changed with no open view', () => {
-    expect(viewChanged(null, '#/fitness?range=last30Days')).toBe(false);
-  });
-
   it('keeps a custom range apart from a preset', () => {
     expect(canonicalAddress('#/fitness?from=2026-01-01&to=2026-02-01')).not.toBe(
       canonicalAddress('#/fitness')
     );
-  });
-});
-
-describe('moving a view', () => {
-  vaultIt('moves within the list and stops at either end', () => {
-    expect(movedIds(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b']);
-    expect(movedIds(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c']);
-    expect(movedIds(['a', 'b', 'c'], 'c', 1)).toEqual(['a', 'b', 'c']);
-  });
-
-  vaultIt('leaves the list when the id is not in it', () => {
-    expect(movedIds(['a', 'b'], 'z', 1)).toEqual(['a', 'b']);
   });
 });

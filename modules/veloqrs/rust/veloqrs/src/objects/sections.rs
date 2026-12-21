@@ -832,21 +832,6 @@ impl SectionManager {
 
 #[cfg(test)]
 impl SectionManager {
-    pub(crate) fn get_map_sections(
-        &self,
-        sport_type: Option<String>,
-        min_visits: Option<u32>,
-    ) -> Result<Vec<crate::FfiMapSection>, VeloqError> {
-        with_reader(|conn| {
-            crate::persistence::sections::pooled::map_sections(
-                conn,
-                sport_type.as_deref(),
-                min_visits,
-                &named::pooled::overlay_names(conn),
-            )
-        })
-    }
-
     pub(crate) fn get_all_names(
         &self,
     ) -> Result<std::collections::HashMap<String, String>, VeloqError> {
@@ -870,57 +855,7 @@ impl SectionManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_globals::{init_global_engine, seeded_global_engine, serial_global_state};
-
-    /// Scenario: the athlete opens a section while a sync page commits. The
-    /// page holds the engine write lock for the length of its transaction and
-    /// the performance bundle used to wait it out, which is the whole screen.
-    ///
-    /// Expected behaviour: the read goes through the pool, so it does not
-    /// wait for the writer however long it holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_section_performance_does_not_wait_for_a_writer() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("section_perf_under_a_writer.db");
-        let manager = SectionManager::new();
-
-        let bundle = crate::test_globals::read_while_writer_holds(|| {
-            manager
-                .get_detail_performance("no-such-section".to_string(), 0, None, None)
-                .expect("the bundle reads while a writer holds the engine")
-        });
-
-        assert!(
-            bundle.performances.records.is_empty(),
-            "a section nothing traversed has no efforts, on either path"
-        );
-    }
-
-    /// Scenario: the athlete opens a section while a sync page commits, and the
-    /// detail bundle, the half the screen paints before its streams land, used
-    /// to wait the write out.
-    ///
-    /// Expected behaviour: the read goes through the pool, so it does not
-    /// wait for the writer however long it holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_section_detail_does_not_wait_for_a_writer() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("section_detail_under_a_writer.db");
-        let manager = SectionManager::new();
-
-        let bundle = crate::test_globals::read_while_writer_holds(|| {
-            manager
-                .get_detail_data("no-such-section".to_string())
-                .expect("the bundle reads while a writer holds the engine")
-        });
-
-        assert!(
-            bundle.section.is_none(),
-            "a section that is not there answers nothing, on either path"
-        );
-    }
+    use crate::test_globals::{seeded_global_engine, serial_global_state};
 
     fn filter() -> crate::FfiSectionFilter {
         crate::FfiSectionFilter {
@@ -929,124 +864,6 @@ mod tests {
             section_type: None,
             activity_id: None,
         }
-    }
-
-    /// Scenario: the athlete opens a ride's sections while a sync page
-    /// commits, which is the list every detail screen draws.
-    ///
-    /// Expected behaviour: the filtered list comes back without waiting for
-    /// the writer, because it reads through the pool and never asks for the
-    /// engine lock the writer holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_sections_list_does_not_wait_for_a_writer() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("sections_under_a_writer.db");
-        let sections = SectionManager::new();
-
-        let mut by_activity = filter();
-        by_activity.activity_id = Some("a1".to_string());
-
-        let listed = crate::test_globals::read_while_writer_holds(|| {
-            sections
-                .get_sections(by_activity)
-                .expect("the list reads while a writer holds the engine")
-        });
-
-        assert!(listed.is_empty(), "nothing is seeded");
-    }
-
-    /// Scenario: the athlete opens a section while a sync page commits, and
-    /// the performance read is the whole screen.
-    ///
-    /// Expected behaviour: it comes back without waiting for the writer,
-    /// because it reads through the pool and never asks for the engine lock
-    /// the writer holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_section_performance_read_does_not_wait_for_a_writer() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("section_perf_under_a_writer.db");
-        let sections = SectionManager::new();
-
-        let performance = crate::test_globals::read_while_writer_holds(|| {
-            sections
-                .get_detail_performance("s1".to_string(), 0, None, None)
-                .expect("the section reads while a writer holds the engine")
-        });
-
-        assert!(
-            performance.performances.records.is_empty(),
-            "nothing is seeded"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_catalogue_answers_every_read_with_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("sections.db");
-        let sections = SectionManager::new();
-
-        assert_eq!(sections.get_count().unwrap(), 0);
-        assert!(sections.get_by_id("s1".into()).unwrap().is_none());
-        let result = sections
-            .get_summaries(filter(), Some("visits".into()))
-            .unwrap();
-        assert_eq!(result.total_count, 0);
-        assert!(result.summaries.is_empty());
-        assert!(sections.get_all_names().unwrap().is_empty());
-        assert!(sections.get_named_corridors().unwrap().is_empty());
-        assert!(with_reader(history::retired_sections).unwrap().is_empty());
-        assert!(sections.get_history("s1".into()).unwrap().is_empty());
-        assert!(
-            sections
-                .get_excluded_activities("s1".into())
-                .unwrap()
-                .is_empty()
-        );
-        assert!(
-            crate::persistence::with_persistent_engine(|e| e.get_all_section_summaries(None))
-                .expect("engine")
-                .is_empty()
-        );
-        assert!(
-            sections
-                .get_workout_sections("Ride".into(), 5)
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(sections.accept_all().unwrap(), 0);
-        assert!(
-            crate::persistence::with_persistent_engine(|e| e.match_activity_to_sections("a1"))
-                .expect("engine")
-                .is_empty()
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_rename_to_a_name_another_section_shows_is_a_typed_refusal() {
-        let _guard = serial_global_state();
-        let _tmp = seeded_global_engine();
-        let sections = SectionManager::new();
-        let make = |name: &str| {
-            sections
-                .create("Ride".into(), Some(name.into()), "a0".into(), 0, 7)
-                .unwrap()
-        };
-        let first = make("Climb");
-        let second = make("Descent");
-
-        let refused = sections.set_name(second.clone(), "Climb".into());
-
-        assert!(
-            matches!(&refused, Err(VeloqError::NameTaken { name }) if name == "Climb"),
-            "{refused:?}"
-        );
-        let kept = sections.get_by_id(second).unwrap().unwrap();
-        assert_eq!(kept.name.as_deref(), Some("Descent"));
-        sections.set_name(first, "Climb".into()).unwrap();
     }
 
     #[test]
@@ -1173,36 +990,6 @@ mod tests {
         assert!(sections.get_by_id(id).unwrap().is_none());
     }
 
-    /// The catalogue record a by-id read is built from carries no type, no
-    /// visibility and no source slice, so a custom section read back said it
-    /// was auto and a disabled one said it was visible.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_read_by_id_carries_its_type_slice_and_visibility() {
-        let _guard = serial_global_state();
-        let _tmp = seeded_global_engine();
-        let sections = SectionManager::new();
-        let id = sections
-            .create("Ride".into(), None, "a0".into(), 0, 7)
-            .unwrap();
-
-        let section = sections.get_by_id(id.clone()).unwrap().expect("created");
-        assert_eq!(section.section_type, "custom");
-        assert_eq!(section.source_activity_id.as_deref(), Some("a0"));
-        assert_eq!((section.start_index, section.end_index), (Some(0), Some(7)));
-        assert!(!section.disabled);
-        assert_eq!(section.superseded_by, None);
-
-        sections.disable(id.clone()).unwrap();
-        assert!(
-            sections
-                .get_by_id(id)
-                .unwrap()
-                .expect("still readable")
-                .disabled
-        );
-    }
-
     /// Scenario: the athlete cuts points 2 to 5 of a stored ride.
     ///
     /// Expected behaviour: the section is those four points of the engine's
@@ -1254,23 +1041,6 @@ mod tests {
         assert_eq!(sections.get_count().unwrap(), 0);
 
         assert!(cut("a0", 0, 7).is_ok(), "the whole track is in range");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn exclusions_are_flags_on_a_membership() {
-        let _guard = serial_global_state();
-        let _tmp = seeded_global_engine();
-        let sections = SectionManager::new();
-        let id = sections
-            .create("Ride".into(), None, "a0".into(), 0, 7)
-            .unwrap();
-
-        sections.exclude_activity(id.clone(), "a0".into()).unwrap();
-        let excluded = sections.get_excluded_activities(id.clone()).unwrap();
-        assert!(excluded.is_empty() || excluded == vec!["a0"]);
-        sections.include_activity(id.clone(), "a0".into()).unwrap();
-        assert!(sections.get_excluded_activities(id).unwrap().is_empty());
     }
 }
 

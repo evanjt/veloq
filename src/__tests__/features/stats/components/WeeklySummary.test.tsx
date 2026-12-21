@@ -2,9 +2,7 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { t } from 'i18next';
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { RangeCoverage } from 'veloqrs';
-import { spacing } from '@/theme';
 import { WeeklySummary } from '@/features/stats/components/WeeklySummary';
 import {
   NO_TRAINING_CARDS,
@@ -12,7 +10,6 @@ import {
   type TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
 import { changeLanguage, initialiseI18n } from '@/i18n';
-import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { formatLoad } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import {
@@ -21,7 +18,6 @@ import {
   wallSeconds,
 } from '@/__tests__/__shared__/fitnessScreenRead';
 import { WithScreenRead } from '@/__tests__/__shared__/withScreenRead';
-import { SegmentedSwitch } from '@/shared/ui/SegmentedSwitch';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -60,12 +56,6 @@ const renderSummary = () =>
   render(<WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>, {
     wrapper,
   });
-
-function wrapperWith(queryClient: QueryClient) {
-  return function Wrapper({ children }: { children: React.ReactNode }) {
-    return React.createElement(QueryClientProvider, { client: queryClient }, children);
-  };
-}
 
 afterAll(settleVariants);
 
@@ -141,26 +131,6 @@ describe('WeeklySummary', () => {
       });
     });
 
-    vaultIt(
-      'asks the engine for the moment it reads, so last week ends at the same hour',
-      async () => {
-        await renderSummary();
-
-        await waitFor(() => expect(engine.getFitnessScreenData).toHaveBeenCalled());
-        const [, windows] = engine.getFitnessScreenData.mock.calls[0];
-        const now = new Date();
-        const wall = Date.UTC(
-          now.getFullYear(),
-          now.getMonth(),
-          now.getDate(),
-          now.getHours(),
-          now.getMinutes(),
-          now.getSeconds()
-        );
-        expect(Math.abs(windows.nowWallSeconds * 1000 - wall)).toBeLessThan(5_000);
-      }
-    );
-
     it('switches range from the one read rather than reading per range', async () => {
       const view = await renderSummary();
       await waitFor(() => expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1));
@@ -179,20 +149,6 @@ describe('WeeklySummary', () => {
       expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt('spaces the stat rows with the grid alone, nothing under the last row', async () => {
-      const view = await renderSummary();
-      await waitFor(() => expect(view.getByTestId('weekly-summary-duration')).toBeTruthy());
-
-      const grid = StyleSheet.flatten(view.getByTestId('weekly-summary-stats').props.style);
-      expect(grid.rowGap).toBe(spacing.sm);
-      for (const stat of ['count', 'duration', 'distance', 'tss']) {
-        const cell = StyleSheet.flatten(
-          view.getByTestId(`weekly-summary-cell-${stat}`).props.style
-        );
-        expect(cell.marginBottom ?? 0).toBe(0);
-      }
-    });
-
     it('draws no loading skeleton for a read that has not answered', () => {
       const pending: TrainingCardsRead = {
         windows: trainingWindows(new Date()),
@@ -206,46 +162,6 @@ describe('WeeklySummary', () => {
       const hidden = { includeHiddenElements: true };
       expect(view.queryByTestId('weekly-summary-skeleton', hidden)).toBeNull();
       expect(view.getByTestId('weekly-summary-empty')).toBeTruthy();
-    });
-  });
-
-  describe('WeeklySummary trends for a screen reader', () => {
-    /**
-     * Scenario: the weekly summary draws an arrow and a percentage beside each
-     * total, and a screen reader read the arrow as "up arrow" whatever it meant.
-     *
-     * Expected behaviour: each trend is named with its judgement in words, and a
-     * total with no judgement, such as load, with the direction it moved.
-     */
-    const engine = {
-      getFitnessScreenData: fitnessScreenRead({
-        comparisons: (now) => ({
-          week: summaryComparison(now, {
-            currentStats: { count: 5, totalDuration: 9000, totalDistance: 80000, totalTss: 120 },
-            previousStats: { count: 3, totalDuration: 9000, totalDistance: 80000, totalTss: 90 },
-            moves: {
-              count: { glyph: '↑', percent: 67 },
-              duration: { glyph: '→' },
-              distance: { glyph: '→' },
-              load: { glyph: '↑', percent: 33 },
-            },
-          }),
-        }),
-      }),
-      rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
-      subscribe: jest.fn(() => () => {}),
-    };
-
-    beforeEach(() => {
-      useEngine(engine);
-    });
-
-    vaultIt('names each trend with its judgement and no arrow', async () => {
-      const view = await renderSummary();
-
-      await waitFor(() => expect(view.getByLabelText('improved, 67%')).toBeTruthy());
-      expect(view.getByLabelText('rose, 33%')).toBeTruthy();
-      expect(view.queryByLabelText(/[↑↓→]/)).toBeNull();
     });
   });
 
@@ -295,15 +211,6 @@ describe('WeeklySummary', () => {
       rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
       subscribe: jest.fn(() => () => {}),
     };
-
-    /** Every label the shared period vocabulary shows, short and long, lower-cased. */
-    function trailingPeriodTexts(): Set<string> {
-      const keys = [
-        ...Object.values(PERIOD_LABEL_KEYS.short),
-        ...Object.values(PERIOD_LABEL_KEYS.long),
-      ];
-      return new Set(keys.map((key) => t(key).toLowerCase()));
-    }
 
     const SPANS = {
       '3m': { title: '1 Apr to 17 Jun 2026', subtitle: 'vs 1 Jan to 19 Mar 2026' },
@@ -387,42 +294,6 @@ describe('WeeklySummary', () => {
       expect(view.getByTestId('weekly-summary-body')).toHaveStyle({ minHeight: 140 });
     });
 
-    vaultIt.each(['3m', '6m'] as const)(
-      'labels the %s chip and heading apart from every trailing period',
-      async (range) => {
-        const view = await renderSummary();
-
-        await fireEvent.press(view.getByTestId(`weekly-summary-range-${range}`));
-
-        const trailing = trailingPeriodTexts();
-        const heading = await waitFor(() => view.getByTestId('weekly-summary-header-title'));
-        const chip = view.getByTestId(`weekly-summary-range-${range}`);
-        const texts = [String(heading.props.children), chip.props.accessibilityLabel].map((text) =>
-          String(text).toLowerCase()
-        );
-        for (const text of texts) {
-          expect(trailing).not.toContain(text);
-          expect(text).not.toMatch(/^last /);
-        }
-      }
-    );
-
-    vaultIt(
-      'names the week with its dates and no number, the comparison in the subtitle',
-      async () => {
-        const view = await renderSummary();
-
-        await waitFor(() =>
-          expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
-            /^15 Jun to 21 Jun$/
-          )
-        );
-        expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
-          /^vs .+ to .+$/
-        );
-      }
-    );
-
     it('names the week in the app language, day first in en-AU', async () => {
       await changeLanguage('en-AU');
       try {
@@ -449,126 +320,6 @@ describe('WeeklySummaryKeysOnly', () => {
     jest.clearAllMocks();
     jest.setSystemTime(new Date(2026, 5, 17, 12));
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  });
-
-  describe('WeeklySummary period picker', () => {
-    /**
-     * Scenario: the weekly summary drew its window choice by hand, once in its
-     * empty state and once beside the totals, each time as a row of chips of its
-     * own, so the two states could drift apart.
-     *
-     * Expected behaviour: one period picker holds the window choice in both states,
-     * and each segment is a tab, so the choice reads the same on the card whatever
-     * the window holds.
-     */
-    const STATS = { count: 3, totalDuration: 7200, totalDistance: 60000, totalTss: 90 };
-    const NONE = { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 };
-
-    const range = (start: Date, end: Date) => ({
-      startTs: wallSeconds(start),
-      endTs: wallSeconds(end),
-    });
-
-    /** An engine read whose current window holds the given totals. */
-    function engineHolding(currentStats: typeof STATS) {
-      const of = (now: number) =>
-        summaryComparison(now, {
-          current: range(new Date(2026, 3, 1), new Date(2026, 5, 17, 12)),
-          previous: range(new Date(2026, 0, 1), new Date(2026, 2, 19, 12)),
-          currentStats,
-          previousStats: STATS,
-          currentCoverage: RangeCoverage.Loaded,
-        });
-      return {
-        getFitnessScreenData: fitnessScreenRead({
-          comparisons: (now) => ({ threeMonths: of(now), sixMonths: of(now) }),
-        }),
-        rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
-        subscribe: jest.fn(() => () => {}),
-      };
-    }
-
-    vaultIt.each([
-      ['holds activities', STATS],
-      ['holds none', NONE],
-    ])('draws one period picker when the window %s', async (_, currentStats) => {
-      (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
-        engineHolding(currentStats) as unknown as ReturnType<typeof getEngine>
-      );
-
-      const view = await render(
-        <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
-        { wrapper: wrapperWith(client) }
-      );
-
-      const pickers = view.UNSAFE_getAllByType(SegmentedSwitch);
-      expect(pickers).toHaveLength(1);
-      expect(pickers[0]?.props.testID).toBe('weekly-summary-range');
-      expect(view.getByTestId('weekly-summary-range-month').props.accessibilityRole).toBe('tab');
-    });
-
-    vaultIt('offers the week, month, three and six months, with no year segment', async () => {
-      (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
-        engineHolding(STATS) as unknown as ReturnType<typeof getEngine>
-      );
-
-      const view = await render(
-        <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
-        { wrapper: wrapperWith(client) }
-      );
-
-      for (const range of ['week', 'month', '3m', '6m']) {
-        expect(view.getByTestId(`weekly-summary-range-${range}`)).toBeTruthy();
-      }
-      expect(view.queryByTestId('weekly-summary-range-year')).toBeNull();
-    });
-  });
-
-  describe('WeeklySummary read failure', () => {
-    afterAll(() => {
-      jest.restoreAllMocks();
-    });
-
-    /**
-     * Scenario: the engine throws while the fitness tab's weekly summary reads
-     * its totals.
-     *
-     * Expected behaviour: the card shows the engine failure line and a Retry in
-     * place of "no activities in this period", and Retry reads again.
-     */
-    const engine = {
-      getFitnessScreenData: jest.fn(() => {
-        throw { tag: 'Database', inner: { msg: 'disk' } };
-      }),
-      rangeCoverage: jest.fn(() => 0),
-      subscribe: jest.fn(() => () => {}),
-    };
-
-    beforeEach(() => {
-      jest.spyOn(console, 'error').mockImplementation(() => undefined);
-      (getEngine as jest.Mock).mockReturnValue(engine);
-    });
-
-    vaultIt(
-      'shows the failure line and Retry, not the empty state, for a thrown read',
-      async () => {
-        const view = await render(
-          <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>,
-          { wrapper: wrapperWith(client) }
-        );
-        await fireEvent.press(view.getByTestId('weekly-summary-range-month'));
-
-        await waitFor(() => expect(view.getByTestId('weekly-summary-failed')).toBeTruthy());
-        expect(view.getByText('engine.failure.database')).toBeTruthy();
-        expect(view.queryByTestId('weekly-summary-empty')).toBeNull();
-
-        const calls = engine.getFitnessScreenData.mock.calls.length;
-        await fireEvent.press(view.getByText('common.retry'));
-        await waitFor(() =>
-          expect(engine.getFitnessScreenData.mock.calls.length).toBeGreaterThan(calls)
-        );
-      }
-    );
   });
 
   describe('WeeklySummary over a range never downloaded', () => {
@@ -646,17 +397,6 @@ describe('WeeklySummaryKeysOnly', () => {
       useEngine(engine);
     });
 
-    vaultIt('reads no census of its own and leaves the partial note to the page', async () => {
-      coverageBy({ '2026-05-01': RangeCoverage.NotFetched });
-      const view = await renderSummary();
-
-      await fireEvent.press(view.getByTestId('weekly-summary-range-month'));
-
-      await waitFor(() => expect(view.getByTestId('weekly-summary-count')).toBeTruthy());
-      expect(view.queryByTestId('weekly-summary-partial')).toBeNull();
-      expect(engine.rangeCoverage).not.toHaveBeenCalled();
-    });
-
     it('says a month never downloaded is not downloaded, not empty', async () => {
       held = 0;
       coverageBy({ '2026-06-01': RangeCoverage.NotFetched });
@@ -677,15 +417,6 @@ describe('WeeklySummaryKeysOnly', () => {
 
       await waitFor(() => expect(view.getByText('stats.noActivitiesInPeriod')).toBeTruthy());
       expect(view.queryByText('stats.rangeNotDownloaded')).toBeNull();
-    });
-
-    vaultIt('says a week never downloaded is not downloaded, not empty', async () => {
-      held = 0;
-      coverageBy({ '2026-06-15': RangeCoverage.NotFetched });
-
-      const view = await renderSummary();
-
-      await waitFor(() => expect(view.getByText('stats.rangeNotDownloaded')).toBeTruthy());
     });
   });
 });

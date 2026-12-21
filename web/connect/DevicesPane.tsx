@@ -76,11 +76,7 @@ export function DevicesPane({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr
-              key={row.id}
-              id={`device-row-${row.id}`}
-              data-this-browser={row.thisBrowser ? true : undefined}
-            >
+            <tr key={row.id} id={`device-row-${row.id}`}>
               <td>
                 {row.thisBrowser
                   ? t('connectPage.settings.deviceThisBrowser', { name: row.name })

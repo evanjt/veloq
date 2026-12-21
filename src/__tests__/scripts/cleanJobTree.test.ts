@@ -95,3 +95,271 @@ describe('clean-job-tree', () => {
     expect(fs.existsSync(path.join(main, 'target'))).toBe(true);
   });
 });
+
+/**
+ * Scenario: a job checks its change with scripts/job-check.sh, in a repository whose npm, npx and
+ * cargo are stand-ins that record their arguments.
+ * Expected behaviour: the typecheck always runs, Jest runs the changed files, and Rust runs one
+ * nextest call carrying a filter and no vault feature. A Rust change with no filter to build
+ * stops the script without running cargo.
+ */
+const ENGINE = 'modules/veloqrs/rust/veloqrs';
+const jobCheckRoots: string[] = [];
+
+afterAll(() => {
+  for (const root of jobCheckRoots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function jobCheckWrite(root: string, file: string, text: string, mode = 0o644): void {
+  fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+  fs.writeFileSync(path.join(root, file), text);
+  fs.chmodSync(path.join(root, file), mode);
+}
+
+/** A committed repository with the script and recording stand-ins; `changed` is then edited. */
+function jobCheck(changed: string[]): { status: number; out: string; calls: string[] } {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'job-check-'));
+  jobCheckRoots.push(root);
+  const files = [
+    `${ENGINE}/src/sections/overlap.rs`,
+    `${ENGINE}/src/lib.rs`,
+    `${ENGINE}/tests/ride_store.rs`,
+    `${ENGINE}/tests/app/main.rs`,
+  ];
+  for (const f of files) jobCheckWrite(root, f, 'one\n');
+  const sources: Record<string, string> = {
+    'src/features/alpha.ts': 'export const alpha = 1;\n',
+    'src/features/beta.ts': 'export const beta = 2;\n',
+    'src/features/index.ts': "export { alpha } from './alpha';\nexport { beta } from './beta';\n",
+    'src/features/late.ts': 'export const late = 3;\n',
+    'src/features/user.ts': "export const use = () => require('./late').late;\n",
+    'src/features/shape.ts': 'export type Shape = { sides: number };\n',
+    'src/data/rows.json': '[]\n',
+    'src/__tests__/alpha.test.ts': "import { alpha } from '@/features';\nit('a', () => alpha);\n",
+    'src/__tests__/beta.test.ts': "import { beta } from '@/features';\nit('b', () => beta);\n",
+    'src/__tests__/user.test.ts':
+      "import { use } from '../features/user';\nit('u', () => use());\n",
+    'src/__tests__/shape.test.ts':
+      "import type { Shape } from '../features/shape';\nit('s', () => {});\n",
+  };
+  for (const [f, text] of Object.entries(sources)) jobCheckWrite(root, f, text);
+  fs.mkdirSync(path.join(root, 'scripts/lib/importGraph'), { recursive: true });
+  const repoScripts = path.join(__dirname, '../../../scripts');
+  for (const f of [
+    'job-check.sh',
+    'related-suites.mjs',
+    'lib/indexedSources.mjs',
+    'lib/importGraph/relatedSuites.mjs',
+    'lib/importGraph/resolve.mjs',
+  ]) {
+    fs.copyFileSync(path.join(repoScripts, f), path.join(root, 'scripts', f));
+  }
+  fs.symlinkSync(path.join(repoScripts, '../node_modules'), path.join(root, 'node_modules'));
+  fs.chmodSync(path.join(root, 'scripts/job-check.sh'), 0o755);
+  const log = `${root}.calls`;
+  for (const name of ['npm', 'npx', 'cargo']) {
+    jobCheckWrite(root, `bin/${name}`, `#!/bin/sh\necho "${name} $*" >> "${log}"\n`, 0o755);
+  }
+  jobCheckWrite(root, '.gitignore', 'bin/\nnode_modules\n');
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'add', '-A');
+  git(
+    root,
+    '-c',
+    'user.name=fixture',
+    '-c',
+    'user.email=f@example.invalid',
+    'commit',
+    '-q',
+    '-m',
+    'base'
+  );
+  for (const f of changed) fs.appendFileSync(path.join(root, f), '\n// two\n');
+  fs.writeFileSync(log, '');
+  const run = spawnSync('sh', ['scripts/job-check.sh'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...gitFreeEnv(), PATH: `${path.join(root, 'bin')}:${process.env.PATH}` },
+  });
+  const calls = spawnSync('cat', [log], { encoding: 'utf8', env: gitFreeEnv() });
+  return {
+    status: run.status ?? -1,
+    out: `${run.stdout}${run.stderr}`,
+    calls: calls.stdout.split('\n').filter(Boolean),
+  };
+}
+
+describe('job-check', () => {
+  it('runs only the typecheck when nothing changed', () => {
+    const r = jobCheck([]);
+    expect(r.status).toBe(0);
+    expect(r.calls).toEqual(['npm run typecheck']);
+  });
+
+  it('runs Jest on the suites the import graph reaches, by path', () => {
+    const r = jobCheck(['src/features/beta.ts']);
+    expect(r.status).toBe(0);
+    expect(r.calls.some((c) => c.startsWith('cargo'))).toBe(false);
+    const jest = r.calls.filter((c) => c.startsWith('npx jest'));
+    expect(jest).toHaveLength(1);
+    expect(jest[0]).not.toContain('--findRelatedTests');
+    expect(jest[0]).toContain('--runTestsByPath');
+    expect(jest[0]).toContain('src/__tests__/beta.test.ts');
+    expect(jest[0]).not.toContain('user.test.ts');
+    expect(jest[0]).not.toContain('vault');
+  });
+
+  it('reads a name through its barrel, so the suite of the other name is not run', () => {
+    const r = jobCheck(['src/features/beta.ts']);
+    const jest = r.calls.filter((c) => c.startsWith('npx jest'));
+    const paths = jest[0].split('--runTestsByPath ')[1].split(' ');
+    expect(paths).toHaveLength(2);
+    expect(paths.filter((p) => p.includes('alpha.test') || p.includes('beta.test'))).toHaveLength(
+      2
+    );
+    expect(paths).toContain('src/__tests__/beta.test.ts');
+  });
+
+  it('runs the suite of a module another reaches only through require() in a function', () => {
+    const r = jobCheck(['src/features/late.ts']);
+    const jest = r.calls.filter((c) => c.startsWith('npx jest'));
+    expect(jest[0]).toContain('src/__tests__/user.test.ts');
+  });
+
+  it('runs no Jest for a module imported only as a type', () => {
+    const r = jobCheck(['src/features/shape.ts']);
+    expect(r.status).toBe(0);
+    expect(r.calls.some((c) => c.startsWith('npx jest'))).toBe(false);
+    expect(r.out).toMatch(/no Jest suite reaches/);
+  });
+
+  it('hands a changed JSON file to Jest by its own selection and says so', () => {
+    const r = jobCheck(['src/data/rows.json']);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/does not hold src\/data\/rows\.json/);
+    expect(
+      r.calls.some((c) => c.includes('--listTests --findRelatedTests src/data/rows.json'))
+    ).toBe(true);
+  });
+
+  it('runs one filtered nextest call for a changed Rust module and never the vault feature', () => {
+    const r = jobCheck([`${ENGINE}/src/sections/overlap.rs`]);
+    expect(r.status).toBe(0);
+    const cargo = r.calls.filter((c) => c.startsWith('cargo'));
+    expect(cargo).toHaveLength(1);
+    expect(cargo[0]).toContain('nextest run');
+    expect(cargo[0]).toContain('-E');
+    expect(cargo[0]).toContain('sections::overlap::');
+    expect(cargo[0]).not.toContain('vault');
+    expect(r.out).toContain('cargo nextest');
+  });
+
+  it('filters a changed integration test file by its binary', () => {
+    const r = jobCheck([`${ENGINE}/tests/ride_store.rs`]);
+    const cargo = r.calls.filter((c) => c.startsWith('cargo'));
+    expect(cargo).toHaveLength(1);
+    expect(cargo[0]).toContain('binary(ride_store)');
+  });
+
+  it('stops without running cargo when Rust changed and no filter can be built', () => {
+    const r = jobCheck([`${ENGINE}/src/lib.rs`]);
+    expect(r.status).not.toBe(0);
+    expect(r.calls.some((c) => c.startsWith('cargo'))).toBe(false);
+    expect(r.out).toMatch(/no filter/);
+  });
+});
+
+const SELECTOR = path.join(__dirname, '../../../scripts/related-suites.mjs');
+
+/** The suites and stderr of the selector, run over a fixture tree of the given files. */
+function select(files: Record<string, string>, changed: string[]) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'related-suites-'));
+  jobCheckRoots.push(root);
+  for (const [file, text] of Object.entries(files)) jobCheckWrite(root, file, text);
+  git(root, 'init', '-q', '-b', 'main');
+  const run = spawnSync('node', [SELECTOR, '--config', 'unused.js', ...changed], {
+    cwd: root,
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
+  return { suites: run.stdout.split('\n').filter(Boolean), stderr: run.stderr };
+}
+
+/**
+ * Scenario: the selector reads a barrel by symbol and a lazy require() as an edge.
+ * Expected behaviour: a named import is read through its barrel to the module declaring the name,
+ * a call to require() or import() is an edge wherever it sits, a type-only import is none.
+ */
+const BARREL = {
+  'src/lib/index.ts': "export { alpha } from './alpha';\nexport { beta } from './beta';\n",
+  'src/lib/alpha.ts': 'export const alpha = 1;\n',
+  'src/lib/beta.ts': 'export const beta = 2;\n',
+  'src/__tests__/alpha.test.ts':
+    "import { alpha } from '@/lib';\nit('a', () => expect(alpha).toBe(1));\n",
+  'src/__tests__/beta.test.ts':
+    "import { beta } from '@/lib';\nit('b', () => expect(beta).toBe(2));\n",
+};
+
+describe('related-suites', () => {
+  it('selects the suite of the one name changed and one barrel suite, not every suite of the barrel', () => {
+    const files = {
+      ...BARREL,
+      'src/__tests__/alphaToo.test.ts': "import { alpha } from '@/lib';\nit('a2', () => alpha);\n",
+      'src/__tests__/alphaThree.test.ts':
+        "import { alpha } from '@/lib';\nit('a3', () => alpha);\n",
+    };
+    const { suites, stderr } = select(files, ['src/lib/beta.ts']);
+    expect(stderr).toBe('');
+    expect(suites).toContain('src/__tests__/beta.test.ts');
+    // The second suite is the one barrel suite, so a module that throws on load is still met.
+    expect(suites).toHaveLength(2);
+    expect(suites.filter((s) => s.includes('alpha'))).toHaveLength(1);
+  });
+
+  it('adds the barrel suite with the smallest closure when no suite names the changed module', () => {
+    const files = {
+      ...BARREL,
+      'src/lib/gamma.ts': 'export const gamma = 3;\n',
+      'src/lib/index.ts': `${BARREL['src/lib/index.ts']}export { gamma } from './gamma';\n`,
+      'src/__tests__/heavy.test.ts':
+        "import { alpha } from '@/lib';\nimport { beta } from '@/lib';\n",
+    };
+    const { suites } = select(files, ['src/lib/gamma.ts']);
+    expect(suites).toEqual(['src/__tests__/alpha.test.ts']);
+  });
+
+  it('selects the suite of a module that another reaches only through require() in a function', () => {
+    const files = {
+      'src/late.ts': 'export const late = 1;\n',
+      'src/user.ts': "export function use() { return require('./late').late; }\n",
+      'src/__tests__/user.test.ts': "import { use } from '../user';\nit('u', () => use());\n",
+    };
+    expect(select(files, ['src/late.ts']).suites).toEqual(['src/__tests__/user.test.ts']);
+  });
+
+  it('selects nothing for a module imported only as a type', () => {
+    const files = {
+      'src/shape.ts': 'export type Shape = { sides: number };\n',
+      'src/__tests__/shape.test.ts':
+        "import type { Shape } from '../shape';\nimport { type Shape as S2 } from '../shape';\nit('s', () => {});\n",
+    };
+    expect(select(files, ['src/shape.ts']).suites).toEqual([]);
+  });
+
+  it('selects the suite that mocks a module without importing it', () => {
+    const files = {
+      'src/net.ts': 'export const net = 1;\n',
+      'src/__tests__/net.test.ts': "jest.mock('../net');\nit('n', () => {});\n",
+    };
+    expect(select(files, ['src/net.ts']).suites).toEqual(['src/__tests__/net.test.ts']);
+  });
+
+  it('reaches a module through a namespace import of its barrel', () => {
+    const files = {
+      ...BARREL,
+      'src/__tests__/all.test.ts': "import * as lib from '@/lib';\nit('x', () => lib);\n",
+    };
+    const { suites } = select(files, ['src/lib/alpha.ts']);
+    expect(suites).toEqual(['src/__tests__/all.test.ts', 'src/__tests__/alpha.test.ts']);
+  });
+});

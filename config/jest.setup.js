@@ -44,6 +44,8 @@ beforeEach(startOnFixedDay);
 
 // Jest setup file
 
+require('./jest.network').install();
+
 require('./jest.nativeMocks');
 
 // The React Native preset reports a font scale of 2, which puts every layout

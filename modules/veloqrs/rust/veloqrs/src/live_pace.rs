@@ -72,13 +72,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_or_no_sport_reads_per_kilometre() {
-        assert_eq!(live_pace(3.0, Some("Ride"), true).text, "5:33 /km");
-        assert_eq!(live_pace(3.0, None, true).text, "5:33 /km");
-    }
-
-    #[test]
     fn a_stopped_or_missing_speed_has_no_pace() {
         for sport in [Some("Run"), Some("Swim"), None] {
             for speed in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e-9] {

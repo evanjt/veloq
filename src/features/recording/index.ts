@@ -1,3 +1,13 @@
+import type { DataFieldType } from '@/features/recording/types';
+import type {
+  ActivityTypeSheetInput,
+  FieldPickerSheetInput,
+  RouteOverlaySheetInput,
+  StrengthSetSheetInput,
+} from '@/features/recording/lib/recordingSheetInputs';
+import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
+
+export { crashRideSource } from './lib/crashRideSource';
 export {
   ActivityStatsCard,
   BatteryOptimisationNudge,
@@ -152,3 +162,13 @@ export {
 export { StrengthImportSheet } from './components/StrengthImportSheet';
 export { StrengthSetSheet } from './screens/StrengthSetSheet';
 export { RecordingDataFieldsScreen } from './screens/RecordingDataFieldsScreen';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/activity-type': { input: ActivityTypeSheetInput; result: ActivityType };
+    'sheets/field-picker': { input: FieldPickerSheetInput; result: DataFieldType };
+    'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
+    'sheets/strength-set': { input: StrengthSetSheetInput; result: true | number };
+  }
+}

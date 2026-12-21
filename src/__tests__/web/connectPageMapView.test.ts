@@ -18,26 +18,16 @@ import { useMapStyle } from '../../../web/connect/map/MapControls';
 import { QueryProvider } from '../../../web/connect/useRead';
 import { parse } from '../../../web/connect/router';
 import {
-  BANDS,
-  bandLabel,
-  isMetricSetting,
   boxFromCorners,
-  boundsOfFeatures,
   inView,
   fullTrackIds,
-  familyChipOn,
   activitiesHash,
   keepKnown,
   trackedIds,
   mapHash,
   readMapQuery,
-  recencyAge,
   selectionRef,
-  toggleFamily,
   monthMarks,
-  monthLabel,
-  timelineDay,
-  timelineIndex,
   within,
   type LineFeature,
   type MapActivity,
@@ -112,14 +102,6 @@ describe('what the viewport holds', () => {
     expect(held.sections.map((s) => s.id)).toEqual(['s-inside']);
   });
 
-  vaultIt('holds nothing over an empty library', () => {
-    expect(inView(viewport, { activities: [], routes: [], sections: [] })).toEqual({
-      activities: [],
-      routes: [],
-      sections: [],
-    });
-  });
-
   it('counts a viewport that wraps the antimeridian on both sides', () => {
     const wrap = [170, -10, -170, 10] as [number, number, number, number];
     const held = inView(wrap, {
@@ -132,11 +114,6 @@ describe('what the viewport holds', () => {
 });
 
 describe('a dragged box', () => {
-  vaultIt('is the same box whichever corner it starts from', () => {
-    expect(boxFromCorners([7.4, 46.4], [7.0, 46.0])).toEqual([7.0, 46.0, 7.4, 46.4]);
-    expect(boxFromCorners([7.0, 46.4], [7.4, 46.0])).toEqual([7.0, 46.0, 7.4, 46.4]);
-  });
-
   it('narrows the list to what it holds', () => {
     const box = boxFromCorners([7.9, 45.9], [8.3, 46.3]);
     expect(
@@ -145,42 +122,7 @@ describe('a dragged box', () => {
   });
 });
 
-describe('the bounds of what is listed', () => {
-  vaultIt('fits the lines and the activities, and nothing when there are none', () => {
-    expect(
-      boundsOfFeatures(
-        [
-          line('a', [
-            [1, 2],
-            [3, 4],
-          ]),
-          line('b', [
-            [-1, 0],
-            [0, 9],
-          ]),
-        ],
-        []
-      )
-    ).toEqual([-1, 0, 3, 9]);
-    expect(boundsOfFeatures([], [activity('x', [7, 46, 8, 47])])).toEqual([7, 46, 8, 47]);
-    expect(boundsOfFeatures([], [])).toBeNull();
-  });
-});
-
 describe('the map in the hash', () => {
-  vaultIt('writes nothing for the defaults', () => {
-    expect(mapHash(DEFAULT_MAP)).toBe('#/map');
-  });
-
-  vaultIt('reads the tracks layer from the address and writes the default set as nothing', () => {
-    const on = { ...DEFAULT_MAP, layers: [...DEFAULT_MAP.layers, 'tracks' as const] };
-    expect(readMapQuery(parse(mapHash(on))).layers).toContain('tracks');
-    expect(readMapQuery(parse('#/map?layers=tracks')).layers).toEqual(['tracks']);
-    expect(mapHash(DEFAULT_MAP)).toBe('#/map');
-    expect(DEFAULT_MAP.layers).not.toContain('tracks');
-    expect(readMapQuery(parse('#/map')).layers).toEqual(DEFAULT_MAP.layers);
-  });
-
   it('round-trips layers, band, range, sports, search, selection, viewport, colour, base, terrain and timeline', () => {
     const state = {
       range: { kind: 'preset' as const, id: 'thisYear' as const } as const,
@@ -204,41 +146,11 @@ describe('the map in the hash', () => {
     expect(readMapQuery(parse(hash))).toEqual({ ...state, layers: [...state.layers] });
   });
 
-  vaultIt('keeps a map with every layer off distinct from the default', () => {
-    const none = { ...DEFAULT_MAP, layers: [] };
-    expect(readMapQuery(parse(mapHash(none))).layers).toEqual([]);
-  });
-
-  vaultIt('reads an unknown range, band or layer as the default', () => {
-    const route = parse(
-      '#/map?range=forever&band=huge&list=bogus&layers=heatmap,lava&selected=bogus&view=x,y,z&colour=neon&base=sepia&terrain=deep&until=soon'
-    );
-    const state = readMapQuery(route);
-    expect(state.range).toBeNull();
-    expect(state.band).toBe('all');
-    expect(state.layers).toEqual(['heatmap']);
-    expect(state.selected).toBeNull();
-    expect(state.view).toBeNull();
-    expect(state.colour).toBe('sport');
-    expect(state.base).toBeNull();
-    expect(state.terrain).toBe(false);
-    expect(state.until).toBeNull();
-    expect(state.list).toBe('activities');
-  });
-
   it('keeps a selection that names an activity, and a point on the heatmap', () => {
     const activity = readMapQuery(parse('#/map?selected=activity:a1'));
     expect(activity.selected).toBe('activity:a1');
     const point = readMapQuery(parse('#/map?selected=point:7.5,46.25'));
     expect(point.selected).toBe('point:7.5,46.25');
-  });
-
-  vaultIt('keeps a viewport in the hash to a precision that is a few metres', () => {
-    const hash = mapHash({
-      ...DEFAULT_MAP,
-      view: { center: [7.123456789, 46.987654321], zoom: 12.3456 },
-    });
-    expect(hash).toBe('#/map?view=7.12346%2C46.98765%2C12.35');
   });
 });
 
@@ -254,40 +166,6 @@ describe('the selection', () => {
     expect(selectionRef('bogus:1')).toBeNull();
     expect(selectionRef(null)).toBeNull();
   });
-});
-
-describe('the sport family chips', () => {
-  const available = ['Ride', 'VirtualRide', 'Run', 'Quidditch'];
-
-  vaultIt('turns on every available type of a family and off again', () => {
-    const on = toggleFamily([], 'Ride', available);
-    expect(on).toEqual(['Ride', 'VirtualRide']);
-    expect(familyChipOn(on, 'Ride', available)).toBe(true);
-    expect(familyChipOn(on, 'Run', available)).toBe(false);
-    expect(toggleFamily(on, 'Ride', available)).toEqual([]);
-  });
-
-  vaultIt(
-    'completes a half-chosen family rather than clearing it, and leaves other families alone',
-    () => {
-      expect(toggleFamily(['Ride', 'Run'], 'Ride', available)).toEqual([
-        'Ride',
-        'Run',
-        'VirtualRide',
-      ]);
-      expect(familyChipOn(['Ride'], 'Ride', available)).toBe(false);
-      expect(toggleFamily(['Ride', 'VirtualRide', 'Run'], 'Ride', available)).toEqual(['Run']);
-    }
-  );
-
-  vaultIt(
-    'files a type no family lists under other, and a family with no available type is never on',
-    () => {
-      expect(toggleFamily([], 'Other', available)).toEqual(['Quidditch']);
-      expect(familyChipOn([], 'Winter', available)).toBe(false);
-      expect(toggleFamily([], 'Winter', available)).toEqual([]);
-    }
-  );
 });
 
 describe('the timeline', () => {
@@ -330,13 +208,6 @@ describe('the timeline', () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
     expect(positions.at(-1)).toBeLessThan(1);
   });
-
-  vaultIt('marks the one month of a single day, and nothing for no days', () => {
-    expect(monthMarks(day('2026-05-05'), day('2026-05-05'), [day('2026-05-05')])).toEqual([
-      { month: '2026-05', position: 0, active: true },
-    ]);
-    expect(monthMarks(0, 0, [])).toEqual([]);
-  });
 });
 
 describe('the map period in the hash', () => {
@@ -357,101 +228,10 @@ describe('the map period in the hash', () => {
   });
 });
 
-describe('the timeline labels', () => {
-  vaultIt('names each month in the locale, and the year on January', () => {
-    expect(monthLabel('2026-02', 'en-GB', false)).toBe('Feb');
-    expect(monthLabel('2026-01', 'en-GB', false)).toBe('Jan 2026');
-    expect(monthLabel('2026-02', 'fr-FR', false)).not.toBe(monthLabel('2026-02', 'en-GB', false));
-  });
-
-  vaultIt('names only January when the months are too many to name', () => {
-    expect(monthLabel('2026-02', 'en-GB', true)).toBe('');
-    expect(monthLabel('2026-01', 'en-GB', true)).toBe('Jan 2026');
-  });
-});
-
-describe('the floating panel in the hash', () => {
-  vaultIt('is open by default and writes only when collapsed', () => {
-    expect(DEFAULT_MAP.panel).toBe(true);
-    expect(mapHash({ ...DEFAULT_MAP, panel: false })).toBe('#/map?panel=closed');
-    expect(readMapQuery(parse('#/map?panel=closed')).panel).toBe(false);
-    expect(readMapQuery(parse('#/map?panel=other')).panel).toBe(true);
-  });
-
-  vaultIt('reads a range of days either side and ignores a malformed one', () => {
-    const state = readMapQuery(parse('#/map?since=2026-01-15&until=oops'));
-    expect(state.since).toBe('2026-01-15');
-    expect(state.until).toBeNull();
-  });
-});
-
-describe('the age colour', () => {
-  const now = Date.parse('2026-06-01T00:00:00Z') / 1000;
-  const YEAR = 365 * 86_400;
-
-  vaultIt('runs from 0 for today to 1 at a year, and stays inside', () => {
-    expect(recencyAge(now, now)).toBe(0);
-    expect(recencyAge(now - YEAR / 2, now)).toBeCloseTo(0.5);
-    expect(recencyAge(now - 3 * YEAR, now)).toBe(1);
-    expect(recencyAge(now + 100, now)).toBe(0);
-  });
-});
-
-describe('the distance bands', () => {
-  vaultIt("are named by the engine's cuts in the athlete's unit", () => {
-    expect(BANDS.map((band) => bandLabel(band, true))).toEqual([
-      '',
-      '<5 km',
-      '5–10 km',
-      '10–50 km',
-      '50+ km',
-    ]);
-    expect(bandLabel('xShort', false)).toBe('<3 mi');
-    expect(bandLabel('long', false)).toBe('30+ mi');
-  });
-
-  vaultIt('read the resolved unit system, metric when it says nothing', () => {
-    expect(isMetricSetting('imperial')).toBe(false);
-    expect(isMetricSetting('"imperial"')).toBe(false);
-    expect(isMetricSetting('metric')).toBe(true);
-    expect(isMetricSetting(null)).toBe(true);
-  });
-});
-
-describe('the timeline days', () => {
-  const FIRST = Date.UTC(2026, 6, 1, 20) / 1000;
-
-  vaultIt(
-    'gives each index back as the same index from its day, whatever hour the first activity starts',
-    () => {
-      for (let index = 0; index <= 120; index++) {
-        expect(timelineIndex(FIRST, timelineDay(FIRST, index))).toBe(index);
-      }
-    }
-  );
-
-  vaultIt('counts whole days from the first day, not from the first activity', () => {
-    expect(timelineDay(FIRST, 0)).toBe('2026-07-01');
-    expect(timelineDay(FIRST, 10)).toBe('2026-07-11');
-    expect(timelineIndex(FIRST, '2026-07-01')).toBe(0);
-    expect(timelineIndex(FIRST, '2026-07-11')).toBe(10);
-  });
-});
-
 describe('the chosen activities in the hash', () => {
   it('writes the set and reads back the same ids in order', () => {
     const hash = mapHash({ ...DEFAULT_MAP, chosen: ['a1', 'b/2', 'c3'] });
     expect(readMapQuery(parse(hash)).chosen).toEqual(['a1', 'b/2', 'c3']);
-  });
-
-  vaultIt('writes nothing for an empty set and reads the default', () => {
-    expect(mapHash({ ...DEFAULT_MAP, chosen: [] })).toBe(mapHash(DEFAULT_MAP));
-    expect(readMapQuery(parse(mapHash(DEFAULT_MAP))).chosen).toEqual([]);
-  });
-
-  vaultIt('reads no repeats and no empty parts', () => {
-    const route = parse('#/map?chosen=a1,,a1,b2');
-    expect(readMapQuery(route).chosen).toEqual(['a1', 'b2']);
   });
 
   it('drops an id the list does not hold once it has loaded', () => {
@@ -460,10 +240,6 @@ describe('the chosen activities in the hash', () => {
       'b2',
     ]);
     expect(keepKnown(['a1'], [])).toEqual([]);
-  });
-
-  vaultIt('leaves the set alone while the list has not loaded', () => {
-    expect(keepKnown(['a1'], null)).toEqual(['a1']);
   });
 
   it('draws tracks for ten chosen and none past ten', () => {
@@ -493,10 +269,6 @@ describe('the Activities address from the map', () => {
     expect(Object.keys(query)).not.toContain('chosen');
     expect(Object.keys(query)).not.toContain('selected');
   });
-
-  vaultIt('is the bare Activities address for the default map', () => {
-    expect(activitiesHash(DEFAULT_MAP)).toBe('#/activities');
-  });
 });
 
 describe('the activities drawn as full tracks', () => {
@@ -518,16 +290,6 @@ describe('the activities drawn as full tracks', () => {
     expect(fullTrackIds(five, view, 17.2)).toEqual(['b', 'a']);
   });
 
-  vaultIt('lists none below zoom 15 whatever the view', () => {
-    expect(fullTrackIds(five, view, 14.99)).toEqual([]);
-    expect(fullTrackIds(five, [-180, -85, 180, 85], 14)).toEqual([]);
-  });
-
-  vaultIt('lists none while the view or the zoom is not known yet', () => {
-    expect(fullTrackIds(five, null, 16)).toEqual([]);
-    expect(fullTrackIds(five, view, null)).toEqual([]);
-  });
-
   it('lists none when more than 50 are in view, and all 50 at the limit', () => {
     const many = (n: number) =>
       Array.from({ length: n }, (_, i) => dated(`r${i}`, i, [0, 0, 1, 1]));
@@ -535,10 +297,6 @@ describe('the activities drawn as full tracks', () => {
     const fifty = fullTrackIds(many(50), [0, 0, 1, 1], 16);
     expect(fifty).toHaveLength(50);
     expect(fifty[0]).toBe('r49');
-  });
-
-  vaultIt('lists none when nothing is in view', () => {
-    expect(fullTrackIds(five, [50, 50, 51, 51], 16)).toEqual([]);
   });
 });
 

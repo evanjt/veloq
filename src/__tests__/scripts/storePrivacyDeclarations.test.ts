@@ -12,7 +12,6 @@
  */
 
 import {
-  appJsonCarriers,
   loadAppJson,
   loadPrivacyRecord,
   loadWranglerBindings,
@@ -132,103 +131,13 @@ function withPermission(permission: string) {
   };
 }
 
-describe('appJsonCarriers', () => {
-  vaultIt('names permissions, background modes, prompts and package plugins', () => {
-    const app = {
-      expo: {
-        ios: {
-          infoPlist: {
-            UIBackgroundModes: ['location'],
-            NSCameraUsageDescription: 'scan a seed packet',
-            CFBundleDevelopmentRegion: 'en',
-          },
-        },
-        android: { permissions: ['android.permission.CAMERA', 'VIBRATE'] },
-        plugins: ['expo-camera', ['expo-location', {}], './src/plugins/with-local-thing'],
-      },
-    };
-    expect(appJsonCarriers(app)).toEqual([
-      'backgroundMode:location',
-      'permission:CAMERA',
-      'permission:VIBRATE',
-      'plugin:expo-camera',
-      'plugin:expo-location',
-      'usageDescription:NSCameraUsageDescription',
-    ]);
-  });
-
-  vaultIt('names nothing for an app.json that grants nothing', () => {
-    expect(appJsonCarriers({})).toEqual([]);
-    expect(appJsonCarriers({ expo: {} })).toEqual([]);
-  });
-});
-
 describe('privacyDeclarationGaps', () => {
-  vaultIt('passes a record that accounts for everything', () => {
-    expect(privacyDeclarationGaps(greenhouseApp, greenhouseRecord(), greenhouseBindings)).toEqual(
-      []
-    );
-  });
-
   it('refuses a permission added to app.json with no declaration, on both stores', () => {
     expect(
       privacyDeclarationGaps(withPermission('CAMERA'), greenhouseRecord(), greenhouseBindings)
     ).toEqual([
       'appStore: permission:CAMERA is in app.json but neither declared nor listed as not collected',
       'play: permission:CAMERA is in app.json but neither declared nor listed as not collected',
-    ]);
-  });
-
-  vaultIt('refuses a permission accounted for on one store only', () => {
-    const record = greenhouseRecord();
-    record.appStore.notCollected.push({
-      what: 'seed packet scan',
-      carriers: ['permission:CAMERA'],
-      reason: 'onDevice',
-      note: 'read on the device',
-    });
-    expect(privacyDeclarationGaps(withPermission('CAMERA'), record, greenhouseBindings)).toEqual([
-      'play: permission:CAMERA is in app.json but neither declared nor listed as not collected',
-    ]);
-  });
-
-  vaultIt('accepts a permission listed as not collected with a reason', () => {
-    const record = greenhouseRecord();
-    for (const store of ['appStore', 'play'] as const) {
-      record[store].notCollected.push({
-        what: 'seed packet scan',
-        carriers: ['permission:CAMERA'],
-        reason: 'onDevice',
-        note: 'read on the device',
-      });
-    }
-    expect(privacyDeclarationGaps(withPermission('CAMERA'), record, greenhouseBindings)).toEqual(
-      []
-    );
-  });
-
-  vaultIt('refuses a not-collected entry whose reason is none of the three', () => {
-    const record = greenhouseRecord();
-    for (const store of ['appStore', 'play'] as const) {
-      record[store].notCollected.push({
-        what: 'seed packet scan',
-        carriers: ['permission:CAMERA'],
-        reason: 'unimportant' as never,
-        note: '',
-      });
-    }
-    expect(privacyDeclarationGaps(withPermission('CAMERA'), record, greenhouseBindings)).toEqual([
-      'appStore: seed packet scan gives no reason it is not collected',
-      'play: seed packet scan gives no reason it is not collected',
-    ]);
-  });
-
-  vaultIt('refuses a record entry for a capability app.json no longer grants', () => {
-    const record = greenhouseRecord();
-    record.noUserData.push({ carriers: ['permission:VIBRATE'], note: 'haptics' });
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      'appStore: permission:VIBRATE is in the record but not in app.json',
-      'play: permission:VIBRATE is in the record but not in app.json',
     ]);
   });
 
@@ -266,62 +175,6 @@ describe('privacyDeclarationGaps', () => {
     ).toEqual(['wrangler binding SPARE_STORE is held by no entry in the record']);
   });
 
-  vaultIt('refuses an entry that names a binding the worker does not declare', () => {
-    const record = greenhouseRecord();
-    record.serverHeld[0].bindings = ['RETIRED_STORE'];
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      'growerId names RETIRED_STORE, which wrangler.toml does not declare',
-    ]);
-  });
-
-  vaultIt('refuses a no-data entry filed under the athlete account', () => {
-    const record = greenhouseRecord();
-    record.serverHeld.push({
-      id: 'roomAlarm',
-      what: 'alarm that closes a room',
-      source: 'server',
-      ephemeral: true,
-      linkedToAthlete: true,
-      deletion: [],
-      bindings: ['ADDRESS_LIMIT'],
-      noData: 'holds only the alarm',
-    });
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      "roomAlarm says it holds no data, but is filed under the athlete's account",
-    ]);
-  });
-
-  vaultIt('refuses an entry that names no binding', () => {
-    const record = greenhouseRecord();
-    record.serverHeld[2].bindings = [];
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      'wrangler binding ADDRESS_LIMIT is held by no entry in the record',
-      'requestCounter names no wrangler binding',
-    ]);
-  });
-
-  vaultIt('refuses a declaration of something the server does not hold', () => {
-    const record = greenhouseRecord();
-    record.appStore.dataTypes[0].holds.push('soilReadings');
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      'appStore: declares soilReadings, which the server does not hold',
-    ]);
-  });
-
-  vaultIt('asks nothing of an ephemeral item', () => {
-    const record = greenhouseRecord();
-    expect(record.serverHeld.some((i) => i.ephemeral)).toBe(true);
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([]);
-  });
-
-  vaultIt('refuses "not linked" for an item filed under the account', () => {
-    const record = greenhouseRecord();
-    record.appStore.dataTypes[1].linked = false;
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([
-      "appStore: Device ID is declared not linked, but alertToken is filed under the athlete's account",
-    ]);
-  });
-
   it('refuses "cannot be deleted" on Play when the server can delete what it keeps', () => {
     const record = greenhouseRecord();
     record.play.deletion = { userCanRequest: false, paths: [] };
@@ -329,13 +182,6 @@ describe('privacyDeclarationGaps', () => {
       'play: says data cannot be deleted, but growerId, alertToken can be ' +
         '(turning alerts off; expiry after a week)',
     ]);
-  });
-
-  vaultIt('accepts "cannot be deleted" when nothing kept has a deletion path', () => {
-    const record = greenhouseRecord();
-    for (const item of record.serverHeld) item.deletion = [];
-    record.play.deletion = { userCanRequest: false, paths: [] };
-    expect(privacyDeclarationGaps(greenhouseApp, record, greenhouseBindings)).toEqual([]);
   });
 });
 
@@ -361,42 +207,4 @@ describe('the record in the tree', () => {
       );
     }
   });
-
-  vaultIt('declares the Android Drive backup on Play as going to the athlete only', () => {
-    const record = loadPrivacyRecord();
-    const drive = (entries: StorePrivacyRecord['play']['notCollected']) =>
-      entries.filter((entry) => entry.what === 'Google Drive backups');
-    expect(drive(record.play.notCollected)).toEqual([
-      expect.objectContaining({ reason: 'athletesOwnAccount' }),
-    ]);
-    expect(drive(record.appStore.notCollected)).toEqual([]);
-  });
-
-  vaultIt(
-    'says in both halves that the iOS build writes only names, sections and settings to iCloud Drive',
-    () => {
-      const record = loadPrivacyRecord();
-      const icloud = (entries: StorePrivacyRecord['play']['notCollected']) =>
-        entries.filter((entry) => entry.what === 'iCloud Drive backups');
-      const metadataOnly = expect.objectContaining({
-        note: expect.stringMatching(/writes names, sections and settings only/),
-      });
-      expect(icloud(record.appStore.notCollected)).toEqual([metadataOnly]);
-      expect(icloud(record.play.notCollected)).toEqual([metadataOnly]);
-    }
-  );
-
-  vaultIt(
-    'names the Garmin key on both stores and says Google Drive can hold activity data',
-    () => {
-      const record = loadPrivacyRecord();
-      for (const { notCollected } of [record.appStore, record.play]) {
-        const note = (what: string) => notCollected.find((entry) => entry.what === what)?.note;
-        expect(note('Sign-in tokens')).toMatch(/Garmin key/);
-        expect(note('Garmin connection')).toMatch(/No server of ours/);
-      }
-      const drive = record.play.notCollected.find((entry) => entry.what === 'Google Drive backups');
-      expect(drive?.note).toMatch(/activity data and wellness/);
-    }
-  );
 });

@@ -10,8 +10,8 @@ import { Platform } from 'react-native';
 import { getPlatformAppStorageStats } from '@/shared/native/appStorageStats';
 import { basemapStore } from '@/shared/native/basemapStore';
 import { getRouteDbPath } from '@/shared/native/engine';
-import { readHeatmapTilesCacheSize } from '@/features/maps/lib/heatmapTiles';
-import { getTerrainPreviewCacheSize } from '@/features/maps/lib/storage/terrainPreviewCache';
+import { EXPORTS_DIR, RESTORES_DIR, READ_BACKS_DIR } from './cacheFiles';
+import { lifecycle } from '@/shared/app/lifecycleSteps';
 
 // =============================================================================
 // Routes Database Size (Rust SQLite)
@@ -27,7 +27,7 @@ function routesDbPath(): string | null {
 /**
  * Get the size of a single file, returning 0 if it doesn't exist.
  */
-async function getFileSize(path: string): Promise<number> {
+export async function getFileSize(path: string): Promise<number> {
   try {
     const info = await FileSystem.getInfoAsync(path);
     if (info.exists && 'size' in info) {
@@ -75,6 +75,24 @@ async function flatDirectorySize(dir: string): Promise<number> {
   return sizes.reduce((total, size) => total + size, 0);
 }
 
+/** Bytes in the cache files whose names start with one of `prefixes`. */
+export async function cacheFilesSizeByPrefix(
+  cache: string | null,
+  prefixes: string[]
+): Promise<number> {
+  if (!cache) return 0;
+  // empty-on-error: an unreadable cache holds no files this figure can count.
+  const names = await FileSystem.readDirectoryAsync(cache).catch(() => [] as string[]);
+  const kept = names.filter((name) => prefixes.some((prefix) => name.startsWith(prefix)));
+  return sum(await Promise.all(kept.map((name) => getFileSize(`${cache}${name}`))));
+}
+
+/** Bytes the features hold in the library copies and share files, which only they can name. */
+async function ownedFilesSize(cacheDir: string | null): Promise<number> {
+  const owned = await lifecycle.size.athleteFiles.collect<number | null>(0, { cacheDir });
+  return sum(owned.map((n) => n || 0));
+}
+
 /**
  * The copies of the library and the backups kept beside it: the quarantined
  * and displaced databases with their sidecars, the backup directory older
@@ -84,23 +102,7 @@ async function flatDirectorySize(dir: string): Promise<number> {
 async function athleteFilesSize(): Promise<number> {
   const documents = FileSystem.documentDirectory;
   const cache = FileSystem.cacheDirectory;
-  const dbPath = getRouteDbPath();
-  // Required lazily: the sidecar module reaches the native module at import.
-  const { setAsideCopies } =
-    require('@/features/settings/lib/backup/databaseSidecars') as typeof import('@/features/settings/lib/backup/databaseSidecars');
-  const { SHARE_COPY_PREFIX, AUTOBACKUP_SNAPSHOT_PREFIX } =
-    require('@/features/settings/lib/autobackup/backends/localBackend') as typeof import('@/features/settings/lib/autobackup/backends/localBackend');
-  const { EXPORTS_DIR, RESTORES_DIR, READ_BACKS_DIR } =
-    require('@/shared/storage/cacheFiles') as typeof import('@/shared/storage/cacheFiles');
-
-  const reads: Promise<number>[] = [];
-  if (dbPath !== null) {
-    reads.push(
-      setAsideCopies(dbPath)
-        .then((uris) => Promise.all(uris.map(getFileSize)))
-        .then(sum)
-    );
-  }
+  const reads: Promise<number>[] = [ownedFilesSize(cache ?? null)];
   if (documents) {
     reads.push(
       flatDirectorySize(`${documents}backups/`),
@@ -112,20 +114,6 @@ async function athleteFilesSize(): Promise<number> {
       flatDirectorySize(`${cache}${EXPORTS_DIR}`),
       flatDirectorySize(`${cache}${RESTORES_DIR}`),
       flatDirectorySize(`${cache}${READ_BACKS_DIR}`)
-    );
-    reads.push(
-      FileSystem.readDirectoryAsync(cache)
-        .catch(() => [] as string[])
-        .then((names) =>
-          Promise.all(
-            names
-              .filter(
-                (n) => n.startsWith(SHARE_COPY_PREFIX) || n.startsWith(AUTOBACKUP_SNAPSHOT_PREFIX)
-              )
-              .map((n) => getFileSize(`${cache}${n}`))
-          )
-        )
-        .then(sum)
     );
   }
   return sum(await Promise.all(reads));
@@ -175,9 +163,8 @@ async function platformStorageTotal(): Promise<number | null> {
 export async function getBucketedStorageSize(): Promise<number> {
   const sizes = await Promise.all([
     bucketSize(estimateRoutesDatabaseSize),
-    bucketSize(readHeatmapTilesCacheSize),
     bucketSize(() => basemapStore().getCacheSize()),
-    bucketSize(getTerrainPreviewCacheSize),
+    ...(await lifecycle.size.buckets.collect<number | null>(0)).map((n) => n || 0),
     getAthleteFilesSize(),
   ]);
   return sizes.reduce((total, size) => total + size, 0);

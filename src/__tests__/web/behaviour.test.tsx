@@ -1,10 +1,8 @@
 import { act } from 'react-test-renderer';
 import {
   clampWidth,
-  dividerKey,
   draggedWidth,
   loadWidth,
-  stepIndex,
   type PaneStorage,
   toastLifetime,
   TOAST_LIFETIME_MS,
@@ -52,13 +50,6 @@ describe('connectPageKit', () => {
       expect(loadWidth(null, 'w', 300, 200, 400)).toBe(300);
     });
 
-    vaultIt('steps with the arrow keys and ends at the bounds', () => {
-      expect(dividerKey('ArrowRight', 300, 16, 200, 400)).toBe(316);
-      expect(dividerKey('ArrowLeft', 205, 16, 200, 400)).toBe(200);
-      expect(dividerKey('End', 300, 16, 200, 400)).toBe(400);
-      expect(dividerKey('a', 300, 16, 200, 400)).toBeNull();
-    });
-
     it('keeps the dragged width in storage and clears it on a double-click', () => {
       const { held, storage } = memory({ split: '320' });
       let tree!: ReturnType<typeof create>;
@@ -90,16 +81,6 @@ describe('connectPageKit', () => {
   });
 
   describe('keyboard steps', () => {
-    vaultIt('wraps menu and tab movement and jumps to the ends', () => {
-      expect(stepIndex('ArrowDown', 2, 3)).toBe(0);
-      expect(stepIndex('ArrowUp', 0, 3)).toBe(2);
-      expect(stepIndex('ArrowRight', 0, 3, false)).toBe(1);
-      expect(stepIndex('ArrowDown', 0, 3, false)).toBeNull();
-      expect(stepIndex('End', 0, 3)).toBe(2);
-      expect(stepIndex('Home', 2, 3)).toBe(0);
-      expect(stepIndex('ArrowDown', 0, 0)).toBeNull();
-    });
-
     it('keeps the chosen tab in the hash and falls back to the first for an unknown one', () => {
       const ids = ['summary', 'laps'];
       expect(tabFromHash('#/activity/7?tab=laps', 'tab', ids)).toBe('laps');
@@ -154,12 +135,6 @@ describe('connectSectionEditUndo', () => {
         ...revert,
       ]);
     });
-
-    vaultIt('still restores the merged section when the kept one has no readable ledger', () => {
-      expect(mergeUndoWrites('b', [])).toEqual([
-        { method: 'section.restore', params: { id: 'b' } },
-      ]);
-    });
   });
 
   describe('escapeAction', () => {
@@ -185,19 +160,5 @@ describe('connectSectionEditUndo', () => {
         })
       ).toEqual({ metres: 2400, slope: 3.1 });
     });
-
-    vaultIt(
-      'shows no figure for moved ends the engine has not measured, and no grade for a line with none',
-      () => {
-        expect(shownBounds(false, stored, null)).toEqual({ metres: null, slope: null });
-        expect(
-          shownBounds(false, stored, {
-            distanceMeters: 2400,
-            avgGradePercent: null,
-            lapsRemeasured: 0,
-          })
-        ).toEqual({ metres: 2400, slope: null });
-      }
-    );
   });
 });

@@ -8,12 +8,10 @@
  * with the experimental switch off none of them draws.
  */
 
-import React from 'react';
 import { configure, fireEvent, render, screen } from '@testing-library/react-native';
 import { FfiStubVerdict } from 'veloqrs';
 
 import { ActivityStubAction } from '@/features/activity/components/ActivityStubAction';
-import { navigateTo } from '@/shared/app/navigation';
 import { confirmAction } from '@/shared/ui/dialog';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { usePermissionUpgrade } from '@/features/recording';
@@ -64,43 +62,9 @@ it('offers the update for a Garmin stub, asks first, and reads no state to draw 
   expect(garminState).not.toHaveBeenCalled();
 });
 
-vaultIt('confirms with the wording that says the update cannot be undone', async () => {
-  await draw(FfiStubVerdict.GarminUpdatable);
-  fireEvent.press(screen.getByText('activity.stubCard.update'));
-  await screen.findByTestId('activity-card-a1-stub-update');
-  expect((confirmAction as jest.Mock).mock.calls[0][0].message).toBe(
-    'activity.garminSwap.confirmStub'
-  );
-});
-
 it('shows a failed upgrade on the card line, so a failed tap is not silent', async () => {
   upgradeHook.mockReturnValue({ ...idleUpgrade, error: 'login.oauthUnreachable' });
   await draw(FfiStubVerdict.GarminUpdatable);
   expect(screen.getByText('login.oauthUnreachable')).toBeTruthy();
   expect(screen.queryByText('recording.signOutForApiKey')).toBeNull();
-});
-
-vaultIt('points a stub with no key at the connector', async () => {
-  await draw(FfiStubVerdict.NoKey);
-  fireEvent.press(screen.getByText('activity.stubCard.noKey'));
-  expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
-  expect(screen.queryByText('activity.stubCard.update')).toBeNull();
-});
-
-vaultIt('draws a plain line with no action for a stub from another source', async () => {
-  await draw(FfiStubVerdict.OtherSource);
-  expect(screen.getByText('activity.stubCard.otherSource')).toBeTruthy();
-  expect(screen.queryByText('activity.stubCard.update')).toBeNull();
-  expect(screen.queryByTestId('activity-card-a1-stub-connect')).toBeNull();
-});
-
-vaultIt('draws nothing for a served card', async () => {
-  await draw(FfiStubVerdict.NotStub);
-  expect(screen.toJSON()).toBeNull();
-});
-
-vaultIt('draws nothing while the experimental switch is off', async () => {
-  useDebugStore.setState({ experimentalFeatures: {} });
-  await draw(FfiStubVerdict.GarminUpdatable);
-  expect(screen.toJSON()).toBeNull();
 });

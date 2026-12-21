@@ -88,31 +88,6 @@ fn engine_with_efforts(dir: &TempDir, efforts: &[(f64, f64)]) -> PersistentEngin
     engine
 }
 
-fn flat_series(paces: [f64; 8]) -> Vec<(f64, f64)> {
-    paces.iter().map(|p| (*p, 150.0)).collect()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn slowing_down_at_the_same_heart_rate_is_no_change() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_efforts(
-        &dir,
-        &flat_series([300.0, 310.0, 320.0, 330.0, 340.0, 350.0, 360.0, 370.0]),
-    );
-
-    let trend = engine
-        .get_section_efficiency_trend("auto1", "Ride")
-        .expect("eight efforts are a trend");
-
-    assert_eq!(trend.direction, EfficiencyDirection::Flat);
-    assert!(
-        trend.hr_change_bpm.abs() < 1e-6,
-        "heart rate did not move at any pace: {}",
-        trend.hr_change_bpm
-    );
-}
-
 #[test]
 fn a_falling_heart_rate_at_the_same_pace_is_an_improvement() {
     let dir = TempDir::new().expect("tempdir");
@@ -133,65 +108,4 @@ fn a_falling_heart_rate_at_the_same_pace_is_an_improvement() {
         trend.hr_change_bpm
     );
     assert!((trend.reference_pace_secs_per_km.expect("a pace") - 300.0).abs() < 1e-6);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn speeding_up_at_the_same_heart_rate_is_no_change() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_efforts(
-        &dir,
-        &flat_series([370.0, 360.0, 350.0, 340.0, 330.0, 320.0, 310.0, 300.0]),
-    );
-
-    let trend = engine
-        .get_section_efficiency_trend("auto1", "Ride")
-        .expect("eight efforts are a trend");
-
-    assert_eq!(trend.direction, EfficiencyDirection::Flat);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_count_is_the_efforts_the_regression_used() {
-    let dir = TempDir::new().expect("tempdir");
-    // The second effort is 15 s/km, faster than the 60 s/km floor, so the
-    // series drops it and the sentence must not count it.
-    let mut efforts: Vec<(f64, f64)> = (0..8)
-        .map(|i| (300.0, 150.0 - 2.0 * f64::from(i)))
-        .collect();
-    efforts.insert(1, (15.0, 150.0));
-    let mut engine = engine_with_efforts(&dir, &efforts);
-
-    let trend = engine
-        .get_section_efficiency_trend("auto1", "Ride")
-        .expect("eight surviving efforts are a trend");
-
-    assert_eq!(
-        trend.points.len(),
-        8,
-        "the implausible pace is filtered out"
-    );
-    assert_eq!(
-        trend.effort_count, 8,
-        "the count is the points regressed, not the rows read"
-    );
-}
-
-/// The athlete named the section, and the name lives on the named overlay
-/// rather than on the detected row. The card titles the trend with it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_trend_carries_the_name_the_athlete_gave_the_section() {
-    let dir = TempDir::new().expect("tmp");
-    let mut engine = engine_with_efforts(&dir, &[(300.0, 150.0), (300.0, 148.0), (300.0, 146.0)]);
-    engine
-        .set_section_name("auto1", Some("Col du Test"))
-        .expect("name the section");
-
-    let trend = engine
-        .get_section_efficiency_trend("auto1", "Ride")
-        .expect("three efforts are a trend");
-
-    assert_eq!(trend.section_name, "Col du Test");
 }

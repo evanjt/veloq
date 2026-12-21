@@ -7,7 +7,6 @@
  * live screen stores it: the field lands in that tile, a field already shown
  * elsewhere swaps places, and a dismissed picker changes nothing.
  */
-import React from 'react';
 import { StyleSheet } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ReactTestInstance } from 'react-test-renderer';
@@ -79,29 +78,6 @@ beforeEach(async () => {
 });
 
 describe('recording settings tile order', () => {
-  vaultIt('lists every tile of each mode in order', async () => {
-    const view = await render(<RecordingDataFieldsScreen />);
-    const gps = ['speed', 'distance', 'heartrate', 'power'];
-    gps.forEach((field, index) => {
-      const row = view.getByTestId(`settings-tile-gps-${index}`);
-      expect(within(row).getByText(`recording.fields.${field}`)).toBeTruthy();
-    });
-    expect(
-      within(view.getByTestId('settings-tile-indoor-3')).getByText('recording.fields.timer')
-    ).toBeTruthy();
-  });
-
-  vaultIt('opens the field picker on the tile with its current field', async () => {
-    const view = await render(<RecordingDataFieldsScreen />);
-    void fireEvent.press(view.getByTestId('settings-tile-gps-1'));
-    const pushed = mockPush.mock.calls.at(-1)[0];
-    expect(pushed.pathname).toBe('sheets/field-picker');
-    mockParams.request = pushed.params.request;
-    const sheet = await renderHook(() => useSheetRequest<'sheets/field-picker'>());
-    expect(sheet.result.current.input).toEqual({ selectedField: 'distance' });
-    await sheet.unmount();
-  });
-
   it('puts the chosen field in that tile and stores it', async () => {
     const view = await render(<RecordingDataFieldsScreen />);
     void fireEvent.press(view.getByTestId('settings-tile-gps-2'));
@@ -167,15 +143,6 @@ describe('recording settings tile order', () => {
       'power',
     ]);
     expect(await storedFields('gps')).toBeUndefined();
-  });
-
-  vaultIt('lists the default tiles of a mode the stored layout never named', async () => {
-    useRecordingPreferences.setState({ dataFields: { gps: ['speed'] } });
-    const view = await render(<RecordingDataFieldsScreen />);
-    ['heartrate', 'power', 'cadence', 'movingTime'].forEach((field, index) => {
-      const row = view.getByTestId(`settings-tile-indoor-${index}`);
-      expect(within(row).getByText(`recording.fields.${field}`)).toBeTruthy();
-    });
   });
 
   it('lists the tiles of the sport last recorded in a mode when no layout is stored', async () => {
@@ -287,36 +254,6 @@ describe('recording settings tile order', () => {
     expect(view.getByTestId('settings-cap-gps')).toBeTruthy();
     expect(view.getByTestId('settings-add-indoor')).toBeTruthy();
     expect(view.queryByTestId('settings-cap-indoor')).toBeNull();
-  });
-
-  vaultIt('states the instruction once for both modes', async () => {
-    const view = await render(<RecordingDataFieldsScreen />);
-    expect(view.getAllByTestId('data-fields-instruction')).toHaveLength(1);
-    expect(view.getAllByText('recording.tileOrderDescription')).toHaveLength(1);
-  });
-
-  vaultIt(
-    'puts Add in the mode header below the cap, with only the tiles in the grid',
-    async () => {
-      useRecordingPreferences.setState({ dataFields: { gps: ['speed', 'distance'] } });
-      const view = await render(<RecordingDataFieldsScreen />);
-      const header = view.getByTestId('data-fields-header-gps');
-      expect(within(header).getByTestId('settings-add-gps')).toBeTruthy();
-      const grid = view.getByTestId('data-fields-grid-gps');
-      expect(within(grid).queryByTestId('settings-add-gps')).toBeNull();
-      expect(within(grid).getByTestId('settings-tile-gps-1')).toBeTruthy();
-    }
-  );
-
-  vaultIt('fits the default four tiles of each mode in two rows', async () => {
-    const view = await render(<RecordingDataFieldsScreen />);
-    for (const mode of ['gps', 'indoor']) {
-      const grid = view.getByTestId(`data-fields-grid-${mode}`);
-      expect(within(grid).getAllByTestId(new RegExp(`^settings-tile-${mode}-\\d+$`))).toHaveLength(
-        4
-      );
-      expect(within(grid).queryByTestId(`settings-add-${mode}`)).toBeNull();
-    }
   });
 });
 

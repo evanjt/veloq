@@ -1,0 +1,20 @@
+# bug: a swim pace in yards is quoted over 100 m
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib units::
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/units.rs b/modules/veloqrs/rust/veloqrs/src/units.rs
+--- a/modules/veloqrs/rust/veloqrs/src/units.rs
++++ b/modules/veloqrs/rust/veloqrs/src/units.rs
+@@ -84,11 +84,8 @@
+     if !meters_per_second.is_finite() || meters_per_second <= 0.0 {
+         return None;
+     }
+-    let distance = if is_metric {
+-        100.0
+-    } else {
+-        YARDS_100_IN_METRES
+-    };
++    let distance = 100.0;
++    let _ = is_metric;
+     let total = js_round(distance / meters_per_second);
+     (total.is_finite() && total <= MAX_PACE_SECONDS).then_some(total)
+ }

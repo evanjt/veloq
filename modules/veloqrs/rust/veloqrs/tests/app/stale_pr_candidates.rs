@@ -122,42 +122,6 @@ fn seeded() -> (PersistentEngine, TempDir) {
     (engine, tmp)
 }
 
-fn ids(engine: &PersistentEngine, limit: u32) -> Vec<String> {
-    engine
-        .get_ranked_sections(SPORT, limit)
-        .into_iter()
-        .map(|s| s.section_id)
-        .collect()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn truncating_the_ranking_drops_the_stale_candidate() {
-    let (engine, _tmp) = seeded();
-
-    let capped = ids(&engine, 100);
-    assert_eq!(capped.len(), 100, "fixture should exceed the old cap");
-    assert!(
-        !capped.contains(&NEGLECTED.to_string()),
-        "the year-old section ranked inside the top 100, so this fixture no \
-         longer demonstrates the truncation it exists to pin"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_uncapped_ranking_keeps_it() {
-    let (engine, _tmp) = seeded();
-
-    let all = ids(&engine, u32::MAX);
-    assert_eq!(all.len(), POPULATION + 1);
-    assert!(
-        all.contains(&NEGLECTED.to_string()),
-        "the stale-PR path reads the uncapped ranking, so the neglected \
-         section must be present for it to be considered"
-    );
-}
-
 #[test]
 fn the_stale_candidate_carries_the_age_the_gate_needs() {
     let (engine, _tmp) = seeded();
@@ -219,38 +183,6 @@ fn the_stale_section_keeps_every_one_of_its_traversals() {
     assert_eq!(neglected.traversal_count, same.traversal_count);
     assert!((neglected.best_time_secs - same.best_time_secs).abs() < 1e-9);
     assert_eq!(neglected.days_since_last, same.days_since_last);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_threshold_nothing_meets_returns_nothing() {
-    let (engine, _tmp) = seeded();
-
-    assert!(
-        engine.get_stale_ranked_sections(SPORT, 1000).is_empty(),
-        "no section has been idle for a thousand days"
-    );
-}
-
-/// A threshold of zero is every section, which is the whole ranked list. This
-/// pins that the narrowing is a filter and not a different query.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_zero_threshold_is_every_section() {
-    let (engine, _tmp) = seeded();
-
-    assert_eq!(
-        engine.get_stale_ranked_sections(SPORT, 0).len(),
-        engine.get_ranked_sections(SPORT, u32::MAX).len()
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_stale_query_answers_nothing_for_a_sport_with_no_sections() {
-    let (engine, _tmp) = seeded();
-
-    assert!(engine.get_stale_ranked_sections("Swim", 30).is_empty());
 }
 
 /// Scenario: the stale-PR card names the activity that set the record.

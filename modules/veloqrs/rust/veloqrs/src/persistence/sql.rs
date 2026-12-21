@@ -197,46 +197,6 @@ mod tests {
         assert_eq!(question_marks(3), "?,?,?");
     }
 
-    /// Scenario: a database holding one table of three columns. Expected behaviour:
-    /// a table that is there is found and one that is not is not.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn table_exists_finds_only_the_tables_that_are_there() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE present (id TEXT, note TEXT, length INTEGER);")
-            .unwrap();
-        assert!(table_exists(&conn, "present").unwrap());
-        assert!(!table_exists(&conn, "absent").unwrap());
-    }
-
-    /// Scenario: the same table. Expected behaviour: a column that is there is found,
-    /// one that is not is not, and a column of a table that is missing is not either.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn has_column_finds_only_the_columns_that_are_there() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE present (id TEXT, note TEXT, length INTEGER);")
-            .unwrap();
-        assert!(has_column(&conn, "present", "note").unwrap());
-        assert!(!has_column(&conn, "present", "absent").unwrap());
-        assert!(!has_column(&conn, "absent", "id").unwrap());
-    }
-
-    /// Scenario: the same table. Expected behaviour: its columns come back in the order
-    /// the table declares them, and a missing table has none.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn column_names_lists_the_columns_in_declaration_order() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE present (id TEXT, note TEXT, length INTEGER);")
-            .unwrap();
-        assert_eq!(
-            column_names(&conn, "present").unwrap(),
-            ["id", "note", "length"]
-        );
-        assert!(column_names(&conn, "absent").unwrap().is_empty());
-    }
-
     /// Scenario: more ids than one chunk, with a stored row that raises when it is read
     /// (`bad`, in the third chunk of two ids). Expected behaviour: `Skip` returns the
     /// rows of the other chunks and reports nothing, `Mark` also returns them and

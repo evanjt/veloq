@@ -344,11 +344,13 @@ fn a_staged_upgrade_keeps_what_the_athlete_owns_and_ends_on_the_whole_cut() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_ordinary_detect_between_the_slice_and_the_second_pass_does_not_change_the_end() {
     staged_upgrade(true, false);
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_ordinary_detect_between_the_second_pass_and_the_drain_does_not_change_the_end() {
     staged_upgrade(false, true);
 }

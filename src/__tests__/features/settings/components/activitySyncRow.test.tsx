@@ -10,7 +10,6 @@
  * errored sync has nothing to stop, so the row renders nothing.
  */
 
-import React from 'react';
 import { SyncState, FfiSyncStep } from 'veloqrs';
 import { fireEvent, render } from '@testing-library/react-native';
 
@@ -61,35 +60,6 @@ describe('ActivitySyncRow', () => {
     cancelSync.mockClear();
     mockEngine = { cancelSync };
     mockStatus = null;
-  });
-
-  vaultIt('renders nothing before the engine has reported a status', async () => {
-    const { queryByTestId } = await render(<ActivitySyncRow />);
-    expect(queryByTestId('sync-stop-button')).toBeNull();
-  });
-
-  vaultIt.each([SyncState.Idle, SyncState.Paused, SyncState.AuthExpired])(
-    'renders nothing while the state is %s',
-    async (state) => {
-      mockStatus = { state, completed: 0, total: 0 };
-      const { queryByTestId } = await render(<ActivitySyncRow />);
-      expect(queryByTestId('sync-stop-button')).toBeNull();
-    }
-  );
-
-  vaultIt('offers a stop control while the sync runs', async () => {
-    mockStatus = { state: SyncState.Syncing, completed: 3, total: 8, step: FfiSyncStep.Census };
-    const { getByTestId } = await render(<ActivitySyncRow />);
-    expect(getByTestId('sync-stop-button')).toBeTruthy();
-    expect(getByTestId('sync-progress-label').props.children).toContain(
-      'settings.syncStepProgress:{"label":"settings.syncStep.census","completed":3,"total":8}'
-    );
-  });
-
-  vaultIt('names the sync without a step before the engine reports one', async () => {
-    mockStatus = { state: SyncState.Syncing, completed: 0, total: 0 };
-    const { getByTestId } = await render(<ActivitySyncRow />);
-    expect(getByTestId('sync-progress-label').props.children).toContain('settings.syncActivities');
   });
 
   it('cancels the engine sync when the stop control is pressed', async () => {

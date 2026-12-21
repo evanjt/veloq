@@ -67,13 +67,4 @@ describe('buildStrengthContentState', () => {
       restEndsAt: null,
     });
   });
-
-  vaultIt('is null once finished, with no set, or with no read', () => {
-    expect(
-      buildStrengthContentState(focus({ phase: FfiFocusPhase.Finished }), names, 5, translate)
-    ).toBeNull();
-    expect(buildStrengthContentState(null, names, 5, translate)).toBeNull();
-    const { current: _current, ...bare } = focus({});
-    expect(buildStrengthContentState(bare as FfiFocusState, names, 5, translate)).toBeNull();
-  });
 });

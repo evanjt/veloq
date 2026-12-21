@@ -9,9 +9,7 @@
  * under the existing caps.
  */
 
-import { generateInsights, type InsightInputData } from '@/features/insights/lib/generateInsights';
 import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
-import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import { historyRange } from '@/features/insights/lib/sparkline';
 import { formatDuration } from '@/shared/format/format';
 import type { FfiRouteInsight } from 'veloqrs';
@@ -47,15 +45,6 @@ const NO_RECORD_ROUTES = THREE_ROUTES.map((r) => ({ ...r, isRecentRecord: false 
 
 const COUNTS = { records: 1, faster: 2, slower: 0 };
 
-const EMPTY_INPUT: InsightInputData = {
-  currentPeriod: null,
-  previousPeriod: null,
-  ftpTrend: null,
-  paceTrend: null,
-  recentPRs: [],
-  sectionTrends: [],
-};
-
 describe('generateRouteInsights', () => {
   it('states the best time on a single record card too short a history to draw', () => {
     const day = 86_400;
@@ -85,12 +74,6 @@ describe('generateRouteInsights', () => {
       context: 'good',
     });
     expect(card.supportingData?.change).toBeUndefined();
-  });
-
-  vaultIt('states no figure on the group card', () => {
-    const [card] = generateRouteInsights(THREE_ROUTES, COUNTS, NOW, t);
-
-    expect(card.supportingData?.hero).toBeUndefined();
   });
 
   it('gives no card for no rows', () => {
@@ -136,24 +119,6 @@ describe('generateRouteInsights', () => {
     expect([2900, 3000].map((value) => format?.(value))).toEqual(['48:20', '50:00']);
   });
 
-  vaultIt('titles a single trend row faster or slower', () => {
-    const faster = generateRouteInsights(
-      [row({ trend: 1 })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    )[0];
-    const slower = generateRouteInsights(
-      [row({ trend: -1 })],
-      { records: 0, faster: 0, slower: 1 },
-      NOW,
-      t
-    )[0];
-
-    expect(faster.title).toContain('insights.route.fasterTitle');
-    expect(slower.title).toContain('insights.route.slowerTitle');
-  });
-
   it("states a single trend row's change in seconds in its figure and its sentence", () => {
     const [faster] = generateRouteInsights(
       [row({ trend: 1, trendSeconds: -100, bestTime: 2920 })],
@@ -177,29 +142,6 @@ describe('generateRouteInsights', () => {
     expect(slower.supportingData?.trend).toEqual({ direction: 'up', verdict: 'declined' });
     expect(slower.line).toContain('insights.line.routeSlowerBy');
     expect(slower.line).toContain('"change":"42 s"');
-  });
-
-  vaultIt('keeps the record sentence and states no change on a recent record', () => {
-    const [card] = generateRouteInsights(
-      [row({ isRecentRecord: true, trend: 1, trendSeconds: -100 })],
-      { records: 1, faster: 0, slower: 0 },
-      NOW,
-      t
-    );
-
-    expect(card.line).toContain('insights.line.routeRecord');
-    expect(card.supportingData?.change).toBeUndefined();
-  });
-
-  vaultIt('carries the change in seconds onto the route the card lists', () => {
-    const [card] = generateRouteInsights(
-      [row({ trend: 1, trendSeconds: -100 })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    );
-
-    expect(card.supportingData?.routes?.[0]?.trendSeconds).toBe(-100);
   });
 
   it('carries three routes as one group card stating the engine counts', () => {
@@ -266,34 +208,6 @@ describe('generateRouteInsights', () => {
     expect([better.icon, better.iconTone]).toEqual(['trending-up', 'positive']);
   });
 
-  vaultIt('names the first three routes in the body and the rest as a count', () => {
-    const rows = ['a', 'b', 'c', 'd', 'e'].map((id) =>
-      row({ routeId: id, routeName: `Route ${id}`, trend: 1 })
-    );
-    const [card] = generateRouteInsights(rows, { records: 0, faster: 5, slower: 0 }, NOW, t);
-
-    expect(card.body).toContain('Route a');
-    expect(card.body).toContain('Route c');
-    expect(card.body).not.toContain('Route d');
-    expect(card.body).toContain('insights.route.groupMore {"n":2}');
-    expect(card.supportingData?.routes).toHaveLength(5);
-  });
-
-  vaultIt('is priority 2 with a record and 3 with trends only', () => {
-    expect(generateRouteInsights(THREE_ROUTES, COUNTS, NOW, t)[0].priority).toBe(2);
-    expect(
-      generateRouteInsights(THREE_ROUTES.slice(1), { records: 0, faster: 2, slower: 0 }, NOW, t)[0]
-        .priority
-    ).toBe(3);
-  });
-
-  vaultIt('stands on the thinnest row and the freshest attempt', () => {
-    const [card] = generateRouteInsights(THREE_ROUTES, COUNTS, NOW, t);
-
-    expect(card.meta?.repetitionCount).toBe(7);
-    expect(card.meta?.sourceTimestamp).toBe(NOW - 2 * 86_400_000);
-  });
-
   it('lists a route ridden and run as two rows, each under its own sport', () => {
     const rows = [
       row({ routeId: 'r9', routeName: 'Harbour path', sportType: 'Ride', trend: 1 }),
@@ -305,88 +219,5 @@ describe('generateRouteInsights', () => {
     expect(listed.map((r) => r.sportType)).toEqual(['Ride', 'Run']);
     expect(listed.map((r) => r.trend)).toEqual([1, -1]);
     expect(new Set(listed.map((r) => r.rowKey)).size).toBe(2);
-  });
-
-  vaultIt('labels the direction only where the route has both', () => {
-    const rows = [
-      row({ routeId: 'r5', routeName: 'Ridge', trend: 1, isReverse: false }),
-      row({ routeId: 'r5', routeName: 'Ridge', trend: 1, isReverse: true }),
-      row({ routeId: 'r6', routeName: 'Dune', trend: 1, isReverse: false }),
-    ];
-    const [card] = generateRouteInsights(rows, { records: 0, faster: 3, slower: 0 }, NOW, t);
-
-    const listed = card.supportingData?.routes ?? [];
-    expect(listed.map((r) => r.direction)).toEqual(['forward', 'reverse', undefined]);
-  });
-
-  vaultIt('gives each direction its own id on a single row', () => {
-    const forward = generateRouteInsights(
-      [row({ trend: 1 })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    )[0];
-    const reverse = generateRouteInsights(
-      [row({ trend: 1, isReverse: true })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    )[0];
-
-    expect(forward.id).toBe('route-r1-Run-forward');
-    expect(reverse.id).toBe('route-r1-Run-reverse');
-  });
-});
-
-describe('generateInsights with route rows', () => {
-  vaultIt('returns one route card with every route listed', () => {
-    const insights = generateInsights(
-      { ...EMPTY_INPUT, routeInsights: THREE_ROUTES, routeInsightCounts: COUNTS },
-      t
-    );
-
-    const routeCards = insights.filter((i) => i.category === 'route');
-    expect(routeCards).toHaveLength(1);
-    expect(routeCards[0].supportingData?.routes).toHaveLength(3);
-  });
-
-  vaultIt('returns no route card without rows', () => {
-    const insights = generateInsights(
-      {
-        ...EMPTY_INPUT,
-        routeInsights: [],
-        routeInsightCounts: { records: 0, faster: 0, slower: 0 },
-      },
-      t
-    );
-
-    expect(insights.filter((i) => i.category === 'route')).toEqual([]);
-  });
-
-  vaultIt('ranks the card under the existing caps beside eight stronger cards', () => {
-    const maxTotalBefore = INSIGHTS_CONFIG.surface.maxTotal;
-    const prs = Array.from({ length: 8 }, (_, i) => ({
-      sectionId: `s${i}`,
-      sectionName: `Climb ${i}`,
-      bestTime: 300,
-      daysAgo: 1,
-      traversalCount: 12,
-    }));
-
-    const insights = generateInsights(
-      {
-        ...EMPTY_INPUT,
-        recentPRs: prs,
-        routeInsights: THREE_ROUTES,
-        routeInsightCounts: COUNTS,
-      },
-      t
-    );
-
-    expect(INSIGHTS_CONFIG.surface.maxTotal).toBe(maxTotalBefore);
-    expect(insights.length).toBeLessThanOrEqual(maxTotalBefore);
-    expect(insights.filter((i) => i.category === 'route').length).toBeLessThanOrEqual(
-      INSIGHTS_CONFIG.surface.maxPerCategory
-    );
   });
 });

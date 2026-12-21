@@ -114,19 +114,3 @@ fn the_trend_carries_the_newest_effort_against_its_own_series() {
     );
     assert!(expected > 1.0, "the last effort is well off the baseline");
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_series_with_no_spread_carries_no_distance() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_efforts(&dir, &[145.0, 145.0, 145.0, 145.0, 145.0]);
-
-    let trend = engine
-        .get_section_efficiency_trend("auto1", "Ride")
-        .expect("five efforts are a trend");
-
-    assert!(
-        trend.signal_delta.is_none(),
-        "every effort is the baseline, so a distance in deviations says nothing"
-    );
-}

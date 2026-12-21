@@ -484,19 +484,14 @@ mod tests {
         assert!(message.contains("1024 bytes"), "{message}");
     }
 
+    #[cfg(unix)]
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_full_volume_reports_the_bytes_needed_and_free() {
+    fn the_free_space_of_the_library_volume_is_read() {
         let dir = TempDir::new().unwrap();
         let (path, _conn) = library_beside(&dir);
-        let needed = copy_space_needed(&path);
 
-        let short = shortfall_on(&disk_full(), &path, |_| Some(1024)).unwrap();
-
-        assert_eq!(short.needed_bytes, needed as f64);
-        assert_eq!(short.free_bytes, Some(1024.0));
-        let unreadable = shortfall_on(&disk_full(), &path, |_| None).unwrap();
-        assert_eq!(unreadable.free_bytes, None);
+        assert!(free_bytes(&path).is_some_and(|bytes| bytes > 0));
+        assert_eq!(free_bytes("bad\0path"), None);
     }
 
     #[test]

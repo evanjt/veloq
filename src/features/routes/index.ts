@@ -1,3 +1,10 @@
+import type {
+  MergeConfirmSheetInput,
+  MergeConfirmSheetResult,
+} from '@/features/routes/lib/mergeSheets';
+import type { ParamEditorSheetInput } from '@/features/routes/lib/paramEditorSheet';
+import type { RenameSheetInput } from '@/features/routes/lib/renameSheet';
+
 /**
  * What other features import from routes. A cross-feature import comes through
  * here, never a deep path, and `scripts/lint-feature-imports.mjs` holds the
@@ -131,6 +138,7 @@ export {
 } from './lib/routesScreenQuery';
 export { ledgerDate } from './lib/sectionLedger';
 export { changeCopy } from './lib/sectionChangeCopy';
+export { TrackFetchPill } from './components/TrackFetchPill';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';
 export {
   adoptStoredDetectionSwitch,
@@ -140,3 +148,12 @@ export {
 } from './stores/RouteSettingsStore';
 export type { SectionDeltaLine } from './lib/deltaLayout';
 export { useWellnessLinksShown } from './hooks/useWellnessLinksShown';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/merge-confirm': { input: MergeConfirmSheetInput; result: MergeConfirmSheetResult };
+    'sheets/param-editor': { input: ParamEditorSheetInput; result: number };
+    'sheets/rename': { input: RenameSheetInput; result: void };
+  }
+}

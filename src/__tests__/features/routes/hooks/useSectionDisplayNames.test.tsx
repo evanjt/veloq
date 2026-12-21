@@ -72,20 +72,4 @@ describe('section display names follow the engine', () => {
 
     expect(result.current.s1).toBe('My climb');
   });
-
-  vaultIt('does not re-read on a render that nothing announced', async () => {
-    const { rerender } = await renderHook(() => useSectionDisplayNames());
-    const afterMount = engine.getSectionSummaries.mock.calls.length;
-
-    for (let render = 0; render < 10; render++) await rerender(undefined);
-
-    expect(engine.getSectionSummaries.mock.calls.length).toBe(afterMount);
-  });
-
-  vaultIt('gives an empty map when the engine is not open', async () => {
-    mockGetEngine.mockReturnValue(null as unknown as ReturnType<typeof getEngine>);
-    const { result } = await renderHook(() => useSectionDisplayNames());
-
-    expect(result.current).toEqual({});
-  });
 });

@@ -279,6 +279,9 @@ pub struct CarryLoss {
     /// The shared column whose values moved, `None` for a loss of whole rows.
     pub column: Option<String>,
     pub what: String,
+    /// The hooks that ran at this migration's step, which may have made the
+    /// change as the migration's SQL did.
+    pub hooks: Vec<&'static str>,
 }
 
 impl std::fmt::Display for CarryLoss {
@@ -351,49 +354,118 @@ pub fn rebuild_losses(
                 table: table.clone(),
                 column: column.map(str::to_string),
                 what,
+                hooks: Vec::new(),
             };
             if rows.is_empty() {
                 losses.push(loss(None, "rebuilt with no row to carry".to_string()));
                 continue;
             }
 
-            let kept = columns_of(&data, &table);
-            let shared: Vec<usize> = (0..columns.len())
-                .filter(|&i| kept.contains(&columns[i]))
-                .collect();
-            let shared_names: Vec<String> = shared.iter().map(|&i| columns[i].clone()).collect();
-            let was: Vec<Vec<String>> = rows
-                .into_iter()
-                .map(|row| shared.iter().map(|&i| row[i].clone()).collect())
-                .collect();
-            let now = rows_of(&data, &table, &shared_names);
+            losses.extend(compare_carried(n, &table, &columns, rows, &data));
+        }
+    }
+    losses
+}
 
-            if was.len() != now.len() {
-                losses.push(loss(
-                    None,
-                    format!("{} rows became {}", was.len(), now.len()),
-                ));
-                continue;
+/// What a step left of one table's rows: whole rows lost, a shared column whose
+/// values moved, or the same values in other rows. `columns` and `rows` are the
+/// table as it stood before step `n`, and `data` holds it after.
+fn compare_carried(
+    n: usize,
+    table: &str,
+    columns: &[String],
+    rows: Vec<Vec<String>>,
+    data: &Connection,
+) -> Vec<CarryLoss> {
+    let loss = |column: Option<&str>, what: String| CarryLoss {
+        migration: n,
+        table: table.to_string(),
+        column: column.map(str::to_string),
+        what,
+        hooks: Vec::new(),
+    };
+    if row_count(data, table).is_none() {
+        return vec![loss(None, format!("dropped with {} rows", rows.len()))];
+    }
+    let kept = columns_of(data, table);
+    let shared: Vec<usize> = (0..columns.len())
+        .filter(|&i| kept.contains(&columns[i]))
+        .collect();
+    let shared_names: Vec<String> = shared.iter().map(|&i| columns[i].clone()).collect();
+    let was: Vec<Vec<String>> = rows
+        .into_iter()
+        .map(|row| shared.iter().map(|&i| row[i].clone()).collect())
+        .collect();
+    let now = rows_of(data, table, &shared_names);
+
+    if was.len() != now.len() {
+        return vec![loss(
+            None,
+            format!("{} rows became {}", was.len(), now.len()),
+        )];
+    }
+    let mut losses = Vec::new();
+    for (at, name) in shared_names.iter().enumerate() {
+        let column = |rows: &[Vec<String>]| -> Vec<String> {
+            let mut values: Vec<String> = rows.iter().map(|row| row[at].clone()).collect();
+            values.sort();
+            values
+        };
+        let (was_values, now_values) = (column(&was), column(&now));
+        if was_values != now_values {
+            losses.push(loss(
+                Some(name),
+                format!("{was_values:?} became {now_values:?}"),
+            ));
+        }
+    }
+    if losses.is_empty() && was != now {
+        losses.push(loss(None, "the same values sit in other rows".to_string()));
+    }
+    losses
+}
+
+/// Every row or value any step in `scripts` changed in a table it left in
+/// place or rebuilt, by `UPDATE`, `DELETE` or a copy alike.
+///
+/// One in-memory database walks the chain. Before step `n` every table that
+/// holds no row gets one from `fill`, then every table is read whole, the step
+/// runs, and each table is compared as [`rebuild_losses`] compares a rebuilt
+/// one: its rows, and the values of the columns shared before and after.
+pub fn step_losses(scripts: &[&'static str], fill: &dyn Fn(&Connection, &str)) -> Vec<CarryLoss> {
+    step_losses_with_hooks(scripts, fill, &|_, _| Vec::new())
+}
+
+/// [`step_losses`] with `hooks` run on the connection straight after each
+/// step's SQL, given the step counted from 1. It returns the name of each
+/// hook it ran, and a change a step or its hooks make is one loss.
+pub fn step_losses_with_hooks(
+    scripts: &[&'static str],
+    fill: &dyn Fn(&Connection, &str),
+    hooks: &dyn Fn(&Connection, usize) -> Vec<&'static str>,
+) -> Vec<CarryLoss> {
+    let mut data = Connection::open_in_memory().expect("open data database");
+    let mut losses = Vec::new();
+    for n in 1..=scripts.len() {
+        let mut before = Vec::new();
+        for table in root_pages(&data).into_keys() {
+            if row_count(&data, &table) == Some(0) {
+                fill(&data, &table);
             }
-            let mut moved_column = false;
-            for (at, name) in shared_names.iter().enumerate() {
-                let column = |rows: &[Vec<String>]| -> Vec<String> {
-                    let mut values: Vec<String> = rows.iter().map(|row| row[at].clone()).collect();
-                    values.sort();
-                    values
-                };
-                let (was_values, now_values) = (column(&was), column(&now));
-                if was_values != now_values {
-                    moved_column = true;
-                    losses.push(loss(
-                        Some(name),
-                        format!("{was_values:?} became {now_values:?}"),
-                    ));
-                }
+        }
+        for table in root_pages(&data).into_keys() {
+            let columns = columns_of(&data, &table);
+            let rows = rows_of(&data, &table, &columns);
+            before.push((table, columns, rows));
+        }
+        apply_through(&mut data, scripts, n);
+        let ran = hooks(&data, n);
+        for (table, columns, rows) in before {
+            let mut found = compare_carried(n, &table, &columns, rows, &data);
+            for loss in &mut found {
+                loss.hooks = ran.clone();
             }
-            if !moved_column && was != now {
-                losses.push(loss(None, "the same values sit in other rows".to_string()));
-            }
+            losses.extend(found);
         }
     }
     losses

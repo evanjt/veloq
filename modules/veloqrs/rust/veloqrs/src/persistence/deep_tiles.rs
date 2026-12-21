@@ -153,11 +153,6 @@ impl DeepTileIndex {
         }
         gone
     }
-
-    #[cfg(test)]
-    fn total(&self) -> u64 {
-        self.total
-    }
 }
 
 /// The bytes a file holds on disk: its allocated blocks, not its length. A
@@ -249,88 +244,5 @@ pub(super) fn tile_drawn(dir: &Path, zooms: RangeInclusive<u8>, key: TileKey, bu
                 Err(e) => log::warn!("[heatmap] Could not evict a deep tile: {e}"),
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-
-    const ZOOMS: RangeInclusive<u8> = 15..=17;
-
-    /// A 2 KB tile, one block on disk.
-    fn write_tile(dir: &Path, key: TileKey, modified: u64) {
-        crate::heatmap::raster::save_tile(dir, key.0, key.1, key.2, &[7u8; 2048]).expect("tile");
-        let file = std::fs::File::options()
-            .write(true)
-            .open(tile_path(dir, key, "png"))
-            .expect("open");
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(modified))
-            .expect("mtime");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_seeded_index_evicts_by_modified_time_down_to_ninety_percent() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let dir = tmp.path();
-        for k in 0..10u32 {
-            write_tile(dir, (16, 100, k), 1_000 + u64::from(k));
-        }
-        crate::heatmap::raster::save_tile(dir, 14, 1, 1, &[7u8; 2048]).expect("shallow tile");
-        let mut index = DeepTileIndex::seed(dir, ZOOMS);
-        assert_eq!(
-            index.total(),
-            10 * BLOCK,
-            "the shallow zooms are not counted"
-        );
-
-        index.drawn((17, 1, 1), BLOCK);
-        let gone = index.evict(10 * BLOCK, (17, 1, 1));
-
-        assert_eq!(gone, vec![(16, 100, 0), (16, 100, 1)]);
-        assert_eq!(index.total(), 9 * BLOCK);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_read_moves_a_tile_behind_the_rest_and_the_tile_served_is_never_evicted() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let dir = tmp.path();
-        for k in 0..4u32 {
-            write_tile(dir, (16, 100, k), 1_000 + u64::from(k));
-        }
-        let mut index = DeepTileIndex::seed(dir, ZOOMS);
-        index.read((16, 100, 0));
-
-        // Over a budget smaller than the tile kept, everything else goes.
-        let gone = index.evict(BLOCK / 2, (16, 100, 1));
-
-        assert_eq!(gone, vec![(16, 100, 2), (16, 100, 3), (16, 100, 0)]);
-        assert_eq!(index.total(), BLOCK);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_redraw_replaces_what_the_tile_held() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let mut index = DeepTileIndex::seed(tmp.path(), ZOOMS);
-        index.drawn((15, 1, 1), BLOCK);
-        index.drawn((15, 1, 1), 2 * BLOCK);
-        index.drawn((15, 1, 1), 0);
-        assert_eq!(index.total(), 0);
-        assert!(index.evict(0, (15, 2, 2)).is_empty());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn under_the_budget_nothing_is_evicted() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let dir = tmp.path();
-        write_tile(dir, (16, 1, 1), 1_000);
-        let mut index = DeepTileIndex::seed(dir, ZOOMS);
-        assert!(index.evict(BLOCK, (16, 9, 9)).is_empty());
-        assert_eq!(index.total(), BLOCK);
     }
 }

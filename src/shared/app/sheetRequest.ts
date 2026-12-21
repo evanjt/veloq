@@ -2,38 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { routeFromData } from './entryRoutes';
 
-import type { ActivityEditSheetInput } from '@/features/activity/lib/activityEdit';
-import type { ActivityLabelsSheetInput } from '@/features/activity/lib/activityLabels';
-import type { StatDetail } from '@/features/activity/components/stats/types';
-import type { Insight } from '@/features/insights/types';
-import type { ExerciseSourceInfoInput } from '@/features/strength/components/ExerciseSourceInfo';
-import type { ExercisePickerSheetInput } from '@/features/strength/components/ExercisePicker';
-import type { DataFieldType } from '@/features/recording/types';
-import type {
-  MergeConfirmSheetInput,
-  MergeConfirmSheetResult,
-} from '@/features/routes/lib/mergeSheets';
-import type { ParamEditorSheetInput } from '@/features/routes/lib/paramEditorSheet';
-import type { RenameSheetInput } from '@/features/routes/lib/renameSheet';
-import type { PairingAnswer, PairingAsk } from '@/features/settings/components/PairingAskSheet';
-import type { ExportForm } from '@/features/settings/lib/backup/backup';
-import type { RecoveryKeySheetInput } from '@/features/settings/lib/backup/recoveryKeySheet';
-import type { ThresholdEditorInput } from '@/features/settings/lib/thresholdEditor';
-import type { DayActivitiesInput } from '@/features/activity/lib/dayActivitiesSheet';
-import type {
-  ActivityTypeSheetInput,
-  FieldPickerSheetInput,
-  RouteOverlaySheetInput,
-  StrengthSetSheetInput,
-} from '@/features/recording/lib/recordingSheetInputs';
-import type { SectionChooserInput } from '@/features/maps/lib/sectionChooserSheet';
-import type { SmoothingSheetInput } from '@/features/fitness/lib/smoothingSheet';
-import type { TileCacheBudgetSheetInput } from '@/features/settings/lib/tileCacheBudgetSheet';
-import type { UnderPointInput } from '@/features/maps/lib/underPointSheet';
 import type { ChartTable } from '@/shared/charts/chartSummary';
-import type { SmoothingWindow } from '@/shared/math/smoothing';
-import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
-import type { FfiExercisePickerRow } from 'veloqrs';
 
 import type { ExplainerInput, ExportSheetInput, LayoutSheetInput } from './sheetInputs';
 import { goBack } from './navigation';
@@ -49,41 +18,21 @@ export type SheetResult<R> = { kind: 'selected'; value: R } | { kind: 'cancelled
 /**
  * Every sheet route that is opened with a request: its input, and the value it answers with.
  * `never` is a sheet that only displays. A route absent here cannot be opened through `openSheet`.
+ * The routes a feature owns are declared by that feature, in the `index.ts` of the feature, which merges
+ * into this interface; the ones that remain here take shared types only.
  */
 export interface SheetContracts {
-  'sheets/activity-edit': { input: ActivityEditSheetInput; result: true };
-  'sheets/activity-labels': { input: ActivityLabelsSheetInput; result: true };
-  'sheets/activity-type': { input: ActivityTypeSheetInput; result: ActivityType };
   'sheets/chart-data': { input: ChartTable; result: never };
   'sheets/crash-log': { input: null; result: never };
-  'sheets/day-activities': { input: DayActivitiesInput; result: string };
   'sheets/edit-layout': { input: LayoutSheetInput; result: true };
-  'sheets/exercise-picker': { input: ExercisePickerSheetInput; result: FfiExercisePickerRow };
-  'sheets/exercise-source-info': { input: ExerciseSourceInfoInput; result: never };
   'sheets/explainer': { input: ExplainerInput; result: never };
   'sheets/export': { input: ExportSheetInput; result: never };
-  'sheets/export-form': { input: null; result: ExportForm };
-  'sheets/field-picker': { input: FieldPickerSheetInput; result: DataFieldType };
   'sheets/history-range': { input: Record<string, never>; result: never };
   'sheets/home-privacy': { input: null; result: never };
-  'sheets/insight': { input: Insight; result: never };
   'sheets/insight-debug': { input: undefined; result: never };
   'sheets/intervals-adds': { input: null; result: never };
-  'sheets/merge-confirm': { input: MergeConfirmSheetInput; result: MergeConfirmSheetResult };
-  'sheets/pairing-ask': { input: PairingAsk; result: PairingAnswer };
-  'sheets/param-editor': { input: ParamEditorSheetInput; result: number };
-  'sheets/recovery-key': { input: RecoveryKeySheetInput; result: void };
   'sheets/remote-link': { input: Record<string, never>; result: never };
-  'sheets/rename': { input: RenameSheetInput; result: void };
-  'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
-  'sheets/section-chooser': { input: SectionChooserInput; result: string };
-  'sheets/strength-set': { input: StrengthSetSheetInput; result: true | number };
   'sheets/strength-import': { input: StrengthImportSheetInput; result: true };
-  'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
-  'sheets/stat-detail': { input: StatDetail; result: never };
-  'sheets/threshold-editor': { input: ThresholdEditorInput; result: void };
-  'sheets/tile-cache-budget': { input: TileCacheBudgetSheetInput; result: number };
-  'sheets/under-point': { input: UnderPointInput; result: string };
   'sheets/webdav': { input: null; result: void };
 }
 

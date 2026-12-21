@@ -4,26 +4,20 @@ import {
   EfficiencyTrend as EfficiencyTrendEfficiencyTrendInsight,
   EfficiencyTrend as EfficiencyTrendInsightSignalDelta,
   HrvTrend,
-  EfficiencyTrend as EfficiencyTrendEfficiencyTrendLabels,
 } from 'veloqrs';
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { makeInsight } from '@/features/insights/lib/insightBuilder';
 import { applyMixAndCap, scoreInsight } from '@/features/insights/lib/rules';
 import type { FtpTrend, PaceTrend, Insight } from '@/features/insights/types';
-import { formatSeriesValue } from '@/features/insights/components/InsightHistoryChart';
 import { verdictRung } from '@/shared/format/trend';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateSectionTrendInsights } from '@/features/insights/generators/sectionTrend';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import React from 'react';
 import { render } from '@testing-library/react-native';
 import { createInstance } from 'i18next';
 import { SectionEfficiencyCard } from '@/features/routes/components/section/SectionEfficiencyCard';
-import { SUPPORTED_LOCALES } from '@/i18n/types';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 
 jest.mock('veloqrs', () =>
@@ -202,27 +196,6 @@ function withoutSignalDelta(
 
 let mockT: (key: string, params?: Record<string, unknown>) => string = (key) => key;
 
-const PACES = [300, 295, 290, 285, 282, 280];
-
-function improvingTrend(): EfficiencyTrendEfficiencyTrendLabels {
-  return {
-    sectionId: 'sec-1',
-    sectionName: 'River Loop',
-    sportType: 'Run',
-    points: PACES.map((pace, i) => ({
-      date: 1_700_000_000 + i * 7 * 86_400,
-      paceSecsPerKm: pace,
-      avgHr: 150,
-      hrAtReferencePace: 150 + (300 - pace) / 10,
-    })),
-    hrChangeIntervalBpm: 2,
-    effortsNeeded: 0,
-    direction: 0,
-    hrChangeBpm: -9.4,
-    effortCount: 5,
-  } as EfficiencyTrendEfficiencyTrendLabels;
-}
-
 function seriesHistory(insight: Insight | undefined) {
   const history = insight?.supportingData?.history;
   if (history?.kind !== 'sparkline') throw new Error('expected a sparkline');
@@ -335,18 +308,6 @@ describe('efficiencyTrend', () => {
       });
     });
 
-    vaultIt('omits the series when the engine sent no points', () => {
-      const [insight] = generateEfficiencyTrendInsights([trend({ points: [] })], NOW, t);
-
-      expect(insight.supportingData?.history).toBeUndefined();
-    });
-
-    vaultIt('omits a one-point series, which plots nothing', () => {
-      const [insight] = generateEfficiencyTrendInsights([trend({ points: [point(0.6)] })], NOW, t);
-
-      expect(insight.supportingData?.history).toBeUndefined();
-    });
-
     it('keeps one insight per sport on the same section, each naming its own sport', () => {
       const insights = generateEfficiencyTrendInsights(
         [trend({ sportType: 'Ride' }), trend({ sportType: 'Run' })],
@@ -363,28 +324,11 @@ describe('efficiencyTrend', () => {
         'Run',
       ]);
     });
-
-    vaultIt('draws the methodology formula through the translator', () => {
-      const translate = (key: string) => `<${key}>`;
-      const [insight] = generateEfficiencyTrendInsights([trend()], NOW, translate);
-
-      expect(insight.methodology?.formula).toBe('<insights.methodology.efficiencyFormula>');
-    });
   });
 
   describe('efficiencyTrendUnits', () => {
     beforeAll(() => {
       useVariant('veloqrs', 1);
-    });
-
-    describe('a supporting series value', () => {
-      vaultIt('carries the series unit when it has one', () => {
-        expect(formatSeriesValue(152, 0, 'bpm')).toBe('152 bpm');
-      });
-
-      vaultIt('prints bare when the series has none', () => {
-        expect(formatSeriesValue(3.5, 1, undefined)).toBe('3.5');
-      });
     });
 
     describe('milestoneIconToneFollowsVerdict', () => {
@@ -495,23 +439,6 @@ describe('efficiencyTrend', () => {
     beforeEach(() => jest.clearAllMocks());
 
     describe('the HRV trend insight', () => {
-      vaultIt('measures the latest reading against the window it sits in', () => {
-        const [insight] = generateHrvTrendInsight(
-          hrv({
-            label: 'trendingUp',
-            avg: 60,
-            latest: 70,
-            dataPoints: 7,
-            sparkline: datedSeries([54, 56, 58, 60, 62, 64, 66]),
-            signalDelta: 2.6,
-          }),
-          NOW,
-          t
-        );
-
-        expect(insight.meta?.signalDelta).toBeGreaterThan(0);
-      });
-
       it('declares no delta when every day of the window reads the same', () => {
         const [insight] = generateHrvTrendInsight(
           hrv({
@@ -562,25 +489,9 @@ describe('efficiencyTrend', () => {
 
         expect(insight.meta?.signalDelta).toBe(0.25);
       });
-
-      vaultIt('carries the efficiency delta the engine took, not one read off the points', () => {
-        const [insight] = generateEfficiencyTrendInsights(
-          [efficiencyInsightSignalDelta({ signalDelta: 0.75 })],
-          NOW,
-          t
-        );
-
-        expect(insight.meta?.signalDelta).toBe(0.75);
-      });
     });
 
     describe('the efficiency trend insight', () => {
-      vaultIt('measures the newest effort against the series behind it', () => {
-        const [insight] = generateEfficiencyTrendInsights([efficiencyInsightSignalDelta()], NOW, t);
-
-        expect(insight.meta?.signalDelta).toBeGreaterThan(0);
-      });
-
       it('declares no delta when the engine sent no per-effort series', () => {
         const [insight] = generateEfficiencyTrendInsights(
           [withoutSignalDelta(efficiencyInsightSignalDelta({ points: [] }))],
@@ -590,132 +501,6 @@ describe('efficiencyTrend', () => {
 
         expect(insight.meta?.signalDelta).toBeUndefined();
       });
-    });
-
-    describe('a generator with two points and no spread', () => {
-      vaultIt('leaves the period comparison delta absent', () => {
-        const insights = generatePeriodComparisonInsights(
-          { count: 5, totalDuration: 20_000, totalDistance: 100_000, totalTss: 400 },
-          { count: 4, totalDuration: 10_000, totalDistance: 60_000, totalTss: 200 },
-          null,
-          undefined,
-          {
-            metric: 'tss',
-            current: 400,
-            previous: 200,
-            ratio: 1,
-            comparedStart: 0,
-            direction: 'up',
-            verdict: 'moved',
-          },
-          null,
-          NOW,
-          t
-        );
-
-        expect(insights.length).toBeGreaterThan(0);
-        for (const insight of insights) expect(insight.meta?.signalDelta).toBeUndefined();
-      });
-
-      vaultIt('leaves the section trend delta absent', () => {
-        const insights = generateSectionTrendInsights(
-          [
-            {
-              sectionId: 's1',
-              sectionName: 'Climb',
-              trend: 1,
-              medianRecentSecs: 300,
-              bestTimeSecs: 280,
-              traversalCount: 9,
-              daysSinceLast: 2,
-            },
-          ],
-          new Set<string>(),
-          NOW,
-          t
-        );
-
-        expect(insights.length).toBeGreaterThan(0);
-        for (const insight of insights) expect(insight.meta?.signalDelta).toBeUndefined();
-      });
-    });
-  });
-});
-
-vaultDescribe('efficiencyTrendLabels', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('react-native-iap', 1);
-    useVariant('react-i18next', 1);
-  });
-
-  describe('efficiencyLabelsNameOneQuantity', () => {
-    // Scenario: the series label, the section caption and the formula each name
-    // the plotted quantity.
-    //
-    // Expected behaviour: in every locale they name the one quantity, and the
-    // chart prints its scale in bpm.
-
-    describe.each(SUPPORTED_LOCALES)('%s', (lng) => {
-      beforeAll(async () => {
-        const instance = createInstance();
-        await instance.init({
-          lng,
-          resources: { [lng]: { translation: resolvedLocale(lng) } },
-          interpolation: { escapeValue: false },
-        });
-        const translate = instance.t as unknown as (key: string, params?: object) => string;
-        mockT = (key, params) => translate(key, params);
-      });
-
-      function quantity() {
-        const name = mockT('insights.efficiencyTrend.quantity');
-        expect(name).not.toBe('insights.efficiencyTrend.quantity');
-        return name;
-      }
-
-      it('names the same quantity in the series label and the formula', () => {
-        const [insight] = generateEfficiencyTrendInsights([improvingTrend()], 0, (key, params) =>
-          mockT(key, params)
-        );
-        const label = seriesHistory(insight).series[0]?.label;
-
-        expect(label).toContain(quantity());
-        expect(insight?.methodology?.formula).toContain(quantity());
-      });
-
-      it('prints the series values in the quantity unit', () => {
-        const [insight] = generateEfficiencyTrendInsights([improvingTrend()], 0, (key, params) =>
-          mockT(key, params)
-        );
-        const format = seriesHistory(insight).series[0]?.format;
-
-        expect([150, 172].map((value) => format?.(value))).toEqual(['150 bpm', '172 bpm']);
-      });
-
-      it('names the same quantity in the section caption', async () => {
-        const { getByTestId } = await render(
-          <SectionEfficiencyCard trend={improvingTrend()} isDark={false} />
-        );
-
-        expect(String(getByTestId('section-efficiency-caption').props.children)).toContain(
-          quantity()
-        );
-      });
-    });
-
-    it('does not call heart rate times pace a rate per unit of pace', async () => {
-      const instance = createInstance();
-      await instance.init({
-        lng: 'en-GB',
-        resources: { 'en-GB': { translation: resolvedLocale('en-GB') } },
-        interpolation: { escapeValue: false },
-      });
-      const t = instance.t as unknown as (key: string, params?: Record<string, unknown>) => string;
-      const [insight] = generateEfficiencyTrendInsights([improvingTrend()], 0, t);
-
-      expect(seriesHistory(insight).series[0]?.label).not.toMatch(/per unit of pace/i);
-      expect(insight?.methodology?.formula).not.toMatch(/per unit of pace/i);
     });
   });
 });

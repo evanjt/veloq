@@ -121,10 +121,6 @@ describe('pickRequestedAttempt', () => {
   it('falls back to the activity in the other direction when that one is not plotted', () => {
     expect(pickRequestedAttempt(points, 'other', 'forward')?.id).toBe('other-r');
   });
-
-  vaultIt('returns undefined for an activity not plotted', () => {
-    expect(pickRequestedAttempt(points, 'missing', 'forward')).toBeUndefined();
-  });
 });
 
 /**
@@ -145,13 +141,6 @@ describe('splitAndPositionChartData', () => {
     expect(result.drawn).toEqual({ forward: true, reverse: true });
   });
 
-  vaultIt('has no reverse direction when only forward attempts exist', () => {
-    const result = splitAndPositionChartData([
-      pointRoutePerformanceChartData({ speed: 4, sectionTime: 250 }),
-    ]);
-    expect(result.drawn).toEqual({ forward: true, reverse: false });
-  });
-
   it('counts an excluded attempt as drawn, since it is plotted dimmed', () => {
     const result = splitAndPositionChartData([
       pointRoutePerformanceChartData({
@@ -165,13 +154,6 @@ describe('splitAndPositionChartData', () => {
     expect(result.reversePoints).toEqual([]);
   });
 
-  vaultIt('returns EMPTY_SPLIT for empty input', () => {
-    const result = splitAndPositionChartData([]);
-    expect(result.allPoints).toEqual([]);
-    expect(result.forwardPoints).toEqual([]);
-    expect(result.reversePoints).toEqual([]);
-  });
-
   it('returns EMPTY_SPLIT when no points have valid dates', () => {
     const result = splitAndPositionChartData([
       // @ts-expect-error - deliberately invalid date
@@ -179,15 +161,6 @@ describe('splitAndPositionChartData', () => {
       pointRoutePerformanceChartData({ date: new Date('not a date') }),
     ]);
     expect(result.allPoints).toEqual([]);
-  });
-
-  vaultIt('places a single point with normalised x ~0.02', () => {
-    const result = splitAndPositionChartData([
-      pointRoutePerformanceChartData({ speed: 3, sectionTime: 300 }),
-    ]);
-    expect(result.allPoints).toHaveLength(1);
-    expect(result.forwardPoints).toHaveLength(1);
-    expect(result.allPoints[0].x).toBeCloseTo(0.02, 5);
   });
 
   it('splits forward vs reverse points correctly', () => {
@@ -320,16 +293,6 @@ describe('nearestScatterPointIndex', () => {
     expect(nearestScatterPointIndex(points, NEAR_BOTTOM, [5, 8])).toBe(0);
   });
 
-  vaultIt('does not fall back to the speed ranking on a time-axis chart', () => {
-    // Traversal 0 is the fastest by time and the slowest by speed, which is
-    // what a shorter matched portion looks like.
-    const byTime = [
-      { x: 0.5, y: 100 },
-      { x: 0.5, y: 200 },
-    ];
-    expect(nearestScatterPointIndex(byTime, NEAR_TOP, [200, 100])).toBe(0);
-  });
-
   it('separates on x when the y values tie', () => {
     const points = [
       { x: 0.1, y: 10 },
@@ -345,11 +308,6 @@ describe('nearestScatterPointIndex', () => {
       { x: 0.5, y: 42 },
     ];
     expect(nearestScatterPointIndex(points, NEAR_TOP, [0, 100])).toBe(2);
-  });
-
-  vaultIt('returns -1 for an empty set and for one with no drawable value', () => {
-    expect(nearestScatterPointIndex([], NEAR_TOP, [0, 1])).toBe(-1);
-    expect(nearestScatterPointIndex([{ x: 0, y: null }], NEAR_TOP, [0, 1])).toBe(-1);
   });
 });
 

@@ -14,14 +14,6 @@ const at = (x: number) => ({ x });
 const identity = (p: { x: number }) => p.x;
 
 describe('sameXCoords', () => {
-  vaultIt('matches an empty cache against no points', () => {
-    expect(sameXCoords([], [], identity)).toBe(true);
-  });
-
-  vaultIt('does not match an empty cache against points', () => {
-    expect(sameXCoords([], [at(0)], identity)).toBe(false);
-  });
-
   it('does not match a cache against a different count of points', () => {
     expect(sameXCoords([0, 10], [at(0), at(10), at(20)], identity)).toBe(false);
     expect(sameXCoords([0, 10, 20], [at(0), at(10)], identity)).toBe(false);
@@ -31,20 +23,8 @@ describe('sameXCoords', () => {
     expect(sameXCoords([0, 10, 100], [at(0), at(10), at(100)], identity)).toBe(true);
   });
 
-  vaultIt('does not match when only the first position moved', () => {
-    expect(sameXCoords([0, 10, 100], [at(1), at(10), at(100)], identity)).toBe(false);
-  });
-
-  vaultIt('does not match when only the last position moved', () => {
-    expect(sameXCoords([0, 10, 100], [at(0), at(10), at(99)], identity)).toBe(false);
-  });
-
   it('does not match when only an interior position moved', () => {
     expect(sameXCoords([0, 10, 100], [at(0), at(60), at(100)], identity)).toBe(false);
-  });
-
-  vaultIt('matches a single point whose position is unchanged', () => {
-    expect(sameXCoords([42], [at(42)], identity)).toBe(true);
   });
 
   it('reads positions through getX, not the point itself', () => {

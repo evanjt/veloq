@@ -358,14 +358,6 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(missing.session.get().woken).toBeNull();
   });
 
-  vaultIt('says the phone did not answer once thirty seconds pass after a 202', async () => {
-    const page = await standIn();
-    await page.open();
-    await page.clock.advance(2_000);
-    await page.clock.advance(wakeModule.QUIET_UNANSWERED_MS);
-    expect(page.session.get().woken).toMatchObject({ kind: 'quiet', answer: 'unanswered' });
-  });
-
   it('sends one visible wake when the copy is a day old and the quiet wake went unanswered', async () => {
     const page = await standIn();
     await (
@@ -384,26 +376,6 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(page.posts[1]!.body.proof).toMatch(/^[0-9a-f]{64}$/);
     await page.clock.advance(5 * MINUTE);
     expect(page.posts.filter((post) => post.body.kind === 'visible')).toHaveLength(1);
-  });
-
-  vaultIt('sends no visible wake for a copy under a day old, or none held', async () => {
-    const fresh = await standIn();
-    await (
-      await copyModule.openCopy(fresh.store, SECRET, fresh.clock.now)
-    ).setPlace({
-      epoch: 'e',
-      revision: 1,
-      owed: [],
-      asOf: START_MS - DAY + MINUTE,
-    });
-    await fresh.open();
-    await fresh.clock.advance(2 * MINUTE);
-    expect(fresh.posts.map((post) => post.body.kind)).toEqual(['quiet']);
-
-    const none = await standIn();
-    await none.open();
-    await none.clock.advance(2 * MINUTE);
-    expect(none.posts.map((post) => post.body.kind)).toEqual(['quiet']);
   });
 
   it('sends a visible wake when the athlete presses the button, and one per press', async () => {

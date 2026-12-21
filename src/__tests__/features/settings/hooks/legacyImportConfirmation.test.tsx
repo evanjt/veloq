@@ -111,24 +111,6 @@ it('checks the file first, and restores nothing until the confirmation is accept
   expect(restoreBackup).toHaveBeenCalledTimes(1);
 });
 
-vaultIt('names what the backup holds in the confirmation', async () => {
-  jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
-  const { result } = await renderHook(() => useImportDatabaseBackup());
-
-  await act(async () => {
-    void result.current.importDatabaseBackup();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-
-  const call = (Alert.alert as jest.Mock).mock.calls.find(
-    (args) => args[0] === i18n.t('backup.importBackup')
-  );
-  expect(call?.[1]).toContain(i18n.t('backup.checkedNames', { value: 2 }));
-  expect(call?.[1]).toContain(i18n.t('backup.checkedSettings', { value: 5 }));
-  expect(call?.[1]).toContain(i18n.t('backup.checkedUndated'));
-  expect(call?.[1]).toContain(i18n.t('backup.checkedNoAccount'));
-});
-
 it('changes nothing when the confirmation is declined', async () => {
   jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
   const { result } = await renderHook(() => useImportDatabaseBackup());

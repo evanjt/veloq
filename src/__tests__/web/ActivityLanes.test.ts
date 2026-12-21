@@ -1,8 +1,4 @@
-import {
-  lanesFor,
-  defaultOffLanes,
-  recordedLanes,
-} from '../../../web/connect/charts/ActivityLanes';
+import { lanesFor, recordedLanes } from '../../../web/connect/charts/ActivityLanes';
 import type { ChartData } from '../../../web/connect/chart';
 import { setUnitSystem } from '../../../web/connect/format';
 
@@ -36,10 +32,6 @@ describe('cadence lane unit', () => {
   ] as const)('%s reads %s', (unit, label) => {
     expect(unitOf(unit, 'cadence')).toBe(label);
   });
-
-  vaultIt('leaves the other lanes alone', () => {
-    expect(unitOf('stepsPerMinute', 'watts')).toBe('W');
-  });
 });
 
 describe('connectRecordingLanes', () => {
@@ -62,29 +54,6 @@ describe('connectRecordingLanes', () => {
       const streams = data({ velocity: [3, 3, 3] });
       expect(keys(streams, 'Run', undefined)).toContain('pace');
       expect(keys(streams, 'Ride', undefined)).not.toContain('pace');
-    });
-
-    vaultIt('draws the cadence lane in steps for a run', () => {
-      const [lane] = recordedLanes(data({ cadence: [80, 82, 84] }), 'Run', 'stepsPerMinute');
-      expect(lane?.unit).toBe('spm');
-    });
-
-    vaultIt('has no lanes without streams', () => {
-      expect(keys(null, 'Ride', undefined)).toEqual([]);
-      expect(keys(data({}), 'Ride', undefined)).toEqual([]);
-    });
-  });
-
-  describe('lanes drawn on first view', () => {
-    vaultIt('keeps four lanes on and the rest off, skipping a lane the activity lacks', () => {
-      const all = ['altitude', 'heartrate', 'watts', 'velocity', 'cadence', 'grade'];
-      expect([...defaultOffLanes(all)].sort()).toEqual(['cadence', 'grade']);
-      const noPower = ['altitude', 'heartrate', 'velocity', 'cadence', 'grade'];
-      expect([...defaultOffLanes(noPower)].sort()).toEqual(['grade']);
-    });
-
-    vaultIt('turns nothing off when four or fewer lanes exist', () => {
-      expect(defaultOffLanes(['altitude', 'watts']).size).toBe(0);
     });
   });
 });

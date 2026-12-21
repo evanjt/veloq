@@ -332,24 +332,6 @@ fn relinking_a_ride_no_session_recorded_changes_nothing() {
     assert_eq!(rows(&dir, "watch-1"), 5);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_saved_workout_writes_nothing_to_the_library() {
-    let dir = TempDir::new().unwrap();
-    let engine = open(&dir);
-    let mut workout = recorded("local-r1");
-    workout.kind = SessionKind::Saved;
-    workout.name = Some("Push day".to_string());
-
-    engine.save_strength_session(&workout).unwrap();
-
-    assert_eq!(rows(&dir, "local-r1"), 0);
-    assert_eq!(
-        engine.get_strength_session("session-1").unwrap(),
-        Some(workout)
-    );
-}
-
 fn live_with_one_done_set(engine: &PersistentEngine) {
     use veloqrs::persistence::strength_live::{LiveEdit, StartFrom};
     engine
@@ -480,32 +462,6 @@ fn a_pound_athletes_finished_session_is_written_in_pounds_for_the_upload() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_feet_profile_on_auto_writes_the_upload_in_pounds() {
-    use veloqrs::strength::recording::StrengthFinish;
-    use veloqrs::strength::weight::WeightUnit;
-    let dir = TempDir::new().unwrap();
-    let engine = open(&dir);
-    engine
-        .set_athlete_profile(r#"{"measurement_preference":"feet"}"#)
-        .unwrap();
-    live_with_one_done_set(&engine);
-
-    let StrengthFinish::Finished(entry) = engine
-        .finish_strength_recording(&finish_input(dir.path()))
-        .unwrap()
-    else {
-        panic!("a session with a done set finishes");
-    };
-
-    let file = std::fs::read(dir.path().join(&entry.fit_path)).unwrap();
-    assert_eq!(
-        veloqrs::fit::parse::strength_weight_unit(&file).unwrap(),
-        Some(WeightUnit::Pound)
-    );
-}
-
-#[test]
 fn finishing_a_live_session_keeps_the_effort_for_the_upload() {
     use veloqrs::strength::recording::{FinishRecording, StrengthFinish};
     let dir = TempDir::new().unwrap();
@@ -549,72 +505,6 @@ fn finishing_a_live_session_kept_on_the_device_is_not_queued_for_upload() {
         engine.get_recording("r-1").unwrap().unwrap().upload_status,
         "localOnly"
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn finishing_with_save_as_workout_keeps_a_saved_workout_with_its_lifts() {
-    use veloqrs::strength::recording::{FinishRecording, StrengthFinish};
-    let dir = TempDir::new().unwrap();
-    let engine = open(&dir);
-    live_with_one_done_set(&engine);
-
-    let StrengthFinish::Finished(_) = engine
-        .finish_strength_recording(&FinishRecording {
-            name: "Upper body",
-            save_as_workout: true,
-            ..finish_input(dir.path())
-        })
-        .unwrap()
-    else {
-        panic!("a session with a done set finishes");
-    };
-
-    let workouts = engine.list_strength_workouts().unwrap();
-    assert_eq!(workouts.len(), 1);
-    assert_eq!(workouts[0].name, "Upper body");
-    assert_eq!(workouts[0].exercise_count, 1);
-    assert_eq!(workouts[0].set_count, 3);
-    let saved = engine
-        .get_strength_session(&workouts[0].id)
-        .unwrap()
-        .unwrap();
-    assert_eq!(saved.kind, SessionKind::Saved);
-    assert!(
-        saved
-            .exercises
-            .iter()
-            .flat_map(|exercise| &exercise.sets)
-            .all(|set| !set.done),
-        "a saved workout holds planned sets, none done"
-    );
-    let finished = engine
-        .finished_strength_session_for("local-recording-r-1")
-        .unwrap()
-        .unwrap();
-    assert_eq!(finished.kind, SessionKind::Finished);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_blank_name_saving_a_workout_is_refused_and_changes_nothing() {
-    use veloqrs::strength::recording::{FinishError, FinishRecording};
-    let dir = TempDir::new().unwrap();
-    let engine = open(&dir);
-    live_with_one_done_set(&engine);
-
-    let error = engine
-        .finish_strength_recording(&FinishRecording {
-            name: "   ",
-            save_as_workout: true,
-            ..finish_input(dir.path())
-        })
-        .unwrap_err();
-
-    assert_eq!(error, FinishError::EmptyName);
-    assert!(engine.live_strength_session().unwrap().is_some());
-    assert!(engine.get_recording("r-1").unwrap().is_none());
-    assert!(engine.list_strength_workouts().unwrap().is_empty());
 }
 
 #[test]

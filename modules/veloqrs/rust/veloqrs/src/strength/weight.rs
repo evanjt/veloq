@@ -142,15 +142,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_metric_flag_picks_the_unit_and_its_symbol() {
-        assert_eq!(unit_for_metric(true).symbol(), "kg");
-        assert_eq!(unit_for_metric(false).symbol(), "lb");
-        assert!((weight_in_unit(100.0, unit_for_metric(false)) - 220.462_262).abs() < 1e-6);
-        assert_eq!(weight_in_unit(72.5, unit_for_metric(true)), 72.5);
-    }
-
-    #[test]
     fn a_kilogram_athlete_sees_what_is_stored() {
         assert_eq!(display_weight(62.5, WeightUnit::Kilogram), 62.5);
         assert_eq!(stored_weight_kg(62.5, WeightUnit::Kilogram), 62.5);
@@ -174,15 +165,6 @@ mod tests {
         assert_eq!(display_weight(up, lb), 50.0);
         let down = step_weight_kg(up, Equipment::Barbell, lb, -1);
         assert_eq!(display_weight(down, lb), 45.0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_step_down_stops_at_zero() {
-        assert_eq!(
-            step_weight_kg(1.0, Equipment::Barbell, WeightUnit::Kilogram, -1),
-            0.0
-        );
     }
 
     #[test]

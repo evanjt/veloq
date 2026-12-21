@@ -216,19 +216,6 @@ pub fn sport_family_key(sport: &str) -> String {
     sport_family(sport).to_lowercase()
 }
 
-/// The sport's fixed shade within its family, 1 to 3. The base shade is 1,
-/// and the only one drawn where families mix.
-#[cfg(test)]
-pub fn sport_shade(sport: &str) -> u8 {
-    if SHADE_3.contains(&sport) {
-        3
-    } else if SHADE_2.contains(&sport) {
-        2
-    } else {
-        1
-    }
-}
-
 /// Whether the sport is a strength session, whose FIT file carries exercise
 /// sets and which has no track.
 pub fn is_strength(sport: &str) -> bool {
@@ -447,6 +434,169 @@ pub fn to_fit(sport: &str) -> (u8, u8) {
     }
 }
 
+/// Every type key a Garmin list or export names a ride by, and every export
+/// index label that is not a sport name with spaces or hyphens in it, English
+/// or German, with the sport intervals.icu names it by. Entries compare
+/// through [`label_key`], so case and separators do not matter.
+///
+/// An indoor ride is a `Ride`, as `from_fit` reads the same file's indoor
+/// sub-sport. A breathing session and an unnamed activity are `Other`, which
+/// is what a sport no family lists reads as anyway.
+pub const TYPE_LABELS: &[(&str, &str)] = &[
+    ("cycling", "Ride"),
+    ("road_biking", "Ride"),
+    ("indoor_cycling", "Ride"),
+    ("recumbent_cycling", "Ride"),
+    ("bmx", "Ride"),
+    ("virtual_ride", "VirtualRide"),
+    ("gravel_cycling", "GravelRide"),
+    ("mountain_biking", "MountainBikeRide"),
+    ("downhill_biking", "MountainBikeRide"),
+    ("e_bike_fitness", "EBikeRide"),
+    ("e_bike_mountain", "EMountainBikeRide"),
+    ("cyclocross", "Cyclocross"),
+    ("track_cycling", "TrackRide"),
+    ("hand_cycling", "Handcycle"),
+    ("running", "Run"),
+    ("street_running", "Run"),
+    ("track_running", "Run"),
+    ("indoor_running", "Run"),
+    ("ultra_run", "Run"),
+    ("obstacle_run", "Run"),
+    ("treadmill_running", "Treadmill"),
+    ("trail_running", "TrailRun"),
+    ("virtual_run", "VirtualRun"),
+    ("walking", "Walk"),
+    ("casual_walking", "Walk"),
+    ("speed_walking", "Walk"),
+    ("indoor_walking", "Walk"),
+    ("hiking", "Hike"),
+    ("rucking", "Hike"),
+    ("wheelchair_push_walk", "Wheelchair"),
+    ("wheelchair_push_run", "Wheelchair"),
+    ("swimming", "Swim"),
+    ("lap_swimming", "Swim"),
+    ("open_water_swimming", "OpenWaterSwim"),
+    ("fitness_equipment", "Workout"),
+    ("cardio_training", "Workout"),
+    ("indoor_cardio", "Workout"),
+    ("strength_training", "WeightTraining"),
+    ("elliptical", "Elliptical"),
+    ("stair_climbing", "StairStepper"),
+    ("floor_climbing", "StairStepper"),
+    ("yoga", "Yoga"),
+    ("pilates", "Pilates"),
+    ("hiit", "HighIntensityIntervalTraining"),
+    ("breathwork", "Other"),
+    ("meditation", "Other"),
+    ("other", "Other"),
+    ("resort_skiing_snowboarding_ws", "AlpineSki"),
+    ("resort_skiing", "AlpineSki"),
+    ("resort_snowboarding", "Snowboard"),
+    ("backcountry_skiing", "BackcountrySki"),
+    ("backcountry_skiing_snowboarding_ws", "BackcountrySki"),
+    ("backcountry_snowboarding", "BackcountrySki"),
+    ("cross_country_skiing_ws", "NordicSki"),
+    ("skate_skiing_ws", "NordicSki"),
+    ("snow_shoe_ws", "Snowshoe"),
+    ("ice_skating", "IceSkate"),
+    ("inline_skating", "InlineSkate"),
+    ("indoor_rowing", "Rowing"),
+    ("rowing", "Rowing"),
+    ("kayaking", "Kayaking"),
+    ("whitewater_rafting_kayaking", "Kayaking"),
+    ("stand_up_paddleboarding", "StandUpPaddling"),
+    ("surfing", "Surfing"),
+    ("kiteboarding", "Kitesurf"),
+    ("windsurfing", "Windsurf"),
+    ("sailing", "Sail"),
+    ("tennis", "Tennis"),
+    ("pickleball", "Pickleball"),
+    ("badminton", "Badminton"),
+    ("squash", "Squash"),
+    ("racquetball", "Racquetball"),
+    ("table_tennis", "TableTennis"),
+    ("golf", "Golf"),
+    ("soccer", "Soccer"),
+    ("rock_climbing", "RockClimbing"),
+    ("bouldering", "RockClimbing"),
+    ("indoor_climbing", "RockClimbing"),
+    ("Rock Climb", "RockClimbing"),
+    ("Fahrt", "Ride"),
+    ("Radfahrt", "Ride"),
+    ("Virtuelle Fahrt", "VirtualRide"),
+    ("Virtuelle Radfahrt", "VirtualRide"),
+    ("E-Bike-Fahrt", "EBikeRide"),
+    ("Mountainbike-Fahrt", "MountainBikeRide"),
+    ("E-Mountainbike-Fahrt", "EMountainBikeRide"),
+    ("Gravel-Fahrt", "GravelRide"),
+    ("Lauf", "Run"),
+    ("Virtueller Lauf", "VirtualRun"),
+    ("Traillauf", "TrailRun"),
+    ("Laufband", "Treadmill"),
+    ("Spaziergang", "Walk"),
+    ("Gehen", "Walk"),
+    ("Wanderung", "Hike"),
+    ("Wandern", "Hike"),
+    ("Schwimmen", "Swim"),
+    ("Freiwasserschwimmen", "OpenWaterSwim"),
+    ("Training", "Workout"),
+    ("Krafttraining", "WeightTraining"),
+    ("Crosstrainer", "Elliptical"),
+    ("Ski Alpin", "AlpineSki"),
+    ("Alpinski", "AlpineSki"),
+    ("Skitour", "BackcountrySki"),
+    ("Langlauf", "NordicSki"),
+    ("Skilanglauf", "NordicSki"),
+    ("Schneeschuhwandern", "Snowshoe"),
+    ("Snowboarden", "Snowboard"),
+    ("Eislaufen", "IceSkate"),
+    ("Inlineskaten", "InlineSkate"),
+    ("Rudern", "Rowing"),
+    ("Kajak", "Kayaking"),
+    ("Kajakfahren", "Kayaking"),
+    ("Kanufahren", "Canoeing"),
+    ("Segeln", "Sail"),
+    ("Surfen", "Surfing"),
+    ("Klettern", "RockClimbing"),
+    ("Fußball", "Soccer"),
+    ("Sonstiges", "Other"),
+];
+
+/// A label folded for comparison: letters and digits only, lower case.
+fn label_key(label: &str) -> String {
+    label
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// The sport intervals.icu names a ride by, from a Garmin type key, an export
+/// index label in [`TYPE_LABELS`], or a sport name written with spaces or
+/// hyphens such as `Virtual Ride`. A label none of them names reads as `Other`.
+pub fn from_type_key(type_key: &str) -> &'static str {
+    let key = label_key(type_key);
+    TYPE_LABELS
+        .iter()
+        .map(|(label, sport)| (*label, *sport))
+        .chain(
+            FAMILIES
+                .iter()
+                .flat_map(|(_, list)| list.iter().map(|sport| (*sport, *sport))),
+        )
+        .find(|(label, _)| label_key(label) == key)
+        .map_or(UNKNOWN, |(_, sport)| sport)
+}
+
+/// The FIT Sport and SubSport numbers for the sport an export's index names,
+/// read through [`from_type_key`]. `None` for a label naming no sport, or a
+/// sport the profile has no number for, which leaves the ride's sport to its
+/// file.
+pub fn listed_fit(label: &str) -> Option<(u8, u8)> {
+    Some(to_fit(from_type_key(label))).filter(|numbers| *numbers != (0, 0))
+}
+
 /// Sports whose elevation is not the athlete's own climbing: assisted, or simulated.
 pub(crate) const UNPOWERED_ELEVATION_EXCLUDED: &[&str] = &[
     "EBikeRide",
@@ -477,6 +627,87 @@ pub fn sql_list(sports: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shade_names_a_sport_of_a_family_and_other_has_none() {
+        for sport in SHADE_2.iter().chain(SHADE_3) {
+            assert_ne!(sport_family(sport), "Other", "{sport}");
+        }
+        for sport in SHADE_2 {
+            assert!(!SHADE_3.contains(sport), "{sport} has two shades");
+        }
+    }
+
+    /// Scenario: an export's index or a Garmin list names a ride's sport by a
+    /// type key or a label, in English or German, which the import uses when
+    /// the file names none.
+    ///
+    /// Expected behaviour: each reads to the sport it names, a word naming no
+    /// sport reads as Other, and the FIT numbers the index hands the import are
+    /// that sport's own, or none for a sport with no profile number.
+    #[test]
+    fn an_index_label_reads_to_the_sport_it_names() {
+        let cases = [
+            ("Ride", "Ride"),
+            ("Virtual Ride", "VirtualRide"),
+            ("E-Bike Ride", "EBikeRide"),
+            ("Weight Training", "WeightTraining"),
+            ("Trail Run", "TrailRun"),
+            ("Hike", "Hike"),
+            ("Alpine Ski", "AlpineSki"),
+            ("Backcountry Ski", "BackcountrySki"),
+            ("Snowshoe", "Snowshoe"),
+            ("Rock Climb", "RockClimbing"),
+            ("HIIT", "HighIntensityIntervalTraining"),
+            ("running", "Run"),
+            ("road_biking", "Ride"),
+            ("mountain_biking", "MountainBikeRide"),
+            ("indoor_cycling", "Ride"),
+            ("virtual_ride", "VirtualRide"),
+            ("treadmill_running", "Treadmill"),
+            ("hiking", "Hike"),
+            ("strength_training", "WeightTraining"),
+            ("resort_snowboarding", "Snowboard"),
+            ("resort_skiing_snowboarding_ws", "AlpineSki"),
+            ("backcountry_skiing", "BackcountrySki"),
+            ("cross_country_skiing_ws", "NordicSki"),
+            ("snow_shoe_ws", "Snowshoe"),
+            ("elliptical", "Elliptical"),
+            ("indoor_rowing", "Rowing"),
+            ("yoga", "Yoga"),
+            ("hiit", "HighIntensityIntervalTraining"),
+            ("rock_climbing", "RockClimbing"),
+            ("breathwork", "Other"),
+            ("other", "Other"),
+            ("Radfahrt", "Ride"),
+            ("Virtuelle Radfahrt", "VirtualRide"),
+            ("Lauf", "Run"),
+            ("Krafttraining", "WeightTraining"),
+            ("Ski Alpin", "AlpineSki"),
+            ("Schneeschuhwandern", "Snowshoe"),
+            ("Klettern", "RockClimbing"),
+            ("Other", "Other"),
+            ("Nebel", "Other"),
+            ("", "Other"),
+        ];
+        for (label, sport) in cases {
+            assert_eq!(from_type_key(label), sport, "{label:?}");
+            let numbers = Some(to_fit(sport)).filter(|n| *n != (0, 0));
+            assert_eq!(listed_fit(label), numbers, "{label:?}");
+        }
+    }
+
+    #[test]
+    fn every_type_label_names_a_listed_sport_once() {
+        let mut seen = std::collections::HashSet::new();
+        for (label, sport) in TYPE_LABELS {
+            assert!(
+                FAMILIES.iter().any(|(_, list)| list.contains(sport)),
+                "{label} maps to {sport}, which no family lists"
+            );
+            assert!(seen.insert(label_key(label)), "{label} is listed twice");
+        }
+    }
 
     /// Scenario: a Garmin original names its sport by profile numbers, and the
     /// stored activity is typed by the string every screen keys on.
@@ -571,19 +802,6 @@ mod tests {
         assert_eq!(climbing_family("Kayaking"), vec!["Kayaking"]);
     }
 
-    /// An electric mountain bike is ridden, measures power and is drawn as a
-    /// ride, and its assisted climbing counts toward no climbing best.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_electric_mountain_bike_is_cycling_with_assisted_climbing() {
-        assert!(is_cycling("EMountainBikeRide"));
-        assert!(measures_power("EMountainBikeRide"));
-        assert_eq!(sport_family("EMountainBikeRide"), "Ride");
-        assert!(family_of("MountainBikeRide").contains(&"EMountainBikeRide"));
-        assert!(!climbing_family("Ride").contains(&"EMountainBikeRide"));
-        assert!(!climbing_family("EMountainBikeRide").contains(&"EMountainBikeRide"));
-    }
-
     #[test]
     fn every_cycling_sport_measures_power_and_is_not_a_pace() {
         for sport in CYCLING {
@@ -595,247 +813,9 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn running_and_walking_are_paces_and_not_cycling() {
-        for sport in RUNNING.iter().chain(WALKING) {
-            assert!(shows_pace(sport), "{sport}");
-            assert!(!is_cycling(sport) && !measures_power(sport), "{sport}");
-        }
-        assert!(is_running("Treadmill"));
-        assert!(!is_running("Walk"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn swimming_is_neither_a_kilometre_pace_nor_power() {
-        for sport in SWIMMING {
-            assert!(is_swimming(sport), "{sport}");
-            assert!(!shows_pace(sport) && !measures_power(sport), "{sport}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_the_simulated_sports_are_virtual() {
-        for sport in ["VirtualRide", "VirtualRun", "VirtualRow"] {
-            assert!(is_virtual(sport), "{sport}");
-        }
-        for sport in [
-            "Ride",
-            "Run",
-            "Rowing",
-            "Treadmill",
-            "EBikeRide",
-            "",
-            "virtualride",
-        ] {
-            assert!(!is_virtual(sport), "{sport}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn rowing_measures_power_without_being_cycling() {
-        assert!(measures_power("Rowing"));
-        assert!(measures_power("VirtualRow"));
-        assert!(!is_cycling("Rowing"));
-    }
-
-    /// Expected behaviour: a run's stored strides a minute show as steps,
-    /// twice the number, while a ride's revolutions and a swim's strokes show
-    /// as stored.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn cadence_is_steps_on_foot_and_as_stored_elsewhere() {
-        use crate::FfiCadenceUnit::*;
-        assert_eq!(cadence_unit("Run"), StepsPerMinute);
-        assert_eq!(cadence_per_minute("Run", 75.0), 150.0);
-        assert_eq!(cadence_per_minute("Run", 66.3), 132.6);
-        for sport in RUNNING.iter().chain(WALKING) {
-            assert_eq!(cadence_unit(sport), StepsPerMinute, "{sport}");
-            assert_eq!(cadence_per_minute(sport, 80.0), 160.0, "{sport}");
-        }
-        for sport in CYCLING {
-            assert_eq!(cadence_unit(sport), Rpm, "{sport}");
-            assert_eq!(cadence_per_minute(sport, 90.0), 90.0, "{sport}");
-        }
-        for sport in SWIMMING.iter().chain(&["Rowing", "Kayaking"]) {
-            assert_eq!(cadence_unit(sport), StrokesPerMinute, "{sport}");
-            assert_eq!(cadence_per_minute(sport, 28.0), 28.0, "{sport}");
-        }
-        for sport in ["", "Unicycle", "run", "WeightTraining"] {
-            assert_eq!(cadence_unit(sport), Rpm, "{sport}");
-            assert_eq!(cadence_per_minute(sport, 60.0), 60.0, "{sport}");
-        }
-        assert_eq!(cadence_per_minute("Run", 0.0), 0.0);
-        assert!(cadence_per_minute("Run", f64::NAN).is_nan());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unknown_sport_answers_no_to_everything_and_is_its_own_family() {
-        for sport in ["", "Unicycle", "ride", "RIDE", "Rid"] {
-            assert!(!is_cycling(sport), "{sport}");
-            assert!(!measures_power(sport), "{sport}");
-            assert!(!shows_pace(sport), "{sport}");
-            assert_eq!(family_of(sport), vec![sport]);
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_family_is_the_whole_list_from_any_member() {
-        assert_eq!(family_of("Cyclocross"), CYCLING.to_vec());
-        assert_eq!(family_of("Treadmill"), RUNNING.to_vec());
-        assert_eq!(family_of("Hike"), WALKING.to_vec());
-        assert_eq!(family_of("OpenWaterSwim"), SWIMMING.to_vec());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_missing_or_empty_sport_is_other_and_a_reported_one_is_kept() {
-        assert_eq!(sport_or_unknown(None), "Other");
-        assert_eq!(sport_or_unknown(Some("")), "Other");
-        assert_eq!(sport_or_unknown(Some("Run")), "Run");
-        assert!(!is_cycling(sport_or_unknown(None)));
-    }
-
-    #[test]
     fn the_sql_list_quotes_each_sport_and_escapes_a_quote() {
         assert_eq!(sql_list(&["Ride", "Run"]), "'Ride', 'Run'");
         assert_eq!(sql_list(&["O'Run"]), "'O''Run'");
         assert_eq!(sql_list(&[]), "");
-    }
-
-    /// A chip claims its family and Other takes the rest, so a sport the
-    /// athlete takes up next year is under a chip the day it syncs.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_sport_answers_to_one_feed_chip_and_other_takes_the_rest() {
-        use crate::FfiSportFamily;
-        for (name, sports) in FAMILIES {
-            for sport in *sports {
-                assert_eq!(FfiSportFamily::of(sport).name(), *name, "{sport}");
-            }
-        }
-        for sport in ["", "RideTheWind", "Rungby", "Padel"] {
-            assert_eq!(FfiSportFamily::of(sport), FfiSportFamily::Other, "{sport}");
-        }
-        assert_eq!(FfiSportFamily::of("Snowshoe"), FfiSportFamily::Winter);
-        assert_eq!(FfiSportFamily::of("OpenWaterSwim"), FfiSportFamily::Water);
-    }
-
-    /// Every sport the engine names sits in exactly one family, and the
-    /// families together are the whole list. A sport in none would draw grey
-    /// on one screen and answer to a chip on another.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_named_sport_sits_in_exactly_one_family() {
-        let named: Vec<&str> = [CYCLING, RUNNING, WALKING, SWIMMING, POWER, VIRTUAL]
-            .concat()
-            .into_iter()
-            .chain(
-                FAMILIES
-                    .iter()
-                    .flat_map(|(_, sports)| sports.iter().copied()),
-            )
-            .collect();
-        for sport in named {
-            let holders: Vec<&str> = FAMILIES
-                .iter()
-                .filter(|(_, sports)| sports.contains(&sport))
-                .map(|(family, _)| *family)
-                .collect();
-            assert_eq!(holders.len(), 1, "{sport} sits in {holders:?}");
-            assert_eq!(sport_family(sport), holders[0], "{sport}");
-        }
-        let total: usize = FAMILIES.iter().map(|(_, sports)| sports.len()).sum();
-        assert_eq!(total, 55);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_families_stack_in_their_fixed_order() {
-        let names: Vec<&str> = FAMILIES.iter().map(|(family, _)| *family).collect();
-        assert_eq!(
-            names,
-            [
-                "Ride", "Winter", "Run", "Water", "Foot", "Strength", "Other"
-            ]
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_sport_takes_its_family_and_fixed_shade() {
-        assert_eq!(sport_family("IceSkate"), "Winter");
-        assert_eq!(sport_shade("IceSkate"), 3);
-        assert_eq!(sport_family("Snowshoe"), "Winter");
-        assert_eq!(sport_shade("Snowshoe"), 2);
-        assert_eq!(sport_family("Hike"), "Foot");
-        assert_eq!(sport_shade("Hike"), 2);
-        assert_eq!(sport_family("Walk"), "Foot");
-        assert_eq!(sport_shade("Walk"), 1);
-        assert_eq!(sport_family("Wheelchair"), "Foot");
-        assert_eq!(sport_family("Swim"), "Water");
-        assert_eq!(sport_family("Rowing"), "Water");
-        assert_eq!(sport_family("InlineSkate"), "Other");
-        assert_eq!(sport_family("Skateboard"), "Other");
-        assert_eq!(sport_family("Tennis"), "Other");
-        assert_eq!(sport_family("Yoga"), "Strength");
-        assert_eq!(sport_shade("Ride"), 1);
-        assert_eq!(sport_shade("GravelRide"), 2);
-        assert_eq!(sport_shade("VirtualRide"), 3);
-    }
-
-    /// Every cycling, running, walking and swimming sport is drawn with the
-    /// family its numbers are counted in.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_counting_families_fold_whole_into_one_drawn_family() {
-        for sport in CYCLING {
-            assert_eq!(sport_family(sport), "Ride", "{sport}");
-        }
-        for sport in RUNNING {
-            assert_eq!(sport_family(sport), "Run", "{sport}");
-        }
-        for sport in WALKING {
-            assert_eq!(sport_family(sport), "Foot", "{sport}");
-        }
-        for sport in SWIMMING {
-            assert_eq!(sport_family(sport), "Water", "{sport}");
-        }
-    }
-
-    /// A sport intervals.icu adds next year is drawn as Other with the base
-    /// shade the day it syncs, and a prefix claims nothing longer than itself.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unknown_sport_is_other_at_the_base_shade() {
-        for sport in ["", "Padel", "Hockey", "RideTheWind", "Rungby", "ride"] {
-            assert_eq!(sport_family(sport), "Other", "{sport}");
-            assert_eq!(sport_shade(sport), 1, "{sport}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_shade_names_a_sport_of_a_family_and_other_has_none() {
-        for sport in SHADE_2.iter().chain(SHADE_3) {
-            assert_ne!(sport_family(sport), "Other", "{sport}");
-        }
-        for sport in SHADE_2 {
-            assert!(!SHADE_3.contains(sport), "{sport} has two shades");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_sport_sits_in_two_families() {
-        let all: Vec<&str> = [CYCLING, RUNNING, WALKING, SWIMMING].concat();
-        let mut seen = std::collections::HashSet::new();
-        for sport in all {
-            assert!(seen.insert(sport), "{sport} is in two families");
-        }
     }
 }

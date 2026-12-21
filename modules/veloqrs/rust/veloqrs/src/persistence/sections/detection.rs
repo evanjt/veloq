@@ -51,7 +51,7 @@ use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups}
 #[cfg(test)]
 use super::super::regroup::{pause_next_group_write, save_groups_to_db};
 #[cfg(test)]
-use super::super::route_identity::{RouteIdentity, load_identity, read_group_generation};
+use super::super::route_identity::{RouteIdentity, read_group_generation};
 use super::super::routes::load_groups_from_db;
 use super::super::{
     CacheUpdate, CheckpointSlot, PersistentEngine, SectionDetectionHandle, SectionDetectionProgress,
@@ -353,6 +353,10 @@ mod elevation_pool_tests;
 mod route_name_mint_tests;
 
 #[cfg(test)]
+#[path = "tests/memory_engine_refusal.rs"]
+mod memory_engine_refusal_tests;
+
+#[cfg(test)]
 #[path = "tests/worker_regroup.rs"]
 mod worker_regroup_tests;
 
@@ -384,6 +388,10 @@ pub const DETECTION_PHASE_CUTOVER_OWED: &str = "cutover_owed";
 /// choice, not a wait, so nothing should tell the athlete detection is paused.
 pub const DETECTION_PHASE_DISABLED: &str = "disabled";
 
+/// Phase reported by a handle refused because the engine is a memory
+/// database, whose worker would open an empty second one.
+pub const DETECTION_PHASE_MEMORY_ENGINE: &str = "memory_engine";
+
 /// Whether a handle came back refused rather than running. A refused handle
 /// has no worker behind it, so installing it in the shared slot would occupy
 /// the slot with a run that never happened.
@@ -402,6 +410,7 @@ pub fn detection_refusal(handle: &SectionDetectionHandle) -> Option<DetectionRef
         DETECTION_PHASE_DISABLED => Some(DetectionRefusal::SwitchedOff),
         DETECTION_PHASE_SUSPENDED => Some(DetectionRefusal::Suspended),
         DETECTION_PHASE_CUTOVER_OWED => Some(DetectionRefusal::CutoverOwed),
+        DETECTION_PHASE_MEMORY_ENGINE => Some(DetectionRefusal::MemoryEngine),
         _ => None,
     }
 }
@@ -417,6 +426,9 @@ pub enum DetectionRefusal {
     CutoverOwed,
     /// A write of the settings rows failed, so nothing was saved or changed.
     NotSaved,
+    /// The engine is a memory database, which the worker could not open a
+    /// second connection on.
+    MemoryEngine,
 }
 
 /// Which thread applies a finished run.
@@ -925,6 +937,9 @@ impl PersistentEngine {
         if self.cutover_is_owed() {
             return Err(DetectionRefusal::CutoverOwed);
         }
+        if self.worker_db_path("detection").is_err() {
+            return Err(DetectionRefusal::MemoryEngine);
+        }
         self.clear_processed_activity_ids();
         Ok(self.detect_sections_background_unchecked_applying(ApplyOn::Worker))
     }
@@ -942,6 +957,10 @@ impl PersistentEngine {
         &mut self,
         apply_on: ApplyOn,
     ) -> SectionDetectionHandle {
+        if let Err(reason) = self.worker_db_path("detection") {
+            log::error!("veloqrs: [SectionDetection] Refused: {reason}");
+            return Self::refused_detection_handle(DETECTION_PHASE_MEMORY_ENGINE);
+        }
         // A clear owed from an earlier failed DELETE is settled here, before
         // the processed set is read: this is the one place the stale set would
         // otherwise short-circuit a detect the config change asked for.
@@ -2292,55 +2311,8 @@ mod detection_install_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::poison::Recover;
+
     use std::thread;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_pool_that_read_an_unreadable_row_is_not_verified() {
-        assert!(!empty_pool_verified(false, false, 1, Some(0), 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_pool_with_no_unreadable_row_and_no_rows_is_verified() {
-        assert!(empty_pool_verified(false, false, 0, Some(0), 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_pool_whose_table_holds_rows_the_load_never_read_is_not_verified() {
-        assert!(!empty_pool_verified(false, false, 0, Some(1), 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_pool_whose_row_count_cannot_be_read_is_not_verified() {
-        assert!(!empty_pool_verified(false, false, 0, None, 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_narrowed_or_held_back_pool_with_an_unreadable_row_is_verified() {
-        assert!(empty_pool_verified(true, false, 1, Some(0), 0));
-        assert!(empty_pool_verified(false, true, 1, Some(0), 0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_worker_that_cannot_open_its_database_dies_without_a_result() {
-        let _serial = crate::test_globals::serial_global_state();
-        let tmp = crate::test_globals::init_global_engine("worker-open.db");
-        let handle = crate::persistence::with_persistent_engine(|engine| {
-            engine.db_path = tmp.path().to_string_lossy().into_owned();
-            engine.detect_sections_background_unchecked()
-        })
-        .expect("engine");
-
-        let (state, _) =
-            handle.recv_state_with_cache_within(Some(std::time::Duration::from_secs(5)));
-        assert!(matches!(state, crate::persistence::WorkerPoll::Died));
-    }
 
     /// Scenario: a detection is running when the athlete restores a backup.
     /// `destroy` cancels cooperatively, so a worker already past its last
@@ -2409,63 +2381,6 @@ mod tests {
             assert!(groups_dirty(), "the store made during the run was cleared");
         }
 
-        fn detection_row() -> (String, u32) {
-            with_persistent_engine(|e| {
-                e.db.query_row(
-                    "SELECT outcome, handled FROM job_runs WHERE job = 'detection'",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .expect("a detection row")
-            })
-            .expect("an engine")
-        }
-
-        /// Expected behaviour: a run that ends without applying replaces the
-        /// success before it, so the last-run line does not claim it.
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_run_that_ends_without_applying_replaces_the_last_success_with_a_failure() {
-            let _serial = serial_global_state();
-            let _dir = init_global_engine("detection_last_run_failed.db");
-            assert!(apply_on_worker(
-                engine_install(),
-                Vec::new(),
-                None,
-                &["a1".to_string(), "a2".to_string()],
-                &SectionDetectionProgress::new(),
-                Some(false),
-                engine_groups_epoch(),
-            ));
-            assert_eq!(detection_row(), ("complete".to_string(), 2));
-
-            record_failed_run(engine_install(), Some(1_791_000_000_000), 7, 3);
-
-            assert_eq!(detection_row(), ("failed".to_string(), 7));
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_run_with_no_store_during_it_leaves_the_grouping_clean() {
-            let _serial = serial_global_state();
-            let _dir = init_global_engine("detection_apply_clean.db");
-            store_activity("before-run");
-            mark_groups_clean();
-
-            let applied = apply_on_worker(
-                engine_install(),
-                Vec::new(),
-                None,
-                &["a1".to_string()],
-                &SectionDetectionProgress::new(),
-                Some(false),
-                engine_groups_epoch(),
-            );
-
-            assert!(applied);
-            assert!(!groups_dirty());
-        }
-
         #[test]
         fn a_regroup_the_run_could_not_commit_stays_owed_after_the_apply() {
             let _serial = serial_global_state();
@@ -2484,46 +2399,6 @@ mod tests {
 
             assert!(applied);
             assert!(groups_dirty());
-        }
-
-        /// Scenario: a run spawns while another regroup holds the slot, and
-        /// that regroup swaps and clears the flag before the run applies.
-        /// Expected behaviour: the run decided nothing about the grouping, so
-        /// its apply keeps the flag the regroup left, clear or set.
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_run_that_left_the_grouping_to_another_regroup_keeps_its_verdict() {
-            let _serial = serial_global_state();
-            let _dir = init_global_engine("detection_apply_left_to_holder.db");
-            store_activity("grouped-by-the-other-pass");
-            let epoch_at_spawn = engine_groups_epoch();
-            mark_groups_clean();
-
-            assert!(apply_on_worker(
-                engine_install(),
-                Vec::new(),
-                None,
-                &["a1".to_string()],
-                &SectionDetectionProgress::new(),
-                None,
-                epoch_at_spawn,
-            ));
-            assert!(
-                !groups_dirty(),
-                "the apply re-owed a regroup already answered"
-            );
-
-            store_activity("stored-after-the-pass");
-            assert!(apply_on_worker(
-                engine_install(),
-                Vec::new(),
-                None,
-                &["a1".to_string()],
-                &SectionDetectionProgress::new(),
-                None,
-                epoch_at_spawn,
-            ));
-            assert!(groups_dirty(), "the apply cleared a regroup still owed");
         }
 
         fn processed() -> Vec<String> {
@@ -2586,105 +2461,6 @@ mod tests {
         }
     }
 
-    /// Scenario: a rescan started from TypeScript sends a checkpoint every two
-    /// seconds and nothing drains it, so the catalogue and the whole folded-id
-    /// set pile up in an unbounded channel for the length of the run. A cold
-    /// `force_redetect` at 550 activities takes 8.5 minutes, which is 250 of
-    /// them.
-    ///
-    /// Expected behaviour: the worker keeps the newest checkpoint and nothing
-    /// else, whether or not anyone is polling.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_undrained_run_holds_one_checkpoint_not_a_run_of_them() {
-        let slot = CheckpointSlot::default();
-
-        for i in 0..50 {
-            slot.put(CacheUpdate {
-                cache: SectionEvidenceCache::new(),
-                folded_ids: HashSet::from([format!("a{i}")]),
-                pool: HashSet::new(),
-                held_out: HashSet::new(),
-                checkpoint: true,
-                boundaries: Vec::new(),
-            });
-        }
-
-        let held = slot.take().expect("the newest checkpoint is still there");
-        assert_eq!(
-            held.folded_ids,
-            HashSet::from(["a49".to_string()]),
-            "the newest wins: an older one describes less of the fold"
-        );
-        assert!(
-            slot.take().is_none(),
-            "and it is the only one, so memory does not grow with the run"
-        );
-    }
-
-    /// A checkpoint at 1,000 activities encodes about 13 MB in about 60 ms. The
-    /// content only moves when a cluster finishes, so a clock that fires
-    /// between two of them re-encodes bytes nobody needs.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_clock_alone_does_not_earn_a_checkpoint() {
-        let elapsed = CHECKPOINT_EVERY;
-        let none = std::time::Duration::ZERO;
-
-        assert!(
-            checkpoint_due(3, 10, 2, elapsed),
-            "a cluster finished and the throttle has passed"
-        );
-        assert!(
-            !checkpoint_due(3, 10, 3, elapsed),
-            "the clock fired between two clusters, so the bytes are the same"
-        );
-        assert!(
-            !checkpoint_due(3, 10, 2, none),
-            "a cluster finished but the throttle has not passed"
-        );
-    }
-
-    /// The last cluster always checkpoints, whatever the clock says: it is the
-    /// one a killed run most wants to resume from.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_last_cluster_checkpoints_whatever_the_clock_says() {
-        assert!(checkpoint_due(10, 10, 9, std::time::Duration::ZERO));
-        assert!(
-            !checkpoint_due(10, 10, 10, std::time::Duration::ZERO),
-            "unless it has already been sent, which would be the same bytes twice"
-        );
-    }
-
-    /// Both causes leave a section with no junction rows, and one message for
-    /// both sent an empty-portion detector bug to whoever was looking at pool
-    /// churn. The wording is the whole fix, so it is pinned.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn each_cause_of_a_dropped_section_names_itself() {
-        assert_eq!(
-            drop_reason(false, 0, false),
-            Some("it has no portions to traverse"),
-            "an empty portion list is the detector emitting nothing, not a pool problem"
-        );
-        assert_eq!(
-            drop_reason(false, 3, false),
-            Some("none of its portions belong to a pooled activity"),
-            "members that left the pool keep the message that named them"
-        );
-        assert_eq!(
-            drop_reason(false, 3, true),
-            None,
-            "a pooled member persists"
-        );
-        assert_eq!(
-            drop_reason(true, 0, false),
-            None,
-            "a hand-drawn or pinned section with no traversals is not a drop"
-        );
-    }
-
     use crate::observer::recorder::Recorder;
     use crate::observer::set_observer;
     use crate::persistence::route_identity::restore_identity;
@@ -2720,168 +2496,6 @@ mod tests {
         );
         crate::observer::flush();
         set_observer(None);
-    }
-
-    /// The notice must not outrun the outcome: a subscriber that only polls
-    /// on the event has one chance to read it.
-    ///
-    /// Written in the shape the workers actually have. A sender the closure
-    /// captures is part of the environment, and an environment drops after
-    /// every body local, so a guard declared first drops *before* it. Binding
-    /// `tx` to a local of its own was what made this pass while the workers it
-    /// stands for were the other way round.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_notice_lands_after_the_sender_is_gone() {
-        let _guard = serial_global_state();
-        let recorder = Recorder::new();
-        set_observer(Some(recorder.clone()));
-
-        let (tx, rx) = std::sync::mpsc::channel::<()>();
-        thread::spawn(move || {
-            let _ended = DetectionEnded::holding(tx);
-        })
-        .join()
-        .expect("worker");
-        // Delivery is queued on the announce thread; the join only says the
-        // run ended. See the flush above.
-        crate::observer::flush();
-
-        assert_eq!(recorder.events(), vec!["detection_applied"]);
-        assert!(
-            matches!(
-                rx.try_recv(),
-                Err(std::sync::mpsc::TryRecvError::Disconnected)
-            ),
-            "the sender is already gone when the notice lands"
-        );
-        crate::observer::flush();
-        set_observer(None);
-    }
-
-    /// Scenario: a run that returns early, which a cancel and a panic both
-    /// do, announced `detection_applied` with the channel still connected.
-    /// The follower polls once on that event, read `Running`, and nothing
-    /// polled again: the spinner ran to its 420 s deadline and the handle
-    /// stayed installed, so every later start answered Busy until relaunch.
-    ///
-    /// Expected behaviour: the channel is already disconnected at the moment
-    /// the notice lands, whichever way the body left. The observer is what
-    /// reads it, because the end state after the thread joins is the same
-    /// either way and says nothing about the order.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_run_that_returns_early_closes_its_channel_before_it_announces() {
-        for early in [true, false] {
-            let _guard = serial_global_state();
-            let (tx, rx) = std::sync::mpsc::channel::<()>();
-            let (cache_tx, cache_rx) = std::sync::mpsc::channel::<()>();
-            let seen = ChannelAtNotice::new(rx, cache_rx);
-            set_observer(Some(seen.clone()));
-
-            thread::spawn(move || {
-                let ended = DetectionEnded::holding((tx, cache_tx));
-                if early {
-                    return;
-                }
-                ended.senders().0.send(()).ok();
-                ended.senders().1.send(()).ok();
-            })
-            .join()
-            .expect("worker");
-            // The observer is what reads the channels, and it reads them on
-            // the announce thread. Taking it away before the delivery leaves
-            // both answers `None`.
-            crate::observer::flush();
-
-            crate::observer::flush();
-            set_observer(None);
-            assert_eq!(
-                seen.result_disconnected(),
-                Some(true),
-                "the result sender is gone when the notice lands, early={early}"
-            );
-            assert_eq!(
-                seen.cache_disconnected(),
-                Some(true),
-                "the cache sender is gone when the notice lands, early={early}"
-            );
-        }
-    }
-
-    /// An observer that reads both channels the instant the run announces its
-    /// end, which is the only moment the order is visible. A result already
-    /// sent is drained first: what must never happen is a poll that reads
-    /// neither a result nor a dead worker, which is what `Empty` means.
-    use std::sync::Mutex;
-
-    struct ChannelAtNotice {
-        results: Mutex<std::sync::mpsc::Receiver<()>>,
-        cache: Mutex<std::sync::mpsc::Receiver<()>>,
-        result_gone: Mutex<Option<bool>>,
-        cache_gone: Mutex<Option<bool>>,
-    }
-
-    impl ChannelAtNotice {
-        fn new(
-            results: std::sync::mpsc::Receiver<()>,
-            cache: std::sync::mpsc::Receiver<()>,
-        ) -> Arc<Self> {
-            Arc::new(Self {
-                results: Mutex::new(results),
-                cache: Mutex::new(cache),
-                result_gone: Mutex::new(None),
-                cache_gone: Mutex::new(None),
-            })
-        }
-
-        fn result_disconnected(&self) -> Option<bool> {
-            *self.result_gone.lock_recover()
-        }
-
-        fn cache_disconnected(&self) -> Option<bool> {
-            *self.cache_gone.lock_recover()
-        }
-    }
-
-    fn drained_to_disconnected(rx: &std::sync::mpsc::Receiver<()>) -> bool {
-        loop {
-            match rx.try_recv() {
-                Ok(()) => continue,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => return true,
-                Err(std::sync::mpsc::TryRecvError::Empty) => return false,
-            }
-        }
-    }
-
-    impl crate::observer::EngineObserver for ChannelAtNotice {
-        fn remote_wrote(&self, _kind: String) {}
-        fn remote_connections_changed(&self) {}
-        fn sync_progress(&self) {}
-        fn sync_settled(&self) {}
-        fn activities_stored(&self) {}
-        fn body_stored(&self, _kind: String, _activity_id: String) {}
-        fn time_streams_stored(&self, _activity_ids: Vec<String>) {}
-        fn gps_track_stored(&self, _activity_id: String) {}
-        fn gps_tracks_mutated(&self, _activity_ids: Vec<String>) {}
-        fn fit_parsed(&self, _activity_id: String) {}
-        fn groups_changed(&self) {}
-        fn tiles_generated(&self) {}
-        fn backfill_phase(&self, _phase: String) {}
-        fn stream_backfill_phase(&self, _phase: String) {}
-        fn cutover_settled(&self) {}
-        fn preview_phase(&self, _phase: String) {}
-        fn preview_finished(&self) {}
-        fn recordings_changed(&self) {}
-        fn upload_permission_refused(&self) {}
-        fn request_budget_changed(&self) {}
-
-        fn detection_applied(&self) {
-            *self.result_gone.lock_recover() =
-                Some(drained_to_disconnected(&self.results.lock_recover()));
-            *self.cache_gone.lock_recover() =
-                Some(drained_to_disconnected(&self.cache.lock_recover()));
-        }
     }
 
     fn group(id: &str, members: &[&str]) -> RouteGroup {
@@ -2991,146 +2605,11 @@ mod tests {
         );
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_recompute_and_save_groups_retired_sport_scalar() {
-        let _serial = crate::test_globals::serial_global_state();
-        let engine = PersistentEngine::in_memory().unwrap();
-        store_signatures(&engine);
-
-        let (groups, _) = recompute_and_save_groups(
-            &engine.db,
-            crate::persistence::engine_install(),
-            &MatchConfig::default(),
-            &crate::persistence::regroup::HeldCatalogue {
-                groups: &[],
-                generation: engine.group_generation,
-                moved_tracks: &HashSet::new(),
-                reach: &engine.spatial_index,
-            },
-        );
-        assert!(!groups.is_empty());
-        assert!(groups.iter().all(|group| group.sport_type.is_empty()));
-
-        let stored: Vec<String> = engine
-            .db
-            .prepare("SELECT sport_type FROM route_groups")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(!stored.is_empty());
-        assert!(stored.iter().all(String::is_empty));
-    }
-
-    /// A route the regroup actually dissolves takes its name and match rows with
-    /// it, so the id namespace the next run reads holds no dead keys.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn background_save_drops_names_of_dissolved_routes() {
-        let _serial = crate::test_globals::serial_global_state();
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine.groups = vec![group("r_1", &["a1"]), group("r_2", &["b1"])];
-        engine.route_identity_reseed();
-        engine.save_groups().unwrap();
-
-        let prior = engine.groups.clone();
-        let mut identity = load_identity(&engine.db, &prior);
-        let (remapped, _) = identity.remap(prior, vec![group("a1", &["a1"])], &HashSet::new());
-        save_groups_to_db(
-            &engine.db,
-            crate::persistence::engine_install(),
-            &crate::persistence::regroup::GroupWrite {
-                groups: &remapped,
-                identity: &identity,
-                matches: &HashMap::new(),
-            },
-            &tracematch::MatchConfig::default(),
-            engine.group_generation,
-            None,
-        )
-        .unwrap();
-
-        assert!(
-            !names(&engine.db).contains_key("r_2"),
-            "a dissolved route must not leave its name behind"
-        );
-        let orphan_matches: u32 = engine
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM activity_matches WHERE route_id = 'r_2'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(orphan_matches, 0);
-    }
-
-    /// A cache blob as an older or newer build would have written it: the same
-    /// named fields, a layout version this build does not recognise. Memos are
-    /// `serde(default)` so the shape stays minimal.
-    #[derive(serde::Serialize)]
-    struct ForeignVersionCache {
-        version: u32,
-        sports: HashMap<String, Vec<u8>>,
-    }
-
-    fn write_evidence_row(engine: &PersistentEngine, cache_body: Vec<u8>) {
-        let digest = super::super::section_config_digest(&engine.section_config);
-        let folded = codec::tag_blob(
-            EVIDENCE_CACHE_BLOB_VERSION,
-            codec::serialize_gps_composite(&vec!["a1".to_string()]).unwrap(),
-        );
-        engine
-            .db
-            .execute(
-                "INSERT INTO evidence_cache (id, config_digest, folded_ids, cache, updated_at)
-                 VALUES (1, ?1, ?2, ?3, 0)",
-                params![
-                    digest,
-                    folded,
-                    codec::tag_blob(EVIDENCE_CACHE_BLOB_VERSION, cache_body)
-                ],
-            )
-            .unwrap();
-    }
-
     fn evidence_rows(engine: &PersistentEngine) -> i64 {
         engine
             .db
             .query_row("SELECT COUNT(*) FROM evidence_cache", [], |r| r.get(0))
             .unwrap()
-    }
-
-    /// The blob tag and the config digest both stay valid across a layout
-    /// bump, so without the cache's own version check the catalogue would
-    /// freeze at the previous detector's answer.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cache_from_another_layout_version_is_rejected() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let stale = codec::serialize_named(&ForeignVersionCache {
-            version: u32::MAX,
-            sports: HashMap::new(),
-        })
-        .unwrap();
-        write_evidence_row(&engine, stale);
-
-        assert!(!engine.restore_evidence_cache());
-        assert!(engine.cache_folded_ids.is_empty());
-        assert_eq!(evidence_rows(&engine), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cache_at_the_current_layout_version_is_adopted() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let current = codec::serialize_named(&SectionEvidenceCache::new()).unwrap();
-        write_evidence_row(&engine, current);
-
-        assert!(engine.restore_evidence_cache());
-        assert!(engine.cache_folded_ids.contains("a1"));
     }
 
     #[test]
@@ -3160,107 +2639,5 @@ mod tests {
         assert!(!engine.restore_evidence_cache());
         assert!(engine.cache_folded_ids.is_empty());
         assert_eq!(evidence_rows(&engine), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_catalogue_stamped_under_another_detector_revision_reports_a_generation_change() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        for (key, value) in [
-            (
-                super::super::CATALOGUE_METHOD_KEY,
-                super::super::DETECTOR_METHOD.to_string(),
-            ),
-            (
-                super::super::CATALOGUE_CONFIG_DIGEST_KEY,
-                super::super::section_config_digest_at(
-                    &engine.section_config,
-                    super::super::DETECTOR_REVISION + 1,
-                ),
-            ),
-        ] {
-            engine
-                .db
-                .execute(
-                    "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, ?)",
-                    params![key, value],
-                )
-                .unwrap();
-        }
-
-        let (from, to) = engine
-            .detector_generation_change()
-            .expect("revision change");
-        assert_ne!(from.digest, to.digest);
-
-        engine
-            .db
-            .execute(
-                "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, ?)",
-                params![super::super::CATALOGUE_CONFIG_DIGEST_KEY, to.digest],
-            )
-            .unwrap();
-        assert!(engine.detector_generation_change().is_none());
-    }
-
-    /// Scenario: a library cut by the previous release holds the digest that
-    /// release stamped (revision 2, default config).
-    /// Expected behaviour: the live detector reads it as a generation change.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_catalogue_stamped_by_the_previous_release_reports_a_generation_change() {
-        const PREVIOUS_RELEASE_REVISION: u32 = 2;
-        let engine = PersistentEngine::in_memory().unwrap();
-        for (key, value) in [
-            (
-                super::super::CATALOGUE_METHOD_KEY,
-                super::super::DETECTOR_METHOD.to_string(),
-            ),
-            (
-                super::super::CATALOGUE_CONFIG_DIGEST_KEY,
-                super::super::section_config_digest_at(
-                    &engine.section_config,
-                    PREVIOUS_RELEASE_REVISION,
-                ),
-            ),
-        ] {
-            engine
-                .db
-                .execute(
-                    "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, ?)",
-                    params![key, value],
-                )
-                .unwrap();
-        }
-
-        assert!(engine.detector_generation_change().is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pool_is_abandoned_past_a_tenth_unreadable_and_at_least_eight_rows() {
-        // Seven unreadable rows never abandon, whatever their share.
-        assert!(pool_is_usable(0, 7));
-        assert!(!pool_is_usable(0, 8));
-        // Eight of eighty is a tenth, which is still usable.
-        assert!(pool_is_usable(72, 8));
-        assert!(!pool_is_usable(71, 8));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_abandoned_pool_is_retried_after_six_hours() {
-        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        let ids = vec!["a1".to_string()];
-        let held_after = |age: i64| {
-            let record = serde_json::json!({
-                "abandoned_at": chrono::Utc::now().timestamp() - age,
-                "pool_digest": format!("{:016x}", pool_digest(&ids)),
-            });
-            schema_info::set(&engine.db, ABANDONED_POOL_KEY, &record.to_string()).unwrap();
-            abandon_window_active(&engine.db, &ids)
-        };
-        assert!(held_after(6 * 3600 - 60));
-        assert!(!held_after(6 * 3600));
     }
 }

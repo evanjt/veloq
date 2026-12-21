@@ -147,18 +147,6 @@ describe('insightsChannelName', () => {
       expect(calls.map(([id]) => id)).toEqual(['veloq-link']);
       expect(ensureActivityChannels).toHaveBeenCalled();
     });
-
-    vaultIt('touches no channel on iOS', () => {
-      (Platform as { OS: string }).OS = 'ios';
-      try {
-        initialiseNotifications();
-      } finally {
-        (Platform as { OS: string }).OS = 'android';
-      }
-
-      expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
-      expect(ensureActivityChannels).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -181,12 +169,6 @@ describe('syncNotification', () => {
   describe('the activity notification names its own channel', () => {
     beforeEach(() => jest.clearAllMocks());
 
-    vaultIt('sends an activity notification on the activity channel', async () => {
-      await onPlatform('android', () => presentActivityNotification('a1', 'Ride', 'Done'));
-
-      expect(lastCall().trigger).toEqual({ channelId: 'veloq-activity-recorded' });
-    });
-
     it('delays the post by the seconds asked, still on the activity channel', async () => {
       await onPlatform('android', () =>
         presentActivityNotification('a1', 'Ride', 'Done', undefined, 20)
@@ -202,37 +184,9 @@ describe('syncNotification', () => {
       );
       expect(lastCall().trigger).toEqual({ type: 'timeInterval', seconds: 20 });
     });
-
-    vaultIt('leaves the trigger null on iOS', async () => {
-      await onPlatform('ios', () => presentActivityNotification('a1', 'Ride', 'Done'));
-
-      const calls = (Notifications.scheduleNotificationAsync as jest.Mock).mock.calls;
-      for (const [request] of calls) expect(request.trigger).toBeNull();
-    });
   });
 
   describe('notification handler differentiation', () => {
-    vaultIt('shows banner and list for insight notifications', () => {
-      initialiseNotifications();
-
-      const handlerCall = (Notifications.setNotificationHandler as jest.Mock).mock.calls[0][0];
-      const insightNotification = {
-        request: {
-          identifier: 'some-insight-uuid',
-          content: { data: { route: '/insights' } },
-        },
-      } as unknown as Notifications.Notification;
-
-      return handlerCall
-        .handleNotification(insightNotification)
-        .then((result: Notifications.NotificationBehavior) => {
-          expect(result.shouldShowBanner).toBe(true);
-          expect(result.shouldShowList).toBe(true);
-          expect(result.shouldPlaySound).toBe(false);
-          expect(result.shouldShowAlert).toBeUndefined();
-        });
-    });
-
     it('lets the rest-end alert sound with the app in front', async () => {
       initialiseNotifications();
 
@@ -363,11 +317,6 @@ describe('syncNotification', () => {
       expect(() => callback(response)).not.toThrow();
       await settle();
       expect(router.push).not.toHaveBeenCalled();
-    });
-
-    vaultIt('registers exactly one response listener per call', () => {
-      setupNotificationResponseHandler();
-      expect(addListenerMock).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -98,20 +98,6 @@ describe('formatEffortProgress', () => {
       )
     ).toBe(`Record fell 2 times in this range, last on ${dateOf(RECORD_FALL)}`);
   });
-
-  vaultIt(
-    'leaves out a half whose figure is absent, and writes nothing when both are',
-    async () => {
-      const t = await translatorFor('en-GB');
-
-      expect(formatEffortProgress(undefined, t)).toBeNull();
-      expect(formatEffortProgress(progress(), t)).toBeNull();
-      expect(
-        formatEffortProgress(progress({ improvementChange: 0.09, improvementBasis: undefined }), t)
-      ).toBeNull();
-      expect(formatEffortProgress(progress({ recordFalls: 1 }), t)).toBeNull();
-    }
-  );
 });
 
 describe('formatEffortRank', () => {

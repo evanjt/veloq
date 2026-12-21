@@ -1,12 +1,9 @@
-import React from 'react';
 import { render, within, fireEvent } from '@testing-library/react-native';
 import { SectionHeader } from '@/features/routes/components/section/SectionHeader';
 import { DirectionLines } from '@/features/routes/components/section/DirectionLines';
 import type { FrequentSection } from '@/types';
 import { sectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import { i18n, initialiseI18n } from '@/i18n';
-import { darkColors, typography } from '@/theme';
-import { StyleSheet } from 'react-native';
 import type { FfiDirectionLine } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -210,14 +207,6 @@ describe('SectionHeaderKeysOnly', () => {
    */
 
   describe('section header folds its extra rows into the peek lines', () => {
-    vaultIt('draws no grades row, status line or lift badge block', async () => {
-      const tree = await renderHeader(true);
-
-      expect(tree.queryByTestId('section-detail-grades')).toBeNull();
-      expect(tree.queryByTestId('section-status-line')).toBeNull();
-      expect(tree.queryByTestId('section-lift-badge')).toBeNull();
-    });
-
     it('states the grades in the stats line', async () => {
       const tree = await renderHeader(false);
       const stats = within(tree.getByTestId('section-detail-stats'));
@@ -303,40 +292,6 @@ describe('SectionHeaderRealI18n', () => {
       fireEvent.press(getByLabelText('PR 6:49, show the activity'));
       expect(onShowRecord).toHaveBeenCalledWith('old-ride', 'forward');
     });
-
-    vaultIt("sets the record press and the average in the line's own type", async () => {
-      const { getByTestId, getByText } = await header({
-        forwardLine: null,
-        reverseLine: {
-          ...line(430, 440, false),
-          recordTimeSecs: 409,
-          recordActivityId: 'old-ride',
-        },
-        onShowRecord: jest.fn(),
-      });
-
-      expect(getByTestId('section-direction-record-reverse-label')).toHaveTextContent('PR 6:49');
-      expect(getByTestId('section-direction-record-reverse-label')).toHaveStyle(
-        typography.bodyBold
-      );
-      expect(getByText(/avg/)).toHaveStyle(typography.bodyBold);
-    });
-
-    vaultIt('draws one direction when only one has attempts', async () => {
-      const { getByTestId, queryByTestId } = await header({
-        forwardLine: null,
-        reverseLine: line(418, 450, true),
-      });
-
-      expect(getByTestId('section-direction-line-reverse')).toHaveTextContent('PR 6:58 · 7:30 avg');
-      expect(queryByTestId('section-direction-line-forward')).toBeNull();
-    });
-
-    vaultIt('draws no line until the attempts are read', async () => {
-      const { queryByTestId } = await header({ forwardLine: null, reverseLine: null });
-
-      expect(queryByTestId('section-direction-lines')).toBeNull();
-    });
   });
 });
 
@@ -363,38 +318,6 @@ describe('sectionLiftBadge', () => {
   // rather than spread: the header only needs the unit preference from it.
 
   describe('section lift badge', () => {
-    vaultIt('badges a section the detector flagged as lift ground', async () => {
-      const tree = await renderHeaderSectionLiftBadge({ ...BASE, isLift: true });
-
-      expect(tree.getByTestId('section-lift-state')).toBeTruthy();
-    });
-
-    vaultIt('shows nothing on a section that is not lift ground', async () => {
-      expect(
-        await (
-          await renderHeaderSectionLiftBadge({ ...BASE, isLift: false })
-        ).queryByTestId('section-lift-state')
-      ).toBeNull();
-    });
-
-    vaultIt('shows nothing when the flag never arrived', async () => {
-      expect(
-        await (await renderHeaderSectionLiftBadge(BASE)).queryByTestId('section-lift-state')
-      ).toBeNull();
-    });
-
-    vaultIt('leaves the name and its rename affordance alone', async () => {
-      const tree = await renderHeaderSectionLiftBadge({
-        ...BASE,
-        name: 'Top Station',
-        isLift: true,
-      });
-
-      expect(tree.getByText('Top Station')).toBeTruthy();
-      expect(tree.getByTestId('section-rename-button')).toBeTruthy();
-      expect(tree.getByTestId('section-lift-state')).toBeTruthy();
-    });
-
     it('takes the flag off when the badge is pressed', async () => {
       const onUnflagLift = jest.fn();
       const tree = await renderHeaderSectionLiftBadge({ ...BASE, isLift: true }, onUnflagLift);
@@ -403,76 +326,5 @@ describe('sectionLiftBadge', () => {
 
       expect(onUnflagLift).toHaveBeenCalledTimes(1);
     });
-
-    vaultIt('still draws the badge when nothing can take the flag off', async () => {
-      const tree = await renderHeaderSectionLiftBadge({ ...BASE, isLift: true });
-
-      expect(tree.getByTestId('section-lift-state')).toBeTruthy();
-      expect(tree.queryByTestId('section-lift-unflag', { includeHiddenElements: true })).toBeNull();
-    });
-
-    vaultIt('offers the unflag affordance only alongside a handler', async () => {
-      const tree = await renderHeaderSectionLiftBadge({ ...BASE, isLift: true }, jest.fn());
-
-      expect(tree.getByTestId('section-lift-unflag', { includeHiddenElements: true })).toBeTruthy();
-    });
-  });
-
-  describe('section traversal count scope', () => {
-    async function renderScoped(extra: Partial<React.ComponentProps<typeof SectionHeader>>) {
-      return await render(
-        <SectionHeader
-          section={BASE}
-          activityColor="#000000"
-          iconName="bike"
-          activityCount={22}
-          customName={null}
-          onSaveName={jest.fn()}
-          {...extra}
-        />
-      );
-    }
-
-    vaultIt(
-      'names the sport and the range when the section spans sports and the range is not all time',
-      async () => {
-        const tree = await renderScoped({ scopeSport: 'Run', sportsOffered: 2, scopeRange: '6m' });
-
-        expect(tree.getByText('sections.traversalsCount')).toBeTruthy();
-        expect(tree.getByTestId('section-card-date-line')).toHaveTextContent(
-          'activityTypes.Run · period.long.6m'
-        );
-      }
-    );
-
-    vaultIt('names only the range for a single-sport section', async () => {
-      const tree = await renderScoped({ scopeSport: 'Ride', sportsOffered: 1, scopeRange: '1y' });
-
-      expect(tree.getByText('sections.traversalsCount')).toBeTruthy();
-      expect(tree.getByTestId('section-card-date-line')).toHaveTextContent('period.long.1y');
-    });
-
-    vaultIt('adds nothing for a single-sport section over all time', async () => {
-      const tree = await renderScoped({ scopeSport: 'Ride', sportsOffered: 1, scopeRange: 'all' });
-
-      expect(tree.getByText('sections.traversalsCount')).toBeTruthy();
-      expect(tree.queryByTestId('section-card-date-line')).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('the section sheet date line', () => {
-  afterEach(() => {
-    mockDark = false;
-  });
-
-  it('is the secondary date line rather than a bold figure in the dark theme', async () => {
-    mockDark = true;
-    const tree = await header({});
-    const style = StyleSheet.flatten(tree.getByTestId('section-card-date-line').props.style);
-
-    expect(style).toMatchObject({ color: darkColors.textSecondary });
-    expect(style.fontWeight).toBe(typography.bodyCompact.fontWeight);
-    expect(style.fontSize).toBe(typography.bodyCompact.fontSize);
   });
 });

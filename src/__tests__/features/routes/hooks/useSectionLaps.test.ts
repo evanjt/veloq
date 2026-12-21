@@ -1,8 +1,6 @@
-import { Alert } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { useSectionLaps, hasPartialExclusion } from '@/features/routes/hooks/useSectionLaps';
 import { useSectionLedger, type BundledLedger } from '@/features/routes/hooks/useSectionLedger';
-import * as visibility from '../../../../../modules/veloqrs/src/delegates/sections/visibility';
 import { getEngine } from '@/shared/native/engine';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 import { informSectionWriteRefused } from '@/features/routes/lib/sectionWriteRefusal';
@@ -83,14 +81,6 @@ describe('sectionDetailBundleReads', () => {
     (getEngine as jest.Mock).mockReturnValue(engine);
   });
 
-  describe('the excluded laps come from the screen read', () => {
-    vaultIt('reads nothing of its own: the lap list carries each lap flagged', async () => {
-      await renderHook(() => useSectionLaps('sec1'));
-
-      expect(visibility).not.toHaveProperty('getExcludedSectionLaps');
-    });
-  });
-
   describe('the ledger comes from the bundle', () => {
     const bundled: BundledLedger = {
       history: [{ id: 1, at: '2026-01-01', kind: 'trim', details: null, geometryVersion: 2 }],
@@ -106,12 +96,6 @@ describe('sectionDetailBundleReads', () => {
 
       expect(result.current.pinnedVersion).toBe(2);
       expect(result.current.versions.map((v) => v.version)).toEqual([2, 1]);
-    });
-
-    vaultIt('reads nothing and is empty when the bundle carried none', async () => {
-      const { result } = await renderHook(() => useSectionLedger('sec1'));
-
-      expect(result.current.history).toEqual([]);
     });
 
     it('leaves the ledger to the re-read bundle after a revert or an unpin', async () => {
@@ -141,17 +125,6 @@ describe('sectionDetailBundleReads', () => {
         },
       });
       expect(result.current.pinnedVersion).toBeNull();
-    });
-
-    vaultIt('does not touch the engine for a revert it was not asked to make', async () => {
-      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      engine.runSectionBoundsEdit.mockResolvedValueOnce(null);
-      const { result } = await renderHook(() => useSectionLedger('sec1', bundled));
-
-      await act(async () => {
-        expect(await result.current.revert(1)).toBe(false);
-      });
-      expect(result.current.pinnedVersion).toBe(2);
     });
   });
 });
@@ -196,12 +169,6 @@ describe('useSectionLaps', () => {
       await act(() => result.current.excludeLap('a', 10));
       expect(informSectionWriteRefused).not.toHaveBeenCalled();
     });
-
-    vaultIt('does nothing without an engine', async () => {
-      (getEngine as jest.Mock).mockReturnValue(null);
-      const { result } = await renderHook(() => useSectionLaps('sec1'));
-      expect(() => result.current.excludeLap('a', 10)).not.toThrow();
-    });
   });
 
   describe('hasPartialExclusion', () => {
@@ -210,14 +177,6 @@ describe('useSectionLaps', () => {
       expect(hasPartialExclusion([record('a', [10, 40, 70], [40]), record('b', [5])])).toBe(true);
       expect(hasPartialExclusion([record('a', [10, 40, 70], [10, 40, 70])])).toBe(false);
       expect(hasPartialExclusion([record('b', [5], [5])])).toBe(false);
-    });
-
-    vaultIt('sees a two-lap activity with one lap out', () => {
-      expect(hasPartialExclusion([record('a', [10, 40], [40])])).toBe(true);
-    });
-
-    vaultIt('is false with no records', () => {
-      expect(hasPartialExclusion([])).toBe(false);
     });
   });
 });

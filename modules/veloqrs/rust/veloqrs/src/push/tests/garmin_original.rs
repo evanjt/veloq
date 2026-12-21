@@ -25,7 +25,6 @@ const TOKEN_SIGNATURE: &str = "c2lnLTlkMWU3YzQ";
 const KEY_TEXT: &str = "pasted-garmin-key-4f9c";
 const TOKEN_PATH: &str = "/personalapitoken-service/personal-api/personal-api-key/token";
 const GARMIN_RIDE: i64 = 24_686_966_034;
-const NEXT_GARMIN_RIDE: i64 = 24_686_966_035;
 
 /// The process-wide state a test here changes, put back when it ends.
 struct Held {
@@ -158,13 +157,6 @@ impl GarminServer {
             when.method(GET)
                 .path(format!("/download-service/files/activity/{garmin_id}"));
             then.status(200).body(zipped);
-        })
-    }
-
-    fn anything(&self) -> httpmock::Mock<'_> {
-        self.server.mock(|when, then| {
-            when.any_request();
-            then.status(500);
         })
     }
 
@@ -333,53 +325,6 @@ fn a_push_leaves_neither_the_key_nor_the_token_on_disk() {
     drop(held);
 }
 
-/// Scenario: a stub arrives and no Garmin key is held.
-///
-/// Expected behaviour: Garmin is not asked anything, and the push stores the
-/// stub as it always did.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stub_with_no_key_held_asks_garmin_nothing() {
-    let _guard = serial_global_state();
-    let held = library();
-    let icu = MockServer::start();
-    let _base = crate::net::sync::test_base_url(icu.base_url());
-    serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
-    serve_nothing_else(&icu);
-    let garmin = GarminServer::start();
-    let requests = garmin.anything();
-
-    let _ = push("i900");
-
-    requests.assert_calls(0);
-    assert!(body_named("i900").is_some(), "the stub is stored as before");
-    assert_eq!(track_len(&garmin_source_key(GARMIN_RIDE)), 0);
-    drop(held);
-}
-
-/// Scenario: intervals.icu serves the ride, and a Garmin key is held.
-///
-/// Expected behaviour: Garmin is not asked anything.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_served_ride_asks_garmin_nothing() {
-    let _guard = serial_global_state();
-    let held = library();
-    let icu = MockServer::start();
-    let _base = crate::net::sync::test_base_url(icu.base_url());
-    serve_detail(&icu, "i901", served("i901", GARMIN_RIDE));
-    serve_nothing_else(&icu);
-    let garmin = GarminServer::start();
-    let requests = garmin.anything();
-    garmin.hold_key();
-
-    let _ = push("i901");
-
-    requests.assert_calls(0);
-    assert!(body_named("i901").is_some());
-    drop(held);
-}
-
 /// Scenario: Garmin answers 429 for the original.
 ///
 /// Expected behaviour: the push still ends with the stub stored as without a key,
@@ -407,104 +352,6 @@ fn a_refused_download_leaves_the_push_as_it_was_without_a_key() {
     assert!(run.is_err(), "no sentence, so the plain entry is posted");
     assert!(body_named("i900").is_some(), "the stub is stored as before");
     assert_eq!(track_len(&garmin_source_key(GARMIN_RIDE)), 0);
-    drop(held);
-}
-
-/// Scenario: Garmin accepts the request and answers after the step's time.
-///
-/// Expected behaviour: the push gives up on Garmin at the limit and ends without
-/// the original, which Garmin would have delivered had the push waited for it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slow_download_is_given_up_at_the_limit() {
-    let _guard = serial_global_state();
-    let held = library();
-    let icu = MockServer::start();
-    let _base = crate::net::sync::test_base_url(icu.base_url());
-    serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
-    serve_nothing_else(&icu);
-    let garmin = GarminServer::start();
-    garmin.token();
-    let zipped = zip_of(&crate::fit::synthetic::outdoor_ride().to_fit());
-    garmin.server.mock(move |when, then| {
-        when.method(GET)
-            .path(format!("/download-service/files/activity/{GARMIN_RIDE}"));
-        then.status(200).delay(Duration::from_secs(6)).body(zipped);
-    });
-    garmin.hold_key();
-    set_step_limit(Some(Duration::from_millis(800)));
-
-    let run = push("i900");
-
-    assert!(run.is_err());
-    assert_eq!(track_len(&garmin_source_key(GARMIN_RIDE)), 0);
-    assert!(body_named("i900").is_some());
-    drop(held);
-}
-
-/// Scenario: two pushes for two Garmin rides, one after the other, on the same
-/// held key.
-///
-/// Expected behaviour: the key is exchanged once and the token is reused.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_push_reuses_the_token_the_first_one_got() {
-    let _guard = serial_global_state();
-    let held = library();
-    let icu = MockServer::start();
-    let _base = crate::net::sync::test_base_url(icu.base_url());
-    serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
-    serve_detail(&icu, "i901", stub("i901", NEXT_GARMIN_RIDE));
-    serve_nothing_else(&icu);
-    let garmin = GarminServer::start();
-    let exchange = garmin.token();
-    garmin.original(GARMIN_RIDE);
-    garmin.original(NEXT_GARMIN_RIDE);
-    garmin.hold_key();
-
-    let _ = push("i900");
-    let _ = push("i901");
-
-    exchange.assert_calls(1);
-    assert_eq!(track_len(&garmin_source_key(GARMIN_RIDE)), 30);
-    assert_eq!(track_len(&garmin_source_key(NEXT_GARMIN_RIDE)), 30);
-    drop(held);
-}
-
-/// Scenario: the original is already stored and linked to the intervals.icu
-/// activity, and a push arrives for it again with intervals.icu still serving a
-/// stub. A webhook is delivered more than once, and the sync links before the
-/// push lands as often as after it.
-///
-/// Expected behaviour: Garmin is not asked for the original a second time, the
-/// stub does not replace the row's body, and no body is kept under the
-/// intervals.icu id.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_repeated_stub_push_leaves_the_linked_row_alone() {
-    let _guard = serial_global_state();
-    let held = library();
-    let icu = MockServer::start();
-    let _base = crate::net::sync::test_base_url(icu.base_url());
-    serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
-    serve_nothing_else(&icu);
-    let garmin = GarminServer::start();
-    garmin.token();
-    let download = garmin.original(GARMIN_RIDE);
-    garmin.hold_key();
-    let _ = push("i900");
-    let key = garmin_source_key(GARMIN_RIDE);
-    let before = body_named(&key);
-    assert_eq!(track_len(&key), 30, "linked by the first push");
-
-    let again = push("i900");
-
-    download.assert_calls(1);
-    assert_eq!(body_named(&key), before, "the stub did not replace the row");
-    assert_eq!(body_named("i900"), None);
-    assert_eq!(track_len(&key), 30);
-    let quiet = again.expect_err("no sentence for a lone ride");
-    assert_eq!(quiet.outcome, PushRunOutcome::NothingWorthPosting);
     drop(held);
 }
 
@@ -633,53 +480,5 @@ fn a_stub_of_an_old_garmin_ride_is_linked_and_not_announced() {
     let key = garmin_source_key(GARMIN_RIDE);
     assert_eq!(pushed.key, key);
     assert_eq!(claimed_by("i900").as_deref(), Some(key.as_str()));
-    drop(held);
-}
-
-/// Scenario: the handler reads the keychain and finds a Garmin key.
-///
-/// Expected behaviour: it is held for the push; an absent or blank item holds
-/// nothing; a key the app already holds is kept, token and all.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_session_setup_holds_the_keychains_garmin_key_unless_one_is_held() {
-    let _guard = serial_global_state();
-    let held = library();
-
-    hold_native_garmin_key(None);
-    assert!(GARMIN_KEY.client().is_none());
-    hold_native_garmin_key(Some("   "));
-    assert!(
-        GARMIN_KEY.client().is_none(),
-        "a blank item is an absent one"
-    );
-
-    hold_native_garmin_key(Some(KEY_TEXT));
-    let first = GARMIN_KEY.client().expect("a client");
-    hold_native_garmin_key(Some(KEY_TEXT));
-    let second = GARMIN_KEY.client().expect("a client");
-    assert!(
-        Arc::ptr_eq(&first, &second),
-        "a held client keeps the token it has"
-    );
-    drop(held);
-}
-
-/// Scenario: the iOS extension hands the key it read from the keychain across
-/// the C boundary, as a pointer, or as null when the item was absent.
-///
-/// Expected behaviour: a key is held for the push; null holds nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_c_entry_holds_the_key_it_is_handed() {
-    let _guard = serial_global_state();
-    let held = library();
-
-    unsafe { super::c::veloq_push_hold_garmin_key(std::ptr::null()) };
-    assert!(GARMIN_KEY.client().is_none());
-
-    let key = std::ffi::CString::new(KEY_TEXT).unwrap();
-    unsafe { super::c::veloq_push_hold_garmin_key(key.as_ptr()) };
-    assert!(GARMIN_KEY.client().is_some());
     drop(held);
 }

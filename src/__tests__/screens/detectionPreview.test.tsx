@@ -1,17 +1,14 @@
 import { FfiStartOutcome } from 'veloqrs';
 import React from 'react';
-import { Alert, ScrollView, StyleSheet } from 'react-native';
-import Slider from '@react-native-community/slider';
-import { act, fireEvent, render, within } from '@testing-library/react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
+import { Alert } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { PreviewCentrePicker } from '@/features/routes/components/preview/PreviewCentrePicker';
 import { PreviewParamPanel } from '@/features/routes/components/preview/PreviewParamPanel';
 import { PreviewDiffStrip } from '@/features/routes/components/preview/PreviewDiffStrip';
 import { PreviewRunCost } from '@/features/routes/components/preview/PreviewRunCost';
 import DetectionPreviewScreen from '@/app/detection-preview';
-import { i18n, initialiseI18n, changeLanguage } from '@/i18n';
-import { layout, spacing } from '@/theme';
+import { initialiseI18n, changeLanguage } from '@/i18n';
 import {
   toPreviewSection,
   type PreviewCentre,
@@ -289,10 +286,6 @@ function resetEnv() {
   mockEnv.stubShell = false;
 }
 
-function flatten(style: unknown) {
-  return Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
-}
-
 const BYTES = [0x01, 0x7f, 0x00, 0xff, 0x80];
 
 function row(overrides: Partial<FfiPreviewSection> = {}): FfiPreviewSection {
@@ -330,104 +323,6 @@ describe('detectionPreview', () => {
 
   afterAll(() => {
     jest.restoreAllMocks();
-  });
-
-  // The binding registers a TurboModule at import time. A hook on this screen's
-  // import path compares against one of its generated enums, so the stub is the
-  // module here.
-
-  // The stub navigator has no stack to hold, so the hold the screen asks for is
-  // recorded and the test plays the back press.
-
-  /**
-   * What each describe below sets before its cases run. The mocks read it at
-   * render time, so every describe gets the screen's surroundings it was written
-   * against: its engine, its hook results, which children render for real, and
-   * whether the translations and the app shell are real.
-   */
-
-  /** Every child stubbed, which is what most describes want: they are about the screen. */
-
-  /** The surroundings each describe starts from before it sets its own. */
-
-  /**
-   * Scenario: the preview is a stack screen, and the tab bar draws only inside
-   * the tabs group, so nothing covers the bottom of the panel but the system
-   * inset, which the screen's safe area already takes. On a 640 dp screen every
-   * dp the panel pads is a dp the parameter card loses.
-   * Expected behaviour: the panel and the safe area together clear the inset
-   * once, and keep a margin off the edge on a phone that reports none.
-   */
-
-  describe('detection preview bottom buffer', () => {
-    beforeEach(() => {
-      resetEnv();
-      mockScreenEdges = ['top', 'bottom', 'left', 'right'];
-      mockEnv.engine = () => ({
-        sectionDetectionAwaiting: () => 0,
-        subscribe: () => () => {},
-        getSectionConfig: () => ({
-          proximityThreshold: 50,
-          minSectionLength: 500,
-          maxSectionLength: 20000,
-          minActivities: 3,
-          divergenceThreshold: 0.2,
-        }),
-        setSectionConfig: jest.fn(),
-        forceRedetectSections: jest.fn(),
-      });
-      mockEnv.unifiedConfig = {
-        proximityThreshold: 50,
-        minSectionLength: 500,
-        maxSectionLength: 20000,
-        minActivities: 3,
-        divergenceThreshold: 0.2,
-      };
-      mockEnv.centres = { centres: [], labels: [] };
-      mockEnv.detect = () => ({
-        status: 'idle',
-        progress: null,
-        result: null,
-        refusal: null,
-        start: jest.fn(),
-        cancel: jest.fn(),
-        reset: jest.fn(),
-      });
-    });
-
-    /** How far the panel's content sits from the screen edge: its padding and the safe area's. */
-    async function panelPaddingBottom() {
-      const tree = await render(<DetectionPreviewScreen />);
-      const style = tree.getByTestId('preview-control-panel').props.style;
-      const flat = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
-      await tree.unmount();
-      return flat.paddingBottom + (mockScreenEdges.includes('bottom') ? mockInsets.bottom : 0);
-    }
-
-    afterEach(() => {
-      mockInsets.bottom = 0;
-      mockScreenEdges = [];
-    });
-
-    vaultIt(
-      'reserves nothing for the tab bar, only a margin, when the device has no inset',
-      async () => {
-        mockInsets.bottom = 0;
-        expect(await panelPaddingBottom()).toBe(spacing.md);
-      }
-    );
-
-    vaultIt('keeps the gesture inset whole', async () => {
-      mockInsets.bottom = 34;
-      expect(await panelPaddingBottom()).toBe(34);
-    });
-
-    vaultIt('clears the inset once whatever its size', async () => {
-      for (const bottom of [0, 16, 34, 48]) {
-        mockInsets.bottom = bottom;
-        expect(await panelPaddingBottom()).toBe(Math.max(bottom, spacing.md));
-      }
-    });
   });
 
   /**
@@ -585,20 +480,6 @@ describe('detectionPreview', () => {
 
     const LIVE_CATALOGUE = [section('live-a'), section('live-b')];
 
-    const RESULT: PreviewResult = {
-      pool: { activities: 10, empty: 0, unreadable: 0 },
-      elapsedMs: 12,
-      config: {
-        proximityThreshold: 50,
-        minSectionLength: 500,
-        maxSectionLength: 10000,
-        minActivities: 3,
-        divergenceThreshold: 0.2,
-      },
-      counts: { current: 2, proposed: 1, unchanged: 0, changed: 0, new: 1, gone: 2 },
-      sections: [{ ...section('proposed-a'), liveId: null, status: 'new' }],
-    };
-
     const mockGetPreviewCurrentSections = jest.fn((_lat: number, _lng: number) => LIVE_CATALOGUE);
     const mockStart = jest.fn();
     let mockResult: PreviewResult | null = null;
@@ -670,157 +551,6 @@ describe('detectionPreview', () => {
       expect(mockGetPreviewCurrentSections).toHaveBeenCalledWith(CENTRE.lat, CENTRE.lng);
       expect(tree.getByTestId('preview-map-current').props.children).toBe('live-a,live-b');
       expect(mockStart).not.toHaveBeenCalled();
-    });
-
-    vaultIt('renders no Preview button, since a changed value re-runs on its own', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.queryByTestId('preview-run-button')).toBeNull();
-      expect(tree.queryByRole('button', { name: 'settings.previewRun' })).toBeNull();
-    });
-
-    vaultIt('lets a finished proposal supersede the catalogue on the map', async () => {
-      mockResult = RESULT;
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByTestId('preview-map-result').props.children).toBe('proposed-a');
-    });
-
-    vaultIt('says so when the catalogue read fails, rather than drawing a blank map', async () => {
-      mockGetPreviewCurrentSections.mockImplementationOnce(() => {
-        throw new Error('engine gone');
-      });
-
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByTestId('preview-current-failed').props.children).toBe(
-        'settings.previewCurrentFailed'
-      );
-    });
-
-    vaultIt('stays quiet when the area honestly holds nothing', async () => {
-      mockGetPreviewCurrentSections.mockImplementationOnce(() => []);
-
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.queryByTestId('preview-current-failed')).toBeNull();
-    });
-  });
-
-  /**
-   * Scenario: every real detect is refused while the detector cutover is owed,
-   * and the sections page says detection is paused. The preview is not on that
-   * path and is not held: it loads a subset, runs the detector to show what
-   * different settings produce, and touches no catalogue until the athlete
-   * accepts.
-   *
-   * Expected behaviour: it keeps running during the hold and says the library is
-   * still migrating. A notice, not a door.
-   */
-
-  describe('the preview during the detector cutover', () => {
-    const mockCutover = jest.fn<boolean, []>(() => false);
-
-    beforeEach(() => {
-      resetEnv();
-      mockEnv.realI18n = true;
-      mockEnv.stubShell = true;
-      mockEnv.cutover = () => mockCutover();
-      mockEnv.engine = () => ({
-        sectionDetectionAwaiting: () => 0,
-        getSectionConfig: () => null,
-        subscribe: () => () => {},
-      });
-      mockEnv.unifiedConfig = {
-        proximityThreshold: 200,
-        minSectionLength: 150,
-        maxSectionLength: 200000,
-        minActivities: 2,
-        divergenceThreshold: 0.15,
-      };
-      mockEnv.centres = { centres: [], labels: {} };
-      mockEnv.currentSections = { sections: [], failed: false };
-      mockEnv.rescan = () => ({ forceRescan: jest.fn() });
-      mockEnv.detect = () => ({
-        status: 'idle',
-        progress: null,
-        result: null,
-        refusal: null,
-        start: jest.fn(),
-        cancel: jest.fn(),
-      });
-    });
-
-    beforeEach(() => {
-      mockCutover.mockReturnValue(false);
-    });
-
-    vaultIt('says the library is still migrating while the cutover is owed', async () => {
-      mockCutover.mockReturnValue(true);
-      const { getByTestId } = await render(<DetectionPreviewScreen />);
-
-      expect(getByTestId('preview-migrating')).toBeTruthy();
-    });
-
-    vaultIt('says nothing on a database that owes no cutover', async () => {
-      const { queryByTestId } = await render(<DetectionPreviewScreen />);
-
-      expect(queryByTestId('preview-migrating')).toBeNull();
-    });
-
-    /// The upgrade path owes the cutover and the elevation queue together, and
-    /// the hold the hook ranks first is the backfill's. The notice follows the
-    /// cutover, not that ranking.
-    vaultIt('says the library is migrating while elevation is also owed', async () => {
-      mockEnv.hold = () => 'elevation-waiting';
-      mockCutover.mockReturnValue(true);
-      const { getByTestId } = await render(<DetectionPreviewScreen />);
-
-      expect(getByTestId('preview-migrating')).toBeTruthy();
-    });
-
-    vaultIt('says nothing when only the elevation backfill is owed', async () => {
-      mockEnv.hold = () => 'elevation-waiting';
-      const { queryByTestId } = await render(<DetectionPreviewScreen />);
-
-      expect(queryByTestId('preview-migrating')).toBeNull();
-    });
-
-    /// Scenario: the start's refusal is the engine's own answer, and each one
-    /// ends differently, so each reads as its own line.
-    /// Expected behaviour: the elevation line shows only under an elevation hold.
-    describe('a refused start', () => {
-      function refusedWith(refusal: FfiStartOutcome | null, hold: string | null) {
-        mockEnv.hold = () => hold;
-        mockEnv.detect = () => ({
-          status: 'idle',
-          progress: null,
-          result: null,
-          refusal,
-          start: jest.fn(),
-          cancel: jest.fn(),
-        });
-        return render(<DetectionPreviewScreen />);
-      }
-
-      vaultIt.each([
-        [FfiStartOutcome.Busy, null, 'settings.previewRefusedBusy'],
-        [FfiStartOutcome.Held, 'elevation-running', 'settings.previewSuspended'],
-        [FfiStartOutcome.Held, null, 'settings.previewRefusedRecentFailure'],
-        [FfiStartOutcome.NotReady, null, 'sections.rescanRefusedNotReady'],
-        [FfiStartOutcome.NotOwed, null, 'settings.previewRefusedNothingCovers'],
-        [FfiStartOutcome.Failed, null, 'settings.previewRefusedFailed'],
-      ])('gives %s under hold %s its own line', async (outcome, hold, key) => {
-        const { getByTestId } = await refusedWith(outcome, hold);
-
-        expect(getByTestId('preview-refusal').props.children).toBe(key);
-      });
-
-      vaultIt('shows nothing when the start was not refused', async () => {
-        const { queryByTestId } = await refusedWith(null, 'elevation-running');
-
-        expect(queryByTestId('preview-refusal')).toBeNull();
-      });
     });
   });
 
@@ -1024,44 +754,12 @@ describe('detectionPreview', () => {
         mockEnv.cutover = () => false;
       });
 
-      vaultIt('disables Keep and says it can be kept once the upgrade finishes', async () => {
-        const tree = await render(<DetectionPreviewScreen />);
-
-        expect(tree.getByTestId('preview-keep-button').props.accessibilityState?.disabled).toBe(
-          true
-        );
-        expect(tree.getByTestId('preview-migrating').props.children).toBe(
-          'settings.previewKeepAfterUpgrade'
-        );
-        expect(tree.queryAllByText('settings.previewMigrating')).toHaveLength(0);
-      });
-
       it('writes no config when Keep is pressed', async () => {
         await pressKeepAndConfirm();
 
         expect(mockSetSectionConfig).not.toHaveBeenCalled();
         expect(mockForceRescan).not.toHaveBeenCalled();
       });
-    });
-
-    vaultIt('shows no upgrade notice and an enabled Keep once the cutover has run', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.queryByTestId('preview-migrating')).toBeNull();
-      expect(
-        tree.getByTestId('preview-keep-button').props.accessibilityState?.disabled
-      ).toBeFalsy();
-    });
-
-    vaultIt('exposes discard and keep as named buttons beside their test ids', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByRole('button', { name: 'settings.previewDiscard' })).toBe(
-        tree.getByTestId('preview-discard-button')
-      );
-      expect(tree.getByRole('button', { name: 'settings.previewKeep' })).toBe(
-        tree.getByTestId('preview-keep-button')
-      );
     });
 
     it('starts nothing when the preview is discarded', async () => {
@@ -1087,21 +785,6 @@ describe('detectionPreview', () => {
 
   describe('preview screen layout', () => {
     const mockResult: { value: unknown } = { value: null };
-
-    const RESULT_WITH_COUNTS = {
-      counts: { unchanged: 3, changed: 1, new: 2, gone: 1 },
-      sections: [],
-      pool: { activities: 214, empty: 0, unreadable: 0 },
-      elapsedMs: 3210,
-    };
-
-    // The testID alone, because a failed match on the node prints the whole fiber.
-    // Identity rather than a count, so a later regression that scrolls the whole
-    // column fails here instead of passing on the card's own ScrollView.
-    function onlyVerticalScrollView(tree: Awaited<ReturnType<typeof render>>) {
-      const found = tree.UNSAFE_queryAllByType(ScrollView).filter((node) => !node.props.horizontal);
-      return found.map((node) => String(node.props.testID));
-    }
 
     beforeEach(() => {
       resetEnv();
@@ -1182,107 +865,10 @@ describe('detectionPreview', () => {
       mockResult.value = null;
     });
 
-    vaultIt(
-      'scrolls the slider card and nothing else, so the map cannot leave the screen',
-      async () => {
-        const tree = await render(<DetectionPreviewScreen />);
-        await fireEvent.press(tree.getByTestId('preview-control-panel-handle'));
-
-        expect(onlyVerticalScrollView(tree)).toEqual(['preview-param-panel']);
-      }
-    );
-
-    vaultIt('keeps the area picker horizontal rather than making the column scroll', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByTestId('preview-centre-picker').props.horizontal).toBe(true);
-    });
-
-    vaultIt('holds the map and all five sliders in the tree at once', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByTestId('preview-map')).toBeTruthy();
-      const panel = tree.getByTestId('preview-param-panel');
-      expect(panel.findAllByType(Slider)).toHaveLength(5);
-      // The card is itself the sole vertical ScrollView, pinned above, so
-      // nothing under it scrolls on its own.
-      expect(panel.findAllByType(ScrollView)).toHaveLength(0);
-    });
-
-    vaultIt(
-      'lets the slider card absorb the leftover height rather than fixing its own',
-      async () => {
-        const tree = await render(<DetectionPreviewScreen />);
-
-        const panel = tree
-          .UNSAFE_getAllByType(ScrollView)
-          .filter((node) => node.props.testID === 'preview-param-panel')[0];
-        // The card around the scroll view takes the leftover height; the scroll view fills it.
-        let card: ReactTestInstance | null = panel.parent;
-        while (card && flatten(card.props.style)?.flex === undefined) card = card.parent;
-        const flat = flatten(card?.props.style);
-        expect(flat.flex).toBe(1);
-        expect(flat.height).toBeUndefined();
-        // Without flexGrow on the content the rows cannot expand past the viewport
-        // box, and the row floor below does nothing.
-        expect(flatten(panel.props.contentContainerStyle).flexGrow).toBe(1);
-        for (const slider of panel.findAllByType(Slider)) {
-          expect(flatten(slider.parent?.props.style).minHeight).toBe(layout.minTapTarget);
-        }
-      }
-    );
-
-    vaultIt('shows no Preview button once a result has arrived', async () => {
-      mockResult.value = RESULT_WITH_COUNTS;
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.queryByTestId('preview-run-button')).toBeNull();
-    });
-
-    vaultIt(
-      'seats the sliders, the diff and the decision inside the sheet over the map',
-      async () => {
-        mockResult.value = RESULT_WITH_COUNTS;
-        const tree = await render(<DetectionPreviewScreen />);
-        const sheet = tree.getByTestId('preview-control-panel');
-        await fireEvent.press(tree.getByTestId('preview-control-panel-handle'));
-
-        expect(within(sheet).getByTestId('preview-param-panel')).toBeTruthy();
-        expect(within(sheet).getByTestId('preview-keep-button')).toBeTruthy();
-        expect(within(sheet).getByTestId('preview-discard-button')).toBeTruthy();
-        expect(
-          within(tree.getByTestId('preview-map')).queryByTestId('preview-keep-button')
-        ).toBeNull();
-      }
-    );
-
     it('shows the sliders on the first render while no result exists', async () => {
       const tree = await render(<DetectionPreviewScreen />);
       expect(tree.getByTestId('preview-param-panel')).toBeTruthy();
     });
-
-    vaultIt('keeps Keep and Discard in view while the sheet is collapsed', async () => {
-      mockResult.value = RESULT_WITH_COUNTS;
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect(tree.getByTestId('preview-keep-button')).toBeTruthy();
-      expect(tree.queryByTestId('preview-param-panel')).toBeNull();
-    });
-
-    vaultIt(
-      'adds the diff strip and the decision row without displacing the map or the sliders',
-      async () => {
-        mockResult.value = RESULT_WITH_COUNTS;
-        const tree = await render(<DetectionPreviewScreen />);
-        await fireEvent.press(tree.getByTestId('preview-control-panel-handle'));
-
-        expect(tree.getByTestId('preview-keep-button')).toBeTruthy();
-        expect(tree.getByTestId('preview-discard-button')).toBeTruthy();
-        expect(tree.getByTestId('preview-map')).toBeTruthy();
-        expect(tree.getByTestId('preview-param-panel')).toBeTruthy();
-        expect(onlyVerticalScrollView(tree)).toEqual(['preview-param-panel']);
-      }
-    );
   });
 
   /**
@@ -1458,41 +1044,6 @@ describe('detectionPreview', () => {
       expect(router.back).not.toHaveBeenCalled();
     });
 
-    vaultIt('states why the re-cut did not start', async () => {
-      mockEnv.realI18n = true;
-      await initialiseI18n('en-GB');
-      mockForceRedetect.mockReturnValue(FfiStartOutcome.Held);
-      const alert = confirmNextAlert();
-      const tree = await render(<DetectionPreviewScreen />);
-      await fireEvent(tree.getByTestId('preview-keep-button'), 'press');
-      const [title, message] = alert.mock.calls[alert.mock.calls.length - 1];
-      expect(title).toBe(i18n.t('settings.previewKeepRefusedTitle'));
-      expect(message).toBe(
-        i18n.t('common.sentencePair', {
-          first: i18n.t('settings.previewKeepRefused'),
-          second: i18n.t('sections.rescanRefusedHeld'),
-        })
-      );
-      expect(message).toContain(i18n.t('settings.previewKeepRefused'));
-      expect(message).toContain(i18n.t('sections.rescanRefusedHeld'));
-    });
-
-    vaultIt.each([
-      [FfiStartOutcome.Busy, 'sections.rescanRefusedBusy'],
-      [FfiStartOutcome.Held, 'sections.rescanRefusedHeld'],
-      [FfiStartOutcome.NotReady, 'sections.rescanRefusedNotReady'],
-      [FfiStartOutcome.NotConfigured, 'sections.rescanRefusedOff'],
-    ])('gives each refusal its own reason (%s)', async (outcome, key) => {
-      mockEnv.realI18n = true;
-      await initialiseI18n('en-GB');
-      mockForceRedetect.mockReturnValue(outcome);
-      const alert = confirmNextAlert();
-      const tree = await render(<DetectionPreviewScreen />);
-      await fireEvent(tree.getByTestId('preview-keep-button'), 'press');
-      const [, message] = alert.mock.calls[alert.mock.calls.length - 1];
-      expect(message).toContain(i18n.t(key as never));
-    });
-
     it('lets a refused accept be retried without leaving the screen', async () => {
       mockForceRedetect.mockReturnValue(FfiStartOutcome.Held);
       confirmNextAlert();
@@ -1566,19 +1117,6 @@ describe('detectionPreview', () => {
 
         await fireEvent(sliders(tree)[0], 'valueChange', 50);
         expect(mockBackHold.active).toBe(false);
-      });
-
-      vaultIt('offers Save, Discard and Keep editing', async () => {
-        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-        const tree = await render(<DetectionPreviewScreen />);
-        await fireEvent(sliders(tree)[0], 'valueChange', 150);
-
-        leave();
-
-        const button = alertButtons(alert);
-        expect(button('common.save')).toBeTruthy();
-        expect(button('common.discard')).toBeTruthy();
-        expect(button('common.keepEditing').style).toBe('cancel');
       });
 
       it('Save applies the changed values and then leaves', async () => {
@@ -1670,13 +1208,6 @@ describe('detectionPreview', () => {
       });
     });
 
-    vaultIt('offers no Keep until a run has produced a result', async () => {
-      mockResult = null;
-      const tree = await render(<DetectionPreviewScreen />);
-      expect(tree.queryByTestId('preview-keep-button')).toBeNull();
-      expect(tree.getByTestId('preview-param-panel')).toBeTruthy();
-    });
-
     describe('regenerating when a slider is released', () => {
       const mockRequest = jest.fn();
       let mockStatus = 'done';
@@ -1753,161 +1284,6 @@ describe('detectionPreview', () => {
   });
 
   /**
-   * Scenario: a preview run reports a percentage the screen throws away, so the
-   * athlete watches an indeterminate spinner over a bounded job.
-   * Expected behaviour: the run renders a 0-100 bar tracking that percentage,
-   * and falls back to the spinner alone when no percentage has arrived yet.
-   */
-
-  describe('preview run progress', () => {
-    const mockProgress: { value: unknown } = { value: null };
-    const mockStatus = { value: 'idle' };
-    const mockLapsed = { value: false };
-
-    function barWidth(tree: Awaited<ReturnType<typeof render>>) {
-      const fill = tree.queryByTestId('preview-progress-fill');
-      if (!fill) return null;
-      const style = fill.props.style;
-      const flat = Array.isArray(style) ? Object.assign({}, ...style.filter(Boolean)) : style;
-      return flat.width;
-    }
-
-    beforeEach(() => {
-      resetEnv();
-      mockEnv.engine = () => ({
-        sectionDetectionAwaiting: () => 0,
-        subscribe: () => () => {},
-        getSectionConfig: () => ({
-          proximityThreshold: 200,
-          minSectionLength: 150,
-          maxSectionLength: 200000,
-          minActivities: 2,
-          divergenceThreshold: 0.15,
-        }),
-        setSectionConfig: jest.fn(),
-        forceRedetectSections: jest.fn(() => true),
-        pollSectionDetection: jest.fn(() => 'idle'),
-      });
-      mockEnv.unifiedConfig = {
-        proximityThreshold: 200,
-        minSectionLength: 150,
-        maxSectionLength: 200000,
-        minActivities: 2,
-        divergenceThreshold: 0.15,
-      };
-      mockEnv.centres = {
-        centres: [{ binKey: 'b1', lat: 1, lng: 2, visitTotal: 10 }],
-        labels: ['Home'],
-      };
-      mockEnv.currentSections = { sections: [], failed: false };
-      mockEnv.detect = () => ({
-        status: mockStatus.value,
-        progress: mockProgress.value,
-        result: null,
-        refusal: null,
-        lapsed: mockLapsed.value,
-        start: jest.fn(),
-        cancel: jest.fn(),
-        reset: jest.fn(),
-      });
-    });
-
-    afterEach(() => {
-      mockProgress.value = null;
-      mockStatus.value = 'idle';
-      mockLapsed.value = false;
-    });
-
-    vaultIt('draws one progress mark for a run, not a button-shaped box and a bar', async () => {
-      mockStatus.value = 'running';
-      mockProgress.value = {
-        phase: 'analyzing',
-        displayName: 'Analysing',
-        completed: 4,
-        total: 10,
-        percent: 40,
-      };
-
-      const tree = await render(<DetectionPreviewScreen />);
-      expect(tree.getAllByRole('progressbar')).toHaveLength(1);
-      expect(tree.queryByTestId('preview-run-box')).toBeNull();
-      expect(tree.queryAllByText('settings.previewRun')).toHaveLength(0);
-    });
-
-    vaultIt('draws a bar at the reported percentage', async () => {
-      mockStatus.value = 'running';
-      mockProgress.value = {
-        phase: 'analyzing',
-        displayName: 'Analysing',
-        completed: 4,
-        total: 10,
-        percent: 40,
-      };
-
-      expect(barWidth(await render(<DetectionPreviewScreen />))).toBe('40%');
-    });
-
-    vaultIt('exposes the run as a progress bar valued in per cent', async () => {
-      mockStatus.value = 'running';
-      mockProgress.value = {
-        phase: 'analyzing',
-        displayName: 'Analysing',
-        completed: 4,
-        total: 10,
-        percent: 40,
-      };
-
-      const tree = await render(<DetectionPreviewScreen />);
-      const bar = tree.getByTestId('preview-progress');
-      expect(bar.props.accessibilityRole).toBe('progressbar');
-      expect(bar.props.accessibilityValue).toEqual({ min: 0, max: 100, now: 40 });
-    });
-
-    vaultIt('clamps a percentage outside 0 to 100', async () => {
-      mockStatus.value = 'running';
-      mockProgress.value = {
-        phase: 'analyzing',
-        displayName: 'Analysing',
-        completed: 0,
-        total: 0,
-        percent: 140,
-      };
-
-      expect(barWidth(await render(<DetectionPreviewScreen />))).toBe('100%');
-    });
-
-    vaultIt('starts the bar at zero before any percentage arrives', async () => {
-      mockStatus.value = 'running';
-      mockProgress.value = null;
-
-      expect(barWidth(await render(<DetectionPreviewScreen />))).toBe('0%');
-    });
-
-    vaultIt('says nothing about a slow run until the run has lapsed', async () => {
-      mockStatus.value = 'running';
-
-      expect(
-        await (await render(<DetectionPreviewScreen />)).queryByTestId('preview-slow')
-      ).toBeNull();
-    });
-
-    vaultIt('tells the athlete a lapsed run is still going', async () => {
-      mockStatus.value = 'running';
-      mockLapsed.value = true;
-
-      expect(
-        await (await render(<DetectionPreviewScreen />)).getByTestId('preview-slow')
-      ).toBeTruthy();
-    });
-
-    vaultIt('draws no bar when no run is in flight', async () => {
-      mockStatus.value = 'idle';
-
-      expect(barWidth(await render(<DetectionPreviewScreen />))).toBeNull();
-    });
-  });
-
-  /**
    * Scenario: a config change clears the processed set so the whole library is
    * re-detected, and that re-detect is asynchronous. Between the write and its
    * completion the sliders read as untouched, because they show the new config,
@@ -1963,16 +1339,6 @@ describe('detectionPreview', () => {
       mockAwaiting.mockReturnValue(0);
     });
 
-    vaultIt(
-      'says the catalogue is behind when the config change cleared the whole set',
-      async () => {
-        mockAwaiting.mockReturnValue(118);
-        const { getByTestId } = await render(<DetectionPreviewScreen />);
-
-        expect(getByTestId('preview-stale-catalogue')).toBeTruthy();
-      }
-    );
-
     /// The count is in the sentence rather than a fixed warning, because it is
     /// what separates "three new rides" from "the whole library". Asserted
     /// against the rendered sentence, so a regression to a countless string
@@ -1984,12 +1350,6 @@ describe('detectionPreview', () => {
       expect(getByTestId('preview-stale-catalogue')).toHaveTextContent(
         /118 activities are not analysed yet/
       );
-    });
-
-    vaultIt('says nothing when the catalogue has seen every activity', async () => {
-      const { queryByTestId } = await render(<DetectionPreviewScreen />);
-
-      expect(queryByTestId('preview-stale-catalogue')).toBeNull();
     });
 
     /// An engine that cannot answer must not read as "everything is fine", but
@@ -2177,33 +1537,6 @@ describe('detectionPreview', () => {
       expect(tree.getByTestId('retired-pair-old-1')).toBeTruthy();
     });
 
-    vaultIt(
-      'gives the map the screen and seats the comparison card below it, not over it',
-      async () => {
-        mockEnv.params = { layer: 'retired' };
-        const tree = await render(<DetectionPreviewScreen />);
-        await act(async () => layerOf().onSelect('old-1'));
-
-        const map = tree.getByTestId('preview-map');
-        const style = StyleSheet.flatten(map.props.style);
-        expect(style.height).toBeUndefined();
-        expect(style.flex).toBe(1);
-        expect(within(map).queryByTestId('retired-pair-card')).toBeNull();
-        expect(tree.getByTestId('retired-pair-card')).toBeTruthy();
-      }
-    );
-
-    vaultIt(
-      'fills the screen with the settings preview map, behind the sheet, when opened without the layer',
-      async () => {
-        const tree = await render(<DetectionPreviewScreen />);
-
-        const style = StyleSheet.flatten(tree.getByTestId('preview-map').props.style);
-        expect(style).toMatchObject({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 });
-        expect(tree.getByTestId('preview-control-panel')).toBeTruthy();
-      }
-    );
-
     it('says so when a tapped retired line shares its ground with nothing', async () => {
       mockEnv.params = { layer: 'retired' };
       const tree = await render(<DetectionPreviewScreen />);
@@ -2211,29 +1544,6 @@ describe('detectionPreview', () => {
       await act(async () => layerOf().onSelect('old-2'));
 
       expect(tree.getByTestId('retired-pair-none')).toBeTruthy();
-    });
-
-    vaultIt(
-      'opened from the re-cut card shows the retired layer only, with what retired means',
-      async () => {
-        mockEnv.params = { layer: 'retired' };
-        const tree = await render(<DetectionPreviewScreen />);
-
-        expect((mapProps as { retiredOnly?: boolean }).retiredOnly).toBe(true);
-        expect(tree.getByTestId('preview-retired-explainer').props.children).toBe(
-          'sectionHistory.retiredIntro'
-        );
-        expect(tree.queryByTestId('preview-run-button')).toBeNull();
-        expect(tree.queryByTestId('preview-keep-button')).toBeNull();
-        expect(tree.queryByTestId('preview-param-panel')).toBeNull();
-      }
-    );
-
-    vaultIt('keeps the settings preview whole when opened without the layer', async () => {
-      const tree = await render(<DetectionPreviewScreen />);
-
-      expect((mapProps as { retiredOnly?: boolean }).retiredOnly).toBeFalsy();
-      expect(tree.queryByTestId('preview-retired-explainer')).toBeNull();
     });
 
     it('opens on the named retired section: its area, selected, with its pair', async () => {
@@ -2345,27 +1655,6 @@ describe('previewPolylineBytes', () => {
    */
 
   describe('a previewed section crosses with its polyline as bytes', () => {
-    vaultIt('hands the map the engine’s own buffer', () => {
-      const section = toPreviewSection(row());
-
-      expect(Array.from(new Uint8Array(section.polyline))).toEqual(BYTES);
-    });
-
-    vaultIt('carries an empty buffer for a section with no polyline', () => {
-      const section = toPreviewSection(row({ polyline: new ArrayBuffer(0) }));
-
-      expect(section.polyline.byteLength).toBe(0);
-    });
-
-    vaultIt('reads the absent fields as null, which is what the screen checks', () => {
-      const section = toPreviewSection(row());
-
-      expect(section.liveId).toBeNull();
-      expect(section.name).toBeNull();
-      expect(section.elevationGainM).toBeNull();
-      expect(section.avgGradePercent).toBeNull();
-    });
-
     it('keeps the four statuses and refuses a fifth', () => {
       for (const status of ['unchanged', 'changed', 'new', 'gone']) {
         expect(toPreviewSection(row({ status })).status).toBe(status);

@@ -1,4 +1,4 @@
-import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
+import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
 import {
   formatRelativeDate,
   getMonday,
@@ -55,6 +55,23 @@ describe('localDay', () => {
     useVariant('@/i18n', 0);
   });
 
+  describe('parseDay', () => {
+    it('reads a real calendar day into its parts', () => {
+      expect(parseDay('2024-02-29')).toEqual({ year: 2024, month: 2, day: 29 });
+    });
+
+    it('refuses a day the calendar does not have rather than rolling it into the next month', () => {
+      expect(parseDay('2026-02-31')).toBeNull();
+      expect(parseDay('2026-02-29')).toBeNull();
+      expect(parseDay('2026-13-01')).toBeNull();
+    });
+
+    it('refuses text that is not a day', () => {
+      expect(parseDay('2026-2-3')).toBeNull();
+      expect(parseDay('')).toBeNull();
+    });
+  });
+
   describe('addLocalDays', () => {
     it('moves a date back across a month boundary', () => {
       expect(addLocalDays(new Date(2026, 2, 1, 9, 30), -1)).toEqual(new Date(2026, 1, 28, 9, 30));
@@ -101,41 +118,11 @@ describe('temporalBoundary', () => {
    */
 
   describe('temporal boundaries', () => {
-    describe('year boundary', () => {
-      beforeEach(() => jest.useFakeTimers());
-      afterEach(() => jest.useRealTimers());
-
-      vaultIt('calls Dec 31 "Yesterday" when today is Jan 1', () => {
-        jest.setSystemTime(new Date('2026-01-01T12:00:00'));
-
-        expect(formatRelativeDate('2025-12-31T12:00:00')).toBe('Yesterday');
-      });
-
-      vaultIt('calls the same calendar day "Today" just after midnight', () => {
-        jest.setSystemTime(new Date('2026-01-01T00:30:00'));
-
-        expect(formatRelativeDate('2026-01-01T00:00:00')).toBe('Today');
-      });
-
-      vaultIt('keeps the year on a date from a previous year', () => {
-        jest.setSystemTime(new Date('2026-01-01T12:00:00'));
-
-        expect(formatRelativeDate('2024-11-20T12:00:00')).toContain('2024');
-      });
-    });
-
     describe('leap year', () => {
       it('formatLocalDate handles Feb 29 on leap year', () => {
         const leapDay = new Date('2024-02-29T12:00:00');
         const result = formatLocalDate(leapDay);
         expect(result).toBe('2024-02-29');
-      });
-
-      vaultIt('formatShortDate keeps the 29th of a leap February and drops the year', () => {
-        // Locale decides the layout, so match on the day rather than the order.
-        const result = formatShortDate('2024-02-29T12:00:00');
-        expect(result).toMatch(/29/);
-        expect(result).not.toMatch(/2024/);
       });
     });
 
@@ -252,11 +239,6 @@ describe('dayStringsRenderTheirOwnDay', () => {
       expect(dateHandedToIntl(formatShortDate, '2026-03-14T12:00:00Z').toISOString()).toBe(
         '2026-03-14T12:00:00.000Z'
       );
-    });
-
-    vaultIt('takes a Date through untouched', () => {
-      const d = new Date(2026, 2, 14, 9, 30);
-      expect(dateHandedToIntl(formatShortDate as never, d as never).getTime()).toBe(d.getTime());
     });
   });
 

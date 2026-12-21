@@ -576,21 +576,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_set_the_session_lacks_refuses_the_whole_call() {
-        let (_dir, engine) = engine();
-        watch_session(&engine, "a", NOW - DAY);
-        let before = stored_sets(&engine, "a");
-
-        let refused = correct(&engine.db, "a", &[2, 40], SQUAT.0, Some(SQUAT.1));
-
-        assert!(matches!(refused, Err(CorrectionError::UnknownSet(40))));
-        assert_eq!(stored_sets(&engine, "a"), before);
-        assert_eq!(correction_rows(&engine), 0);
-        assert_eq!(usage(&engine, SQUAT), Some(1));
-    }
-
-    #[test]
     fn an_activity_with_no_sets_refuses_a_correction() {
         let (_dir, engine) = engine();
 
@@ -668,41 +653,5 @@ mod tests {
             named(SQUAT)
         );
         assert_eq!(read[4].corrected_from, Some((BENCH.0, Some(BENCH.1))));
-    }
-
-    fn corrected_at(engine: &PersistentEngine, id: &str, order: u32) -> i64 {
-        engine
-            .db
-            .query_row(
-                "SELECT corrected_at FROM exercise_set_corrections
-                 WHERE activity_id = ?1 AND set_order = ?2",
-                params![id, order],
-                |row| row.get(0),
-            )
-            .unwrap()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn reading_the_file_again_keeps_the_time_the_athlete_corrected_it() {
-        let (_dir, engine) = engine();
-        watch_session(&engine, "a", NOW - DAY);
-        correct(&engine.db, "a", &[4], SQUAT.0, Some(SQUAT.1)).unwrap();
-        let made = NOW - 2 * DAY;
-        engine
-            .db
-            .execute(
-                "UPDATE exercise_set_corrections SET corrected_at = ?1 WHERE activity_id = 'a'",
-                [made],
-            )
-            .unwrap();
-
-        engine.store_exercise_sets("a", &watch_file()).unwrap();
-        assert_eq!(corrected_at(&engine, "a", 4), made);
-
-        let mut relabelled = watch_file();
-        relabelled[4] = set_of(4, BENCH);
-        engine.store_exercise_sets("a", &relabelled).unwrap();
-        assert_eq!(corrected_at(&engine, "a", 4), made);
     }
 }

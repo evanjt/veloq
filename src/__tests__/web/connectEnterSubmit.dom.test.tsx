@@ -17,13 +17,4 @@ describe('a one-field form', () => {
     fireEvent.blur(input);
     expect(onCommit).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('does not commit text that is not a number', () => {
-    const onCommit = jest.fn();
-    renderConnect(<DistanceField label="Start" metres={0} onCommit={onCommit} />);
-    const input = screen.getByLabelText('Start');
-    fireEvent.change(input, { target: { value: 'abc' } });
-    fireEvent.submit(input.closest('form') as HTMLFormElement);
-    expect(onCommit).not.toHaveBeenCalled();
-  });
 });

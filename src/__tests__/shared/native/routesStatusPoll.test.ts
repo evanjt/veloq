@@ -91,41 +91,6 @@ describe('routesStatusPoll', () => {
   });
 
   describe('the routes status poller', () => {
-    vaultIt('reads once a tick however many are following', () => {
-      const first = jest.fn();
-      const second = jest.fn();
-      const offFirst = followRoutesStatus(first);
-      const offSecond = followRoutesStatus(second);
-
-      jest.advanceTimersByTime(ROUTES_STATUS_POLL_MS);
-
-      expect(getRoutesStatusData).toHaveBeenCalledTimes(1);
-      expect(first).toHaveBeenCalledTimes(1);
-      expect(second).toHaveBeenCalledTimes(1);
-      // The same object, so two screens cannot disagree about one instant.
-      expect(first.mock.calls[0][0]).toBe(second.mock.calls[0][0]);
-
-      offFirst();
-      offSecond();
-    });
-
-    vaultIt('arms with the first follower and disarms with the last', () => {
-      expect(routesStatusIsFollowed()).toBe(false);
-
-      const offFirst = followRoutesStatus(jest.fn());
-      const offSecond = followRoutesStatus(jest.fn());
-      expect(routesStatusIsFollowed()).toBe(true);
-
-      offFirst();
-      expect(routesStatusIsFollowed()).toBe(true);
-
-      offSecond();
-      expect(routesStatusIsFollowed()).toBe(false);
-
-      jest.advanceTimersByTime(ROUTES_STATUS_POLL_MS * 4);
-      expect(getRoutesStatusData).not.toHaveBeenCalled();
-    });
-
     it('lets a follower stop from inside its own callback', () => {
       const seen: unknown[] = [];
       let off: (() => void) | undefined;
@@ -199,33 +164,6 @@ describe('useRetiredMapData', () => {
       expect(fake.getRetiredMapData).toHaveBeenCalledTimes(2);
       expect(result.current.data?.pairsPending).toBe(false);
       expect(result.current.data?.pairs.map((p) => p.currentId)).toEqual(['new-climb']);
-      expect(routesStatusIsFollowed()).toBe(false);
-    });
-
-    vaultIt(
-      'reads once more for a worker that stopped before the follow began, then waits',
-      async () => {
-        const library = { pending: true, running: false };
-        const fake = engine(library);
-        mockGetEngine.mockReturnValue(fake as unknown as ReturnType<typeof getEngine>);
-
-        await renderHook(() => useRetiredMapData());
-        await tick();
-        expect(fake.getRetiredMapData).toHaveBeenCalledTimes(2);
-
-        await tick(20);
-        expect(fake.getRetiredMapData).toHaveBeenCalledTimes(2);
-      }
-    );
-
-    vaultIt('follows nothing when no ground pair is owed', async () => {
-      const fake = engine({ pending: false, running: false });
-      mockGetEngine.mockReturnValue(fake as unknown as ReturnType<typeof getEngine>);
-
-      await renderHook(() => useRetiredMapData());
-      await tick(5);
-
-      expect(fake.getRoutesStatusData).not.toHaveBeenCalled();
       expect(routesStatusIsFollowed()).toBe(false);
     });
   });

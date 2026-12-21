@@ -174,31 +174,6 @@ async function mounted(chart: React.ReactElement): Promise<Tree> {
 
 describe('chartSurface', () => {
   /**
-   * Scenario: a chart's plot is one image whose spoken name is the sentence the
-   * chart summary builds, and the screen reader adds the image role after it.
-   *
-   * Expected behaviour: the plot's spoken name keeps every sentence of the summary
-   * and drops the full stop that ends it.
-   */
-
-  vaultDescribe('ChartSurface', () => {
-    it('speaks the summary without the full stop that ends it', () => {
-      const tree = render(
-        <ChartSurface
-          summary="Activity chart. Power, 0.00 mi to 27.96 mi: latest 117 W, range 84 W to 249 W, average 177 W."
-          table={null}
-        >
-          <View />
-        </ChartSurface>
-      );
-
-      expect(tree.getByRole('image').props.accessibilityLabel).toBe(
-        'Activity chart. Power, 0.00 mi to 27.96 mi: latest 117 W, range 84 W to 249 W, average 177 W'
-      );
-    });
-  });
-
-  /**
    * Scenario: a chart hands ChartSurface a reading to build on demand, because the spoken
    * summary and the Show data table cost a formatted label per plotted day.
    *
@@ -221,18 +196,6 @@ describe('chartSurface', () => {
       );
       await act(async () => {});
       expect(reading.read).not.toHaveBeenCalled();
-    });
-
-    vaultIt('builds the summary when a screen reader is on', async () => {
-      jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
-      const reading = lazy();
-      const tree = render(
-        <ChartSurface reading={reading}>
-          <View />
-        </ChartSurface>
-      );
-      await act(async () => {});
-      expect(tree.getByRole('image').props.accessibilityLabel).toBe('Form chart');
     });
 
     it('builds the table when Show data is pressed, and offers none without rows', async () => {

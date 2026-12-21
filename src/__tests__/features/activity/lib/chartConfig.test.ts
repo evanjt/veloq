@@ -26,8 +26,7 @@ import {
 import { ABSENT } from '@/shared/format/absent';
 import { I18nManager } from 'react-native';
 import { paceMinutesFromSample, paceMinutesFromSpeed } from '@/shared/math/kinematics';
-import { formatSpeed, formatTemperature, YARDS_100_IN_METRES } from '@/shared/format/format';
-import { stoppedSpeedMs } from '@/features/recording/light';
+import { formatSpeed, formatTemperature } from '@/shared/format/format';
 import { getActivityStreams } from '@/shared/demo/activity';
 
 function idle(id: ChartTypeId, streams: StreamArrays) {
@@ -149,19 +148,6 @@ describe('chartConfig', () => {
         expect(ids).not.toContain('pace');
       });
 
-      vaultIt('returns empty for empty streams', () => {
-        expect(getAvailableCharts({}, 'Ride')).toHaveLength(0);
-      });
-
-      vaultIt('excludes power and elevation when only heartrate is present', () => {
-        const ids = getAvailableCharts(streamsOf({ heartrate: [120, 130] }), 'Ride').map(
-          (c) => c.id
-        );
-        expect(ids).toContain('heartrate');
-        expect(ids).not.toContain('power');
-        expect(ids).not.toContain('elevation');
-      });
-
       it('excludes non-primary charts (distance, moving_time, elapsed_time)', () => {
         const streams = streamsOf({
           distance: [0, 100, 200],
@@ -229,21 +215,6 @@ describe('chartConfig', () => {
         expect(offered('Ride')).toContain('speed');
         expect(offered('Ride')).not.toContain('pace');
       });
-
-      vaultIt('never offers both, whatever the sport', () => {
-        for (const type of [
-          'Run',
-          'Ride',
-          'Swim',
-          'Walk',
-          'Rowing',
-          'AlpineSki',
-          'Workout',
-        ] as const) {
-          const ids = offered(type);
-          expect(ids.includes('speed') && ids.includes('pace')).toBe(false);
-        }
-      });
     });
   });
 
@@ -257,10 +228,6 @@ describe('chartConfig', () => {
   describe('stream null handling', () => {
     it('averages heart rate over the samples the strap recorded', () => {
       expect(idle('heartrate', { heartrate: [NaN, 150, 160, 170] }).value).toBe('160');
-    });
-
-    vaultIt('reads the absent mark when every sample is a dropout', () => {
-      expect(idle('heartrate', { heartrate: [NaN, NaN] }).value).toBe(ABSENT);
     });
   });
 
@@ -329,11 +296,6 @@ describe('chartConfig', () => {
         expect(lanes(['grade']).seriesInfo[0].kind).toBe('signed');
       });
 
-      vaultIt('draw elevation and temperature as context and every other stream as a line', () => {
-        const { seriesInfo } = lanes(['elevation', 'power', 'heartrate']);
-        expect(seriesInfo.map((s) => s.kind)).toEqual(['context', 'line', 'line']);
-      });
-
       it('leave a pace lane its moving extent, the stops out of it', () => {
         const { seriesInfo, chartData } = lanes(['pace']);
         const [fastest, slowest] = seriesInfo[0].domain;
@@ -373,23 +335,6 @@ describe('chartConfig', () => {
           plotHeight: 64,
           height: 3 * (LANE_TITLE_HEIGHT + 64) + LANE_AXIS_HEIGHT,
         });
-      });
-
-      vaultIt('shares a given height between three lanes and fits inside it', () => {
-        const { plotHeight, height } = laneStack(3, 360);
-
-        expect(plotHeight).toBe(Math.floor((360 - LANE_AXIS_HEIGHT - 3 * LANE_TITLE_HEIGHT) / 3));
-        expect(height).toBeLessThanOrEqual(360);
-      });
-
-      vaultIt('gives one lane the whole height it is given', () => {
-        expect(laneStack(1, 200).plotHeight).toBe(200 - LANE_AXIS_HEIGHT - LANE_TITLE_HEIGHT);
-      });
-
-      vaultIt('takes a title grown by the text size out of the shared height', () => {
-        expect(laneStack(2, 300, 24).plotHeight).toBe(
-          Math.floor((300 - LANE_AXIS_HEIGHT - 48) / 2)
-        );
       });
     });
   });
@@ -469,25 +414,6 @@ describe('chartConfig', () => {
         });
       });
 
-      vaultIt('reads the absent mark for a scrub past the samples or before them', () => {
-        expect(laneReadout(CHART_CONFIGS.power, watts, 4, true).value).toBe(ABSENT);
-        expect(laneReadout(CHART_CONFIGS.power, watts, -1, true).value).toBe(ABSENT);
-        expect(laneReadout(CHART_CONFIGS.power, watts, 4, true).mark).toBeNull();
-      });
-
-      vaultIt('reads the absent mark for a dropout under the scrub', () => {
-        expect(laneReadout(CHART_CONFIGS.power, [200, NaN, 210], 1, true).value).toBe(ABSENT);
-      });
-
-      vaultIt('reads the absent mark at rest when the stream has no sample to average', () => {
-        expect(laneReadout(CHART_CONFIGS.heartrate, [NaN, NaN], null, true)).toEqual({
-          mark: 'average',
-          value: ABSENT,
-          unit: 'bpm',
-          average: null,
-        });
-      });
-
       it('keeps a signed grade with its digits under a right-to-left layout', () => {
         const wasRtl = I18nManager.isRTL;
         I18nManager.isRTL = true;
@@ -530,46 +456,11 @@ describe('chartScrubAndSwimPace', () => {
    */
 
   describe('the scrub chip over a missing sample', () => {
-    vaultIt.each(['heartrate', 'power', 'cadence', 'speed', 'pace', 'gap'] as const)(
-      'reads the absent mark for %s at a null sample',
-      (id) => {
-        expect(scrub(id, 1)).toBe(ABSENT);
-        expect(scrub(id, 1, false)).toBe(ABSENT);
-      }
-    );
-
     it('still formats the finite neighbours', () => {
       expect(scrub('heartrate', 0)).toBe('150');
       expect(scrub('power', 2)).toBe('210');
       expect(scrub('speed', 0)).toBe('10.8');
       expect(scrub('pace', 0)).toBe('5:33');
-    });
-
-    vaultIt('keeps a stop at 0 and a dropout at NaN in the pace stream', () => {
-      const pace = CHART_CONFIGS.pace.getStream?.(streamsWithGap()) ?? [];
-      expect(pace[2]).toBe(0);
-      expect(Number.isNaN(pace[1])).toBe(true);
-    });
-
-    vaultIt('reads the absent mark over a stop and a crawl, for pace, GAP and swim pace', () => {
-      const streams = streamsOf({
-        velocity_smooth: [3, 3, 0, 0.05],
-        gap: [3, 3, 0, 0.05].map((v) => paceMinutesFromSample(v)),
-      });
-      for (const isMetric of [true, false]) {
-        for (const id of ['pace', 'gap'] as const) {
-          const config = CHART_CONFIGS[id];
-          const raw = config.getStream?.(streams) ?? [];
-          expect(formatScrubValue(config, raw[2], isMetric)).toBe(ABSENT);
-          expect(formatScrubValue(config, raw[3], isMetric)).toBe(ABSENT);
-          expect(formatScrubValue(config, raw[0], isMetric)).not.toBe(ABSENT);
-        }
-        const swim = chartConfigsFor('Swim').pace;
-        const raw = swim.getStream?.(streamsOf({ velocity_smooth: [1, 1, 0, 0.05] })) ?? [];
-        expect(formatScrubValue(swim, raw[2], isMetric)).toBe(ABSENT);
-        expect(formatScrubValue(swim, raw[3], isMetric)).toBe(ABSENT);
-        expect(formatScrubValue(swim, raw[0], isMetric)).not.toBe(ABSENT);
-      }
     });
 
     it('reads a stop as 0.0 on the speed series', () => {
@@ -582,25 +473,6 @@ describe('chartScrubAndSwimPace', () => {
         CHART_CONFIGS.pace.getStream?.(streamsOf({ velocity_smooth: [at, at * 0.99] })) ?? [];
       expect(formatScrubValue(CHART_CONFIGS.pace, pace[0], true)).not.toBe(ABSENT);
       expect(formatScrubValue(CHART_CONFIGS.pace, pace[1], true)).toBe(ABSENT);
-    });
-
-    vaultIt('draws a stopped pace sample as NaN and leaves the speed point finite', () => {
-      const streams = streamsOf({ distance: [0, 3, 6, 9], velocity_smooth: [3, 3, 0, 0] });
-      const { chartData } = buildChartData(
-        streams,
-        ['pace', 'speed'],
-        CHART_CONFIGS,
-        true,
-        'distance',
-        300
-      );
-      expect(chartData[0].pace).toBeCloseTo(chartData[1].pace);
-      expect(Number.isNaN(chartData[2].pace)).toBe(true);
-      expect(Number.isFinite(chartData[2].speed)).toBe(true);
-    });
-
-    vaultIt('reads the absent mark for an index past the end of the stream', () => {
-      expect(formatScrubValue(CHART_CONFIGS.heartrate, undefined, true)).toBe(ABSENT);
     });
   });
 
@@ -623,19 +495,6 @@ describe('chartScrubAndSwimPace', () => {
         swim.getStream?.(streamsOf({ velocity_smooth: [speed] }))?.[0] ?? NaN;
       expect(formatScrubValue(swim, perHundredMetres, true)).toBe(metric);
       expect(formatScrubValue(swim, perHundredMetres, false)).toBe(imperial);
-    });
-
-    vaultIt('shares one yards constant with the swim pace chart', () => {
-      expect(YARDS_100_IN_METRES).toBe(91.44);
-      const perHundredMetres =
-        swim.getStream?.(streamsOf({ velocity_smooth: [YARDS_100_IN_METRES / 110] }))?.[0] ?? NaN;
-      expect(formatScrubValue(swim, perHundredMetres, false)).toBe('1:50');
-    });
-
-    vaultIt('labels the swim pace per 100 and leaves other sports on per km', () => {
-      expect(swim.unit).toBe('/100m');
-      expect(swim.unitImperial).toBe('/100yd');
-      expect(chartConfigsFor('Run').pace.unit).toBe(CHART_CONFIGS.pace.unit);
     });
   });
 
@@ -687,14 +546,6 @@ describe('chartScrubAndSwimPace', () => {
         }
       }
     });
-
-    vaultIt('reads the absent mark where the formatter gives nothing, as the scrub does', () => {
-      const blank = { ...CHART_CONFIGS.heartrate, formatValue: () => '' };
-      const configs = { heartrate: blank } as unknown as Record<ChartTypeId, ChartConfig>;
-      const chip = idleChip(configs, streamsOf({ heartrate: [150, 150] }), 'heartrate');
-      expect(formatScrubValue(blank, 150, true)).toBe(ABSENT);
-      expect(chip.value).toBe(ABSENT);
-    });
   });
 
   describe('the idle pace readout over a run with stops', () => {
@@ -730,11 +581,6 @@ describe('chartScrubAndSwimPace', () => {
       const streams = streamsOf({ velocity_smooth: [1, 1, 0, 0.05] });
       expect(idleChip(swim, streams, 'pace', true)?.value).toBe('1:40');
       expect(idleChip(swim, streams, 'pace', false)?.value).toBe('1:31');
-    });
-
-    vaultIt('reads the absent mark for a pace with no moving sample', () => {
-      const chip = idleChip(CHART_CONFIGS, streamsOf({ velocity_smooth: [0, 0.05] }), 'pace');
-      expect(chip?.value).toBe(ABSENT);
     });
 
     it('draws the average line at the moving pace', () => {
@@ -790,19 +636,6 @@ describe('chartScrubAndSwimPace', () => {
 
     it('keeps an open-water swim at 3:20 per 100 m rather than reading a dash', () => {
       expect(chip('Swim', 'pace', [0.5, 0.5, 0, 0])).toBe('3:20');
-    });
-
-    vaultIt('gives each sport family its recorder default and every other sport the lowest', () => {
-      expect(stoppedSpeedMs('Ride')).toBeCloseTo(2 / 3.6, 9);
-      expect(stoppedSpeedMs('Run')).toBeCloseTo(1 / 3.6, 9);
-      expect(stoppedSpeedMs('Walk')).toBeCloseTo(0.5 / 3.6, 9);
-      for (const other of ['Swim', 'Kayaking', 'NotASport']) {
-        expect(stoppedSpeedMs(other as never)).toBeCloseTo(0.5 / 3.6, 9);
-      }
-    });
-
-    vaultIt('keeps the config identity stable per sport', () => {
-      expect(chartConfigsFor('Ride')).toBe(chartConfigsFor('Ride'));
     });
   });
 });

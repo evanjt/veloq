@@ -47,6 +47,7 @@ import {
   accountSubtitle,
   SettingsCard,
   AccountInitials,
+  BackgroundJobsHeaderItem,
 } from '@/features/settings';
 import { useLanguageStore, languageLabel } from '@/shared/app/LanguageStore';
 import { useThemePreferenceStore } from '@/shared/app/ThemeProvider';
@@ -232,7 +233,7 @@ function SettingsScreenContent() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <TabHeaderActions>
+            <TabHeaderActions trailing={<BackgroundJobsHeaderItem />}>
               <RemoteLinkHeaderItem />
             </TabHeaderActions>
           ),

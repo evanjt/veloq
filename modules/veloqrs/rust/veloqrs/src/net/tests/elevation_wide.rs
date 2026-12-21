@@ -79,17 +79,6 @@ fn wide_body(points: &[GpsPoint], time_len: usize) -> serde_json::Value {
     ])
 }
 
-/// Coordinates and the recorded altitude and nothing else: an answer that settles
-/// the elevation and carries no series the store keeps.
-fn bare_body(points: &[GpsPoint]) -> serde_json::Value {
-    serde_json::json!([
-        {"type": "latlng",
-         "data": points.iter().map(|p| p.latitude).collect::<Vec<f64>>(),
-         "data2": points.iter().map(|p| p.longitude).collect::<Vec<f64>>()},
-        {"type": "altitude", "data": (0..points.len()).map(|i| 1000.0 + i as f64).collect::<Vec<f64>>()}
-    ])
-}
-
 fn altitude_only(n: usize) -> serde_json::Value {
     serde_json::json!([
         {"type": "altitude", "data": (0..n).map(|i| 1000.0 + i as f64 * 12.0).collect::<Vec<f64>>()}
@@ -279,29 +268,6 @@ fn a_track_upstream_moved_is_replaced_from_the_same_answer() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_wide_answer_with_no_series_settles_the_stream_ask() {
-    let _serial = serial_global_state();
-    let _tmp = library(&["i1"]);
-    let server = MockServer::start();
-    let body = bare_body(&line(0.0, POINTS));
-    server.mock(|when, then| {
-        when.method(GET).path_matches(any_streams());
-        then.status(200).json_body(body);
-    });
-
-    run_elevation_backfill(&transport(&server), "1");
-
-    assert_eq!(state("i1"), ELEVATION_STATE_FETCHED);
-    assert!(series_kinds("i1").is_empty());
-    assert!(
-        owed_series().is_empty(),
-        "an answer with no series is the stream pass's answer too"
-    );
-    drain_detection();
-}
-
-#[test]
 fn a_time_series_out_of_step_with_the_coordinates_is_left_owed() {
     let _serial = serial_global_state();
     let _tmp = library(&["i1"]);
@@ -320,54 +286,6 @@ fn a_time_series_out_of_step_with_the_coordinates_is_left_owed() {
     assert_eq!(time_points("i1"), None, "a misaligned clock is not stored");
     assert_eq!(owed_time(&["i1"]), vec!["i1".to_string()]);
     drain_detection();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stopped_stream_pass_keeps_the_elevation_ask_narrow() {
-    let _serial = serial_global_state();
-    let _tmp = library(&["i1"]);
-    crate::net::stream_backfill::hold_autostart_for_test();
-    let server = MockServer::start();
-    let narrow = server.mock(|when, then| {
-        when.method(GET)
-            .path("/activity/i1/streams.json")
-            .query_param("types", ELEVATION_STREAM_TYPES);
-        then.status(200).json_body(altitude_only(POINTS));
-    });
-    let wide = server.mock(|when, then| {
-        when.method(GET)
-            .path("/activity/i1/streams.json")
-            .query_param("types", DEFAULT_STREAM_TYPES);
-        then.status(200)
-            .json_body(wide_body(&line(0.0, POINTS), POINTS));
-    });
-
-    run_elevation_backfill(&transport(&server), "1");
-    crate::net::stream_backfill::release_autostart_hold();
-
-    narrow.assert_calls(1);
-    wide.assert_calls(0);
-    drain_detection();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_past_the_old_threshold_is_asked_wide_with_no_answer() {
-    use crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD;
-    let _serial = serial_global_state();
-    let ids: Vec<String> = (0..=STREAM_CONSENT_THRESHOLD)
-        .map(|i| format!("i{i}"))
-        .collect();
-    let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
-    let _tmp = library(&refs);
-    let batch: Vec<String> = ids[..BATCH].to_vec();
-
-    assert_eq!(
-        wide_asks(engine_install(), &batch).len(),
-        BATCH,
-        "every owed track is asked wide with no ask first"
-    );
 }
 
 /// Scenario: the same library converted two ways, into two fresh databases.

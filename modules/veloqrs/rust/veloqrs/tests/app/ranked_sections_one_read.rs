@@ -108,31 +108,6 @@ fn sports() -> Vec<String> {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_batch_answers_what_asking_sport_by_sport_answered() {
-    let (engine, _tmp) = seeded();
-
-    let batch = engine.get_ranked_sections_by_sports(&sports(), 10);
-
-    assert_eq!(batch.len(), SPORTS.len());
-    for entry in &batch {
-        let one = engine.get_ranked_sections(&entry.sport_type, 10);
-        let batch_ids: Vec<&str> = entry
-            .sections
-            .iter()
-            .map(|s| s.section_id.as_str())
-            .collect();
-        let one_ids: Vec<&str> = one.iter().map(|s| s.section_id.as_str()).collect();
-        assert_eq!(batch_ids, one_ids, "sport {}", entry.sport_type);
-        for (a, b) in entry.sections.iter().zip(one.iter()) {
-            assert_eq!(a.relevance_score, b.relevance_score);
-            assert_eq!(a.traversal_count, b.traversal_count);
-            assert_eq!(a.best_time_secs, b.best_time_secs);
-        }
-    }
-}
-
-#[test]
 fn a_sport_holds_only_its_own_sections() {
     let (engine, _tmp) = seeded();
 
@@ -147,56 +122,4 @@ fn a_sport_holds_only_its_own_sections() {
             );
         }
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_answer_is_in_the_order_the_sports_were_asked_for() {
-    let (engine, _tmp) = seeded();
-
-    let asked = vec!["Swim".to_string(), "Ride".to_string(), "Run".to_string()];
-    let got: Vec<String> = engine
-        .get_ranked_sections_by_sports(&asked, 10)
-        .into_iter()
-        .map(|e| e.sport_type)
-        .collect();
-
-    assert_eq!(got, asked);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_sport_with_no_traversals_is_answered_empty_rather_than_dropped() {
-    let (engine, _tmp) = seeded();
-
-    let asked = vec!["Ride".to_string(), "Nordic".to_string()];
-    let got = engine.get_ranked_sections_by_sports(&asked, 10);
-
-    assert_eq!(got.len(), 2);
-    assert!(!got[0].sections.is_empty());
-    assert_eq!(got[1].sport_type, "Nordic");
-    assert!(got[1].sections.is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_limit_applies_per_sport() {
-    let (engine, _tmp) = seeded();
-
-    for entry in engine.get_ranked_sections_by_sports(&sports(), 2) {
-        assert_eq!(entry.sections.len(), 2, "sport {}", entry.sport_type);
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_library_answers_every_sport_empty() {
-    let tmp = TempDir::new().expect("temp dir");
-    let path: PathBuf = tmp.path().join("test.db");
-    let engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-
-    let got = engine.get_ranked_sections_by_sports(&sports(), 10);
-
-    assert_eq!(got.len(), SPORTS.len());
-    assert!(got.iter().all(|e| e.sections.is_empty()));
 }

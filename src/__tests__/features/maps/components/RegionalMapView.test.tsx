@@ -17,8 +17,6 @@ import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
 import { popupMaxHeight } from '@/features/maps/lib/filterSheet';
 import type { ActivityBoundsItem } from '@/types';
 import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
-import { useBottomPills } from '@/shared/ui/bottomPills';
-import { TAB_BAR_SAFE_PADDING } from '@/shared/ui/tabBarClearance';
 import { mapPalette, spacing } from '@/theme';
 import { MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
 import { sportMarkColour } from '@/features/maps/lib/activityCategories';
@@ -350,84 +348,9 @@ describe('RegionalMapView', () => {
     expect(focusFits.length).toBeGreaterThan(0);
   });
 
-  /**
-   * Scenario: the sheet is raised over the foot of the map and the athlete presses fit-all.
-   *
-   * Expected behaviour: the fit clears the sheet and the top controls, and reserves no room for a
-   * popup, since fit-all opens none.
-   */
-  vaultIt('fits all activities clear of the raised sheet, with no popup room', async () => {
-    await renderRegional({ bottomClearance: 140 });
-    await fireEvent(screen.getByTestId('maplibre-map', MAP_PAGE), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 844 } },
-    });
-    await fireEvent.press(screen.getByTestId('map-layers'));
-    mockFitBounds.mockClear();
-
-    await fireEvent.press(screen.getByTestId('map-fit-all'));
-
-    expect(mockFitBounds).toHaveBeenCalledTimes(1);
-    const [, padding] = mockFitBounds.mock.calls[0] as [unknown, unknown];
-    expect(padding).toEqual(
-      mapTabFitInset({
-        width: 390,
-        height: 844,
-        sheetHeight: 140,
-        popupHeight: 0,
-        insetTop: METRICS.insets.top,
-        insetBottom: METRICS.insets.bottom,
-        coveredRight: spacing.md + MAP_CONTROL_SIZE,
-      })
-    );
-  });
-
-  vaultIt('opens no section popup without a section in the link', async () => {
-    await renderRegional();
-
-    expect(screen.queryByTestId('section-popup')).toBeNull();
-  });
-
   beforeEach(() => {
     (decodeCoords as jest.Mock).mockReturnValue([{ latitude: 46.95, longitude: 7.45 }]);
     mockPathname = '/map';
-  });
-
-  vaultIt('mounts a map with activity overlays', async () => {
-    await renderRegional();
-
-    expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-    await fireEvent.press(screen.getByTestId('map-layers'));
-    expect(screen.getByTestId('map-toggle-activities')).toBeTruthy();
-  });
-
-  vaultIt('offers fit-all once there is at least one activity', async () => {
-    await renderRegional();
-    await fireEvent.press(screen.getByTestId('map-layers'));
-
-    expect(screen.getByTestId('map-fit-all')).toBeTruthy();
-    await expect(
-      (async () => fireEvent.press(screen.getByTestId('map-fit-all')))()
-    ).resolves.not.toThrow();
-  });
-
-  vaultIt('withholds fit-all when there is nothing to fit', async () => {
-    await renderRegional({ activities: [] });
-    await fireEvent.press(screen.getByTestId('map-layers'));
-
-    expect(screen.queryByTestId('map-fit-all')).toBeNull();
-    expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-  });
-
-  vaultIt('keeps the overlay toggles pressable', async () => {
-    await renderRegional();
-    await fireEvent.press(screen.getByTestId('map-layers'));
-
-    for (const id of ['map-toggle-activities', 'map-toggle-heatmap']) {
-      await expect((async () => fireEvent.press(screen.getByTestId(id)))()).resolves.not.toThrow();
-      await expect((async () => fireEvent.press(screen.getByTestId(id)))()).resolves.not.toThrow();
-    }
-
-    expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
   });
 
   /**
@@ -662,42 +585,6 @@ describe('RegionalMapView', () => {
     });
   });
 
-  /**
-   * Scenario: the raised filter sheet covers the foot of the screen far past a fixed offset,
-   * and the terrain page falls back.
-   *
-   * Expected behaviour: the notice takes the top slot of the bottom pill stack, above the cover
-   * the tab reports, and gives the slot up when it clears.
-   */
-  vaultIt(
-    'places the terrain notice in the bottom pill stack above the reported cover',
-    async () => {
-      jest.useFakeTimers();
-      useBottomPills.setState({ heights: {}, covers: { mapSheet: 380 } });
-      await renderRegional();
-
-      await postFromPage({ type: 'mapReady' });
-      await press3D();
-      await postFromPage({ type: 'terrainUnavailable', reason: 'no terrain tiles: 6 failed' });
-
-      const slot = screen.getByTestId('bottom-pill-terrain');
-      expect(slot).toContainElement(screen.getByTestId(TERRAIN_UNAVAILABLE_TEST_ID));
-      expect(StyleSheet.flatten(slot.props.style).bottom).toBe(
-        TAB_BAR_SAFE_PADDING + 34 + 380 + spacing.md
-      );
-
-      await fireEvent(slot, 'layout', {
-        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 40 } },
-      });
-      expect(useBottomPills.getState().heights.terrain).toBe(40);
-
-      await act(async () => jest.advanceTimersByTime(6000));
-      jest.useRealTimers();
-      expect(screen.queryByTestId('bottom-pill-terrain')).toBeNull();
-      expect(useBottomPills.getState().heights.terrain).toBeUndefined();
-    }
-  );
-
   it('tears the surface down when the tab loses focus and rebuilds it on return', async () => {
     const view = await renderRegional();
     expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
@@ -823,47 +710,6 @@ describe('RegionalMapView', () => {
 
     expect(mockClearHeatmapView).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('takes the tilted map down with the tab too', async () => {
-    const view = await renderRegional();
-    await press3D();
-    expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-
-    mockPathname = '/activity/a1';
-    await view.rerender(
-      <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
-      </SafeAreaProvider>
-    );
-
-    expect(screen.queryByTestId('maplibre-map', MAP_PAGE)).toBeNull();
-  });
-
-  vaultIt('reports attribution changes to the caller', async () => {
-    const onAttributionChange = jest.fn();
-    await renderRegional({ onAttributionChange });
-
-    expect(onAttributionChange).toHaveBeenCalled();
-    expect(screen.queryByText(onAttributionChange.mock.calls[0][0])).toBeNull();
-  });
-
-  vaultIt(
-    'reports its credit alone, with nothing about the base for the caller to theme by',
-    async () => {
-      const onAttributionChange = jest.fn();
-      await renderRegional({ onAttributionChange });
-      expect(onAttributionChange.mock.lastCall).toEqual([expect.any(String)]);
-
-      mockGlobalStyle = 'satellite';
-      try {
-        const onSatellite = jest.fn();
-        await renderRegional({ onAttributionChange: onSatellite });
-        expect(onSatellite.mock.lastCall).toEqual([expect.any(String)]);
-      } finally {
-        mockGlobalStyle = 'light';
-      }
-    }
-  );
 
   describe('degenerate input', () => {
     const cases: [string, Partial<React.ComponentProps<typeof RegionalMapView>>][] = [

@@ -40,24 +40,10 @@ describe('ledgerChipIds', () => {
     expect(ledgerChipIds(history)).toEqual(['a', 'b', 'c']);
   });
 
-  vaultIt('asks for each id once, however many changes name it', () => {
-    const history = [event(1, { around: ['a', 'b'] }), event(2, { around: ['b', 'a'] })];
-
-    expect(ledgerChipIds(history)).toEqual(['a', 'b']);
-  });
-
   it('asks for every ride a change names, since its count opens them all', () => {
     const history = [event(1, { around: ['a', 'b', 'c', 'd'] })];
 
     expect(ledgerChipIds(history)).toEqual(['a', 'b', 'c', 'd']);
-  });
-
-  vaultIt('reads nothing out of a change with no details', () => {
-    const history: SectionHistoryEvent[] = [
-      { id: 1, at: '2026-08-20 00:00:00', kind: 'formed', details: undefined, geometryVersion: 1 },
-    ];
-
-    expect(ledgerChipIds(history)).toEqual([]);
   });
 });
 

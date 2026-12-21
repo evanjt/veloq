@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 // Mock split: @/shared/native/engine, UnitPreferenceStore and AsyncStorage differ at load from the variants authStore.test.ts already switches between
 /**
  * Scenario: the athlete signs out with "keep data" and signs back into the

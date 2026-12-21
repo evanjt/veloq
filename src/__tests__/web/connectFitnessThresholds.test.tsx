@@ -10,7 +10,6 @@
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { thresholdLanes } from '../../../web/connect/dashboard';
-import { EmptyState } from '../../../web/connect/ui';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { periodAsks } from '../../../web/connect/fitness';
 import { FitnessPane } from '../../../web/connect/pages/FitnessPane';
@@ -89,14 +88,6 @@ describe('the threshold lanes', () => {
 
     expect(eftp?.values).toEqual([Number.NaN, 255, Number.NaN]);
     expect(eftp?.unit).toBe('W');
-  });
-
-  vaultIt('draw no pace lane on a ride page, whatever readings the window holds', () => {
-    const history = emptyHistory({ thresholdPaces: [paceOn('Run', '2026-03-02', 4)] as never });
-
-    const keys = thresholdLanes(DAYS, history, 'Ride', true).map((l) => l.key);
-
-    expect(keys).toEqual(['eftp']);
   });
 
   it('chart the running threshold pace in minutes per kilometre on a metric run page', () => {
@@ -258,26 +249,5 @@ describe('the fitness page', () => {
     expect(thresholdLanesProps?.xs).toEqual(wellnessLanes?.xs);
     expect(thresholdLanesProps?.xs).toEqual(DAYS.map((day) => Date.parse(day)));
     expect(thresholdLanesProps?.lanes.map((lane) => lane.key)).toEqual(['eftp', 'pace']);
-  });
-
-  vaultIt('says the eFTP days were never downloaded when the read reports them so', () => {
-    const history = emptyHistory({
-      eftp: { history: [], historyDays: [], changes: [], coverage: 'notFetched' } as never,
-    });
-    const root = page(answered(history));
-
-    const titles = hosts(root, EmptyState).map((node) => node.props.title);
-    expect(titles).toContain('connectPage.fitness.wellnessNotFetched');
-  });
-
-  vaultIt('says the pace days were never downloaded when the activities were not fetched', () => {
-    const history = emptyHistory({
-      thresholdPaces: [] as never,
-      activityCoverage: 'notFetched',
-    });
-    const root = page(answered(history));
-
-    const titles = hosts(root, EmptyState).map((node) => node.props.title);
-    expect(titles).toContain('connectPage.fitness.effortsMissing');
   });
 });

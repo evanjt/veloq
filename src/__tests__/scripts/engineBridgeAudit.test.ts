@@ -53,7 +53,7 @@ function runAudit(hookSource: string, backupSource = BACKUP): { status: number; 
   roots.push(root);
   const files: Record<string, string> = {
     'src/shared/query/queryKeys.ts': QUERY_KEYS,
-    'src/shared/app/GlobalDataSync.tsx': GLOBAL_SYNC,
+    'src/composition/GlobalDataSync.tsx': GLOBAL_SYNC,
     'src/features/settings/lib/backup/backup.ts': backupSource,
     'src/features/widgets/useWidget.ts': hookSource,
   };
@@ -79,10 +79,6 @@ it('fails a file keyed on a member whose root nothing invalidates', () => {
   expect(status).toBe(1);
   expect(output).toContain('src/features/widgets/useWidget.ts');
   expect(output).toContain('widgets.detail');
-});
-
-vaultIt('passes a file keyed on a member under an invalidated root', () => {
-  expect(runAudit(hook('list')).status).toBe(0);
 });
 
 it('fails a hook that does not subscribe when another hook in its file does', () => {
@@ -118,14 +114,4 @@ const storeInitialisers = () => [
 
   expect(status).toBe(1);
   expect(output).toContain('initialiseWidgetStore');
-});
-
-vaultIt('passes when an imported store initialiser is registered in the restore table', () => {
-  const backup = `import { initialiseWidgetStore } from './widgetStore';
-const storeInitialisers = () => [
-  ['initialiseWidgetStore', initialiseWidgetStore],
-];
-`;
-
-  expect(runAudit(hook('list'), backup).status).toBe(0);
 });

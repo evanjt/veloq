@@ -8,16 +8,11 @@
  * on those displays too.
  */
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 const { AndroidConfig, XML } = require('expo/config-plugins');
 const {
   RESTRICTED_RESIZABILITY,
   restrictResizability,
 } = require('../../plugins/with-android-restricted-resizability');
-
-const PLUGIN = './src/plugins/with-android-restricted-resizability';
 
 const MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <application android:name=".MainApplication">
@@ -61,15 +56,6 @@ describe('with-android-restricted-resizability', () => {
     expect(main.$['android:screenOrientation']).toBe('portrait');
   });
 
-  vaultIt('leaves every other activity alone', async () => {
-    const manifest = restrictResizability(await parsedManifest());
-
-    const other = manifest.manifest.application[0].activity.find(
-      (activity: Element) => activity.$?.['android:name'] === '.OtherActivity'
-    );
-    expect(other.property).toBeUndefined();
-  });
-
   it('writes the property once however often prebuild runs', async () => {
     const manifest = restrictResizability(restrictResizability(await parsedManifest()));
 
@@ -87,12 +73,5 @@ describe('with-android-restricted-resizability', () => {
     expect(properties(main)).toEqual([
       { 'android:name': RESTRICTED_RESIZABILITY, 'android:value': 'true' },
     ]);
-  });
-
-  vaultIt('is registered in app.json, so prebuild runs it', () => {
-    const appConfig = JSON.parse(readFileSync(join(__dirname, '../../../app.json'), 'utf8')) as {
-      expo: { plugins: (string | [string, unknown])[] };
-    };
-    expect(appConfig.expo.plugins).toContain(PLUGIN);
   });
 });

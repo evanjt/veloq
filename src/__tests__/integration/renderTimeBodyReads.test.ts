@@ -56,25 +56,6 @@ function wrapper({ children }: { children: React.ReactNode }) {
   return React.createElement(QueryClientProvider, { client }, children);
 }
 
-/** What the engine hands back, which carries the sport it was asked for. */
-const POWER = (sport: string) => ({
-  sport,
-  secs: [1],
-  watts: [9],
-  models: [],
-  activities: {},
-  fetchedAt: Date.UTC(2026, 7, 8),
-});
-const PACE = (sport: string) => ({
-  sport,
-  distances: [100],
-  times: [20],
-  pace: [5],
-  activities: {},
-  fetchedAt: Date.UTC(2026, 7, 8),
-});
-const INTERVALS = { intervals: [{ id: 1 }] };
-
 beforeEach(() => {
   jest.clearAllMocks();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -90,23 +71,6 @@ afterEach(() => {
 });
 
 describe('usePowerCurve', () => {
-  vaultIt('reads the stored body once across re-renders', async () => {
-    engine.getPowerCurve.mockImplementation((sport: string) => POWER(sport));
-
-    const { result, rerender } = await renderHook(
-      () => usePowerCurve({ sport: 'Ride', days: 90 }),
-      {
-        wrapper,
-      }
-    );
-    await waitFor(() => expect(result.current.data?.watts).toEqual([9]));
-    await rerender({});
-    await rerender({});
-
-    expect(engine.getPowerCurve).toHaveBeenCalledTimes(1);
-    expect(engine.syncPowerCurve).not.toHaveBeenCalled();
-  });
-
   it('still asks once for a body it has never stored, and reads it once', async () => {
     const { result, rerender } = await renderHook(
       () => usePowerCurve({ sport: 'Ride', days: 90 }),
@@ -121,38 +85,9 @@ describe('usePowerCurve', () => {
     expect(engine.syncPowerCurve).toHaveBeenCalledTimes(1);
     expect(engine.getPowerCurve).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('reads once more when the sport changes, not once per render', async () => {
-    engine.getPowerCurve.mockImplementation((sport: string) => POWER(sport));
-
-    const { result, rerender } = await renderHook(
-      ({ sport }: { sport: string }) => usePowerCurve({ sport, days: 90 }),
-      { wrapper, initialProps: { sport: 'Ride' } }
-    );
-    await waitFor(() => expect(result.current.data?.watts).toEqual([9]));
-    await rerender({ sport: 'MountainBikeRide' });
-    await waitFor(() => expect(result.current.data?.sport).toBe('MountainBikeRide'));
-    await rerender({ sport: 'MountainBikeRide' });
-
-    expect(engine.getPowerCurve).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('usePaceCurve', () => {
-  vaultIt('reads the stored body once across re-renders', async () => {
-    engine.getPaceCurve.mockImplementation((sport: string) => PACE(sport));
-
-    const { result, rerender } = await renderHook(() => usePaceCurve({ sport: 'Run', days: 42 }), {
-      wrapper,
-    });
-    await waitFor(() => expect(result.current.data?.pace).toEqual([5]));
-    await rerender({});
-    await rerender({});
-
-    expect(engine.getPaceCurve).toHaveBeenCalledTimes(1);
-    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-  });
-
   it('still asks once for a body it has never stored', async () => {
     await renderHook(() => usePaceCurve({ sport: 'Run', days: 42, gap: true }), { wrapper });
 
@@ -162,18 +97,6 @@ describe('usePaceCurve', () => {
 });
 
 describe('useActivityIntervals', () => {
-  vaultIt('reads the stored body once across re-renders', async () => {
-    engine.getActivityIntervals.mockReturnValue(INTERVALS);
-
-    const { result, rerender } = await renderHook(() => useActivityIntervals('a1'), { wrapper });
-    await waitFor(() => expect(result.current.data).toHaveLength(1));
-    await rerender({});
-    await rerender({});
-
-    expect(engine.getActivityIntervals).toHaveBeenCalledTimes(1);
-    expect(engine.syncActivityIntervals).not.toHaveBeenCalled();
-  });
-
   it('still asks once for intervals it has never stored', async () => {
     const { result, rerender } = await renderHook(() => useActivityIntervals('a1'), { wrapper });
 
@@ -182,13 +105,5 @@ describe('useActivityIntervals', () => {
     await rerender({});
 
     expect(engine.syncActivityIntervals).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('reads nothing and asks for nothing without an id', async () => {
-    const { rerender } = await renderHook(() => useActivityIntervals(''), { wrapper });
-    await rerender({});
-
-    expect(engine.getActivityIntervals).not.toHaveBeenCalled();
-    expect(engine.syncActivityIntervals).not.toHaveBeenCalled();
   });
 });

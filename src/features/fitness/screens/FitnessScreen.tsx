@@ -15,6 +15,7 @@ import {
   useScrollEndInset,
 } from '@/shared/ui';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
+import { BackgroundJobsHeaderItem } from '@/features/settings';
 import { TIME_RANGES } from '@/shared/app/constants';
 import { logScreenRender, logMemory } from '@/shared/debug/renderTimer';
 import { Stack, useLocalSearchParams } from 'expo-router';
@@ -316,7 +317,7 @@ function FitnessScreenContent() {
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <TabHeaderActions>
+        <TabHeaderActions trailing={<BackgroundJobsHeaderItem />}>
           <FitnessHeaderMenu onEditLayout={editLayout} />
           <BestEffortsHeaderButton
             testID="fitness-best-efforts-button"

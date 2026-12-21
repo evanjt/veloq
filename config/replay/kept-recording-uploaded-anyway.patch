@@ -1,0 +1,15 @@
+# bug: a recording is queued for upload although the athlete turned automatic upload off
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::recording_destination::tests
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs b/modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
+@@ -44,8 +44,6 @@
+         FfiKeptReason::SourceCannotUpload
+     } else if write_permission == Some(false) {
+         FfiKeptReason::NoUploadScope
+-    } else if !auto_upload {
+-        FfiKeptReason::AutoUploadOff
+     } else {
+         return FfiRecordingDestination::Upload;
+     };

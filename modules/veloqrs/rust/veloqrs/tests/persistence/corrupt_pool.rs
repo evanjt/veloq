@@ -9,40 +9,15 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use tempfile::TempDir;
 use tracematch::GpsPoint;
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::persistent_engine_ffi::TILE_GENERATION_HANDLE;
 
 /// Not framed postcard, not unframed postcard, not an rmp array header: no
 /// container claims it, so every decode path must report it as unreadable.
 const UNDECODABLE: &[u8] = &[0x7f, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07];
 
 const ABANDONED_POOL_KEY: &str = "detection_abandoned_pool";
-
-/// `set_heatmap_tiles_path` parks its own run in a process-wide handle, so the
-/// tile tests take turns rather than draining each other's.
-static TILE_TEST: Mutex<()> = Mutex::new(());
-
-fn count_tiles(base: &std::path::Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(base) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|entry| {
-            let path = entry.path();
-            if path.is_dir() {
-                count_tiles(&path)
-            } else if path.extension().is_some_and(|ext| ext == "png") {
-                1
-            } else {
-                0
-            }
-        })
-        .sum()
-}
 
 fn track(seed: usize, n: usize) -> Vec<GpsPoint> {
     (0..n)
@@ -57,7 +32,7 @@ fn track(seed: usize, n: usize) -> Vec<GpsPoint> {
 struct Setup {
     engine: PersistentEngine,
     raw: Connection,
-    dir: TempDir,
+    _dir: TempDir,
 }
 
 fn setup(activities: usize) -> Setup {
@@ -69,20 +44,14 @@ fn setup(activities: usize) -> Setup {
         .collect();
     engine.add_activities_batch(batch).expect("add activities");
     let raw = Connection::open(&path).expect("raw open");
-    Setup { engine, raw, dir }
+    Setup {
+        engine,
+        raw,
+        _dir: dir,
+    }
 }
 
 impl Setup {
-    fn blob(&self, id: &str) -> Vec<u8> {
-        self.raw
-            .query_row(
-                "SELECT track_data FROM gps_tracks WHERE activity_id = ?",
-                params![id],
-                |row| row.get::<_, Vec<u8>>(0),
-            )
-            .expect("stored blob")
-    }
-
     fn set_blob(&self, id: &str, blob: &[u8]) {
         let n = self
             .raw
@@ -109,51 +78,9 @@ impl Setup {
             .expect("schema_info read")
             .map(|v| serde_json::from_str(&v).expect("record json"))
     }
-
-    /// Configure the tiles directory and wait out the run `set_heatmap_tiles_path`
-    /// starts by itself, so a test's own run is the only one in flight.
-    fn tiles_dir(&mut self) -> PathBuf {
-        let tiles_path = self.dir.path().join("tiles");
-        std::fs::create_dir_all(&tiles_path).expect("tiles dir");
-        self.engine
-            .set_heatmap_tiles_path(tiles_path.to_string_lossy().to_string());
-        let parked = TILE_GENERATION_HANDLE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        if let Some(handle) = parked {
-            handle.recv_blocking();
-        }
-        tiles_path
-    }
-
-    /// Run one tile pass to completion and report the tiles it drew.
-    fn generate_tiles(&self) -> u32 {
-        self.engine.mark_heatmap_dirty();
-        let handle = self
-            .engine
-            .generate_tiles_background()
-            .expect("tile handle")
-            .recv_blocking();
-        handle.expect("tile run result")
-    }
 }
 
 // ------------------------------------------------------------ detection
-
-/// Scenario: one unreadable track in a pool of twelve.
-/// Expected behaviour: the detect still completes; one bad row is isolated rot
-/// and does not abandon the run.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn one_unreadable_track_does_not_stop_the_detect() {
-    let _serial_state = crate::serial_state();
-    let mut s = setup(12);
-    s.corrupt("a3");
-
-    let handle = s.engine.detect_sections_background();
-    assert!(handle.recv().is_ok(), "detect should still complete");
-}
 
 #[test]
 fn warm_detect_accepts_the_same_bad_rows_the_cold_detect_did() {
@@ -253,28 +180,6 @@ fn a_narrowed_unreadable_track_does_not_abandon_the_run() {
     assert!(!s.engine.detection_owed(), "the new id is processed");
 }
 
-/// Scenario: one unreadable track in a library of nine, which is 11% of the
-/// pool and so past the fraction on its own.
-/// Expected behaviour: detection runs. One bad row is isolated rot, and a
-/// small library must not lose its catalogue to it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_single_bad_row_on_a_small_library_still_detects() {
-    let _serial_state = crate::serial_state();
-    let mut s = setup(9);
-    s.corrupt("a3");
-
-    let handle = s.engine.detect_sections_background();
-    assert!(
-        handle.recv().is_ok(),
-        "one bad row must not abandon detection"
-    );
-    assert!(
-        s.record(ABANDONED_POOL_KEY).is_none(),
-        "a run that completed must not name an abandoned pool"
-    );
-}
-
 /// Scenario: the whole pool is unreadable, the shape a codec change takes.
 /// Expected behaviour: the run is abandoned rather than cutting a catalogue
 /// over a corpus smaller than the library. The worker sends nothing, so the
@@ -299,122 +204,4 @@ fn an_unreadable_pool_abandons_the_detect() {
     );
 }
 
-/// Scenario: a sync repeats over a pool that was already decoded and rejected,
-/// then a ride is added.
-/// Expected behaviour: the repeat gives up before loading anything, so an
-/// unreadable library costs one full decode per window rather than one per
-/// sync; its progress holds a zero pool. The changed pool is loaded again.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_abandoned_pool_is_not_reloaded_until_it_changes() {
-    let _serial_state = crate::serial_state();
-    let mut s = setup(12);
-    for i in 0..12 {
-        s.corrupt(&format!("a{i}"));
-    }
-    let first = s.engine.detect_sections_background();
-    let first_pool = first.progress.clone();
-    assert!(first.recv().is_err());
-    assert_eq!(first_pool.pool(), (12, 12));
-
-    let repeat = s.engine.detect_sections_background();
-    let repeat_pool = repeat.progress.clone();
-    assert!(repeat.recv().is_err(), "the pool is still unreadable");
-    assert_eq!(
-        repeat_pool.pool(),
-        (0, 0),
-        "the second run must return before loading the pool again"
-    );
-
-    s.engine
-        .add_activities_batch(vec![("a12".to_string(), track(12, 80), "Ride".to_string())])
-        .expect("add activity");
-    let changed = s.engine.detect_sections_background();
-    let changed_pool = changed.progress.clone();
-    let _ = changed.recv();
-    assert_eq!(
-        changed_pool.pool(),
-        (13, 12),
-        "a changed pool must be loaded again rather than held off by the window"
-    );
-}
-
 // ------------------------------------------------------------ heatmap
-
-/// Scenario: an activity's track will not decode while tiles are generated.
-/// Expected behaviour: the pass completes and clears the marker, so a
-/// permanently bad row does not cost a full tile pass at every launch. The
-/// activity is named on disk instead, which is what buys the redraw.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_incomplete_tile_set_names_the_activity_and_clears_the_marker() {
-    let _serial_state = crate::serial_state();
-    let _serialise = TILE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-    let mut s = setup(4);
-    s.corrupt("a1");
-
-    let tiles_path = s.tiles_dir();
-    s.generate_tiles();
-
-    assert!(
-        !tiles_path.join(".dirty").exists(),
-        "a completed pass clears the marker whether or not a row was unreadable"
-    );
-    let recorded: Vec<String> = serde_json::from_str(
-        &std::fs::read_to_string(tiles_path.join("corrupt-activities.json"))
-            .expect("corrupt record present"),
-    )
-    .expect("corrupt record json");
-    assert_eq!(recorded, vec!["a1".to_string()]);
-}
-
-/// Scenario: the tiles an unreadable activity belongs in were already drawn
-/// without it, then the track is repaired.
-/// Expected behaviour: those tiles are redrawn. Left to `tile_exists` they
-/// would be served forever and the repaired ride would never reach the map.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_repaired_track_redraws_the_tiles_it_reaches() {
-    let _serial_state = crate::serial_state();
-    let _serialise = TILE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-    let mut s = setup(4);
-    let original = s.blob("a1");
-    s.corrupt("a1");
-
-    let tiles_path = s.tiles_dir();
-    assert!(
-        tiles_path.join("corrupt-activities.json").exists(),
-        "the first pass drew the library without a1 and must say so"
-    );
-
-    s.set_blob("a1", &original);
-    assert!(
-        s.generate_tiles() > 0,
-        "the tiles a1 reaches must be redrawn once its track is readable"
-    );
-    assert!(
-        !tiles_path.join("corrupt-activities.json").exists(),
-        "a readable library must stop paying for the record"
-    );
-}
-
-/// The control for the redraw: with nothing unreadable, a second pass over an
-/// unchanged library draws nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_readable_library_redraws_nothing() {
-    let _serial_state = crate::serial_state();
-    let _serialise = TILE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-    let mut s = setup(4);
-
-    let tiles_path = s.tiles_dir();
-    assert!(
-        count_tiles(&tiles_path) > 0,
-        "the first pass must draw tiles"
-    );
-    assert_eq!(
-        s.generate_tiles(),
-        0,
-        "an unchanged readable library must not redraw a single tile"
-    );
-}

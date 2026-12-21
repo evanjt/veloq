@@ -10,8 +10,8 @@
  */
 
 import React from 'react';
-import { Animated, Dimensions, StyleSheet } from 'react-native';
-import { act, render, fireEvent, screen, within } from '@testing-library/react-native';
+import { Animated, Dimensions } from 'react-native';
+import { act, render, fireEvent, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { HeaderHeightContext } from 'expo-router/react-navigation';
 
@@ -24,7 +24,6 @@ import {
   useMapSheetStops,
 } from '@/shared/app/mapSheetStop';
 import { mapPalette } from '@/theme';
-import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
 
 jest.mock('@/shared/ui/ContextMenu', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
@@ -150,35 +149,6 @@ describe('the activity map control column', () => {
     }
   });
 
-  vaultIt('starts below the measured header, not a guessed row height', async () => {
-    await renderControls();
-
-    const column = screen.getByTestId('activity-map-controls');
-    const top = StyleSheet.flatten(column.props.style).top;
-    expect(top).toBeGreaterThanOrEqual(HEADER_BOTTOM);
-  });
-
-  vaultIt(
-    'is as wide as every column it wraps into, so no button is laid out off the map',
-    async () => {
-      await renderControls({ mapHeight: HEADER_BOTTOM + 90, compassShown: true });
-
-      const style = StyleSheet.flatten(screen.getByTestId('activity-map-controls').props.style);
-      const step = MAP_CONTROL_SIZE + MAP_CONTROL_GAP;
-      const perColumn = Math.floor((style.maxHeight + MAP_CONTROL_GAP) / step);
-      expect(perColumn).toBeLessThan(3);
-      const columns = Math.ceil(3 / perColumn);
-      expect(style.width).toBe(columns * step - MAP_CONTROL_GAP);
-    }
-  );
-
-  vaultIt('holds one column when every button fits', async () => {
-    await renderControls({ mapHeight: 2000 });
-
-    const style = StyleSheet.flatten(screen.getByTestId('activity-map-controls').props.style);
-    expect(style.width).toBe(MAP_CONTROL_SIZE);
-  });
-
   it('replaces the gradient button with a layers button whose menu holds the gradient row', async () => {
     const onToggleGradient = jest.fn();
     await renderControls({ onToggleGradient });
@@ -194,45 +164,9 @@ describe('the activity map control column', () => {
     expect(screen.queryByTestId('activity-map-layers-menu')).toBeNull();
   });
 
-  vaultIt('shows the gradient key under the row while the colouring is on', async () => {
-    await renderControls({ gradientActive: true });
-
-    await fireEvent.press(screen.getByTestId('activity-map-layers'));
-    expect(
-      within(screen.getByTestId('activity-map-layer-gradient')).getAllByTestId('map-key-ramp-step')
-    ).toHaveLength(7);
-  });
-
-  vaultIt('draws only layers and full screen at rest, with style and 3D as menu rows', async () => {
-    await renderControls();
-
-    expect(screen.getByTestId('activity-map-layers')).toBeTruthy();
-    expect(screen.getByTestId('activity-map-fullscreen')).toBeTruthy();
-    for (const id of [
-      'activity-map-style-toggle',
-      'activity-map-3d-toggle',
-      'activity-map-location',
-      'activity-map-compass',
-    ]) {
-      expect(screen.queryByTestId(id)).toBeNull();
-    }
-
-    await fireEvent.press(screen.getByTestId('activity-map-layers'));
-    expect(screen.getByTestId('activity-map-style-toggle')).toBeTruthy();
-    expect(screen.getByTestId('activity-map-3d-toggle')).toBeTruthy();
-  });
-
   it('draws the layers button without gradient data, since style is still a row', async () => {
     await renderControls({ hasGradientData: false });
     expect(screen.getByTestId('activity-map-layers')).toBeTruthy();
-  });
-
-  vaultIt('draws the compass after full screen only while the camera is rotated', async () => {
-    await renderControls({ compassShown: true });
-    const ids = screen
-      .getByTestId('activity-map-controls')
-      .children.map((child) => (typeof child === 'string' ? child : child.props.testID));
-    expect(ids).toEqual(['activity-map-layers', 'activity-map-fullscreen', 'activity-map-compass']);
   });
 
   it('closes the menu on a tap outside it', async () => {

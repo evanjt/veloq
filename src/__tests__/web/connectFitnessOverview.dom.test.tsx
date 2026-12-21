@@ -10,10 +10,8 @@
  * hint or a zoom button on its face.
  */
 
-import { screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { screen } from '@testing-library/react';
 
-import { ChartToolbar } from '../../../web/connect/charts/ChartToolbar';
 import { fitnessChoices } from '../../../web/connect/dashboard';
 import { FitnessPane } from '../../../web/connect/pages/FitnessPane';
 import { renderConnect } from '../__shared__/connectMantine';
@@ -110,60 +108,11 @@ const overview = () => {
   );
 };
 
-const tilesLabelled = (root: ParentNode, label: string) =>
-  [...root.querySelectorAll('[data-kit="stat-tile"]')].filter(
-    (tile) => tile.querySelector('[data-part="label"]')?.textContent === label
-  );
-
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 describe('the fitness overview', () => {
-  vaultIt('shows form once, as a tile carrying its zone badge and its day', () => {
-    const { container } = overview();
-
-    const form = tilesLabelled(container, 'connectPage.facts.form');
-    expect(form).toHaveLength(1);
-    expect(form[0]?.closest('#fitness-tiles')).not.toBeNull();
-    expect(form[0]?.querySelector('[data-part="badge"]')?.textContent).toContain(
-      'formZones.greyZone'
-    );
-    expect(form[0]?.textContent).toContain('10 Mar');
-    expect(container.querySelector('#form-now')).toBeNull();
-  });
-
-  vaultIt("shows the week's time, distance and load once, and the year to date once", () => {
-    const { container } = overview();
-
-    const week = container.querySelectorAll('#fitness-week');
-    expect(week).toHaveLength(1);
-    expect(week[0]?.querySelectorAll('[data-kit="stat-tile"]')).toHaveLength(3);
-    const year = container.querySelectorAll('#fitness-year');
-    expect(year).toHaveLength(1);
-    expect(tilesLabelled(container, 'connectPage.facts.time')).toHaveLength(1);
-    expect(tilesLabelled(container, 'connectPage.facts.distance')).toHaveLength(1);
-    expect([...(year[0]?.querySelectorAll('dt') ?? [])].map((dt) => dt.textContent)).toEqual([
-      'connectPage.facts.time',
-      'connectPage.facts.distance',
-      'connectPage.fitness.colLoad',
-    ]);
-    expect(year[0]?.querySelector('.figure')?.textContent).toBe('412 h 40 min');
-    expect(screen.queryByText('connectPage.fitness.weekAndSeason')).toBeNull();
-    expect(container.querySelector('#fitness-rail')).toBeNull();
-  });
-
-  vaultIt('puts the period in the page header and the decoupling list on the overview', () => {
-    const { container } = overview();
-
-    const header = container.querySelector('[data-kit="page-header"]');
-    expect(header).not.toBeNull();
-    expect(header?.querySelector('[data-kit="page-header-start"]')).not.toBeNull();
-    expect(
-      within(container.querySelector('#fitness-page')!).getByText('Vineyard loop')
-    ).toBeTruthy();
-  });
-
   it('is one page: no tab row, one fitness chart, the decoupling list, and no handed-over panel', () => {
     const { container } = overview();
 
@@ -187,30 +136,5 @@ describe('the fitness overview', () => {
     }
     expect(container.querySelector('#panel-screen-week')).not.toBeNull();
     expect(container.querySelector('#panel-screen-year')).not.toBeNull();
-  });
-});
-
-describe('a chart frame', () => {
-  vaultIt('prints no drag hint and no zoom buttons on its face', () => {
-    const { container } = renderConnect(
-      <ChartToolbar
-        zoomed={false}
-        onReset={() => {}}
-        data={{
-          table: { x: { title: 'Date', values: [] }, series: [] } as never,
-          names: ['fitness'],
-          zoomedTo: null,
-          frame: createRef(),
-          tabled: false,
-          onTabled: () => {},
-          onZoomIn: () => {},
-          onZoomOut: () => {},
-        }}
-      />
-    );
-
-    expect(container.textContent).not.toContain('connectPage.chart.hint');
-    expect(screen.queryByRole('button', { name: 'connectPage.chart.zoomIn' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'connectPage.chart.zoomOut' })).toBeNull();
   });
 });

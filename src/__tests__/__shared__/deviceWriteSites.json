@@ -120,7 +120,7 @@
   "src/shared/app/AuthStore.ts": 7,
   "src/shared/app/credentialKeychain.ts": 1,
   "src/shared/app/LanguageStore.ts": 5,
-  "src/shared/app/launch.ts": 1,
+  "src/composition/launch.ts": 1,
   "src/shared/app/pendingGarminSetup.ts": 1,
   "src/shared/app/seedDemoEngine.ts": 1,
   "src/shared/app/SupportStore.ts": 1,

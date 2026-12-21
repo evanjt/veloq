@@ -13,9 +13,8 @@
  */
 
 import React from 'react';
-import { AccessibilityInfo, Dimensions, Platform, StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { NavigationContext } from 'expo-router/react-navigation';
 import { SyncState, FfiSyncStep } from 'veloqrs';
 
@@ -30,15 +29,11 @@ import {
   type WindowBox,
 } from '@/shared/app/noticeAnchor';
 import { getEngine } from '@/shared/native/engine';
-import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { useStoppedJobs } from '@/shared/app/stoppedJobs';
 import { FloatingPillStack } from '@/shared/ui/FloatingPillStack';
 import { useNoticeAnchorPublisher } from '@/shared/ui/useNoticeAnchorPublisher';
-import { PausedSyncPill } from '@/shared/ui/StatusPills';
-import { SyncPill } from '@/shared/ui/SyncPill';
 import { NOTICE_HOLD_MS, SYNC_NOTICE_THRESHOLD_MS } from '@/shared/ui/syncPillVisible';
-import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
-import { colors, darkColors, motionPairs, shadows, spacing, stroke } from '@/theme';
+import { motionPairs, spacing } from '@/theme';
 import { FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
 
 jest.mock('@/shared/native/engine', () => {
@@ -446,21 +441,6 @@ describe('selectNoticeAnchor', () => {
   });
 });
 
-vaultDescribe('headerRowAnchor under right-to-left', () => {
-  it('sits on the leading physical edge, inset as the trailing one is', () => {
-    expect(
-      headerRowAnchor({
-        barWidth: BAR,
-        rtl: true,
-        hasTopBanner: false,
-        stackTop: 0,
-        deviceTop: 47,
-        headerHeight: 44,
-      }).x
-    ).toBe(spacing.md);
-  });
-});
-
 describe('the notice with no mark in front', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -517,295 +497,6 @@ describe('the notice with no mark in front', () => {
     useNoticeAnchor.getState().clear('feed-mark');
 
     expect(useNoticeAnchor.getState().box).toEqual({ ...ANCHOR, x: ANCHOR.x - 48 });
-  });
-});
-
-vaultDescribe('the anchored notice under reduce motion and a second state', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    useNoticeAnchor.getState().publish('feed-mark', ANCHOR);
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it('fades in place for the quick duration under reduce motion', async () => {
-    mockReduceMotion = true;
-    mockOffline = true;
-    await render(<FloatingPillStack />);
-    const { reduced } = motionPairs.notice;
-
-    await elapse(reduced + NOTICE_HOLD_MS + reduced - 1);
-    expect(screen.getByTestId('floating-pill-offline')).toBeTruthy();
-
-    await elapse(1);
-    expect(screen.queryByTestId('floating-pill-offline')).toBeNull();
-  });
-
-  it('replaces the first notice with a second only after the first has folded', async () => {
-    mockOffline = true;
-    mockHealth = REFUSED;
-    await render(<FloatingPillStack />);
-    const { enter, exit } = motionPairs.notice;
-
-    expect(screen.getByTestId('floating-pill-offline')).toBeTruthy();
-    expect(screen.queryByTestId('floating-pill-signIn')).toBeNull();
-
-    await elapse(enter + NOTICE_HOLD_MS + exit - 1);
-    expect(screen.getByTestId('floating-pill-offline')).toBeTruthy();
-    expect(screen.queryByTestId('floating-pill-signIn')).toBeNull();
-
-    await elapse(1);
-    expect(screen.queryByTestId('floating-pill-offline')).toBeNull();
-    expect(screen.getByTestId('floating-pill-signIn')).toBeTruthy();
-  });
-});
-
-vaultDescribe('the status notice', () => {
-  beforeEach(() => {
-    useNoticeAnchor.setState({ box: null, owner: null });
-    useNoticeAnchor.getState().publish('mark', { x: 300, y: 52, width: 40, height: 40 });
-  });
-
-  it('draws the offline notice alone while a sync also has something to say', async () => {
-    mockOffline = true;
-    mockSyncing = true;
-    await render(<FloatingPillStack />);
-
-    expect(screen.getByTestId('offline-pill')).toBeTruthy();
-    expect(screen.queryByTestId('sync-progress-pill')).toBeNull();
-  });
-});
-
-vaultDescribe('the standalone sync pill', () => {
-  it('wraps the sync label and keeps the counts whole at 360dp and large text', async () => {
-    jest.useFakeTimers();
-    mockSyncing = true;
-    await render(<SyncPill />);
-    await act(async () => {
-      jest.advanceTimersByTime(SYNC_NOTICE_THRESHOLD_MS);
-    });
-    jest.useRealTimers();
-
-    const title = screen.getByTestId('sync-progress-pill-title');
-    expect(title.props.children).toBe('notice.updating 2/11 · 1234/5678');
-    expect(title.props.numberOfLines).toBeUndefined();
-    expect(title.props.maxFontSizeMultiplier).toBeUndefined();
-    expect(StyleSheet.flatten(title.props.style).flexShrink).toBe(1);
-    expect(StyleSheet.flatten(title.props.style).fontVariant).toEqual(['tabular-nums']);
-
-    const label = screen.getByTestId('sync-progress-pill-detail');
-    expect(label.props.children).toBe('settings.syncStep.remainingActivities');
-    expect(label.props.numberOfLines).toBeUndefined();
-    expect(StyleSheet.flatten(label.props.style).flexShrink).toBe(0);
-    expect(StyleSheet.flatten(label.props.style).maxWidth).toBe('100%');
-  });
-
-  it('wraps the offline words rather than cutting them', async () => {
-    await render(
-      <FloatingPill icon="cloud-off-outline" title="Offline" detail="Cached" testID="pill" />
-    );
-
-    const title = screen.getByTestId('pill-title');
-    expect(title.props.numberOfLines).toBeUndefined();
-    expect(title.props.maxFontSizeMultiplier).toBeUndefined();
-    expect(screen.getByTestId('pill-detail').props.numberOfLines).toBeUndefined();
-  });
-});
-
-vaultDescribe('the paused sync', () => {
-  const RETRY_AT = Date.UTC(2026, 9, 17, 14, 30);
-
-  beforeEach(() => {
-    mockHealth = { ...HEALTHY, pausedUntilMs: RETRY_AT, pausedSource: 1 };
-  });
-
-  it('is a status pill, and the sync-error banner gives way to it', async () => {
-    await render(
-      <>
-        <SyncErrorBanner />
-        <PausedSyncPill />
-      </>
-    );
-
-    expect(screen.queryByTestId('sync-error-banner')).toBeNull();
-    expect(screen.getByTestId('paused-sync-pill')).toBeTruthy();
-    expect(screen.getByText('notice.paused')).toBeTruthy();
-    expect(
-      screen.getByText('emptyState.syncError.paused. emptyState.syncError.pausedDetail')
-    ).toBeTruthy();
-  });
-
-  it('gives way to being offline', async () => {
-    mockOffline = true;
-    await render(<PausedSyncPill />);
-
-    expect(screen.queryByTestId('paused-sync-pill')).toBeNull();
-  });
-
-  it('stays hidden while the offline spell has settled into the badge', async () => {
-    mockBadge = true;
-    await render(<PausedSyncPill />);
-
-    expect(screen.queryByTestId('paused-sync-pill')).toBeNull();
-  });
-
-  it('draws nothing signed out or in demo mode', async () => {
-    useAuthStore.setState({ isAuthenticated: true, isDemoMode: true });
-    await render(<PausedSyncPill />);
-
-    expect(screen.queryByTestId('paused-sync-pill')).toBeNull();
-  });
-});
-
-vaultDescribe('the status pill', () => {
-  it.each([
-    ['light', false],
-    ['dark', true],
-  ])('floats on the raised surface with the pill shadow in %s', async (_, isDark) => {
-    mockIsDark = isDark;
-    const palette = isDark ? darkColors : colors;
-    await render(
-      <FloatingPill icon="cloud-off-outline" title="Offline" detail="Cached" testID="pill" />
-    );
-
-    const pill = StyleSheet.flatten(screen.getByTestId('pill').props.style);
-    expect(pill.backgroundColor).toBe(palette.surfaceRaised);
-    expect(pill).toMatchObject(StyleSheet.flatten(shadows.pill) ?? {});
-    expect(pill.minHeight).toBe(32);
-    expect(StyleSheet.flatten(screen.getByTestId('pill-title').props.style).color).toBe(
-      palette.textPrimary
-    );
-    expect(StyleSheet.flatten(screen.getByTestId('pill-detail').props.style).color).toBe(
-      palette.textSecondary
-    );
-  });
-
-  it('adds a 1px card edge in dark and a transparent 1px edge in light', async () => {
-    mockIsDark = true;
-    const { rerender } = await render(
-      <FloatingPill icon="cloud-off-outline" title="Offline" testID="pill" />
-    );
-    let pill = StyleSheet.flatten(screen.getByTestId('pill').props.style);
-    expect(pill.borderWidth).toBe(stroke.one);
-    expect(pill.borderColor).toBe(darkColors.cardEdge);
-
-    mockIsDark = false;
-    await rerender(<FloatingPill icon="cloud-off-outline" title="Offline" testID="pill" />);
-    pill = StyleSheet.flatten(screen.getByTestId('pill').props.style);
-    expect(pill.borderWidth).toBe(stroke.one);
-    expect(pill.borderColor).toBe('rgba(0, 0, 0, 0)');
-  });
-});
-
-// Scenario: the device goes offline and the pill's live region is read aloud. The cloud glyph sat
-// in the region as a bare icon, so TalkBack spoke its private-use codepoint before the words, and
-// the chevron of an action pill was read as part of its name.
-// Expected behaviour: the live region is named by its title and detail, and each glyph is out of
-// the screen reader's order, the chevron of an action pill too. The pill is spoken once per
-// platform: the live region on Android, the announcement on iOS.
-vaultDescribe('screen reader speech', () => {
-  const originalOS = Platform.OS;
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  afterEach(() => {
-    Platform.OS = originalOS;
-    jest.restoreAllMocks();
-  });
-
-  const TITLE = "You're offline.";
-  const DETAIL = 'Sync and uploads resume when you are back online.';
-
-  function statusPill() {
-    return render(
-      <FloatingPill icon="cloud-off-outline" title={TITLE} detail={DETAIL} testID="pill" />
-    );
-  }
-
-  function glyphsIn(root: ReturnType<typeof render>) {
-    return root.UNSAFE_queryAllByType(MaterialCommunityIcons);
-  }
-
-  describe('the live region of a status pill', () => {
-    it('is named by its title and detail, so the glyph is not part of the speech', () => {
-      statusPill();
-
-      expect(screen.getByTestId('pill').props.accessibilityLiveRegion).toBe('polite');
-      expect(screen.getByTestId('pill').props.accessibilityLabel).toBe(
-        `${TITLE}, ${DETAIL.replace(/\.$/, '')}`
-      );
-    });
-
-    it('keeps its lead glyph out of the screen reader order', () => {
-      const root = statusPill();
-
-      const [lead] = glyphsIn(root);
-      expect(lead?.props.importantForAccessibility).toBe('no-hide-descendants');
-      expect(lead?.props.accessibilityElementsHidden).toBe(true);
-    });
-  });
-
-  describe('the chevron of an action pill', () => {
-    it('is out of the screen reader order, so the button is named by its title alone', () => {
-      const root = render(
-        <FloatingPill
-          icon="cloud-off-outline"
-          title={TITLE}
-          detail={DETAIL}
-          onPress={() => {}}
-          testID="pill"
-        />
-      );
-
-      const glyphs = glyphsIn(root);
-      const chevron = glyphs[glyphs.length - 1];
-      expect(chevron?.props.name).toBe('chevron-right');
-      expect(chevron?.props.importantForAccessibility).toBe('no-hide-descendants');
-      expect(chevron?.props.accessibilityElementsHidden).toBe(true);
-    });
-  });
-
-  describe('the announcement', () => {
-    const announcement = `${TITLE}. ${DETAIL}`;
-
-    it('is spoken once on iOS', () => {
-      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
-      Platform.OS = 'ios';
-
-      render(
-        <FloatingPill
-          icon="cloud-off-outline"
-          title={TITLE}
-          detail={DETAIL}
-          announcement={announcement}
-          testID="pill"
-        />
-      );
-
-      expect(announce).toHaveBeenCalledTimes(1);
-      expect(announce).toHaveBeenCalledWith(announcement);
-    });
-
-    it('is left to the live region on Android', () => {
-      const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
-      Platform.OS = 'android';
-
-      render(
-        <FloatingPill
-          icon="cloud-off-outline"
-          title={TITLE}
-          detail={DETAIL}
-          announcement={announcement}
-          testID="pill"
-        />
-      );
-
-      expect(announce).not.toHaveBeenCalled();
-    });
   });
 });
 

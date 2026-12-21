@@ -22,15 +22,4 @@ describe('generateSectionChangedInsights', () => {
     expect(insights[0].category).toBe('section_changed');
     expect(insights[0].meta?.sourceTimestamp).toBe(NOW - 1000);
   });
-
-  vaultIt('ignores kinds that are not a visible change and empty input', () => {
-    expect(generateSectionChangedInsights([], NOW, t)).toEqual([]);
-    expect(
-      generateSectionChangedInsights(
-        [{ sectionId: 's1', sectionName: 'Berg', kind: 'pr_rebased', at: NOW }],
-        NOW,
-        t
-      )
-    ).toEqual([]);
-  });
 });

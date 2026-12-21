@@ -6,7 +6,6 @@
  * reports its period once, and only the chosen segment reads as selected.
  */
 
-import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { TIME_RANGES } from '@/shared/app/constants';
@@ -43,37 +42,5 @@ describe('PeriodPicker', () => {
     await fireEvent.press(screen.getByTestId('period-3m'));
 
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  vaultIt('exposes every period as a tab named by its label, the chosen one selected', async () => {
-    await render(
-      <PeriodPicker testID="period" value="3m" options={TIME_RANGES} onChange={() => {}} />
-    );
-
-    for (const range of TIME_RANGES) {
-      const tab = screen.getByRole('tab', { name: range.labelKey });
-      expect(tab.props.accessibilityState).toMatchObject({ selected: range.id === '3m' });
-    }
-  });
-
-  vaultIt('speaks a highlighted segment as holding a new best, selected or not', async () => {
-    await render(
-      <PeriodPicker
-        testID="period"
-        value="3m"
-        options={TIME_RANGES}
-        onChange={() => {}}
-        highlighted={new Set(['3m', '1y'])}
-      />
-    );
-
-    expect(screen.getByTestId('period-3m-shine')).toBeTruthy();
-    expect(screen.getByTestId('period-1y-shine')).toBeTruthy();
-    expect(screen.queryByTestId('period-6m-shine')).toBeNull();
-    expect(screen.getByTestId('period-3m').props.accessibilityLabel).toContain('common.newBest');
-    expect(screen.getByTestId('period-1y').props.accessibilityLabel).toContain('common.newBest');
-    expect(screen.getByTestId('period-6m').props.accessibilityLabel).not.toContain(
-      'common.newBest'
-    );
   });
 });

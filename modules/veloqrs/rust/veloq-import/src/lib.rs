@@ -13,10 +13,14 @@ mod gpx;
 pub mod scan;
 pub mod sidecar;
 mod tcx;
+#[cfg(any(test, feature = "testkit"))]
+pub mod testkit;
 pub mod walk;
+pub mod wellness;
 mod xml_ride;
 
 use fit::FitActivity;
+pub use walk::{Format, READABLE, Readable};
 
 /// Why a GPX or TCX document is not a ride.
 #[derive(Debug, Clone, PartialEq, Eq)]

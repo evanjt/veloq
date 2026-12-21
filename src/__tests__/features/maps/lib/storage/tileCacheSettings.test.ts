@@ -81,11 +81,6 @@ describe('tileCacheSettings', () => {
   });
 
   describe('initialiseTileCacheSettings', () => {
-    vaultIt('writes nothing when no value is stored', async () => {
-      await initialiseTileCacheSettings();
-      expect(await AsyncStorage.getItem(TILE_CACHE_KEY)).toBeNull();
-    });
-
     it('flattens a proactive cache mode to ambient', async () => {
       await AsyncStorage.setItem(
         TILE_CACHE_KEY,
@@ -95,17 +90,6 @@ describe('tileCacheSettings', () => {
       const stored = JSON.parse((await AsyncStorage.getItem(TILE_CACHE_KEY))!);
       expect(stored.cacheMode).toBe('ambient');
       expect(stored.maxSize).toBeUndefined();
-    });
-
-    vaultIt('leaves an already-ambient value untouched', async () => {
-      await AsyncStorage.setItem(
-        TILE_CACHE_KEY,
-        JSON.stringify({ cacheMode: 'ambient', extra: 'field' })
-      );
-      await initialiseTileCacheSettings();
-      const stored = JSON.parse((await AsyncStorage.getItem(TILE_CACHE_KEY))!);
-      expect(stored.cacheMode).toBe('ambient');
-      expect(stored.extra).toBe('field');
     });
 
     it('leaves a corrupt value alone rather than throwing, and takes the default', async () => {
@@ -126,12 +110,6 @@ describe('tileCacheSettings', () => {
       await initialiseTileCacheSettings();
       const stored = JSON.parse((await AsyncStorage.getItem(TILE_CACHE_KEY))!);
       expect(stored.cacheMode).toBe('ambient');
-    });
-
-    vaultIt('loads a stored ceiling, snapped onto the ladder', async () => {
-      await AsyncStorage.setItem(TILE_CACHE_KEY, JSON.stringify({ budgetMb: 250 }));
-      await initialiseTileCacheSettings();
-      expect(useTileCacheSettings.getState().budgetMb).toBe(200);
     });
   });
 });

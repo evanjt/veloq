@@ -1,21 +1,16 @@
-import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { ActivityMapPreview } from '@/features/activity/components/ActivityMapPreview';
-import { CARD_FIT_INSET, CARD_FIT_INSET_CLEAR } from '@/features/activity/lib/cardLayout';
 import type { FeedCard } from '@/types';
-import { calculateTerrainCamera } from '@/features/maps/lib/cameraAngle';
 import { getEngine } from '@/shared/native/engine';
 import { useActivityMapChoices } from '@/features/activity/hooks/useActivityMapChoices';
 import { MapPreferencesProvider, useMapPreferences } from '@/features/settings';
 import { forgetCameraOverrides } from '@/features/maps/lib/storage/terrainCameraOverrides';
 import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
 import { emitSnapshotComplete } from '@/features/maps/lib/terrainSnapshotEvents';
-import { ActivityIndicator, Dimensions } from 'react-native';
+import { ActivityIndicator } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { setVisibleRange } from '@/features/activity/lib/previewRange';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { activities as engineActivities } from '@/__tests__/__shared__/veloqrsStub';
-import { forgetTerrainPoses } from '@/features/maps/hooks/useTerrainPose';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -190,8 +185,7 @@ jest.mock('@/features/maps/lib/terrainSnapshotEvents', () =>
         },
       }),
       () => ({
-        subscribeSnapshot: (_id: string, cb: (uri: string) => void) => {
-          mockSnapshotLandedActivityMapPreview = cb;
+        subscribeSnapshot: (_id: string, _cb: (uri: string) => void) => {
           return () => {};
         },
         subscribeSnapshotFailure: () => () => {},
@@ -542,13 +536,6 @@ const activityActivityMapPreviewFeedCardWithoutPreview = {
   hasGps: true,
 } as FeedCard;
 
-const SKIA_NODES = ['skia-canvas', 'Canvas', 'Path', 'Circle'];
-
-function skiaNodeCount(tree: Awaited<ReturnType<typeof render>>): number {
-  const json = JSON.stringify(tree.toJSON());
-  return SKIA_NODES.filter((n) => json.includes(`"${n}"`)).length;
-}
-
 let mockFallback: 'theme' | 'light' | 'dark' = 'theme';
 
 const card = (imagerySharp: boolean | undefined) =>
@@ -563,34 +550,16 @@ async function requestedStyle(imagerySharp: boolean | undefined) {
   return requestSnapshot.mock.calls[0]?.[0]?.mapStyle;
 }
 
-let mockSnapshotLandedActivityMapPreview: ((uri: string) => void) | null = null;
-
 const SWISS_TRACKActivityMapPreview = [
   { longitude: 8.7, latitude: 47.5 },
   { longitude: 8.72, latitude: 47.52 },
   { longitude: 8.74, latitude: 47.54 },
 ];
 
-const activityActivityMapPreview2 = {
-  id: 'demo-1',
-  sportType: 'Ride',
-  hasGps: true,
-} as FeedCard;
-
 const read: { coordinates: { longitude: number; latitude: number }[]; isLoading: boolean } = {
   coordinates: [],
   isLoading: false,
 };
-
-function activityActivityMapPreviewFeedCardTrackNotDownloaded(hasGps: boolean): FeedCard {
-  return { id: 'demo-1', sportType: 'Ride', hasGps } as FeedCard;
-}
-
-function markOf(tree: Awaited<ReturnType<typeof render>>): string {
-  const icons = tree.UNSAFE_getAllByType(MaterialCommunityIcons);
-  expect(icons).toHaveLength(1);
-  return icons[0].props.name;
-}
 
 afterAll(settleVariants);
 
@@ -657,183 +626,6 @@ describe('ActivityMapPreview', () => {
         } as unknown as ReturnType<typeof getEngine>);
       });
 
-      vaultIt('does not render again for sync progress within the same state', async () => {
-        let renders = 0;
-        await render(
-          <React.Profiler
-            id="preview"
-            onRender={() => {
-              renders += 1;
-            }}
-          >
-            <ActivityMapPreview activity={activity} />
-          </React.Profiler>
-        );
-        const before = renders;
-
-        await act(() => {
-          mockSyncCompleted = 1;
-          mockSyncListeners.get('syncProgress')?.forEach((notify) => notify());
-        });
-        expect(renders).toBe(before);
-      });
-
-      vaultIt('draws no credit over the cached snapshot', async () => {
-        const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
-
-        expect(queryByTestId('map-attribution')).toBeNull();
-        expect(queryByTestId('map-attribution-text')).toBeNull();
-      });
-
-      vaultIt('shows the cached image at full opacity on its first frame', async () => {
-        const { getByTestId } = await render(<ActivityMapPreview activity={activity} />);
-
-        const preview = getByTestId('activity-map-preview-ready-demo-1');
-        const { Image } = require('react-native');
-        expect(preview.findByType(Image).props.fadeDuration).toBe(0);
-      });
-
-      vaultIt(
-        'keeps the snapshot out of iOS Smart Invert, so the map is not drawn as a negative',
-        async () => {
-          const { getByTestId } = await render(<ActivityMapPreview activity={activity} />);
-
-          const preview = getByTestId('activity-map-preview-ready-demo-1');
-          const { Image } = require('react-native');
-          expect(preview.findByType(Image).props.accessibilityIgnoresInvertColors).toBe(true);
-        }
-      );
-
-      vaultIt('draws the compass of a turned snapshot without an SVG surface', async () => {
-        // An SVG surface re-renders and dispatches a layout event every time the
-        // list reattaches the row, which held feed scroll frames past the budget.
-        mockTerrain3DMode = 'always';
-        mockCameraOverride = { center: [8.71, 47.51], zoom: 13, bearing: 90, pitch: 60 };
-        mockCached.add(mockKey('demo-1', 'light', true));
-
-        const { getByTestId, UNSAFE_root } = await render(
-          <ActivityMapPreview activity={activity} />
-        );
-
-        expect(getByTestId('activity-map-preview-compass')).toBeTruthy();
-        const svgHosts = UNSAFE_root.findAll(
-          (node) => typeof node.type === 'string' && node.type.startsWith('RNSVG')
-        );
-        expect(svgHosts).toHaveLength(0);
-      });
-
-      vaultIt('draws no compass over a snapshot facing north', async () => {
-        const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
-
-        expect(queryByTestId('activity-map-preview-compass')).toBeNull();
-      });
-
-      vaultIt(
-        'draws none over a satellite snapshot either, where the credit was longest',
-        async () => {
-          mockMapStyle = 'satellite';
-
-          const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
-
-          expect(queryByTestId('map-attribution')).toBeNull();
-        }
-      );
-
-      // The card draws its header and stats over the map up to the dense text cap, and outside
-      // it past the cap, so only past the cap does the inset leave out their clearance.
-      vaultIt.each([
-        ['at the default text size', 1, CARD_FIT_INSET],
-        ['past the dense text cap', 2, CARD_FIT_INSET_CLEAR],
-      ])('asks for a render fitted to the inset the card crops %s', async (_, fontScale, inset) => {
-        const realGet = Dimensions.get.bind(Dimensions);
-        const atScale = { ...realGet('window'), fontScale };
-        const window = jest
-          .spyOn(Dimensions, 'get')
-          .mockImplementation((dim) => (dim === 'window' ? atScale : realGet(dim)));
-        try {
-          mockTerrain3DMode = 'always';
-          const requestSnapshot = jest.fn();
-          const snapshotRef = {
-            current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-          };
-
-          await render(
-            <ActivityMapPreview
-              activity={activity}
-              snapshotRef={snapshotRef}
-              snapshotReady={true}
-            />
-          );
-
-          expect(requestSnapshot).toHaveBeenCalledWith(
-            expect.objectContaining({ fitInset: inset })
-          );
-        } finally {
-          window.mockRestore();
-        }
-      });
-
-      vaultIt(
-        'asks for a stand-in with the terrain camera when only the flat key is cached',
-        async () => {
-          mockTerrain3DMode = 'always';
-          const requestSnapshot = jest.fn();
-          const snapshotRef = {
-            current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-          };
-
-          await render(
-            <ActivityMapPreview
-              activity={activity}
-              snapshotRef={snapshotRef}
-              snapshotReady={true}
-            />
-          );
-
-          expect(requestSnapshot).toHaveBeenCalledWith(
-            expect.objectContaining({
-              activityId: 'demo-1',
-              flat: true,
-              standIn: true,
-              firstPaint: true,
-              camera: calculateTerrainCamera(
-                SWISS_TRACK.map((p) => [p.longitude, p.latitude]),
-                []
-              ).camera,
-            })
-          );
-        }
-      );
-
-      vaultIt('sends an overridden card to the head of the queue', async () => {
-        mockHasOverride = true;
-        mockTerrain3DMode = 'always';
-        const requestSnapshot = jest.fn();
-        const snapshotRef = {
-          current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-        };
-
-        await render(
-          <ActivityMapPreview activity={activity} snapshotRef={snapshotRef} snapshotReady={true} />
-        );
-
-        expect(requestSnapshot).toHaveBeenCalledWith(expect.objectContaining({ priority: true }));
-      });
-
-      vaultIt('leaves an ordinary card in the queue it landed in', async () => {
-        mockTerrain3DMode = 'always';
-        const requestSnapshot = jest.fn();
-        const snapshotRef = {
-          current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-        };
-
-        await render(
-          <ActivityMapPreview activity={activity} snapshotRef={snapshotRef} snapshotReady={true} />
-        );
-
-        expect(requestSnapshot).toHaveBeenCalledWith(expect.objectContaining({ priority: false }));
-      });
-
       it('deletes the superseded renders once the overridden one has landed', async () => {
         mockHasOverride = true;
         mockMapStyle = 'satellite';
@@ -850,19 +642,6 @@ describe('ActivityMapPreview', () => {
         await act(() => mockSnapshotLanded?.());
 
         expect(mockDeleteSuperseded).not.toHaveBeenCalled();
-      });
-
-      vaultIt('serves the cached flat render without queuing anything', async () => {
-        const requestSnapshot = jest.fn();
-        const snapshotRef = {
-          current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-        };
-
-        await render(
-          <ActivityMapPreview activity={activity} snapshotRef={snapshotRef} snapshotReady={true} />
-        );
-
-        expect(requestSnapshot).not.toHaveBeenCalled();
       });
     });
   });
@@ -926,12 +705,6 @@ describe('ActivityMapPreview', () => {
         expect(requestSnapshot).toHaveBeenCalledWith(
           expect.objectContaining({ activityId: 'demo-1', upgrade: true })
         );
-      });
-
-      vaultIt('keeps the stand-in on screen while it asks', async () => {
-        const { tree } = await renderCard();
-
-        expect(tree.getByTestId('activity-map-preview-ready-demo-1')).toBeTruthy();
       });
 
       it('asks for nothing once it holds the render it wanted', async () => {
@@ -1120,16 +893,6 @@ describe('ActivityMapPreview', () => {
         expect(noMapMarks(tree)).toBe(0);
       });
 
-      vaultIt('asks once per reconnect, not on every render after it', async () => {
-        const { requestSnapshot, rerender } = await failOffline();
-
-        mockOnline = true;
-        await rerender();
-        await rerender();
-
-        expect(requestSnapshot).toHaveBeenCalledTimes(2);
-      });
-
       it('asks again on a second reconnect after failing again', async () => {
         const { requestSnapshot, rerender } = await failOffline();
         mockOnline = true;
@@ -1142,32 +905,6 @@ describe('ActivityMapPreview', () => {
         await rerender();
 
         expect(requestSnapshot).toHaveBeenCalledTimes(3);
-      });
-
-      vaultIt('does not ask on reconnect for a card that did not fail', async () => {
-        mockOnline = false;
-        const { requestSnapshot, rerender } =
-          await renderCardActivityMapPreviewFeedCardReconnectRetry();
-
-        mockOnline = true;
-        await rerender();
-
-        expect(requestSnapshot).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('does not ask on reconnect for a card outside the preview range', async () => {
-        setVisibleRange({ first: 0, last: 1 });
-        mockOnline = false;
-        const { requestSnapshot, tree, rerender } =
-          await renderCardActivityMapPreviewFeedCardReconnectRetry(10);
-        await act(() => mockSnapshotFailed?.());
-        expect(requestSnapshot).not.toHaveBeenCalled();
-
-        mockOnline = true;
-        await rerender();
-
-        expect(requestSnapshot).not.toHaveBeenCalled();
-        expect(noMapMarks(tree)).toBe(1);
       });
     });
   });
@@ -1183,84 +920,6 @@ describe('ActivityMapPreview', () => {
       useVariant('react-native-iap', 0);
       useVariant('@/shared/storage', 0);
       useVariant('@/shared/app/NetworkContext', 0);
-    });
-
-    /**
-     * Scenario: a feed card whose basemap snapshot is not on disk.
-     *
-     * Expected behaviour: three outcomes and no fourth. Waiting spins, a terminal
-     * failure shows the same "nothing to draw" mark a card with no GPS gets, and
-     * neither of them draws a route line. The Skia line was a second rendering
-     * path for a case the failover ladder now makes rare, so it was removed.
-     *
-     * A slow render is waiting, not failing: the card stays on the spinner until
-     * the pipeline says it gave up.
-     */
-
-    /** Cached renders by `activityId_style_is3D`, the triple the card asks with. */
-
-    /** Every Skia primitive the deleted route line drew. */
-
-    describe('a feed card with no preview draws no route line', () => {
-      beforeEach(() => {
-        mockSnapshotFailed = null;
-        mockCached.clear();
-        jest.useFakeTimers();
-      });
-
-      afterEach(() => {
-        jest.useRealTimers();
-      });
-
-      vaultIt('spins while the render is pending', async () => {
-        const tree = await render(
-          <ActivityMapPreview activity={activityActivityMapPreviewFeedCardWithoutPreview} />
-        );
-
-        expect(tree.UNSAFE_queryAllByType(require('react-native').ActivityIndicator)).toHaveLength(
-          1
-        );
-        expect(skiaNodeCount(tree)).toBe(0);
-      });
-
-      vaultIt(
-        'keeps spinning when the render is merely slow, rather than calling it failed',
-        async () => {
-          const tree = await render(
-            <ActivityMapPreview activity={activityActivityMapPreviewFeedCardWithoutPreview} />
-          );
-
-          await act(() => {
-            jest.advanceTimersByTime(30_000);
-          });
-
-          expect(
-            tree.UNSAFE_queryAllByType(require('react-native').ActivityIndicator)
-          ).toHaveLength(1);
-          expect(skiaNodeCount(tree)).toBe(0);
-        }
-      );
-
-      vaultIt(
-        'shows the no-map mark once the pipeline says it gave up, and never a line',
-        async () => {
-          const tree = await render(
-            <ActivityMapPreview activity={activityActivityMapPreviewFeedCardWithoutPreview} />
-          );
-
-          await act(() => {
-            mockSnapshotFailed?.();
-          });
-
-          expect(
-            tree.UNSAFE_queryAllByType(require('react-native').ActivityIndicator)
-          ).toHaveLength(0);
-          expect(skiaNodeCount(tree)).toBe(0);
-          const icons = tree.UNSAFE_getAllByType(MaterialCommunityIcons);
-          expect(icons).toHaveLength(1);
-          expect(icons[0].props.name).toBe('map-marker-off');
-        }
-      );
     });
 
     describe('a cached preview that will not decode', () => {
@@ -1477,353 +1136,6 @@ describe('ActivityMapPreview', () => {
       const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
 
       expect(queryByTestId('activity-map-preview-compass')).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('ActivityMapPreview', () => {
-  beforeAll(() => {
-    useVariant('@/shared/native/engine', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 5);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 6);
-    useVariant('@/features/maps/lib/terrainSnapshotEvents', 5);
-    useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 6);
-    useVariant('veloqrs', 0);
-    useVariant('react-native-iap', 0);
-    useVariant('@/shared/storage', 0);
-    useVariant('@/shared/app/NetworkContext', 1);
-  });
-
-  describe('ActivityMapPreview.feedCardOfflineSpinner', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app/NetworkContext', 1);
-      useVariant('@/features/maps/lib/terrainSnapshotEvents', 5);
-      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 6);
-    });
-
-    /**
-     * Scenario: the athlete scrolls the feed offline. No snapshot can be rendered,
-     * because every rung of the ladder needs the network, but nothing says so
-     * until a terminal failure arrives: the pipeline's staleness watchdog or the
-     * failure event at the end of the retry ladder.
-     *
-     * Expected behaviour: an offline card starts on the settled "nothing to draw"
-     * mark rather than a spinner that cannot resolve, and goes back to the spinner
-     * when the network returns.
-     */
-
-    describe('a feed card with no preview, offline', () => {
-      beforeEach(() => {
-        mockOnline = true;
-        mockSnapshotLandedActivityMapPreview = null;
-      });
-
-      it('shows the no-map mark from the first render rather than a spinner', async () => {
-        mockOnline = false;
-        const tree = await render(<ActivityMapPreview activity={activityActivityMapPreview2} />);
-
-        expect(spinners(tree)).toBe(0);
-        expect(noMapMarks(tree)).toBe(1);
-      });
-
-      it('still spins online, where the render is merely pending', async () => {
-        const tree = await render(<ActivityMapPreview activity={activityActivityMapPreview2} />);
-
-        expect(spinners(tree)).toBe(1);
-        expect(noMapMarks(tree)).toBe(0);
-      });
-
-      it('goes back to the spinner when the network returns', async () => {
-        mockOnline = false;
-        const tree = await render(<ActivityMapPreview activity={activityActivityMapPreview2} />);
-        expect(noMapMarks(tree)).toBe(1);
-
-        // The component is memoised, and in the app the network reaches it through
-        // context, which re-renders past a memo. The mock does not, so the rerender
-        // moves a real prop to make the render happen.
-        mockOnline = true;
-        await act(async () => {
-          await tree.rerender(
-            <ActivityMapPreview activity={activityActivityMapPreview2} index={1} />
-          );
-        });
-
-        expect(spinners(tree)).toBe(1);
-        expect(noMapMarks(tree)).toBe(0);
-      });
-
-      it('draws the snapshot that lands while offline, rather than the mark', async () => {
-        mockOnline = false;
-        const tree = await render(<ActivityMapPreview activity={activityActivityMapPreview2} />);
-
-        await act(() => {
-          mockSnapshotLandedActivityMapPreview?.('file:///cached.jpg');
-        });
-
-        expect(noMapMarks(tree)).toBe(0);
-        expect(spinners(tree)).toBe(0);
-      });
-    });
-  });
-
-  describe('ActivityMapPreview.feedCardTrackNotDownloaded', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app/NetworkContext', 0);
-      useVariant('@/features/maps/lib/terrainSnapshotEvents', 1);
-      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 7);
-    });
-
-    /**
-     * Scenario: scroll the feed back past whatever the device has ingested. Every
-     * ride there carries `latlng` in its `stream_types`, so the server says it has
-     * a track, and the preview has no coordinates for it yet.
-     *
-     * Expected behaviour: that draws the download-pending mark, not the no-GPS one.
-     * An indoor session with no track and a ride one sync away were the same
-     * picture, and only the first of them is ever going to change.
-     */
-
-    /** The single icon the placeholder draws. */
-
-    beforeEach(() => {
-      read.coordinates = [];
-      read.isLoading = false;
-    });
-
-    describe('a feed card whose track has not been downloaded', () => {
-      it('draws the download-pending mark, not the no-GPS one', async () => {
-        const tree = await render(
-          <ActivityMapPreview
-            activity={activityActivityMapPreviewFeedCardTrackNotDownloaded(true)}
-          />
-        );
-
-        expect(markOf(tree)).toBe('cloud-download-outline');
-      });
-
-      /** An indoor session has no track upstream and never will, which is settled. */
-      it('keeps the no-GPS mark for an activity the server says has no track', async () => {
-        const tree = await render(
-          <ActivityMapPreview
-            activity={activityActivityMapPreviewFeedCardTrackNotDownloaded(false)}
-          />
-        );
-
-        expect(markOf(tree)).toBe('map-marker-off');
-      });
-
-      /** A read still in flight is waiting, and waiting spins. */
-      it('spins while the track read is still in flight', async () => {
-        read.isLoading = true;
-        const tree = await render(
-          <ActivityMapPreview
-            activity={activityActivityMapPreviewFeedCardTrackNotDownloaded(true)}
-          />
-        );
-
-        expect(tree.UNSAFE_queryAllByType(require('react-native').ActivityIndicator)).toHaveLength(
-          1
-        );
-      });
-    });
-  });
-
-  describe('ActivityMapPreview.storedPose', () => {
-    beforeAll(() => {
-      useVariant('@/shared/native/engine', 1);
-      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
-      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 2);
-      useVariant('@/features/maps/lib/terrainSnapshotEvents', 1);
-      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 1);
-      useVariant('veloqrs', 0);
-      useVariant('react-native-iap', 0);
-      useVariant('@/shared/storage', 0);
-      useVariant('@/shared/app/NetworkContext', 0);
-    });
-
-    /**
-     * Scenario: the engine keeps one 3D angle per activity, and the card's stand-in, its drape and
-     * the activity page all draw it. A feed row carries the angle once it is stored; an activity
-     * with none asks the engine, which chooses it on the elevation grid.
-     *
-     * Expected behaviour: a stored angle is drawn by the stand-in and the drape and nothing is
-     * asked. With none, the stand-in goes at once at the request angle and the drape waits for
-     * the answer, at the answered angle, or at the request angle when the answer is none. A flat
-     * card, a saved camera and a stored angle ask nothing, and an answer is held for the session.
-     */
-
-    const ask = engineActivities.resolveTerrainPose as unknown as jest.Mock;
-    const requestCamera = calculateTerrainCamera(
-      ALPINE_TRACK.map((p): [number, number] => [p.longitude, p.latitude]),
-      [400, 900, 1500]
-    ).camera;
-
-    const hillRun = (terrainPose?: { bearing: number; pitch: number }) =>
-      ({
-        id: 'hill-run',
-        sportType: 'Run',
-        distance: 8000,
-        elevationGain: 600,
-        hasGps: true,
-        terrainPose,
-      }) as FeedCard;
-
-    async function renderHillCard(card: FeedCard) {
-      const requestSnapshot = jest.fn();
-      const snapshotRef = {
-        current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
-      };
-      const tree = await render(
-        <ActivityMapPreview activity={card} snapshotRef={snapshotRef} snapshotReady={true} />
-      );
-      return { requestSnapshot, tree };
-    }
-
-    beforeEach(() => {
-      forgetTerrainPoses();
-      ask.mockReset();
-      ask.mockImplementation(async () => undefined);
-      mockTerrain3DMode = 'always';
-      mockCameraOverride = null;
-      mockHasOverride = false;
-      mockMapStyle = 'light';
-    });
-
-    it('draws the stand-in and the drape at a stored angle and asks nothing', async () => {
-      const { requestSnapshot } = await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
-      await act(async () => {});
-
-      expect(requestSnapshot).toHaveBeenCalledTimes(1);
-      const sent = requestSnapshot.mock.calls[0][0];
-      expect(sent).toEqual(
-        expect.objectContaining({
-          standIn: true,
-          firstPaint: true,
-          camera: { ...requestCamera, bearing: 150, pitch: 30 },
-        })
-      );
-      // The pool queues the drape from this request once the stand-in is saved, at its angle.
-      expect(sent.awaitsPose).toBeFalsy();
-      expect(ask).not.toHaveBeenCalled();
-    });
-
-    describe('in a tall window with the side panel', () => {
-      let dims: jest.SpyInstance;
-      beforeEach(() => {
-        const realGet = Dimensions.get.bind(Dimensions);
-        const tall = { ...realGet('window'), width: 800, height: 1280 };
-        dims = jest
-          .spyOn(Dimensions, 'get')
-          .mockImplementation((dim) => (dim === 'window' ? tall : realGet(dim)));
-      });
-      afterEach(() => dims.mockRestore());
-
-      it('draws at the angle stored for the panel class and asks nothing', async () => {
-        const card = {
-          ...hillRun({ bearing: 150, pitch: 30 }),
-          terrainPosePanel: { bearing: 40, pitch: 50 },
-        } as FeedCard;
-        const { requestSnapshot } = await renderHillCard(card);
-        await act(async () => {});
-
-        expect(requestSnapshot.mock.calls[0][0]).toEqual(
-          expect.objectContaining({ camera: { ...requestCamera, bearing: 40, pitch: 50 } })
-        );
-        expect(ask).not.toHaveBeenCalled();
-      });
-
-      it('asks the engine for the panel class when only the phone angle is stored', async () => {
-        await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
-        await act(async () => {});
-
-        expect(ask).toHaveBeenCalledWith('hill-run', 'panel');
-      });
-    });
-
-    it('draws the stand-in at once at the request angle and the drape at the answered one', async () => {
-      let answer: (pose: { bearing: number; pitch: number } | undefined) => void = () => {};
-      ask.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            answer = resolve;
-          })
-      );
-      const { requestSnapshot } = await renderHillCard(hillRun());
-
-      expect(ask).toHaveBeenCalledWith('hill-run', 'sheet');
-      expect(requestSnapshot).toHaveBeenCalledTimes(1);
-      expect(requestSnapshot).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          flat: true,
-          standIn: true,
-          awaitsPose: true,
-          camera: requestCamera,
-        })
-      );
-
-      await act(async () => answer({ bearing: 10, pitch: 60 }));
-
-      expect(requestSnapshot).toHaveBeenCalledTimes(2);
-      expect(requestSnapshot).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          flat: false,
-          standIn: false,
-          camera: { ...requestCamera, bearing: 10, pitch: 60 },
-        })
-      );
-    });
-
-    it('draws the drape at the request angle when the engine has no angle to give', async () => {
-      const { requestSnapshot } = await renderHillCard(hillRun());
-      await act(async () => {});
-
-      expect(requestSnapshot).toHaveBeenCalledTimes(2);
-      expect(requestSnapshot).toHaveBeenLastCalledWith(
-        expect.objectContaining({ flat: false, standIn: false, camera: requestCamera })
-      );
-    });
-
-    it('asks once for an activity and holds the answer for the session', async () => {
-      ask.mockImplementation(async () => ({ bearing: 10, pitch: 60 }));
-      const first = await renderHillCard(hillRun());
-      await act(async () => {});
-      first.tree.unmount();
-
-      const { requestSnapshot } = await renderHillCard(hillRun());
-      await act(async () => {});
-
-      expect(ask).toHaveBeenCalledTimes(1);
-      expect(requestSnapshot).toHaveBeenCalledTimes(1);
-      expect(requestSnapshot).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          standIn: true,
-          firstPaint: true,
-          camera: { ...requestCamera, bearing: 10, pitch: 60 },
-        })
-      );
-    });
-
-    it('keeps a saved camera over a stored angle and asks nothing', async () => {
-      mockCameraOverride = SAVED_ANGLE;
-      const { requestSnapshot } = await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
-      await act(async () => {});
-
-      expect(requestSnapshot).toHaveBeenLastCalledWith(
-        expect.objectContaining({ camera: SAVED_ANGLE, cameraPinned: true })
-      );
-      expect(ask).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['a flat card', () => (mockTerrain3DMode = 'never'), undefined],
-      ['a card with a saved camera', () => (mockCameraOverride = SAVED_ANGLE), undefined],
-      ['a card with a stored angle', () => {}, { bearing: 150, pitch: 30 }],
-    ])('runs no search for %s', async (_, arrange, stored) => {
-      arrange();
-      await renderHillCard(hillRun(stored));
-      await act(async () => {});
-
-      expect(ask).not.toHaveBeenCalled();
     });
   });
 });

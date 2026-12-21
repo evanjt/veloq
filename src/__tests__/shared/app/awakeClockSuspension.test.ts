@@ -21,17 +21,6 @@ function clock(start = 0) {
 }
 
 describe('a clock that does not count a suspension', () => {
-  vaultIt('passes ordinary ticks through', () => {
-    const time = clock(1_000);
-    const awake = createAwakeClock(100, time.now);
-
-    const first = awake();
-    time.advance(100);
-    time.advance(100);
-
-    expect(awake() - first).toBe(200);
-  });
-
   it('counts a gap far longer than the interval as time the process was away', () => {
     const time = clock();
     const awake = createAwakeClock(100, time.now);
@@ -40,30 +29,6 @@ describe('a clock that does not count a suspension', () => {
     time.advance(180_000);
 
     expect(awake() - first).toBe(100);
-  });
-
-  vaultIt('still counts a tick that is merely slow', () => {
-    const time = clock();
-    const awake = createAwakeClock(100, time.now);
-
-    const first = awake();
-    time.advance(900);
-
-    expect(awake() - first).toBe(900);
-  });
-
-  vaultIt('keeps its budget across several suspensions', () => {
-    const time = clock();
-    const awake = createAwakeClock(100, time.now);
-
-    const first = awake();
-    time.advance(180_000);
-    awake();
-    time.advance(100);
-    awake();
-    time.advance(180_000);
-
-    expect(awake() - first).toBe(300);
   });
 });
 

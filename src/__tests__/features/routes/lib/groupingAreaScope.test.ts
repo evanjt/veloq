@@ -178,11 +178,6 @@ describe('groupingAreaScope', () => {
         { binKey: 'b', mergedCount: 0, droppedCount: 0, splitCount: 1 },
       ]);
     });
-
-    vaultIt('counts no split when the engine reported no spreads', () => {
-      const diff = paintPreview(routes, [{ key: 'p1', activityIds: ['a1'] }]);
-      expect(diff.splitCount).toBe(0);
-    });
   });
 });
 

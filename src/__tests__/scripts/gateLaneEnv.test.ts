@@ -20,7 +20,8 @@ function lane(freeMb: string, extra: Record<string, string> = {}) {
   const inherited: NodeJS.ProcessEnv = { ...process.env };
   delete inherited.JEST_WORKERS;
   delete inherited.CARGO_BUILD_JOBS;
-  const printed = 'echo "$GIT_CONFIG_GLOBAL $JEST_WORKERS $CARGO_BUILD_JOBS"';
+  delete inherited.GUARD_WORKERS;
+  const printed = 'echo "$GIT_CONFIG_GLOBAL $JEST_WORKERS $CARGO_BUILD_JOBS $GUARD_WORKERS"';
   return spawnSync('sh', [join(ROOT, 'scripts/gate-lane-env.sh'), 'sh', '-c', printed], {
     env: { ...gitFreeEnv(inherited), VELOQ_FREE_MB: freeMb, ...extra },
     encoding: 'utf8',
@@ -33,20 +34,29 @@ describe('gate lane environment', () => {
     expect(config).toBe('/dev/null');
   });
 
-  it('caps workers and cargo jobs from the free memory', () => {
+  it('caps cargo jobs from the free memory, and Jest workers at twelve', () => {
     const [, jest, cargo] = lane('64000').stdout.trim().split(' ');
-    expect([jest, cargo]).toEqual(['8', '8']);
+    expect([jest, cargo]).toEqual(['12', '8']);
     const [, scarceJest, scarceCargo] = lane('2500').stdout.trim().split(' ');
     expect([scarceJest, scarceCargo]).toEqual(['2', '2']);
     const [, floorJest, floorCargo] = lane('100').stdout.trim().split(' ');
     expect([floorJest, floorCargo]).toEqual(['1', '1']);
   });
 
-  it('sizes Jest workers at one per 1,000 MB free, up to eight', () => {
-    const [, midJest] = lane('16000').stdout.trim().split(' ');
-    expect(midJest).toBe('8');
-    const [, smallJest] = lane('3000').stdout.trim().split(' ');
-    expect(smallJest).toBe('3');
+  it('sizes Jest workers at 1,150 MB free each, up to twelve', () => {
+    const [, bigJest] = lane('20000').stdout.trim().split(' ');
+    expect(bigJest).toBe('12');
+    const [, midJest] = lane('4700').stdout.trim().split(' ');
+    expect(midJest).toBe('4');
+    const [, smallJest] = lane('2000').stdout.trim().split(' ');
+    expect(smallJest).toBe('1');
+  });
+
+  it('runs eight guards at once, and keeps a guard width the caller set', () => {
+    const [, , , guards] = lane('64000').stdout.trim().split(' ');
+    expect(guards).toBe('8');
+    const [, , , kept] = lane('64000', { GUARD_WORKERS: '3' }).stdout.trim().split(' ');
+    expect(kept).toBe('3');
   });
 
   it('keeps a width the caller already set', () => {

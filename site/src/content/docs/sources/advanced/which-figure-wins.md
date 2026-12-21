@@ -20,10 +20,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
   - says: Fitness, fatigue and ramp rate are tried in intervals.icu, then Veloq's own figures, and the same for eFTP.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#LOCAL_LAST
-  - says: HRV, resting heart rate, sleep, steps and VO2 max are tried in intervals.icu, Garmin, Health Connect, then Apple Health.
+  - says: HRV, resting heart rate, sleep, steps, VO2 max, weight and body fat are tried in intervals.icu, Garmin, Health Connect, Apple Health, then imported files.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#DEVICES
-  - says: Weight and body fat take the same order and then imported files.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#BODY
+  - says: An account export's daily summaries, sleep, HRV, weighings and VO2 max are stored as imported files' wellness, one day at a time.
+    proof: modules/veloqrs/rust/veloq-import/src/wellness.rs#read
   - says: Soreness, fatigue, stress, mood and motivation come from intervals.icu alone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#SelfReport
   - says: Your connector order puts the connectors you list first, leaves the rest after them in the default order, and keeps Veloq's own figures last.
@@ -63,11 +63,12 @@ A wellness day can hold figures from intervals.icu, from Garmin, from Health Con
 |---|---|
 | Fitness, fatigue and ramp rate | {{label sources.kind.intervals}}, then Veloq's own figures |
 | eFTP | {{label sources.kind.intervals}}, then Veloq's own figures |
-| HRV, resting heart rate, sleep, steps, VO2 max | {{label sources.kind.intervals}}, {{label sources.kind.garmin}}, {{label sources.kind.healthConnect}}, {{label sources.kind.appleHealth}} |
-| Weight, body fat | The same four, then {{label sources.kind.files}} |
+| HRV, resting heart rate, sleep, steps, VO2 max, weight, body fat | {{label sources.kind.intervals}}, {{label sources.kind.garmin}}, {{label sources.kind.healthConnect}}, {{label sources.kind.appleHealth}}, {{label sources.kind.files}} |
 | Soreness, fatigue, stress, mood, motivation | {{label sources.kind.intervals}} only |
 
 {{diagram wellness-day-resolves}}
+
+Imported files come last because nothing refreshes them. An account export brings your old days with it, and any live source still leads on a day both hold.
 
 The first source in the list that holds any value of the group gives the whole group. A sleep length and a sleep score therefore never come from different sources, and an HRV keeps the method of the row it came from.
 

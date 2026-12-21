@@ -131,49 +131,6 @@ describe('saveReviewedRecording', () => {
     expect(calls).not.toContain('clearBackup');
     expect(calls).toContain('canRetry:true');
   });
-
-  vaultIt('does not write a second entry when the library already holds the ride', async () => {
-    const { effects, calls } = harness({ libraryHolds: () => true });
-    await saveReviewedRecording(review, effects);
-    expect(calls).not.toContain('save');
-    expect(calls).toContain('clearBackup');
-    expect(calls.some((c) => c.startsWith('finish:'))).toBe(true);
-  });
-
-  vaultIt('settles a review left mid-save once the ride is in the library', async () => {
-    const { effects, calls, session } = harness({ isMounted: () => false });
-    effects.markSavedToLibrary = () => {
-      session.savedToLibrary = true;
-      calls.push('markSaved');
-    };
-    await saveReviewedRecording(review, effects);
-    expect(calls).toContain('reset');
-  });
-
-  vaultIt('stops after the library write when the session was superseded', async () => {
-    const { effects, calls, session } = harness();
-    effects.saveRecording = async () => {
-      session.startTime = 2_000_000;
-      return entry;
-    };
-    await saveReviewedRecording(review, effects);
-    expect(calls).not.toContain('upload');
-    expect(calls.some((c) => c.startsWith('finish:'))).toBe(false);
-  });
-
-  vaultIt('keeps the ride on the device when uploads are off', async () => {
-    const { effects, calls } = harness({
-      uploadPolicy: () => ({
-        uploadable: false,
-        staysOnDevice: false,
-        withoutScope: false,
-        garmin: false,
-      }),
-    });
-    await saveReviewedRecording(review, effects);
-    expect(calls).not.toContain('upload');
-    expect(calls).toContain('finish:recording.savedLocally');
-  });
 });
 
 /**

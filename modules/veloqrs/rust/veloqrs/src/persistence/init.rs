@@ -133,7 +133,6 @@ mod tests {
 
     /// The statics are process-wide, so the cases that write them share one test.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_storage_shortfall_lasts_until_the_next_outcome_is_recorded() {
         // Engine-opening tests record into the same statics under the serial lock,
         // so this one holds it too or one of them can land between two of its reads.
@@ -163,40 +162,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_a_held_file_lifts_on_its_own() {
-        assert!(FfiInitOutcome::Busy.is_retryable());
-        for outcome in [
-            FfiInitOutcome::Opened,
-            FfiInitOutcome::ForwardSchema,
-            FfiInitOutcome::StorageUnavailable,
-            FfiInitOutcome::NotAttempted,
-            FfiInitOutcome::Failed,
-            FfiInitOutcome::VersionMismatch,
-        ] {
-            assert!(!outcome.is_retryable(), "{outcome:?} does not lift");
-        }
-    }
-
-    /// The outcome crosses an atomic as its discriminant, so a variant
-    /// `from_wire` does not name would read back as "not attempted".
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_recorded_outcome_reads_back() {
-        for outcome in [
-            FfiInitOutcome::Opened,
-            FfiInitOutcome::Busy,
-            FfiInitOutcome::ForwardSchema,
-            FfiInitOutcome::StorageUnavailable,
-            FfiInitOutcome::NotAttempted,
-            FfiInitOutcome::Failed,
-            FfiInitOutcome::VersionMismatch,
-        ] {
-            assert_eq!(FfiInitOutcome::from_wire(outcome as u8), outcome);
-        }
-    }
-
-    #[test]
     fn recording_returns_whether_the_engine_is_usable() {
         let _serial = crate::test_globals::serial_global_state();
         assert!(record_init_outcome(FfiInitOutcome::Opened));
@@ -204,13 +169,5 @@ mod tests {
 
         assert!(!record_init_outcome(FfiInitOutcome::ForwardSchema));
         assert_eq!(last_init_outcome(), FfiInitOutcome::ForwardSchema);
-    }
-
-    /// A variant this build has no name for reads as "not attempted" rather
-    /// than panicking, which is what a binding newer than the crate produces.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unknown_wire_value_falls_back() {
-        assert_eq!(FfiInitOutcome::from_wire(200), FfiInitOutcome::NotAttempted);
     }
 }

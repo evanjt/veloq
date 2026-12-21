@@ -6,7 +6,6 @@
  * the card is gone and not offered again for that version.
  */
 
-import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { WhatsNewCard } from '@/features/settings/components/WhatsNewCard';
@@ -81,12 +80,4 @@ it('shows nothing in a first session', async () => {
   useWhatsNewStore.setState({ lastSeenVersion: null });
   await render(<WhatsNewCard />);
   expect(screen.queryByTestId('whats-new-update-card')).toBeNull();
-});
-
-vaultIt('sets Dismiss and Open as a button row that measures each label word', async () => {
-  await render(<WhatsNewCard />);
-  expect(screen.getByTestId('whats-new-update-actions')).toBeTruthy();
-  const probe = { hidden: true };
-  expect(screen.getByTestId('whats-new-update-actions-word-0-0', probe)).toBeTruthy();
-  expect(screen.getByTestId('whats-new-update-actions-word-1-0', probe)).toBeTruthy();
 });

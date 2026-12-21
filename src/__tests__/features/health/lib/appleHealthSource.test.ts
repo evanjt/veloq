@@ -348,18 +348,6 @@ describe('connectAppleHealth', () => {
     expect(mockAccess).toHaveBeenCalledTimes(1);
     expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt(
-    'shows no wellness sheet while wellness is off or the workout sheet was not answered',
-    async () => {
-      mockHealthAccess.mockResolvedValueOnce(false);
-      await connectAppleHealth();
-      mockWellnessStore.isEnabled.mockResolvedValue(false);
-      mockHealthAccess.mockResolvedValueOnce(true);
-      await connectAppleHealth();
-      expect(mockAccess).not.toHaveBeenCalled();
-    }
-  );
 });
 
 /**

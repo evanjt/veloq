@@ -13,7 +13,8 @@
 //   all          every kind but the worktree checks, run by CI through `npm run audit` and the sweep
 //   environment  the worktree checks alone, `npm run doctor`
 //
-// The land gate and the merge gates run no guard.
+// The landing gate runs the commit set and its canary the canary set.
+// The merge gates run no guard.
 //
 // Usage: node scripts/run-guards.mjs [--set commit|canary|all|environment]
 //          [--list | --json]
@@ -56,6 +57,13 @@ const GUARDS = [
     cmd: node('check-script-modes.mjs'),
     catches:
       'a shell script in scripts/ that starts with a shebang and is tracked without the executable bit, so running it by path fails with Permission denied on every checkout',
+  },
+  {
+    name: 'check:staged-gitlinks',
+    kind: 'correctness',
+    cmd: node('check-staged-gitlinks.mjs'),
+    catches:
+      'a directory a tool left inside the checkout staged as a gitlink, a pointer to a nested repository that resolves in no other checkout, committed past every gate',
   },
   {
     name: 'check:schema-golden',
@@ -122,7 +130,10 @@ const GUARDS = [
   },
   {
     name: 'check:bindings-fresh',
-    kind: 'build',
+    // A Rust source change regenerates the bindings at landing, and the landing commits them over
+    // the batch, so the canary, which runs after the landing, does not repeat the check. The sweep
+    // runs it on main.
+    kind: 'style',
     // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
     bound: 300,
     cmd: node('check-bindings-fresh.mjs'),
@@ -306,6 +317,13 @@ const GUARDS = [
     kind: 'correctness',
     cmd: tsx('generate-trend-table.ts', '--check'),
     catches: 'the generated trend table drifting from its Rust source',
+  },
+  {
+    name: 'check:name-lists',
+    kind: 'correctness',
+    cmd: node('check-name-lists.mjs'),
+    catches:
+      'a name renamed on one side of a Swift, Kotlin, Rust, TypeScript or generated-catalogue pair and not the other, which compiles on both and fails on a device as a push never enriched, a widget that never decodes or a missing string',
   },
   {
     name: 'ffi:reach',
@@ -586,6 +604,20 @@ const GUARDS = [
     cmd: node('lint-intervals-source.mjs'),
     catches:
       'an intervals.icu request that calls the endpoint module past the session, or the intervals.icu session named past the live source owner, bypassing the source boundary a second data source is put behind',
+  },
+  {
+    name: 'check:one-index-reader',
+    kind: 'correctness',
+    cmd: node('check-one-index-reader.mjs'),
+    catches:
+      'a second copy of the git index walk in scripts/, which reads the object headers its own way and keeps a defect the shared reader has fixed',
+  },
+  {
+    name: 'check:link-schema-units',
+    kind: 'correctness',
+    cmd: node('check-link-schema-units.mjs'),
+    catches:
+      'a numeric field of a type the link carries that declares no unit and is not in the listed unitless fields, so a client reading schema.json cannot name what it measures',
   },
   {
     name: 'check:link-schema',
@@ -993,7 +1025,7 @@ const GUARDS = [
     kind: 'style',
     cmd: node('lint-feature-imports.mjs'),
     catches:
-      'a new deep import between features, or a new import or require from src/shared into src/features, past the recorded baseline',
+      'a deep import between features, or any import or require from src/shared into src/features',
   },
   {
     name: 'lint:window-dimensions',

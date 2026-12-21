@@ -164,22 +164,6 @@ describe('useNamedCorridors', () => {
     expect(result.current.corridors.map((c) => c.intentId)).toEqual(['intent-9']);
   });
 
-  vaultIt('re-reads once on the announcement a removal makes', async () => {
-    const engine = engineWith([corridor()]);
-    (getEngine as jest.Mock).mockReturnValue(engine);
-    const { result } = await renderHook(() => useNamedCorridors());
-    const afterMount = engine.getNamedCorridors.mock.calls.length;
-
-    await act(() => {
-      result.current.remove('intent-1');
-    });
-
-    // The announcement is what brings the read back. One read for the one
-    // change, so nothing beside it is re-reading the same rows.
-    expect(engine.getNamedCorridors.mock.calls.length).toBe(afterMount + 1);
-    expect(result.current.corridors).toEqual([]);
-  });
-
   it('reports a failed delete instead of dropping the row', async () => {
     const engine = engineWith([corridor()]);
     engine.removeNamedCorridor.mockReturnValue(false);

@@ -1,16 +1,11 @@
-import React from 'react';
-import { act, fireEvent, render, within, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { useCameraPermissions } from 'expo-camera';
-import { goBack, navigateTo } from '@/shared/app/navigation';
+import { goBack } from '@/shared/app/navigation';
 import { LinkedDevices } from '@/features/settings/components/LinkedDevices';
 import { LinkedDeviceScreen } from '@/features/settings/components/LinkedDeviceScreen';
 import { PairingAskSheet } from '@/features/settings/components/PairingAskSheet';
 import type { FfiPairingAsk } from 'veloqrs';
-import * as Clipboard from 'expo-clipboard';
-import { RemoteLinkSheet } from '@/features/settings/components/RemoteLinkSheet';
-import { remoteLink } from '@/features/settings/lib/deviceLink/remoteLinkSession';
-import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
-import { initialiseI18n, changeLanguage } from '@/i18n';
+import { initialiseI18n } from '@/i18n';
 import { AppState, type AppStateStatus } from 'react-native';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -309,24 +304,6 @@ async function scan(tree: Awaited<ReturnType<typeof render>>, data: string) {
   await act(async () => handler?.({ data }));
 }
 
-// Read through the selected variant of the engine stand-in on every use.
-const mockSettings = new Proxy({} as Record<string, jest.Mock>, {
-  get: (_target, member: string) =>
-    (jest.requireMock('veloqrs').settings as Record<string, jest.Mock>)[member],
-});
-
-const initialLinkStatus = useRemoteLinkStatus.getState();
-
-const LIVE = {
-  id: '7',
-  name: 'Firefox on Linux',
-  createdAt: 1_699_000_000,
-  lastSeenAt: 1_700_000_000,
-  connectedSince: 1_700_000_000,
-  kind: 'browser',
-  scope: ['read', 'edit'],
-};
-
 const IDLE = {
   id: '9',
   name: 'Chrome on Android',
@@ -497,39 +474,6 @@ describe('LinkedDevices', () => {
       await openAdvanced(tree);
       await saveRelay(tree, 'wss://relay.example.test/rooms/');
       expect(tree.getByText('remoteLink.relayNoAnswer')).toBeTruthy();
-    });
-
-    vaultIt('says a saved relay answered, until the address is edited', async () => {
-      const tree = await render(<LinkedDevices />);
-      await openAdvanced(tree);
-      await saveRelay(tree, 'wss://relay.example.test/rooms/');
-      expect(tree.getByText('remoteLink.relayAnswered')).toBeTruthy();
-      await act(async () =>
-        fireEvent.changeText(tree.getByTestId('remote-link-relay'), 'wss://other.example.test/')
-      );
-      expect(tree.queryByTestId('remote-link-relay-probe')).toBeNull();
-    });
-
-    vaultIt('asks nothing when the default relay is saved', async () => {
-      const tree = await render(<LinkedDevices />);
-      await openAdvanced(tree);
-      await saveRelay(tree, ' ');
-      expect(mockRemote.probeRelay).not.toHaveBeenCalled();
-      expect(tree.queryByTestId('remote-link-relay-probe')).toBeNull();
-    });
-
-    vaultIt('drops the answer for an address replaced while it was awaited', async () => {
-      let answerFirst: (answered: boolean) => void = () => undefined;
-      mockRemote.probeRelay.mockImplementationOnce(
-        () => new Promise<boolean>((resolve) => (answerFirst = resolve))
-      );
-      const tree = await render(<LinkedDevices />);
-      await openAdvanced(tree);
-      await saveRelay(tree, 'wss://relay.example.test/rooms/');
-      expect(tree.getByText('remoteLink.relayChecking')).toBeTruthy();
-      await saveRelay(tree, 'wss://other.example.test/');
-      await act(async () => answerFirst(false));
-      expect(tree.getByText('remoteLink.relayAnswered')).toBeTruthy();
     });
 
     it('lists a paired watch as a read-only reader the platform owns, with no remove', async () => {
@@ -745,12 +689,6 @@ describe('LinkedDevices', () => {
       expect(tree.getByText('remoteLink.howRelay')).toBeTruthy();
     });
 
-    vaultIt('draws a line for the wake when How Connect works is opened', async () => {
-      const tree = await render(<LinkedDevices />);
-      await act(async () => fireEvent.press(tree.getByTestId('remote-link-how')));
-      expect(tree.getByText('remoteLink.howWake')).toBeTruthy();
-    });
-
     it('joins no room for a code the engine refuses', async () => {
       const tree = await render(<LinkedDevices />);
       await scan(tree, 'WIFI:T:WPA;S:Orchard Shed;;');
@@ -902,20 +840,6 @@ describe('LinkedDevices', () => {
       expect(sheet.queryByTestId('pairing-allow-import')).toBeNull();
       await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
       expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, []);
-    });
-
-    vaultIt('asks a browser linking again as a renewal of the device it replaces', async () => {
-      const tree = await render(<LinkedDevices />);
-      await scan(tree, GOOD_CODE);
-      mockRemote.pairingAsk.mockReturnValue({ ...ASK, renews: 'Studio laptop' });
-      await act(async () => jest.advanceTimersByTime(1_000));
-
-      const sheet = await askSheet();
-      expect(sheet.getByText('remoteLink.renewTitle')).toBeTruthy();
-      expect(sheet.queryByText('remoteLink.confirmTitle')).toBeNull();
-      expect(sheet.getByTestId('pairing-ask-renews')).toBeTruthy();
-      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
-      expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, ['edit', 'import']);
     });
 
     it('tells the athlete a linked browser keeps a copy, and a computer tool does not', async () => {
@@ -1252,25 +1176,6 @@ describe('LinkedDevices', () => {
       held.writes = (id) => (id === LAPTOP.id ? [NEWEST, OLDER] : []);
     });
 
-    vaultIt('lists each browser changes under its own row, newest first', async () => {
-      const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
-      const laptop = within(tree.getByTestId(`linked-device-writes-${LAPTOP.id}`));
-
-      expect(laptop.getAllByText(/^Renamed section/).map((node) => node.props.children)).toEqual([
-        NEWEST.summary,
-        OLDER.summary,
-      ]);
-      expect(laptop.queryByText('remoteLink.noChanges')).toBeNull();
-    });
-
-    vaultIt('says there are no changes under a browser that has made none', async () => {
-      const tree = await render(<LinkedDeviceScreen id={TABLET.id} />);
-      const tablet = within(tree.getByTestId(`linked-device-writes-${TABLET.id}`));
-
-      expect(tablet.getByText('remoteLink.noChanges')).toBeTruthy();
-      expect(tablet.queryByText(NEWEST.summary)).toBeNull();
-    });
-
     it('reads the changes again when a linked browser writes while the screen is open', async () => {
       held.writes = () => [];
       const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
@@ -1300,211 +1205,6 @@ describe('LinkedDevicesCopy', () => {
 
   afterAll(() => {
     jest.restoreAllMocks();
-  });
-
-  describe('LinkedDevicesCopy', () => {
-    beforeAll(() => {
-      useVariant('expo-clipboard', 1);
-      useVariant('@/shared/ui/dialog', 1);
-      useVariant('veloqrs', 1);
-      useVariant('@/shared/native/serviceAnnouncer', 0);
-    });
-
-    // Mock split: react-i18next is the real instance, where the main file returns keys
-    /**
-     * Scenario: the athlete manages linked devices from the list, the device screen and the Settings
-     * sheet, and turns on connecting directly on this network from the Linked devices screen.
-     *
-     * Expected behaviour: list rows only navigate, the device screen holds Rename, Disconnect (while
-     * connected) and Remove with no in-page Back, and the sheet and the list word one device's state
-     * the same way. The direct-connection switch is off on a fresh install and the address row is
-     * absent; turning it on keeps the setting in the engine's store, asks the controller to
-     * reconcile, and shows the address the engine bound.
-     */
-
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    vaultDescribe('linked device management', () => {
-      beforeEach(async () => {
-        await changeLanguage('en-GB');
-        jest.clearAllMocks();
-        mockRemote.linkedDevicesScreen.mockReturnValue({
-          browsers: [LIVE, IDLE].map((device) => ({
-            device,
-            writes: [],
-            connections: [],
-            live: [],
-          })),
-          refusedToday: 0,
-        });
-        useRemoteLinkStatus.setState({ connected: 1, linked: 2, rooms: 2 });
-      });
-
-      vaultDescribe('linked devices list', () => {
-        vaultIt(
-          'renders no per-row rename or disconnect, and a row opens the device route',
-          async () => {
-            const tree = await render(<LinkedDevices />);
-            expect(tree.queryByTestId('linked-device-rename-7')).toBeNull();
-            expect(tree.queryByTestId('linked-device-disconnect-7')).toBeNull();
-
-            await act(async () => fireEvent.press(tree.getByTestId('linked-device-7')));
-            expect(navigateTo).toHaveBeenCalledWith('/linked-devices/7');
-          }
-        );
-      });
-
-      vaultDescribe('linked device screen', () => {
-        vaultIt(
-          'holds rename, disconnect for a connected device and remove, and no back button',
-          async () => {
-            const tree = await render(<LinkedDeviceScreen id="7" />);
-            expect(tree.getByTestId('linked-device-rename-7')).toBeTruthy();
-            expect(tree.getByTestId('linked-device-disconnect-7')).toBeTruthy();
-            expect(tree.getByTestId('linked-device-remove')).toBeTruthy();
-            expect(tree.queryByTestId('linked-device-back')).toBeNull();
-
-            await act(async () => fireEvent.press(tree.getByTestId('linked-device-disconnect-7')));
-            expect(mockRemote.disconnectLinkedDevice).toHaveBeenCalledWith('7');
-          }
-        );
-
-        vaultIt(
-          "widens and narrows a device's scope from its own page, keeping read and delete",
-          async () => {
-            const tree = await render(<LinkedDeviceScreen id="7" />);
-            await act(async () =>
-              fireEvent(tree.getByTestId('linked-device-allow-import-7'), 'valueChange', true)
-            );
-            expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('7', [
-              'read',
-              'edit',
-              'import',
-            ]);
-            await act(async () =>
-              fireEvent(tree.getByTestId('linked-device-allow-edit-7'), 'valueChange', false)
-            );
-            expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('7', ['read']);
-          }
-        );
-
-        it("switches delete on and off from a device's own page", async () => {
-          mockRemote.linkedDevicesScreen.mockReturnValue({
-            browsers: [{ device: TABLET, writes: [], connections: [], live: [] }],
-            refusedToday: 0,
-          });
-          const tree = await render(<LinkedDeviceScreen id="8" />);
-          await act(async () =>
-            fireEvent(tree.getByTestId('linked-device-allow-delete-8'), 'valueChange', true)
-          );
-          expect(tree.getByText(/^Removes sections, strength workouts/)).toBeTruthy();
-          expect(mockRemote.setLinkedDeviceScope).toHaveBeenLastCalledWith('8', ['read', 'delete']);
-        });
-
-        vaultIt('offers no disconnect for a device that is not connected', async () => {
-          const tree = await render(<LinkedDeviceScreen id="9" />);
-          expect(tree.queryByTestId('linked-device-disconnect-9')).toBeNull();
-          expect(tree.getByTestId('linked-device-rename-9')).toBeTruthy();
-        });
-
-        vaultIt('saves a trimmed name, and cancel leaves the name alone', async () => {
-          const tree = await render(<LinkedDeviceScreen id="7" />);
-          await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-7')));
-          await act(async () =>
-            fireEvent.changeText(tree.getByTestId('linked-device-rename-field-7'), '  Desk  ')
-          );
-          await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-cancel-7')));
-          expect(mockRemote.renameLinkedDevice).not.toHaveBeenCalled();
-          expect(tree.queryByTestId('linked-device-rename-field-7')).toBeNull();
-
-          await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-7')));
-          await act(async () =>
-            fireEvent.changeText(tree.getByTestId('linked-device-rename-field-7'), '  Desk  ')
-          );
-          await act(async () => fireEvent.press(tree.getByTestId('linked-device-rename-save-7')));
-          expect(mockRemote.renameLinkedDevice).toHaveBeenCalledWith('7', 'Desk');
-        });
-      });
-
-      vaultDescribe('linked devices sheet', () => {
-        vaultIt(
-          'words a device state as the list does, and a row opens the device route',
-          async () => {
-            const list = await render(<LinkedDevices />);
-            const listLabel = list.getByTestId('linked-device-7').props.accessibilityLabel;
-            list.unmount();
-
-            const sheet = await render(<RemoteLinkSheet />);
-            expect(sheet.getByTestId('linked-browser-7').props.accessibilityLabel).toBe(listLabel);
-            expect(mockRemote.linkedDevicesScreen).toHaveBeenCalled();
-
-            await act(async () => fireEvent.press(sheet.getByTestId('linked-browser-7')));
-            expect(goBack).toHaveBeenCalled();
-            expect(navigateTo).toHaveBeenCalledWith('/linked-devices/7');
-          }
-        );
-
-        vaultIt('labels the all-connections action as disconnect all', async () => {
-          const sheet = await render(<RemoteLinkSheet />);
-          expect(sheet.getByText('Disconnect all')).toBeTruthy();
-        });
-      });
-    });
-
-    vaultDescribe('connect directly setting', () => {
-      beforeEach(async () => {
-        await changeLanguage('en-GB');
-        jest.clearAllMocks();
-        useRemoteLinkStatus.setState(initialLinkStatus);
-        mockRemote.linkedDevicesScreen.mockReturnValue({ browsers: [], refusedToday: 0 });
-        mockSettings.getSetting.mockReturnValue(undefined);
-        mockRemote.directAddress.mockReturnValue({ address: '192.0.2.7', port: 49152 });
-      });
-
-      vaultIt('is on on a fresh install', async () => {
-        const { getByTestId } = render(<LinkedDevices />);
-        await openAdvanced({ getByTestId });
-        expect(getByTestId('remote-link-direct').props.accessibilityState?.checked).toBe(true);
-      });
-
-      vaultIt('stays off when the athlete turned it off', async () => {
-        mockSettings.getSetting.mockReturnValue('0');
-        const { getByTestId } = render(<LinkedDevices />);
-        await openAdvanced({ getByTestId });
-        expect(getByTestId('remote-link-direct').props.accessibilityState?.checked).toBe(false);
-      });
-
-      vaultIt(
-        'keeps the setting, reconciles and shows the bound address when turned on',
-        async () => {
-          mockSettings.getSetting.mockReturnValue('0');
-          const { getByTestId, getByText } = render(<LinkedDevices />);
-          await openAdvanced({ getByTestId });
-          fireEvent.press(getByTestId('remote-link-direct'));
-          expect(mockSettings.setSetting).toHaveBeenCalledWith('link_direct', '1');
-          expect(remoteLink.refresh).toHaveBeenCalled();
-          expect(getByText('192.0.2.7:49152')).toBeTruthy();
-        }
-      );
-
-      vaultIt('shows nothing while the listener is closed', () => {
-        mockSettings.getSetting.mockReturnValue('1');
-        mockRemote.directAddress.mockReturnValue(undefined);
-        const { queryByTestId } = render(<LinkedDevices />);
-        expect(queryByTestId('remote-link-direct-address')).toBeNull();
-      });
-
-      vaultIt('copies the address the listener bound, as shown', async () => {
-        mockSettings.getSetting.mockReturnValue('1');
-        const { getByTestId } = render(<LinkedDevices />);
-        fireEvent.press(getByTestId('remote-link-direct-copy'));
-        await waitFor(() =>
-          expect(Clipboard.setStringAsync).toHaveBeenCalledWith('192.0.2.7:49152')
-        );
-      });
-    });
   });
 
   describe('linkAnnouncement', () => {

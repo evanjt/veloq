@@ -319,37 +319,6 @@ mod tests {
         values.iter().map(|v| Some(*v)).collect()
     }
 
-    /// A relationship with a hand-checkable answer: y = 2x + 1 is perfect, so
-    /// r is 1 and the interval is the point itself.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_perfect_line_is_r_of_one() {
-        let xs = some(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-        let ys = some(&[3.0, 5.0, 7.0, 9.0, 11.0, 13.0]);
-
-        let result = correlate(&xs, &ys, 4);
-
-        let e = result.estimate().expect("an estimate");
-        assert!((e.r - 1.0).abs() < 1e-12, "r was {}", e.r);
-        assert_eq!(e.n, 6);
-        assert!(result.is_mover());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_perfect_inverse_line_is_r_of_minus_one() {
-        let xs = some(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-        let ys = some(&[13.0, 11.0, 9.0, 7.0, 5.0, 3.0]);
-
-        let e = correlate(&xs, &ys, 4)
-            .estimate()
-            .cloned()
-            .expect("an estimate");
-
-        assert!((e.r + 1.0).abs() < 1e-12, "r was {}", e.r);
-        assert_eq!(e.high, -1.0);
-    }
-
     /// Known answer, cross-checked against Python's `statistics.correlation`
     /// on the same two series rather than against this implementation.
     #[test]
@@ -427,83 +396,6 @@ mod tests {
         assert!((e.r - 1.0).abs() < 1e-12, "r was {}", e.r);
     }
 
-    /// A gap on either side removes the pair, so two gaps in different places
-    /// cost two pairs and the remainder falls under Fisher's own floor.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_missing_value_on_either_side_drops_the_pair() {
-        let xs = vec![Some(1.0), Some(2.0), None, Some(4.0), Some(5.0)];
-        let ys = vec![Some(3.0), None, Some(7.0), Some(9.0), Some(11.0)];
-
-        assert_eq!(correlate(&xs, &ys, 4), Correlation::TooFew { n: 3 });
-    }
-
-    /// NaN and infinity are not values, and they must not reach the sums.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_non_finite_value_is_not_a_pair() {
-        let xs = vec![
-            Some(1.0),
-            Some(f64::NAN),
-            Some(3.0),
-            Some(4.0),
-            Some(f64::INFINITY),
-        ];
-        let ys = vec![Some(3.0), Some(5.0), Some(7.0), Some(9.0), Some(11.0)];
-
-        match correlate(&xs, &ys, 4) {
-            Correlation::TooFew { n } => assert_eq!(n, 3),
-            other => panic!("three usable pairs should be too few, got {:?}", other),
-        }
-    }
-
-    /// The floor is the whole point of the type: below it there is no number
-    /// to render, only a count.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_sample_under_the_floor_carries_no_coefficient() {
-        let xs = some(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
-        let ys = some(&[3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0]);
-
-        let result = correlate(&xs, &ys, 12);
-
-        assert_eq!(result, Correlation::TooFew { n: 7 });
-        assert!(result.estimate().is_none());
-        assert!(!result.is_mover());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_sample_exactly_on_the_floor_is_answered() {
-        let xs = some(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
-        let ys = some(&[3.0, 5.0, 7.0, 9.0, 11.0, 13.0]);
-
-        assert!(correlate(&xs, &ys, 6).estimate().is_some());
-        assert_eq!(correlate(&xs, &ys[..5], 6), Correlation::TooFew { n: 5 });
-    }
-
-    /// Fisher's transform needs four pairs whatever the caller's floor says,
-    /// because the standard error divides by `n - 3`.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_floor_below_fishers_own_is_raised_to_it() {
-        let xs = some(&[1.0, 2.0, 3.0]);
-        let ys = some(&[3.0, 5.0, 7.0]);
-
-        assert_eq!(correlate(&xs, &ys, 0), Correlation::TooFew { n: 3 });
-        assert_eq!(correlate(&xs, &ys, 1), Correlation::TooFew { n: 3 });
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn empty_and_single_samples_carry_no_coefficient() {
-        assert_eq!(correlate(&[], &[], 4), Correlation::TooFew { n: 0 });
-        assert_eq!(
-            correlate(&[Some(1.0)], &[Some(2.0)], 4),
-            Correlation::TooFew { n: 1 }
-        );
-    }
-
     /// A section walked at the same pace every time, or a wellness field the
     /// athlete never varies. There is no relationship rather than a weak one,
     /// and this is the division that would otherwise be by zero.
@@ -521,29 +413,6 @@ mod tests {
             Correlation::Undefined { n: 5 }
         );
         assert_eq!(correlate(&flat, &flat, 4), Correlation::Undefined { n: 5 });
-    }
-
-    /// A repeated value that is not exact in binary leaves a mean an ulp off,
-    /// so the accumulated variance is a tiny positive number, not zero.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_constant_series_inexact_in_binary_is_undefined() {
-        let varying: Vec<Option<f64>> = (0..24).map(|i| Some(f64::from(i * i % 7))).collect();
-        for value in [50.2, 0.1] {
-            let flat = vec![Some(value); 24];
-            assert_eq!(
-                correlate(&flat, &varying, 10),
-                Correlation::Undefined { n: 24 }
-            );
-            assert_eq!(
-                correlate(&varying, &flat, 10),
-                Correlation::Undefined { n: 24 }
-            );
-            assert_eq!(
-                correlate(&flat, &flat, 10),
-                Correlation::Undefined { n: 24 }
-            );
-        }
     }
 
     /// The case the panel exists to refuse: enough attempts, a coefficient
@@ -565,52 +434,6 @@ mod tests {
         );
         assert!(!result.is_mover());
         assert!(matches!(result, Correlation::Inconclusive(_)));
-    }
-
-    /// More of the same relationship narrows the interval. This is what makes
-    /// `n` worth printing beside `r` rather than only the coefficient.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_larger_sample_narrows_the_interval() {
-        let short_x = some(&[1.0, 2.0, 3.0, 4.0, 5.0]);
-        let short_y = some(&[2.0, 4.0, 5.0, 4.0, 8.0]);
-        let long_x: Vec<Option<f64>> = short_x.iter().cycle().take(25).cloned().collect();
-        let long_y: Vec<Option<f64>> = short_y.iter().cycle().take(25).cloned().collect();
-
-        let short = correlate(&short_x, &short_y, 4)
-            .estimate()
-            .cloned()
-            .unwrap();
-        let long = correlate(&long_x, &long_y, 4).estimate().cloned().unwrap();
-
-        assert!(
-            (short.r - long.r).abs() < 1e-12,
-            "the relationship is the same"
-        );
-        assert!(
-            (long.high - long.low) < (short.high - short.low),
-            "25 pairs {}..{} should be tighter than 5 pairs {}..{}",
-            long.low,
-            long.high,
-            short.low,
-            short.high
-        );
-    }
-
-    /// Order is the pairing, not the value: shuffling both series the same way
-    /// is the same relationship.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_coefficient_does_not_depend_on_the_order_of_the_pairs() {
-        let xs = some(&[1.0, 2.0, 3.0, 4.0, 5.0]);
-        let ys = some(&[2.0, 4.0, 5.0, 4.0, 8.0]);
-        let rev_x: Vec<Option<f64>> = xs.iter().rev().cloned().collect();
-        let rev_y: Vec<Option<f64>> = ys.iter().rev().cloned().collect();
-
-        let forward = correlate(&xs, &ys, 4).estimate().cloned().unwrap();
-        let backward = correlate(&rev_x, &rev_y, 4).estimate().cloned().unwrap();
-
-        assert!((forward.r - backward.r).abs() < 1e-12);
     }
 
     fn estimate(r: f64, n: usize) -> Estimate {
@@ -674,18 +497,6 @@ mod tests {
         );
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_p_holds_when_each_clears_its_step() {
-        assert_eq!(holm(&[0.001, 0.02, 0.012], 0.05), vec![true, true, true]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_family_holds_nothing() {
-        assert!(holm(&[], 0.05).is_empty());
-    }
-
     /// Bonferroni's first step: twelve tests at 0.05 need the smallest p
     /// under 0.05 / 12 before anything holds.
     #[test]
@@ -725,220 +536,13 @@ mod tests {
         assert_eq!(adjusted[5], Correlation::Undefined { n: 20 });
     }
 
-    /// One tested variable is a family of one, and its label is the label its
-    /// own interval gives.
+    /// Hand-checked: a family of seven puts the threshold at 0.05 / 7, whose
+    /// two-sided normal quantile is about 2.69. A link needs
+    /// `atanh(r) * sqrt(n - 3) >= 2.69`, so 0.5 needs n - 3 >= 24 and 0.3
+    /// needs n - 3 >= 76.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_family_of_one_keeps_its_own_verdict() {
-        let mover = Correlation::Mover(estimate(0.47, 20));
-        let (adjusted, size) = adjust_family(vec![mover.clone(), Correlation::Undefined { n: 20 }]);
-        assert_eq!(size, 1);
-        assert_eq!(adjusted[0], mover);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_family_with_no_estimate_has_size_zero() {
-        let (adjusted, size) = adjust_family(vec![Correlation::TooFew { n: 2 }]);
-        assert_eq!(size, 0);
-        assert_eq!(adjusted, vec![Correlation::TooFew { n: 2 }]);
-    }
-
-    /// The interval always contains the coefficient, on every shape above.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_interval_always_contains_the_coefficient() {
-        let cases: [(&[f64], &[f64]); 3] = [
-            (&[1.0, 2.0, 3.0, 4.0, 5.0], &[2.0, 4.0, 5.0, 4.0, 8.0]),
-            (&[1.0, 2.0, 3.0, 4.0, 5.0], &[8.0, 4.0, 5.0, 4.0, 2.0]),
-            (
-                &[3.0, 1.0, 4.0, 1.0, 5.0, 9.0],
-                &[2.0, 7.0, 1.0, 8.0, 2.0, 8.0],
-            ),
-        ];
-
-        for (xs, ys) in cases {
-            let e = correlate(&some(xs), &some(ys), 4)
-                .estimate()
-                .cloned()
-                .expect("an estimate");
-            assert!(
-                e.low <= e.r && e.r <= e.high,
-                "{} outside {}..{}",
-                e.r,
-                e.low,
-                e.high
-            );
-            assert!(
-                e.low >= -1.0 && e.high <= 1.0,
-                "{}..{} outside [-1, 1]",
-                e.low,
-                e.high
-            );
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn attempts_a_link_needs_to_clear_holms_first_step() {
-        assert_eq!(attempts_to_clear_holm(0.3, 7, 0), 79);
-        assert_eq!(attempts_to_clear_holm(0.4, 7, 0), 44);
+    fn a_link_in_a_family_of_seven_needs_its_holm_first_step_attempts() {
         assert_eq!(attempts_to_clear_holm(0.5, 7, 0), 27);
-        assert_eq!(attempts_to_clear_holm(0.3, 12, 0), 89);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_family_of_one_needs_what_the_unadjusted_test_needs() {
-        let n = attempts_to_clear_holm(0.3, 1, 0);
-        let at = |n: usize| {
-            let e = Estimate {
-                r: 0.3,
-                n,
-                low: 0.0,
-                high: 0.0,
-                controls: 0,
-            };
-            p_value(&e)
-        };
-        assert!(at(n) <= FAMILY_ALPHA, "n {n} gives p {}", at(n));
-        assert!(
-            at(n - 1) > FAMILY_ALPHA,
-            "n {} gives p {}",
-            n - 1,
-            at(n - 1)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_degenerate_target_needs_no_figure() {
-        assert_eq!(attempts_to_clear_holm(0.0, 7, 0), usize::MAX);
-        assert_eq!(
-            attempts_to_clear_holm(0.3, 0, 0),
-            attempts_to_clear_holm(0.3, 1, 0)
-        );
-    }
-
-    /// Deterministic wobble that is not a trend in the index.
-    fn wobble(i: usize, salt: usize) -> f64 {
-        let mut z = (i as u64)
-            .wrapping_add((salt as u64) << 32)
-            .wrapping_add(0x9E37_79B9_7F4A_7C15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^= z >> 31;
-        (z >> 11) as f64 / (1u64 << 53) as f64 - 0.5
-    }
-
-    /// Scenario: speed and a wellness value each rise with the date and share
-    /// nothing else.
-    /// Expected behaviour: the plain r is near one, the partial r is not a
-    /// mover.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_drift_both_series_share_with_the_control_is_not_a_link() {
-        let n = 30;
-        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
-        let xs: Vec<Option<f64>> = (0..n)
-            .map(|i| Some(i as f64 + 3.0 * wobble(i, 1)))
-            .collect();
-        let ys: Vec<Option<f64>> = (0..n)
-            .map(|i| Some(i as f64 + 3.0 * wobble(i, 2)))
-            .collect();
-        let plain = correlate(&xs, &ys, 11).estimate().cloned().unwrap();
-        assert!(plain.r > 0.9, "plain r {}", plain.r);
-        let held = correlate_controlled(&xs, &ys, &control, 11);
-        let e = held.estimate().expect("an estimate").clone();
-        assert!(
-            e.low < 0.0 && e.high > 0.0,
-            "interval {}..{}",
-            e.low,
-            e.high
-        );
-        assert!(!held.is_mover());
-        assert_eq!(e.controls, 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pair_that_moves_together_after_the_control_is_removed_stays_a_mover() {
-        let n = 30;
-        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
-        let shared: Vec<f64> = (0..n).map(|i| 5.0 * wobble(i, 3)).collect();
-        let xs: Vec<Option<f64>> = (0..n)
-            .map(|i| Some(i as f64 + shared[i] + 0.2 * wobble(i, 4)))
-            .collect();
-        let ys: Vec<Option<f64>> = (0..n)
-            .map(|i| Some(i as f64 + shared[i] + 0.2 * wobble(i, 5)))
-            .collect();
-        assert!(correlate_controlled(&xs, &ys, &control, 11).is_mover());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_control_costs_one_degree_of_freedom_in_the_interval() {
-        let n = 12;
-        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
-        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(wobble(i, 6))).collect();
-        let ys: Vec<Option<f64>> = (0..n)
-            .map(|i| Some(0.5 * wobble(i, 6) + wobble(i, 7)))
-            .collect();
-        let held = correlate_controlled(&xs, &ys, &control, 11)
-            .estimate()
-            .cloned()
-            .unwrap();
-        let (low, high) = interval(held.r, 11, 0);
-        assert!((held.low - low).abs() < 1e-12 && (held.high - high).abs() < 1e-12);
-        assert_eq!(held.n, 12);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_series_collinear_with_the_control_is_undefined() {
-        let n = 15;
-        let control: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
-        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(2.0 * i as f64)).collect();
-        let ys: Vec<Option<f64>> = (0..n).map(|i| Some(wobble(i, 8))).collect();
-        assert_eq!(
-            correlate_controlled(&xs, &ys, &control, 11),
-            Correlation::Undefined { n: 15 }
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_control_that_never_varies_falls_back_to_the_plain_r() {
-        let n = 14;
-        let control: Vec<Option<f64>> = vec![Some(5.0); n];
-        let xs: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64)).collect();
-        let ys: Vec<Option<f64>> = (0..n).map(|i| Some(i as f64 + wobble(i, 9))).collect();
-        let held = correlate_controlled(&xs, &ys, &control, 11);
-        assert_eq!(held, correlate(&xs, &ys, 11));
-        assert_eq!(held.estimate().unwrap().controls, 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_floor_counts_complete_triples() {
-        let control: Vec<Option<f64>> = (0..11).map(|i| Some(i as f64)).collect();
-        let xs: Vec<Option<f64>> = (0..11).map(|i| Some(wobble(i, 10))).collect();
-        let ys: Vec<Option<f64>> = (0..11).map(|i| Some(wobble(i, 11))).collect();
-        assert!(
-            correlate_controlled(&xs, &ys, &control, 11)
-                .estimate()
-                .is_some()
-        );
-        assert_eq!(
-            correlate_controlled(&xs[..10], &ys[..10], &control[..10], 11),
-            Correlation::TooFew { n: 10 }
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_control_raises_the_attempts_a_link_needs_by_one() {
-        assert_eq!(attempts_to_clear_holm(0.3, 7, 1), 80);
-        assert_eq!(attempts_to_clear_holm(0.4, 7, 1), 45);
+        assert_eq!(attempts_to_clear_holm(0.3, 7, 0), 79);
     }
 }

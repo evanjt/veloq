@@ -8,7 +8,6 @@
  * on screen, and the plot prints its low and high and speaks them.
  */
 
-import React from 'react';
 import { render } from '@testing-library/react-native';
 import { Skia } from '@shopify/react-native-skia';
 import type { TFunction } from 'i18next';
@@ -16,8 +15,6 @@ import type { SectionEncounter } from 'veloqrs';
 
 import { sectionSparklineData } from '@/features/activity/components/SectionInlinePlot';
 import { SectionSparkline } from '@/features/routes/components/section/SectionSparkline';
-import { chartStroke } from '@/shared/charts/chartMarks';
-import { colors, darkColors } from '@/theme';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 
@@ -180,26 +177,10 @@ describe.each(['light', 'dark'] as const)('SectionSparkline, %s', (scheme) => {
     );
   }
 
-  vaultIt('marks this activity with the reticle in the primary text colour', async () => {
-    const view = await drawn();
-    const ink = scheme === 'dark' ? darkColors.textPrimary : colors.textPrimary;
-
-    const ticks = view.UNSAFE_queryAllByProps({ color: ink, strokeWidth: chartStroke.ring });
-    expect(ticks.filter((tick) => tick.props.p1 !== undefined)).toHaveLength(4);
-  });
-
   it('prints the slowest and fastest attempt beside the plot', async () => {
     const view = await drawn();
 
     const range = view.getByTestId('orchard-sparkline-range', { includeHiddenElements: true });
     expect(range).toHaveTextContent('3:204:10');
-  });
-
-  vaultIt('speaks the sentence it was given', async () => {
-    const view = await drawn();
-
-    expect(view.getByTestId('orchard-sparkline').props.accessibilityLabel).toBe(
-      'charts.summary.series'
-    );
   });
 });

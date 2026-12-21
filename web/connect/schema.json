@@ -11433,6 +11433,11 @@
           "type": "number",
           "description": "Files of a format the import does not read.",
           "unit": "count"
+        },
+        "wellnessDays": {
+          "type": "number",
+          "description": "The days of wellness stored from the collection's export files.",
+          "unit": "count"
         }
       },
       "required": [
@@ -11450,7 +11455,8 @@
         "possibleDuplicates",
         "failed",
         "failures",
-        "skipped"
+        "skipped",
+        "wellnessDays"
       ],
       "additionalProperties": false,
       "description": "What an import did, in one read, for a run that has walked any entry."
@@ -11684,6 +11690,11 @@
             "$ref": "#/$defs/FfiImportRefusal"
           },
           "description": "The refused files by reason, the commonest first."
+        },
+        "wellnessDays": {
+          "type": "number",
+          "description": "The days of wellness the collection's export files hold.",
+          "unit": "count"
         }
       },
       "required": [
@@ -11698,7 +11709,8 @@
         "sports",
         "years",
         "undated",
-        "refusals"
+        "refusals",
+        "wellnessDays"
       ],
       "additionalProperties": false,
       "description": "What importing a scanned collection would do, in one read."

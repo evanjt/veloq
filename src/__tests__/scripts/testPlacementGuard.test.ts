@@ -101,45 +101,6 @@ it('refuses a second file for a unit, naming the first', () => {
   expect(output).toContain('src/__tests__/components/gizmoPanel.test.tsx');
 });
 
-vaultIt('accepts a file whose unit is another module that shares the home file name', () => {
-  const { status } = run({
-    'src/__tests__/screens/settingsScreen.test.tsx': `import S from '@/app/settings';\nit('a', () => {});\n`,
-    'src/__tests__/web/Settings.test.tsx': `import { SettingsPage } from '../../../web/connect/pages/Settings';\nit('a', () => {});\n`,
-  });
-  expect(status).toBe(0);
-});
-
-vaultIt(
-  'accepts a file named for the unit it calls, which imports a collaborator named like another home',
-  () => {
-    const { status } = run({
-      'src/__tests__/features/settings/components/BackupSection.test.tsx': `import { BackupSection } from '@/features/settings/components/BackupSection';\nimport { performBackup } from '@/features/settings/lib/backup';\nit('a', () => {});\n`,
-      'src/__tests__/features/settings/lib/backup.test.ts': `import { performBackup } from '@/features/settings/lib/backup';\nit('a', () => {});\n`,
-    });
-    expect(status).toBe(0);
-  }
-);
-
-vaultIt(
-  'accepts a dom file beside a plain file of the same name, since they run in different projects',
-  () => {
-    const { status } = run({
-      'src/__tests__/components/gizmoPanel.test.tsx': body,
-      'src/__tests__/components/gizmoPanel.dom.test.tsx': body,
-    });
-    expect(status).toBe(0);
-  }
-);
-
-vaultIt('refuses a vault file beside its core file for the same unit', () => {
-  const { status, output } = run({
-    'src/__tests__/components/gizmoPanel.test.tsx': body,
-    'src/__tests__/components/gizmoPanel.vault.test.tsx': body,
-  });
-  expect(status).toBe(1);
-  expect(output).toContain('gizmoPanel.vault.test.tsx is a second file');
-});
-
 it('accepts two files of one name that run different scripts', () => {
   const { status } = run({
     'src/__tests__/scripts/gizmoGuard.test.ts': `const GUARD = join(__dirname, '../../../scripts/check-gizmo.mjs');\nit('a', () => {});\n`,

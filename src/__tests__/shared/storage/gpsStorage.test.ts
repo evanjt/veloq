@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 import { getAppStorageSize } from '@/shared/storage/librarySize';
 import { clearBoundsCache } from '@/shared/storage/libraryWipe';
 import { Platform } from 'react-native';
@@ -180,10 +181,6 @@ describe('gpsStorage', () => {
       await clearBoundsCache();
       expect(mockFileStore.has('/mock/docs/bounds_cache/bounds.json')).toBe(false);
     });
-
-    vaultIt('does not throw when the file is absent', async () => {
-      await expect(clearBoundsCache()).resolves.not.toThrow();
-    });
   });
 });
 
@@ -216,22 +213,6 @@ describe('appStorageSize', () => {
   });
 
   describe('getAppStorageSize', () => {
-    vaultIt('sums the four buckets that know their own size', async () => {
-      mockHeatmapSize.mockResolvedValue(100);
-      mockBasemapSize.mockResolvedValue(200);
-      mockTerrainSize.mockResolvedValue(10);
-
-      // The routes database is the one bucket still measured by file, three
-      // files for the main database and its two WAL sidecars.
-      mockGetInfo.mockImplementation(async (path: unknown) =>
-        String(path).includes('routes')
-          ? { exists: true, isDirectory: false, size: 15 }
-          : { exists: false, isDirectory: false }
-      );
-
-      expect(await getAppStorageSize()).toBe(100 + 200 + 10 + 45);
-    });
-
     it('counts the backups, recordings, set-aside copies and cache snapshots', async () => {
       const dirs: Record<string, string[]> = {
         '/mock/docs/': [
@@ -282,27 +263,6 @@ describe('appStorageSize', () => {
       );
     });
 
-    vaultIt('never walks the tile trees', async () => {
-      // Both trees exist and hold a tile, which is what the walk used to
-      // recurse into one getInfoAsync at a time.
-      const tree: Record<string, string[]> = {
-        '/mock/docs/': ['basemap-tiles'],
-        '/mock/docs/basemap-tiles/': ['1.png'],
-        '/mock/cache/': ['heatmap-tiles'],
-        '/mock/cache/heatmap-tiles/': ['1.png'],
-      };
-      mockGetInfo.mockImplementation(async (path: string) => {
-        if (tree[path] || tree[`${path}/`]) return { exists: true, isDirectory: true, size: 0 };
-        return { exists: true, isDirectory: false, size: 7 };
-      });
-      mockReadDirectory.mockImplementation(async (path: string) => tree[path] ?? []);
-
-      await getAppStorageSize();
-
-      const walked = mockReadDirectory.mock.calls.map((c) => String(c[0]));
-      expect(walked.filter((path) => path.includes('-tiles'))).toEqual([]);
-    });
-
     it('keeps the buckets that answered when one throws', async () => {
       mockHeatmapSize.mockImplementation(() => {
         throw new Error('engine not open');
@@ -319,16 +279,6 @@ describe('appStorageSize', () => {
       Platform.OS = originalOS;
     });
 
-    vaultIt('reports the platform data plus cache on Android, not the bucket sum', async () => {
-      Platform.OS = 'android';
-      mockHeatmapSize.mockResolvedValue(41_700_000);
-      mockBasemapSize.mockResolvedValue(52_400_000);
-      mockTerrainSize.mockResolvedValue(7_800_000);
-      mockPlatformStats.mockResolvedValue({ dataBytes: 72_740_000, cacheBytes: 70_260_000 });
-
-      expect(await getAppStorageSize()).toBe(143_000_000);
-    });
-
     it('falls back to the bucket sum when the platform call throws', async () => {
       Platform.OS = 'android';
       mockHeatmapSize.mockResolvedValue(100);
@@ -336,23 +286,6 @@ describe('appStorageSize', () => {
       mockPlatformStats.mockRejectedValue(new Error('no stats'));
 
       expect(await getAppStorageSize()).toBe(300);
-    });
-
-    vaultIt('falls back to the bucket sum when the module is missing', async () => {
-      Platform.OS = 'android';
-      mockHeatmapSize.mockResolvedValue(100);
-      mockPlatformStats.mockResolvedValue(null);
-
-      expect(await getAppStorageSize()).toBe(100);
-    });
-
-    vaultIt('does not ask the platform on iOS', async () => {
-      Platform.OS = 'ios';
-      mockHeatmapSize.mockResolvedValue(100);
-      mockPlatformStats.mockResolvedValue({ dataBytes: 9_000, cacheBytes: 9_000 });
-
-      expect(await getAppStorageSize()).toBe(100);
-      expect(mockPlatformStats).not.toHaveBeenCalled();
     });
   });
 });

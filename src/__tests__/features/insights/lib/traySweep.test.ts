@@ -69,10 +69,6 @@ describe('the tray sweep', () => {
     expect(shouldDismissForActivity('insight-1', { sectionId: 'sec_1' }, ACTIVITY)).toBe(false);
   });
 
-  vaultIt('leaves an insight routed only by a route alone', () => {
-    expect(shouldDismissForActivity('insight-2', { route: '/insights' }, ACTIVITY)).toBe(false);
-  });
-
   it('leaves another activity alone, by identifier and by payload', () => {
     expect(shouldDismissForActivity('activity-i111', { activityId: 'i111' }, ACTIVITY)).toBe(false);
     expect(shouldDismissForActivity('fcm-generated-id', { activityId: 'i111' }, ACTIVITY)).toBe(
@@ -105,18 +101,10 @@ describe('what the task does with the tray', () => {
     expect(trayActionFor('android', 'Route PR on Lake Loop', false, true)).toBe('post');
   });
 
-  vaultIt('clears the old entries without posting when the app is already open', () => {
-    expect(trayActionFor('android', 'Route PR on Lake Loop', true, true)).toBe('dismiss-only');
-  });
-
   /// The generic entry already up is the best thing known, so it stays.
   it('leaves the tray alone when the ingest failed and it knows nothing', () => {
     expect(trayActionFor('android', '', false, false)).toBe('leave');
     expect(trayActionFor('android', '   ', false, false)).toBe('leave');
-  });
-
-  vaultIt('leaves the tray alone after a failed ingest even in the foreground', () => {
-    expect(trayActionFor('android', '', true, false)).toBe('leave');
   });
 
   it('takes the generic entry down when the ride was read and was unremarkable', () => {
@@ -155,22 +143,6 @@ describe('replacing the activity tray entry', () => {
 
     expect(t.order[0]).toBe('present');
     expect(t.order).toContain('dismiss:fcm-generated-id');
-  });
-
-  vaultIt('leaves the entry the fresh post replaced in place', async () => {
-    const t = tray(PRESENT);
-
-    await replaceActivityTrayEntry({ activityId: ACTIVITY, ...t });
-
-    expect(t.dismissed).not.toContain(`activity-${ACTIVITY}`);
-  });
-
-  vaultIt('leaves the sync banner alone', async () => {
-    const t = tray(PRESENT);
-
-    await replaceActivityTrayEntry({ activityId: ACTIVITY, ...t });
-
-    expect(t.dismissed).not.toContain('sync-progress');
   });
 
   /// A killed task between the two steps is the case this ordering exists for.

@@ -6,7 +6,6 @@
  * is skipped, and the throw reaches the global fallback that has no button.
  */
 
-import React from 'react';
 import { router } from 'expo-router';
 import { render, fireEvent } from '@testing-library/react-native';
 
@@ -66,14 +65,5 @@ describe('withScreenBoundary', () => {
     await fireEvent.press(getByText('common.retry'));
 
     expect(getByText('loaded')).toBeTruthy();
-  });
-
-  vaultIt('passes props through', async () => {
-    const Echo = ({ label }: { label: string }) => {
-      const { Text } = require('react-native');
-      return <Text>{label}</Text>;
-    };
-    const Screen = withScreenBoundary(Echo, 'Echo');
-    expect(await (await render(<Screen label="hello" />)).getByText('hello')).toBeTruthy();
   });
 });

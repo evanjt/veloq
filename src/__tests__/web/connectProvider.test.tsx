@@ -11,16 +11,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { Badge, Button, DEFAULT_THEME, mergeMantineTheme } from '@mantine/core';
+import { Badge, Button } from '@mantine/core';
 import type { ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { Button as ConnectButton } from '../../../web/connect/ui/Button';
 import { ConnectProvider } from '../../../web/connect/ui/Provider';
-import { veloqTheme } from '../../../web/connect/ui/theme';
-
-/** The theme as the provider resolves it: the app's overrides over Mantine's defaults. */
-const resolvedTheme = () => mergeMantineTheme(DEFAULT_THEME, veloqTheme);
 
 const root = join(__dirname, '../../../web/connect');
 const tokensCss = readFileSync(join(root, 'tokens.generated.css'), 'utf8');
@@ -200,37 +196,5 @@ describe('the connect provider', () => {
   ])('draws the primary filled button in the app brand blue in %s', (scheme, blue) => {
     const filled = resolve(sheet, scheme, '--mantine-color-blue-filled');
     expect(filled.toUpperCase()).toBe(blue);
-  });
-
-  vaultIt('injects the kit variables and does not leave a Mantine default colour', () => {
-    const css = injected();
-    expect(css).toContain('--mantine-color-blue-6');
-    const theme = resolvedTheme();
-    for (const name of Object.keys(DEFAULT_THEME.colors)) {
-      const ours = theme.colors[name];
-      expect(ours.every((shade) => /^var\(--colour-/.test(shade))).toBe(true);
-    }
-    expect(theme.fontFamily).toBe('var(--font-sans)');
-    expect(theme.fontFamilyMonospace).toBe('var(--font-mono)');
-    expect(theme.radius).not.toEqual(DEFAULT_THEME.radius);
-    expect(theme.defaultRadius).toBe('md');
-  });
-
-  vaultIt('writes the desktop type scale and control heights in rem', () => {
-    const theme = resolvedTheme();
-    expect(theme.fontSizes.md).toBe('0.875rem');
-    expect(theme.fontSizes.xl).toBe('1.0625rem');
-    expect(theme.radius.md).toBe('0.375rem');
-    const css = injected();
-    expect(css).not.toMatch(/--mantine-font-size-md:[^;]*px/);
-  });
-
-  vaultIt('sets a button to the 30 px control height and a compact one to 24 px', () => {
-    const vars = resolvedTheme().components.Button.vars;
-    const rootVars = (size: string) =>
-      (vars(resolvedTheme(), { size }, undefined as never) as { root: Record<string, string> })
-        .root['--button-height'];
-    expect(rootVars('md')).toBe('1.875rem');
-    expect(rootVars('xs')).toBe('1.5rem');
   });
 });

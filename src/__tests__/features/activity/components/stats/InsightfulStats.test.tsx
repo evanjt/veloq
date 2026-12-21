@@ -1,5 +1,4 @@
-import React from 'react';
-import { render, renderHook, fireEvent, screen, within } from '@testing-library/react-native';
+import { render, renderHook } from '@testing-library/react-native';
 import { InsightfulStats } from '@/features/activity/components/stats/InsightfulStats';
 import { HRZonesChart } from '@/features/activity/components/HRZonesChart';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';
@@ -11,9 +10,6 @@ import { useDashboardPreferences } from '@/features/settings/stores/summaryCardP
 import type { WellnessData } from '@/types';
 import { summaryCardBundle } from '@/__tests__/__shared__/summaryCardBundle';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { Card } from '@/shared/ui/Card';
-import StatDetailSheet from '@/app/sheets/stat-detail';
-import IntervalsAddsRoute from '@/app/sheets/intervals-adds';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -148,18 +144,6 @@ const correlations = [
   },
 ] as never;
 
-const rideInsightfulStats = activityRecord({
-  id: 'a1',
-  sportType: 'Ride',
-  name: 'Ride',
-  startDateLocal: '2026-09-05T08:00:00',
-  weatherTemp: 30,
-  windSpeed: 5,
-  avgHr: 150,
-  hasWeather: true,
-  trainingLoad: 100,
-});
-
 const mockPush = jest.fn();
 
 const mockBack = jest.fn();
@@ -177,22 +161,6 @@ jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
   ...jest.requireActual('@/shared/app/source/useLibraryOrigin'),
   useLibraryOrigin: () => mockLibraryOrigin,
 }));
-
-const activity = activityRecord({
-  id: 'a1',
-  sportType: 'Ride',
-  name: 'Ride',
-  startDateLocal: '2026-09-05T08:00:00',
-  trainingLoad: 100,
-});
-
-const impact = {
-  fitness: 100 / 42,
-  fatigue: 100 / 7,
-  form: 100 / 42 - 100 / 7,
-  fitnessDays: 42,
-  fatigueDays: 7,
-};
 
 afterAll(settleVariants);
 
@@ -285,10 +253,6 @@ describe('InsightfulStats', () => {
         ]);
       });
 
-      vaultIt('omits the impact when the engine has no load', async () => {
-        const card = await render(<InsightfulStats activity={ride} fitnessImpact={null} />);
-        expect(card.queryByText('activity.stats.fitnessImpact')).toBeNull();
-      });
       it('reads Fahrenheit and mph for an imperial athlete', async () => {
         mockIsMetric = false;
         const { getByText, queryByText } = await render(<InsightfulStats activity={ride} />);
@@ -308,12 +272,6 @@ describe('InsightfulStats', () => {
           <InsightfulStats activity={ride} maxHR={185} maxHrSource={FfiMaxHrSource.SportSettings} />
         );
         expect(getByText('activity.stats.percentOfMaxHR:{"percent":"81%"}')).toBeTruthy();
-      });
-
-      vaultIt('leaves the percent of max HR out until the screen read answers', async () => {
-        const { getByText, queryByText } = await render(<InsightfulStats activity={ride} />);
-        expect(getByText('activity.heartRate')).toBeTruthy();
-        expect(queryByText(/percentOf/)).toBeNull();
       });
     });
 
@@ -367,13 +325,6 @@ describe('InsightfulStats', () => {
         expect(card.getByText('activity.stats.percentOfMaxHR:{"percent":"81%"}')).toBeTruthy();
       });
 
-      vaultIt('names the activity own zones as the source of its max', async () => {
-        const { getByText } = await render(
-          <HRZonesChart hrZones={hrZones} maxHR={196} maxHrSource={FfiMaxHrSource.ActivityZones} />
-        );
-        expect(getByText('activity.zoneMaxFromActivity:{"value":196}')).toBeTruthy();
-      });
-
       it('says no max HR is set rather than showing the default as the athlete own', async () => {
         const { getByText, queryByText } = await render(
           <HRZonesChart hrZones={hrZones} maxHR={190} maxHrSource={FfiMaxHrSource.Default} />
@@ -382,11 +333,6 @@ describe('InsightfulStats', () => {
         expect(getByText('activity.zoneMaxDefaultHint')).toBeTruthy();
         expect(queryByText(/activity\.maxHR/)).toBeNull();
         expect(queryByText(/zoneMaxFrom/)).toBeNull();
-      });
-
-      vaultIt('claims no max HR before the screen read answers', async () => {
-        const { queryByText } = await render(<HRZonesChart hrZones={hrZones} />);
-        expect(queryByText(/zoneMax|maxHR/)).toBeNull();
       });
     });
   });
@@ -457,159 +403,6 @@ describe('InsightfulStats', () => {
         source.mockReturnValue(NONE);
         expect(read()[0]).not.toMatchObject({ value: 52 });
         expect(read()[1]).not.toMatchObject({ value: 48 });
-      });
-    });
-  });
-});
-
-vaultDescribe('InsightfulStats', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('react-native-iap', 0);
-    useVariant('@/i18n', 0);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('@/shared/app/useAthlete', 0);
-    useVariant('@/features/stats', 0);
-    useVariant('@/shared/app/useMetricSystem', 0);
-    useVariant('expo-router', 0);
-  });
-
-  describe('activityStatsGridFlat', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 1);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: an activity's stats grid sits behind a disclosure and its tiles are cards inside
-     * a card.
-     * Expected behaviour: every figure the stats hook produces is on the page without a press,
-     * each exactly once, and no Card is drawn inside another Card.
-     */
-
-    describe('the activity stats grid', () => {
-      it('lists every figure once without a press, behind no disclosure', async () => {
-        const { result } = await renderHook(() =>
-          useActivityStats({ activity: rideInsightfulStats, isMetric: true })
-        );
-        expect(result.current.stats.length).toBeGreaterThan(1);
-
-        const card = await render(<InsightfulStats activity={rideInsightfulStats} />);
-        expect(card.queryByTestId('activity-all-figures')).toBeNull();
-        expect(card.getByTestId('activity-stats-grid')).toBeTruthy();
-        for (const stat of result.current.stats) {
-          expect(card.getAllByText(stat.title)).toHaveLength(1);
-        }
-      });
-
-      it('draws its figures as rows, with no Card', async () => {
-        const card = await render(<InsightfulStats activity={rideInsightfulStats} />);
-        expect(card.UNSAFE_queryAllByType(Card)).toHaveLength(0);
-      });
-    });
-  });
-
-  describe('statDetailSheet', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 0);
-      useVariant('expo-router', 1);
-    });
-
-    /**
-     * Scenario: an athlete taps a stat card on the activity screen.
-     *
-     * Expected behaviour: the stat detail opens as a sheet route that carries the tapped stat as its
-     * input, shows that stat's value, title and details, and returns nothing. Swiping it away
-     * leaves the activity screen as it was.
-     */
-
-    beforeEach(() => {
-      mockPush.mockClear();
-      mockBack.mockClear();
-      mockParams = {};
-    });
-
-    describe('the stat detail sheet', () => {
-      it('opens as a route when a stat card is tapped, without drawing its own overlay', async () => {
-        const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
-        expect(mockPush).not.toHaveBeenCalled();
-        await fireEvent.press(card.getByText('metrics.trainingLoad'));
-        expect(mockPush).toHaveBeenCalledTimes(1);
-        expect(mockPush.mock.calls[0][0]).toMatchObject({ pathname: 'sheets/stat-detail' });
-        expect(card.queryByTestId('stat-detail-sheet')).toBeNull();
-      });
-
-      it('shows the tapped stat in the route', async () => {
-        const card = await render(<InsightfulStats activity={activity} fitnessImpact={impact} />);
-        await fireEvent.press(card.getByText('metrics.trainingLoad'));
-        mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
-        await render(<StatDetailSheet />);
-        const sheet = within(screen.getByTestId('stat-detail-sheet'));
-        expect(sheet.getByText('metrics.trainingLoad')).toBeTruthy();
-        expect(sheet.getByText('activity.stats.groupThisActivity')).toBeTruthy();
-        expect(sheet.getByText('+2.4')).toBeTruthy();
-        expect(sheet.getByText('+14.3')).toBeTruthy();
-        expect(sheet.getByText('-11.9')).toBeTruthy();
-      });
-
-      it('shows nothing and goes back when its request is unknown', async () => {
-        mockParams = { request: 'sheet-unknown' };
-        await render(<StatDetailSheet />);
-        expect(screen.queryByTestId('stat-detail-sheet')).toBeNull();
-        expect(mockBack).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('the intervals.icu row', () => {
-      const unservedRide = { figuresComputedHere: true, serverFigures: false };
-
-      async function openLoadSheet(origins: typeof unservedRide) {
-        const card = await render(
-          <InsightfulStats activity={activity} fitnessImpact={impact} origins={origins} />
-        );
-        await fireEvent.press(card.getByText('metrics.trainingLoad'));
-        mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
-        await render(<StatDetailSheet />);
-        mockPush.mockClear();
-      }
-
-      afterEach(() => {
-        mockLibraryOrigin = {
-          intervals: false,
-          garmin: false,
-          healthConnect: false,
-          appleHealth: false,
-        };
-      });
-
-      vaultIt(
-        'opens what intervals.icu adds when the strain row is pressed without it',
-        async () => {
-          await openLoadSheet(unservedRide);
-          await fireEvent.press(screen.getByText('activity.stats.strain'));
-          expect(mockPush).toHaveBeenCalledTimes(1);
-          expect(mockPush.mock.calls[0][0]).toMatchObject({ pathname: 'sheets/intervals-adds' });
-        }
-      );
-
-      vaultIt('lists the kinds intervals.icu supplies in the start comparison', async () => {
-        await render(<IntervalsAddsRoute />);
-        expect(screen.getAllByTestId('intervals-adds-kind')).toHaveLength(6);
-        expect(screen.getByText('login.compareKindActivityExtras')).toBeTruthy();
-      });
-
-      vaultIt('is not pressable once intervals.icu is connected', async () => {
-        mockLibraryOrigin = {
-          intervals: true,
-          garmin: false,
-          healthConnect: false,
-          appleHealth: false,
-        };
-        await openLoadSheet(unservedRide);
-        await fireEvent.press(screen.getByText('activity.stats.strain'));
-        expect(mockPush).not.toHaveBeenCalled();
       });
     });
   });

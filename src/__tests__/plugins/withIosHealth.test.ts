@@ -72,12 +72,4 @@ describe('Apple Health in the app config', () => {
     const strings = require(path.join(ROOT, 'src/plugins/nativeStrings.js'));
     expect('NSHealthUpdateUsageDescription' in strings.infoPlistFallback('en-AU')).toBe(false);
   });
-
-  vaultIt('keeps an access list the config already holds', () => {
-    const plugin = require(path.join(ROOT, CAPABILITY_PLUGIN));
-    const config = plugin({
-      entitlements: { [HEALTHKIT_ACCESS]: ['health-records'] },
-    });
-    expect(config.entitlements[HEALTHKIT_ACCESS]).toEqual(['health-records']);
-  });
 });

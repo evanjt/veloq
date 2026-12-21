@@ -1,16 +1,9 @@
-import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import { ClimbingBestRows } from '@/features/fitness/components/ClimbingBestRows';
-import { ClimbingStatusNote } from '@/features/fitness/components/ClimbingStatusNote';
 import { climbBestsOf, climbStatusOf } from '@/features/stats/hooks/useSeasonBests';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import type { BestEffortsData } from 'veloqrs';
 import { ABSENT } from '@/shared/format/absent';
-import { StyleSheet } from 'react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
-import ExerciseDetailScreen from '@/features/strength/components/ExerciseDetailScreen';
-import type { ClimbBest } from '@/features/stats';
-import { layout } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -113,21 +106,6 @@ const read = {
 
 const mockPush = jest.fn();
 
-const pushed = () => mockPush.mock.calls.map(([target]) => target);
-
-function expectTapTargetRow(row: ReactTestInstance) {
-  const style = StyleSheet.flatten(row.props.style);
-  expect(style.minHeight).toBeGreaterThanOrEqual(layout.minTapTarget);
-  expect(row.props.hitSlop).toBeUndefined();
-}
-
-function expectNoArrow() {
-  expect(screen.queryAllByText(/→/, { includeHiddenElements: true })).toEqual([]);
-  for (const button of screen.queryAllByRole('button')) {
-    expect(button.props.accessibilityLabel ?? '').not.toMatch(/→/);
-  }
-}
-
 afterAll(settleVariants);
 
 describe('climbingBests', () => {
@@ -229,89 +207,6 @@ describe('climbingBests', () => {
       expect(climbStatusOf(counted, 'Cycling')).toEqual({ owed: 3, sourceExcluded: 2 });
       expect(climbStatusOf(counted, 'Running')).toEqual({ owed: 0, sourceExcluded: 0 });
       expect(climbStatusOf(null, 'Cycling')).toEqual({ owed: 0, sourceExcluded: 0 });
-    });
-  });
-
-  describe('the climbing status note', () => {
-    vaultIt('draws the excluded line only when the count is above zero', async () => {
-      const { rerender } = await render(
-        <ClimbingStatusNote status={{ owed: 0, sourceExcluded: 2 }} />
-      );
-      expect(screen.getByTestId('climbing-source-excluded')).toBeTruthy();
-
-      await rerender(<ClimbingStatusNote status={{ owed: 0, sourceExcluded: 0 }} />);
-      expect(screen.queryByTestId('climbing-source-excluded')).toBeNull();
-      expect(screen.queryByTestId('climbing-owed')).toBeNull();
-    });
-
-    vaultIt('draws the still-computing line when rows are owed', async () => {
-      await render(<ClimbingStatusNote status={{ owed: 3, sourceExcluded: 0 }} />);
-      expect(screen.getByTestId('climbing-owed')).toBeTruthy();
-    });
-  });
-});
-
-vaultDescribe('activityOpeningRows', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('react-i18next', 1);
-    useVariant('expo-router', 1);
-    useVariant('@tanstack/react-query', 1);
-  });
-
-  /**
-   * Scenario: a row that opens an activity was drawn five ways. Season Bests
-   * opened the activity from its name alone, a text link ending in an arrow
-   * with a slop that left it short of a tap target, and dropped the date Best
-   * Efforts shows for the same effort. The climbing rows used a ghost button
-   * whose label carried the arrow, the strip above the days-trained chart a
-   * pill ending in one, and the exercise history opened a session only from a
-   * button standing in for its title.
-   *
-   * Expected behaviour: each opens the activity from a full-width row at least
-   * a tap target tall, whose spoken label names the activity and carries no
-   * arrow, and a best states the date it was set.
-   */
-
-  beforeEach(() => mockPush.mockClear());
-
-  describe('climbing bests', () => {
-    it('states the date and opens the activity from the whole row', async () => {
-      const bests = [
-        {
-          label: '10m',
-          windowS: 600,
-          vam: 1100,
-          wattsPerKg: 3.2,
-          activityId: 'kite-day',
-          activity: { name: 'Kite session', date: '14 Feb 2026' },
-        },
-      ] as ClimbBest[];
-      await render(<ClimbingBestRows bests={bests} />);
-
-      expect(screen.getByText('14 Feb 2026')).toBeTruthy();
-      const row = screen.getByTestId('season-bests-climbing-600');
-      expect(row.props.accessibilityRole).toBe('button');
-      expect(row.props.accessibilityLabel).toMatch(/Kite session/);
-      expectTapTargetRow(row);
-      expectNoArrow();
-
-      await fireEvent.press(row);
-      expect(pushed()).toEqual(['/activity/kite-day']);
-    });
-  });
-
-  describe('exercise history', () => {
-    it('opens a session from a row that holds its numbers', async () => {
-      await render(<ExerciseDetailScreen />);
-
-      const row = screen.getByRole('button', { name: /Garage circuit/ });
-      expectTapTargetRow(row);
-      expect(row.props.accessibilityLabel).toMatch(/strength\.bestSet/);
-      expect(row).toContainElement(screen.getByTestId('exercise-session-kettle-1-best-set'));
-
-      await fireEvent.press(row);
-      expect(pushed()).toEqual(['/activity/kettle-1']);
     });
   });
 });

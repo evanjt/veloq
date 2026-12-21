@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// Four suite sizes held against `config/suite-ceilings.json`, so a suite that was cut does not
+// Three suite sizes held against `config/suite-ceilings.json`, so a suite that was cut does not
 // grow back unseen. The daily run on main calls this as its `counts` lane.
 //
-//   guards         guards `scripts/run-guards.mjs --set all --list` names
-//   coreRustTests  `#[test]` functions of veloqrs that run without the `vault` feature
 //   taggedFlows    Maestro flows under `.maestro` that carry the `core` tag or a `tier` tag
 //   coreJestFiles  files `jest --selectProjects app dom --listTests` lists
+//   rustTempDirs   `TempDir::new(` and `tempdir()` sites under the veloqrs crate's src and tests,
+//                  each a test that opens its engine on a disk file; a test that needs no file
+//                  opens `PersistentEngine::in_memory()` instead
 //
 // Each ceiling is today's value. A count over its ceiling fails naming both, and a count under it
 // prints the number to lower the ceiling to, in the change that cut it.
 //
-// Usage: node scripts/lint-suite-counts.mjs [--root DIR] [--guards FILE.json] [--jest-files FILE]
-// `--guards` is passed to the guard runner, and `--jest-files` names a file of one test path per
+// The guard and core Rust test counts are not held: the suite budget in config/suite-budget.json
+// judges their cost as time.
+//
+// Usage: node scripts/lint-suite-counts.mjs [--root DIR] [--jest-files FILE]
+// `--jest-files` names a file of one test path per
 // line to count in place of running Jest, the way `--root` points the lints at a fixture.
 
 import { execFileSync } from 'node:child_process';
@@ -26,23 +30,6 @@ import { holdCeilings } from './lib/suiteCeilings.mjs';
 const argv = process.argv.slice(2);
 const flag = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const root = resolve(flag('--root') ?? new URL('..', import.meta.url).pathname);
-const RUST_CRATE = 'modules/veloqrs/rust/veloqrs/';
-
-/** `#[test]` functions in one Rust file, less those a following `vault` attribute ignores. */
-export function coreRustTests(text) {
-  const lines = text.split('\n');
-  let count = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    if (!/^\s*#\[(?:tokio::)?test\b/.test(lines[i])) continue;
-    let vault = false;
-    for (let j = i - 1; j <= i + 4 && j < lines.length; j += 1) {
-      if (j >= 0 && /cfg_attr\(not\(feature = "vault"\), ignore/.test(lines[j])) vault = true;
-      if (j > i && !lines[j].trim().startsWith('#[')) break;
-    }
-    if (!vault) count += 1;
-  }
-  return count;
-}
 
 /** Whether a Maestro flow's header carries the `core` tag or a tier tag. */
 export function isTaggedFlow(text) {
@@ -56,16 +43,12 @@ export function isTaggedFlow(text) {
   return Array.isArray(tags) && tags.some((t) => t === 'core' || /^tier\d+$/.test(t));
 }
 
-function guardCount() {
-  const args = ['scripts/run-guards.mjs', '--set', 'all', '--list'];
-  const file = flag('--guards');
-  if (file) args.push('--guards', resolve(file));
-  const out = execFileSync('node', args, {
-    cwd: new URL('..', import.meta.url).pathname,
-    encoding: 'utf8',
-    env: gitFreeEnv(),
-  });
-  return out.split('\n').filter((l) => l.trim() !== '').length;
+const TEMP_DIR_SITE = /\bTempDir::new\(|\btempdir\(\)/g;
+const VELOQRS_CRATE = 'modules/veloqrs/rust/veloqrs/';
+
+/** How many on-disk temporary directory sites a Rust source holds. */
+export function countTempDirSites(text) {
+  return (text.match(TEMP_DIR_SITE) ?? []).length;
 }
 
 function jestFileCount() {
@@ -88,20 +71,21 @@ function jestFileCount() {
   return out.split('\n').filter((l) => l.trim() !== '').length;
 }
 
-const sources = treeSources(root, ['.maestro', 'modules/veloqrs/rust/veloqrs']);
-let rustTests = 0;
+const sources = treeSources(root, ['.maestro']);
 let flows = 0;
 for (const [path, bytes] of sources) {
-  if (path.startsWith(RUST_CRATE) && path.endsWith('.rs')) {
-    rustTests += coreRustTests(bytes.toString('utf8'));
-  } else if (path.startsWith('.maestro/') && /\.ya?ml$/.test(path)) {
+  if (path.startsWith('.maestro/') && /\.ya?ml$/.test(path)) {
     if (isTaggedFlow(bytes.toString('utf8'))) flows += 1;
   }
 }
 
+let tempDirs = 0;
+for (const [path, bytes] of treeSources(root, [`${VELOQRS_CRATE}src`, `${VELOQRS_CRATE}tests`])) {
+  if (path.endsWith('.rs')) tempDirs += countTempDirSites(bytes.toString('utf8'));
+}
+
 const counts = {
-  guards: guardCount(),
-  coreRustTests: rustTests,
+  rustTempDirs: tempDirs,
   taggedFlows: flows,
   coreJestFiles: jestFileCount(),
 };

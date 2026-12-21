@@ -35,6 +35,7 @@ fn entry(idx: u64, class: Class) -> ScannedEntry {
         reason: None,
         rivals: Vec::new(),
         facts: FileFacts::default(),
+        listed_name: None,
     }
 }
 

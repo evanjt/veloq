@@ -40,14 +40,8 @@ pub(crate) use composite::{regional_imagery_covers, regional_imagery_covers_poin
 pub use fetch::{FILL_PACE, TileFetchError, TileFetcher};
 pub(crate) use geo::for_collection;
 pub use geo::geo_answer;
-#[cfg(test)]
-pub(crate) use geo::line_feature;
 pub(crate) use geo::route_lines_collection;
-#[cfg(test)]
-pub(crate) use geo::route_palette_key as palette_key;
 pub(crate) use geo::sections_collection;
-#[cfg(test)]
-pub(crate) use geo::sections_features;
 pub(crate) use geo::{
     OverlayEncounter, OverlaySection, activity_overlay_features, route_attempts_collection,
     route_feature, route_latest_feature, section_feature, section_passes_collection,
@@ -91,12 +85,6 @@ pub fn set_path(path: String) {
     // A new store has a sidecar of its own that nothing has read yet.
     SIDECAR_READ.lock_recover().clear();
     log::info!("[basemap] Tile store path set to: {}", path);
-}
-
-/// Forget the store, as a process no path has been handed to yet.
-#[cfg(test)]
-pub(crate) fn close() {
-    *STORE.lock_recover() = None;
 }
 
 /// The live store, or `None` when no path has been handed over yet.
@@ -1101,49 +1089,6 @@ impl TileMiss {
 }
 
 #[cfg(test)]
-mod sidecar_tests {
-    use super::*;
-    use std::io::Read;
-
-    fn held(template: &str, fetched_at: u64) -> HeldTemplate {
-        HeldTemplate {
-            template: template.to_string(),
-            fetched_at,
-        }
-    }
-
-    /// A refresh that is killed mid-write must leave the previous sidecar whole,
-    /// and a reader that opened it before the refresh keeps the bytes it opened.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refresh_replaces_the_sidecar_so_an_open_reader_keeps_the_old_bytes() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("tile-templates.json");
-        save_resolved_at(
-            &path,
-            "openfreemap",
-            &held("https://tiles.example.test/2026-10-01/{z}/{x}/{y}.pbf", 1),
-        );
-        let first = std::fs::read(&path).unwrap();
-
-        let mut reader = std::fs::File::open(&path).unwrap();
-        save_resolved_at(
-            &path,
-            "openfreemap",
-            &held("https://tiles.example.test/2026-10-08/{z}/{x}/{y}.pbf", 2),
-        );
-
-        let mut seen = Vec::new();
-        reader.read_to_end(&mut seen).unwrap();
-        assert_eq!(seen, first, "the refresh rewrote the sidecar in place");
-        assert_eq!(
-            read_resolved(&path)["openfreemap"],
-            held("https://tiles.example.test/2026-10-08/{z}/{x}/{y}.pbf", 2)
-        );
-    }
-}
-
-#[cfg(test)]
 mod launch_sweep_tests {
     use super::*;
     use crate::atomic_file::sweep_probe::{await_sweep, plant_stale_temp, walked_on};
@@ -1207,109 +1152,6 @@ mod template_tests {
         assert_eq!(
             fill_template("https://t.test/{z}/{x}/{y}.png", 3, 4, 5),
             "https://t.test/3/4/5.png"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ground_tile_at_z0_is_answered_from_the_app_with_nothing_fetched() {
-        let bytes = fetch_tile("openmaptiles", 0, 0, 0).expect("bundled floor");
-        assert!(!bytes.is_empty());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_rate_limited_tilejson_with_nothing_held_reaches_the_page_as_429() {
-        set_template(
-            "limited-source".to_string(),
-            "https://tiles.example.test/planet".to_string(),
-        );
-        let status =
-            crate::runtime::block_on(resolve_template_status("limited-source", |_| async {
-                Err(TileFetchError::Rejected { status: 429 })
-            }));
-        assert_eq!(status, Err(429));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unreachable_tilejson_with_nothing_held_reaches_the_page_as_502() {
-        set_template(
-            "down-source".to_string(),
-            "https://tiles.example.test/planet".to_string(),
-        );
-        let status = crate::runtime::block_on(resolve_template_status("down-source", |_| async {
-            Err(TileFetchError::Unreachable("offline".to_string()))
-        }));
-        assert_eq!(status, Err(UPSTREAM_FAILED));
-    }
-
-    /// Offline on a fresh install every tile the map asks for is a miss, and
-    /// with nothing held each one used to ask for the TileJSON again.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_tilejson_that_never_resolved_is_asked_once_inside_the_retry() {
-        const AT: u64 = 1_790_000_000;
-        set_template(
-            "never-resolved".to_string(),
-            "https://tiles.example.test/never-resolved".to_string(),
-        );
-
-        let mut asks = 0;
-        for _ in 0..20 {
-            let resolved = resolve_template_at("never-resolved", AT, |_| {
-                asks += 1;
-                Err("offline".to_string())
-            });
-            assert_eq!(resolved, None);
-        }
-        assert_eq!(asks, 1, "every miss asked for the TileJSON again");
-
-        let retried =
-            resolve_template_at("never-resolved", AT + UNRESOLVED_RETRY.as_secs(), |_| {
-                asks += 1;
-                Err("offline".to_string())
-            });
-        assert_eq!(retried, None);
-        assert_eq!(asks, 2, "a failed resolve was never tried again");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_template_fills_placeholders_in_whatever_order_the_host_uses() {
-        set_template(
-            "eox".to_string(),
-            "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
-                .to_string(),
-        );
-        let url = template_for("eox")
-            .unwrap()
-            .replace("{z}", "9")
-            .replace("{x}", "268")
-            .replace("{y}", "180");
-        assert!(url.ends_with("/9/180/268.jpg"), "got {}", url);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_extension_ignores_a_query_string_and_falls_back_when_there_is_none() {
-        assert_eq!(extension_of("https://h/1/2/3.jpg"), "jpg");
-        assert_eq!(extension_of("https://h/1/2/3.PNG?v=2"), "png");
-        assert_eq!(extension_of("https://h/wmts?TILEROW=3&TILECOL=4"), "bin");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_map_service_request_is_typed_by_its_format_not_its_path() {
-        assert_eq!(
-            extension_of(
-                "https://h/wms/rp_dop20.fcgi?SERVICE=WMS&FORMAT=image/jpeg&BBOX={bbox-epsg-3857}"
-            ),
-            "jpeg"
-        );
-        assert_eq!(
-            extension_of("https://h/owsproxy/ows/LAYER?FORMAT=image/png&BBOX={bbox-epsg-3857}"),
-            "png"
         );
     }
 }

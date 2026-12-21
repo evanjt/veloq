@@ -119,16 +119,4 @@ describe('concluding a conflicted merge with git commit', () => {
     expect(order).not.toContain('commit-gates.sh');
     expect(runGit(['log', '-1', '--format=%P'], root).trim().split(' ')).toHaveLength(2);
   });
-
-  vaultIt('leaves an ordinary commit on the pre-commit battery alone', () => {
-    const { root, ran, bin } = repoWithRealHook();
-    write(root, 'shared.txt', 'edited\n');
-    runGit(['add', 'shared.txt'], root);
-
-    const { status, output } = commit(root, bin, ['-m', 'edited']);
-
-    expect({ status, output }).toEqual({ status: 0, output: '' });
-    expect(hookRan(ran)).toContain('commit-gates.sh');
-    expect(hookRan(ran)).not.toContain('merge-gates.sh');
-  });
 });

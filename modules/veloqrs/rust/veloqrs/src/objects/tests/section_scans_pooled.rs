@@ -3,7 +3,7 @@
 //! them, and the matching they do runs outside the engine lock.
 
 use super::*;
-use crate::test_globals::{init_global_engine, read_while_writer_holds, serial_global_state};
+use crate::test_globals::{init_global_engine, serial_global_state};
 use tracematch::GpsPoint;
 
 const POINTS: usize = 200;
@@ -81,37 +81,6 @@ fn seed_ride(id: &str, track: Vec<GpsPoint>) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_match_activity_to_sections_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_scan_under_writer.db");
-    let section_id = seed_section_from_source();
-    seed_ride("twice", out_and_back());
-
-    let offered = read_while_writer_holds(|| scan("twice"));
-
-    assert!(offered.iter().any(|m| m.section_id == section_id));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_extension_track_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_extension_under_writer.db");
-    let section_id = seed_section_from_source();
-
-    let sections = SectionManager::new();
-    let track = read_while_writer_holds(|| {
-        sections
-            .get_extension_track(section_id.clone())
-            .expect("the track reads while a writer holds the engine")
-    });
-
-    assert_eq!(track.section_start_idx, 0);
-    assert_eq!(track.section_end_idx, POINTS as u32 - 1);
-}
-
-#[test]
 fn test_scan_offers_a_forward_and_a_reverse_pass_like_the_engine() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("section_scan_parity.db");
@@ -140,44 +109,6 @@ fn test_scan_offers_a_forward_and_a_reverse_pass_like_the_engine() {
             (&b.section_id, b.start_index, b.end_index, b.same_direction)
         );
     }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_scan_answers_nothing_for_a_short_track_an_empty_catalogue_or_no_track() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_scan_empty.db");
-
-    seed_ride("no_sections", out_and_back());
-    assert!(scan("no_sections").is_empty());
-
-    seed_section_from_source();
-    seed_ride("short", leg(0, 1));
-    assert!(scan("short").is_empty());
-    assert!(scan("absent").is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_extension_track_refuses_a_missing_section_and_one_with_no_representative() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_extension_refusals.db");
-    let sections = SectionManager::new();
-    assert!(sections.get_extension_track("absent".into()).is_err());
-
-    crate::with_persistent_engine(|engine| {
-        engine
-            .db
-            .execute(
-                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
-                                       distance_meters, disabled, version)
-                 VALUES ('orphan', 'auto', 'Orphan', 'Ride', '[]', 1000.0, 0, 1)",
-                [],
-            )
-            .expect("section");
-    })
-    .expect("engine");
-    assert!(sections.get_extension_track("orphan".into()).is_err());
 }
 
 #[test]

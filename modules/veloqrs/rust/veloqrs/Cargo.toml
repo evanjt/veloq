@@ -137,8 +137,9 @@ oslog = "0.2"
 
 [dev-dependencies]
 # The per-thread decode count, which the import tests read to show a held file
-# is skipped without being read.
-veloq-import = { path = "../veloq-import", features = ["decode-count"] }
+# is skipped without being read, and the export builder the import tests read
+# whole exports from.
+veloq-import = { path = "../veloq-import", features = ["decode-count", "testkit"] }
 # The commit hook counts transactions, which is how a page write proves it
 # is one commit and not one per row, and the trace hook counts statements,
 # which is how a loop proves it reads a blob once rather than once per row.
@@ -340,6 +341,7 @@ required-features = ["synthetic"]
 [[test]]
 name = "migration"
 path = "tests/migration/main.rs"
+required-features = ["synthetic"]
 
 # Area: the detection preview and the names it reads.
 [[test]]

@@ -5,7 +5,18 @@
  */
 import { FfiSourceKind, sync, type FfiPullAll, type FfiPullTrigger } from 'veloqrs';
 
-import { pullHealthConnect, readAppleHealthIfEnabled } from '@/features/health';
+/** The phone-store reads a pull hands to the platform health sources, supplied by the composition root. */
+export interface HealthPullers {
+  pullHealthConnect: (options: { askForRoutes: boolean }) => Promise<unknown>;
+  readAppleHealthIfEnabled: () => Promise<unknown>;
+}
+
+let healthPullers: HealthPullers | null = null;
+
+/** Register the health readers once at launch; a pull with none registered reads no phone store. */
+export function registerHealthPullers(pullers: HealthPullers | null): void {
+  healthPullers = pullers;
+}
 
 /**
  * Pull every connected source. `askForRoutes` is set by an ask the athlete
@@ -25,8 +36,9 @@ export function pullSources(
   }
   if (!pulled) return null;
   for (const kind of pulled.owed) {
-    if (kind === FfiSourceKind.HealthConnect) void pullHealthConnect({ askForRoutes });
-    else if (kind === FfiSourceKind.AppleHealth) void readAppleHealthIfEnabled();
+    if (kind === FfiSourceKind.HealthConnect)
+      void healthPullers?.pullHealthConnect({ askForRoutes });
+    else if (kind === FfiSourceKind.AppleHealth) void healthPullers?.readAppleHealthIfEnabled();
   }
   return pulled;
 }

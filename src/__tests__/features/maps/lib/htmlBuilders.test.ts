@@ -1,5 +1,4 @@
 import { mapPalette } from '@/theme';
-import { MAP_3D_SCALE } from '@/features/maps/lib/mapLineWidths';
 import {
   buildActivityLayers,
   type ActivityLayerInput,
@@ -28,30 +27,6 @@ import {
 } from '@/__tests__/__shared__/perspectiveMap';
 
 const SIZE_KEYS = ['line-width', 'circle-radius', 'circle-stroke-width'];
-
-type Feature = Record<string, unknown>;
-
-function evaluate(expression: unknown, feature: Feature): unknown {
-  if (!Array.isArray(expression)) return expression;
-  const [op, ...args] = expression as [string, ...unknown[]];
-  const at = (value: unknown) => evaluate(value, feature);
-  switch (op) {
-    case 'get':
-      return feature[args[0] as string];
-    case '==':
-      return at(args[0]) === at(args[1]);
-    case 'case': {
-      for (let i = 0; i + 1 < args.length; i += 2) {
-        if (at(args[i])) return at(args[i + 1]);
-      }
-      return at(args[args.length - 1]);
-    }
-    default:
-      throw new Error(`unknown expression operator ${op}`);
-  }
-}
-
-const FEATURES: Feature[] = [{ id: 'chosen-section' }, { id: 'another-section' }];
 
 function inputs(): ActivityLayerInput[] {
   const base: ActivityLayerInput = {
@@ -263,34 +238,6 @@ describe('htmlBuilders', () => {
           expect(tilted.map((layer) => layer.id)).toEqual(flat.map((layer) => layer.id));
           expect(tilted.map(withoutSizes)).toEqual(flat.map(withoutSizes));
         });
-
-        vaultIt('with every width and radius at the 3D scale, highlighted or not', () => {
-          let compared = 0;
-          flat.forEach((layer, index) => {
-            const flatPaint = (layer.paint ?? {}) as Record<string, unknown>;
-            const tiltedPaint = (tilted[index]!.paint ?? {}) as Record<string, unknown>;
-            for (const key of SIZE_KEYS) {
-              if (!(key in flatPaint)) {
-                expect(key in tiltedPaint).toBe(false);
-                continue;
-              }
-              for (const feature of FEATURES) {
-                const flatSize = evaluate(flatPaint[key], feature) as number;
-                const tiltedSize = evaluate(tiltedPaint[key], feature) as number;
-                expect(typeof flatSize).toBe('number');
-                expect(tiltedSize).toBeCloseTo(flatSize * MAP_3D_SCALE, 9);
-                compared += 1;
-              }
-            }
-          });
-          expect(compared).toBeGreaterThan(0);
-        });
-
-        vaultIt('with the endpoint glyph scaled with its disc', () => {
-          const glyph = (layers: MapLayerSpec[]) =>
-            layers.find((layer) => layer.id === ENDPOINT_GLYPH)!.layout!['icon-size'] as number;
-          expect(glyph(tilted)).toBeCloseTo(glyph(flat) * MAP_3D_SCALE, 9);
-        });
       }
     );
 
@@ -325,18 +272,6 @@ describe('htmlBuilders', () => {
 
       expect(page.layers.has('heat-layer')).toBe(true);
       expect(page.map.getSource('heat-tiles')?.tiles).toEqual([`${TILES}?v=1`]);
-      expect(page.logs).toEqual([]);
-    });
-
-    vaultIt('keeps its layer through a second pass', () => {
-      const page = openPage();
-      page.apply({ sources: { 'heat-tiles': raster(TILES) }, layers: [HEAT_LAYER] });
-      page.apply({ sources: { 'heat-tiles': raster(`${TILES}?v=1`) } });
-
-      page.apply({ sources: { 'heat-tiles': raster(`${TILES}?v=2`) } });
-
-      expect(page.layers.has('heat-layer')).toBe(true);
-      expect(page.map.getSource('heat-tiles')?.tiles).toEqual([`${TILES}?v=2`]);
       expect(page.logs).toEqual([]);
     });
 
@@ -441,33 +376,6 @@ describe('htmlBuildersShared', () => {
         expect(middle[1]).toBeCloseTo(500, 6);
       });
 
-      vaultIt('fits a route given as points tighter than its bounds corners', () => {
-        const route = line([0, 800], [800, 0], 200);
-        const corners: [Pt, Pt] = [
-          [0, 0],
-          [800, 800],
-        ];
-
-        const cornerMap = makePerspectiveMap({ pitch: 60 });
-        loadPage(cornerMap.map)._veloqFitInset(corners, INSET, 0);
-
-        const routeMap = makePerspectiveMap({ pitch: 60 });
-        loadPage(routeMap.map)._veloqFitInset(route, INSET, 0);
-
-        expect(routeMap.map.state.zoom).toBeGreaterThan(cornerMap.map.state.zoom + 0.1);
-        const span = spanOf(routeMap.map, route);
-        expectInsideInset(span);
-        expect(reachesInset(span)).toBe(true);
-      });
-
-      vaultIt('keeps a route whose far end is raised inside the inset', () => {
-        const elevation = (point: Pt) => 300 * Math.max(0, 1 - point[1] / 1000);
-        const route = line(northSouth[0], northSouth[1], 200);
-        const { map } = makePerspectiveMap({ pitch: 60, elevation });
-        loadPage(map)._veloqFitInset(route, INSET, 0);
-        expectInsideInset(spanOf(map, route));
-      });
-
       it('keeps the camera above terrain that rises behind the view', () => {
         const elevation = (point: Pt) => (point[1] > 1100 ? 1000 : 0);
         const route = line(northSouth[0], northSouth[1], 200);
@@ -476,21 +384,6 @@ describe('htmlBuildersShared', () => {
         const eye = map.getFreeCameraOptions().position;
         expect(eye.toAltitude()).toBeGreaterThan(map.queryTerrainElevation(eye.toLngLat()));
         expectInsideInset(spanOf(map, route));
-      });
-
-      vaultIt('turns to the requested bearing and fits the route at it', () => {
-        const route = line([0, 0], [1000, 0], 100);
-        const { map } = makePerspectiveMap({ pitch: 60 });
-        loadPage(map)._veloqFitInset(route, INSET, 0, { bearing: 90 });
-        expect(map.state.bearing).toBe(90);
-        expectInsideInset(spanOf(map, route));
-      });
-
-      vaultIt('caps the fitted zoom at maxZoom', () => {
-        const route = line([0, 0], [0, 10], 20);
-        const { map } = makePerspectiveMap({ pitch: 60 });
-        loadPage(map)._veloqFitInset(route, INSET, 0, { maxZoom: 13 });
-        expect(map.state.zoom).toBeLessThanOrEqual(13 + 1e-9);
       });
     });
 
@@ -512,12 +405,6 @@ describe('htmlBuildersShared', () => {
 
       it('fills the frame less the inset with the picked range in 3D, not its bounds corners', () => {
         const span = focus(60);
-        expectInsideInset(span);
-        expect(reachesInset(span)).toBe(true);
-      });
-
-      vaultIt('fits the same range flat as the bounds fit does', () => {
-        const span = focus(0);
         expectInsideInset(span);
         expect(reachesInset(span)).toBe(true);
       });

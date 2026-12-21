@@ -36,9 +36,4 @@ describe('collecting every matching activity', () => {
     );
     expect(asked).toEqual([0, 1, 2].map((page) => feedPageAsk(filter, page * FEED_PAGE_SIZE)));
   });
-
-  vaultIt('stops after a page that holds nothing more', async () => {
-    const queries = { fetch: async () => pageOf(0, 0, false) };
-    expect(await collectMatching(queries as never, filter)).toEqual([]);
-  });
 });

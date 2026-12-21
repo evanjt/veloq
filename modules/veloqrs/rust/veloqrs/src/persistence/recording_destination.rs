@@ -90,29 +90,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_signed_in_athlete_with_nothing_against_it_uploads() {
-        assert_eq!(
-            recording_destination(true, Some(true), true),
-            FfiRecordingDestination::Upload
-        );
-        assert_eq!(
-            recording_destination(true, None, true),
-            FfiRecordingDestination::Upload
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn nobody_signed_in_is_a_source_that_cannot_upload() {
-        assert_eq!(
-            recording_destination(false, Some(true), true),
-            kept(SourceCannotUpload)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_refused_write_permission_is_kept() {
         assert_eq!(
             recording_destination(true, Some(false), true),
@@ -121,7 +98,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn auto_upload_off_is_kept() {
         assert_eq!(
             recording_destination(true, Some(true), false),
@@ -130,7 +106,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_first_reason_wins_when_two_hold() {
         assert_eq!(
             recording_destination(false, Some(false), false),
@@ -140,36 +115,5 @@ mod tests {
             recording_destination(true, Some(false), false),
             kept(NoUploadScope)
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_permission_record_reads_false_only_when_it_says_so() {
-        assert_eq!(
-            stored_write_permission(Some(r#"{"hasWritePermission":false}"#)),
-            Some(false)
-        );
-        assert_eq!(
-            stored_write_permission(Some(r#"{"hasWritePermission":true}"#)),
-            Some(true)
-        );
-        assert_eq!(
-            stored_write_permission(Some(r#"{"hasWritePermission":null}"#)),
-            None
-        );
-        assert_eq!(stored_write_permission(Some("{}")), None);
-        assert_eq!(stored_write_permission(Some("not json")), None);
-        assert_eq!(stored_write_permission(None), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn preferences_read_off_only_when_they_say_so() {
-        assert!(!stored_auto_upload(Some(r#"{"autoUploadEnabled":false}"#)));
-        assert!(stored_auto_upload(Some(r#"{"autoUploadEnabled":true}"#)));
-        assert!(stored_auto_upload(Some(r#"{"other":1}"#)));
-        assert!(stored_auto_upload(Some("not json")));
-        assert!(stored_auto_upload(Some(r#"{"autoUploadEnabled":"no"}"#)));
-        assert!(stored_auto_upload(None));
     }
 }

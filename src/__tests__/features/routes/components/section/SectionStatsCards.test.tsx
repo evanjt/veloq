@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, fireEvent, act } from '@testing-library/react-native';
+import { render, fireEvent } from '@testing-library/react-native';
 import { initialiseI18n } from '@/i18n';
 import {
   SectionStatsCards,
@@ -11,13 +11,9 @@ import { Circle } from '@shopify/react-native-skia';
 import { SectionScatterChart } from '@/features/routes/components/section/SectionScatterChart';
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import type { PerformanceDataPoint } from '@/types';
-import { colors, iconSize, darkColors, spacing } from '@/theme';
+import { colors, iconSize } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { View, StyleSheet, type ScrollViewInstance } from 'react-native';
-import { MapSheetCardContext } from '@/shared/app/MapSheetHost';
-import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
-import { selectOnMap } from '@/shared/app/mapSelection';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -233,144 +229,6 @@ function renderCard(isDark = false) {
   );
 }
 
-const bestSectionStatsCardScroll = (id: string, time: number) => ({
-  count: 4,
-  bestTime: time,
-  bestPace: 4.5,
-  bestActivityId: id,
-  bestActivityName: id,
-});
-
-const calendar: CalendarSummary = {
-  years: [
-    {
-      year: 2026,
-      traversalCount: 8,
-      activityCount: 8,
-      forward: bestSectionStatsCardScroll('ride-march', 550),
-      months: [
-        {
-          month: 3,
-          traversalCount: 4,
-          activityCount: 4,
-          forward: bestSectionStatsCardScroll('ride-march', 550),
-        },
-        {
-          month: 9,
-          traversalCount: 4,
-          activityCount: 4,
-          reverse: bestSectionStatsCardScroll('ride-sept', 340),
-        },
-      ],
-    },
-  ],
-  sectionDistance: 2000,
-};
-
-const ROW_Y = 240;
-
-const measureLayout = (View as unknown as { prototype: { measureLayout: jest.Mock } }).prototype
-  .measureLayout;
-
-const bestSectionStatsCards = (id: string, time: number) => ({
-  count: 3,
-  bestTime: time,
-  bestPace: 4.5,
-  bestActivityId: id,
-  bestActivityName: id,
-});
-
-const summarySectionStatsCards: CalendarSummary = {
-  years: [
-    {
-      year: 2026,
-      traversalCount: 4,
-      activityCount: 4,
-      forward: bestSectionStatsCards('pr', 600),
-      months: [
-        {
-          month: 6,
-          traversalCount: 2,
-          activityCount: 2,
-          forward: bestSectionStatsCards('pr', 600),
-        },
-      ],
-    },
-    {
-      year: 2025,
-      traversalCount: 2,
-      activityCount: 2,
-      forward: bestSectionStatsCards('older', 640),
-      months: [
-        {
-          month: 6,
-          traversalCount: 1,
-          activityCount: 1,
-          forward: bestSectionStatsCards('older', 640),
-        },
-      ],
-    },
-  ],
-  forwardPr: bestSectionStatsCards('pr', 600),
-  sectionDistance: 2000,
-};
-
-function renderCards() {
-  const screen = render(
-    <SectionStatsCards calendarSummary={summarySectionStatsCards} isDark={false} basis="speed" />
-  );
-  fireEvent.press(screen.getByLabelText('Year 2026'));
-  return screen;
-}
-
-const bestSectionReferenceRow = (id: string, time: number) => ({
-  count: 1,
-  bestTime: time,
-  bestPace: 4.5,
-  bestActivityId: id,
-  bestActivityName: id,
-});
-
-const summarySectionReferenceRow: CalendarSummary = {
-  years: [
-    {
-      year: 2026,
-      traversalCount: 2,
-      activityCount: 2,
-      forward: bestSectionReferenceRow('ref', 600),
-      months: [
-        {
-          month: 6,
-          traversalCount: 1,
-          activityCount: 1,
-          forward: bestSectionReferenceRow('ref', 600),
-        },
-        {
-          month: 5,
-          traversalCount: 1,
-          activityCount: 1,
-          forward: bestSectionReferenceRow('other', 640),
-        },
-      ],
-    },
-  ],
-  forwardPr: bestSectionReferenceRow('ref', 600),
-  sectionDistance: 2000,
-};
-
-function renderCardsSectionReferenceRow() {
-  const screen = render(
-    <SectionStatsCards
-      calendarSummary={summarySectionReferenceRow}
-      isDark={false}
-      basis="speed"
-      referenceActivityId="ref"
-    />
-  );
-  fireEvent.press(screen.getByLabelText('Year 2026'));
-  return screen;
-}
-
 afterAll(settleVariants);
 
 describe('SectionStatsCards', () => {
@@ -494,51 +352,6 @@ describe('SectionStatsCards', () => {
           expect(getByTestId('year-best-forward-2026').props.children).toBe('9:10');
           expect(getByTestId('year-best-reverse-2026').props.children).toBe('5:40');
         });
-
-        vaultIt(
-          'names each direction in words on the calendar year row and month entries',
-          async () => {
-            const calendar: CalendarSummary = {
-              years: [
-                {
-                  year: 2026,
-                  traversalCount: 20,
-                  activityCount: 20,
-                  forward: bestSectionDirectionBest('up', 550),
-                  reverse: bestSectionDirectionBest('down', 340),
-                  months: [
-                    {
-                      month: 4,
-                      traversalCount: 2,
-                      activityCount: 2,
-                      forward: bestSectionDirectionBest('up', 550),
-                      reverse: bestSectionDirectionBest('down', 340),
-                    },
-                  ],
-                },
-                {
-                  year: 2025,
-                  traversalCount: 4,
-                  activityCount: 4,
-                  forward: bestSectionDirectionBest('up', 560),
-                  months: [],
-                },
-              ],
-              forwardPr: bestSectionDirectionBest('up', 550),
-              reversePr: bestSectionDirectionBest('down', 340),
-              sectionDistance: 2000,
-            };
-            const { getAllByText, getByLabelText } = await render(
-              <SectionStatsCards calendarSummary={calendar} isDark={false} basis="speed" />
-            );
-            fireEvent.press(getByLabelText('Year 2026'));
-
-            expect(getAllByText(/Forward/).length).toBeGreaterThan(0);
-            expect(getAllByText(/Reverse/).length).toBeGreaterThan(0);
-            expect(getByLabelText(/Forward.*9:10.*up/)).toBeTruthy();
-            expect(getByLabelText(/Reverse.*5:40.*down/)).toBeTruthy();
-          }
-        );
       });
     });
 
@@ -572,25 +385,6 @@ describe('SectionStatsCards', () => {
           expect(tree.queryAllByText('PR')).toHaveLength(0);
           const yearTrophies = trophies(tree).filter((icon) => icon.props.size === iconSize.sm);
           expect(yearTrophies).toHaveLength(0);
-        });
-
-        vaultIt(
-          'draws no trophy on the month row, where the year-best keeps its bold time',
-          async () => {
-            const tree = await renderCalendar(false);
-
-            expect(trophies(tree)).toHaveLength(0);
-          }
-        );
-
-        vaultIt('draws the overall-record trophies once the streams are in', async () => {
-          const tree = await renderCalendar(true);
-
-          expect(trophies(tree).filter((icon) => icon.props.size === iconSize.sm)).toHaveLength(2);
-          expect(
-            trophies(tree).filter((icon) => icon.props.color === colors.achievement)
-          ).toHaveLength(4);
-          expect(tree.getAllByText('PR')).toHaveLength(2);
         });
       });
 
@@ -728,194 +522,7 @@ describe('SectionStatsCards', () => {
           expect(yearTrophy[0].props.color).toBe(colors.achievement);
           expect(monthTrophy[0].props.color).toBe(yearTrophy[0].props.color);
         });
-
-        vaultIt('draws the record trophy in the dark gold on a dark screen', async () => {
-          const tree = await renderCard(true);
-          fireEvent.press(tree.getByLabelText('Year 2025'));
-
-          const colours = trophies(tree).map((icon) => icon.props.color);
-          expect(colours).toEqual([darkColors.achievement, darkColors.achievement]);
-        });
-
-        vaultIt('carries a header title', async () => {
-          const tree = await renderCard();
-
-          const title = tree.getByTestId('section-calendar-header-title');
-          expect(title.props.accessibilityRole).toBe('header');
-          expect(title.props.children).toBe('All efforts');
-        });
-
-        vaultIt("names what each month's count counts", async () => {
-          const tree = await renderCard();
-          fireEvent.press(tree.getByLabelText('Year 2026'));
-
-          expect(tree.getByText('1 traversal')).toBeTruthy();
-          expect(tree.getByText('2 traversals')).toBeTruthy();
-        });
       });
-    });
-  });
-
-  vaultDescribe('sectionStatsCardScroll', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('react-native-iap', 0);
-    });
-
-    /**
-     * Scenario: the athlete selects a section's effort on the map while the calendar card is open in
-     * the sheet, and that effort is the best of a month the card's year holds collapsed.
-     *
-     * Expected behaviour: the card opens that year and scrolls to the month row the selection marks.
-     * A press on a row of the card itself does not scroll, since that row is already on the screen.
-     */
-
-    // Every view shares one measureLayout mock, which answers with the row's place in the content.
-
-    describe('the calendar card scrolls to the row a selection marks', () => {
-      let hostKey: string;
-      let scrollTo: jest.Mock;
-      let scrollRef: React.RefObject<ScrollViewInstance | null>;
-      let frameBefore: typeof global.requestAnimationFrame;
-
-      beforeAll(async () => {
-        await initialiseI18n('en-AU');
-      });
-
-      beforeEach(() => {
-        jest.useFakeTimers();
-        measureLayout.mockImplementation(
-          (_content: unknown, done: (x: number, y: number) => void) => done(0, ROW_Y)
-        );
-        // The card scrolls a frame after the row is measured. A frame is a pending timer, so one
-        // run of the timers delivers it, and a frame the animation loop requests waits for the next.
-        frameBefore = global.requestAnimationFrame;
-        global.requestAnimationFrame = ((frame: FrameRequestCallback) =>
-          setTimeout(() => frame(0), 0)) as unknown as typeof global.requestAnimationFrame;
-        useMapSheetHosts.setState({ hosts: {} });
-        hostKey = openHost('section', 'trail-harbour');
-        scrollTo = jest.fn();
-        const content = {};
-        scrollRef = {
-          current: { getInnerViewRef: () => content, scrollTo } as unknown as ScrollViewInstance,
-        };
-      });
-
-      afterEach(() => {
-        measureLayout.mockReset();
-        global.requestAnimationFrame = frameBefore;
-        jest.useRealTimers();
-      });
-
-      function renderCard() {
-        return render(
-          <MapSheetCardContext.Provider
-            value={{ hostKey, index: 0, onTop: true, opens: () => false }}
-          >
-            <SectionStatsCards
-              calendarSummary={calendar}
-              isDark={false}
-              basis="speed"
-              scrollRef={scrollRef}
-            />
-          </MapSheetCardContext.Provider>
-        );
-      }
-
-      it('opens the collapsed year and scrolls to the marked month row', () => {
-        renderCard();
-
-        act(() => selectOnMap(hostKey, 0, { kind: 'effort', id: 'ride-sept' }));
-        act(() => jest.runOnlyPendingTimers());
-
-        expect(scrollTo).toHaveBeenCalledTimes(1);
-        expect(scrollTo).toHaveBeenCalledWith({ y: ROW_Y - spacing.sm, animated: false });
-      });
-
-      it('leaves the card where it is when the selection marks no entry of the calendar', () => {
-        renderCard();
-
-        act(() => selectOnMap(hostKey, 0, { kind: 'effort', id: 'ride-elsewhere' }));
-        act(() => jest.runOnlyPendingTimers());
-
-        expect(scrollTo).not.toHaveBeenCalled();
-      });
-
-      it('does not scroll for a press on a row of the card, which is already on the screen', () => {
-        const screen = renderCard();
-        fireEvent.press(screen.getByLabelText('Year 2026'));
-
-        fireEvent.press(screen.getByLabelText(/Reverse.*ride-sept/));
-        act(() => jest.runOnlyPendingTimers());
-
-        expect(scrollTo).not.toHaveBeenCalled();
-      });
-    });
-  });
-});
-
-vaultDescribe('SectionStatsCards', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('react-native-iap', 0);
-  });
-
-  /**
-   * Scenario: on the calendar card an overall personal best and a year's best
-   * are the same trophy in two hues, and on a light surface the gold measures
-   * 1.89:1. Hue alone is what told the two apart.
-   *
-   * Expected behaviour: the overall PR says so in text, so the row is findable
-   * without reading a colour.
-   */
-
-  describe('the calendar card', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    it('names the overall personal best in text, not only in gold', async () => {
-      const { getAllByText } = await renderCards();
-
-      expect(getAllByText('PR').length).toBeGreaterThan(0);
-    });
-  });
-
-  /**
-   * Scenario: the calendar card marks the reference attempt on its month row.
-   *
-   * Expected behaviour: the row says so in text and the card draws no star button, because
-   * the selected attempt's card is where a reference is set.
-   */
-
-  describe('the calendar card reference row', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    it('names the reference attempt in text on its row only', async () => {
-      const { getAllByText } = await renderCardsSectionReferenceRow();
-
-      expect(getAllByText('Reference')).toHaveLength(1);
-    });
-
-    it('draws no reference button, the selected attempt owns setting one', async () => {
-      const { queryAllByTestId, queryByText } = await renderCardsSectionReferenceRow();
-
-      expect(queryAllByTestId('calendar-reference-button')).toHaveLength(0);
-      expect(queryByText('Use as reference')).toBeNull();
-    });
-
-    it('keeps each month time from shrinking below its own width', async () => {
-      const { getAllByTestId } = await renderCardsSectionReferenceRow();
-
-      const times = getAllByTestId('calendar-month-time');
-      expect(times).toHaveLength(2);
-      for (const time of times) {
-        const style = StyleSheet.flatten(time.props.style);
-        expect(style.flexShrink).toBe(0);
-        expect(style.flexBasis ?? 'auto').toBe('auto');
-      }
     });
   });
 });

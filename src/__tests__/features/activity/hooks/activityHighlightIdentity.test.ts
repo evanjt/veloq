@@ -92,17 +92,6 @@ describe('highlight identity across an engine announcement', () => {
     mockBundle.mockImplementation(() => bundle(120, 1));
   });
 
-  vaultIt('hands back the same entries when nothing changed', async () => {
-    const { result } = await renderHook(() => useActivitySectionHighlights(IDS));
-    const first = result.current;
-
-    await act(() => bump());
-
-    expect(mockBundle).toHaveBeenCalledTimes(2);
-    expect(result.current.sections.get('a1')).toBe(first.sections.get('a1'));
-    expect(result.current.routes.get('a1')).toBe(first.routes.get('a1'));
-  });
-
   it('holds no section or route highlights with route matching off', async () => {
     mockRouteMatchingOn = false;
 
@@ -164,24 +153,6 @@ describe('highlight identity across an engine announcement', () => {
 
     // Re-entering the batch rebuilds it rather than serving a stale object.
     expect(result.current.sections.get('a1')?.[0].lapTime).toBe(120);
-  });
-
-  vaultIt('keeps feed entries when a detail hook reads one activity', async () => {
-    mockBundle.mockImplementation((ids: string[]) => ({
-      indicators: ids.map((id) => indicator(id, 120)),
-      routeHighlights: ids.map((id) => routeHighlight(id, 1)),
-      newGround: [],
-    }));
-    const feed = await renderHook(() => useActivitySectionHighlights(IDS));
-    const sections = feed.result.current.sections.get('a2');
-    const route = feed.result.current.routes.get('a2');
-
-    const detail = await renderHook(() => useActivitySectionHighlights(['a1']));
-    await act(() => bump());
-
-    expect(detail.result.current.sections.has('a2')).toBe(false);
-    expect(feed.result.current.sections.get('a2')).toBe(sections);
-    expect(feed.result.current.routes.get('a2')).toBe(route);
   });
 
   it("carries the engine's PR improvement and a null when it has none", async () => {

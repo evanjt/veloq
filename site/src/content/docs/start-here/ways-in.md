@@ -18,6 +18,8 @@ claims:
     proof: src/features/auth/lib/accountChange.ts
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
+  - says: Inside a folder or an archive, import opens zip, 7z and tar archives and gzip, bzip2, xz and Zstandard files, nested in each other, and knows each by its first bytes when its name is wrong.
+    proof: modules/veloqrs/rust/veloq-import/src/walk.rs#READABLE
 ---
 
 The first screen offers several doors. They all end up in the same place, a library on your phone, and they differ in what keeps it topped up. You can add more sources later, so the first choice is not a marriage.
@@ -49,7 +51,7 @@ Start without an account lands on **{{label importCollection.title}}**, which yo
 
 {{walk settings-import}}
 
-It takes FIT, GPX and TCX files, each also gzipped, singly, as an archive or as a whole folder. Files already in the library are skipped. Veloq reads whole-account exports too.
+It takes FIT, GPX and TCX files, each also gzipped, singly, as an archive or as a whole folder. Inside a folder or an archive it opens zip, 7z and tar archives and gzip, bzip2, xz and Zstandard files, even nested in each other, and it goes by what a file holds when its name gets it wrong. Files already in the library are skipped. Veloq reads whole-account exports too.
 
 ## From a computer
 

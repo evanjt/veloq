@@ -41,6 +41,7 @@ use crate::persistence::archive_import::{self, ArchiveForm};
 use crate::persistence::import_runs::{self, EntryRecord, FileFacts, Outcome, RunState};
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
 use crate::persistence::ride_door::Placed;
+use crate::persistence::wellness_store::{self, UpstreamDay};
 use crate::poison::Recover;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
@@ -622,6 +623,7 @@ pub(crate) fn confirm_as(
     let pending: HashMap<u64, Option<String>> = confirmed.pending.into_iter().collect();
     let resume_at = pending.keys().min().copied().unwrap_or(u64::MAX);
     let path = PathBuf::from(&confirmed.path);
+    store_wellness(install, run_id, &path);
     let ended = if pending.is_empty() {
         Ok(progress)
     } else {
@@ -747,6 +749,7 @@ pub(crate) fn import_as(
         None => return Err(fail(Halt::Unstorable, &progress)),
     };
     progress.run_id = Some(run_id);
+    store_wellness(install, run_id, path);
     let ended = store_walked(
         install,
         run_id,
@@ -773,19 +776,74 @@ fn read_index(root: &Path) -> sidecar::Index {
     index
 }
 
+/// The wellness days the export files of the collection at `root` hold, as
+/// the library stores them. A walk that stopped early keeps what it read.
+pub(super) fn read_wellness(root: &Path) -> Vec<UpstreamDay> {
+    let (days, unread) = veloq_import::wellness::read(root);
+    if let Some(e) = unread {
+        log::warn!(
+            "veloqrs: [import] the wellness files were not read: {}",
+            e.0
+        );
+    }
+    days.into_iter()
+        .map(|day| UpstreamDay {
+            date: day.date,
+            hrv_method: day.hrv_rmssd.map(|_| "rmssd".to_string()),
+            hrv: day.hrv_rmssd,
+            resting_hr: day.resting_hr,
+            weight: day.weight_kg,
+            sleep_secs: day.sleep_secs,
+            sleep_score: day.sleep_score,
+            steps: day.steps.map(f64::from),
+            vo2max: day.vo2max,
+            body_fat: day.body_fat,
+            raw: None,
+        })
+        .collect()
+}
+
+/// Store the wellness days of the collection at `root` under files, and note
+/// on run `run_id` how many there were. The rides go on whether or not they
+/// were written.
+fn store_wellness(install: u64, run_id: i64, root: &Path) {
+    let days = read_wellness(root);
+    let count = u32::try_from(days.len()).unwrap_or(u32::MAX);
+    let written = write(install, |e| -> rusqlite::Result<()> {
+        let tx = crate::persistence::WriteTxn::begin(&e.db)?;
+        wellness_store::write_file_days(&tx, &days)?;
+        import_runs::set_wellness_days(&tx, run_id, count)?;
+        tx.commit()
+    });
+    if let Some(Err(e)) = written {
+        log::warn!("veloqrs: [import] the wellness days were not written: {e}");
+    }
+}
+
 /// What an index says of a ride, as the list entry a stored ride takes its
-/// name and description from.
+/// name, description and sport from, and its offset, elapsed time and
+/// distance when its file gives none.
 fn listed(listing: &sidecar::Listing) -> ListedActivity {
+    let wall = |unix: i64| {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .map(|at| at.format("%Y-%m-%d %H:%M:%S").to_string())
+    };
+    let start = listing.start_unix;
     ListedActivity {
         activity_id: 0,
-        start_time_local: None,
-        start_time_gmt: None,
+        start_time_local: start
+            .zip(listing.utc_offset_secs)
+            .and_then(|(start, offset)| wall(start + offset)),
+        start_time_gmt: listing.utc_offset_secs.and(start).and_then(wall),
         activity_name: listing.name.clone(),
         description: listing.description.clone(),
-        activity_type: None,
+        activity_type: listing
+            .sport
+            .clone()
+            .map(|type_key| crate::net::garmin::wire::ActivityType { type_key }),
         duration: None,
-        elapsed_duration: None,
-        distance: None,
+        elapsed_duration: listing.elapsed_secs,
+        distance: listing.distance_m,
         manual_activity: None,
     }
 }
@@ -1090,15 +1148,17 @@ fn prepare_decoded(
 ) -> Result<Prepared, IngestError> {
     let Some(text) = text else {
         let listing = index.for_file(name).or_else(|| {
-            let start = crate::fit::peek(bytes).ok()?.start_unix?;
-            index.for_start(start)
+            let peeked = crate::fit::peek(bytes).ok()?;
+            index.for_ride(peeked.start_unix?, peeked.elapsed_secs)
         });
         return prepare_file_listed(key, bytes, listing.map(listed).as_ref());
     };
     let (activity, format) = text.map_err(|fault| IngestError::Storage(fault.to_string()))?;
-    let listing = index
-        .for_file(name)
-        .or_else(|| index.for_start(activity.start_unix));
+    let listing = index.listing(
+        name,
+        Some(activity.start_unix),
+        activity.totals.elapsed_secs,
+    );
     prepare_activity(
         key.to_string(),
         &activity,

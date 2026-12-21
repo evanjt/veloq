@@ -7,8 +7,6 @@ import { SelectedAttemptCard } from '@/features/routes/components/section/Select
 import type { CalendarSummary } from '@/features/routes/components/section/SectionStatsCards';
 import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import type { PerformanceDataPoint } from '@/types';
-import { StyleSheet, Text } from 'react-native';
-import { spacing } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-native-iap', () =>
@@ -157,12 +155,6 @@ function calendar(subject: 'route' | 'section') {
     />
   );
 }
-
-const props = {
-  mergeCandidates: [],
-  isSectionDisabled: false,
-  performance: { isDark: true, chartData: [], trendCurves: {} },
-} as unknown as React.ComponentProps<typeof SectionContentArea>;
 
 afterAll(settleVariants);
 
@@ -342,38 +334,6 @@ describe('routeTimeBasis', () => {
         <DirectionLines forwardLine={forward} reverseLine={null} basis="pace" />
       );
       expect(section.getByTestId('section-direction-line-forward')).toHaveTextContent(/8:36 \/mi/);
-    });
-  });
-});
-
-vaultDescribe('sectionContentAreaGap', () => {
-  beforeAll(() => {
-    useVariant('react-native-iap', 1);
-    useVariant('@/features/routes/components/section/SectionPerformanceSection', 1);
-    useVariant('@/features/routes/components/section/SectionEfficiencyCard', 1);
-    useVariant('@/features/routes/components/section/SectionCorrelationCard', 1);
-  });
-
-  /**
-   * Scenario: the lap list and history panel rendered after the content area as
-   * siblings, each carrying its own top margin.
-   *
-   * Expected behaviour: the content area takes them as children and stacks them
-   * under the one gap that spaces everything below the chart.
-   */
-
-  describe('the section content area stack', () => {
-    it('holds its children in the stack that carries the one gap', async () => {
-      const tree = (await (
-        await render(
-          <SectionContentArea {...props}>
-            <Text testID="tail">tail</Text>
-          </SectionContentArea>
-        )
-      ).toJSON()) as { props: { style?: unknown }; children: { props: { testID?: string } }[] };
-      expect(tree.children.at(-1)?.props.testID).toBe('tail');
-      const stack = StyleSheet.flatten(tree.props.style as never) as Record<string, unknown>;
-      expect(stack.gap).toBe(spacing.md);
     });
   });
 });

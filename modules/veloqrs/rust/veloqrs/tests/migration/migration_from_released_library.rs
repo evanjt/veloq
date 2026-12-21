@@ -10,6 +10,7 @@
 //! working app with an empty library.
 
 use super::migration_support::*;
+use super::released_upgrades::{Snapshot, Table};
 use rusqlite::Connection;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use veloqrs::PersistentEngine;
 
 /// The tables holding what the athlete made or synced. Caches the engine
 /// rebuilds on open are left out, since rewriting those loses nothing.
-const LIBRARY_TABLES: &[&str] = &[
+pub(super) const LIBRARY_TABLES: &[&str] = &[
     "activities",
     "activity_metrics",
     "gps_tracks",
@@ -89,13 +90,13 @@ fn one_id(conn: &Connection, sql: &str) -> String {
 }
 
 /// The library's rows table by table, over every column the table has now.
-fn snapshot(conn: &Connection) -> Vec<(String, Vec<String>, Vec<Vec<String>>)> {
+fn snapshot(conn: &Connection) -> Snapshot {
     LIBRARY_TABLES
         .iter()
         .map(|table| {
             let columns = columns_of(conn, table);
             let rows = rows_of(conn, table, &columns);
-            (table.to_string(), columns, rows)
+            (table.to_string(), Table { columns, rows })
         })
         .collect()
 }
@@ -169,276 +170,14 @@ fn each_release_library_is_that_release_schema_holding_no_real_athlete_data() {
     }
 }
 
-/// Columns whose values moved to `ride_sources`, as (table, column, key column).
-/// The upgrade keeps each value as the held `'intervals'` source of the row's key.
-const MOVED_TO_RIDE_SOURCES: [(&str, &str, &str); 2] = [
-    ("activities", "intervals_id", "id"),
-    ("activity_bodies", "intervals_id", "activity_id"),
-];
-
-/// The values of a moved column that the upgraded database no longer holds as
-/// a source of the row's key.
-fn moved_values_lost(
-    table: &str,
-    columns: &[String],
-    rows: &[Vec<String>],
-    after_conn: &Connection,
-) -> Vec<String> {
-    let mut lost = Vec::new();
-    for (moved_table, column, key_column) in MOVED_TO_RIDE_SOURCES {
-        if moved_table != table {
-            continue;
-        }
-        let (Some(at), Some(key_at)) = (
-            columns.iter().position(|c| c == column),
-            columns.iter().position(|c| c == key_column),
-        ) else {
-            continue;
-        };
-        let text = |cell: &str| {
-            cell.strip_prefix("Text(\"")
-                .and_then(|rest| rest.strip_suffix("\")"))
-                .map(str::to_owned)
-        };
-        for row in rows {
-            let Some(value) = text(&row[at]) else {
-                continue;
-            };
-            let key = text(&row[key_at]).expect("a text key");
-            let held: bool = after_conn
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM ride_sources
-                     WHERE activity_id = ?1 AND kind = 'intervals' AND upstream_ref = ?2)",
-                    [&key, &value],
-                    |r| r.get(0),
-                )
-                .expect("read ride_sources");
-            if !held {
-                lost.push(format!(
-                    "{table}.{column}: {value} of {key} is held by no source"
-                ));
-            }
-        }
-    }
-    lost
-}
-
-/// The upload columns of a recording that moved to its ride's `ride_uploads`
-/// row, with the column of that row each one's value is held in.
-const MOVED_TO_RIDE_UPLOADS: [(&str, &str); 8] = [
-    ("upload_status", "state"),
-    ("retry_count", "attempts"),
-    ("last_attempt_at", "last_attempt_at"),
-    ("last_error", "last_error"),
-    ("intervals_activity_id", "upstream_ref"),
-    ("engine_reconciled", "linked"),
-    ("rpe_sent", "effort_sent"),
-    ("upload_in_doubt", "in_doubt"),
-];
-
-/// The upload values of a recording that the upgraded database holds on no
-/// `ride_uploads` row of its ride to intervals.icu.
-fn moved_upload_values_lost(
-    table: &str,
-    columns: &[String],
-    rows: &[Vec<String>],
-    after_conn: &Connection,
-) -> Vec<String> {
-    let mut lost = Vec::new();
-    if table != "recordings" {
-        return lost;
-    }
-    let text = |cell: &str| {
-        cell.strip_prefix("Text(\"")
-            .and_then(|rest| rest.strip_suffix("\")"))
-            .map(str::to_owned)
-    };
-    let at = |name: &str| columns.iter().position(|c| c == name);
-    let (Some(id_at), Some(engine_at), Some(athlete_at)) =
-        (at("id"), at("engine_activity_id"), at("athlete_id"))
-    else {
-        return lost;
-    };
-    for row in rows {
-        let id = text(&row[id_at]).expect("a text key");
-        let ride = text(&row[engine_at]).unwrap_or_else(|| format!("local-recording-{id}"));
-        let account = text(&row[athlete_at]).unwrap_or_default();
-        // Two recordings of one ride hold one row, the earlier recording's.
-        let held: i64 = after_conn
-            .query_row(
-                "SELECT COUNT(*) FROM ride_uploads WHERE activity_id = ?1 AND target = 'intervals'",
-                [&ride],
-                |r| r.get(0),
-            )
-            .expect("read ride_uploads");
-        if held == 0 {
-            lost.push(format!("recordings.{id}: no upload row for {ride}"));
-            continue;
-        }
-        for (column, held_in) in [
-            ("upload_status", "state"),
-            ("intervals_activity_id", "upstream_ref"),
-        ] {
-            let Some(column_at) = at(column) else {
-                continue;
-            };
-            let Some(value) = text(&row[column_at]) else {
-                continue;
-            };
-            let found: bool = after_conn
-                .query_row(
-                    &format!(
-                        "SELECT EXISTS (SELECT 1 FROM ride_uploads WHERE activity_id = ?1
-                         AND target = 'intervals' AND account_ref = ?2 AND {held_in} = ?3)"
-                    ),
-                    [&ride, &account, &value],
-                    |r| r.get(0),
-                )
-                .expect("read ride_uploads");
-            if !found {
-                lost.push(format!(
-                    "recordings.{column}: {value} of {id} is held by no upload row"
-                ));
-            }
-        }
-    }
-    lost
-}
-
-/// The settings key a release stamped with the library's athlete. The upgrade
-/// moves it: a demo stamp becomes the demo marker, an account becomes the
-/// intervals source's account, and the key itself is deleted.
-const MOVED_ATHLETE_STAMP: &str = "__athlete_id";
-
-/// Splits the athlete stamp out of the settings rows, naming it lost when the
-/// upgraded database holds its value nowhere it moved to.
-fn athlete_stamp_lost(
-    columns: &[String],
-    rows: Vec<Vec<String>>,
-    after_conn: &Connection,
-) -> (Vec<Vec<String>>, Vec<String>) {
-    let (Some(key_at), Some(value_at)) = (
-        columns.iter().position(|c| c == "key"),
-        columns.iter().position(|c| c == "value"),
-    ) else {
-        return (rows, Vec::new());
-    };
-    let stamp = format!("Text(\"{MOVED_ATHLETE_STAMP}\")");
-    let (moved, kept): (Vec<_>, Vec<_>) = rows.into_iter().partition(|row| row[key_at] == stamp);
-    let mut lost = Vec::new();
-    for row in moved {
-        let value = row[value_at]
-            .strip_prefix("Text(\"")
-            .and_then(|rest| rest.strip_suffix("\")"))
-            .map(str::trim)
-            .unwrap_or_default()
-            .to_owned();
-        let held: bool = if value == "demo" {
-            after_conn
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM settings
-                     WHERE key = '__demo_library' AND value = '1')",
-                    [],
-                    |r| r.get(0),
-                )
-                .expect("read the demo marker")
-        } else if value.is_empty() {
-            true
-        } else {
-            after_conn
-                .query_row(
-                    "SELECT EXISTS (SELECT 1 FROM library_sources
-                     WHERE kind = 'intervals' AND account_ref = ?1)",
-                    [&value],
-                    |r| r.get(0),
-                )
-                .expect("read library_sources")
-        };
-        if !held {
-            lost.push(format!(
-                "settings.{MOVED_ATHLETE_STAMP}: {value} is held by no source and no marker"
-            ));
-        }
-    }
-    (kept, lost)
-}
-
-/// What the library held that the opened database no longer reads as it did.
-fn rows_lost(
-    before: Vec<(String, Vec<String>, Vec<Vec<String>>)>,
-    after_conn: &Connection,
-) -> Vec<String> {
-    let mut lost = Vec::new();
-    for (table, columns, rows) in before {
-        let kept = columns_of(after_conn, &table);
-        if kept.is_empty() {
-            lost.push(format!("{table}: the table is gone"));
-            continue;
-        }
-        let shared: Vec<String> = columns
-            .iter()
-            .filter(|c| kept.contains(c))
-            .cloned()
-            .collect();
-        lost.extend(moved_values_lost(&table, &columns, &rows, after_conn));
-        lost.extend(moved_upload_values_lost(
-            &table, &columns, &rows, after_conn,
-        ));
-        let rows = if table == "settings" {
-            let (kept, stamp_lost) = athlete_stamp_lost(&columns, rows, after_conn);
-            lost.extend(stamp_lost);
-            kept
-        } else {
-            rows
-        };
-        let dropped: Vec<&String> = columns
-            .iter()
-            .filter(|c| !kept.contains(c))
-            .filter(|c| {
-                !MOVED_TO_RIDE_SOURCES
-                    .iter()
-                    .any(|(t, column, _)| *t == table && column == c)
-            })
-            .filter(|c| {
-                table != "recordings"
-                    || !MOVED_TO_RIDE_UPLOADS.iter().any(|(column, _)| column == c)
-            })
-            .collect();
-        if !dropped.is_empty() {
-            lost.push(format!("{table}: columns {dropped:?} are gone"));
-        }
-        let was: Vec<Vec<String>> = {
-            let at: Vec<usize> = shared
-                .iter()
-                .map(|c| columns.iter().position(|o| o == c).unwrap())
-                .collect();
-            let mut projected: Vec<Vec<String>> = rows
-                .iter()
-                .map(|row| at.iter().map(|&i| row[i].clone()).collect())
-                .collect();
-            projected.sort();
-            projected
-        };
-        // A row the open adds, a route number say, loses nothing.
-        let mut now = rows_of(after_conn, &table, &shared);
-        let missing: Vec<Vec<String>> = was
-            .into_iter()
-            .filter(|row| match now.iter().position(|kept| kept == row) {
-                Some(at) => {
-                    now.swap_remove(at);
-                    false
-                }
-                None => true,
-            })
-            .collect();
-        if !missing.is_empty() {
-            lost.push(format!(
-                "{table}: {} rows no longer read as they did: {missing:?}",
-                missing.len()
-            ));
-        }
-    }
-    lost
+/// What the library held that the opened database no longer reads as it did,
+/// once every change the ledger names is set aside.
+fn rows_lost(before: Snapshot, after_conn: &Connection) -> Vec<String> {
+    super::released_upgrades::rows_lost(
+        &before,
+        &super::released_upgrades::snapshot(after_conn),
+        super::change_ledger::CHANGES,
+    )
 }
 
 #[test]
@@ -705,6 +444,12 @@ fn an_upgraded_release_library_owes_its_ground_pairs_until_the_worker_measures_t
         let (_dir, path) = replay(sql);
         let (auto, retired) = {
             let conn = Connection::open(&path).expect("open fixture");
+            for table in ["retired_ground_pairs", "retired_ground_lines"] {
+                if row_count(&conn, table).is_some() {
+                    conn.execute(&format!("DELETE FROM {table}"), [])
+                        .expect("leave the ground unmeasured");
+                }
+            }
             (
                 one_id(&conn, "SELECT id FROM sections WHERE section_type = 'auto'"),
                 one_id(

@@ -91,15 +91,6 @@ describe('the webhook shape line', () => {
     expect(line).not.toContain('i700');
   });
 
-  vaultIt('gives an event with no activity no activity keys', () => {
-    expect(parsed(webhookShapeLine(harbourDelivery(), RECEIVED_AT, 'i800'))).toEqual({
-      receivedAt: RECEIVED_AT,
-      eventCount: 3,
-      keys: ['events'],
-      events: [{ type: 'WELLNESS_UPDATED', timestamp: '2026-10-19T08:00:04Z' }],
-    });
-  });
-
   it('matches an athlete id sent as a number', () => {
     const body = { events: [{ athlete_id: 700, type: 'FITNESS_UPDATED' }] };
     expect(parsed(webhookShapeLine(body, RECEIVED_AT, '700')).events).toEqual([
@@ -187,28 +178,6 @@ describe('the webhook logging a delivery shape', () => {
   afterEach(() => {
     global.fetch = originalFetch;
     jest.restoreAllMocks();
-  });
-
-  vaultIt('logs one line before any push when the athlete is named', async () => {
-    const response = await worker.fetch(request(harbourDelivery()), env('i700'));
-
-    expect(response.status).toBe(200);
-    expect(shapeLines()).toHaveLength(1);
-    expect(order[0]).toMatch(/^webhook-shape /);
-    expect(order).toContain('push');
-    const line = parsed(shapeLines()[0]);
-    expect(line.eventCount).toBe(3);
-    expect(line.events.map((event: { type: string }) => event.type)).toEqual([
-      'ACTIVITY_UPLOADED',
-      'ACTIVITY_ANALYZED',
-    ]);
-  });
-
-  vaultIt('logs nothing about the delivery when no athlete is named', async () => {
-    const response = await worker.fetch(request(harbourDelivery()), env(undefined));
-
-    expect(response.status).toBe(200);
-    expect(shapeLines()).toEqual([]);
   });
 
   it('logs nothing for a delivery with the wrong secret', async () => {

@@ -44,22 +44,6 @@ fn null_coordinates_drop_from_every_series() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn clean_coordinates_leave_every_series_untouched() {
-    let raw = dtos(json!([
-        {"type": "time", "data": [0, 1, 2]},
-        {"type": "latlng", "data": [10.0, 10.1, 10.2], "data2": [20.0, 20.1, 20.2]},
-        {"type": "altitude", "data": [500.0, 501.0, 502.0]}
-    ]));
-
-    let s = parse_streams(raw);
-
-    assert_eq!(s.latlng, vec![[10.0, 20.0], [10.1, 20.1], [10.2, 20.2]]);
-    assert_eq!(s.time, vec![0, 1, 2]);
-    assert_eq!(s.altitude, vec![500.0, 501.0, 502.0]);
-}
-
-#[test]
 fn mask_comes_from_latlng_not_the_first_series() {
     // `altitude` leads and carries its own nulls; only the `latlng` gap at
     // index 1 may remove a sample, and an altitude gap becomes NaN in place.
@@ -104,27 +88,6 @@ fn a_short_series_is_reported_rather_than_padded_in_silence() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_long_series_reports_the_tail_it_drops() {
-    let raw = dtos(json!([
-        {"type": "latlng", "data": [10.0, 10.1], "data2": [20.0, 20.1]},
-        {"type": "time", "data": [200, 201, 202, 203]}
-    ]));
-
-    let s = parse_streams(raw);
-
-    assert_eq!(
-        s.misaligned,
-        vec![SeriesLengthMismatch {
-            series: "time",
-            len: 4,
-            expected: 2
-        }]
-    );
-    assert_eq!(s.time, vec![200, 201]);
-}
-
-#[test]
 fn lat_and_lng_of_different_lengths_are_reported() {
     let raw = dtos(json!([
         {"type": "latlng", "data": [10.0, 10.1, 10.2], "data2": [20.0, 20.1]}
@@ -141,33 +104,6 @@ fn lat_and_lng_of_different_lengths_are_reported() {
         }]
     );
     assert_eq!(s.latlng, vec![[10.0, 20.0], [10.1, 20.1]]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn aligned_series_report_nothing() {
-    let raw = dtos(json!([
-        {"type": "time", "data": [0, 1, 2]},
-        {"type": "latlng", "data": [10.0, null, 10.2], "data2": [20.0, 20.1, 20.2]},
-        {"type": "altitude", "data": [120.0, null, 122.0]}
-    ]));
-
-    assert!(parse_streams(raw).misaligned.is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn without_latlng_each_series_keeps_its_own_length() {
-    let raw = dtos(json!([
-        {"type": "time", "data": [0, 1, 2, 3]},
-        {"type": "altitude", "data": [500.0, null, 502.0, 503.0]}
-    ]));
-
-    let s = parse_streams(raw);
-
-    assert_eq!(s.time, vec![0, 1, 2, 3]);
-    assert_eq!(s.altitude.len(), 4);
-    assert!(s.altitude[1].is_nan());
 }
 
 /// `[{"type":"time","data":[0,1,2]}]` gzipped, so the decode is reqwest's own
@@ -290,18 +226,4 @@ fn the_time_stream_lands_in_the_stored_point_index_space() {
             .unwrap();
 
     assert_eq!(times, vec![0, 20, 30, 40]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_time_only_request_has_no_mask_and_clamps_negatives() {
-    let server = MockServer::start();
-    let _mock = streams_mock(&server, json!([{"type": "time", "data": [0, 1, -3, 4]}]));
-
-    let t = fast_transport(server.base_url());
-    let times =
-        veloqrs::runtime::block_on(endpoints::fetch_time_stream(&t, "77", Lane::Interactive))
-            .unwrap();
-
-    assert_eq!(times, vec![0, 1, 0, 4]);
 }

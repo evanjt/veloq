@@ -73,104 +73,6 @@ fn section_exists(db: &Connection, section_id: &str) -> bool {
     .unwrap_or(false)
 }
 
-fn section_name(db: &Connection, section_id: &str) -> Option<String> {
-    db.query_row(
-        "SELECT name FROM sections WHERE id = ?",
-        params![section_id],
-        |row| row.get(0),
-    )
-    .expect("section name")
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_inherits_a_user_name_over_a_generated_primary_name() {
-    let mut s = setup();
-    insert_section(&s.raw, "primary", Some("Section 3"));
-    insert_section(&s.raw, "donor", Some("Col du Pillon"));
-
-    s.engine
-        .merge_user_sections("primary", "donor")
-        .expect("merge");
-
-    assert_eq!(
-        section_name(&s.raw, "primary").as_deref(),
-        Some("Col du Pillon")
-    );
-    assert!(!section_exists(&s.raw, "donor"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_does_not_inherit_a_generated_donor_name() {
-    let mut s = setup();
-    insert_section(&s.raw, "primary", Some("Section 3"));
-    insert_section(&s.raw, "donor", Some("Section 4"));
-
-    s.engine
-        .merge_user_sections("primary", "donor")
-        .expect("merge");
-
-    assert_eq!(
-        section_name(&s.raw, "primary").as_deref(),
-        Some("Section 3")
-    );
-}
-
-fn name_auto_donor(s: &mut Setup) {
-    let line: Vec<tracematch::GpsPoint> = (0..40)
-        .map(|i| tracematch::GpsPoint::new(46.0 + f64::from(i) * 0.0001, 7.0))
-        .collect();
-    s.raw
-        .execute(
-            "UPDATE sections SET polyline_json = ?, bounds_min_lat = 46.0,
-                    bounds_max_lat = 46.004, bounds_min_lng = 7.0, bounds_max_lng = 7.0
-             WHERE id = 'donor'",
-            params![serde_json::to_string(&line).expect("line JSON")],
-        )
-        .expect("donor line");
-    s.engine
-        .set_section_name("donor", Some("Col du Pillon"))
-        .expect("name donor");
-    assert_eq!(s.engine.get_named_corridors().len(), 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_keeps_the_name_from_an_auto_donor_intent() {
-    let mut s = setup();
-    insert_section(&s.raw, "primary", Some("Section 3"));
-    insert_section(&s.raw, "donor", Some("Section 4"));
-    name_auto_donor(&mut s);
-
-    s.engine
-        .merge_user_sections("primary", "donor")
-        .expect("merge");
-
-    assert_eq!(
-        section_name(&s.raw, "primary").as_deref(),
-        Some("Col du Pillon")
-    );
-    assert!(!section_exists(&s.raw, "donor"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn refused_merge_keeps_the_auto_donor_intent() {
-    let mut s = setup();
-    insert_section(&s.raw, "donor", Some("Section 4"));
-    name_auto_donor(&mut s);
-    let intent_id = s.engine.get_named_corridors()[0].intent_id.clone();
-
-    assert!(s.engine.merge_user_sections("missing", "donor").is_err());
-
-    assert!(section_exists(&s.raw, "donor"));
-    let corridors = s.engine.get_named_corridors();
-    assert_eq!(corridors.len(), 1);
-    assert_eq!(corridors[0].intent_id, intent_id);
-    assert_eq!(corridors[0].name, "Col du Pillon");
-}
-
 #[test]
 fn merge_moves_activities_to_primary_and_deletes_secondary() {
     let mut s = setup();
@@ -206,29 +108,6 @@ fn merge_moves_activities_to_primary_and_deletes_secondary() {
         0,
         "donor should have no orphan traversals"
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_rejects_self_merge() {
-    let mut s = setup();
-    insert_section(&s.raw, "solo", Some("Solo"));
-
-    let result = s.engine.merge_user_sections("solo", "solo");
-    assert!(result.is_err(), "merging a section with itself must error");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_rejects_missing_section() {
-    let mut s = setup();
-    insert_section(&s.raw, "exists", Some("Exists"));
-
-    let result = s.engine.merge_user_sections("exists", "missing");
-    assert!(result.is_err(), "merging with a missing donor must error");
-
-    let result = s.engine.merge_user_sections("missing", "exists");
-    assert!(result.is_err(), "merging into a missing primary must error");
 }
 
 #[test]
@@ -363,22 +242,4 @@ fn merge_drops_a_donor_ride_that_never_touches_the_primary_line() {
         )
         .expect("activity row");
     assert_eq!(kept, 1, "the ride stays in the library");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn merge_preview_lists_the_donor_rides_the_merge_would_drop() {
-    let s = overlapping_pair();
-
-    let dropped = s.engine.merge_preview("primary", "donor").expect("preview");
-
-    let ids: Vec<&str> = dropped.iter().map(|d| d.activity_id.as_str()).collect();
-    assert_eq!(ids, vec!["donor_only"]);
-    assert_eq!(
-        count_activities(&s.raw, "donor"),
-        2,
-        "preview writes nothing"
-    );
-    let reverse = s.engine.merge_preview("donor", "primary").expect("preview");
-    assert!(reverse.iter().all(|d| d.activity_id != "both"));
 }

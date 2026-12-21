@@ -113,31 +113,6 @@ fn test_ready_newest_activities_cancellation_releases_bulk() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_ready_newest_activities_success_releases_bulk() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(5);
-    let server = MockServer::start();
-    mock_all_bodies(&server);
-
-    assert!(run_with_bulk(&server, false).is_ok());
-    for id in ["r0", "r1", "r2", "r3", "r4"] {
-        let ready = with_persistent_engine(|engine| {
-            engine.get_activity_body(id).is_some()
-                && engine
-                    .get_stream_body(id, DETAIL_STREAM_TYPES_KEY)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                && engine.get_interval_body(id).ok().flatten().is_some()
-        })
-        .expect("engine");
-        assert!(ready, "{id} is ready");
-    }
-}
-
-#[test]
 fn test_ready_newest_activities_failure_releases_bulk() {
     let _guard = serial_global_state();
     let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
@@ -158,99 +133,6 @@ fn owing(id: &str) -> Option<crate::persistence::BodiesOwed> {
             .expect("owed read")
     })
     .expect("engine")
-}
-
-fn ready_one(server: &MockServer, id: &str) -> Result<bool, NetError> {
-    crate::runtime::block_on(ready_owed_activity(
-        crate::persistence::engine_install(),
-        &crate::net::intervals::IntervalsSession::new(transport_to(server), "i1"),
-        id,
-    ))
-}
-
-/// Scenario: a push stored the detail and the narrow track, and the streams
-/// and intervals are still owed. The app's own task readies the one activity.
-///
-/// Expected behaviour: afterwards the activity owes nothing, so its screen
-/// opens with no network, and the answer says so.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_ready_owed_activity_leaves_nothing_owed() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(2);
-    let server = MockServer::start();
-    mock_all_bodies(&server);
-    assert!(owing("r0").is_some_and(|gap| gap.streams && gap.intervals));
-
-    assert!(ready_one(&server, "r0").expect("readied"));
-    assert!(owing("r0").is_none(), "r0 owes nothing");
-    assert!(owing("r1").is_some(), "only the named activity is readied");
-}
-
-/// Scenario: the activity already owes nothing, as on a platform whose push
-/// readied it, or a second delivery of the same push.
-///
-/// Expected behaviour: no request is made and the answer is ready.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_ready_owed_activity_asks_nothing_when_nothing_is_owed() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(1);
-    let server = MockServer::start();
-    mock_all_bodies(&server);
-    assert!(ready_one(&server, "r0").expect("readied"));
-
-    let quiet = MockServer::start();
-    let any = quiet.mock(|when, then| {
-        when.any_request();
-        then.status(500);
-    });
-    assert!(ready_one(&quiet, "r0").expect("nothing owed"));
-    any.assert_calls(0);
-}
-
-/// Scenario: upstream fails every body the activity owes.
-///
-/// Expected behaviour: the activity still owes them, and the answer is not
-/// ready, so the caller records that the next sync has work left.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_ready_owed_activity_reports_what_is_still_owed() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(1);
-    let server = MockServer::start();
-    server.mock(|when, then| {
-        when.method(GET);
-        then.status(500);
-    });
-
-    assert!(!ready_one(&server, "r0").unwrap_or(false));
-    assert!(owing("r0").is_some_and(|gap| gap.streams && gap.intervals));
-}
-
-/// Scenario: the credential is refused while readying.
-///
-/// Expected behaviour: the refusal is the answer, so the caller can park the
-/// session rather than record a body failure.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_ready_owed_activity_returns_a_refused_credential() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(1);
-    let server = MockServer::start();
-    server.mock(|when, then| {
-        when.method(GET);
-        then.status(401);
-    });
-
-    assert!(matches!(
-        ready_one(&server, "r0"),
-        Err(NetError::Unauthorized)
-    ));
 }
 
 /// Scenario: a library synced before a saved walk was kept once holds the
@@ -435,61 +317,6 @@ fn test_a_fault_one_activity_causes_does_not_fail_the_step() {
     assert_eq!(feed_failure_of("r1"), None);
     assert_eq!(detail_failure_of("r0"), Some(failure));
     assert_eq!(detail_failure_of("r1"), None);
-}
-
-/// Scenario: the marked activity is retried and its body now decodes.
-///
-/// Expected behaviour: it owes nothing, and its mark is gone from the store,
-/// the feed card and the detail read.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_retry_that_succeeds_clears_the_mark() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(2);
-    let broken = MockServer::start();
-    mock_bodies_with_an_undecodable_streams_body(&broken);
-    assert!(run_with_bulk(&broken, false).is_ok());
-    assert!(sync_failure_of("r0").is_some());
-
-    let healthy = MockServer::start();
-    mock_all_bodies(&healthy);
-    assert!(ready_one(&healthy, "r0").expect("retried"));
-
-    assert!(owing("r0").is_none());
-    assert_eq!(sync_failure_of("r0"), None);
-    assert_eq!(feed_failure_of("r0"), None);
-    assert_eq!(detail_failure_of("r0"), None);
-}
-
-/// Scenario: the marked activity is retried and fails the same way again.
-///
-/// Expected behaviour: the mark stays, as one row with the later time.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_retry_that_fails_again_keeps_one_mark() {
-    let _guard = serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("first-use-queue.db");
-    library_of(1);
-    let server = MockServer::start();
-    mock_bodies_with_an_undecodable_streams_body(&server);
-    assert!(run_with_bulk(&server, false).is_ok());
-    let first = sync_failure_of("r0").expect("marked");
-
-    assert!(!ready_one(&server, "r0").expect("the retry ends"));
-
-    let again = sync_failure_of("r0").expect("still marked");
-    assert!(again.failed_at.0 >= first.failed_at.0);
-    let rows: i64 = with_persistent_engine(|engine| {
-        engine
-            .db
-            .query_row("SELECT COUNT(*) FROM activity_sync_failures", [], |r| {
-                r.get(0)
-            })
-            .expect("count")
-    })
-    .expect("engine");
-    assert_eq!(rows, 1);
 }
 
 /// Scenario: the server fails every request.

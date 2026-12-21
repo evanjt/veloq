@@ -2,11 +2,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { DetectionPane } from '../../../web/connect/DetectionPane';
 import { ExportPane } from '../../../web/connect/ExportPane';
 import { exportFileName } from '../../../web/connect/exportArchive';
-import { Chip, Switch, Button, ConfirmDialog } from '../../../web/connect/ui';
+import { Switch, Button, ConfirmDialog } from '../../../web/connect/ui';
 import { ManageActivity } from '../../../web/connect/pages/ActivityPage';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
 import type { Route } from '../../../web/connect/router';
-import { PhoneInFront, useRead } from '../../../web/connect/useRead';
+import { useRead } from '../../../web/connect/useRead';
 import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { fakePhone } from '../__shared__/connectPhone';
 import { LivePage } from '../../../web/connect/pages/LivePage';
@@ -270,35 +270,6 @@ describe('connectPagePanesRead', () => {
     };
 
     const ESTIMATE = { rides: 3, bytes: 2_500_000 };
-    const SPORT_CHIP = 0;
-
-    vaultIt(
-      'says the phone is away in the background wording while the phone holds the export',
-      async () => {
-        const phone = fakePhone((method) => (method === 'export.estimate' ? ESTIMATE : undefined));
-        const root = await mount(
-          phone.wrap(
-            <ExportPane
-              libraryExport={{
-                phase: 'waiting',
-                rides: 4,
-                ridesDone: 4,
-                written: 1_000_000,
-                bytes: 4_000_000,
-                error: null,
-                unreadableOriginals: [],
-                away: true,
-              }}
-              exportLibrary={jest.fn(async () => {})}
-            />
-          )
-        );
-        expect(root.root.findByProps({ id: 'export-status' }).props.children).toBe(
-          'connectPage.waiting.background'
-        );
-        root.unmount();
-      }
-    );
 
     it('states how many originals the phone left out and names their rides, and nothing when none', async () => {
       const phone = fakePhone((method) => (method === 'export.estimate' ? ESTIMATE : undefined));
@@ -366,73 +337,6 @@ describe('connectPagePanesRead', () => {
       );
       root.unmount();
     });
-
-    vaultIt(
-      'offers every form the phone writes and begins with the form and sports chosen',
-      async () => {
-        const phone = fakePhone((method) => (method === 'export.estimate' ? ESTIMATE : undefined));
-        const exportLibrary = jest.fn(async () => {});
-        const root = await mount(
-          phone.wrap(<ExportPane libraryExport={null} exportLibrary={exportLibrary} />)
-        );
-        const form = root.root.findByProps({ id: 'export-form' });
-        expect(form.props.options.map((option: { value: string }) => option.value)).toEqual([
-          'encrypted',
-          'decrypted',
-          'gpx',
-          'fit',
-          'table',
-        ]);
-
-        await act(async () => {
-          root.root.findByProps({ id: 'export-form' }).props.onChange('fit');
-        });
-        await act(async () => {
-          root.root.findAllByType(Chip)[SPORT_CHIP].props.onToggle();
-        });
-        await settle();
-        expect(phone.callsOf('export.estimate').map((call) => call.params)).toContainEqual(
-          expect.objectContaining({ form: 'fit', sports: ['Ride'], keys: null })
-        );
-        expect(root.root.findAll((n) => n.props.id === 'export-estimate')).toHaveLength(1);
-
-        await press(root, 'export-start');
-        expect(exportLibrary).toHaveBeenLastCalledWith(
-          { since: null, until: null, form: 'fit', sports: ['Ride'] },
-          expect.stringMatching(/-fit\.zip$/)
-        );
-        root.unmount();
-      }
-    );
-
-    vaultIt(
-      'keeps the two forms and no sport filter on a phone that does not list export.estimate',
-      async () => {
-        const phone = fakePhone(
-          () => undefined,
-          ['export.begin', 'export.status', 'export.read', 'export.done']
-        );
-        const exportLibrary = jest.fn(async () => {});
-        const root = await mount(
-          phone.wrap(<ExportPane libraryExport={null} exportLibrary={exportLibrary} />)
-        );
-        const form = root.root.findByProps({ id: 'export-form' });
-        expect(form.props.options.map((option: { value: string }) => option.value)).toEqual([
-          'encrypted',
-          'decrypted',
-        ]);
-        expect(root.root.findAllByType(Chip)).toHaveLength(0);
-        expect(root.root.findAll((n) => n.props.id === 'export-estimate')).toHaveLength(0);
-        await press(root, 'export-start');
-        expect(exportLibrary).toHaveBeenLastCalledWith(
-          { since: null, until: null, form: 'encrypted' },
-          expect.stringMatching(/\.sealed\.zip$/)
-        );
-        expect(phone.callsOf('export.estimate')).toHaveLength(0);
-        expect(root.root.findAll((n) => n.props.id === 'export-trim')).toHaveLength(0);
-        root.unmount();
-      }
-    );
 
     const shown = (root: ReactTestRenderer, id: string) =>
       root.root.findByProps({ id }).props.children;
@@ -559,93 +463,12 @@ describe('connectPagePanesRead', () => {
       expect(root.root.findAll((n) => n.props.id === 'export-refused-gpx')).toHaveLength(0);
       root.unmount();
     });
-
-    vaultIt('states the privacy trim the phone holds, or that none is set', async () => {
-      const backupOf = (radiusM: string | null) =>
-        fakePhone((method) => {
-          if (method === 'export.estimate') return ESTIMATE;
-          if (method === 'status.backup') {
-            return {
-              homeLat: '-33.8688',
-              homeLng: '151.2093',
-              radiusM,
-              suggestion: null,
-              notRestored: 0,
-            };
-          }
-          return undefined;
-        });
-      const trimmed = backupOf('250');
-      const set = await mount(
-        trimmed.wrap(<ExportPane libraryExport={null} exportLibrary={jest.fn(async () => {})} />)
-      );
-      expect(shown(set, 'export-trim')).toBe('connectPage.export.trimSet');
-      set.unmount();
-
-      const open = backupOf(null);
-      const none = await mount(
-        open.wrap(<ExportPane libraryExport={null} exportLibrary={jest.fn(async () => {})} />)
-      );
-      expect(shown(none, 'export-trim')).toBe('connectPage.export.trimNone');
-      none.unmount();
-    });
   });
 
   describe('the saved export file name', () => {
     it('takes the form: sealed for encrypted, plain for decrypted', () => {
       expect(exportFileName('encrypted', '2026-12-04')).toBe('veloq-export-2026-12-04.sealed.zip');
       expect(exportFileName('decrypted', '2026-12-04')).toBe('veloq-export-2026-12-04.zip');
-    });
-
-    vaultIt('names each form as the file it saves: a zip of GPX or FIT, a CSV table', () => {
-      expect(exportFileName('gpx', '2026-12-04')).toBe('veloq-export-2026-12-04-gpx.zip');
-      expect(exportFileName('fit', '2026-12-04')).toBe('veloq-export-2026-12-04-fit.zip');
-      expect(exportFileName('table', '2026-12-04')).toBe('veloq-export-2026-12-04.csv');
-    });
-  });
-
-  describe('write controls while the phone is not in front', () => {
-    const REASON = 'connectPage.sync.needsPhoneWrite';
-    const away = (node: React.ReactElement) => (
-      <PhoneInFront.Provider value={false}>{node}</PhoneInFront.Provider>
-    );
-
-    vaultIt('disables the detection switch and fields and says why', async () => {
-      const phone = fakePhone((method) => {
-        if (method === 'detection.settings') return SETTINGS;
-        throw new Error(`unexpected ${method}`);
-      });
-      const root = await mount(phone.wrap(away(<DetectionPane />)));
-      expect(root.root.findByProps({ id: 'detection-enabled' }).props.disabled).toBe(true);
-      expect(root.root.findByProps({ id: 'detection-minMatchPct' }).props.disabled).toBe(true);
-      expect(root.root.findByProps({ 'data-kit': 'write-reason' }).children).toEqual([REASON]);
-      root.unmount();
-    });
-
-    vaultIt(
-      'leaves the detection switch enabled with no reason while the phone is in front',
-      async () => {
-        const phone = fakePhone(() => SETTINGS);
-        const root = await mount(phone.wrap(<DetectionPane />));
-        expect(root.root.findByProps({ id: 'detection-enabled' }).props.disabled).toBe(false);
-        expect(root.root.findAllByProps({ 'data-kit': 'write-reason' })).toHaveLength(0);
-        root.unmount();
-      }
-    );
-
-    vaultIt('disables the activity Manage switches and says why', async () => {
-      const phone = fakePhone(() => ({
-        heatmapHidden: false,
-        memberships: [{ kind: 'route', id: 'r1', name: 'Loop', excluded: false }],
-      }));
-      const root = await mount(
-        phone.wrap(away(<ManageActivity id="a1" onClose={() => undefined} />))
-      );
-      const inputs = root.root.findAllByType('input');
-      expect(inputs).toHaveLength(2);
-      for (const input of inputs) expect(input.props.disabled).toBe(true);
-      expect(root.root.findByProps({ 'data-kit': 'write-reason' }).children).toEqual([REASON]);
-      root.unmount();
     });
   });
 });

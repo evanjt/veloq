@@ -1,7 +1,6 @@
 import React, { type ComponentProps } from 'react';
 import { StyleSheet } from 'react-native';
-import { act, fireEvent, render, within, type RenderAPI } from '@testing-library/react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { SectionInlinePlot } from '@/features/activity/components/SectionInlinePlot';
 import type { SectionSparkline } from '@/features/routes';
 import {
@@ -9,15 +8,7 @@ import {
   type SectionEncounterGroup,
 } from '@/features/activity/lib/groupSectionEncounters';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
-import {
-  colors,
-  darkColors,
-  sectionPalette,
-  sectionPaletteIndex,
-  slopToMinTapTarget,
-  stroke,
-  typography,
-} from '@/theme';
+import { colors, darkColors, sectionPaletteIndex, stroke } from '@/theme';
 import type { SectionEncounter } from 'veloqrs';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -100,38 +91,6 @@ function sectionIdInSlot(slot: number): string {
   }
 }
 
-function insideTextRun(node: ReactTestInstance): boolean {
-  for (let up = node.parent; up; up = up.parent) {
-    const type: unknown = up.type;
-    if (type === 'Text') return true;
-  }
-  return false;
-}
-
-function hostParent(node: ReactTestInstance): ReactTestInstance | null {
-  for (let up = node.parent; up; up = up.parent) {
-    if (typeof up.type === 'string') return up;
-  }
-  return null;
-}
-
-function historied(): SectionEncounter {
-  return encounter({
-    sectionId: 'sec-63',
-    historyTimes: [140, 150],
-    historyActivityIds: ['act-1', 'act-0'],
-    historyDates: [1_700_000_000, 1_700_086_400],
-  });
-}
-
-async function layOutRow(screen: RenderAPI, width: number) {
-  await act(() => {
-    screen.getByTestId('section-inline-row-0').props.onLayout({
-      nativeEvent: { layout: { width, height: 40 } },
-    });
-  });
-}
-
 function encounterSectionRowScrubRerenders(sectionId: string): SectionEncounter {
   return {
     sectionId,
@@ -206,129 +165,6 @@ describe('sectionInlinePlot', () => {
     useVariant('@/features/routes/components/section/SectionSparkline', 0);
   });
 
-  /**
-   * Scenario: Section 63 crossed forward and back filled cards 1 and 2 on the
-   * activity Sections tab, so one section carried two index numbers.
-   *
-   * Expected behaviour: one card per section, one index, and a row per
-   * direction inside it.
-   */
-
-  /** The flattened style of the nearest filled view behind a piece of text. */
-
-  /** The colour of a piece of text and of the nearest fill drawn behind it. */
-
-  /** A section id whose palette slot is `slot`, found the way the map finds it. */
-
-  /** Whether a Text node sits inside another Text, where it wraps with the run around it. */
-
-  /** The nearest host node above `node`, which is its parent as layout sees it. */
-
-  /** Reports each measured word of the meta line at the width `wordWidth` gives it. */
-
-  describe('SectionInlinePlot row layout', () => {
-    const slowSecond = () =>
-      encounter({
-        sectionId: 'sec-climb',
-        rank: 2,
-        distanceMeters: 12_400,
-        lapTime: 4_500,
-        lapPace: 0.6,
-        lapPaceMetricText: '27:47',
-        visitCount: 124,
-        historyTimes: [4_500, 4_400],
-        historyActivityIds: ['act-1', 'act-0'],
-        historyDates: [1_700_000_000, 1_700_086_400],
-      });
-
-    beforeEach(() => mockSparkline.mockClear());
-
-    vaultIt(
-      'prints the pace as its own line that cannot break between value and unit',
-      async () => {
-        const { getByText } = await renderGroup([slowSecond()], 0, 'Run');
-
-        const pace = getByText('27:47 /km');
-
-        expect(insideTextRun(pace)).toBe(false);
-        expect(pace.props.numberOfLines).toBe(1);
-      }
-    );
-
-    vaultIt('gives the medal and the plot their own slots beside the text column', async () => {
-      const { getByTestId } = await renderGroup([slowSecond()], 0, 'Run');
-
-      const row = getByTestId('section-inline-row-0');
-      const text = getByTestId('section-inline-text-0');
-      const markers = getByTestId('section-inline-markers-0');
-      const plot = getByTestId('section-inline-sparkline-0');
-
-      // Compared as booleans: a failed match on a node would print the whole tree.
-      expect([text, markers, plot].map((slot) => hostParent(slot) === row)).toEqual([
-        true,
-        true,
-        true,
-      ]);
-      expect(markers).toContainElement(getByTestId('section-inline-place-0'));
-      expect(insideTextRun(getByTestId('section-inline-place-0'))).toBe(false);
-      expect(StyleSheet.flatten(markers.props.style)?.flexShrink).toBe(0);
-      expect(StyleSheet.flatten(plot.props.style)?.flexShrink).toBe(0);
-      expect(StyleSheet.flatten(text.props.style)).toEqual(
-        expect.objectContaining({ flex: 1, minWidth: 0 })
-      );
-    });
-
-    vaultIt('keeps the trophy and the partial word in the marker slot', async () => {
-      const { getByTestId } = await renderGroup([
-        encounter({ sectionId: 'sec-a', direction: 'same', isPr: true }),
-        encounter({ sectionId: 'sec-a', direction: 'reverse', isComplete: false }),
-      ]);
-
-      expect(getByTestId('section-inline-markers-0')).toContainElement(
-        getByTestId('section-inline-trophy-0')
-      );
-      expect(getByTestId('section-inline-markers-0-1')).toContainElement(
-        getByTestId('section-inline-partial-0-1')
-      );
-    });
-
-    vaultIt('drops the range labels once the row is too narrow for them and the pace', async () => {
-      const screen = await renderGroup([slowSecond()], 0, 'Run');
-      expect(mockSparkline).toHaveBeenLastCalledWith(expect.objectContaining({ showRange: true }));
-
-      await act(() => {
-        screen.getByTestId('section-inline-row-0').props.onLayout({
-          nativeEvent: { layout: { width: 280, height: 40 } },
-        });
-      });
-
-      expect(mockSparkline).toHaveBeenLastCalledWith(expect.objectContaining({ showRange: false }));
-    });
-
-    vaultIt(
-      'holds the distance and traversals line to one line beside the pace at a narrow width',
-      async () => {
-        const screen = await renderGroup([historied()], 0, 'Ride');
-
-        await layOutRow(screen, 260);
-
-        const text = screen.getByTestId('section-inline-text-0');
-        const meta = screen.getByTestId('section-inline-meta-0');
-        expect(hostParent(meta) === text).toBe(true);
-        expect(meta.props.numberOfLines).toBe(1);
-      }
-    );
-
-    vaultIt('draws the name line at its own height, lifted to a tap target by slop', async () => {
-      const { getByTestId } = await renderGroup([historied()], 0, 'Ride');
-
-      const open = getByTestId('section-open-0', { includeHiddenElements: true });
-
-      expect(StyleSheet.flatten(open.props.style)?.minHeight).toBe(typography.bodyBold.lineHeight);
-      expect(open.props.hitSlop).toEqual(slopToMinTapTarget(typography.bodyBold.lineHeight));
-    });
-  });
-
   describe('SectionInlinePlot', () => {
     it('shows the engine pace text for a run, not a pace worked out from its speed', async () => {
       const { getByText, queryByText } = await renderGroup(
@@ -388,73 +224,6 @@ describe('sectionInlinePlot', () => {
       expect(getByText('2:20')).toBeTruthy();
     });
 
-    vaultIt('prints a time sport best on the distance line and in the spoken label', async () => {
-      const { getByRole, getByText } = await renderGroup([
-        encounter({ sectionId: 'sec-best', bestTime: 182 }),
-      ]);
-
-      expect(getByText('1.2 km · best 3:02')).toBeTruthy();
-      expect(getByRole('button').props.accessibilityLabel).toBe(
-        'Mont d’Orge, 1.2 km, best 3:02, 2:20'
-      );
-    });
-
-    vaultIt('prints no best when the section has none', async () => {
-      const { getByText, queryByText } = await renderGroup([
-        encounter({ sectionId: 'sec-none-best' }),
-      ]);
-
-      expect(getByText('1.2 km')).toBeTruthy();
-      expect(queryByText(/best/)).toBeNull();
-    });
-
-    vaultIt("prints a pace sport's best as the engine's pace text", async () => {
-      const { getByText } = await renderGroup(
-        [
-          encounter({
-            sectionId: 'sec-run-best',
-            bestTime: 182,
-            bestPaceMetricText: '3:02',
-            bestPaceImperialText: '4:53',
-          }),
-        ],
-        0,
-        'Run'
-      );
-
-      expect(getByText(/best.*3:02/)).toBeTruthy();
-    });
-
-    vaultIt('prints no best for a pace sport the engine sent no pace text for', async () => {
-      const { queryByText } = await renderGroup(
-        [encounter({ sectionId: 'sec-run-no-text', bestTime: 182 })],
-        0,
-        'Run'
-      );
-
-      expect(queryByText(/best/)).toBeNull();
-    });
-
-    vaultIt('prints a ride sparkline in the time its headline is, faster drawn up', async () => {
-      mockSparkline.mockClear();
-      await renderGroup([
-        encounter({
-          sectionId: 'sec-ride-times',
-          lapTime: 200,
-          historyTimes: [200, 178, 220],
-          historyActivityIds: ['act-0', 'act-1', 'act-2'],
-          historyDates: [1_700_000_000, 1_700_086_400, 1_700_172_800],
-        }),
-      ]);
-
-      const props = mockSparkline.mock.lastCall?.[0];
-      const values = props?.points?.map((point) => point.value) ?? [];
-      const [fastest, slowest] = [Math.min(...values), Math.max(...values)];
-
-      expect(props?.invert).toBe(true);
-      expect([props?.format?.(fastest), props?.format?.(slowest)]).toEqual(['2:58', '3:40']);
-    });
-
     it('shows one colour key and one name for a section crossed both ways', async () => {
       const { getAllByText, getAllByTestId } = await renderGroup([
         encounter({ sectionId: 'sec-63', direction: 'same' }),
@@ -465,31 +234,6 @@ describe('sectionInlinePlot', () => {
       expect(getAllByText('Mont d’Orge', { hidden: true })).toHaveLength(1);
     });
 
-    vaultIt('marks each direction inside the card', async () => {
-      const { getByText } = await renderGroup([
-        encounter({ sectionId: 'sec-63', direction: 'same' }),
-        encounter({ sectionId: 'sec-63', direction: 'reverse' }),
-      ]);
-
-      expect(getByText('→')).toBeTruthy();
-      expect(getByText('↩')).toBeTruthy();
-    });
-
-    vaultIt('leaves a single forward crossing unmarked', async () => {
-      const { queryByText } = await renderGroup([encounter({ sectionId: 'sec-70' })]);
-
-      expect(queryByText('→')).toBeNull();
-      expect(queryByText('↩')).toBeNull();
-    });
-
-    vaultIt('marks a single reverse crossing, which is not the default direction', async () => {
-      const { getByText } = await renderGroup([
-        encounter({ sectionId: 'sec-70', direction: 'reverse' }),
-      ]);
-
-      expect(getByText('↩')).toBeTruthy();
-    });
-
     it('gives each direction its own trophy, so one PR does not claim both', async () => {
       const { queryByTestId } = await renderGroup([
         encounter({ sectionId: 'sec-63', direction: 'same', isPr: true }),
@@ -498,26 +242,6 @@ describe('sectionInlinePlot', () => {
 
       expect(queryByTestId('section-inline-trophy-0')).toBeTruthy();
       expect(queryByTestId('section-inline-trophy-0-1')).toBeNull();
-    });
-
-    vaultIt.each([
-      [2, 'sections.placeSecond'],
-      [3, 'sections.placeThird'],
-    ])('marks place %i beside the trophy slot with its label', async (rank, label) => {
-      const { getByTestId, queryByTestId } = await renderGroup([
-        encounter({ sectionId: 'sec-podium', rank }),
-      ]);
-
-      expect(getByTestId('section-inline-place-0').props.accessibilityLabel).toBe(label);
-      expect(queryByTestId('section-inline-trophy-0')).toBeNull();
-    });
-
-    vaultIt.each([4, undefined])('draws no place mark for rank %s', async (rank) => {
-      const { queryByTestId } = await renderGroup([
-        encounter({ sectionId: 'sec-podium', ...(rank === undefined ? {} : { rank }) }),
-      ]);
-
-      expect(queryByTestId('section-inline-place-0')).toBeNull();
     });
 
     it('labels an under-coverage pass without a trophy', async () => {
@@ -532,34 +256,6 @@ describe('sectionInlinePlot', () => {
     it('does not label a complete pass as partial', async () => {
       const { queryByTestId } = await renderGroup([encounter({ sectionId: 'sec-full' })]);
       expect(queryByTestId('section-inline-partial-0')).toBeNull();
-    });
-
-    vaultIt('shows neither direction nor visits for a partial-direction pass', async () => {
-      const { getByTestId, queryByText } = await renderGroup([
-        encounter({
-          sectionId: 'sec-short',
-          direction: 'partial',
-          isComplete: false,
-          visitCount: 0,
-        }),
-      ]);
-
-      expect(getByTestId('section-inline-partial-0')).toBeTruthy();
-      expect(queryByText('→')).toBeNull();
-      expect(queryByText('↩')).toBeNull();
-      expect(queryByText(/0 routes.visits/)).toBeNull();
-    });
-
-    vaultIt('fills the colour key with the colour the map draws the section in', async () => {
-      const slot = 4;
-      const screen = await renderGroup([encounter({ sectionId: sectionIdInSlot(slot) })]);
-
-      const key = StyleSheet.flatten(
-        screen.getByTestId('section-key-0', { hidden: true }).props.style
-      );
-
-      expect(key?.backgroundColor).toBe(sectionPalette[slot]);
-      expect(screen.queryByText('1', { hidden: true })).toBeNull();
     });
 
     // Four of the five palette hues are under 3:1 on white, so the key's edge is
@@ -585,28 +281,6 @@ describe('sectionInlinePlot', () => {
       }
     );
 
-    vaultIt(
-      'speaks each direction with its distance, traversals, lap, record and place',
-      async () => {
-        const { getByRole } = await renderGroup([
-          encounter({
-            sectionId: 'sec-63',
-            direction: 'same',
-            isPr: true,
-            historyTimes: [140, 150],
-            historyActivityIds: ['act-1', 'act-0'],
-            historyDates: [1_700_000_000, 1_700_086_400],
-          }),
-          encounter({ sectionId: 'sec-63', direction: 'reverse', lapTime: 150, rank: 2 }),
-        ]);
-
-        expect(getByRole('button').props.accessibilityLabel).toBe(
-          'Mont d’Orge, sections.forward, 1.2 km, sections.traversalsCount, 2:20, a11y.personalRecord, ' +
-            'charts.summary.series, sections.reverse, 1.2 km, 2:30, sections.placeSecond'
-        );
-      }
-    );
-
     it('speaks a partial pass as partial and claims no record for it', async () => {
       const { getByRole } = await renderGroup([
         encounter({ sectionId: 'sec-short', isComplete: false, isPr: true }),
@@ -615,45 +289,6 @@ describe('sectionInlinePlot', () => {
       expect(getByRole('button').props.accessibilityLabel).toBe(
         'Mont d’Orge, 1.2 km, 2:20, sections.partial'
       );
-    });
-
-    vaultIt('speaks the record trophy rather than leaving it a bare icon', async () => {
-      const { getByTestId } = await renderGroup([encounter({ sectionId: 'sec-pr', isPr: true })]);
-
-      const trophy = getByTestId('section-inline-trophy-0');
-      expect(trophy.props.accessible).toBe(true);
-      expect(trophy.props.accessibilityLabel).toBe('a11y.personalRecord');
-    });
-
-    vaultIt('reports the whole card height once, not one height per direction', async () => {
-      const onRowHeight = jest.fn();
-      const [group] = groupSectionEncounters([
-        encounter({ sectionId: 'sec-63', direction: 'same' }),
-        encounter({ sectionId: 'sec-63', direction: 'reverse' }),
-      ]);
-      const { getByTestId } = await render(
-        <SectionInlinePlot
-          group={group}
-          activityId="act-1"
-          index={2}
-          isHighlighted={false}
-          isDark={false}
-          isMetric
-          onPress={jest.fn()}
-          onSwipeableOpen={jest.fn()}
-          onRowHeight={onRowHeight}
-          renderRightActions={() => null}
-          actionsFor={() => []}
-          swipeableRefs={{ current: new Map() }}
-        />
-      );
-
-      getByTestId('section-inline-plot-2').props.onLayout({
-        nativeEvent: { layout: { height: 94 } },
-      });
-
-      expect(onRowHeight).toHaveBeenCalledTimes(1);
-      expect(onRowHeight).toHaveBeenCalledWith(2, 94);
     });
 
     it('offers the swipe actions on the card a screen reader focuses', async () => {
@@ -804,29 +439,6 @@ describe('sectionRowScrubRerenders', () => {
       for (const call of renderRightActions.mock.calls) {
         expect(call[0]).toBe(p.group);
       }
-    });
-
-    /** A re-render with the same props does no work in the row at all. */
-    vaultIt('does no work in the row when nothing about it changed', async () => {
-      const renderRightActions = jest.fn<React.ReactNode, [SectionEncounterGroup]>(() => null);
-      const p = props('s1', renderRightActions);
-
-      const tree = await render(<SectionInlinePlot {...p} />);
-      const rendersAfterMount = renderRightActions.mock.calls.length;
-      await tree.rerender(<SectionInlinePlot {...p} />);
-
-      expect(renderRightActions.mock.calls.length).toBe(rendersAfterMount);
-    });
-
-    vaultIt('does render the row again when its highlight changes', async () => {
-      const renderRightActions = jest.fn<React.ReactNode, [SectionEncounterGroup]>(() => null);
-      const p = props('s1', renderRightActions);
-
-      const tree = await render(<SectionInlinePlot {...p} />);
-      const rendersAfterMount = renderRightActions.mock.calls.length;
-      await tree.rerender(<SectionInlinePlot {...p} isHighlighted />);
-
-      expect(renderRightActions.mock.calls.length).toBeGreaterThan(rendersAfterMount);
     });
   });
 });

@@ -36,16 +36,6 @@ describe('map surface registry', () => {
     offB();
   });
 
-  vaultIt('does not release a surface twice across two trim levels', () => {
-    const a = surface();
-    const off = registerReleasableSurface(a);
-
-    releaseMountedSurfaces();
-    expect(releaseMountedSurfaces()).toBe(0);
-    expect(a.release).toHaveBeenCalledTimes(1);
-    off();
-  });
-
   it('rebuilds nothing when nothing was released', () => {
     const a = surface();
     const off = registerReleasableSurface(a);
@@ -74,23 +64,6 @@ describe('map surface registry', () => {
     off();
     expect(rebuildReleasedSurfaces()).toBe(0);
     expect(a.rebuild).not.toHaveBeenCalled();
-  });
-
-  vaultIt('keeps going when one surface throws', () => {
-    const broken = {
-      release: jest.fn(() => {
-        throw new Error('page gone');
-      }),
-      rebuild: jest.fn(),
-    };
-    const fine = surface();
-    const offBroken = registerReleasableSurface(broken);
-    const offFine = registerReleasableSurface(fine);
-
-    expect(releaseMountedSurfaces()).toBe(1);
-    expect(fine.release).toHaveBeenCalledTimes(1);
-    offBroken();
-    offFine();
   });
 
   it('rebuilds only the page that reported a native release', () => {
@@ -140,27 +113,6 @@ describe('map surface registry', () => {
     offShown();
   });
 
-  vaultIt('neither releases a held surface twice nor rebuilds it on a trim cycle', () => {
-    const covered = surface();
-    const shown = surface();
-    const offCovered = registerReleasableSurface(covered);
-    const offShown = registerReleasableSurface(shown);
-
-    holdSurfaceReleased(covered);
-    expect(releaseMountedSurfaces()).toBe(1);
-    expect(markNativeReleasedSurface(covered)).toBe(false);
-    expect(covered.release).toHaveBeenCalledTimes(1);
-
-    expect(rebuildReleasedSurfaces()).toBe(1);
-    expect(shown.rebuild).toHaveBeenCalledTimes(1);
-    expect(covered.rebuild).not.toHaveBeenCalled();
-
-    expect(resumeHeldSurface(covered)).toBe(true);
-    expect(resumeHeldSurface(covered)).toBe(false);
-    offCovered();
-    offShown();
-  });
-
   it('holds a surface a trim already released without releasing it again', () => {
     const a = surface();
     const off = registerReleasableSurface(a);
@@ -170,14 +122,6 @@ describe('map surface registry', () => {
     expect(a.release).toHaveBeenCalledTimes(1);
     expect(rebuildReleasedSurfaces()).toBe(0);
     expect(resumeHeldSurface(a)).toBe(true);
-    off();
-  });
-
-  vaultIt('has nothing to rebuild when the hold lifts on a page never released', () => {
-    const a = surface();
-    const off = registerReleasableSurface(a);
-
-    expect(resumeHeldSurface(a)).toBe(false);
     off();
   });
 

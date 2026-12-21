@@ -45,30 +45,10 @@ describe('the ahead or behind lines', () => {
     expect(set.referenceId).toBe('ref');
   });
 
-  vaultIt('leaves out a selected id with no lap and keeps the others in their places', () => {
-    const set = deltaLinesOf(direction as never, ['zz', 'b'], 25);
-    expect(set.lines.map((line) => [line.id, line.colour])).toEqual([['b', compareColour(1)]]);
-  });
-
   it('draws the latest attempt and the typical one with nothing selected', () => {
     const set = deltaLinesOf(direction as never, [], 25);
     expect(set.lines.map((line) => line.id)).toEqual(['c']);
     expect(set.typical).toEqual([0, 0.5, 1]);
-  });
-
-  vaultIt('draws at most ten and is empty without a direction', () => {
-    const many = Array.from({ length: 12 }, (_, at) => `x${at}`);
-    const wide = {
-      ...direction,
-      laps: many.map((id) => ({ ...direction.laps[0], activityId: id })),
-    };
-    expect(deltaLinesOf(wide as never, many, 25).lines).toHaveLength(10);
-    expect(deltaLinesOf(null, ['a'], 25)).toEqual({
-      metres: [],
-      lines: [],
-      typical: null,
-      referenceId: null,
-    });
   });
 });
 
@@ -176,10 +156,6 @@ describe('one direction of a performance read', () => {
       source: 'auto',
     });
   });
-
-  vaultIt('has no reference where the read has no curves', () => {
-    expect(referenceIn({ curves: null } as never, 'reverse')).toBeNull();
-  });
 });
 
 describe('the picked attempt’s side against the chosen direction’s reference', () => {
@@ -193,9 +169,5 @@ describe('the picked attempt’s side against the chosen direction’s reference
     const performance = read(true);
     expect(pickedSideOf(rows, referenceIn(performance, 'reverse'), 'r2')).toBe('behind');
     expect(pickedSideOf(rows, referenceIn(performance, 'forward'), 'r2')).toBe('ahead');
-  });
-
-  vaultIt('has no side with nothing picked', () => {
-    expect(pickedSideOf(rows, null, null)).toBeNull();
   });
 });

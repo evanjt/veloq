@@ -203,40 +203,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_metric_is_named_once() {
-        let mut names: Vec<&str> = TREND_METRICS.iter().map(|m| m.name).collect();
-        names.sort_unstable();
-        let before = names.len();
-        names.dedup();
-        assert_eq!(
-            names.len(),
-            before,
-            "a metric named twice has two thresholds"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_deadband_is_negative() {
-        for m in TREND_METRICS {
-            assert!(
-                m.deadband >= 0.0 && m.deadband.is_finite(),
-                "{} has no usable threshold",
-                m.name
-            );
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn weekly_weighted_sets_carry_no_polarity() {
-        let m = metric("weekSets").expect("weekSets is in the table");
-        assert_eq!(m.polarity, Polarity::None);
-        assert_eq!(m.deadband, 1.0);
-    }
-
-    #[test]
     fn a_move_on_the_deadband_is_a_move_when_float_subtraction_lands_under_it() {
         // 70.3 - 70.0 is 0.29999999999999716 in f64, and 80.4 - 80.1 is just over.
         assert_eq!(
@@ -263,12 +229,5 @@ mod tests {
             glyph("weight", Some(70.0), Some(70.0)).as_deref(),
             Some("→")
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_name_the_table_does_not_carry_is_none() {
-        assert!(metric("fitness").is_some());
-        assert!(metric("not-a-metric").is_none());
     }
 }

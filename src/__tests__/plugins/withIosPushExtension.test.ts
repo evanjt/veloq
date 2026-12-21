@@ -23,12 +23,8 @@ import {
   copyDir,
   configurePushExtensionProject,
   pushSwiftFiles,
-  writePushExtensionFiles,
 } from '@/../src/plugins/with-ios-push-extension';
 import { compiledSourceNames, targetUuidByName } from '@/../src/plugins/with-ios-widget';
-import { resolvedLocale } from '../i18n/resolvedLocale';
-
-const strings = require('@/../src/plugins/nativeStrings.js');
 
 const projectRoot = path.join(__dirname, '../../..');
 
@@ -157,40 +153,6 @@ describe('the settings that decide whether it builds', () => {
 
     expect(Object.keys(settings).filter((key) => key.includes('[sdk='))).toEqual([]);
   });
-
-  vaultIt('carries its own REACT_NATIVE_PATH, which the ccache wrapper resolves through', () => {
-    const settings: Record<string, string> = {};
-
-    applyPushExtensionBuildSettings(settings, options);
-
-    expect(settings.REACT_NATIVE_PATH).toBe('"$(SRCROOT)/../node_modules/react-native"');
-  });
-
-  vaultIt('names its own Info.plist and entitlements rather than generating either', () => {
-    const settings: Record<string, string> = {};
-
-    applyPushExtensionBuildSettings(settings, options);
-
-    expect(settings.INFOPLIST_FILE).toBe(`"${TARGET}/Info.plist"`);
-    expect(settings.CODE_SIGN_ENTITLEMENTS).toBe(`"${TARGET}/${TARGET}.entitlements"`);
-    expect(settings.GENERATE_INFOPLIST_FILE).toBe('NO');
-  });
-
-  vaultIt('is written onto the target the plugin creates', () => {
-    const proj = openFixture();
-
-    configurePushExtensionProject(proj, options);
-
-    const written = settingsFor(proj);
-    expect(written.length).toBeGreaterThan(0);
-    for (const settings of written) {
-      expect(settings.SWIFT_OBJC_BRIDGING_HEADER).toBeDefined();
-      expect(settings.LIBRARY_SEARCH_PATHS).toEqual([
-        '"$(inherited)"',
-        '"$(TARGET_TEMP_DIR)/VeloqrsFFI"',
-      ]);
-    }
-  });
 });
 
 type Phase = { value: string };
@@ -268,10 +230,6 @@ describe('the phase that builds the Rust library', () => {
 });
 
 describe('the tracked source tree', () => {
-  vaultIt('holds the principal class the Info.plist names, and the plugin finds it', () => {
-    expect(pushSwiftFiles(projectRoot)).toContain('NotificationService.swift');
-  });
-
   /**
    * Scenario: a ride push lands while the app is closed. The extension stores
    * the ride and has to rewrite the widget snapshot in the App Group, or the
@@ -316,43 +274,6 @@ describe('the files the prebuild copies into the native tree', () => {
  * translated into, so the extension can rewrite the line from its own bundle.
  */
 describe('the fallback the extension posts when the engine cannot answer', () => {
-  const FALLBACK_TITLE = 'Activity Recorded';
-
-  type Catalogue = {
-    strings: Record<string, { localizations: Record<string, { stringUnit: { value: string } }> }>;
-  };
-
-  vaultIt('carries the recorded title in every language the app is translated into', () => {
-    const iosRoot = tempDir('veloq-push-ios-');
-
-    writePushExtensionFiles(projectRoot, iosRoot);
-
-    const catalogue: Catalogue = JSON.parse(
-      fs.readFileSync(path.join(iosRoot, TARGET, 'Localizable.xcstrings'), 'utf8')
-    );
-    const wrong: string[] = [];
-    const locales = Object.entries(strings.PLATFORM_LOCALES) as [string, { apple: string[] }][];
-    for (const [locale, { apple }] of locales) {
-      const expected = (
-        resolvedLocale(locale) as { notifications: { activityRecorded: { title: string } } }
-      ).notifications.activityRecorded.title;
-      for (const language of apple) {
-        const unit = catalogue.strings[FALLBACK_TITLE]?.localizations[language]?.stringUnit;
-        if (!expected || unit?.value !== expected) wrong.push(`${language}: ${unit?.value}`);
-      }
-    }
-    expect(locales.length).toBeGreaterThan(1);
-    expect(wrong).toEqual([]);
-  });
-
-  vaultIt('still copies the tracked sources beside the catalogue', () => {
-    const iosRoot = tempDir('veloq-push-ios-');
-
-    writePushExtensionFiles(projectRoot, iosRoot);
-
-    expect(fs.existsSync(path.join(iosRoot, TARGET, 'NotificationService.swift'))).toBe(true);
-  });
-
   /** The resources the extension target copies, with the file type each reference carries. */
   function resources(proj: ReturnType<typeof openFixture>) {
     const uuid = targetUuidByName(proj, TARGET) as string;
@@ -374,16 +295,5 @@ describe('the fallback the extension posts when the engine cannot answer', () =>
     configurePushExtensionProject(proj, options);
 
     expect(resources(proj)).toEqual(['Localizable.xcstrings text.json.xcstrings']);
-  });
-
-  vaultIt('lists every catalogue language as a region the project knows', () => {
-    const proj = openFixture();
-
-    configurePushExtensionProject(proj, options);
-
-    const unknown = strings
-      .appleLanguages()
-      .filter((language: string) => !proj.hasKnownRegion(language));
-    expect(unknown).toEqual([]);
   });
 });

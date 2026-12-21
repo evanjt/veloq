@@ -11,6 +11,10 @@
 //! entries classed new or enhances, without asking again what the scan
 //! settled.
 //!
+//! The collection's index files are read once before its entries, so an entry
+//! an export lists is shown by the name its index gives it, and a file that
+//! names no sport takes the index's.
+//!
 //! A scan is not an import, and no history keeps it. One the athlete cancels,
 //! or whose collection cannot be read or has changed, is removed with its
 //! entries. One a process ends inside keeps its run as `scanning`, each entry
@@ -27,6 +31,7 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use veloq_import::sidecar;
 use veloq_import::walk::{self, Entry};
 
 /// What a scan found, entry by entry, under its run.
@@ -177,6 +182,7 @@ fn walk_run(
         total,
         current,
     };
+    let index = super::read_index(path);
     let mut entries = next_entry;
     let mut halt = observe(&reading(entries, None))
         .is_break()
@@ -189,7 +195,7 @@ fn walk_run(
                 halt = Some(Halt::Cancelled);
                 return ControlFlow::Break(());
             }
-            let scanned = classify(idx, entry, &mut digests);
+            let scanned = classify(idx, entry, &mut digests, &index);
             let written = write(install, |e| {
                 import_runs::record_scanned(&e.db, run_id, &scanned, now())
             });
@@ -226,7 +232,9 @@ fn walk_run(
         }
         None => {}
     }
+    let wellness_days = u32::try_from(super::read_wellness(path).len()).unwrap_or(u32::MAX);
     write(install, |e| {
+        import_runs::set_wellness_days(&e.db, run_id, wellness_days)?;
         import_runs::end_scan(&e.db, run_id, entries, now())
     })
     .ok_or(Halt::Unstorable)?
@@ -258,12 +266,19 @@ fn unread(idx: u64, path: String, class: Class, reason: Option<String>) -> Scann
         rivals: Vec::new(),
         reason,
         facts: FileFacts::default(),
+        listed_name: None,
     }
 }
 
 /// Class one entry. `digests` holds every file this scan has read, so the
-/// same bytes twice in one collection are one ride.
-fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEntry {
+/// same bytes twice in one collection are one ride. `index` is what the
+/// collection's index files list.
+fn classify(
+    idx: u64,
+    entry: Entry,
+    digests: &mut HashSet<String>,
+    index: &sidecar::Index,
+) -> ScannedEntry {
     let (path, bytes) = match entry {
         Entry::Skipped { name } => return unread(idx, name, Class::Unsupported, None),
         Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => (name, bytes),
@@ -284,6 +299,7 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
         rivals: Vec::new(),
         reason: None,
         facts: FileFacts::default(),
+        listed_name: None,
     };
     if !digests.insert(digest.clone()) {
         return scanned;
@@ -307,7 +323,25 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
         return scanned;
     }
     let read = match read_ride(&bytes) {
-        Ok(read) => read,
+        Ok(mut read) => {
+            let listing = index.listing(
+                &scanned.path,
+                Some(read.ride.start_unix),
+                read.ride.elapsed_secs.map(|s| s as f64),
+            );
+            if let Some(listing) = listing {
+                scanned.listed_name = listing.name.clone();
+                if read.ride.sport.is_none()
+                    && read.format != "fit"
+                    && let Some((sport, sub_sport)) =
+                        listing.sport.as_deref().and_then(crate::sport::listed_fit)
+                {
+                    read.ride.sport = Some(sport);
+                    read.ride.sub_sport = Some(sub_sport);
+                }
+            }
+            read
+        }
         Err(ReadFault::NotActivity { format }) => {
             scanned.class = Class::NotActivity;
             scanned.reason = Some(ROUTE_REASON.to_string());

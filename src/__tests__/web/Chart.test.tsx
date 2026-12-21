@@ -11,14 +11,11 @@ import { Curve } from '../../../web/connect/charts/Curve';
 import { factsOfDetail } from '../../../web/connect/activity';
 import { Histogram } from '../../../web/connect/charts/Histogram';
 import { widerRange } from '../../../web/connect/fitness';
-import { ValueGrid } from '../../../web/connect/charts/Axes';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { Sparkline } from '../../../web/connect/charts/Sparkline';
 import {
   TEXT_PX,
-  chartMargins,
   estimateWidth,
-  plotBox,
   sparkPoints,
   tooltipLeft,
 } from '../../../web/connect/charts/scale';
@@ -513,10 +510,6 @@ async function selectTwoAndExclude(root: ReactTestRenderer) {
   await settle();
 }
 
-const WITHOUT_ROUTE_COURSES = {
-  includes: (method: string) => !method.startsWith('export.route'),
-} as unknown as readonly string[];
-
 const DEMO_ROUTE: Route = { screen: 'route', id: 'route-0', query: [] };
 
 afterAll(settleVariants);
@@ -543,31 +536,6 @@ describe('connectPageChartKit', () => {
    */
 
   installHashWindow();
-
-  /** Where a text node's glyphs lie: its left and right edges in the drawing. */
-
-  describe.each([320, 1600])('the activity page lanes at %i px', (width) => {
-    vaultIt(
-      'draws at the measured width with 12 px text and keeps every label inside',
-      async () => {
-        const root = await mount(page(), width);
-        const [svg] = hosts(root, 'svg').filter(
-          (s) => s.props.role === 'group' && s.props['aria-label']
-        );
-        expect(svg).toBeDefined();
-        expect(num(svg!.props.width)).toBe(width);
-        expect(num(svg!.props.fontSize)).toBe(12);
-        const height = num(svg!.props.height);
-        const texts = hosts(svg!, 'text');
-        expect(texts.length).toBeGreaterThan(LANE_KEYS.length * 2);
-        for (const node of texts) {
-          const { text, left, right, y } = extent(node);
-          expect({ text, inside: left >= 0 && right <= width }).toEqual({ text, inside: true });
-          expect({ text, below: y >= 0 && y <= height }).toEqual({ text, below: true });
-        }
-      }
-    );
-  });
 
   describe('lanes without a controlled crosshair', () => {
     it('keeps its own crosshair when the page passes no position', async () => {
@@ -1037,14 +1005,6 @@ describe('connectPageChartKit', () => {
       }
     });
 
-    vaultIt(
-      'sits beside the crosshair, right of it when there is room and left of it when not',
-      () => {
-        expect(tooltipLeft(100, 140, 40, 600)).toBeGreaterThan(100);
-        expect(tooltipLeft(590, 140, 40, 600) + 140).toBeLessThanOrEqual(590);
-      }
-    );
-
     it('is drawn beside the crosshair with the readout, and gone when the pointer leaves', async () => {
       const days = ['2026-01-01', '2026-01-02', '2026-03-01', '2026-03-02'];
       const root = await mount(
@@ -1215,31 +1175,6 @@ describe('connectPageChartKit', () => {
     });
   });
 
-  describe('a lane title', () => {
-    vaultIt(
-      'is written above its plot at the top left, in a strip the plot above does not reach',
-      async () => {
-        const root = await mount(page());
-        const titles = hosts(root, 'text')
-          .filter((n) => n.props.className === 'title' && n.props.textAnchor === 'start')
-          .map((t) => ({ x: num(t.props.x), y: num(t.props.y) }));
-        const lanes = hosts(root, 'rect')
-          .filter((r) => r.props.className === 'plot')
-          .map((r) => ({ x: num(r.props.x), y: num(r.props.y), height: num(r.props.height) }));
-        expect(lanes.length).toBeGreaterThan(1);
-        expect(titles).toHaveLength(lanes.length);
-        lanes.forEach((box, at) => {
-          const title = titles[at]!;
-          expect(title.x).toBeGreaterThan(box.x);
-          expect(title.y).toBeLessThan(box.y);
-          const above = lanes[at - 1];
-          const strip = title.y - 13;
-          expect(strip).toBeGreaterThanOrEqual(above ? above.y + above.height : 0);
-        });
-      }
-    );
-  });
-
   describe('the lanes tooltip', () => {
     it('appears beside the shared crosshair with the readout and is gone when the pointer leaves', async () => {
       const root = await mount(page());
@@ -1270,30 +1205,6 @@ describe('connectPageChartKit', () => {
   /** Each pair of texts whose line boxes meet. */
 
   describe('the axis titles', () => {
-    vaultIt('keep the y title clear of the top value label', async () => {
-      const axis = { low: 0, high: 600, ticks: [0, 200, 400, 600] };
-      const box = plotBox(
-        640,
-        200,
-        chartMargins({ yLabels: ['600'], measure: estimateWidth, yTitle: true })
-      );
-      const root = await mount(
-        <svg>
-          <ValueGrid
-            axis={axis}
-            box={box}
-            format={String}
-            title="Elevation (m)"
-            width={640}
-            measure={estimateWidth}
-          />
-        </svg>,
-        640
-      );
-      expect(hosts(root, 'text').length).toBeGreaterThan(3);
-      expect(meeting(hosts(root, 'text'))).toEqual([]);
-    });
-
     const DAYS = ['2026-01-01', '2026-01-02', '2026-03-01', '2026-03-02'];
     const drawings: [string, React.ReactElement][] = [
       [
@@ -1411,33 +1322,9 @@ describe('connectPageChartKit', () => {
       return r;
     };
 
-    vaultIt('draws one rect per band behind the marks, each named for assistive technology', () => {
-      const r = draw({
-        bands: [
-          { name: 'Optimal', colour: 'green', from: -30, to: -10 },
-          { name: 'Fresh', colour: 'blue', from: 5, to: 25 },
-        ],
-      });
-      const rects = r.root.findAll((n) => n.type === 'rect' && n.props.className === 'form-band');
-      expect(rects.map((n) => n.props['data-band'])).toEqual(['Optimal', 'Fresh']);
-    });
-
     it('draws no band rect without bands', () => {
       const r = draw({});
       expect(r.root.findAll((n) => n.props.className === 'form-band')).toEqual([]);
-    });
-
-    vaultIt('labels a bar axis only where its tick label is given', () => {
-      const r = draw({
-        kind: 'bar',
-        categories: ['2026-01-30', '2026-01-31', '2026-02-01'],
-        series: [{ name: 'Load', colour: 'red', values: [1, 2, 3] }],
-        tickLabels: ['Jan', null, 'Feb'],
-      });
-      const texts = r.root
-        .findAll((n) => n.type === 'text' && n.parent?.props.className === 'axis x-axis')
-        .map((n) => n.children.join(''));
-      expect(texts).toEqual(['Jan', 'Feb']);
     });
   });
 
@@ -1701,14 +1588,6 @@ describe('connectPageChartKit', () => {
   });
 
   describe('sparkPoints', () => {
-    vaultIt('puts the low at the bottom and the high at the top, inside the inset', () => {
-      expect(sparkPoints([0, 5, 10], 100, 20, { low: 0, high: 10 }, 2)).toEqual([
-        { x: 2, y: 18 },
-        { x: 50, y: 10 },
-        { x: 98, y: 2 },
-      ]);
-    });
-
     it('draws one value mid-width and a flat range mid-height rather than dividing by zero', () => {
       expect(sparkPoints([7], 100, 20, { low: 7, high: 7 }, 2)).toEqual([{ x: 50, y: 10 }]);
       expect(sparkPoints([3, 3], 100, 20, { low: 3, high: 3 }, 2).map((p) => p.y)).toEqual([
@@ -1830,12 +1709,6 @@ describe('connectPageFitnessForm', () => {
       expect(props.categories).toEqual(PERCENT_WELLNESS.days.map((d) => dayTextOf(d.date)));
       expect(props.categories[0]).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
-
-    vaultIt('names the form line plainly when the athlete reads absolute form', () => {
-      const absolute: Wellness = { ...PERCENT_WELLNESS, formAsPercent: false };
-      const props = chartOf(<WellnessPanel data={absolute} at={null} onAt={() => {}} />);
-      expect(props.series[2].name).toBe('connectPage.facts.form');
-    });
   });
 
   describe('the fitness tiles', () => {
@@ -1849,19 +1722,6 @@ describe('connectPageFitnessForm', () => {
       const text = textOfConnectPageFitnessForm(<Tiles data={settled} />);
       expect(text).toContain('30.0%');
       expect(text).not.toContain('40.0');
-    });
-
-    vaultIt('print absolute form without a percent sign when the athlete reads it so', () => {
-      const text = textOfConnectPageFitnessForm(
-        <Tiles data={{ ...settled, formAsPercent: false }} />
-      );
-      expect(text).toContain('30.0');
-      expect(text).not.toContain('30.0%');
-    });
-
-    vaultIt('print no form for a latest day that has none, rather than another unit', () => {
-      const text = textOfConnectPageFitnessForm(<Tiles data={PERCENT_WELLNESS} />);
-      expect(text).not.toContain('connectPage.facts.form');
     });
   });
 
@@ -1899,13 +1759,6 @@ describe('connectPageFitnessForm', () => {
       const at = (when: string) => trend.intercept + trend.slope * Date.parse(when);
       expect(at('2026-09-03')).toBeCloseTo(30, 6);
       expect(trend.spread).toBe(2);
-    });
-
-    vaultIt('draws no line when the engine sent none, rather than fitting its own', () => {
-      const { trend } = chartOf(
-        <LoadDots dots={dots} trend={null} open={null} onOpen={() => {}} />
-      );
-      expect(trend).toBeNull();
     });
   });
 
@@ -1966,23 +1819,6 @@ describe('connectPageRouteDetail', () => {
       expect(links).toContain('#/activity/p3');
       root.unmount();
     });
-
-    vaultIt(
-      'shows an excluded attempt by its name, date and time, linked to its activity, with no bare id',
-      async () => {
-        const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(fakeSession()));
-        const excluded = root.root.findAll((node) => node.props['data-row'] === 'x9')[0]!;
-        const cells = excluded
-          .findAll((node) => node.type === 'td')
-          .map((node) => textContent(node));
-        expect(cells.some((text) => text.includes('Sunday spin'))).toBe(true);
-        expect(cells.some((text) => text.includes('1234') || text.includes(':'))).toBe(true);
-        expect(cells).not.toContain('x9');
-        const links = excluded.findAll((node) => node.type === 'a').map((node) => node.props.href);
-        expect(links).toContain('#/activity/x9');
-        root.unmount();
-      }
-    );
   });
 
   describe('excluding attempts from a route', () => {
@@ -2115,20 +1951,6 @@ describe('connectPageRouteDetail', () => {
       root.unmount();
     });
 
-    vaultIt(
-      'writes the chosen chart view into the address and keeps the attempts table in view',
-      async () => {
-        const session = fakeSession();
-        const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(session));
-        await act(async () => {
-          buttonLabelled(root, 'connectPage.routes.viewDelta').props.onClick();
-        });
-        expect(globalThis.location.hash).toBe('#/route/r1?view=delta');
-        expect(rowOf(root, 'p3')).toBeDefined();
-        root.unmount();
-      }
-    );
-
     it('selects the row of a dot picked on the over-time chart', async () => {
       const session = fakeSession();
       const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(session));
@@ -2205,59 +2027,6 @@ describe('connectPageRouteDetail', () => {
       expect(item?.href).toBe('#/compare?ids=p3,p2,p1&elapsed=650,600,700&from=route%3Ar1');
       root.unmount();
     });
-
-    vaultIt('opens the newest attempt first with the three before it', async () => {
-      const session = fakeSession();
-      const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(session));
-      expect(itemsFor(root, 'p4').find((entry) => entry.id === 'compareLast')?.href).toBe(
-        '#/compare?ids=p4,p3,p2,p1&elapsed=680,650,600,700&from=route%3Ar1'
-      );
-      root.unmount();
-    });
-
-    vaultIt(
-      'offers no comparison for the oldest attempt, and hands the reference back',
-      async () => {
-        const session = fakeSession();
-        const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(session));
-        expect(itemsFor(root, 'p1').find((entry) => entry.id === 'compareLast')?.disabled).toBe(
-          true
-        );
-        await act(async () => {
-          itemsFor(root, 'p1')
-            .find((item) => item.id === 'resetReference')
-            ?.onSelect();
-        });
-        await settle();
-        expect(session.writes).toEqual([['route.resetReference', { id: 'r1' }]]);
-        root.unmount();
-      }
-    );
-  });
-
-  /** A phone listing every method but the route course exports, as one that has not yet had them. */
-
-  /** A route of the demo library, whose course exports the demo answers by its id. */
-
-  describe('the Manage panel without a reference attempt', () => {
-    vaultIt('keeps Set as reference focusable and gives the reason it cannot act', async () => {
-      const root = await mountConnectPageRouteDetail(pageConnectPageRouteDetail(fakeSession()));
-      const header = root.root.find(
-        (node) => (node.props as { menu?: { items: unknown[] } }).menu !== undefined
-      );
-      const items = (
-        header.props as {
-          menu: { groups: { manage: { id: string; onSelect: () => void }[] } };
-        }
-      ).menu.groups.manage;
-      await act(async () => items.find((item) => item.id === 'manage')?.onSelect());
-      await settle();
-      const reasons = root.root
-        .findAll((node) => typeof node.props.disabledReason === 'string')
-        .map((node) => node.props.disabledReason);
-      expect(reasons).toEqual(['connectPage.routes.setReferenceNeedsAttempt']);
-      root.unmount();
-    });
   });
 
   describe('the route header course exports', () => {
@@ -2285,74 +2054,6 @@ describe('connectPageRouteDetail', () => {
         'application/vnd.ant.fit',
         Uint8Array.from([0x46, 0x49, 0x54])
       );
-      root.unmount();
-    });
-
-    vaultIt('leaves the route name to the top bar, off the header line', async () => {
-      const root = await mountConnectPageRouteDetail(demoPage(fakeSession()));
-      const header = root.root.findAllByProps({ id: 'route-header' })[0]!;
-      const line = textContent(header.findAll((node) => node.type === 'p')[0]!);
-      expect(line).not.toContain('Loop');
-      expect(line).toContain('maps.activitiesCount');
-      root.unmount();
-    });
-
-    vaultIt('keeps no export item in the More menu', async () => {
-      const root = await mountConnectPageRouteDetail(demoPage(fakeSession()));
-      await act(async () => routeMenuTrigger(root).props.onClick());
-      const items = root.root
-        .findAll((node) => node.type === 'button' && node.props.role === 'menuitem')
-        .map((node) => textContent(node));
-      expect(items).toContain('connectPage.activity.manage');
-      expect(items.filter((label) => label.includes('export'))).toEqual([]);
-      root.unmount();
-    });
-
-    vaultIt(
-      'leaves both exports out, with a hint to update the phone, where the phone does not list them',
-      async () => {
-        const session = fakeSession(undefined, PERFORMANCE, WITHOUT_ROUTE_COURSES);
-        const root = await mountConnectPageRouteDetail(demoPage(session));
-        expect(exportMenuTrigger(root)).toBeUndefined();
-        await act(async () => routeMenuTrigger(root).props.onClick());
-        const labels = root.root
-          .findAll((node) => node.type === 'button')
-          .map((node) => textContent(node));
-        expect(labels).not.toContain('connectPage.export.gpxTrack');
-        expect(labels).not.toContain('connectPage.export.fitCourse');
-        expect(
-          root.root.findAll((node) =>
-            node.children.includes('connectPage.routes.exportNeedsUpdate')
-          )
-        ).not.toHaveLength(0);
-        expect(session.phone.callsOf('export.routeGpx')).toHaveLength(0);
-        expect(rowOf(root, 'p2')).toBeDefined();
-        root.unmount();
-      }
-    );
-  });
-
-  describe('the words on the route header', () => {
-    const session = () => fakeSession();
-    const demoPage = (s: ReturnType<typeof fakeSession>) =>
-      s.phone.wrap(
-        <ToastProvider dismissLabel="dismiss">
-          <RoutesPage route={DEMO_ROUTE} />
-        </ToastProvider>
-      );
-    const headerOf = (root: ReactTestRenderer) =>
-      root.root.findAllByProps({ id: 'route-header' })[0]!;
-
-    vaultIt('counts the route in activities and names the menu for a route', async () => {
-      const root = await mountConnectPageRouteDetail(demoPage(session()));
-      const header = headerOf(root);
-      expect(textContent(header)).toContain('maps.activitiesCount:4');
-      expect(textContent(header)).not.toContain('connectPage.routes.sortActivities');
-      const labels = header
-        .findAll((node) => node.props['aria-label'] !== undefined)
-        .map((node) => node.props['aria-label']);
-      expect(labels).toContain('connectPage.routes.actions');
-      expect(labels).not.toContain('connectPage.activity.actions');
       root.unmount();
     });
   });

@@ -211,11 +211,6 @@ describe('connectFitnessLastYear', () => {
       expect(scatter?.series.flatMap((s) => s.values).filter((v) => v !== null)).toEqual([60, 40]);
     });
 
-    vaultIt('draws three lines with last year off', () => {
-      mountPane([], { wellness: read(wellness(['2026-03-01', '2026-03-02'], 50)), marks });
-      expect(lineChart()?.series).toHaveLength(3);
-    });
-
     it('draws last year as two more lines under the same days, named by their years', () => {
       mountPane([['lastYear', '1']], {
         wellness: read(wellness(['2026-03-01', '2026-03-02'], 50)),

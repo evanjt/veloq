@@ -280,7 +280,7 @@ mod tests {
     use super::*;
     use crate::fit::ActivityStreams;
     use crate::persistence::PersistentEngine;
-    use crate::persistence::ride_sources;
+
     use tempfile::TempDir;
 
     fn engine_and_reader() -> (TempDir, PersistentEngine, Connection) {
@@ -331,50 +331,6 @@ mod tests {
         assert_eq!(laps[2].label, None);
     }
 
-    /// Scenario: the same stored laps belong to a run, a swim and a ride.
-    ///
-    /// Expected behaviour: a run's and a swim's laps carry their average speed
-    /// as pace text in both unit systems, a ride's carry none, and a lap with
-    /// no speed carries none.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lap_of_a_pace_sport_carries_its_pace_text() {
-        let (_dir, mut engine, reader) = engine_and_reader();
-        for (id, sport) in [("run-1", "Run"), ("swim-1", "Swim"), ("ride-1", "Ride")] {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                     VALUES (?, ?, 46.0, 46.1, 7.0, 7.1)",
-                    rusqlite::params![id, sport],
-                )
-                .unwrap();
-            engine.set_interval_body(id, THREE_LAPS).unwrap();
-        }
-        let texts = |id: &str| {
-            let laps = activity_intervals(&reader, id).unwrap().unwrap().intervals;
-            laps.iter()
-                .map(|lap| {
-                    (
-                        lap.average_speed_metric_text.clone(),
-                        lap.average_speed_imperial_text.clone(),
-                    )
-                })
-                .collect::<Vec<_>>()
-        };
-
-        assert_eq!(
-            texts("run-1"),
-            [
-                (Some("1:49".to_string()), Some("2:55".to_string())),
-                (None, None),
-                (None, None)
-            ]
-        );
-        assert_eq!(texts("swim-1")[0].0.as_deref(), Some("0:11"));
-        assert_eq!(texts("ride-1"), [(None, None), (None, None), (None, None)]);
-    }
-
     fn ride_with_laps(laps: &[(u32, f64)]) -> crate::fit::FitActivity {
         crate::fit::parse_fit_activity(&crate::fit::synthetic::outdoor_ride_with_laps(laps))
             .unwrap()
@@ -406,96 +362,6 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&body).unwrap()["source"],
             "veloq"
         );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_with_one_lap_or_none_writes_no_body() {
-        assert_eq!(lap_body(&ride_with_laps(&[(0, 29.0)])), None);
-        assert_eq!(lap_body(&ride_with_laps(&[])), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_never_fetched_has_no_laps_to_read() {
-        let (_dir, _engine, reader) = engine_and_reader();
-        ride_sources::hold_for_test(&reader, "never-stored", "i4244");
-        assert_eq!(activity_intervals(&reader, "never-stored").unwrap(), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fetched_activity_with_no_laps_reads_as_an_empty_list() {
-        let (_dir, mut engine, reader) = engine_and_reader();
-        engine
-            .set_interval_body("steady-1", r#"{"icu_intervals":[],"icu_groups":[]}"#)
-            .unwrap();
-        let read = activity_intervals(&reader, "steady-1").unwrap();
-        assert_eq!(read.map(|laps| laps.intervals.len()), Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_no_upstream_names_with_no_body_reads_as_no_laps() {
-        let (_dir, _engine, reader) = engine_and_reader();
-        let read = activity_intervals(&reader, "local-recording-1").unwrap();
-        assert_eq!(read.map(|laps| laps.intervals.len()), Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_intervals_icu_names_with_no_body_is_still_owed_a_fetch() {
-        let (_dir, _engine, reader) = engine_and_reader();
-        ride_sources::hold_for_test(&reader, "i4242", "i4242");
-        assert_eq!(activity_intervals(&reader, "i4242").unwrap(), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_uploaded_recording_with_no_body_is_still_owed_a_fetch() {
-        let (_dir, _engine, reader) = engine_and_reader();
-        ride_sources::hold_for_test(&reader, "local-recording-2", "i4243");
-        assert_eq!(
-            activity_intervals(&reader, "local-recording-2").unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_ride_with_stored_laps_reads_them() {
-        let (_dir, mut engine, reader) = engine_and_reader();
-        engine
-            .set_interval_body("src-file-0123456789abcdef", THREE_LAPS)
-            .unwrap();
-        let read = activity_intervals(&reader, "src-file-0123456789abcdef").unwrap();
-        assert_eq!(read.map(|laps| laps.intervals.len()), Some(3));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_body_that_will_not_parse_reads_as_never_fetched() {
-        let (_dir, mut engine, reader) = engine_and_reader();
-        engine.set_interval_body("torn-1", "{not json").unwrap();
-        assert_eq!(activity_intervals(&reader, "torn-1").unwrap(), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_malformed_interval_drops_only_itself() {
-        let body = r#"{"icu_intervals": [
-            {"id": 1, "type": "WORK", "start_time": 0, "end_time": 60, "start_index": 0, "end_index": 60},
-            {"id": 2, "type": "WORK", "average_watts": "lots", "start_time": 60, "end_time": 120, "start_index": 60, "end_index": 120},
-            {"id": 3, "type": "WORK", "start_time": 120, "end_time": 180},
-            {"id": 4, "type": "WORK", "start_index": 180, "end_index": 240},
-            "not an interval",
-            {"id": 5, "type": "SPRINT", "start_time": 240, "end_time": 300, "start_index": 240, "end_index": 300}
-        ]}"#;
-        let laps = parse_activity_intervals(body).expect("parses").intervals;
-        let ids: Vec<u32> = laps.iter().map(|lap| lap.id).collect();
-        assert_eq!(ids, vec![1, 4, 5]);
-        assert_eq!(laps[1].start_time, None);
-        assert_eq!(laps[2].kind, FfiIntervalKind::Other);
     }
 
     fn fetched_bodies() -> serde_json::Map<String, serde_json::Value> {

@@ -19,7 +19,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { colors, darkColors, duration, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
-import { CARD_HEIGHT, cardContainers } from '@/features/activity/lib/cardLayout';
+import { CARD_HEIGHT, cardContainers } from './cardLayout';
 import { Card } from './Card';
 import { Stack } from './Stack';
 import { useLargeText } from './useLargeText';

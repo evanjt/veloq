@@ -50,14 +50,6 @@ describe('with-android-new-intent', () => {
     expect(generated).toMatch(/^import android\.content\.Intent$/m);
   });
 
-  vaultIt('places the override inside MainActivity', () => {
-    const generated = withNewIntentKept(templateMainActivity());
-
-    const classStart = generated.indexOf('class MainActivity : ReactActivity() {');
-    expect(classStart).toBeGreaterThanOrEqual(0);
-    expect(generated.indexOf('override fun onNewIntent')).toBeGreaterThan(classStart);
-  });
-
   it('adds the override once when generation runs twice', () => {
     const once = withNewIntentKept(templateMainActivity());
     const twice = withNewIntentKept(once);

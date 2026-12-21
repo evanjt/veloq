@@ -213,34 +213,6 @@ fn a_library_stamped_by_the_previous_release_recounts() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_current_stamp_does_no_recount() {
-    let lib = build();
-    drop(open_settled(&lib.path));
-    let raw = Connection::open(&lib.path).unwrap();
-    raw.execute(
-        "UPDATE section_activities SET lap_time = 77777
-         WHERE section_id = ?1 AND start_index = ?2",
-        params![lib.section, lib.overrun_start],
-    )
-    .unwrap();
-    let mut again = open(&lib.path);
-    assert!(
-        again.wait_for_pass_recount().is_none(),
-        "a stamped library starts no recount"
-    );
-    drop(again);
-    let lap: f64 = raw
-        .query_row(
-            "SELECT lap_time FROM section_activities WHERE section_id = ?1 AND start_index = ?2",
-            params![lib.section, lib.overrun_start],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(lap, 77777.0, "a stamped library is left as it stands");
-}
-
-#[test]
 fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass() {
     let lib = build();
     let mut engine = open(&lib.path);
@@ -269,55 +241,4 @@ fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass()
     let rows = traversal_rows(&raw, &lib.section);
     assert_eq!(visits, rows);
     assert!(stamp(&lib.path).is_some());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_opening_engine_reads_the_recounted_visits_once_the_recount_settles() {
-    let lib = build();
-    let mut engine = open(&lib.path);
-    engine.wait_for_pass_recount();
-    let section = engine
-        .get_sections_by_type(None)
-        .into_iter()
-        .find(|s| s.id == lib.section)
-        .expect("the section stands");
-    let raw = Connection::open(&lib.path).unwrap();
-    let rows = traversal_rows(&raw, &lib.section);
-    assert_eq!(i64::from(section.visit_count), rows);
-}
-
-/// Scenario: rows stored with a time from the samples a cut happened to keep.
-/// Expected behaviour: the recount times every pass over the section's own
-/// length, so a stored pace is that length over the stored time.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_recount_paces_every_pass_over_the_sections_length() {
-    let lib = build();
-    drop(open_settled(&lib.path));
-
-    let raw = Connection::open(&lib.path).unwrap();
-    let length: f64 = raw
-        .query_row(
-            "SELECT distance_meters FROM sections WHERE id = ?1",
-            params![lib.section],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let timed: Vec<(f64, f64)> = raw
-        .prepare(
-            "SELECT lap_time, lap_pace FROM section_activities
-             WHERE section_id = ?1 AND lap_time IS NOT NULL AND direction != 'partial'",
-        )
-        .unwrap()
-        .query_map(params![lib.section], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    for (time, pace) in &timed {
-        assert!(
-            (pace * time - length).abs() < 1e-6 * length.max(1.0),
-            "pace {pace} over {time} s is not {length} m"
-        );
-    }
 }

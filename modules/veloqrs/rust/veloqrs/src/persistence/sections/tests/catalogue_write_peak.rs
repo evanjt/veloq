@@ -291,7 +291,6 @@ fn a_series_that_arrives_later_is_picked_up() {
 /// Expected behaviour: the next save measures the heart rate again and keeps the
 /// power mean it holds, decoding one series.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_replaced_heart_rate_series_keeps_the_power_mean() {
     let (mut engine, rides) = sized_library(3);
     engine.sections = vec![section(&rides).into()];

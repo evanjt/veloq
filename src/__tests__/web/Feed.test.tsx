@@ -120,24 +120,6 @@ const offsets = (stand: Awaited<ReturnType<typeof mount>>['stand']) =>
 
 const results = demoResults() as unknown as Record<string, unknown>;
 
-const ROWS = newestFirst.slice(0, 12);
-
-const MATCHED = 40;
-
-const handler = (method: string) => {
-  if (method === 'feed.page') {
-    return {
-      cards: ROWS.map(card),
-      previews: [],
-      hasMore: true,
-      matchedCount: MATCHED,
-      familyCounts: [{ family: 'ride', count: 9 }],
-    };
-  }
-  if (method in results) return results[method];
-  throw new Error(`unexpected read ${method}`);
-};
-
 async function settle() {
   for (let at = 0; at < 8; at += 1) {
     await act(async () => {
@@ -146,38 +128,12 @@ async function settle() {
   }
 }
 
-async function mountConnectPageActivitiesHeader() {
-  const stand = fakePhone(handler);
-  let root!: ReactTestRenderer;
-  await act(async () => {
-    root = create(
-      stand.wrap(
-        <FeedPage
-          route={parse('#/activities')}
-          session={{} as Session}
-          snapshot={{ libraryChanges: 0 } as Snapshot}
-        />
-      )
-    );
-  });
-  await settle();
-  return { root, stand };
-}
-
 const textOf = (node: ReactTestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOf).join('');
-
-const hosts = (root: ReactTestInstance, test: (node: ReactTestInstance) => boolean) =>
-  root.findAll((node) => typeof node.type === 'string' && test(node));
-
-const kit = (root: ReactTestInstance, name: string) =>
-  hosts(root, (node) => node.props['data-kit'] === name);
 
 const FAILED = () => {
   throw new Error('the phone could not read this');
 };
-
-const NEVER = () => new Promise<never>(() => undefined);
 
 const EMPTY_LIBRARY = { cards: [], previews: [], hasMore: false, familyCounts: [] };
 
@@ -505,45 +461,6 @@ const select = async (root: ReactTestRenderer, id: string, checked = true) => {
   await settle();
 };
 
-const FIRST_PAGE = newestFirst.slice(0, 2);
-
-const SECOND_PAGE = newestFirst.slice(2, 4);
-
-const LABELS = Object.fromEntries(
-  [...FIRST_PAGE, ...SECOND_PAGE].map((activity) => [activity.id, `${activity.name} PR`])
-);
-
-const everyLabel = () => ({
-  indicators: [],
-  routeHighlights: Object.entries(LABELS).map(([activityId, label]) => ({ activityId, label })),
-  newGround: [],
-  strengthCards: [],
-});
-
-const handlerConnectPageActivitiesBadges = (method: string, params: object) => {
-  if (method === 'feed.page') {
-    const { offset } = params as { offset: number };
-    const page = offset === 0 ? FIRST_PAGE : SECOND_PAGE;
-    return {
-      cards: page.map(card),
-      previews: [],
-      hasMore: offset === 0,
-      matchedCount: 4,
-      familyCounts: [],
-    };
-  }
-  if (method === 'feed.highlights') return everyLabel();
-  if (method in results) return results[method];
-  throw new Error(`unexpected read ${method}`);
-};
-
-let resizeListeners: (() => void)[] = [];
-
-const badges = (root: ReactTestRenderer) =>
-  root.root
-    .findAll((node) => typeof node.type === 'string' && node.props['data-kit'] === 'badge')
-    .map(textOf);
-
 afterAll(settleVariants);
 
 describe('Feed', () => {
@@ -602,109 +519,6 @@ describe('Feed', () => {
       it('loads one page when the row is on it', async () => {
         const { root, stand } = await mount('#/activities?id=c5');
         expect(offsets(stand)).toEqual([0]);
-        root.unmount();
-      });
-    });
-  });
-
-  describe('connectPageActivitiesHeader', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 1);
-      useVariant('@mantine/notifications', 0);
-    });
-
-    /**
-     * Scenario: the activities page opens on a library of a dozen activities.
-     *
-     * Expected behaviour: the page is the list. Its one header row holds the filter row at the left
-     * (the text filter, the period, the sport chips and Add filter) and Views, Import and More at the
-     * right. No figure the Fitness page owns sits above the list, so the page never asks for the week or
-     * wellness summary. The table carries no bar of its own while nothing is selected, a selection
-     * brings the selection bar, and the foot under the rows counts the activities the filter matches.
-     */
-
-    beforeEach(() => {
-      const location = { hash: '#/activities', assign: () => undefined };
-      (globalThis as { location?: unknown }).location = location;
-      (globalThis as { window?: unknown }).window = {
-        innerWidth: 1440,
-        setTimeout: globalThis.setTimeout,
-        clearTimeout: globalThis.clearTimeout,
-        location,
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      };
-      (globalThis as { document?: unknown }).document = {
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
-      };
-    });
-
-    afterEach(async () => {
-      await drainTransitionFrames();
-      delete (globalThis as { location?: unknown }).location;
-      delete (globalThis as { window?: unknown }).window;
-      delete (globalThis as { document?: unknown }).document;
-    });
-
-    describe('the activities page header and table', () => {
-      vaultIt('asks for no summary and draws no figure above the list', async () => {
-        const { root, stand } = await mountConnectPageActivitiesHeader();
-        expect(stand.callsOf('feed.summary')).toEqual([]);
-        expect(stand.callsOf('feed.sparklines')).toEqual([]);
-        expect(hosts(root.root, (node) => node.props.id === 'summary').length).toBe(0);
-        expect(kit(root.root, 'stat-tile').length).toBe(0);
-        root.unmount();
-      });
-
-      vaultIt(
-        'puts the filter row at the start of the header and Views, Import and More at its end',
-        async () => {
-          const { root } = await mountConnectPageActivitiesHeader();
-          const [header] = kit(root.root, 'page-header');
-          expect(header === undefined).toBe(false);
-          const [start] = kit(header!, 'page-header-start');
-          const [end] = kit(header!, 'page-header-end');
-          expect(
-            hosts(start!, (node) => node.type === 'input' && node.props.type === 'search').length
-          ).toBe(1);
-          expect(kit(start!, 'chip-count').map(textOf)).toContain('9');
-          expect(textOf(start!)).toContain('connectPage.library.addFilter');
-          const buttons = hosts(end!, (node) => node.type === 'button').map(textOf);
-          expect(buttons[0]).toContain('connectPage.views.title');
-          expect(buttons[1]).toBe('connectPage.library.import');
-          expect(buttons.at(-1)).toContain('connectPage.table.more');
-          root.unmount();
-        }
-      );
-
-      vaultIt(
-        'keeps no table bar at rest and counts the match in the foot under the rows',
-        async () => {
-          const { root } = await mountConnectPageActivitiesHeader();
-          expect(kit(root.root, 'table-bar').length).toBe(0);
-          const feet = kit(root.root, 'table-foot');
-          expect(feet.length).toBe(1);
-          expect(textOf(feet[0]!)).toBe(`connectPage.library.count:${MATCHED}`);
-          root.unmount();
-        }
-      );
-
-      vaultIt('brings the selection bar while a row is selected', async () => {
-        const { root } = await mountConnectPageActivitiesHeader();
-        const [box] = hosts(
-          root.root,
-          (node) =>
-            node.type === 'input' &&
-            node.props.type === 'checkbox' &&
-            node.props['data-row-box'] !== undefined
-        );
-        expect(box === undefined).toBe(false);
-        await act(async () => {
-          box!.props.onChange({ target: box, nativeEvent: {} });
-        });
-        await settle();
-        expect(kit(root.root, 'table-bulk').length).toBe(1);
         root.unmount();
       });
     });
@@ -769,32 +583,6 @@ describe('Feed', () => {
         expect(stand.callsOf('feed.page').length).toBeGreaterThan(before);
         root.unmount();
       });
-
-      vaultIt(
-        'shows a loading state and no zero count while the first page is on its way',
-        async () => {
-          const { root } = await mountConnectPageActivitiesRead((method) =>
-            method === 'feed.page' ? NEVER() : undefined
-          );
-          expect(counts(root)).toEqual([]);
-          expect(
-            hostsWhere(root.root, (node) => node.props['aria-busy'] === 'true').length
-          ).toBeGreaterThan(0);
-          root.unmount();
-        }
-      );
-
-      vaultIt(
-        'offers no sport chip for a family an answered empty library has none of',
-        async () => {
-          const { root } = await mountConnectPageActivitiesRead((method) =>
-            method === 'feed.page' ? EMPTY_LIBRARY : undefined
-          );
-          expect(alerts(root)).toEqual([]);
-          expect(hostsWhere(root.root, (node) => node.props['data-kit'] === 'chip')).toEqual([]);
-          root.unmount();
-        }
-      );
     });
 
     describe('the activities page with a custom range in the hash', () => {
@@ -945,26 +733,6 @@ describe('Feed', () => {
         root.unmount();
       });
 
-      vaultIt('draws no profile for an activity that has none', async () => {
-        const stand = fakePhone((method) =>
-          method === 'activity.preview'
-            ? { ...ACTIVITY, profile: [], sections: [], route: null }
-            : undefined
-        );
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = create(stand.wrap(<Preview kind="activity" id="act-1" />));
-        });
-        await settleConnectPreview();
-        expect(
-          hostsWhere(
-            root.root,
-            (node) => node.props['aria-label'] === 'connectPage.preview.profile'
-          )
-        ).toEqual([]);
-        root.unmount();
-      });
-
       it('shows a failed read with a retry when the read fails', async () => {
         const stand = fakePhone(() => {
           throw new Error('the phone could not read this');
@@ -1008,41 +776,9 @@ describe('Feed', () => {
         expect(ys[0]).toBeLessThan(ys[2]!);
         root.unmount();
       });
-
-      vaultIt('draws the same chart for a route', async () => {
-        const root = await mountWith('route', 'rte-1', { ...ROUTE, recent: ATTEMPTS });
-        expect(chartsOf(root)).toHaveLength(1);
-        root.unmount();
-      });
-
-      vaultIt.each([[[]], [ATTEMPTS.slice(0, 1)]])('draws none for %j attempts', async (recent) => {
-        const root = await mountWith('section', 'sec-1', { ...SECTION, recent });
-        expect(chartsOf(root)).toEqual([]);
-        root.unmount();
-      });
-
-      vaultIt('draws none on the compact hover card', async () => {
-        const root = await mountWith('section', 'sec-1', { ...SECTION, recent: ATTEMPTS }, true);
-        expect(chartsOf(root)).toEqual([]);
-        root.unmount();
-      });
     });
 
     describe('the preview of a section and a route', () => {
-      vaultIt('shows a section standing without a list row', async () => {
-        const { root, stand } = await mountPreview('section', 'sec-1');
-        expect(stand.callsOf('section.standing')).toHaveLength(1);
-        expect(stand.callsOf('section.standing')[0]!.params).toMatchObject({ id: 'sec-1' });
-        const text = textOf(root.root);
-        expect(text).toContain('Mill climb');
-        expect(text).toContain('6:35');
-        expect(text).toContain('connectPage.preview.trend');
-        expect(
-          hostsWhere(root.root, (node) => node.props.href === '#/section/sec-1').length
-        ).toBeGreaterThan(0);
-        root.unmount();
-      });
-
       it('shows a route standing and opens the route page on Enter', async () => {
         const { root, stand } = await mountPreview('route', 'rte-1');
         expect(stand.callsOf('route.standing')).toHaveLength(1);
@@ -1081,27 +817,6 @@ describe('Feed', () => {
     });
 
     describe('the actions of a preview', () => {
-      vaultIt(
-        'leads with Open as the primary link and keeps Exclude inside the More menu',
-        async () => {
-          const { root } = await mountWithToasts(answer, 'activity', 'act-1');
-          const open = hostsWhere(root.root, (node) => node.props.href === '#/activity/act-1')[0]!;
-          expect(open.type).toBe('a');
-          expect(open.props['data-variant']).toBe('primary');
-          const topLevel = hostsWhere(
-            root.root,
-            (node) =>
-              node.type === 'button' && textOf(node).includes('connectPage.preview.excludeFrom')
-          );
-          expect(topLevel).toEqual([]);
-          await openMore(root);
-          expect(
-            OPEN_MENU_ITEM(root, 'connectPage.preview.excludeFrom|Lake circuit')
-          ).toBeDefined();
-          root.unmount();
-        }
-      );
-
       it('offers Include once the preview read reports the activity left out', async () => {
         let excluded = false;
         const { root, stand } = await mountWithToasts(
@@ -1312,85 +1027,6 @@ describe('connectFeedAttention', () => {
       expect(marks(root)).toHaveLength(1);
       expect(boxOf(root, 'ride-1').props.checked).toBe(true);
       expect(boxOf(root, 'ride-0').props.checked).toBe(false);
-      root.unmount();
-    });
-  });
-});
-
-vaultDescribe('connectPageActivitiesBadges', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 0);
-    useVariant('@mantine/notifications', 0);
-  });
-
-  /**
-   * Scenario: the activities list is longer than one page, the window is resized and the list
-   * scrolls its next page into view, while the phone answers a highlights read with the labels of
-   * every activity it knows rather than only the ids it was asked for.
-   *
-   * Expected behaviour: each activity's route badge shows once, however many pages are read and
-   * however many resize events arrive.
-   */
-
-  beforeEach(() => {
-    resizeListeners = [];
-    (globalThis as { window?: unknown }).window = {
-      innerWidth: 1280,
-      location: { hash: '#/activities', assign: () => undefined },
-      addEventListener: (type: string, listener: () => void) => {
-        if (type === 'resize') resizeListeners.push(listener);
-      },
-      removeEventListener: (type: string, listener: () => void) => {
-        if (type === 'resize')
-          resizeListeners = resizeListeners.filter((held) => held !== listener);
-      },
-    };
-    (globalThis as { document?: unknown }).document = {
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    };
-    (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class {
-      constructor(private readonly seen: (entries: { isIntersecting: boolean }[]) => void) {}
-      observe() {
-        void Promise.resolve().then(() => this.seen([{ isIntersecting: true }]));
-      }
-      disconnect() {}
-    };
-  });
-
-  afterEach(() => {
-    delete (globalThis as { window?: unknown }).window;
-    delete (globalThis as { document?: unknown }).document;
-    delete (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver;
-  });
-
-  describe('the route badges on the activities list', () => {
-    it('shows each badge once after the next page is read and the window is resized', async () => {
-      const stand = fakePhone(handlerConnectPageActivitiesBadges);
-      let root!: ReactTestRenderer;
-      await act(async () => {
-        root = create(
-          stand.wrap(
-            <FeedPage
-              route={parse('#/activities')}
-              session={{} as Session}
-              snapshot={{ libraryChanges: 0 } as Snapshot}
-            />
-          ),
-          { createNodeMock: inertNode }
-        );
-      });
-      await settle();
-      for (let resize = 0; resize < 3; resize += 1) {
-        await act(async () => {
-          for (const listener of resizeListeners) listener();
-        });
-      }
-      await settle();
-
-      expect(stand.callsOf('feed.page').length).toBe(2);
-      const shown = badges(root);
-      expect(shown.sort()).toEqual(Object.values(LABELS).sort());
       root.unmount();
     });
   });

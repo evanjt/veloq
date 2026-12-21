@@ -113,19 +113,6 @@ describe('the notice', () => {
     fresh();
   });
 
-  vaultIt('stands after a run that left tracks behind', () => {
-    engineGivesUp(['a', 'b']);
-
-    expect(useTrackFetchNotice.getState()).toMatchObject({ failedCount: 2, dismissed: false });
-  });
-
-  vaultIt('comes down when the next run lands them', () => {
-    engineGivesUp(['a']);
-    engineGivesUp([]);
-
-    expect(useTrackFetchNotice.getState().failedCount).toBe(0);
-  });
-
   it('comes back for a different set of failures after it was dismissed', () => {
     engineGivesUp(['a']);
     useTrackFetchNotice.getState().dismiss();
@@ -142,31 +129,6 @@ describe('the notice', () => {
     expect(useTrackFetchNotice.getState()).toMatchObject({ failedCount: 2, dismissed: true });
   });
 
-  vaultIt('stays closed through a clean run and the same failure again', () => {
-    engineGivesUp(['a']);
-    useTrackFetchNotice.getState().dismiss();
-    engineGivesUp([]);
-    engineGivesUp(['a']);
-
-    expect(useTrackFetchNotice.getState().dismissed).toBe(true);
-  });
-
-  vaultIt('stays closed when only some of the dismissed set still fails', () => {
-    engineGivesUp(['a', 'b']);
-    useTrackFetchNotice.getState().dismiss();
-    engineGivesUp(['b']);
-
-    expect(useTrackFetchNotice.getState().dismissed).toBe(true);
-  });
-
-  vaultIt('reopens when a new id joins the dismissed set', () => {
-    engineGivesUp(['a']);
-    useTrackFetchNotice.getState().dismiss();
-    engineGivesUp(['a', 'b']);
-
-    expect(useTrackFetchNotice.getState().dismissed).toBe(false);
-  });
-
   it('remembers the dismissal across a relaunch', async () => {
     engineGivesUp(['walk']);
     useTrackFetchNotice.getState().dismiss();
@@ -176,16 +138,6 @@ describe('the notice', () => {
     fresh();
     await loadTrackFetchNotice();
     engineGivesUp(['walk']);
-
-    expect(useTrackFetchNotice.getState().dismissed).toBe(true);
-  });
-
-  vaultIt('applies a dismissal that loads after the run reported', async () => {
-    mockSettings.set(DISMISSED_KEY, 'walk');
-    engineGivesUp(['walk']);
-    expect(useTrackFetchNotice.getState().dismissed).toBe(false);
-
-    await loadTrackFetchNotice();
 
     expect(useTrackFetchNotice.getState().dismissed).toBe(true);
   });

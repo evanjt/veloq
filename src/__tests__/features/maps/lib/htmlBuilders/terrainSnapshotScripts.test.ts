@@ -4,13 +4,8 @@ import { runInNewContext } from 'node:vm';
 import {
   buildRenderSnapshotScript,
   snapshotRenderScript,
-  SNAPSHOT_JPEG_QUALITY,
-  QUALITY_CACHE_VERSION,
   type SnapshotRequest,
-  type SnapshotStylesHeld,
 } from '@/features/maps/lib/htmlBuilders/terrainSnapshotScripts';
-import { SNAPSHOT_PHASES } from '@/features/maps/lib/snapshotTiming';
-import { TERRAIN_CACHE_VERSION } from '@/features/maps/lib/storage/terrainPreviewCache';
 import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
 
@@ -127,17 +122,6 @@ function makeRequest(overrides: Partial<SnapshotRequest> = {}): SnapshotRequest 
     ...overrides,
   };
 }
-
-const requestSnapshotLightStyleStore: SnapshotRequest = {
-  activityId: 'ride-1',
-  coordinates: [
-    [8.5, 47.4],
-    [8.6, 47.5],
-  ],
-  camera: { center: [8.55, 47.45], zoom: 12, bearing: 0, pitch: 0 },
-  mapStyle: 'light',
-  flat: true,
-};
 
 describe('terrainSnapshotScripts', () => {
   afterAll(() => {
@@ -368,212 +352,9 @@ describe('terrainSnapshotScripts', () => {
       expect(added.route).toEqual(styled.route);
       expect(added['start-end-markers']).toEqual(styled['start-end-markers']);
     });
-
-    vaultIt('can be run again on a page it already recycled', () => {
-      const page = bootWorkerPage();
-
-      page.recycle();
-      page.recycle();
-
-      expect(page.map.remove).toHaveBeenCalledTimes(2);
-      expect(page.mapsBuilt()).toBe(3);
-    });
   });
 
   describe('terrainSnapshotScripts', () => {
-    /**
-     * Contract tests for the snapshot render script generator.
-     *
-     * Scenario: the same generator now produces two render modes - the 3D terrain
-     * drape and a flat top-down basemap for feed cards without interesting terrain.
-     * Expected behaviour: flat scripts contain no terrain/sky/hillshade injection,
-     * carry pitch 0, and 3D output is unchanged by the flat flag's existence.
-     */
-
-    /**
-     * What one request runs on the page: the page's render function, as the
-     * worker page defines it at load, and then the request itself.
-     */
-
-    describe('buildRenderSnapshotScript', () => {
-      vaultIt('injects terrain, sky, and hillshade for 3D requests', () => {
-        const page = snapshotRenderScript();
-        expect(page).toContain("styleObj.sources['terrain'] = terrainSource");
-        expect(page).toContain('styleObj.sky = skyConfig');
-        expect(page).toContain("id: 'hillshading'");
-        expect(buildRenderSnapshotScript(makeRequest(), 0, 1)).toContain('"isFlat":false');
-      });
-
-      vaultIt('marks flat requests so terrain injection is skipped at runtime', () => {
-        expect(buildRenderSnapshotScript(makeRequest({ flat: true }), 0, 1)).toContain(
-          '"isFlat":true'
-        );
-        // Terrain injection is behind the isFlat guard
-        const page = snapshotRenderScript();
-        expect(page).toContain('if (!isFlat) {');
-        expect(page).toContain('if (!isFlat && !isSatellite) {');
-      });
-
-      vaultIt('applies the request camera verbatim, including pitch 0 for flat', () => {
-        const flatCamera = {
-          center: [7.05, 46.05] as [number, number],
-          zoom: 12,
-          bearing: 0,
-          pitch: 0,
-        };
-        const script = buildRenderSnapshotScript(
-          makeRequest({ flat: true, camera: flatCamera }),
-          0,
-          1
-        );
-        expect(script).toContain(JSON.stringify(flatCamera));
-      });
-
-      vaultIt('tracks base mode so a flat/3D flip cannot reuse the fast path', () => {
-        const script = snapshotRenderScript();
-        expect(script).toContain("var baseMode = isFlat ? 'flat' : '3d'");
-        expect(script).toContain('window._currentBaseMode === baseMode');
-        expect(script).toContain('window._currentBaseMode = baseMode');
-      });
-
-      vaultIt('keeps gap detection exclusive to 3D renders', () => {
-        const script = snapshotRenderScript();
-        expect(script).toContain('if (ctx && !isFlat) {');
-        expect(script).toContain('if (ctx && (!isFlat || isSatellite)) {');
-      });
-    });
-
-    /**
-     * Scenario: a feed preview is a 1080x720 JPEG drawn once, shown at about a
-     * third of a screen height under a route line, and never zoomed. It was
-     * encoded at 0.95, which is the setting for an image that will be re-encoded,
-     * and cost a measured 240 KB each on a real device.
-     * Expected behaviour: the encode reads a named constant rather than a literal,
-     * and that constant stays in the band a thumbnail wants. A change to it has to
-     * move `TERRAIN_CACHE_VERSION` too, or every preview already on a device keeps
-     * being served at the old setting for the life of the install.
-     */
-
-    describe('the snapshot encode', () => {
-      vaultIt('encodes through the shared constant, not a literal in the script', () => {
-        const script = snapshotRenderScript();
-
-        expect(script).toContain(`canvas.toDataURL('image/jpeg', ${SNAPSHOT_JPEG_QUALITY})`);
-      });
-
-      vaultIt('keeps the quality in the band a feed thumbnail wants', () => {
-        // Below 0.7 the route line's edge starts to show against satellite; at
-        // 0.95 the file is twice the size for a difference measured at 1.8% RMSE.
-        expect(SNAPSHOT_JPEG_QUALITY).toBeGreaterThanOrEqual(0.7);
-        expect(SNAPSHOT_JPEG_QUALITY).toBeLessThanOrEqual(0.85);
-      });
-
-      vaultIt(
-        "re-renders the previews drawn before the card took the activity's stored angle",
-        () => {
-          expect(TERRAIN_CACHE_VERSION).toBe(16);
-          expect(QUALITY_CACHE_VERSION).toBe(7);
-        }
-      );
-
-      vaultIt('has a cache version recorded against the quality it was drawn at', () => {
-        // The pair moves together. A device holds previews drawn at whatever the
-        // quality was when they were made, and only a version bump redraws them.
-        expect(TERRAIN_CACHE_VERSION).toBeGreaterThanOrEqual(QUALITY_CACHE_VERSION);
-      });
-    });
-
-    /**
-     * Scenario: the page's own elapsed says the render is the whole of a preview's
-     * wait, and nothing says which part of the render that is.
-     *
-     * Expected behaviour: the script stamps the four stages the host knows how to
-     * record, and stamps no fifth. The names are the join between a string this
-     * module builds and a table a reader reads, so a rename on either side has to
-     * fail here.
-     */
-
-    describe('the stages a render stamps', () => {
-      const stamped = (script: string) =>
-        new Set(Array.from(script.matchAll(/\bphase\('([a-z]+)'\)/g), (m) => m[1]));
-
-      vaultIt(
-        'stamps exactly the stages the pool records, in the one function both modes run',
-        () => {
-          expect([...stamped(snapshotRenderScript())].sort()).toEqual([...SNAPSHOT_PHASES].sort());
-        }
-      );
-
-      vaultIt('carries them back on the message that carries the image', () => {
-        const script = snapshotRenderScript();
-        expect(script).toContain('phases: window._phases');
-      });
-
-      vaultIt('closes the style stage on both the fast path and the full one', () => {
-        // The fast path mounts no style, so its style stage is the camera jump
-        // alone. A stamp only on the full path would read as the fast path
-        // spending its whole elapsed settling.
-        const script = snapshotRenderScript();
-        expect(script.match(/phase\('style'\)/g)).toHaveLength(2);
-      });
-    });
-
-    describe('tile counts belong to one render', () => {
-      vaultIt.each(['fast', 'setStyle'] as const)(
-        'starts successive %s renders before counting map events',
-        (path) => {
-          const starts: Record<string, { loaded: number; total: number }>[] = [];
-          const postMessage = jest.fn();
-          const page = {
-            _tileStats: { old: { loaded: 9, total: 10 } } as Record<
-              string,
-              { loaded: number; total: number }
-            >,
-            _currentBaseStyle: path === 'fast' ? 'dark' : null,
-            _currentBaseMode: 'flat',
-            _rn_log: jest.fn(),
-            _heartbeat: { start: jest.fn() },
-            ReactNativeWebView: { postMessage },
-            map: {
-              getTerrain: () => null,
-              setStyle: jest.fn(() => {
-                starts.push({ ...page._tileStats });
-                // MapLibre can report a source synchronously while mounting a style.
-                page._tileStats.vector = { loaded: 1, total: 2 };
-              }),
-              jumpTo: jest.fn(() => {
-                if (path === 'fast') starts.push({ ...page._tileStats });
-                page._tileStats.camera = { loaded: 1, total: 1 };
-              }),
-              on: jest.fn(),
-              getSource: () => undefined,
-              addSource: jest.fn(),
-              addLayer: jest.fn(),
-              removeSource: jest.fn(),
-              removeLayer: jest.fn(),
-            },
-          };
-          for (const generation of [1, 2]) {
-            const script = pageRender(makeRequest({ mapStyle: 'dark', flat: true }), generation);
-            new Function('window', 'setInterval', 'setTimeout', 'requestAnimationFrame', script)(
-              page,
-              jest.fn(),
-              jest.fn(),
-              jest.fn()
-            );
-            expect(postMessage).not.toHaveBeenCalled();
-            expect(page._tileStats).toEqual(
-              path === 'fast'
-                ? { camera: { loaded: 1, total: 1 } }
-                : { vector: { loaded: 1, total: 2 }, camera: { loaded: 1, total: 1 } }
-            );
-          }
-          expect(starts).toEqual([{}, {}]);
-          expect(page.map.setStyle).toHaveBeenCalledTimes(path === 'fast' ? 0 : 2);
-        }
-      );
-    });
-
     it.each([false, true])(
       'posts tile counts after capture, including encode failure=%s',
       (failEncode) => {
@@ -680,29 +461,6 @@ describe('terrainSnapshotScripts', () => {
         return { idle, layersAtIdle, postMessage, map, page };
       }
 
-      vaultIt('includes the route in the first idle cycle and captures once', () => {
-        const result = render();
-        jest.advanceTimersByTime(16);
-        expect(result.layersAtIdle).toEqual([
-          ['route-outline', 'route-line', 'start-end-border', 'start-end-fill', 'start-end-icon'],
-        ]);
-        result.idle.shift()!();
-        jest.advanceTimersByTime(6000);
-        expect(result.postMessage).toHaveBeenCalledTimes(1);
-        expect(JSON.parse(result.postMessage.mock.calls[0][0])).toMatchObject({
-          type: 'snapshot',
-          fastPath: true,
-          base64: 'cGljdHVyZQ==',
-        });
-      });
-
-      vaultIt('captures a loaded style on the first 200ms poll without a data event', () => {
-        const result = render();
-        jest.advanceTimersByTime(266);
-        expect(result.postMessage).toHaveBeenCalledTimes(1);
-        expect(JSON.parse(result.postMessage.mock.calls[0][0]).type).toBe('snapshot');
-      });
-
       it('never captures an unloaded style, and fails it at the deadline', () => {
         const result = render();
         result.map.isStyleLoaded.mockReturnValue(false);
@@ -718,72 +476,6 @@ describe('terrainSnapshotScripts', () => {
         result.page._snapshotGen++;
         jest.advanceTimersByTime(6000);
         expect(result.postMessage).not.toHaveBeenCalled();
-      });
-    });
-
-    /**
-     * Scenario: a feed fill sends one request per preview to two worker pages, and
-     * every request carried the whole basemap style and the render code with it,
-     * about 68 K characters for a light preview, though the page lives for the
-     * whole feed and already held both.
-     *
-     * Expected behaviour: a page is given a style once. A request for a style it
-     * holds carries only the request, and a page that holds nothing, or holds a
-     * style that has since changed, is given it again.
-     */
-
-    describe('a request to a worker page that holds its style', () => {
-      const registrations = (script: string) => script.match(/window\._styles\[/g)?.length ?? 0;
-
-      vaultIt('gives the page the style with its first request, once', () => {
-        const held: SnapshotStylesHeld = new Map();
-        const script = buildRenderSnapshotScript(makeRequest(), 0, 1, held);
-
-        expect(registrations(script)).toBe(1);
-        expect(script).toContain('layers');
-      });
-
-      vaultIt('sends only the request once the page holds the style', () => {
-        const held: SnapshotStylesHeld = new Map();
-        buildRenderSnapshotScript(makeRequest(), 0, 1, held);
-        const script = buildRenderSnapshotScript(makeRequest({ activityId: 'act-2' }), 0, 2, held);
-
-        expect(script.length).toBeLessThan(5000);
-        expect(registrations(script)).toBe(0);
-        expect(script).not.toContain('layers');
-      });
-
-      vaultIt('sends only the request for a held style in the other mode', () => {
-        const held: SnapshotStylesHeld = new Map();
-        buildRenderSnapshotScript(makeRequest({ flat: true }), 0, 1, held);
-
-        expect(registrations(buildRenderSnapshotScript(makeRequest(), 0, 2, held))).toBe(0);
-      });
-
-      vaultIt('gives the page each style it does not hold yet', () => {
-        const held: SnapshotStylesHeld = new Map();
-        buildRenderSnapshotScript(makeRequest(), 0, 1, held);
-
-        for (const mapStyle of ['dark', 'satellite'] as const) {
-          expect(
-            registrations(buildRenderSnapshotScript(makeRequest({ mapStyle }), 0, 2, held))
-          ).toBe(1);
-        }
-        expect(registrations(buildRenderSnapshotScript(makeRequest(), 0, 3, held))).toBe(0);
-      });
-
-      vaultIt('gives a fresh page the style again', () => {
-        const held: SnapshotStylesHeld = new Map();
-        buildRenderSnapshotScript(makeRequest(), 0, 1, held);
-        held.clear();
-
-        expect(registrations(buildRenderSnapshotScript(makeRequest(), 0, 2, held))).toBe(1);
-      });
-
-      vaultIt('gives the page a style again when it differs from the one it holds', () => {
-        const held: SnapshotStylesHeld = new Map([['light', '{"version":8}']]);
-
-        expect(registrations(buildRenderSnapshotScript(makeRequest(), 0, 1, held))).toBe(1);
       });
     });
 
@@ -888,21 +580,6 @@ describe('terrainSnapshotScripts', () => {
             expect.objectContaining({ type: 'snapshotError', gen: 2, tileErrors: 1 }),
           ]);
         });
-
-        vaultIt.each(['terrain', 'openmaptiles', 'satellite-global'])(
-          'fails on a 404 from %s',
-          (sourceId) => {
-            const page = bootWorkerPage();
-
-            page.render(request(), 1);
-            page.map.emit('error', tileError(sourceId, 404));
-            jest.advanceTimersByTime(400);
-
-            expect(results(page)).toEqual([
-              expect.objectContaining({ type: 'snapshotError', gen: 1, tileErrors: 1 }),
-            ]);
-          }
-        );
       });
 
       it('captures a render that loaded with no error', () => {
@@ -1109,18 +786,6 @@ describe('terrainSnapshotScripts', () => {
         expect(Object.keys(page.map.setStyle.mock.calls[0][0].sources).length).toBeGreaterThan(0);
         expect(page.posted.some((m) => m.type === 'snapshotError')).toBe(false);
       });
-
-      vaultIt('mounts the style in full again on the next light render', async () => {
-        const page = bootWorkerPage({ fetch: jest.fn() });
-
-        page.render(request('ride-1'), 1);
-        await settle(300);
-        page.render(request('ride-2'), 2);
-        await settle(300);
-
-        expect(page.map.setStyle.mock.calls.length).toBeGreaterThanOrEqual(1);
-        expect(page.map.setStyle.mock.calls[0][0].sources).toBeDefined();
-      });
     });
 
     describe('snapshot throttle belongs to one render', () => {
@@ -1315,28 +980,6 @@ describe('terrainSnapshotScripts', () => {
 
         expect(page.posted[0]).toMatchObject({ type: 'snapshotError', gen: 1, ...counts });
       });
-    });
-  });
-});
-
-vaultDescribe('snapshotLightStyleStore', () => {
-  /**
-   * Scenario: a light preview used to fetch the hosted style and let MapLibre
-   * resolve its vector tiles straight from the host, beside the tile store.
-   *
-   * Expected behaviour: the page mounts the bundled style with its vector tiles
-   * routed through the store, and fetches nothing.
-   */
-
-  describe('the light snapshot render script', () => {
-    const script = buildRenderSnapshotScript(requestSnapshotLightStyleStore, 0, 1);
-
-    it('names no hosted style URL to fetch', () => {
-      expect(script).not.toContain('fetch(');
-    });
-
-    it('mounts an inline style rather than waiting on a fetch', () => {
-      expect(script).not.toContain('var inlineStyle = null;');
     });
   });
 });

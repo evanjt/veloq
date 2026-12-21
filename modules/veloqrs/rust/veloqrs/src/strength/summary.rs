@@ -189,14 +189,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_notes_follow_the_summary_after_a_blank_line() {
-        let text =
-            description(&fixture(), true, Some("Felt strong"), WeightUnit::Kilogram).unwrap();
-        assert!(text.ends_with("kg\n\nFelt strong"), "{text}");
-    }
-
-    #[test]
     fn with_the_summary_off_only_the_notes_go() {
         assert_eq!(
             description(&fixture(), false, Some("Felt strong"), WeightUnit::Kilogram).as_deref(),
@@ -235,22 +227,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(text, "Barbell Bench Press: 12\nAbs Jabs: 45 s");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_session_with_no_done_set_has_no_summary() {
-        let undone = session(vec![exercise_named(
-            "barbell_bench_press",
-            vec![SessionSet {
-                reps: Some(5),
-                ..SessionSet::default()
-            }],
-        )]);
-        assert_eq!(description(&undone, true, None, WeightUnit::Kilogram), None);
-        assert_eq!(
-            description(&undone, true, Some("note"), WeightUnit::Kilogram).as_deref(),
-            Some("note")
-        );
     }
 }

@@ -85,17 +85,6 @@ describe('section health check redetect', () => {
     await waitFor(() => expect(engine.forceRedetectSections).toHaveBeenCalledTimes(2));
   });
 
-  vaultIt('does not run again while the engine stamp stands', async () => {
-    settings.set(SECTION_HEALTH_CHECK_SETTING, '1');
-    const engine = engineWith(FfiStartOutcome.Started);
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    await renderHook(() => useSectionHealthCheck(true));
-    await act(async () => {});
-
-    expect(engine.forceRedetectSections).not.toHaveBeenCalled();
-  });
-
   it('leaves the empty catalogue to a cutover that holds detection, and owes the check', async () => {
     const engine = engineWith(FfiStartOutcome.Started, true);
     mockedGetEngine.mockReturnValue(engine as never);

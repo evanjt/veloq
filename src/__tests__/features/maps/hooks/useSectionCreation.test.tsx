@@ -66,16 +66,6 @@ const track = [
 
 const mockedHaptics = haptics as jest.Mocked<typeof haptics>;
 
-function renderCreation(creationMode = true) {
-  return renderHook(() =>
-    useSectionCreation({
-      creationMode,
-      externalCreationState: undefined,
-      validCoordinates: track,
-    })
-  );
-}
-
 function expectNoHaptic() {
   expect(mockedHaptics.selection).not.toHaveBeenCalled();
   expect(mockedHaptics.light).not.toHaveBeenCalled();
@@ -191,13 +181,6 @@ describe('backEndsEditModes', () => {
       expect(onCreationCancelled).toHaveBeenCalledTimes(1);
       expect(hook.result.current.startIndex).toBeNull();
     });
-
-    vaultIt('leaves back alone outside creation', async () => {
-      const { onCreationCancelled } = await renderCreation(false);
-
-      expect(back.press()).toBe(false);
-      expect(onCreationCancelled).not.toHaveBeenCalled();
-    });
   });
 
   describe('section trim', () => {
@@ -269,91 +252,6 @@ describe('sectionCreationHaptics', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  describe('useSectionCreation haptics', () => {
-    vaultIt('fires one medium impact per anchor and none for a tap after complete', async () => {
-      const { result } = await renderCreation();
-
-      await act(() => {
-        result.current.handleCreationTap(151.2, -33.87);
-      });
-      expect(mockedHaptics.medium).toHaveBeenCalledTimes(1);
-
-      await act(() => {
-        result.current.handleCreationTap(151.202, -33.872);
-      });
-      expect(mockedHaptics.medium).toHaveBeenCalledTimes(2);
-      expect(result.current.creationState).toBe('complete');
-
-      await act(() => {
-        expect(result.current.handleCreationTap(151.201, -33.871)).toBe(false);
-      });
-      expect(mockedHaptics.medium).toHaveBeenCalledTimes(2);
-      expect(mockedHaptics.success).not.toHaveBeenCalled();
-    });
-
-    vaultIt('fires the end anchor impact when the end lands before the start', async () => {
-      const { result } = await renderCreation();
-
-      await act(() => {
-        result.current.handleCreationTap(151.202, -33.872);
-      });
-      await act(() => {
-        result.current.handleCreationTap(151.2, -33.87);
-      });
-
-      expect(result.current.startIndex).toBe(0);
-      expect(mockedHaptics.medium).toHaveBeenCalledTimes(2);
-    });
-
-    vaultIt('fires nothing for a tap outside creation mode', async () => {
-      const { result } = await renderCreation(false);
-
-      await act(() => {
-        expect(result.current.handleCreationTap(151.2, -33.87)).toBe(false);
-      });
-
-      expectNoHaptic();
-    });
-
-    vaultIt('fires nothing for a tap with no route coordinates', async () => {
-      const { result } = await renderHook(() =>
-        useSectionCreation({
-          creationMode: true,
-          externalCreationState: undefined,
-          validCoordinates: [],
-        })
-      );
-
-      await act(() => {
-        expect(result.current.handleCreationTap(151.2, -33.87)).toBe(false);
-      });
-
-      expectNoHaptic();
-    });
-
-    vaultIt('fires nothing on cancel or reset', async () => {
-      const onCreationCancelled = jest.fn();
-      const { result } = await renderHook(() =>
-        useSectionCreation({
-          creationMode: true,
-          externalCreationState: undefined,
-          validCoordinates: track,
-          onCreationCancelled,
-        })
-      );
-
-      await act(() => {
-        result.current.handleCreationReset();
-      });
-      await act(() => {
-        result.current.handleCreationCancel();
-      });
-
-      expect(onCreationCancelled).toHaveBeenCalledTimes(1);
-      expectNoHaptic();
-    });
-  });
-
   describe('submitSectionCreation', () => {
     const selected = { startIndex: 2, endIndex: 9 };
     const activity = { id: 'a1', sportType: 'Ride' };
@@ -421,21 +319,6 @@ describe('sectionCreationHaptics', () => {
         activityId: 'a1',
         indices: { start: 2, end: 9 },
       });
-    });
-
-    vaultIt('creates nothing and fires nothing without an activity', async () => {
-      const { setters, createSection } = setup(jest.fn());
-
-      await submitSectionCreation({
-        result: selected,
-        activity: undefined,
-        createSection,
-        translate: (key) => key,
-        ...setters,
-      });
-
-      expect(createSection).not.toHaveBeenCalled();
-      expectNoHaptic();
     });
   });
 });

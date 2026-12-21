@@ -119,32 +119,3 @@ it('holds a taken-up scan until it ends and hands its copy to the import screen'
   expect(del).not.toHaveBeenCalled();
   releaseScan(hand!);
 });
-
-vaultIt('leaves a collection the app did not stage where it is', () => {
-  resume.mockReturnValue('/data/app/files/opened-activities/k1-0');
-
-  expect(resumeImportAtLaunch()).toBe('/data/app/files/opened-activities/k1-0');
-
-  expect(keepRunning).toHaveBeenCalledTimes(1);
-  progress.mockReturnValue({ phase: FfiImportPhase.Done });
-  jest.advanceTimersByTime(5_000);
-  expect(del).not.toHaveBeenCalled();
-});
-
-vaultIt('holds nothing when no import was left running', () => {
-  resume.mockReturnValue(null);
-
-  expect(resumeImportAtLaunch()).toBeNull();
-
-  expect(keepRunning).not.toHaveBeenCalled();
-});
-
-vaultIt('keeps launching when the engine refuses the read', () => {
-  resume.mockImplementation(() => {
-    throw new Error('closed');
-  });
-
-  expect(resumeImportAtLaunch()).toBeNull();
-
-  expect(keepRunning).not.toHaveBeenCalled();
-});

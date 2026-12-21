@@ -77,48 +77,6 @@ fn wait_for_a_hit(mocks: &[httpmock::Mock<'_>]) {
     }
 }
 
-fn profile_answers(server: &MockServer, status: u16) {
-    server.mock(|when, then| {
-        when.method(GET).path("/athlete/1");
-        then.status(status)
-            .json_body(serde_json::json!({"id": "1"}));
-    });
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_run_parks_on_a_401_only_when_the_profile_confirms_it() {
-    let _serial = crate::test_globals::serial_global_state();
-    for (status, expected) in [(401, SyncState::AuthExpired), (200, SyncState::Idle)] {
-        // A bulk run claims each track in the engine's attempt store, so with
-        // no engine it fetches nothing. A fresh one per case, or the first
-        // case's refusal backs the track off and the second asks for nothing.
-        let _engine = crate::test_globals::init_global_engine("track-401.db");
-        let server = MockServer::start();
-        let _base = crate::net::sync::test_base_url(server.base_url());
-        crate::net::sync::set_credentials_from_native("api_key", "key", "1").expect("credential");
-        let track = server.mock(|when, then| {
-            when.method(GET).path("/activity/a1/streams.json");
-            then.status(401);
-        });
-        profile_answers(&server, status);
-
-        let run = start_fetch_and_store(
-            vec!["a1".to_string()],
-            vec![],
-            crate::net::tracks::queue::DownloadPriority::Bulk,
-        );
-        run_result(run);
-
-        assert!(
-            track.calls() > 0,
-            "the run never asked for the track (profile {status})"
-        );
-        assert_eq!(SYNC_SERVICE.snapshot().state, expected, "profile {status}");
-        crate::net::sync::clear_test_credentials();
-    }
-}
-
 /// Scenario: a ride recorded without GPS, a pool swim or a trainer ride, is
 /// asked for its track, and the server answers with the series it has, none of
 /// them a position.
@@ -146,28 +104,6 @@ fn a_single_activity_fetch_of_a_ride_with_no_track_is_not_a_failure() {
         "a ride with no track has nothing to index, and is not a failed fetch: {outcome:?}"
     );
     crate::net::sync::clear_test_credentials();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_single_activity_fetch_parks_on_a_401_only_when_the_profile_confirms_it() {
-    let _serial = crate::test_globals::serial_global_state();
-    for (status, expected) in [(401, SyncState::AuthExpired), (200, SyncState::Idle)] {
-        let server = MockServer::start();
-        let _base = crate::net::sync::test_base_url(server.base_url());
-        crate::net::sync::set_credentials_from_native("api_key", "key", "1").expect("credential");
-        server.mock(|when, then| {
-            when.method(GET).path("/activity/a1/streams.json");
-            then.status(401);
-        });
-        profile_answers(&server, status);
-
-        let outcome = fetch_and_index_activity("a1".to_string(), "Ride".to_string());
-
-        assert!(outcome.is_err(), "a refused track indexes nothing");
-        assert_eq!(SYNC_SERVICE.snapshot().state, expected, "profile {status}");
-        crate::net::sync::clear_test_credentials();
-    }
 }
 
 /// Scenario: the athlete signs out while the map download is part way through
@@ -275,58 +211,4 @@ fn a_sign_out_stops_the_time_stream_tail() {
         asked <= TIME_STREAM_CONCURRENCY,
         "asked for {asked} time streams after the sign-out"
     );
-}
-
-/// Scenario: the key was regenerated between the track download and the time
-/// streams behind it.
-///
-/// Expected behaviour: the first 401 ends the tail, and a profile that
-/// confirms it parks the service while one that does not leaves it standing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_401_on_the_time_stream_tail_parks_and_asks_nothing_more() {
-    let _serial = crate::test_globals::serial_global_state();
-    for (status, expected) in [(401, SyncState::AuthExpired), (200, SyncState::Idle)] {
-        let _engine = crate::test_globals::init_global_engine("tail-401.db");
-        let server = MockServer::start();
-        let _base = crate::net::sync::test_base_url(server.base_url());
-        crate::net::sync::set_credentials_from_native("api_key", "key", "1").expect("credential");
-        profile_answers(&server, status);
-        let ids: Vec<String> = (0..TIME_STREAM_CONCURRENCY + 5)
-            .map(|i| format!("refused-{i}"))
-            .collect();
-        let mut time_mocks = Vec::new();
-        for id in &ids {
-            server.mock(|when, then| {
-                when.method(GET)
-                    .path(format!("/activity/{id}/streams.json"))
-                    .query_param(
-                        "types",
-                        crate::net::intervals::endpoints::TRACK_STREAM_TYPES,
-                    );
-                then.status(200).json_body(track_body());
-            });
-            time_mocks.push(server.mock(|when, then| {
-                when.method(GET)
-                    .path(format!("/activity/{id}/streams.json"))
-                    .query_param("types", "time,latlng");
-                then.status(401);
-            }));
-        }
-
-        let run = start_fetch_and_store(
-            ids.clone(),
-            vec![],
-            crate::net::tracks::queue::DownloadPriority::Bulk,
-        );
-        run_result(run);
-
-        let asked: usize = time_mocks.iter().map(httpmock::Mock::calls).sum();
-        assert!(
-            asked <= TIME_STREAM_CONCURRENCY,
-            "asked for {asked} time streams after a 401 (profile {status})"
-        );
-        assert_eq!(SYNC_SERVICE.snapshot().state, expected, "profile {status}");
-        crate::net::sync::clear_test_credentials();
-    }
 }

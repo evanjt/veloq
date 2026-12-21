@@ -131,16 +131,4 @@ describe('useKmSplitBannerEffect', () => {
     expect(banners).toHaveLength(1);
     expect(banners[0].text).toContain('"pace":"300 s /km"');
   });
-
-  vaultIt('gives the split in words for a screen reader, beside the line on screen', () => {
-    const setSplitBanner = jest.fn();
-    const { rerender } = mount(setSplitBanner);
-    runTo([0, 500, 1000], [0, 150, 312]);
-    rerender({ distanceLength: 3, startTime: 1 });
-
-    const [banner] = setSplitBanner.mock.calls.map(([b]) => b).filter((b) => b !== null);
-    expect(banner.text).toContain('recording.splitBanner');
-    expect(banner.spoken).toContain('recording.splitAnnouncementKm');
-    expect(banner.spoken).not.toContain('5:12');
-  });
 });

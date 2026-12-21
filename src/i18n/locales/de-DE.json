@@ -5906,7 +5906,9 @@
         "planNotDone": "Ein Plan enthält nichts Absolviertes und ist daher keine absolvierte Einheit.",
         "activityFile": "Diese Datei ist eine aufgezeichnete Aktivität, kein Workout. Importiere sie als Aktivität.",
         "unmatchedNames": "Keine Übung passt zu: {{names}}. Importiere diese Datei auf dem Telefon, um sie zuzuordnen."
-      }
+      },
+      "wellnessDays": "Tage mit Wohlbefinden: {{count}}",
+      "wellnessDaysAdded": "Hinzugefügte Tage mit Wohlbefinden: {{count}}"
     },
     "export": {
       "title": "Bibliothek exportieren",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "Nichts wurde hinzugefügt",
     "resultFeed": "Im Feed ansehen",
     "copyFailures": "Fehler kopieren",
-    "noReason": "Kein Grund erfasst"
+    "noReason": "Kein Grund erfasst",
+    "wellnessDays_one": "Wohlbefinden für {{count}} Tag",
+    "wellnessDays_other": "Wohlbefinden für {{count}} Tage",
+    "resultWellnessDays_one": "Wohlbefinden für {{count}} Tag hinzugefügt",
+    "resultWellnessDays_other": "Wohlbefinden für {{count}} Tage hinzugefügt"
   },
   "filesSource": {
     "authLabel": "Nur Dateien",

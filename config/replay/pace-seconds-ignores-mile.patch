@@ -1,0 +1,15 @@
+# bug: an imperial pace is quoted per kilometre, not per mile
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib units::
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/units.rs b/modules/veloqrs/rust/veloqrs/src/units.rs
+--- a/modules/veloqrs/rust/veloqrs/src/units.rs
++++ b/modules/veloqrs/rust/veloqrs/src/units.rs
+@@ -48,7 +48,7 @@
+         return None;
+     }
+     let per_km = 1000.0 / meters_per_second;
+-    let total = if is_metric { per_km } else { per_km / KM_TO_MI };
++    let total = if is_metric { per_km } else { per_km };
+     (total.is_finite() && total <= MAX_PACE_SECONDS).then_some(total)
+ }
+ 

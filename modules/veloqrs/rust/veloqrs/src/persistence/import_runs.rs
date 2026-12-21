@@ -194,6 +194,9 @@ pub struct Run {
     pub counts: Counts,
     pub started_at: i64,
     pub ended_at: Option<i64>,
+    /// The days of wellness the collection's export files hold, as its scan
+    /// counted them or its import stored them.
+    pub wellness_days: u32,
 }
 
 /// What a file said about its ride, kept beside its digest.
@@ -258,7 +261,7 @@ fn count(value: i64) -> u32 {
 
 const RUN_COLUMNS: &str = "id, origin, label, collection_digest, state, halt_reason, \
      total_entries, next_entry, stored, ambiguous, linked, held, not_activity, unsupported, \
-     unreadable, started_at, ended_at, path, scanned_at IS NOT NULL";
+     unreadable, started_at, ended_at, path, scanned_at IS NOT NULL, wellness_days";
 
 fn run_of(row: &rusqlite::Row<'_>) -> SqlResult<Run> {
     let state: String = row.get(4)?;
@@ -284,6 +287,7 @@ fn run_of(row: &rusqlite::Row<'_>) -> SqlResult<Run> {
         ended_at: row.get(16)?,
         path: row.get(17)?,
         scanned: row.get(18)?,
+        wellness_days: count(row.get(19)?),
     })
 }
 
@@ -703,6 +707,8 @@ pub struct ScannedEntry {
     pub rivals: Vec<String>,
     pub reason: Option<String>,
     pub facts: FileFacts,
+    /// The name the collection's index gives the ride, when it lists it.
+    pub listed_name: Option<String>,
 }
 
 /// Activity ids as one comma-separated column, `None` for none.
@@ -742,8 +748,8 @@ pub fn record_scanned(
     conn.prepare_cached(
         "INSERT OR REPLACE INTO import_entries
              (run_id, idx, path, size, sha256, class, activity_id, start_utc, sport, adds,
-              reason, start_local, elapsed_s, distance_m, rivals)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+              reason, start_local, elapsed_s, distance_m, rivals, listed_name)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
     )?
     .execute(params![
         run_id,
@@ -761,6 +767,7 @@ pub fn record_scanned(
         entry.facts.elapsed_s,
         entry.facts.distance_m,
         rivals,
+        entry.listed_name,
     ])?;
     conn.prepare_cached("UPDATE import_runs SET next_entry = ?2 WHERE id = ?1")?
         .execute(params![run_id, signed(entry.idx.saturating_add(1))])?;
@@ -797,6 +804,15 @@ pub fn end_scan(conn: &Connection, run_id: i64, total: u64, now: i64) -> SqlResu
     Ok(())
 }
 
+/// Note on run `run_id` the days of wellness its collection holds.
+pub fn set_wellness_days(conn: &Connection, run_id: i64, days: u32) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE import_runs SET wellness_days = ?2 WHERE id = ?1",
+        params![run_id, days],
+    )?;
+    Ok(())
+}
+
 /// Run `run_id`'s entries counted by class.
 pub fn class_counts(conn: &Connection, run_id: i64) -> SqlResult<ClassCounts> {
     let mut counts = ClassCounts::default();
@@ -827,7 +843,7 @@ pub fn scanned_page(
 ) -> SqlResult<Vec<ScannedEntry>> {
     let mut stmt = conn.prepare_cached(
         "SELECT idx, path, size, sha256, activity_id, start_utc, sport, adds, reason,
-                start_local, elapsed_s, distance_m, rivals
+                start_local, elapsed_s, distance_m, rivals, listed_name
          FROM import_entries WHERE run_id = ?1 AND class = ?2
          ORDER BY idx LIMIT ?3 OFFSET ?4",
     )?;
@@ -860,6 +876,7 @@ pub fn scanned_page(
                     distance_m: row.get(11)?,
                     ..FileFacts::default()
                 },
+                listed_name: row.get(13)?,
             })
         },
     )?;
@@ -995,7 +1012,7 @@ pub fn history(conn: &Connection, limit: u32) -> SqlResult<Vec<HistoryRun>> {
     ))?;
     let rows = stmt
         .query_map([i64::from(limit)], |row| {
-            Ok((run_of(row)?, row.get::<_, bool>(19)?))
+            Ok((run_of(row)?, row.get::<_, bool>(20)?))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
     rows.into_iter()

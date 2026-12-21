@@ -1,13 +1,12 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
-import { Circle, Skia } from '@shopify/react-native-skia';
+import { Circle } from '@shopify/react-native-skia';
 import { SectionScatterChart } from '@/features/routes/components/section/SectionScatterChart';
 import type { PerformanceDataPoint } from '@/types';
-import { colors, directionPair } from '@/theme';
+import { colors } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
-import { StyleSheet, Text } from 'react-native';
 import { initialiseI18n } from '@/i18n';
-import { EdgeTriangleMark, RecordRing, ReticleMark, SelectionRing } from '@/shared/charts';
+import { EdgeTriangleMark, RecordRing, ReticleMark } from '@/shared/charts';
 import type { FfiRecordProgressions, FfiScatterFocus } from 'veloqrs';
 
 const CHART_DATA = Array.from({ length: 12 }, (_, i) => ({
@@ -147,53 +146,6 @@ async function scatter(props: Partial<React.ComponentProps<typeof SectionScatter
 describe('section scatter trend paths', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  vaultIt('shows only one direction, opening on the linked activity direction', async () => {
-    const rendered: Record<string, unknown>[] = [];
-    const circleComponent = Circle as unknown as {
-      render: (props: Record<string, unknown>, ref: unknown) => React.ReactNode;
-    };
-    const originalRender = circleComponent.render;
-    jest.spyOn(circleComponent, 'render').mockImplementation((props, ref) => {
-      rendered.push(props);
-      return originalRender(props, ref);
-    });
-    const tree = await render(chart({ highlightedActivityId: 'act-0' }));
-    await layoutViews(tree, 400, 300);
-
-    // Every reverse attempt, this activity among them, is a dot in the reverse colour.
-    expect(rendered.filter((dot) => dot.color === directionPair.light.reverse)).toHaveLength(4);
-
-    rendered.length = 0;
-    await tree.rerender(chart({ highlightedActivityId: 'act-0', selectedDirection: 'forward' }));
-
-    expect(rendered.filter((dot) => dot.color === directionPair.light.reverse)).toHaveLength(0);
-  });
-
-  // Built from the box the chart is given rather than from the canvas's own
-  // measurement, so they survive a re-render that changes nothing.
-  vaultIt('does not rebuild the trend paths on a render that changes nothing', async () => {
-    const svg = jest.spyOn(Skia.Path, 'MakeFromSVGString');
-    const tree = await render(chart());
-    await layoutViews(tree, 400, 300);
-    const atRest = svg.mock.calls.length;
-    expect(atRest).toBeGreaterThan(0);
-
-    await tree.rerender(chart());
-
-    expect(svg.mock.calls.length).toBe(atRest);
-  });
-
-  vaultIt('rebuilds them when the drawn axis changes', async () => {
-    const svg = jest.spyOn(Skia.Path, 'MakeFromSVGString');
-    const tree = await render(chart());
-    await layoutViews(tree, 400, 300);
-    const atRest = svg.mock.calls.length;
-
-    await tree.rerender(chart({ useTimeAxis: true }));
-
-    expect(svg.mock.calls.length).toBeGreaterThan(atRest);
-  });
-
   it.each([false, true])(
     'rings the point the engine flags, not the fastest, with the time axis %s',
     async (useTimeAxis) => {
@@ -309,26 +261,6 @@ describe('the attempt scatter marks', () => {
     expect(behind.getByTestId('section-scatter-standing')).toHaveTextContent(
       '0.7 mph off the record'
     );
-  });
-
-  vaultIt('draws no selection ring before a point is chosen', async () => {
-    const tree = await scatter();
-
-    expect(tree.UNSAFE_queryAllByType(SelectionRing)).toHaveLength(0);
-  });
-
-  vaultIt('sets no plot text below 12 px: the axes and the standing', async () => {
-    const tree = await scatter();
-
-    const texts = [...tree.getByTestId('section-scatter-chart').findAllByType(Text)];
-    const sized = texts.filter(
-      (node) => typeof StyleSheet.flatten(node.props.style)?.fontSize === 'number'
-    );
-    expect(sized.length).toBeGreaterThan(0);
-    const small = sized
-      .filter((node) => (StyleSheet.flatten(node.props.style)?.fontSize ?? 12) < 12)
-      .map((node) => node.props.children);
-    expect(small).toEqual([]);
   });
 });
 

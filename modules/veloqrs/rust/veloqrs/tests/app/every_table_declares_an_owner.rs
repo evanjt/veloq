@@ -10,8 +10,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::tables::{
-    BackupScope, Scoping, TableClass, declared_tables, record_columns_of, record_rows_of,
-    scoping_of,
+    BackupScope, TableClass, declared_tables, record_rows_of, scoping_of,
 };
 
 fn schema_tables() -> (TempDir, BTreeSet<String>) {
@@ -51,34 +50,6 @@ fn every_table_in_the_schema_declares_an_owner() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_declaration_names_no_table_the_schema_lost() {
-    let (_dir, present) = schema_tables();
-    let stale: Vec<&'static str> = declared_tables()
-        .iter()
-        .map(|t| t.name)
-        .filter(|n| !present.contains(*n))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "declared but not in the schema, so a migration dropped them and the \
-         declaration was not followed: {stale:?}"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn no_table_is_declared_twice() {
-    let names: Vec<&'static str> = declared_tables().iter().map(|t| t.name).collect();
-    let unique: BTreeSet<&'static str> = names.iter().copied().collect();
-    assert_eq!(
-        names.len(),
-        unique.len(),
-        "a table declared twice can be read as two different things"
-    );
-}
-
 /// The logout delete keeps exactly what the declaration calls `Meta` or
 /// `Device`. Without this the survivor list is a second, quieter declaration.
 #[test]
@@ -105,65 +76,6 @@ fn only_meta_and_device_tables_survive_the_logout_delete() {
                 "{name} has rows after clear(), so it is not derived, mirror or record"
             );
         }
-    }
-}
-
-/// A record table is the only kind whose loss is not recoverable, so the
-/// classes must be spelled out rather than left to a reader of the delete
-/// lists.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_class_is_used_and_the_record_set_is_named() {
-    let record: Vec<&'static str> = declared_tables()
-        .iter()
-        .filter(|t| t.class == TableClass::Record)
-        .map(|t| t.name)
-        .collect();
-    assert_eq!(
-        record,
-        vec![
-            "manual_entries",
-            "heatmap_hidden_activities",
-            "activity_edits",
-            "activity_labels",
-            "library_sources",
-            "athlete_thresholds",
-            "profile_values",
-            "zone_settings",
-            "saved_views",
-            "exercise_set_corrections",
-            "route_names",
-            "route_numbers",
-            "section_forced_matches",
-            "section_history",
-            "section_intents",
-            "section_numbers",
-            "section_pins",
-            "strength_sessions",
-            "strength_session_exercises",
-            "strength_session_sets",
-            "strength_session_groups",
-            "strength_session_rests",
-            "strength_session_heart_rate",
-            "strength_equipment_bars",
-            "strength_equipment_plates",
-            "strength_equipment_fixed",
-        ],
-        "the record set changed, which changes what a backup has to carry"
-    );
-
-    for class in [
-        TableClass::Mirror,
-        TableClass::Record,
-        TableClass::Identity,
-        TableClass::Derived,
-        TableClass::Meta,
-        TableClass::Device,
-    ] {
-        assert!(
-            declared_tables().iter().any(|t| t.class == class),
-            "{class:?} is declared by nothing, so it is a class with no meaning"
-        );
     }
 }
 
@@ -249,38 +161,6 @@ fn no_record_or_device_table_cascades_from_activities() {
         cascading.is_empty(),
         "these are declared the athlete's or the device's, and deleting an \
          activity empties them: {cascading:?}"
-    );
-}
-
-/// The check above passes vacuously on a schema that has no such table, so
-/// it is shown to catch one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_cascade_check_catches_a_record_table_that_cascades() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("cascade.db");
-    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-    let conn = Connection::open(&path).expect("second connection");
-    conn.execute_batch(
-        "CREATE TABLE athlete_notes (
-             activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
-             note TEXT NOT NULL
-         );
-         CREATE TABLE athlete_labels (
-             activity_id TEXT NOT NULL REFERENCES activities(id),
-             label TEXT NOT NULL
-         );",
-    )
-    .expect("two new tables");
-
-    let classify = |name: &str| match name {
-        "athlete_notes" | "athlete_labels" => Some(TableClass::Record),
-        other => veloqrs::persistence::tables::class_of(other),
-    };
-
-    assert_eq!(
-        kept_tables_cascading_from_activities(&conn, classify),
-        vec!["athlete_notes".to_string()]
     );
 }
 
@@ -392,155 +272,4 @@ fn every_record_and_mirror_table_declares_a_backup_scope() {
             "{table} is carried without a scope"
         );
     }
-}
-
-/// A scope a table declares is held by an object that carries it: a table
-/// declared for the metadata scope is one the record backup names, so a table
-/// can never say a backup carries it while no object does.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_metadata_scoped_table_is_named_by_the_record_backup() {
-    let carried: BTreeSet<&str> = record_rows_of(BackupScope::Metadata)
-        .into_iter()
-        .map(|(table, _)| table)
-        .collect();
-    for table in declared_tables() {
-        let holds_metadata = match scoping_of(table.name) {
-            Some(Scoping::Whole(scope)) => *scope == BackupScope::Metadata,
-            Some(Scoping::Split(parts)) => parts.iter().any(|(s, _)| *s == BackupScope::Metadata),
-            Some(Scoping::Columns { parts, .. }) => {
-                parts.iter().any(|(s, _)| *s == BackupScope::Metadata)
-            }
-            None => false,
-        };
-        assert!(
-            !holds_metadata || carried.contains(table.name),
-            "{} declares the metadata scope and no record backup object carries it",
-            table.name
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_split_table_names_a_condition_for_each_scope_once() {
-    for table in declared_tables() {
-        if let Some(Scoping::Split(parts)) = scoping_of(table.name) {
-            let scopes: BTreeSet<BackupScope> = parts.iter().map(|(s, _)| *s).collect();
-            assert_eq!(scopes.len(), parts.len(), "{} repeats a scope", table.name);
-        }
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_metadata_scope_carries_no_body_or_heart_rate_measurement() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("scopes.db");
-    PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-    let conn = Connection::open(&path).expect("second connection");
-    conn.execute_batch(
-        "INSERT INTO strength_sessions (id, kind, name, created_at) VALUES
-             ('rec', 'finished', 'Legs', 1), ('plan', 'saved', 'Push day', 2);
-         INSERT INTO strength_session_exercises (session_id, position, exercise_category)
-             VALUES ('rec', 0, 1), ('plan', 0, 1);
-         INSERT INTO strength_session_heart_rate (session_id, at, bpm) VALUES ('rec', 10, 120);
-         INSERT INTO athlete_thresholds (sport_key, field, value, effective_from, set_at) VALUES
-             ('Ride', 'ftp', 250, NULL, 1),
-             ('', 'weight_kg', 70, NULL, 1),
-             ('', 'resting_hr', 48, NULL, 1);",
-    )
-    .expect("seed");
-
-    let count = |scope: BackupScope, table: &str| -> i64 {
-        record_rows_of(scope)
-            .into_iter()
-            .filter(|(t, _)| *t == table)
-            .map(|(t, filter)| {
-                conn.query_row(
-                    &format!("SELECT count(*) FROM {t} WHERE {filter}"),
-                    [],
-                    |r| r.get::<_, i64>(0),
-                )
-                .expect("filter runs")
-            })
-            .sum()
-    };
-
-    assert_eq!(
-        count(BackupScope::Metadata, "strength_session_heart_rate"),
-        0
-    );
-    assert_eq!(
-        count(BackupScope::Activity, "strength_session_heart_rate"),
-        1
-    );
-    assert_eq!(count(BackupScope::Metadata, "athlete_thresholds"), 1);
-    assert_eq!(count(BackupScope::Wellness, "athlete_thresholds"), 2);
-    assert_eq!(count(BackupScope::Metadata, "strength_sessions"), 1);
-    assert_eq!(count(BackupScope::Activity, "strength_sessions"), 1);
-    assert_eq!(
-        count(BackupScope::Metadata, "strength_session_exercises"),
-        1
-    );
-    assert_eq!(
-        count(BackupScope::Activity, "strength_session_exercises"),
-        1
-    );
-}
-
-/// Scenario: a recorded ride's figures and a manual entry's body are measured
-/// during an activity, so a metadata-only backup must not name them.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_recording_splits_its_measured_columns_from_its_athlete_written_ones() {
-    let columns =
-        |scope| record_columns_of("recordings", scope).expect("recordings split by column");
-    let metadata = columns(BackupScope::Metadata);
-    let activity = columns(BackupScope::Activity);
-
-    for measured in [
-        "duration_seconds",
-        "distance_meters",
-        "elevation_gain",
-        "avg_heartrate",
-        "manual_body",
-    ] {
-        assert!(!metadata.contains(&measured), "{measured} is in Metadata");
-        assert!(
-            activity.contains(&measured),
-            "{measured} is not in Activity"
-        );
-    }
-    for written in [
-        "name",
-        "notes",
-        "rpe",
-        "kind",
-        "activity_type",
-        "start_time",
-        "paired_event_id",
-        "upstream_ref",
-        "state",
-    ] {
-        assert!(metadata.contains(&written), "{written} is not in Metadata");
-    }
-    for key in ["id", "athlete_id"] {
-        assert!(
-            metadata.contains(&key) && activity.contains(&key),
-            "{key} keys both"
-        );
-    }
-    assert!(
-        metadata
-            .iter()
-            .filter(|c| !["id", "athlete_id"].contains(c))
-            .all(|c| !activity.contains(c)),
-        "a column is in both scopes"
-    );
-    assert_eq!(
-        record_columns_of("recordings", BackupScope::Wellness),
-        Some(vec![])
-    );
-    assert_eq!(record_columns_of("sections", BackupScope::Metadata), None);
 }

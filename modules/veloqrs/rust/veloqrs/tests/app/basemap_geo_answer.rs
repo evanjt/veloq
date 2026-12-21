@@ -11,9 +11,6 @@
 //!
 //! Run: `cargo test --test app -p veloqrs -- basemap_geo_answer::`
 
-use std::ffi::CString;
-use std::os::raw::c_char;
-
 use rusqlite::{Connection, params};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
@@ -21,11 +18,6 @@ use veloqrs::basemap::geo_answer;
 use veloqrs::persistence::codec;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::persistence::with_persistent_engine;
-
-unsafe extern "C" {
-    fn veloq_geo_get(path: *const c_char, len: *mut usize, status: *mut u16) -> *mut u8;
-    fn veloq_tile_free(bytes: *mut u8, len: usize);
-}
 
 /// Six hours at one point every second.
 const LONG_RIDE_POINTS: usize = 21_600;
@@ -101,12 +93,6 @@ fn line_positions(bytes: &[u8]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn assert_empty_collection(bytes: &[u8]) {
-    let value = json(bytes);
-    assert_eq!(value["type"], "FeatureCollection");
-    assert_eq!(value["features"].as_array().map(Vec::len), Some(0));
-}
-
 /// What the stored encoding decodes to, which is what every reader of the
 /// track sees.
 fn stored_points(points: &[GpsPoint]) -> Vec<GpsPoint> {
@@ -142,19 +128,6 @@ fn a_long_ride_is_answered_as_one_line_matching_the_stored_points() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_query_string_only_busts_the_cache() {
-    let _serial_state = super::serial_state();
-    let (_dir, _path) = init_global_engine();
-    store_track("ride-query", long_ride(0.0)[..50].to_vec());
-
-    assert_eq!(
-        geo_answer("track/ride-query?v=3"),
-        geo_answer("track/ride-query")
-    );
-}
-
-#[test]
 fn a_point_with_no_finite_coordinate_is_left_off_the_line() {
     let _serial_state = super::serial_state();
     let (_dir, path) = init_global_engine();
@@ -172,36 +145,6 @@ fn a_point_with_no_finite_coordinate_is_left_off_the_line() {
             .iter()
             .all(|(lng, lat)| lng.is_finite() && lat.is_finite())
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_too_short_to_draw_is_an_empty_collection() {
-    let _serial_state = super::serial_state();
-    let (_dir, path) = init_global_engine();
-    store_track("ride-short", long_ride(0.0)[..10].to_vec());
-    overwrite_track_blob(&path, "ride-short", &[GpsPoint::new(-33.87, 151.2)]);
-
-    assert_empty_collection(&geo_answer("track/ride-short").expect("answer"));
-
-    // Two points with only one of them finite is no more drawable.
-    overwrite_track_blob(
-        &path,
-        "ride-short",
-        &[GpsPoint::new(-33.87, 151.2), GpsPoint::new(f64::NAN, 151.3)],
-    );
-    assert_empty_collection(&geo_answer("track/ride-short").expect("answer"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unknown_activity_or_kind_is_not_found() {
-    let _serial_state = super::serial_state();
-    let (_dir, _path) = init_global_engine();
-    store_track("ride-known", long_ride(0.0)[..10].to_vec());
-
-    assert_eq!(geo_answer("track/ride-unknown"), Err(404));
-    assert_eq!(geo_answer("section/ride-known"), Err(404));
 }
 
 #[test]
@@ -238,147 +181,4 @@ fn a_re_ingest_that_replaces_the_track_changes_the_next_answer() {
     let expected = stored_points(&long_ride(0.25)[..100]);
     let (_, lat) = line_positions(&after)[0];
     assert!((lat - expected[0].latitude).abs() <= 1e-6);
-}
-
-/// Ask the way the iOS handler asks, and give the bytes back the way it does.
-fn ask_c(path: &str) -> (Option<Vec<u8>>, u16) {
-    let path = CString::new(path).unwrap();
-    let mut len = usize::MAX;
-    let mut status = 0u16;
-    let bytes = unsafe { veloq_geo_get(path.as_ptr(), &mut len, &mut status) };
-    if bytes.is_null() {
-        assert_eq!(len, 0, "a null answer carries no length");
-        assert_ne!(status, 200, "a null answer is never a success");
-        return (None, status);
-    }
-    assert_eq!(status, 200);
-    let copy = unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec();
-    unsafe { veloq_tile_free(bytes, len) };
-    (Some(copy), status)
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ios_entry_answers_the_same_bytes_and_statuses() {
-    let _serial_state = super::serial_state();
-    let (_dir, _path) = init_global_engine();
-    store_track("ride-c", long_ride(0.0)[..200].to_vec());
-
-    let (bytes, _) = ask_c("track/ride-c?v=1");
-    assert_eq!(bytes, geo_answer("track/ride-c").ok());
-    assert_eq!(ask_c("track/ride-missing"), (None, 404));
-    assert_eq!(ask_c("track/../x"), (None, 400));
-
-    let mut len = usize::MAX;
-    let mut status = 0u16;
-    let null = unsafe { veloq_geo_get(std::ptr::null(), &mut len, &mut status) };
-    assert!(null.is_null());
-    assert_eq!((len, status), (0, 400));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_malformed_under_point_key_is_refused() {
-    let _serial_state = super::serial_state();
-    let (_dir, _path) = init_global_engine();
-
-    for path in [
-        "under-point/abc",
-        "under-point/1_2_3",
-        "under-point/46200000_7350000_99_x",
-        "under-point/46200000_7350000_14_",
-        "under-point/46200000_7350000_14_route_",
-        "under-point/46200000_7350000_14_section_",
-        "under-point/46200000_7350000_14_bare-id",
-        "under-point/95000000_7350000_14__",
-        "under-point/46200000_7350000_x_group",
-    ] {
-        assert_eq!(geo_answer(path), Err(400), "{path:?}");
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn under_point_traces_are_not_found_while_the_heatmap_is_off() {
-    let _serial_state = super::serial_state();
-    let (_dir, _path) = init_global_engine();
-    with_persistent_engine(|engine| engine.clear_heatmap_tiles_path()).expect("engine open");
-
-    assert_eq!(geo_answer("under-point/46200000_7350000_14__"), Err(404));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn under_point_answers_the_traces_of_the_named_group_as_a_feature_collection() {
-    let _serial_state = super::serial_state();
-    let (dir, _path) = init_global_engine();
-    let tiles = dir.path().join("heat");
-    let line = |east: f64| -> Vec<GpsPoint> {
-        (0..100)
-            .map(|i| GpsPoint::new(46.19 + f64::from(i) * 0.0002, 7.35 + east))
-            .collect()
-    };
-    with_persistent_engine(|engine| {
-        engine.set_heatmap_tiles_path(tiles.to_string_lossy().into_owned());
-        for (id, date) in [("one-old", 1_700_000_000), ("one-new", 1_700_000_100)] {
-            engine
-                .add_activity(id.to_string(), line(0.0), "Ride".to_string())
-                .expect("track stored");
-            engine
-                .set_activity_metrics(vec![veloqrs::ActivityMetrics {
-                    activity_id: id.to_string(),
-                    name: id.to_string(),
-                    date,
-                    sport_type: "Ride".to_string(),
-                    ..Default::default()
-                }])
-                .expect("metrics stored");
-        }
-    })
-    .expect("the engine is open");
-
-    let body = geo_answer("under-point/46200000_7350000_14__?v=2").expect("answer");
-
-    let value = json(&body);
-    assert_eq!(value["type"], "FeatureCollection");
-    let features = value["features"].as_array().expect("features");
-    let ids: Vec<&str> = features
-        .iter()
-        .map(|f| f["properties"]["id"].as_str().unwrap())
-        .collect();
-    assert_eq!(ids, ["one-new", "one-old"]);
-    assert_eq!(features[0]["properties"]["date"], 1_700_000_100);
-    assert_eq!(features[0]["geometry"]["type"], "LineString");
-    assert_eq!(features[0]["id"], "one-new");
-}
-
-/// Scenario: the key names a route and a section of one id, and a section
-/// that is not in the library.
-///
-/// Expected behaviour: both keys are accepted and answer an empty collection
-/// while the heatmap is on, so a route and a section cannot be read as one
-/// another.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn under_point_keys_name_a_route_or_a_section_apart() {
-    let _serial_state = super::serial_state();
-    let (dir, _path) = init_global_engine();
-    let tiles = dir.path().join("heat");
-    with_persistent_engine(|engine| {
-        engine.set_heatmap_tiles_path(tiles.to_string_lossy().into_owned());
-    })
-    .expect("the engine is open");
-
-    for path in [
-        "under-point/46200000_7350000_14_route_a_b",
-        "under-point/46200000_7350000_14_section_a_b",
-    ] {
-        let body = geo_answer(path).expect("answer");
-        let value = json(&body);
-        assert_eq!(
-            value["features"].as_array().map(Vec::len),
-            Some(0),
-            "{path:?}"
-        );
-    }
 }

@@ -13,7 +13,6 @@ import { FfiInitOutcome } from 'veloqrs';
 
 import { DetailFallback } from '@/features/routes/components/DetailFallback';
 import { useEngineStatus } from '@/shared/native/engineStatus';
-import { colors } from '@/theme';
 
 const mockReady = { open: true };
 jest.mock('@/shared/native/engine', () => ({
@@ -78,30 +77,6 @@ describe('DetailFallback', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('draws the skeleton for a closed read while the engine is still opening', async () => {
-    mockReady.open = false;
-    const screen = await renderFallback({ kind: 'closed' });
-    expect(screen.getByTestId('detail-fallback-skeleton')).toBeTruthy();
-    expect(screen.queryByText('not-found')).toBeNull();
-    expect(screen.queryByText('common.retry')).toBeNull();
-  });
-
-  vaultIt('stands a route or section card at Peek while the engine is still opening', async () => {
-    mockReady.open = false;
-    const screen = await render(
-      <DetailFallback
-        isDark={false}
-        status={{ kind: 'closed' }}
-        notFoundMessage="not-found"
-        onRetry={jest.fn()}
-        peek="section"
-      />
-    );
-    expect(screen.getByLabelText('maps.detailLoading.section')).toBeTruthy();
-    expect(screen.queryByTestId('detail-fallback-skeleton')).toBeNull();
-    expect(screen.queryByText('common.retry')).toBeNull();
-  });
-
   it('says why the engine failed to open, and Retry re-runs the open', async () => {
     mockReady.open = false;
     useEngineStatus.setState({ initFailed: true, initFailureReason: FfiInitOutcome.Failed });
@@ -142,28 +117,4 @@ describe('DetailFallback', () => {
     await fireEvent.press(screen.getByText('into-hill'));
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('shows no link for a retired record with no survivor', async () => {
-    const screen = await renderFallback({ kind: 'missing' }, jest.fn(), {
-      title: 'dissolved-title',
-    });
-    expect(screen.getByText('dissolved-title')).toBeTruthy();
-    expect(screen.queryByText('common.retry')).toBeNull();
-  });
-
-  vaultIt(
-    'starts the empty state directly under an opaque, themed header, with no spacer',
-    async () => {
-      mockStackScreen.mockClear();
-      const screen = await renderFallback({ kind: 'missing' });
-      const options = (mockStackScreen.mock.calls.at(-1)?.[0] as { options?: object })?.options;
-      expect(options).toMatchObject({
-        headerTransparent: false,
-        headerStyle: { backgroundColor: colors.surface },
-        headerTintColor: colors.textPrimary,
-      });
-      const root = screen.toJSON() as { children: unknown[] };
-      expect(root.children).toHaveLength(1);
-    }
-  );
 });

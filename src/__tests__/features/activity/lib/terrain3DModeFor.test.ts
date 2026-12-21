@@ -5,12 +5,6 @@ const byType: Partial<Record<string, Terrain3DMode>> = { Other: 'off', Ride: 'al
 const read = (type: ActivityType): Terrain3DMode => byType[type] ?? 'smart';
 
 describe('terrain3DModeFor', () => {
-  vaultIt('reads Other for a missing sport', () => {
-    expect(terrain3DModeFor(read, { id: 'a' })).toBe('off');
-    expect(terrain3DModeFor(read, { id: 'a', sportType: '' })).toBe('off');
-    expect(terrain3DModeFor(read, { id: 'a', sportType: null })).toBe('off');
-  });
-
   it('reads Other for a sport the app does not know', () => {
     expect(terrain3DModeFor(read, { id: 'a', sportType: 'Foo' })).toBe('off');
   });

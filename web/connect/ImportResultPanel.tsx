@@ -93,6 +93,11 @@ export function ImportResultPanel({ importId }: { importId: number }) {
           {t('connectPage.import.openAdded', { count: result.stored })}
         </a>
       ) : null}
+      {result.wellnessDays > 0 ? (
+        <p id="import-wellness-days">
+          {t('connectPage.import.wellnessDaysAdded', { count: result.wellnessDays })}
+        </p>
+      ) : null}
       {result.possibleDuplicates > 0 ? (
         <p id="import-possible-duplicates" className="note">
           {t('connectPage.import.possibleDuplicates', { count: result.possibleDuplicates })}

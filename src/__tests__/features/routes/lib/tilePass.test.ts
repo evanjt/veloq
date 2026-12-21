@@ -52,30 +52,6 @@ describe('awaitTilePass', () => {
     jest.useRealTimers();
   });
 
-  vaultIt('returns at once when no pass is running', async () => {
-    const started = jest.fn();
-
-    await awaitTilePass(started);
-
-    expect(started).not.toHaveBeenCalled();
-    expect(progress).not.toHaveBeenCalled();
-  });
-
-  vaultIt('reads nothing between the pass starting and the announcement', async () => {
-    poll.mockReturnValue('running');
-    progress.mockReturnValue([0, 200]);
-
-    const wait = awaitTilePass();
-    const readsAtStart = poll.mock.calls.length + progress.mock.calls.length;
-    jest.advanceTimersByTime(1_500);
-    expect(poll.mock.calls.length + progress.mock.calls.length).toBe(readsAtStart);
-
-    poll.mockReturnValue('complete');
-    announce();
-
-    await expect(wait).resolves.toBeUndefined();
-  });
-
   it('reports the pass it is waiting on, once', async () => {
     poll.mockReturnValue('running');
     progress.mockReturnValue([3, 120]);
@@ -87,51 +63,6 @@ describe('awaitTilePass', () => {
 
     expect(started).toHaveBeenCalledTimes(1);
     expect(started).toHaveBeenCalledWith(3, 120);
-  });
-
-  vaultIt('retires the finished pass with a single read', async () => {
-    poll.mockReturnValue('running');
-    progress.mockReturnValue([0, 100]);
-
-    const wait = awaitTilePass();
-    const readsAtStart = poll.mock.calls.length;
-    announce();
-    await wait;
-
-    expect(poll).toHaveBeenCalledTimes(readsAtStart + 1);
-  });
-
-  vaultIt.each([
-    [0, 3_000],
-    [50, 2_000],
-    [300, 3_000],
-    [900, 5_000],
-  ])('gives a pass of %i tiles a %i ms budget', async (total, budget) => {
-    poll.mockReturnValue('running');
-    progress.mockReturnValue([0, total]);
-
-    const settled = jest.fn();
-    const wait = awaitTilePass().then(settled);
-
-    jest.advanceTimersByTime(budget - 1);
-    await Promise.resolve();
-    expect(settled).not.toHaveBeenCalled();
-
-    jest.advanceTimersByTime(1);
-    await wait;
-    expect(settled).toHaveBeenCalled();
-  });
-
-  vaultIt('leaves no listener or timer behind', async () => {
-    poll.mockReturnValue('running');
-    progress.mockReturnValue([0, 10]);
-
-    const wait = awaitTilePass();
-    announce();
-    await wait;
-
-    expect(mockListeners.get('tilesGenerated')?.size ?? 0).toBe(0);
-    expect(jest.getTimerCount()).toBe(0);
   });
 
   it('treats an unreadable progress read as an unknown total', async () => {

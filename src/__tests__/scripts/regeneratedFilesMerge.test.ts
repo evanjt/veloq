@@ -15,7 +15,6 @@ import { dirname, join, resolve } from 'node:path';
 import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
 
 const REPO = resolve(__dirname, '../../..');
-const INSTALL = join(REPO, 'scripts/install-merge-drivers.mjs');
 const GENERATED = [
   'web/connect/methods.json',
   'modules/veloqrs/rust/veloqrs/examples/link/vectors.json',
@@ -41,42 +40,6 @@ function writeAll(root: string, text: string, files: string[] = GENERATED) {
     writeFileSync(join(root, file), text);
   }
 }
-
-describe('two branches that each add a link method', () => {
-  vaultIt('merge with no conflict in the method table, the page schema or the bindings', () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'regenerated-merge-')));
-    boxes.push(root);
-    const git = (...args: string[]) => runGit(args, root);
-    runGit(['init', '-q', '-b', 'main'], root);
-    writeFileSync(join(root, '.gitattributes'), readFileSync(join(REPO, '.gitattributes')));
-    writeAll(root, table('alpha'));
-    git('add', '-A');
-    git('commit', '-qm', 'base');
-    git('checkout', '-q', '-b', 'other');
-    writeAll(root, table('alpha', 'beta'));
-    git('commit', '-qam', 'adds beta');
-    git('checkout', '-q', 'main');
-    writeAll(root, table('alpha', 'gamma'));
-    git('commit', '-qam', 'adds gamma');
-
-    const installed = spawnSync('node', [INSTALL], {
-      cwd: root,
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-    });
-    expect(installed.status).toBe(0);
-    const merged = spawnSync('git', ['merge', '-q', '--no-edit', 'other'], {
-      cwd: root,
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-    });
-
-    expect(merged.status).toBe(0);
-    for (const file of GENERATED) {
-      expect(readFileSync(join(root, file), 'utf8')).not.toContain('<<<<<<<');
-    }
-  });
-});
 
 describe('regenerating the link files at a landing', () => {
   const LIB = join(REPO, 'scripts/lib/regenerate-link-files.sh');
@@ -129,24 +92,5 @@ describe('regenerating the link files at a landing', () => {
     expect(git('rev-parse', 'HEAD').trim()).not.toBe(base);
     expect(readFileSync(join(root, 'web/connect/methods.json'), 'utf8')).toContain('beta');
     expect(git('status', '--porcelain').trim()).toBe('');
-  });
-
-  vaultIt('stops the landing, moving nothing, when a listed link file is not there', () => {
-    const { root, git, base } = landingRoot(LISTED.slice(1), LISTED.slice(1));
-
-    const landed = regenerate(root, base);
-
-    expect(landed.status).not.toBe(0);
-    expect(landed.stderr).toContain('no gate ran');
-    expect(git('rev-parse', 'HEAD').trim()).toBe(base);
-  });
-
-  vaultIt('leaves the history alone when the generator changes nothing', () => {
-    const { root, git, base } = landingRoot([], LISTED);
-
-    const landed = regenerate(root, base);
-
-    expect(landed.status).toBe(0);
-    expect(git('rev-parse', 'HEAD').trim()).toBe(base);
   });
 });

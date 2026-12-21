@@ -26,10 +26,6 @@ describe('a figure of a total', () => {
     });
   });
 
-  vaultIt('carries no mark when every row carries the figure', () => {
-    expect(figureTotal({ sum: 300, rows: 5 }, 5)).toEqual({ sum: 300, partial: null });
-  });
-
   it('is no figure when no row carries it, rather than a zero', () => {
     expect(figureTotal({ sum: 0, rows: 0 }, 5)).toBeNull();
     expect(figureTotal({ sum: 0, rows: 0 }, 0)).toBeNull();

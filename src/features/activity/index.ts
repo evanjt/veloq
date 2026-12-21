@@ -1,3 +1,8 @@
+import type { ActivityEditSheetInput } from '@/features/activity/lib/activityEdit';
+import type { ActivityLabelsSheetInput } from '@/features/activity/lib/activityLabels';
+import type { StatDetail } from '@/features/activity/components/stats/types';
+import type { DayActivitiesInput } from '@/features/activity/lib/dayActivitiesSheet';
+
 /**
  * What the rest of the tree takes from this feature, by name. A star export
  * would hide a collision between two modules exporting the same identifier and
@@ -85,3 +90,13 @@ export { CHART_CONFIGS } from './lib/chartConfig';
 export { applyActivityLabels, labelSheetModel } from './lib/activityLabels';
 export type { ActivityLabelsSheetInput } from './lib/activityLabels';
 export type { DayActivitiesInput } from './lib/dayActivitiesSheet';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/activity-edit': { input: ActivityEditSheetInput; result: true };
+    'sheets/activity-labels': { input: ActivityLabelsSheetInput; result: true };
+    'sheets/day-activities': { input: DayActivitiesInput; result: string };
+    'sheets/stat-detail': { input: StatDetail; result: never };
+  }
+}

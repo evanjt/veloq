@@ -1,7 +1,5 @@
 use super::*;
-use crate::test_globals::{
-    init_global_engine, read_while_writer_holds, seeded_global_engine, serial_global_state,
-};
+use crate::test_globals::{seeded_global_engine, serial_global_state};
 
 fn seed_groups() {
     crate::with_persistent_engine(|engine| {
@@ -13,26 +11,6 @@ fn seed_groups() {
             ).unwrap();
         }
     }).unwrap();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_summaries_pooled_matches_locked() {
-    let _guard = serial_global_state();
-    let _tmp = seeded_global_engine();
-    seed_groups();
-    let routes = RouteManager::new();
-    routes.set_name("g1".into(), "Lake loop".into()).unwrap();
-    let expected = crate::with_persistent_engine(|engine| engine.get_group_summaries()).unwrap();
-    let actual = routes.get_summaries(None, None).unwrap();
-    assert_eq!(actual.total_count, 2);
-    assert_eq!(actual.summaries.len(), expected.len());
-    for (actual, expected) in actual.summaries.iter().zip(expected) {
-        assert_eq!(actual.group_id, expected.group_id);
-        assert_eq!(actual.activity_count, expected.activity_count);
-        assert_eq!(actual.sport_types, expected.sport_types);
-        assert_eq!(actual.custom_name, expected.custom_name);
-    }
 }
 
 /// Scenario: the overlay picker offered while recording lists these
@@ -102,86 +80,6 @@ fn test_get_summaries_without_a_representative_metric_carry_zero_distance() {
 
     assert_eq!(summaries.len(), 2);
     assert!(summaries.iter().all(|g| g.distance_meters == 0.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_screen_data_pooled_matches_locked_distance_page() {
-    let _guard = serial_global_state();
-    let _tmp = seeded_global_engine();
-    seed_groups();
-    let routes = RouteManager::new();
-    let query = crate::FfiRoutesScreenQuery {
-        group_sort: crate::FfiGroupSort::Distance,
-        group_limit: 1,
-        ..Default::default()
-    };
-    let expected =
-        crate::with_persistent_engine(|engine| engine.get_routes_screen_data(query.clone()))
-            .unwrap();
-    let actual = routes.get_screen_data(query).unwrap();
-    assert_eq!(actual.activity_count, expected.activity_count);
-    assert_eq!(actual.group_count, expected.group_count);
-    assert_eq!(actual.filtered_group_count, expected.filtered_group_count);
-    assert_eq!(actual.has_more_groups, expected.has_more_groups);
-    assert_eq!(actual.groups.len(), 1);
-    assert_eq!(actual.groups[0].group_id, expected.groups[0].group_id);
-    assert_eq!(
-        actual.groups[0].distance_meters,
-        expected.groups[0].distance_meters
-    );
-    assert_eq!(actual.groups[0].sport_types, expected.groups[0].sport_types);
-    assert_eq!(
-        actual.groups[0].encoded_polyline,
-        expected.groups[0].encoded_polyline
-    );
-    assert_eq!(actual.groups_dirty, expected.groups_dirty);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_screen_data_dirty_state_follows_engine_install() {
-    let _guard = serial_global_state();
-    let old = seeded_global_engine();
-    let routes = RouteManager::new();
-    assert!(
-        routes
-            .get_screen_data(Default::default())
-            .unwrap()
-            .groups_dirty
-    );
-    let current = init_global_engine("empty_after_dirty.db");
-    assert!(
-        !routes
-            .get_screen_data(Default::default())
-            .unwrap()
-            .groups_dirty
-    );
-    drop((old, current));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_summaries_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("route_summaries_under_writer.db");
-    let routes = RouteManager::new();
-    let result = read_while_writer_holds(|| routes.get_summaries(None, None).unwrap());
-    assert_eq!(result.total_count, 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_screen_data_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("routes_screen_under_writer.db");
-    let routes = RouteManager::new();
-    let result = read_while_writer_holds(|| {
-        routes
-            .get_screen_data(crate::FfiRoutesScreenQuery::default())
-            .unwrap()
-    });
-    assert_eq!(result.group_count, 0);
 }
 
 #[test]

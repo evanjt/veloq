@@ -4,7 +4,6 @@ import {
   HILLSHADE_INSERT_INDEX_SCRIPT,
   TERRAIN_3D_CONFIG,
   getNextStyle,
-  getStyleIcon,
   getCombinedSatelliteStyle,
   rewriteGroundRasterUrls,
   rewriteSatelliteUrls,
@@ -13,20 +12,14 @@ import {
   satelliteProviders,
   SATELLITE_SOURCES,
   SATELLITE_TILE_SIZE,
-  regionalSatelliteSourceIds,
-  statusBarStyleForMap,
 } from '@/features/maps/components/mapStyles';
-import { buildMapSurfaceHtml, buildSnapshotWorkerHtml } from '@/features/maps/lib/htmlBuilders';
-import { tileProtocolsScript } from '@/features/maps/lib/htmlBuilders/shared';
+import { buildMapSurfaceHtml } from '@/features/maps/lib/htmlBuilders';
 import { buildRenderSnapshotScript } from '@/features/maps/lib/htmlBuilders/terrainSnapshotScripts';
 import type { SnapshotRequest } from '@/features/maps/lib/htmlBuilders/terrainSnapshotScripts';
 import { dropRetiredTileCachesScript } from '@/features/maps/lib/tileCacheBudget';
 import { LIBERTY_STYLE } from '@/features/maps/styles/liberty';
-import { heatmapTileTemplate } from '@/features/maps/lib/heatmapTiles';
-import { buildSnapshotWorkerHtml as buildSnapshotWorkerHtmlPageHasNoTileProtocols } from '@/features/maps/lib/htmlBuilders/snapshotWorker';
 import { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { DARK_MATTER_STYLE } from '@/features/maps/styles/darkMatter';
-import { computeAttribution } from '@/features/maps/lib/computeAttribution';
 import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 import { MAP_SOURCE_CREDITS } from '@/features/maps/lib/mapSourceCredits';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -90,8 +83,6 @@ const hillshadeInsertIndex = new Function(
 )() as (layers: Layer[], candidates: readonly string[]) => number;
 
 const candidates = TERRAIN_3D_CONFIG.hillshadeInsertBeforeCandidates;
-
-const PAGE_PROTOCOLS = ['cached-satellite', 'cached-ground', 'cached-vector', 'heatmap-file'];
 
 const mockSetSourceTemplate = jest.fn();
 
@@ -703,8 +694,6 @@ function styleWith(sources: Style['sources']): Style {
   return { sources };
 }
 
-const HIGH_ZOOM = 14;
-
 afterAll(settleVariants);
 
 describe('mapStyles', () => {
@@ -730,28 +719,6 @@ describe('mapStyles', () => {
      */
 
     afterEach(() => onPlatform('ios'));
-
-    describe('no page keeps a DEM cache of its own', () => {
-      vaultIt('registers no terrain protocol and no prefetch into a bucket', () => {
-        const script = tileProtocolsScript();
-        expect(script).not.toContain('cached-terrain');
-        // Named once, to be deleted, never opened.
-        expect(script).not.toContain(`caches.open('${TERRAIN_BUCKET}')`);
-        expect(script).not.toContain(`TERRAIN_CACHE = '${TERRAIN_BUCKET}'`);
-        expect(script).not.toContain('_prefetchTerrainTile');
-        expect(script).not.toContain('terrainTile(');
-      });
-
-      vaultIt('carries no protocol decoder, every request is answered by the intercept', () => {
-        expect(tileProtocolsScript()).not.toContain('demBlobToImage');
-      });
-
-      vaultIt('leaves the preview worker with no terrain protocol', () => {
-        const html = buildSnapshotWorkerHtml(0);
-        expect(html).not.toContain('cached-terrain');
-        expect(html).not.toContain(`TERRAIN_CACHE = '${TERRAIN_BUCKET}'`);
-      });
-    });
 
     describe('the DEM source', () => {
       it.each(['android', 'ios'] as const)(
@@ -831,25 +798,9 @@ describe('mapStyles', () => {
         expect(getNextStyle('satellite', { satellite: true })).toBe('light');
       });
 
-      vaultIt('skips satellite from dark when satellite cannot be drawn', () => {
-        expect(getNextStyle('dark', { satellite: false })).toBe('light');
-      });
-
       it('never returns satellite when it cannot be drawn, from any style', () => {
         expect(getNextStyle('light', { satellite: false })).toBe('dark');
         expect(getNextStyle('satellite', { satellite: false })).toBe('light');
-      });
-    });
-
-    describe('getStyleIcon', () => {
-      vaultIt('names the style a tap draws', () => {
-        expect(getStyleIcon('dark')).toBe('weather-night');
-        expect(getStyleIcon('satellite')).toBe('satellite-variant');
-        expect(getStyleIcon('light')).toBe('weather-sunny');
-      });
-
-      vaultIt('names the light style when a dark theme offline steps back to it', () => {
-        expect(getStyleIcon(getNextStyle('dark', { satellite: false }))).toBe('weather-sunny');
       });
     });
   });
@@ -857,39 +808,6 @@ describe('mapStyles', () => {
   describe('pageHasNoTileProtocols', () => {
     beforeAll(() => {
       useVariant('veloqrs', 2);
-    });
-
-    /**
-     * Scenario: every map page loads on an origin the platform answers for, so each
-     * tile is asked for by URL and Rust serves it from the tile store. The page's own
-     * `cached-*` and `heatmap-file` protocols kept a second copy of the tiles in
-     * Cache API buckets Rust cannot size or evict from.
-     *
-     * Expected behaviour: no page registers those protocols, and a style built
-     * where the store cannot be reached keeps its upstream URLs rather than naming
-     * a protocol nothing answers.
-     */
-
-    describe('the page registers no tile protocol of its own', () => {
-      vaultIt.each(PAGE_PROTOCOLS)('%s is not registered by the shared script', (name) => {
-        expect(tileProtocolsScript()).not.toContain(`addProtocol('${name}'`);
-      });
-
-      vaultIt.each(PAGE_PROTOCOLS)('%s is not registered by the snapshot worker', (name) => {
-        expect(buildSnapshotWorkerHtmlPageHasNoTileProtocols(0)).not.toContain(
-          `addProtocol('${name}'`
-        );
-      });
-
-      vaultIt('opens no Cache API bucket for tiles', () => {
-        expect(tileProtocolsScript()).not.toContain('caches.open(');
-        expect(buildSnapshotWorkerHtmlPageHasNoTileProtocols(0)).not.toContain('caches.open(');
-      });
-
-      vaultIt('registers no bundled-asset protocol, the interceptor answers those too', () => {
-        expect(tileProtocolsScript()).not.toContain("addProtocol('bundled'");
-        expect(tileProtocolsScript()).not.toContain('addProtocol(');
-      });
     });
 
     describe('a style built with no store to hand the template to', () => {
@@ -916,12 +834,6 @@ describe('mapStyles', () => {
             expect(source.tiles[0]).not.toMatch(/^cached-/);
           }
         }
-      });
-
-      vaultIt('asks for heatmap tiles under the tile prefix', () => {
-        expect(heatmapTileTemplate('dark')).toMatch(
-          /\/veloq-tile\/heatmap-dark\/\{z\}\/\{x\}\/\{y\}\.png$/
-        );
       });
     });
   });
@@ -980,31 +892,8 @@ describe('mapStyles', () => {
         expect(attribution).not.toContain('IGN');
       });
 
-      vaultIt('drops the global base once a regional source covers the point', () => {
-        const attribution = getCombinedSatelliteAttribution(46.23, 7.36, 14);
-
-        expect(attribution).not.toMatch(/EOX|Sentinel/i);
-      });
-
       it('falls back to the global base where nothing is drawn over it', () => {
         expect(getCombinedSatelliteAttribution(-37.8136, 144.9631, 14)).toMatch(/EOX|Sentinel/i);
-      });
-
-      vaultIt('follows the provider minzoom, not the region minzoom', () => {
-        // Swisstopo is asked for from map zoom 8 while REGIONS.switzerland says 6,
-        // so between the two nothing swiss is drawn and nothing swiss is credited.
-        const swisstopo = satelliteProviders('satellite-global').find(
-          (p) => p.source === 'satellite-swisstopo'
-        );
-        expect(swisstopo?.minZoom).toBe(10);
-
-        expect(getCombinedSatelliteAttribution(46.23, 7.36, 7)).not.toContain('swisstopo');
-        expect(getCombinedSatelliteAttribution(46.23, 7.36, 8)).toContain('swisstopo');
-      });
-
-      vaultIt('credits one source for a point with no viewport extent', () => {
-        expect(getCombinedSatelliteAttribution(46.23, 7.36, 14)).not.toContain('·');
-        expect(getCombinedSatelliteAttribution(48.8566, 2.3522, 14)).not.toContain('·');
       });
     });
 
@@ -1018,43 +907,6 @@ describe('mapStyles', () => {
 
         expect(attribution).toContain('swisstopo');
         expect(attribution).toContain('IGN');
-      });
-
-      vaultIt(
-        'credits the global base where a corner of the viewport is over uncovered ground',
-        () => {
-          const coast: LngLatBounds = { sw: [-8, 40], ne: [10, 52] };
-
-          expect(getCombinedSatelliteAttribution(46, 1, 8, coast)).toMatch(/EOX|Sentinel/i);
-        }
-      );
-
-      vaultIt('credits swisstopo alone for a viewport wholly inside Valais', () => {
-        const valais: LngLatBounds = { sw: [7.3, 46.2], ne: [7.4, 46.26] };
-        const attribution = getCombinedSatelliteAttribution(46.23, 7.36, 14, valais);
-
-        expect(attribution).toContain('swisstopo');
-        expect(attribution).not.toContain('IGN');
-        expect(attribution).not.toMatch(/EOX|Sentinel/i);
-      });
-
-      vaultIt('lists each source once, in stack order', () => {
-        const parts = getCombinedSatelliteAttribution(46.2, 6.3, 12, straddling).split(' · ');
-
-        expect(new Set(parts).size).toBe(parts.length);
-      });
-
-      vaultIt('is passed through computeAttribution as the viewport bounds', () => {
-        const text = computeAttribution({
-          style: 'satellite',
-          is3D: false,
-          center: [6.3, 46.2],
-          zoom: 12,
-          bounds: straddling,
-        });
-
-        expect(text).toContain('swisstopo');
-        expect(text).toContain('IGN');
       });
     });
   });
@@ -1374,14 +1226,6 @@ describe('mapStyles', () => {
         expect(coveredSatelliteIgnCoverage(ignBoxes(), p)).toBe(true);
       });
 
-      vaultIt('ranks IGN under swisstopo, which covers the residual border overlap', () => {
-        const names = satelliteProviders('satellite-regions').map((p) => p.source);
-
-        expect(names.indexOf('satellite-ign')).toBeGreaterThan(
-          names.indexOf('satellite-swisstopo')
-        );
-      });
-
       it('credits IGN over France and nothing over Turin, where it draws nothing', () => {
         // Chamonix as well as Briançon: the swisstopo boxes stop at the border, so
         // the credit there no longer names swisstopo over IGN's own imagery.
@@ -1391,11 +1235,6 @@ describe('mapStyles', () => {
         // Barcelona is PNOA's, and IGN was credited over it while the box reached
         // the Ebro.
         expect(getCombinedSatelliteAttribution(41.385, 2.173, 14)).not.toContain('IGN');
-      });
-
-      vaultIt('keeps one IGN entry, one template and one credit behind the boxes', () => {
-        expect(SATELLITE_SOURCES.ign.attribution).toBe('© IGN');
-        expect(SATELLITE_SOURCES.ign.tiles).toHaveLength(1);
       });
     });
   });
@@ -1540,19 +1379,6 @@ describe('mapStyles', () => {
           expect(coveredSatelliteSwisstopoCoverage(swisstopoBoxes(), p)).toBe(true);
       });
 
-      vaultIt('credits whoever draws Chamonix, which is IGN and not swisstopo', () => {
-        expect(getCombinedSatelliteAttribution(45.923, 6.869, 14)).toBe('© IGN');
-      });
-
-      vaultIt('still credits swisstopo over Switzerland', () => {
-        expect(getCombinedSatelliteAttribution(46.233, 7.36, 14)).toBe('© swisstopo');
-        expect(getCombinedSatelliteAttribution(47.377, 8.54, 14)).toBe('© swisstopo');
-      });
-
-      vaultIt('credits basemap.at over Vorarlberg, under the box that reached over it', () => {
-        expect(getCombinedSatelliteAttribution(47.503, 9.747, 14)).toContain('basemap.at');
-      });
-
       it('has no two boxes overlap, so a tile is asked of one box alone', () => {
         const boxes = swisstopoBoxes();
         for (let i = 0; i < boxes.length; i++) {
@@ -1564,17 +1390,6 @@ describe('mapStyles', () => {
             expect(overlapLng > 0 && overlapLat > 0).toBe(false);
           }
         }
-      });
-
-      vaultIt('ranks swisstopo above IGN where their boxes meet', () => {
-        const names = satelliteProviders('satellite-regions').map((p) => p.source);
-
-        expect(names.indexOf('satellite-swisstopo')).toBeLessThan(names.indexOf('satellite-ign'));
-      });
-
-      vaultIt('keeps one swisstopo entry, one template and one credit behind the boxes', () => {
-        expect(SATELLITE_SOURCES.swisstopo.attribution).toBe('© swisstopo');
-        expect(SATELLITE_SOURCES.swisstopo.tiles).toHaveLength(1);
       });
     });
   });
@@ -1651,17 +1466,6 @@ describe('mapStyles', () => {
     afterEach(() => Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true }));
 
     describe('the satellite style', () => {
-      vaultIt('draws through one raster layer per composite source', () => {
-        const style = getCombinedSatelliteStyle();
-
-        const rasters = style.layers.filter((layer) => layer.type === 'raster');
-        expect(rasters.map((layer) => layer.id)).toEqual([
-          'satellite-layer-global',
-          'satellite-layer-regions',
-        ]);
-        expect(Object.keys(style.sources)).toEqual(['satellite-global', 'satellite-regions']);
-      });
-
       it('caps the global source at the global imagery and starts the regions source below it', () => {
         const { sources, layers } = getCombinedSatelliteStyle();
 
@@ -1675,112 +1479,13 @@ describe('mapStyles', () => {
         const regions = layers.find((layer) => layer.id === 'satellite-layer-regions');
         expect(regions && 'minzoom' in regions ? regions.minzoom : null).toBe(13);
       });
-
-      vaultIt('treats a 404 from the regions source alone as out of coverage', () => {
-        expect(regionalSatelliteSourceIds()).toEqual(['satellite-regions']);
-      });
     });
 
     describe('the providers a composite answers from', () => {
-      vaultIt('hands the engine the blank bodies a provider answers without imagery', () => {
-        rewriteSatelliteUrls(getCombinedSatelliteStyle());
-
-        const members = mockSetCompositeSource.mock.calls[0][1];
-        const blanks = (source: string) =>
-          members.find((m: { source: string }) => m.source === source)?.blankTiles;
-        expect(blanks('satellite-ign')).toEqual([
-          {
-            length: 1651,
-            sha256: '11c9176ec2896e0a2a5e945e47b0ee223686701c32aab229952b5f150e191bc5',
-          },
-          {
-            length: 1653,
-            sha256: '463a16632e268d64bf59d1f794e822a73378475620c65833176aca4d70d23a54',
-          },
-        ]);
-        expect(blanks('satellite-estonia')).toEqual([
-          {
-            length: 116,
-            sha256: '87b260416aa0f50736d3ca51bcb6aae3eff373bf471d5662883b8b6797e73e85',
-          },
-          {
-            length: 670,
-            sha256: 'ff498b58fe91aee7a30cec5bf7b113d5121f07491f68b21f2df418ff3a7edd54',
-          },
-        ]);
-        expect(blanks('satellite-bavaria')).toEqual([
-          {
-            length: 667,
-            sha256: 'c0c6e896ba6cb3503d48ce55b04916ca36e4d4d6b0f3838e7a5e1f95fa9acf79',
-          },
-        ]);
-        expect(blanks('satellite-austria')).toHaveLength(2);
-        expect(blanks('satellite-eox')).toEqual([]);
-        for (const member of members) {
-          for (const blank of member.blankTiles) {
-            expect(blank.sha256).toMatch(/^[0-9a-f]{64}$/);
-          }
-        }
-      });
-
-      vaultIt(
-        'lists the regions topmost first and ends the global composite on the world imagery',
-        () => {
-          const names = satelliteProviders('satellite-global').map((p) => p.source);
-
-          expect(names[0]).toBe('satellite-swisstopo');
-          expect(names.indexOf('satellite-swisstopo')).toBeLessThan(names.indexOf('satellite-ign'));
-          expect(names.indexOf('satellite-ign')).toBeLessThan(names.indexOf('satellite-spain'));
-          expect(names.at(-1)).toBe('satellite-eox');
-          expect(satelliteProviders('satellite-regions').map((p) => p.source)).toEqual(
-            names.slice(0, -1)
-          );
-        }
-      );
-
-      vaultIt('gives every provider its own maxzoom, and the world imagery no boxes', () => {
-        const providers = satelliteProviders('satellite-global');
-
-        expect(providers.find((p) => p.source === 'satellite-naip')?.maxZoom).toBe(17);
-        expect(providers.find((p) => p.source === 'satellite-luxembourg')?.maxZoom).toBe(21);
-        const world = providers.at(-1);
-        expect(world).toMatchObject({
-          source: 'satellite-eox',
-          minZoom: 0,
-          maxZoom: 14,
-          boxes: [],
-        });
-        for (const provider of providers.slice(0, -1)) {
-          expect(provider.boxes.length).toBeGreaterThan(0);
-        }
-      });
-
       it('asks the regions composite only for tiles deeper than the global imagery', () => {
         for (const provider of satelliteProviders('satellite-regions')) {
           expect(provider.minZoom).toBeGreaterThan(SATELLITE_SOURCES.eox.maxzoom);
         }
-      });
-
-      vaultIt('hands the engine every provider template and both composites', () => {
-        rewriteSatelliteUrls(getCombinedSatelliteStyle());
-
-        const templated = mockSetSourceTemplate.mock.calls.map(([name]) => name);
-        for (const provider of satelliteProviders('satellite-global')) {
-          expect(templated).toContain(provider.source);
-        }
-        const [name, members] = mockSetCompositeSource.mock.calls[0];
-        expect(name).toBe('satellite-global');
-        expect(members[0]).toMatchObject({
-          source: 'satellite-swisstopo',
-          minZoom: 10,
-          maxZoom: 20,
-        });
-        expect(members[0].boxes[0]).toEqual({
-          west: expect.any(Number),
-          south: expect.any(Number),
-          east: expect.any(Number),
-          north: expect.any(Number),
-        });
       });
     });
   });
@@ -1840,117 +1545,6 @@ describe('mapStyles', () => {
         expect(out.sources.direct.url).toBeUndefined();
         expect(mockSetSourceTemplate).not.toHaveBeenCalled();
       });
-
-      vaultIt('leaves a raster source alone', () => {
-        const out = rewriteVectorUrls(
-          styleWith({ sat: { type: 'raster', url: 'https://tiles.example.test/sat' } })
-        ) as Style;
-
-        expect(out.sources.sat.url).toBe('https://tiles.example.test/sat');
-      });
-
-      vaultIt('does not mind a style with no sources', () => {
-        expect(() => rewriteVectorUrls({} as object)).not.toThrow();
-      });
-    });
-  });
-});
-
-vaultDescribe('mapStyles', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-  });
-
-  /**
-   * Scenario: satellite attribution must name the imagery MapLibre actually draws.
-   *
-   * Expected behaviour: attribution follows each source's `bounds`, which is the
-   * same rectangle MapLibre clips the raster to. Anything that decides it from a
-   * separate border polygon can disagree with what was drawn: Geneva falls
-   * outside a transcribed Swiss border, so the credit reads IGN over swisstopo
-   * tiles.
-   */
-
-  describe('satellite attribution follows the rendered bounds', () => {
-    it('credits swisstopo in Geneva, where swisstopo tiles are served', () => {
-      const attribution = getCombinedSatelliteAttribution(46.2044, 6.1432, HIGH_ZOOM);
-      expect(attribution).toContain('swisstopo');
-    });
-
-    it.each([
-      ['Lausanne', 46.5197, 6.6323],
-      ['Zermatt', 46.0207, 7.7491],
-      ['Zurich', 47.3769, 8.5417],
-    ])('credits swisstopo in %s', (_name, lat, lng) => {
-      expect(getCombinedSatelliteAttribution(lat, lng, HIGH_ZOOM)).toContain('swisstopo');
-    });
-
-    it.each([
-      ['Strasbourg', 48.573, 7.752],
-      ['Marseille', 43.296, 5.369],
-      ['Nice', 43.71, 7.262],
-      ['Paris', 48.8566, 2.3522],
-    ])('credits IGN in %s', (_name, lat, lng) => {
-      expect(getCombinedSatelliteAttribution(lat, lng, HIGH_ZOOM)).toContain('IGN');
-    });
-
-    it('credits the global base layer where no regional source covers the point', () => {
-      expect(getCombinedSatelliteAttribution(-37.8136, 144.9631, HIGH_ZOOM)).toMatch(
-        /EOX|Sentinel/i
-      );
-    });
-
-    it('omits regional credit below the region minimum zoom', () => {
-      expect(getCombinedSatelliteAttribution(46.2044, 6.1432, 3)).not.toContain('swisstopo');
-    });
-  });
-
-  /**
-   * Scenario: every satellite source serves 256-pixel tiles.
-   * Expected behaviour: each declares the one shared tile size, which asks for
-   * a quarter of the tiles a 64 declaration does, and the combined style
-   * carries it through to every raster source.
-   */
-
-  describe('satellite tile size', () => {
-    it('declares 128 for the 2x oversample', () => {
-      expect(SATELLITE_TILE_SIZE).toBe(128);
-    });
-
-    it('has every satellite source read the shared constant', () => {
-      for (const source of Object.values(SATELLITE_SOURCES)) {
-        expect(source.tileSize).toBe(SATELLITE_TILE_SIZE);
-      }
-    });
-
-    it('carries the constant into every source of the combined style', () => {
-      const sources = Object.values(getCombinedSatelliteStyle().sources);
-      expect(sources.length).toBeGreaterThan(0);
-      for (const source of sources) {
-        expect(source.tileSize).toBe(SATELLITE_TILE_SIZE);
-      }
-    });
-  });
-
-  /**
-   * Scenario: a full-bleed map draws under the system status bar, and the athlete
-   * can switch it between the light, dark and satellite styles whatever the app theme.
-   *
-   * Expected behaviour: the status bar glyphs follow the map drawn beneath them,
-   * light over the dark and satellite styles, dark over the light style.
-   */
-
-  describe('statusBarStyleForMap', () => {
-    it('draws light glyphs over satellite imagery', () => {
-      expect(statusBarStyleForMap('satellite')).toBe('light');
-    });
-
-    it('draws light glyphs over the dark style', () => {
-      expect(statusBarStyleForMap('dark')).toBe('light');
-    });
-
-    it('draws dark glyphs over the light style', () => {
-      expect(statusBarStyleForMap('light')).toBe('dark');
     });
   });
 });

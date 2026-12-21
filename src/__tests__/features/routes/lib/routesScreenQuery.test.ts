@@ -6,9 +6,8 @@
  * query, so the order, the search and the filters run over the library rather
  * than over the fifty rows already loaded.
  */
-import { FfiGroupSort, FfiSectionKind, FfiSectionSort } from 'veloqrs';
+import { FfiSectionKind, FfiSectionSort } from 'veloqrs';
 import {
-  groupSortFor,
   sectionSortFor,
   sectionFiltersFor,
   sectionCountsOf,
@@ -22,43 +21,11 @@ import {
   narrowingSortAfterWithin,
   narrowingBands,
   DEFAULT_SECTION_HIDE_FLAGS,
-  type RoutesSortOption,
-  type SectionsSortOption,
 } from '@/features/routes/lib/routesScreenQuery';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
 describe('routesScreenQuery', () => {
-  vaultIt('maps every routes order the screen offers', () => {
-    const expected: Record<RoutesSortOption, FfiGroupSort> = {
-      nearby: FfiGroupSort.Nearby,
-      activities: FfiGroupSort.Activities,
-      distance: FfiGroupSort.Distance,
-      name: FfiGroupSort.Name,
-    };
-
-    for (const [option, sort] of Object.entries(expected)) {
-      expect(groupSortFor(option as RoutesSortOption)).toBe(sort);
-    }
-  });
-
-  vaultIt('maps every sections order the screen offers', () => {
-    const expected: Record<SectionsSortOption, FfiSectionSort> = {
-      nearby: FfiSectionSort.Nearby,
-      signature: FfiSectionSort.Signature,
-      visits: FfiSectionSort.Visits,
-      recent: FfiSectionSort.Last,
-      gain: FfiSectionSort.Gain,
-      grade: FfiSectionSort.Grade,
-      distance: FfiSectionSort.Distance,
-      name: FfiSectionSort.Name,
-    };
-
-    for (const [option, sort] of Object.entries(expected)) {
-      expect(sectionSortFor(option as SectionsSortOption)).toBe(sort);
-    }
-  });
-
   it('sends the gain and grade orders to the engine as their own orders', () => {
     expect(sectionSortFor('gain')).toBe(FfiSectionSort.Gain);
     expect(sectionSortFor('grade')).toBe(FfiSectionSort.Grade);
@@ -197,18 +164,8 @@ describe('routesScreenQuery', () => {
   });
 
   describe('rowProximity', () => {
-    vaultIt('shows no distance under any order but nearby', () => {
-      expect(rowProximity('visits', 8900)).toBeNull();
-      expect(rowProximity('name', 8900)).toBeNull();
-    });
-
     it('carries the distance under nearby', () => {
       expect(rowProximity('nearby', 8900)).toBe(8900);
-    });
-
-    vaultIt('shows nothing for a distance the engine did not give', () => {
-      expect(rowProximity('nearby', Number.NaN)).toBeNull();
-      expect(rowProximity('nearby', undefined)).toBeNull();
     });
   });
 

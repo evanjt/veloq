@@ -521,7 +521,6 @@ export function Chart(props: ChartProps) {
                       <rect
                         key={b.name}
                         className="form-band"
-                        data-band={b.name}
                         x={box.left}
                         width={box.right - box.left}
                         y={top}

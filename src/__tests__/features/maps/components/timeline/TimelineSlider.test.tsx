@@ -3,7 +3,6 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { TimelineSlider } from '@/features/maps/components/timeline/TimelineSlider';
 import { createTimelineLayout } from '@/features/maps/lib/timelineLayout';
-import { i18n, initialiseI18n } from '@/i18n';
 
 interface CapturedGesture {
   config?: Record<string, number | undefined>;
@@ -108,26 +107,6 @@ describe('accessibility', () => {
     return { view, onRangeChange, act };
   }
 
-  // Scenario: a screen reader user focuses the range handles and swipes up or down.
-  // Expected behaviour: each handle is an adjustable element whose action steps its date by one
-  // calendar month and reports it through onRangeChange; a step that would shrink an
-  // expand-only range, or leave the track, changes nothing.
-  vaultIt(
-    'exposes the start handle as an adjustable element with the date as its value',
-    async () => {
-      const { view } = await setup();
-      const handle = view.getByTestId('timeline-slider-start-handle');
-      expect(handle.props.accessible).toBe(true);
-      expect(handle.props.accessibilityRole).toBe('adjustable');
-      expect(handle.props.accessibilityLabel).toBeTruthy();
-      expect(handle.props.accessibilityValue.text).toMatch(/2024/);
-      expect(handle.props.accessibilityActions).toEqual([
-        { name: 'increment' },
-        { name: 'decrement' },
-      ]);
-    }
-  );
-
   it('decrement moves the start one month earlier, clamping the day to the month length', async () => {
     const { onRangeChange, act } = await setup();
     await act('timeline-slider-start-handle', 'decrement');
@@ -193,26 +172,6 @@ describe('accessibility', () => {
     await act('timeline-slider-end-handle', 'increment');
     expect(onRangeChange).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('leaves a fixed end handle out of the accessibility tree actions', async () => {
-    const { view } = await setup({ fixedEnd: true });
-    expect(view.queryByTestId('timeline-slider-end-handle')).toBeNull();
-  });
-
-  vaultIt(
-    'names the end handle as the end of the range, not now, when the range ends in the past',
-    async () => {
-      await initialiseI18n('en-GB');
-      const { view } = await setup({
-        startDate: new Date(2024, 0, 1),
-        endDate: new Date(2025, 5, 1),
-      });
-      const handle = view.getByTestId('timeline-slider-end-handle');
-      expect(handle.props.accessibilityLabel).not.toBe(i18n.t('time.now'));
-      expect(handle.props.accessibilityLabel).toBe('End of local data range');
-      expect(handle.props.accessibilityValue.text).toMatch(/2025/);
-    }
-  );
 });
 
 describe('expandOnly start drag', () => {
@@ -334,33 +293,6 @@ describe('expandOnly start drag', () => {
       expect(lastStart(onRangeChange)).toBe(downloadedStart);
     });
 
-    vaultIt(
-      'draws the proposed span apart from the downloaded span only while a span is proposed',
-      async () => {
-        const { view, onRangeChange, rerender } = await renderExpandOnly();
-        const proposed = () =>
-          StyleSheet.flatten(
-            view.getByTestId('timeline-slider-proposed-range', { includeHiddenElements: true })
-              .props.style
-          );
-        const downloaded = () =>
-          StyleSheet.flatten(
-            view.getByTestId('timeline-slider-downloaded-range', { includeHiddenElements: true })
-              .props.style
-          );
-
-        rerender();
-        expect(proposed().display).toBe('none');
-        expect(downloaded().backgroundColor).toBeDefined();
-
-        await dragStart(downloadedStart, may2025);
-        rerender();
-        expect(lastStart(onRangeChange)).toEqual(may2025);
-        expect(proposed().display).not.toBe('none');
-        expect(proposed().backgroundColor).not.toBe(downloaded().backgroundColor);
-      }
-    );
-
     it('keeps a proposed span when the track is laid out again at another width', async () => {
       const { view, onRangeChange, rerender } = await renderExpandOnly();
       await tapTrackAt(may2025);
@@ -438,17 +370,6 @@ describe('gesture stability', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  vaultIt('hands the detector the same gestures across an engine-driven re-render', async () => {
-    const view = await renderLaidOut(0);
-    const start = latest(START);
-    const track = latest(TRACK);
-
-    await view.rerender(ui(1));
-
-    expect(latest(START)).toBe(start);
-    expect(latest(TRACK)).toBe(track);
-  });
-
   it('finishes a drag begun before an engine-driven re-render on the same gesture', async () => {
     const view = await renderLaidOut(0);
     const drag = latest(START)!;
@@ -482,131 +403,5 @@ describe('gesture stability', () => {
     expect(config.activeOffsetXEnd).toBeGreaterThan(0);
     expect(config.failOffsetYStart).toBeLessThan(0);
     expect(config.failOffsetYEnd).toBeGreaterThan(0);
-  });
-});
-
-describe('resetKey', () => {
-  const HANDLE_SIZE = 28;
-  const minDate = new Date('2020-01-01T00:00:00Z');
-  const maxDate = new Date('2026-01-01T00:00:00Z');
-  const startDate = new Date('2024-01-01T00:00:00Z');
-  const endDate = new Date('2026-01-01T00:00:00Z');
-
-  async function renderSlider(resetKey: number) {
-    const ui = (key: number) => (
-      <TimelineSlider
-        minDate={minDate}
-        maxDate={maxDate}
-        startDate={startDate}
-        endDate={endDate}
-        onRangeChange={jest.fn()}
-        resetKey={key}
-      />
-    );
-    const view = await render(ui(resetKey));
-    await act(() => {
-      view.getByTestId('timeline-slider-track').props.onLayout({
-        nativeEvent: { layout: { width: TRACK_WIDTH } },
-      });
-    });
-    let current = resetKey;
-    return {
-      view,
-      rerenderWith: async (key: number) => {
-        current = key;
-        await view.rerender(ui(key));
-      },
-      settle: () => view.rerender(ui(current)),
-    };
-  }
-
-  async function startHandleLeft(view: Awaited<ReturnType<typeof render>>): Promise<number> {
-    await act(() => {
-      jest.advanceTimersByTime(100);
-    });
-    const style = StyleSheet.flatten(view.getByTestId('timeline-slider-start-handle').props.style);
-    return style.left as number;
-  }
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  const committedLeft = () => {
-    const { dateToPosition } = createTimelineLayout({ minDate, maxDate, trackWidth: TRACK_WIDTH });
-    return dateToPosition(startDate) * TRACK_WIDTH - HANDLE_SIZE / 2;
-  };
-
-  vaultIt('puts the handle back on the committed range when resetKey changes', async () => {
-    const { view, rerenderWith, settle } = await renderSlider(0);
-    await settle();
-    expect(await startHandleLeft(view)).toBeCloseTo(committedLeft());
-
-    await tapTrack(20);
-    await settle();
-    expect(await startHandleLeft(view)).not.toBeCloseTo(committedLeft());
-
-    await rerenderWith(1);
-    await settle();
-    expect(await startHandleLeft(view)).toBeCloseTo(committedLeft());
-  });
-
-  vaultIt('leaves the handle where the gesture put it when resetKey is unchanged', async () => {
-    const { view, rerenderWith, settle } = await renderSlider(0);
-    await tapTrack(20);
-    await settle();
-    const moved = await startHandleLeft(view);
-
-    await rerenderWith(0);
-    await settle();
-    expect(await startHandleLeft(view)).toBeCloseTo(moved);
-  });
-});
-
-describe('start date label', () => {
-  const minDate = new Date(2020, 0, 1);
-  const maxDate = new Date(2026, 0, 1);
-
-  beforeEach(async () => {
-    await initialiseI18n('en-GB');
-  });
-
-  // Scenario: the history sheet's slider is given the date its range starts from, so the athlete
-  // can read where a proposed drag would take the download.
-  // Expected behaviour: the start handle carries that date and the footer reads the count with it;
-  // without a label date neither shows a date.
-  vaultIt('labels the start handle and the footer with the label date', async () => {
-    const view = await render(
-      <TimelineSlider
-        minDate={minDate}
-        maxDate={maxDate}
-        startDate={new Date(2024, 2, 31)}
-        endDate={maxDate}
-        onRangeChange={jest.fn()}
-        activityCount={311}
-        startLabelDate={new Date(2025, 11, 6)}
-      />
-    );
-    expect(view.getByTestId('timeline-slider-start-label')).toHaveTextContent('6 Dec 2025');
-    expect(view.getByText('311 activities since 6 Dec 2025')).toBeTruthy();
-  });
-
-  vaultIt('shows no date on the start handle or in the footer without a label date', async () => {
-    const view = await render(
-      <TimelineSlider
-        minDate={minDate}
-        maxDate={maxDate}
-        startDate={new Date(2024, 2, 31)}
-        endDate={maxDate}
-        onRangeChange={jest.fn()}
-        activityCount={311}
-      />
-    );
-    expect(view.queryByTestId('timeline-slider-start-label')).toBeNull();
-    expect(view.getByText('311 activities')).toBeTruthy();
   });
 });

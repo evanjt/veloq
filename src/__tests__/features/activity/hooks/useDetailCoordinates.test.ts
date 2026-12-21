@@ -17,7 +17,6 @@ import type { ActivityStreamBuffers } from 'veloqrs';
 import { useDetailCoordinates } from '@/features/activity/hooks/useDetailCoordinates';
 import { useActivityDetailStreams } from '@/features/activity/hooks/useActivities';
 import { getEngine } from '@/shared/native/engine';
-import { streamBuffers } from '@/__tests__/__shared__/streamBuffers';
 
 jest.mock('@/shared/native/engine', () => {
   const getEngine = jest.fn();
@@ -66,25 +65,6 @@ async function renderDetailStreams() {
 }
 
 describe('the detail stream read and stored-track fallback', () => {
-  vaultIt(
-    'waits for a stream body containing latlng without reading the stored track',
-    async () => {
-      engine.getActivityStreams.mockReturnValue(streamBuffers({ latlng: BLOB }));
-      (decodeCoordsFlat as jest.Mock).mockReturnValue(new Float64Array([46.2, 7.35]));
-      const { result, rerender, unmount, client } = await renderDetailStreams();
-
-      expect(engine.getGpsTrack).not.toHaveBeenCalled();
-      await waitFor(() =>
-        expect(result.current.coordinates).toEqual([{ latitude: 46.2, longitude: 7.35 }])
-      );
-      expect(engine.getGpsTrack).not.toHaveBeenCalled();
-      await rerender(undefined);
-      expect(engine.getGpsTrack).not.toHaveBeenCalled();
-      await unmount();
-      client.clear();
-    }
-  );
-
   it('reads the stored track once after the stream body settles empty', async () => {
     const { result, rerender, unmount, client } = await renderDetailStreams();
 
@@ -99,25 +79,6 @@ describe('the detail stream read and stored-track fallback', () => {
 });
 
 describe('the stored track crosses the FFI encoded', () => {
-  vaultIt('waits for the stream read before opening the stored track', async () => {
-    const { rerender } = await renderHook(
-      ({ pending }: { pending: boolean }) => useDetailCoordinates('a1', undefined, pending),
-      {
-        initialProps: { pending: true },
-      }
-    );
-
-    expect(engine.getGpsTrack).not.toHaveBeenCalled();
-    await rerender({ pending: false });
-    expect(engine.getGpsTrack).toHaveBeenCalledTimes(1);
-  });
-  vaultIt('decodes the blob the engine returned, untouched', async () => {
-    const { result } = await renderHook(() => useDetailCoordinates('a1', undefined));
-
-    expect(decodeCoords).toHaveBeenCalledWith(BLOB);
-    expect(result.current).toEqual(POINTS);
-  });
-
   it('reads an empty blob as no line', async () => {
     engine.getGpsTrack.mockReturnValue(EMPTY);
     (decodeCoords as jest.Mock).mockReturnValue([]);

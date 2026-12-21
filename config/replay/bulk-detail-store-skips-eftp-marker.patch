@@ -1,0 +1,43 @@
+# bug: the bulk detail store writes no eFTP change marker, which only the single store writes
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::fitness::derivations::eftp_change_markers::a_bulk_stored_detail_body_leaves_the_marker_a_single_one_does
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/activity/bodies_sync.rs b/modules/veloqrs/rust/veloqrs/src/persistence/activity/bodies_sync.rs
+index 935ba77015..1156a09079 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/activity/bodies_sync.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/activity/bodies_sync.rs
+@@ -52,7 +52,14 @@ impl PersistentEngine {
+         date: i64,
+         raw: &str,
+     ) -> SqlResult<()> {
+-        self.store_activity_detail_bodies(&[(activity_id.to_owned(), date, raw.to_owned())])
++        let rows = [(activity_id.to_owned(), date, raw.to_owned())];
++        self.store_bodies_with_metrics(&rows, true)?;
++        if let Some((eftp, delta, name)) =
++            crate::persistence::fitness::derivations::eftp_change_from_detail_body(raw)
++        {
++            self.set_eftp_change(activity_id, date, eftp, delta, &name)?;
++        }
++        Ok(())
+     }
+ 
+     /// [`Self::store_activity_detail_body`] for several activities, in one
+@@ -61,18 +68,7 @@ impl PersistentEngine {
+         &mut self,
+         rows: &[(String, i64, String)],
+     ) -> SqlResult<()> {
+-        self.store_bodies_with_metrics(rows, true)?;
+-        // The push reads the step an activity caused straight after, before any
+-        // list window has turned it into a row, so every detail body that
+-        // records one leaves its marker here, whichever fetch brought it.
+-        for (activity_id, date, raw) in rows {
+-            if let Some((eftp, delta, name)) =
+-                crate::persistence::fitness::derivations::eftp_change_from_detail_body(raw)
+-            {
+-                self.set_eftp_change(activity_id, *date, eftp, delta, &name)?;
+-            }
+-        }
+-        Ok(())
++        self.store_bodies_with_metrics(rows, true)
+     }
+ 
+     /// Store bodies and their derived metrics in one transaction.

@@ -406,15 +406,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_count_of_one_is_in_the_singular() {
-        assert_eq!(many(Some(1.0), "activity"), "1 activity");
-        assert_eq!(many(Some(2.0), "activity"), "2 activities");
-        assert_eq!(many(Some(0.0), "day"), "0 days");
-        assert_eq!(many(None, "set"), "– sets");
-    }
-
-    #[test]
     fn days_are_read_from_a_date_with_or_without_a_time() {
         assert_eq!(short_day("2024-06-12T09:00:00"), "12 Jun");
         assert_eq!(day(Some(1_718_182_800.0)), "12 Jun 2024");

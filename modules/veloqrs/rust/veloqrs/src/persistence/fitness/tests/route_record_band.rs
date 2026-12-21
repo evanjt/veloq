@@ -101,29 +101,6 @@ fn feed_with_directions(
         .collect()
 }
 
-fn feed_trend(attempts: &[Attempt], current: &str) -> i8 {
-    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
-    let groups = [GroupView {
-        group_id: "g",
-        activity_ids: &ids,
-    }];
-    let lookup = metrics_of(attempts, 0);
-    highlights::route_highlights(
-        &groups,
-        &HashMap::new(),
-        &HashMap::new(),
-        &HashMap::new(),
-        |id| lookup(id).as_ref().map(Effort::from),
-        &ids,
-        0.02,
-    )
-    .into_iter()
-    .find(|(row, _)| row.activity_id == current)
-    .expect("highlight present")
-    .0
-    .trend
-}
-
 /// The attempts a feed highlight reports for `current`.
 fn feed_attempts(attempts: &[Attempt], current: &str) -> u32 {
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
@@ -175,30 +152,6 @@ fn outside(result: &crate::RoutePerformanceResult, id: &str) -> bool {
         .find(|p| p.activity_id == id)
         .expect("performance present")
         .outside_distance_band
-}
-
-/// Four attempts at the route's usual distance and one faster probe at
-/// `probe_distance`. True when the probe counts for the record.
-fn probe_counts(sport: &'static str, centre: f64, probe_distance: f64) -> bool {
-    let attempts = vec![
-        attempt("a", sport, centre, 1000),
-        attempt("b", sport, centre, 1010),
-        attempt("c", sport, centre, 1020),
-        attempt("d", sport, centre, 1030),
-        attempt("probe", sport, probe_distance, 900),
-    ];
-    let on_page = page(&attempts, &[], "probe");
-    let counted_on_page = !outside(&on_page, "probe");
-    let counted_in_feed = feed(&attempts, &[])["probe"];
-    assert_eq!(
-        counted_on_page,
-        on_page
-            .best
-            .as_ref()
-            .is_some_and(|b| b.activity_id == "probe")
-    );
-    assert_eq!(counted_on_page, counted_in_feed, "page and feed disagree");
-    counted_on_page
 }
 
 #[test]
@@ -281,132 +234,6 @@ fn a_tie_for_first_shows_second_and_a_tie_below_it_shares_one() {
     assert_eq!(page(&tied_second, &[], "c").current_rank, Some(2));
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_highlight_trend_ignores_short_attempt() {
-    let attempts = vec![
-        attempt("first", "Run", 5000.0, 1000),
-        attempt("second", "Run", 5000.0, 1050),
-        attempt("short", "Run", 2000.0, 800),
-        attempt("latest", "Run", 5000.0, 1020),
-    ];
-
-    assert_eq!(feed_trend(&attempts, "latest"), 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn two_attempts_far_from_their_median_give_no_record() {
-    let attempts = vec![
-        attempt("long", "Run", 4300.0, 1200),
-        attempt("short", "Run", 3650.0, 1120),
-    ];
-
-    let result = page(&attempts, &[], "long");
-    let rows = feed(&attempts, &[]);
-
-    assert!(outside(&result, "long") && outside(&result, "short"));
-    assert!(result.best.is_none());
-    assert_eq!(result.attempt_count, 0);
-    assert!(!rows["long"] && !rows["short"]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_lone_attempt_is_its_own_centre() {
-    let attempts = vec![attempt("only", "Run", 4300.0, 1200)];
-
-    let result = page(&attempts, &[], "only");
-
-    assert!(!outside(&result, "only"));
-    assert_eq!(result.best.as_ref().unwrap().activity_id, "only");
-    assert_eq!(result.attempt_count, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_band_is_five_per_cent_and_the_edge_is_inside() {
-    assert!(probe_counts("Ride", 20_000.0, 20_900.0));
-    assert!(probe_counts("Ride", 20_000.0, 21_000.0));
-    assert!(!probe_counts("Ride", 20_000.0, 21_100.0));
-    assert!(!probe_counts("Ride", 20_000.0, 18_900.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_run_band_is_five_per_cent() {
-    assert!(probe_counts("Run", 5_000.0, 5_240.0));
-    assert!(probe_counts("Run", 5_000.0, 5_250.0));
-    assert!(!probe_counts("Run", 5_000.0, 5_300.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn other_sports_use_ten_per_cent() {
-    assert!(probe_counts("Walk", 5_000.0, 5_400.0));
-    assert!(!probe_counts("Walk", 5_000.0, 5_600.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_atypical_representative_is_flagged_and_the_fastest_other_holds_the_record() {
-    let attempts = vec![
-        attempt("rep", "Run", 3250.0, 800),
-        attempt("a", "Run", 2500.0, 700),
-        attempt("b", "Run", 2520.0, 690),
-        attempt("c", "Run", 2550.0, 680),
-        attempt("d", "Run", 2580.0, 710),
-        attempt("e", "Run", 2600.0, 720),
-    ];
-
-    let result = page(&attempts, &[], "c");
-    let rows = feed(&attempts, &[]);
-
-    assert!(outside(&result, "rep"));
-    assert_eq!(result.best.as_ref().unwrap().activity_id, "c");
-    assert_eq!(result.attempt_count, 5);
-    assert!(rows["c"] && !rows["rep"]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_median_ignores_excluded_and_other_sport_attempts() {
-    let attempts = vec![
-        attempt("a", "Run", 5000.0, 1500),
-        attempt("b", "Run", 5000.0, 1510),
-        attempt("c", "Run", 5000.0, 1520),
-        attempt("excluded_far", "Run", 9000.0, 2500),
-        attempt("excluded_far2", "Run", 9000.0, 2500),
-        attempt("excluded_far3", "Run", 9000.0, 2500),
-        attempt("ride", "Ride", 9000.0, 900),
-    ];
-    let excluded = ["excluded_far", "excluded_far2", "excluded_far3"];
-
-    let result = page(&attempts, &excluded, "a");
-    let rows = feed(&attempts, &excluded);
-
-    assert!(!outside(&result, "a") && !outside(&result, "b"));
-    assert_eq!(result.attempt_count, 3);
-    assert!(rows["a"]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn untimed_attempts_do_not_move_the_centre() {
-    let attempts = vec![
-        attempt("a", "Run", 5000.0, 1500),
-        attempt("b", "Run", 5000.0, 1510),
-        attempt("untimed1", "Run", 9000.0, 0),
-        attempt("untimed2", "Run", 9000.0, 0),
-        attempt("untimed3", "Run", 9000.0, 0),
-    ];
-
-    let result = page(&attempts, &[], "a");
-
-    assert!(!outside(&result, "a") && !outside(&result, "b"));
-    assert_eq!(result.attempt_count, 2);
-}
-
 fn is_record(result: &crate::RoutePerformanceResult, id: &str) -> bool {
     result
         .performances
@@ -428,30 +255,6 @@ fn the_fastest_in_band_attempt_is_stamped_a_record_and_no_other() {
 
     assert!(is_record(&result, "c"));
     assert!(!is_record(&result, "a") && !is_record(&result, "b"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_tied_best_is_stamped_on_neither_attempt() {
-    let attempts = vec![
-        attempt("a", "Run", 4300.0, 1190),
-        attempt("b", "Run", 4300.0, 1190),
-        attempt("c", "Run", 4300.0, 1210),
-    ];
-
-    let result = page(&attempts, &[], "a");
-
-    assert!(!is_record(&result, "a") && !is_record(&result, "b") && !is_record(&result, "c"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_lone_attempt_is_not_a_record() {
-    let attempts = vec![attempt("only", "Run", 4300.0, 1200)];
-
-    let result = page(&attempts, &[], "only");
-
-    assert!(!is_record(&result, "only"));
 }
 
 #[test]

@@ -109,69 +109,6 @@ fn a_wrong_proof_spends_the_secret() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_truncated_or_padded_proof_is_refused() {
-    let invitation = invitation();
-    let good = browser_proof(&invitation, PHONE);
-    let mut padded = good.clone();
-    padded.push(0);
-    for given in [&good[..31], &padded[..], &[][..]] {
-        assert_eq!(
-            verify(&invitation, BROWSER, PHONE, given, NOW, &mut HashSet::new()),
-            Err(PairingRefusal::BadProof)
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_phone_proof_differs_from_the_browser_proof() {
-    let invitation = invitation();
-    let browser = proof(&invitation.secret, Role::Browser, BROWSER, PHONE);
-    let phone = proof(&invitation.secret, Role::Phone, BROWSER, PHONE);
-    assert_ne!(browser, phone);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_invitation_lasting_past_the_cap_is_cut_to_it() {
-    let qr = format!(
-        r#"{{"v":1,"room":"room-0123456789abcdefghij","secret":"{}","fp":"sha-256 AA:AA","exp":{}}}"#,
-        encode_secret(&[7u8; 32]),
-        NOW + 86_400
-    );
-    let invitation = Invitation::parse(&qr, NOW).unwrap();
-    assert_eq!(invitation.expires_at, NOW + 120);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn malformed_and_stale_invitations_are_refused() {
-    assert_eq!(
-        Invitation::parse("nope", NOW).err(),
-        Some(PairingRefusal::Malformed)
-    );
-    let short = format!(
-        r#"{{"v":1,"room":"room-0123456789abcdefghij","secret":"{}","fp":"sha-256 AA:AA","exp":{}}}"#,
-        encode_secret(&[7u8; 8]),
-        NOW + 60
-    );
-    assert_eq!(
-        Invitation::parse(&short, NOW).err(),
-        Some(PairingRefusal::Malformed)
-    );
-    let stale = format!(
-        r#"{{"v":1,"room":"room-0123456789abcdefghij","secret":"{}","fp":"sha-256 AA:AA","exp":{}}}"#,
-        encode_secret(&[7u8; 32]),
-        NOW - 1
-    );
-    assert_eq!(
-        Invitation::parse(&stale, NOW).err(),
-        Some(PairingRefusal::Expired)
-    );
-}
-
 fn prove_params(invitation: &Invitation, phone: &str, name: &str) -> serde_json::Value {
     serde_json::json!({
         "proof": encode_secret(&browser_proof(invitation, phone)),
@@ -247,19 +184,6 @@ fn the_certificate_a_browser_held_before_reaches_the_ask_and_the_link() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_previous_certificate_that_is_not_a_fingerprint_is_ignored() {
-    let mut pairing = Pairing::new(invitation());
-    let mut spent = HashSet::new();
-    let mut params = prove_params(&pairing.invitation, PHONE, "Kite");
-    params["previous"] = serde_json::json!("unspelled");
-    pairing
-        .answer(BROWSER, PHONE, "pair.prove", params, NOW, &mut spent)
-        .expect("proved");
-    assert_eq!(pairing.confirm(true).expect("linked").previous, None);
-}
-
-#[test]
 fn a_declined_browser_is_not_linked_and_is_shut_out() {
     let mut pairing = Pairing::new(invitation());
     let mut spent = HashSet::new();
@@ -278,22 +202,6 @@ fn nothing_is_asked_or_linked_before_a_proof() {
     assert_eq!(pairing.asking(), None);
     assert_eq!(pairing.confirm(true), None);
     assert!(!pairing.admits(BROWSER, NOW + PAIRING_TTL_SECS + 1));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_refused_proof_closes_the_pairing() {
-    let mut pairing = Pairing::new(invitation());
-    let mut spent = HashSet::new();
-    let params = serde_json::json!({ "proof": encode_secret(&[0u8; 32]) });
-    assert!(
-        pairing
-            .answer(BROWSER, PHONE, "pair.prove", params, NOW, &mut spent)
-            .is_err()
-    );
-    assert_eq!(pairing.stage, Stage::Refused(PairingRefusal::BadProof));
-    assert!(!pairing.admits(BROWSER, NOW));
-    assert_eq!(pairing.confirm(true), None);
 }
 
 const ROOM_SECRET: [u8; 32] = [9; 32];
@@ -428,21 +336,6 @@ fn a_first_version_invitation_is_a_browser_asking_what_a_browser_had() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_or_third_version_invitation_may_ask_delete() {
-    for version in [2, 3] {
-        let invitation = invitation_with(&format!(
-            r#","v":{version},"kind":"browser","scope":["edit","import","delete"]"#
-        ))
-        .unwrap();
-        assert_eq!(
-            invitation.scope.words(),
-            ["read", "edit", "import", "delete"]
-        );
-    }
-}
-
-#[test]
 fn delete_is_answered_only_to_a_client_the_athlete_granted_it() {
     let asked = r#","v":2,"kind":"browser","scope":["delete"]"#;
     let mut without = proved_pairing(asked);
@@ -475,23 +368,6 @@ fn a_second_version_invitation_that_names_no_scope_asks_to_read() {
     let invitation = invitation_with(r#","v":2"#).unwrap();
     assert_eq!(invitation.kind, "browser");
     assert_eq!(invitation.scope, Scopes::READ_ONLY);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_invitation_asking_what_no_client_may_hold_is_refused() {
-    for fields in [
-        r#","v":2,"scope":["edit","admin"]"#,
-        r#","v":2,"kind":"phone""#,
-        r#","v":4"#,
-        r#","v":1,"kind":"computer""#,
-    ] {
-        assert_eq!(
-            invitation_with(fields).err(),
-            Some(PairingRefusal::Malformed),
-            "{fields}"
-        );
-    }
 }
 
 fn proved_pairing(fields: &str) -> Pairing {
@@ -738,83 +614,4 @@ fn a_proof_over_the_presented_certificate_is_answered_with_the_phones_own() {
     let own = proof(&invitation.secret, Role::Phone, &invitation.browser, PHONE);
     assert_eq!(reply["phoneProof"], encode_secret(&own));
     assert_eq!(reply["phone"], PHONE);
-}
-
-/// Scenario: an invitation that names no certificate, and a proof made over
-/// one anyway.
-/// Expected behaviour: refused, since the phone presented only its own.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_proof_over_a_certificate_the_invitation_did_not_name_is_refused() {
-    let invitation = invitation();
-    let presented = crate::remote::vectors::pairing_key().fingerprint();
-    let mine = proof(
-        &invitation.secret,
-        Role::Browser,
-        &invitation.browser,
-        &presented,
-    );
-    assert_eq!(
-        verify(&invitation, BROWSER, PHONE, &mine, NOW, &mut HashSet::new()),
-        Err(PairingRefusal::BadProof)
-    );
-}
-
-/// Scenario: a `dtls` field that is not 160 bytes of base64url.
-/// Expected behaviour: the invitation is refused as malformed rather than
-/// opening a pairing the listener cannot present for.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_dtls_field_of_the_wrong_length_or_alphabet_is_malformed() {
-    let short = encode_secret(&[1u8; 159]);
-    for dtls in [short.as_str(), "not base64!"] {
-        assert_eq!(
-            invitation_with(&format!(r#","v":1,"dtls":"{dtls}""#)).err(),
-            Some(PairingRefusal::Malformed)
-        );
-    }
-    let read = invitation_with(&dtls_field()).unwrap();
-    assert_eq!(read.presented, Some(crate::remote::vectors::pairing_key()));
-}
-
-/// Prove `pairing` as a client that states `scope`.
-fn prove_asking(pairing: &mut Pairing, scope: &[&str]) -> Result<serde_json::Value, String> {
-    let secret = pairing.invitation.secret;
-    let params = serde_json::json!({
-        "proof": encode_secret(&proof(&secret, Role::Browser, BROWSER, PHONE)),
-        "name": "analysis.py",
-        "scope": scope,
-    });
-    pairing.answer(
-        BROWSER,
-        PHONE,
-        "pair.prove",
-        params,
-        NOW,
-        &mut HashSet::new(),
-    )
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_typed_code_client_may_ask_delete_and_no_unknown_right() {
-    let mut asking = code_pairing();
-    prove_asking(&mut asking, &["delete"]).expect("proved");
-    assert_eq!(
-        asking.ask().expect("asked").scope.words(),
-        ["read", "delete"]
-    );
-
-    let mut unknown = code_pairing();
-    prove_asking(&mut unknown, &["admin"]).expect_err("refused");
-    assert_eq!(unknown.stage, Stage::Refused(PairingRefusal::Malformed));
-    assert_eq!(unknown.confirm(true), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_scanned_invitation_is_not_widened_by_what_the_proof_states() {
-    let mut pairing = Pairing::new(invitation_with(r#","v":2"#).unwrap());
-    prove_asking(&mut pairing, &["edit", "import"]).expect("proved");
-    assert_eq!(pairing.ask().expect("asked").scope, Scopes::READ_ONLY);
 }

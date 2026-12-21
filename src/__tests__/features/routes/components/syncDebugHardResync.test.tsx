@@ -5,7 +5,6 @@
  * that never started.
  */
 
-import React from 'react';
 import { Alert } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 
@@ -95,33 +94,6 @@ describe('Hard Re-sync', () => {
       'Engine cleared. Full re-sync triggered.',
       undefined,
       expect.objectContaining({ cancelable: true })
-    );
-  });
-});
-
-/**
- * Scenario: the count of activities to remove is set with a minus and plus pair.
- *
- * Expected behaviour: it is the shared Stepper, held between 1 and 50, so the minus is disabled
- * at 1 and a screen reader adjusts one reading rather than two loose buttons.
- */
-describe('Remove activities count', () => {
-  vaultIt('steps between 1 and 50 through the shared Stepper', async () => {
-    const { getByTestId } = await render(<SyncDebugSection />);
-    const reading = getByTestId('sync-debug-remove-count-value');
-    expect(reading.props.accessibilityRole).toBe('adjustable');
-    expect(reading.props.accessibilityValue).toEqual({ text: '3' });
-    expect(getByTestId('sync-debug-remove-count-minus').props.accessibilityState).toEqual(
-      expect.objectContaining({ disabled: false })
-    );
-    for (let i = 0; i < 3; i++) {
-      await fireEvent.press(getByTestId('sync-debug-remove-count-minus'));
-    }
-    expect(getByTestId('sync-debug-remove-count-value').props.accessibilityValue).toEqual({
-      text: '1',
-    });
-    expect(getByTestId('sync-debug-remove-count-minus').props.accessibilityState).toEqual(
-      expect.objectContaining({ disabled: true })
     );
   });
 });

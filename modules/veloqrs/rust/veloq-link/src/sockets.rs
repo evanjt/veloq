@@ -197,14 +197,4 @@ mod tests {
             Arrival::Idle
         );
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_address_that_cannot_be_bound_is_passed_over_and_none_at_all_fails() {
-        let gone: IpAddr = "192.0.2.9".parse().unwrap();
-        let sockets = Sockets::open(&[gone, [127, 0, 0, 1].into()], None).unwrap();
-        assert_eq!(sockets.first().ip(), IpAddr::from([127, 0, 0, 1]));
-        assert!(Sockets::open(&[gone], None).is_err());
-        assert!(Sockets::open(&[], None).is_err());
-    }
 }

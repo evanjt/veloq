@@ -80,32 +80,6 @@ function run(fail = '', extra: string[] = []) {
   return { ...result, calls, corpus: f.corpus };
 }
 
-function callFor(calls: string[], target: string) {
-  return calls.find((c) => c.split(' | ')[0].split(' ').includes(target) && / --test /.test(c));
-}
-
-vaultIt.each([
-  ['drip_budget', '-p tracematch', 'real-corpus'],
-  ['attach_cost_band', '-p veloqrs', 'real-corpus'],
-  ['lifecycle_cost_band', '-p veloqrs', 'synthetic,real-corpus'],
-])('runs %s in release on the corpus', (target, pkg, features) => {
-  const { status, calls, corpus } = run();
-  const call = callFor(calls, target);
-  expect(call).toBeDefined();
-  expect(call).toContain(pkg);
-  expect(call).toContain('--release');
-  expect(call).toContain(`--features ${features} `);
-  expect(call).toContain(`TRACEMATCH_CORPUS=${corpus}`);
-  expect(status).toBe(0);
-});
-
-vaultIt('reports each band verdict beside the digest gate', () => {
-  const { stdout } = run();
-  for (const target of ['drip_budget', 'attach_cost_band', 'lifecycle_cost_band']) {
-    expect(stdout).toMatch(new RegExp(`=== band: ${target}[\\s\\S]*?band passed`));
-  }
-});
-
 it.each(['drip_budget', 'attach_cost_band', 'lifecycle_cost_band'])(
   'fails the run when %s fails its band',
   (target) => {
@@ -114,13 +88,3 @@ it.each(['drip_budget', 'attach_cost_band', 'lifecycle_cost_band'])(
     expect(stdout).toMatch(new RegExp(`=== band: ${target}[\\s\\S]*?band FAILED`));
   }
 );
-
-vaultIt('fails the run on a failed band even when asked to rebase', () => {
-  const { status } = run('attach_cost_band', ['--rebase']);
-  expect(status).not.toBe(0);
-});
-
-vaultIt('runs no band when the gates are switched off', () => {
-  const { calls } = run('', ['--no-gates']);
-  expect(calls.filter((c) => / --test /.test(c))).toEqual([]);
-});

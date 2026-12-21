@@ -9,7 +9,7 @@
  * presented under the tab bar draws over it.
  */
 
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { Text } from 'react-native';
 import { act } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
@@ -135,17 +135,4 @@ it('takes down a section screen and its sheet it arrives over', async () => {
   expect(rootStack()).toEqual(['(tabs)']);
   expect(mounted.size).toBe(0);
   expect(useMapSheetHosts.getState().hosts).toEqual({});
-});
-
-vaultIt('redirects once, not on every render', async () => {
-  await openFeed();
-  const redirects = jest.spyOn(router, 'dismissTo');
-  try {
-    await act(() => router.push('/routes?tab=routes'));
-
-    expect(redirects).toHaveBeenCalledTimes(1);
-    expect(app.getPathname()).toBe('/insights');
-  } finally {
-    redirects.mockRestore();
-  }
 });

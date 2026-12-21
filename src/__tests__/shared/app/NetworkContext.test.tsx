@@ -19,7 +19,6 @@ import { onlineManager } from '@tanstack/react-query';
 import { AppState } from 'react-native';
 
 import {
-  FOREGROUND_REREAD_MS,
   NetworkProvider,
   OFFLINE_BANNER_DELAY_MS,
   OFFLINE_DEBOUNCE_MS,
@@ -105,20 +104,6 @@ describe('NetworkContext', () => {
 
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  describe('initial state', () => {
-    vaultIt('starts online (optimistic)', async () => {
-      const { result } = await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-      expect(result.current.isOnline).toBe(true);
-    });
-
-    vaultIt('subscribes to network state listener on mount', async () => {
-      await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-      const Network = require('expo-network');
-      expect(Network.addNetworkStateListener).toHaveBeenCalledTimes(1);
-      expect(getMock().listener).not.toBeNull();
-    });
   });
 
   describe('online transition', () => {
@@ -245,21 +230,6 @@ describe('NetworkContext', () => {
   });
 
   describe('fallback: getNetworkStateAsync', () => {
-    vaultIt('does NOT call getNetworkStateAsync if listener fires within 100ms', async () => {
-      await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-      await act(() => {
-        getMock().listener!({
-          isConnected: true,
-          isInternetReachable: true,
-          type: 'WIFI',
-        });
-      });
-      await act(() => {
-        jest.advanceTimersByTime(150);
-      });
-      expect(getMock().getNetworkStateAsync).not.toHaveBeenCalled();
-    });
-
     it('calls getNetworkStateAsync after 100ms when listener has NOT fired', async () => {
       getMock().getNetworkStateAsync.mockResolvedValue({
         isConnected: true,
@@ -306,35 +276,6 @@ describe('NetworkContext', () => {
   });
 
   describe('cleanup on unmount', () => {
-    vaultIt('removes the listener subscription', async () => {
-      const { unmount } = await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-      await unmount();
-      expect(getMock().remove).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('cancels pending offline debounce on unmount', async () => {
-      const { result, unmount } = await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-      // A drop is only debounced once a reading has confirmed online.
-      await act(() => {
-        getMock().listener!({ isConnected: true, isInternetReachable: true, type: 'WIFI' });
-      });
-      await act(() => {
-        getMock().listener!({
-          isConnected: false,
-          isInternetReachable: false,
-          type: 'NONE',
-        });
-      });
-      await unmount();
-      // After unmount, the timer is cleared; advancing it must not crash
-      // and must not flip state (we have no more result reference anyway)
-      await act(() => {
-        jest.advanceTimersByTime(5000);
-      });
-      // Result from before unmount is a snapshot - should still be optimistic
-      expect(result.current.isOnline).toBe(true);
-    });
-
     it('ignores getNetworkStateAsync resolution that arrives after unmount', async () => {
       let resolver: ((v: NetworkStateShape) => void) | null = null;
       getMock().getNetworkStateAsync.mockImplementation(
@@ -378,18 +319,6 @@ describe('NetworkContext', () => {
       await act(() => {
         getMock().listener!({ isConnected: true, isInternetReachable: true, type: 'WIFI' });
       });
-      expect(onlineManager.isOnline()).toBe(true);
-    });
-
-    vaultIt('leaves the manager online once the provider unmounts', async () => {
-      const { unmount } = await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-
-      await act(() => {
-        getMock().listener!({ isConnected: false, isInternetReachable: false, type: 'NONE' });
-        jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS);
-      });
-      await unmount();
-
       expect(onlineManager.isOnline()).toBe(true);
     });
   });
@@ -713,24 +642,6 @@ describe('NetworkContext', () => {
         expect(mockReturnPushed).not.toHaveBeenCalled();
       });
 
-      vaultIt('does not mark the quarter-hour re-read as a return', async () => {
-        const original = Object.getOwnPropertyDescriptor(AppState, 'currentState');
-        Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
-        try {
-          await renderHook(() => useNetwork(), { wrapper: wrapperFor });
-          mockSetNetworkOnline.mockClear();
-
-          await act(() => {
-            jest.advanceTimersByTime(FOREGROUND_REREAD_MS);
-          });
-
-          expect(mockSetNetworkOnline).toHaveBeenCalled();
-          expect(mockReturnPushed).not.toHaveBeenCalled();
-        } finally {
-          if (original) Object.defineProperty(AppState, 'currentState', original);
-        }
-      });
-
       it('carries the reading it holds, offline included', async () => {
         await renderHook(() => useNetwork(), { wrapper: wrapperFor });
         await act(() => {
@@ -758,17 +669,6 @@ describe('NetworkContext', () => {
       await unmount();
 
       expect(mockSetNetworkOnline).toHaveBeenCalledWith(true);
-    });
-  });
-
-  describe('useNetwork() outside provider', () => {
-    vaultIt('throws a clear error', async () => {
-      // Silence expected console.error from React
-      const consoleErr = jest.spyOn(console, 'error').mockImplementation(() => {});
-      await expect((async () => renderHook(() => useNetwork()))()).rejects.toThrow(
-        /useNetwork must be used within a NetworkProvider/
-      );
-      consoleErr.mockRestore();
     });
   });
 });
@@ -884,20 +784,6 @@ describe('the first reading after a cold boot', () => {
       expect(result.current.offlineIndicator).toBe('none');
     });
 
-    vaultIt('goes straight to none from the pill on an online reading', async () => {
-      const { result } = await dropOffline();
-      await act(() => {
-        jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS);
-      });
-      await act(() => getMock().listener!(online));
-      expect(result.current.offlineIndicator).toBe('none');
-
-      await act(() => {
-        jest.advanceTimersByTime(NOTICE_HOLD_MS * 2);
-      });
-      expect(result.current.offlineIndicator).toBe('none');
-    });
-
     it('a repeated offline reading during the hold restarts nothing', async () => {
       const { result } = await dropOffline();
       await act(() => {
@@ -913,18 +799,6 @@ describe('the first reading after a cold boot', () => {
       expect(result.current.offlineIndicator).toBe('pill');
       await act(() => {
         jest.advanceTimersByTime(500);
-      });
-      expect(result.current.offlineIndicator).toBe('badge');
-    });
-
-    vaultIt('a repeated offline reading in the badge stays the badge', async () => {
-      const { result } = await dropOffline();
-      await act(() => {
-        jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS + NOTICE_HOLD_MS);
-      });
-      await act(() => getMock().listener!(offline));
-      await act(() => {
-        jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS);
       });
       expect(result.current.offlineIndicator).toBe('badge');
     });

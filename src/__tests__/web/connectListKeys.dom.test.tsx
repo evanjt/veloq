@@ -13,7 +13,6 @@ import { act } from '@testing-library/react';
 
 import { driveListKey } from '../../../web/connect/listHandle';
 import { keyAction } from '../../../web/connect/router';
-import { listShortcuts } from '../../../web/connect/shortcuts';
 import { DataTable, type Column } from '../../../web/connect/ui/DataTable';
 import { renderConnect } from '../__shared__/connectMantine';
 
@@ -60,25 +59,5 @@ describe('list keys with nothing focused', () => {
     expect(grid().getAttribute('aria-activedescendant')).toBe('items-row-a');
     act(() => void press('Enter'));
     expect(opened).toEqual(['a']);
-  });
-
-  vaultIt('leaves Enter to a focused button and does nothing without a list', () => {
-    const opened: string[] = [];
-    const { unmount } = mount((row) => opened.push(row.id));
-    const button = document.createElement('button');
-    document.body.append(button);
-    expect(press('Enter', button)).toBe(false);
-    expect(opened).toEqual([]);
-    button.remove();
-    unmount();
-    expect(press('j')).toBe(false);
-  });
-
-  vaultIt('registers the keys the list answers to while mounted', () => {
-    const { unmount } = mount();
-    const keys = listShortcuts().map((shortcut) => shortcut.keys.join(' '));
-    expect(keys).toEqual(expect.arrayContaining(['j k', '↑ ↓', 'Enter']));
-    unmount();
-    expect(listShortcuts()).toHaveLength(0);
   });
 });

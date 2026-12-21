@@ -9,12 +9,6 @@ import { engine as mockStreamsEngine, sync as mockStreams, FfiStartOutcome } fro
 import type { SectionDeltaLine } from '@/features/routes';
 import { topCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { chooseView, viewOffered } from '../__shared__/performanceViewMenu';
-import { Platform } from 'react-native';
-import { sheetScrollHandsOff } from '../__shared__/sheetScrollPlacement';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useThemePreferenceStore } from '@/shared/app';
-import { sportMarkColour } from '@/shared/activity/sportCategories';
-import { directionPair } from '@/theme';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -695,10 +689,6 @@ const mockOpenExportSheet = jest.fn();
 
 const mockOpenRenameSheet = jest.fn();
 
-const RouteDetailScreenRouteDetailUnnamed = routeCardInHost((options) => {
-  mockScreenOptions = { ...mockScreenOptions, ...options };
-});
-
 const LENGTH_M = 3_000;
 
 const pointRouteDetailForwardColour = (
@@ -804,13 +794,6 @@ const mockEngineRouteDetailForwardColour = {
   resetRouteRepresentative: jest.fn(),
 };
 
-function directionLineArrowColour(screen: Screen): unknown {
-  const [arrow] = within(
-    screen.getByTestId('section-direction-line-forward-cue')
-  ).UNSAFE_getAllByType(MaterialCommunityIcons);
-  return arrow.props.color;
-}
-
 afterAll(settleVariants);
 
 describe('routeDetailPerformanceRead', () => {
@@ -872,72 +855,6 @@ describe('routeDetailPerformanceRead', () => {
       ];
     });
 
-    vaultIt(
-      'counts the attempts at Peek and names the sport on screen in the date line',
-      async () => {
-        const screen = await render(<RouteDetailScreen />);
-
-        expect(screen.getByTestId('route-detail-stats')).toHaveTextContent('maps.activitiesCount', {
-          exact: false,
-        });
-        expect(screen.getByTestId('route-card-date-line')).toHaveTextContent(
-          /^activityTypes\.Ride/
-        );
-
-        await chooseSport(screen, 'Run');
-
-        expect(screen.getByTestId('route-card-date-line')).toHaveTextContent(/^activityTypes\.Run/);
-      }
-    );
-
-    vaultIt(
-      'reads the route performance read once over every date and the default sport',
-      async () => {
-        await render(<RouteDetailScreen />);
-
-        expect(mockEngine.getRouteDetailPerformance).toHaveBeenCalledTimes(1);
-        expect(mockEngine.getRouteDetailPerformance).toHaveBeenCalledWith(
-          'grp-heath',
-          0,
-          undefined,
-          undefined
-        );
-      }
-    );
-
-    vaultIt(
-      'asks the read to keep the activity the page was opened from on the scatter',
-      async () => {
-        mockParams = { id: 'grp-heath', activityId: 'act-moor' };
-        await render(<RouteDetailScreen />);
-
-        expect(mockEngine.getRouteDetailPerformance).toHaveBeenCalledWith(
-          'grp-heath',
-          0,
-          undefined,
-          'act-moor'
-        );
-      }
-    );
-
-    vaultIt(
-      'offers the range menu and one sport menu listing each sport the read counts',
-      async () => {
-        const screen = await render(<RouteDetailScreen />);
-
-        expect(
-          menuOf(screen, 'section-time-range').props.options.map((o: { value: string }) => o.value)
-        ).toEqual(['1m', '3m', '6m', '1y', 'all']);
-        expect(
-          menuOf(screen, 'section-sport').props.options.map((o: { label: string }) => o.label)
-        ).toEqual([
-          'activityTypes.Ride · maps.activitiesCount',
-          'activityTypes.Run · maps.activitiesCount',
-        ]);
-        expect(screen.getByTestId('attempt-chart').props.accessibilityValue.text).toBe('2');
-      }
-    );
-
     it('re-reads at ninety days when three months is chosen', async () => {
       const screen = await render(<RouteDetailScreen />);
 
@@ -963,35 +880,6 @@ describe('routeDetailPerformanceRead', () => {
         undefined
       );
     });
-
-    vaultIt('draws the efficiency card from the read, for the sport on screen', async () => {
-      useDebugStore.setState({
-        experimentalFeatures: {
-          sectionCorrelations: true,
-          garminUpdate: true,
-        },
-      });
-      const screen = await render(<RouteCalendarCard id="grp-heath" />);
-
-      expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
-      expect(screen.getByTestId('section-efficiency-detail').props.children).toContain(
-        'sections.aerobicEfficiencyDetail'
-      );
-      await screen.unmount();
-
-      const runScreen = await render(<RouteCalendarCard id="grp-heath" sport="Run" />);
-
-      expect(runScreen.queryByTestId('section-efficiency-card')).toBeNull();
-    });
-
-    vaultIt('never makes the per-sport read, showing excluded attempts included', async () => {
-      const screen = await render(<RouteDetailScreen />);
-
-      await chooseSport(screen, 'Run');
-      await fireEvent.press(screen.getByTestId('performance-excluded-link'));
-
-      expect(mockEngine.getRoutePerformances).not.toHaveBeenCalled();
-    });
   });
 
   describe('route page on a route of one sport', () => {
@@ -1015,15 +903,6 @@ describe('routeDetailPerformanceRead', () => {
         /^1\.9 mi·maps\.activitiesCount/
       );
       expect(screen.getByTestId('route-card-date-line')).toHaveTextContent(/^period\.long\.3m/);
-    });
-
-    vaultIt('leaves the sport slot empty for a route of one sport', async () => {
-      const screen = await render(<RouteDetailScreen />);
-
-      expect(screen.queryByTestId('section-sport')).toBeNull();
-      expect(screen.UNSAFE_getAllByType(SelectButton).map((b) => b.props.testID)).toContain(
-        'section-time-range'
-      );
     });
   });
 
@@ -1137,35 +1016,12 @@ describe('routeDetailPerformanceRead', () => {
       expect(peek.queryByTestId('section-calendar')).toBeNull();
     });
 
-    vaultIt('shows the calendar with both years and the wellness card', async () => {
-      // The wellness card is experimental, drawn only with the developer switch on.
-      useDebugStore.setState({
-        experimentalFeatures: {
-          sectionCorrelations: true,
-          garminUpdate: true,
-        },
-      });
-      const screen = await render(<RouteCalendarCard id="grp-heath" />);
-
-      expect(screen.getByTestId('section-calendar')).toBeTruthy();
-      expect(screen.getByRole('header', { name: 'stats.year 2026' })).toBeTruthy();
-      expect(screen.getByRole('header', { name: 'stats.year 2025' })).toBeTruthy();
-      expect(screen.getByTestId('section-correlation-card')).toBeTruthy();
-      expect(screen.getByTestId('section-correlation-collapsed-same')).toBeTruthy();
-    });
-
     it('offers no reference button on the calendar, the selected attempt sets it', async () => {
       const screen = await render(<RouteCalendarCard id="grp-heath" />);
 
       await fireEvent.press(screen.getByRole('header', { name: 'stats.year 2026' }));
 
       expect(screen.queryAllByTestId('calendar-reference-button')).toHaveLength(0);
-    });
-
-    vaultIt('leaves out the banners a section carries', async () => {
-      const screen = await render(<RouteDetailScreen />);
-
-      expect(screen.queryByRole('button', { name: 'sections.restoreSection' })).toBeNull();
     });
   });
 
@@ -1267,15 +1123,6 @@ describe('routeDetailDeltaPlot', () => {
       });
     });
 
-    vaultIt('takes the colouring back when the scatter is chosen again', async () => {
-      const screen = await render(<RouteDetailScreen />);
-
-      await chooseView(screen, 'delta');
-      await chooseView(screen, 'scatter');
-
-      expect(lastMapDeltaLine()).toBeNull();
-    });
-
     it('offers no delta plot when the read carries no curves', async () => {
       mockCurves = undefined;
       const screen = await render(<RouteDetailScreen />);
@@ -1361,159 +1208,5 @@ describe('routeDetailDeltaPlot', () => {
       expect(screen.queryByTestId('route-performance-failure')).toBeNull();
       expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
     });
-
-    vaultIt('loads nothing when the read holds its curves', async () => {
-      mockCurves = CURVES;
-      mockCurvesPending = false;
-      await render(<RouteDetailScreen />);
-
-      await act(async () => {});
-
-      expect(mockEngineRouteDetailDeltaPlot.loadRouteDetailPerformance).not.toHaveBeenCalled();
-    });
-  });
-});
-
-vaultDescribe('routeDetailUnnamed', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 2);
-    useVariant('expo-router', 2);
-    useVariant('@/shared/debug/renderTimer', 1);
-    useVariant('@/shared/ui/withScreenBoundary', 1);
-    useVariant('@/features/settings', 1);
-    useVariant('@/features/routes/components/RouteDetailMap', 1);
-    useVariant('@/features/routes/components/section/PerformanceChartPanel', 1);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('react-native-iap', 0);
-    useVariant('@/shared/app', 1);
-    useVariant('@/features/settings/stores/DebugStore', 1);
-    useVariant('@/shared/app/exportSheet', 1);
-    useVariant('@/shared/ui', 1);
-    useVariant('@/features/routes/components', 1);
-    useVariant('@/features/routes/hooks/useRouteDetailData', 1);
-    useVariant('@/features/routes/components/section/SectionPerformanceSection', 1);
-    useVariant('@/features/routes/hooks/useSectionDetailData', 1);
-    useVariant('@/features/routes/hooks', 1);
-    useVariant('@/features/routes/lib/renameSheet', 1);
-  });
-
-  /**
-   * Scenario: the route detail screen opens on a route the athlete never named,
-   * which the engine hands over under its number in the current language.
-   *
-   * Expected behaviour: the hero name, the navigation title, the rename sheet and
-   * the GPX export all read that label, and the group id appears nowhere.
-   */
-
-  // The options each `Stack.Screen` the screen renders hands its navigation item, merged in order.
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    mockOpenExportSheet.mockClear();
-    mockScreenOptions = {};
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it('titles the header with the numbered label, not the group id', async () => {
-    const screen = await render(<RouteDetailScreenRouteDetailUnnamed />);
-
-    expect(screen.getByTestId('route-detail-name').props.children).toBe('Strecke 4');
-    expect(screen.queryByText('r_9')).toBeNull();
-  });
-
-  it('titles the navigation item with the numbered label and marks the hero name a heading', async () => {
-    const screen = await render(<RouteDetailScreenRouteDetailUnnamed />);
-
-    expect(mockScreenOptions.title).toBe('Strecke 4');
-    expect(screen.getByRole('header', { name: 'Strecke 4' })).toBeTruthy();
-  });
-
-  it('opens the rename sheet on the numbered label', async () => {
-    const screen = await render(<RouteDetailScreenRouteDetailUnnamed />);
-
-    await fireEvent.press(screen.getByTestId('route-rename-button'));
-
-    expect(mockOpenRenameSheet).toHaveBeenCalledWith(
-      expect.objectContaining({ initial: 'Strecke 4', save: expect.any(Function) })
-    );
-  });
-
-  it('opens the export sheet for the route by its id, so the engine names the file', async () => {
-    const screen = await render(<RouteDetailScreenRouteDetailUnnamed />);
-
-    await fireEvent.press(screen.getByTestId('route-open-export'));
-
-    expect(mockOpenExportSheet).toHaveBeenCalledWith(
-      expect.objectContaining({ subject: 'route', id: 'r_9', sport: 'Ride' })
-    );
-  });
-
-  it('hands a drag in its sheet on Android to the card, before the sheet takes it', async () => {
-    const realOS = Platform.OS;
-    Platform.OS = 'android';
-    try {
-      const RouteSheet = routeCardInHost(undefined, { inSheet: true });
-      const screen = await render(<RouteSheet />);
-      const tree = screen.toJSON();
-      expect(Array.isArray(tree) ? null : tree?.props.testID).toBe('map-sheet');
-      expect(sheetScrollHandsOff(tree)).toBe(true);
-    } finally {
-      Platform.OS = realOS;
-    }
-  });
-});
-
-vaultDescribe('routeDetailForwardColour', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('expo-router', 3);
-    useVariant('@/shared/debug/renderTimer', 0);
-    useVariant('@/shared/ui/withScreenBoundary', 0);
-    useVariant('@/features/settings', 0);
-    useVariant('@/features/routes/components/RouteDetailMap', 2);
-    useVariant('@/features/routes/components/section/PerformanceChartPanel', 1);
-    useVariant('@/shared/native/engine', 3);
-    useVariant('react-native-iap', 0);
-    useVariant('@/shared/app', 0);
-    useVariant('@/features/settings/stores/DebugStore', 0);
-    useVariant('@/shared/app/exportSheet', 0);
-    useVariant('@/shared/ui', 0);
-    useVariant('@/features/routes/components', 0);
-    useVariant('@/features/routes/hooks/useRouteDetailData', 0);
-    useVariant('@/features/routes/components/section/SectionPerformanceSection', 0);
-    useVariant('@/features/routes/hooks/useSectionDetailData', 0);
-    useVariant('@/features/routes/hooks', 0);
-    useVariant('@/features/routes/lib/renameSheet', 0);
-  });
-
-  /**
-   * Scenario: a Ride route run both ways, so the chart offers a Forward and a
-   * Reverse chip and the Summary marks each best with its direction's arrow.
-   *
-   * Expected behaviour: Forward is one colour across the page, the direction
-   * pair's forward for the scheme on screen, never the sport's colour.
-   */
-
-  afterEach(() => {
-    act(() => useThemePreferenceStore.setState({ preference: 'system' }));
-  });
-
-  describe('route page forward colour', () => {
-    it.each([
-      ['light', directionPair.light.forward],
-      ['dark', directionPair.dark.forward],
-    ] as const)(
-      'paints Forward in the %s direction colour on the hero averages',
-      async (scheme, forward) => {
-        act(() => useThemePreferenceStore.setState({ preference: scheme }));
-        const screen = await render(<RouteDetailScreen />);
-
-        expect(directionLineArrowColour(screen)).toBe(forward);
-        expect(forward).not.toBe(sportMarkColour('Ride', scheme === 'dark'));
-      }
-    );
   });
 });

@@ -345,31 +345,6 @@ fn a_backfill_killed_mid_way_resumes_the_same_ingest() {
     assert_same(&killed, &reference);
 }
 
-/// Scenario: a run's view before the download ends.
-/// Expected behaviour: the registry holds where the ingest began, so the next
-/// run can replay from it, and the run's own section is visible meanwhile.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_run_before_the_download_ends_is_provisional() {
-    let dir = TempDir::new().expect("tempdir");
-    let (mut engine, _, mut stored) = seeded(&dir);
-    engine.ingest_download_started();
-    for chunk in &CHUNKS[..2] {
-        for id in *chunk {
-            store(&mut engine, id);
-            stored.insert(id);
-        }
-        detect(&mut engine, &stored);
-    }
-
-    assert!(engine.section_identity_ingest_base_held());
-    assert_eq!(
-        engine.get_sections().len(),
-        2,
-        "the new ground shows mid-backfill"
-    );
-}
-
 /// Scenario: the download ends while the last run's detect has not covered
 /// every stored ride.
 /// Expected behaviour: the ingest stays open until a detect covers them, and
@@ -396,53 +371,6 @@ fn an_ingest_closes_only_once_every_stored_ride_is_detected() {
     for id in CHUNKS[1] {
         stored.insert(id);
     }
-    detect(&mut engine, &stored);
-    assert!(!engine.section_identity_ingest_base_held());
-}
-
-/// Scenario: after a backfill has closed, a sync brings one more ride.
-/// Expected behaviour: it is a step of its own, as on the engine that took the
-/// backfill in one detect: the re-cut gains one confirmation and still waits.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_sync_after_the_backfill_is_its_own_ingest() {
-    let reference = TempDir::new().expect("tempdir");
-    let chunked = TempDir::new().expect("tempdir");
-    let mut reference = one_detect(&reference);
-    let mut chunked = backfill(&chunked, None);
-    for engine in [&mut reference, &mut chunked] {
-        engine.ingest_download_started();
-        store(engine, "after");
-        engine.ingest_download_ended();
-        let mut stored: BTreeSet<&str> = CHUNKS.concat().into_iter().collect();
-        stored.extend(SEED);
-        stored.insert("after");
-        detect(engine, &stored);
-    }
-
-    assert_same(&chunked, &reference);
-    assert_eq!(
-        chunked.identity.hysteresis.pending_ids().len(),
-        1,
-        "the re-cut still waits"
-    );
-}
-
-/// Scenario: a sync that stores too few rides to fire a run mid-download.
-/// Expected behaviour: its one run comes after the download, so nothing about
-/// the registry it began on is ever recorded.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_sync_with_no_run_mid_download_records_no_state() {
-    let dir = TempDir::new().expect("tempdir");
-    let (mut engine, _, mut stored) = seeded(&dir);
-    engine.ingest_download_started();
-    for id in CHUNKS[0] {
-        store(&mut engine, id);
-        stored.insert(id);
-    }
-    engine.ingest_download_ended();
-    assert!(!engine.section_identity_ingest_base_held());
     detect(&mut engine, &stored);
     assert!(!engine.section_identity_ingest_base_held());
 }

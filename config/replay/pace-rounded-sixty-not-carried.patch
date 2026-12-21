@@ -1,0 +1,15 @@
+# bug: a pace that rounds to sixty seconds reads 5:60 instead of carrying into the minutes
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib units::
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/units.rs b/modules/veloqrs/rust/veloqrs/src/units.rs
+--- a/modules/veloqrs/rust/veloqrs/src/units.rs
++++ b/modules/veloqrs/rust/veloqrs/src/units.rs
+@@ -29,7 +29,7 @@
+ fn min_sec_parts(total: f64) -> (i64, i64) {
+     let mut minutes = (total / 60.0).floor() as i64;
+     let mut seconds = js_round(total % 60.0) as i64;
+-    if seconds == 60 {
++    if seconds == 61 {
+         minutes += 1;
+         seconds = 0;
+     }

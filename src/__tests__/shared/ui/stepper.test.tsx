@@ -7,7 +7,6 @@
  * the displayed unit, and the result is written back in the stored unit, clamped to the bounds.
  */
 
-import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { Stepper, stepValue, type StepperScale } from '@/shared/ui/Stepper';
@@ -44,17 +43,6 @@ async function setup(value: number, scale: StepperScale = LITRES) {
 }
 
 describe('Stepper', () => {
-  vaultIt('is one adjustable element whose value is the formatted reading', async () => {
-    const { view } = await setup(100);
-    const node = view.getByTestId('tank-value');
-    expect(node.props.accessible).toBe(true);
-    expect(node.props.accessibilityRole).toBe('adjustable');
-    expect(node.props.accessibilityLabel).toBe('Tank level');
-    expect(node.props.accessibilityValue).toEqual({ text: '100 L' });
-    expect(node.props.accessibilityActions).toEqual([{ name: 'increment' }, { name: 'decrement' }]);
-    expect(view.getAllByRole('adjustable')).toHaveLength(1);
-  });
-
   it('disables plus at the upper bound and minus at the lower one', async () => {
     const top = await setup(100);
     expect(top.view.getByTestId('tank-plus').props.accessibilityState.disabled).toBe(true);

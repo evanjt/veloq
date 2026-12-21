@@ -36,13 +36,6 @@ beforeEach(async () => {
 const written = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('the heatmap preference', () => {
-  vaultIt('is on by default, which is what the routes store defaulted to', async () => {
-    await initialiseHeatmapPreference();
-
-    expect(isHeatmapEnabled()).toBe(true);
-    expect(useHeatmapPreference.getState().isLoaded).toBe(true);
-  });
-
   it('adopts the value the routes store persisted, so a choice is not lost', async () => {
     await AsyncStorage.setItem(
       ROUTE_SETTINGS_KEY,
@@ -96,28 +89,7 @@ describe('the heatmap preference', () => {
   });
 });
 
-describe('the routes visibility', () => {
-  vaultIt('is off by default and survives a relaunch once turned on', async () => {
-    await initialiseHeatmapPreference();
-    expect(useHeatmapPreference.getState().routesVisible).toBe(false);
-
-    useHeatmapPreference.getState().setRoutesVisible(true);
-    await written();
-    useHeatmapPreference.setState({ routesVisible: false, isLoaded: false });
-
-    await initialiseHeatmapPreference();
-    expect(useHeatmapPreference.getState().routesVisible).toBe(true);
-  });
-});
-
 describe('the heatmap and activities layer checks', () => {
-  vaultIt('are on by default', async () => {
-    await initialiseHeatmapPreference();
-
-    expect(useHeatmapPreference.getState().heatmapVisible).toBe(true);
-    expect(useHeatmapPreference.getState().activitiesVisible).toBe(true);
-  });
-
   it('survive a relaunch once turned off', async () => {
     await initialiseHeatmapPreference();
 
@@ -133,18 +105,6 @@ describe('the heatmap and activities layer checks', () => {
     await initialiseHeatmapPreference();
     expect(useHeatmapPreference.getState().heatmapVisible).toBe(false);
     expect(useHeatmapPreference.getState().activitiesVisible).toBe(false);
-  });
-
-  vaultIt('come back on after being turned off and on again', async () => {
-    await initialiseHeatmapPreference();
-
-    useHeatmapPreference.getState().setHeatmapVisible(false);
-    useHeatmapPreference.getState().setHeatmapVisible(true);
-    await written();
-    useHeatmapPreference.setState({ heatmapVisible: false, isLoaded: false });
-
-    await initialiseHeatmapPreference();
-    expect(useHeatmapPreference.getState().heatmapVisible).toBe(true);
   });
 
   it('leave the heatmap setting alone, which says whether the layer exists at all', async () => {

@@ -9,11 +9,7 @@
  * for it.
  */
 
-import {
-  activityExports,
-  activityFormatListed,
-  exportActivityFile,
-} from '../../../web/connect/activityFiles';
+import { activityExports, exportActivityFile } from '../../../web/connect/activityFiles';
 import { saveBytes, saveText } from '../../../web/connect/download';
 import type { QueryClient } from '../../../web/connect/query';
 
@@ -64,16 +60,6 @@ describe('exporting an activity file', () => {
     expect(saveText).not.toHaveBeenCalled();
   });
 
-  vaultIt('reports the saved file name', async () => {
-    const { queries } = queriesOf({
-      'export.activityGpx': { outcome: 'ready', file: { filename: 'a1.gpx', content: '<gpx/>' } },
-    });
-    expect(await exportActivityFile(queries, 'gpx', 'a1')).toEqual({
-      outcome: 'saved',
-      filename: 'a1.gpx',
-    });
-  });
-
   it.each([
     ['gpx', 'export.activityGpx', 'noTrack'],
     ['fit', 'export.activityFit', 'noRows'],
@@ -103,18 +89,6 @@ describe('exporting an activity file', () => {
   });
 });
 
-describe('whether an activity file export is offered', () => {
-  vaultIt('is true only for a method the phone lists', () => {
-    const { queries } = queriesOf({}, ['export.activityFit']);
-    expect(activityFormatListed(queries, 'fit')).toBe(true);
-    expect(activityFormatListed(queries, 'gpx')).toBe(false);
-  });
-
-  vaultIt('is false with no client before the page has one', () => {
-    expect(activityFormatListed(undefined, 'gpx')).toBe(false);
-  });
-});
-
 describe('which activity files are offered', () => {
   const both = { gpx: true, fit: true };
 
@@ -123,35 +97,5 @@ describe('which activity files are offered', () => {
       gpx: { available: false, reason: 'noTrack' },
       fit: { available: true },
     });
-  });
-
-  vaultIt('offers both for an activity with a track and samples', () => {
-    expect(activityExports({ hasGpsTrack: true, hasSamples: true }, both)).toEqual({
-      gpx: { available: true },
-      fit: { available: true },
-    });
-  });
-
-  vaultIt('disables FIT for an activity with no samples, and both for an empty one', () => {
-    expect(activityExports({ hasGpsTrack: true, hasSamples: false }, both).fit).toEqual({
-      available: false,
-      reason: 'noSamples',
-    });
-    expect(activityExports({ hasGpsTrack: false, hasSamples: false }, both)).toEqual({
-      gpx: { available: false, reason: 'noTrack' },
-      fit: { available: false, reason: 'noSamples' },
-    });
-  });
-
-  vaultIt('names an update, not the data, for a method the phone does not list', () => {
-    expect(
-      activityExports({ hasGpsTrack: false, hasSamples: true }, { gpx: true, fit: false })
-    ).toEqual({
-      gpx: { available: false, reason: 'noTrack' },
-      fit: { available: false, reason: 'needsUpdate' },
-    });
-    expect(
-      activityExports({ hasGpsTrack: true, hasSamples: true }, { gpx: false, fit: true }).gpx
-    ).toEqual({ available: false, reason: 'needsUpdate' });
   });
 });

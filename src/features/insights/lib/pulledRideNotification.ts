@@ -10,7 +10,7 @@
 
 const RIDE_NOTIFICATION_KIND = 'ride_notification';
 
-export interface PulledRideEntry {
+interface PulledRideEntry {
   title: string;
   body: string;
 }

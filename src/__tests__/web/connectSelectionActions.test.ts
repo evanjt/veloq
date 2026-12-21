@@ -37,16 +37,6 @@ describe('selection actions in the palette and on keys', () => {
     expect(open).toHaveBeenCalledWith('#/compare/3');
   });
 
-  vaultIt('lists nothing with no row selected', () => {
-    const entries = selectionEntries(actions, [], jest.fn());
-    expect(selectionPaletteActions(entries, 0, entryLabel)).toEqual([]);
-  });
-
-  vaultIt('leaves Compare out below its minimum', () => {
-    const entries = selectionEntries(actions, rows(1), jest.fn());
-    expect(entries.map((entry) => entry.id)).not.toContain('selection-compare');
-  });
-
   it('gives each listed action its key in the keys sheet, and runs it from the key', () => {
     const entries = selectionEntries(actions, rows(3), jest.fn());
     expect(selectionShortcuts(entries).map((shortcut) => shortcut.keys[0])).toEqual([

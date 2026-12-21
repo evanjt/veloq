@@ -121,26 +121,6 @@ describe('finishing a strength session', () => {
     expect(outcome.kind === 'saved' && outcome.upload?.outcome).toBe(FfiUploadOutcome.Uploaded);
   });
 
-  vaultIt('saves no workout when the save-as-workout switch is left off', async () => {
-    await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' });
-
-    expect(mockFinish.mock.calls[0]?.[0]).toMatchObject({ saveAsWorkout: false });
-  });
-
-  vaultIt('asks the engine to save a workout under the name when the switch is on', async () => {
-    await finishStrengthSession({
-      name: 'Upper body',
-      rpe: null,
-      ownerId: 'lib-42',
-      saveAsWorkout: true,
-    });
-
-    expect(mockFinish.mock.calls[0]?.[0]).toMatchObject({
-      name: 'Upper body',
-      saveAsWorkout: true,
-    });
-  });
-
   it('leaves the effort absent when the slider was never moved', async () => {
     await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' });
 

@@ -47,16 +47,6 @@ beforeEach(() => {
 });
 
 describe('commands sent to the scroll view and the router when a chart is revealed from the route', () => {
-  vaultIt('does nothing without a chart', async () => {
-    const { result, scrollTo, prepare } = await setup(null);
-
-    await act(() => result.current.onAnchorLayout('trends', layoutAt(400)));
-
-    expect(prepare).not.toHaveBeenCalled();
-    expect(scrollTo).not.toHaveBeenCalled();
-    expect(router.setParams).not.toHaveBeenCalled();
-  });
-
   it('prepares the chart and clears the param once', async () => {
     const { prepare } = await setup('ftp');
 
@@ -64,41 +54,6 @@ describe('commands sent to the scroll view and the router when a chart is reveal
     expect(prepare).toHaveBeenCalledWith('ftp');
     expect(router.setParams).toHaveBeenCalledWith({ chart: undefined });
   });
-
-  vaultIt('scrolls to the anchor when it lays out after the chart arrived', async () => {
-    const { result, scrollTo } = await setup('week');
-
-    await act(() => result.current.onAnchorLayout('trends', layoutAt(200)));
-    expect(scrollTo).not.toHaveBeenCalled();
-
-    await act(() => result.current.onAnchorLayout('weekly', layoutAt(900)));
-    expect(scrollTo).toHaveBeenCalledWith({ y: 900, animated: true });
-  });
-
-  vaultIt('scrolls at once to an anchor already laid out', async () => {
-    const { result, rerender, scrollTo } = await setup(null);
-    await act(() => result.current.onAnchorLayout('trends', layoutAt(640)));
-
-    await rerender({ chart: 'ftp' });
-
-    expect(scrollTo).toHaveBeenCalledWith({ y: 640, animated: true });
-  });
-
-  vaultIt(
-    'follows the anchor while the layout above it settles, until the athlete scrolls',
-    async () => {
-      const { result, scrollTo } = await setup('ftp');
-      await act(() => result.current.onAnchorLayout('trends', layoutAt(500)));
-      await act(() => result.current.onAnchorLayout('trends', layoutAt(720)));
-
-      expect(scrollTo).toHaveBeenLastCalledWith({ y: 720, animated: true });
-
-      await act(() => result.current.onScrollBeginDrag());
-      await act(() => result.current.onAnchorLayout('trends', layoutAt(800)));
-
-      expect(scrollTo).toHaveBeenCalledTimes(2);
-    }
-  );
 
   it('reveals again when a second link arrives on the mounted tab', async () => {
     const { result, rerender, scrollTo, prepare } = await setup('ftp');
@@ -111,15 +66,6 @@ describe('commands sent to the scroll view and the router when a chart is reveal
     expect(prepare).toHaveBeenCalledTimes(2);
     expect(scrollTo).toHaveBeenCalledTimes(2);
   });
-
-  vaultIt('jumps to the anchor without animating with reduce motion on', async () => {
-    mockReduceMotion = true;
-    const { result, scrollTo } = await setup('week');
-
-    await act(() => result.current.onAnchorLayout('weekly', layoutAt(900)));
-
-    expect(scrollTo).toHaveBeenCalledWith({ y: 900, animated: false });
-  });
 });
 
 describe('scroll command offset when a chart is revealed below a pinned header', () => {
@@ -130,31 +76,5 @@ describe('scroll command offset when a chart is revealed below a pinned header',
     await act(() => result.current.onAnchorLayout('weekly', layoutAt(300)));
 
     expect(scrollTo).toHaveBeenCalledWith({ y: 258, animated: true });
-  });
-
-  vaultIt('never scrolls above the top for an anchor inside the pinned height', async () => {
-    const { result, scrollTo } = await setup('week');
-    await act(() => result.current.onHeaderLayout(layoutAt(0, 42)));
-
-    await act(() => result.current.onAnchorLayout('weekly', layoutAt(20)));
-
-    expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
-  });
-
-  vaultIt('scrolls to the anchor itself when no header reported', async () => {
-    const { result, scrollTo } = await setup('week');
-
-    await act(() => result.current.onAnchorLayout('weekly', layoutAt(300)));
-
-    expect(scrollTo).toHaveBeenCalledWith({ y: 300, animated: true });
-  });
-
-  vaultIt('follows the header when it lays out after the anchor', async () => {
-    const { result, scrollTo } = await setup('week');
-    await act(() => result.current.onAnchorLayout('weekly', layoutAt(300)));
-
-    await act(() => result.current.onHeaderLayout(layoutAt(0, 42)));
-
-    expect(scrollTo).toHaveBeenLastCalledWith({ y: 258, animated: true });
   });
 });

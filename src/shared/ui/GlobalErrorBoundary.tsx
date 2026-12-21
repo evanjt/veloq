@@ -2,11 +2,6 @@ import React, { Component, ReactNode, useState } from 'react';
 import { Appearance, StyleSheet, Text, View } from 'react-native';
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { i18n } from '@/i18n';
-import {
-  endRecordingSession,
-  useRecordingLiveStore,
-  useRecordingStore,
-} from '@/features/recording/light';
 import { shareCrashLog } from '@/shared/app/supportLinks';
 import { recordBoundaryCrash } from '@/shared/debug/boundaryCrash';
 import { settleForcedRenderCrash } from '@/shared/debug/forcedRenderCrash';
@@ -14,8 +9,19 @@ import { colors, darkColors, layout, typography, spacing, stroke } from '@/theme
 import { PressTarget } from './PressTarget';
 import { StatusLine } from './StatusLine';
 
+/**
+ * A ride that may still be recording behind the crash screen, handed in by the app so this
+ * boundary names no feature. The two hooks are read on every render of the fallback.
+ */
+export interface CrashRideSource {
+  useStatus: () => string;
+  useBackupFailing: () => boolean;
+  stop: () => Promise<unknown>;
+}
+
 interface Props {
   children: ReactNode;
+  rideSource?: CrashRideSource;
 }
 
 interface State {
@@ -23,6 +29,12 @@ interface State {
   error: Error | null;
   retryKey: number;
 }
+
+const noRide: CrashRideSource = {
+  useStatus: () => 'idle',
+  useBackupFailing: () => false,
+  stop: async () => undefined,
+};
 
 /**
  * Top-level error boundary that wraps the entire app.
@@ -55,7 +67,13 @@ export class GlobalErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (this.state.hasError) {
-      return <GlobalErrorFallback error={this.state.error} onRetry={this.handleRetry} />;
+      return (
+        <GlobalErrorFallback
+          error={this.state.error}
+          onRetry={this.handleRetry}
+          rideSource={this.props.rideSource ?? noRide}
+        />
+      );
     }
     return <React.Fragment key={this.state.retryKey}>{this.props.children}</React.Fragment>;
   }
@@ -70,9 +88,17 @@ export class GlobalErrorBoundary extends Component<Props, State> {
  * screen. It says so and offers the same stop the live screen and the
  * notification use, which keeps the ride on the device for review.
  */
-function GlobalErrorFallback({ error, onRetry }: { error: Error | null; onRetry: () => void }) {
-  const status = useRecordingStore((state) => state.status);
-  const backupFailing = useRecordingLiveStore((state) => state.backupFailures > 0);
+function GlobalErrorFallback({
+  error,
+  onRetry,
+  rideSource,
+}: {
+  error: Error | null;
+  onRetry: () => void;
+  rideSource: CrashRideSource;
+}) {
+  const status = rideSource.useStatus();
+  const backupFailing = rideSource.useBackupFailing();
   const [stoppedHere, setStoppedHere] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const dark = Appearance.getColorScheme() !== 'light';
@@ -101,7 +127,7 @@ function GlobalErrorFallback({ error, onRetry }: { error: Error | null; onRetry:
   // write leaves the ride in memory only, and the line says that instead.
   const stopRide = async () => {
     try {
-      await endRecordingSession();
+      await rideSource.stop();
     } finally {
       setStoppedHere(true);
     }

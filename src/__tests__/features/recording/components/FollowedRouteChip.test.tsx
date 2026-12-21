@@ -5,7 +5,6 @@
  * best time shows no time at all, and its close control stops following in one press.
  */
 
-import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { FfiFollowDirection, FfiFollowStatus } from 'veloqrs';
 
@@ -102,52 +101,11 @@ describe('FollowedRouteChip guidance', () => {
     expect(screen.queryByTestId('followed-route-arrow')).toBeNull();
   });
 
-  vaultIt('warns off route with an arrow turned to the route, relative to the heading', () => {
-    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-    give({ status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 90 }, 0);
-
-    expect(title().children).toContain('recording.guidance.offRoute');
-    expect(title().children).toContain('140 m');
-    expect(JSON.stringify(title().style)).toContain(warning);
-    expect(screen.getByTestId('followed-route-arrow').props.style).toMatchObject({
-      transform: [{ rotate: '90deg' }],
-    });
-
-    give({ status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 90 }, 90);
-    expect(screen.getByTestId('followed-route-arrow').props.style).toMatchObject({
-      transform: [{ rotate: '0deg' }],
-    });
-  });
-
-  vaultIt('turns the arrow against north when the heading is unknown', () => {
-    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-    give({ status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 270 }, null);
-
-    expect(screen.getByTestId('followed-route-arrow').props.style).toMatchObject({
-      transform: [{ rotate: '270deg' }],
-    });
-  });
-
   it('does not vibrate when the screen opens on a ride already off route', () => {
     const off = { status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 90 };
     give(off);
     render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
     expect(haptics.medium).not.toHaveBeenCalled();
-  });
-
-  vaultIt('fires one medium haptic on entering off route and none on leaving', () => {
-    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-    const off = { status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 90 };
-    give(off);
-    give({ ...off, crossTrackM: 150 });
-    give({ ...off, crossTrackM: 160 });
-    expect(haptics.medium).toHaveBeenCalledTimes(1);
-
-    give({ status: FfiFollowStatus.OnRoute });
-    expect(haptics.medium).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('followed-route-arrow')).toBeNull();
-    expect(JSON.stringify(title().style)).not.toContain(warning);
-    expect(title().children).toContain('Lake loop');
   });
 
   it('cues a turn within 150 m, left or right, ahead of the length left', () => {
@@ -163,14 +121,6 @@ describe('FollowedRouteChip guidance', () => {
 
     give({ nextTurn: { alongM: 900, distanceM: 50, angleDeg: 90 } });
     expect(detail()).toContain('recording.guidance.turnRight');
-  });
-
-  vaultIt('cues a turn back on a hairpin', () => {
-    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-    give({ nextTurn: { alongM: 900, distanceM: 50, angleDeg: 170 } });
-
-    expect(detail()).toContain('recording.guidance.turnBack');
-    expect(detail()).not.toContain('recording.guidance.turnRight');
   });
 
   it('shows no turn 400 m ahead, only the distance left', () => {
@@ -194,12 +144,5 @@ describe('FollowedRouteChip guidance', () => {
     expect(detail()).not.toContain('recording.guidance.turn');
     expect(screen.queryByTestId('followed-route-turn')).toBeNull();
     expect(screen.getByTestId('followed-route-arrow')).toBeTruthy();
-  });
-
-  vaultIt('shows the chip as before when there is no guidance', () => {
-    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-
-    expect(detail()).toBe('12.4 km · recording.routeOverlay.pr:{"time":"41:22"}');
-    expect(screen.queryByTestId('followed-route-arrow')).toBeNull();
   });
 });

@@ -5,9 +5,9 @@
 //! Expected behaviour: the stored window is gone, every other row survives,
 //! and the old activity keeps its series through a later stream write.
 
+use super::change_ledger::kept_row_counts;
 use super::migration_support::*;
 use rusqlite::{Connection, params};
-use std::collections::BTreeMap;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::net::types::StreamDto;
@@ -17,16 +17,6 @@ fn release_040() -> &'static Release {
         .iter()
         .find(|release| release.user_version == 79)
         .expect("the 0.4.0 release")
-}
-
-fn row_counts(conn: &Connection) -> BTreeMap<String, i64> {
-    tables_at(conn)
-        .into_iter()
-        .map(|table| {
-            let count = row_count(conn, &table).expect("count");
-            (table, count)
-        })
-        .collect()
 }
 
 fn series(kind: &str, value: f64) -> StreamDto {
@@ -62,7 +52,7 @@ fn an_upgrade_drops_the_window_and_keeps_every_series() {
         [],
     )
     .unwrap();
-    let before = row_counts(&conn);
+    let before = kept_row_counts(&conn);
     drop(conn);
 
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
@@ -82,7 +72,7 @@ fn an_upgrade_drops_the_window_and_keeps_every_series() {
         )
         .unwrap();
     assert_eq!(windows, 0, "the stored window is deleted");
-    let after = row_counts(&conn);
+    let after = kept_row_counts(&conn);
     for (table, count) in &before {
         if table == "settings" {
             continue;

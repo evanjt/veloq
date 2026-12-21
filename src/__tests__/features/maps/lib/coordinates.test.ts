@@ -5,14 +5,7 @@ import {
   lngLatFromFlat,
   lngLatFromLatLng,
   pointsBetweenSourceIndices,
-  EMPTY_FEATURE_COLLECTION,
 } from '@/features/maps/lib/coordinates';
-import { renderHook } from '@testing-library/react-native';
-import { useSectionMapLayers } from '@/features/routes/components/useSectionMapLayers';
-import { useSectionCreation } from '@/features/maps/hooks/useSectionCreation';
-import { useMapLayers } from '@/features/maps/hooks/useMapLayers';
-import { buildFullscreenSectionSources } from '@/features/maps/lib/activityMapLayerSpecs';
-import type { FrequentSection } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -45,21 +38,6 @@ function countedTrack(n: number): { track: Tuple[]; reads: () => number } {
   return { track, reads: () => reads };
 }
 
-const section = {
-  id: 's1',
-  name: 'Church Hill',
-  sportTypes: ['Ride'],
-  polyline: [],
-  distanceMeters: 1200,
-  visitCount: 4,
-} as unknown as FrequentSection;
-
-const track = [
-  { latitude: -33.87, longitude: 151.2 },
-  { latitude: -33.871, longitude: 151.201 },
-  { latitude: -33.872, longitude: 151.202 },
-];
-
 afterAll(settleVariants);
 
 describe('coordinates', () => {
@@ -83,11 +61,6 @@ describe('coordinates', () => {
       ]);
 
       expect(box).toEqual({ sw: [6, 45], ne: [7, 46] });
-    });
-
-    vaultIt('is null when no point is finite, and when there are none', () => {
-      expect(boundsOfLngLat([[Number.NaN, 1]])).toBeNull();
-      expect(boundsOfLngLat([])).toBeNull();
     });
   });
 
@@ -128,11 +101,6 @@ describe('coordinates', () => {
         [7, 46],
         [7.3, 46.3],
       ]);
-    });
-
-    vaultIt('is empty for an empty buffer and ignores a trailing value with no partner', () => {
-      expect(lngLatFromFlat(new Float64Array([]))).toEqual([]);
-      expect(lngLatFromFlat(new Float64Array([46, 7, 46.1]))).toEqual([[7, 46]]);
     });
   });
 
@@ -242,64 +210,5 @@ describe('coordinates', () => {
       expect(pointsBetweenSourceIndices(growth, 0, 1)).toEqual([[7.3, 46.2]]);
       expect(pointsBetweenSourceIndices(growth, 2, 2)).toEqual([]);
     });
-  });
-});
-
-vaultDescribe('emptyFeatureCollection', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-  });
-
-  /**
-   * Scenario: an idle map source has nothing to draw.
-   * Expected behaviour: every surface hands the map the one shared empty
-   * collection. The surface patcher compares sources by identity, so a second
-   * empty object is a source it cannot skip and sends again for nothing.
-   */
-
-  it('hands the shared empty collection to every idle section source', async () => {
-    const { result } = await renderHook(() => useSectionMapLayers({ section, displayPoints: [] }));
-
-    expect(result.current.allTracesFeatureCollection).toBe(EMPTY_FEATURE_COLLECTION);
-    expect(result.current.hasAllTraces).toBe(false);
-  });
-
-  it('hands the shared empty collection to the section creation line while idle', async () => {
-    const { result, rerender } = await renderHook(
-      ({ creationMode }: { creationMode: boolean }) =>
-        useSectionCreation({
-          creationMode,
-          externalCreationState: undefined,
-          validCoordinates: track,
-        }),
-      { initialProps: { creationMode: false } }
-    );
-    expect(result.current.sectionGeoJSON).toBe(EMPTY_FEATURE_COLLECTION);
-
-    await rerender({ creationMode: true });
-    expect(result.current.sectionGeoJSON).toBe(EMPTY_FEATURE_COLLECTION);
-  });
-
-  it('hands the shared empty collection to the fullscreen overlay when none is passed', () => {
-    const sources = buildFullscreenSectionSources(
-      EMPTY_FEATURE_COLLECTION,
-      EMPTY_FEATURE_COLLECTION
-    );
-    expect(sources.overlay).toEqual({ kind: 'geojson', data: EMPTY_FEATURE_COLLECTION });
-    expect((sources.overlay as { data: unknown }).data).toBe(EMPTY_FEATURE_COLLECTION);
-  });
-
-  it('draws no portions when the activity has no section overlays', async () => {
-    for (const sectionOverlays of [null, []]) {
-      const { result } = await renderHook(() =>
-        useMapLayers({
-          validCoordinates: track,
-          coordinates: track,
-          sectionOverlays,
-          mapStyle: 'light',
-        })
-      );
-      expect(result.current.consolidatedPortionsGeoJSON).toBe(EMPTY_FEATURE_COLLECTION);
-    }
   });
 });

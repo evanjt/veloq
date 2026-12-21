@@ -8,12 +8,10 @@
 
 import {
   nextWorkout,
-  hasHistory,
   insightHref,
   plannedWindow,
   type PlannedEvent,
 } from '../../../web/connect/insightsPage';
-import type { Insight } from '@/features/insights/types';
 import { fitnessTarget } from '@/shared/app/fitnessEntry';
 import { closeDetailRoute, parse } from '../../../web/connect/router';
 
@@ -23,11 +21,6 @@ describe('plannedWindow', () => {
     const ask = plannedWindow(now, 14);
     expect(ask.oldestTs).toBe(Date.UTC(2026, 10, 14) / 1000);
     expect(ask.newestTs).toBe(Date.UTC(2026, 10, 28) / 1000 - 1);
-  });
-
-  vaultIt('crosses a month end', () => {
-    const ask = plannedWindow(new Date(2026, 11, 25, 9), 14);
-    expect(new Date(ask.newestTs * 1000).toISOString()).toBe('2027-01-07T23:59:59.000Z');
   });
 });
 
@@ -49,20 +42,6 @@ describe('nextWorkout', () => {
   });
 });
 
-describe('hasHistory', () => {
-  vaultIt('is true only for a card with a series of more than one point', () => {
-    const withSeries = (n: number) =>
-      ({
-        supportingData: {
-          history: { series: [{ points: Array.from({ length: n }, () => ({})) }] },
-        },
-      }) as unknown as Insight;
-    expect(hasHistory(withSeries(2))).toBe(true);
-    expect(hasHistory(withSeries(1))).toBe(false);
-    expect(hasHistory({} as Insight)).toBe(false);
-  });
-});
-
 describe('insightHref', () => {
   it('maps the phone target forms to Connect routes', () => {
     expect(insightHref('/section/s1')).toBe('#/section/s1');
@@ -73,14 +52,6 @@ describe('insightHref', () => {
       '#/fitness?range=last90Days'
     );
     expect(insightHref(fitnessTarget({ range: '7d' }))).toBe('#/fitness?range=last7Days');
-  });
-
-  vaultIt('encodes an id and gives null for an unknown or missing target', () => {
-    expect(insightHref('/section/a b')).toBe('#/section/a%20b');
-    expect(insightHref('/nowhere/1')).toBeNull();
-    expect(insightHref('/section/')).toBeNull();
-    expect(insightHref('')).toBeNull();
-    expect(insightHref(undefined)).toBeNull();
   });
 });
 

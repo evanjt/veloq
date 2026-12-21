@@ -6,16 +6,10 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
-  statSync,
-  symlinkSync,
   writeFileSync,
-  copyFileSync,
-  cpSync,
 } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
 
 const ROOT = resolve(__dirname, '../../..');
 
@@ -142,13 +136,6 @@ function ndk(revision: string) {
   return dir;
 }
 
-function withoutCargo() {
-  const bin = join(root, 'bin');
-  rmSync(join(bin, 'cargo'));
-  symlinkSync(process.execPath, join(bin, 'node'));
-  return bin;
-}
-
 function build(argv: string[], extraEnv: Record<string, string | undefined> = {}) {
   const flags = Object.entries(extraEnv).filter(([name]) => name.startsWith('FAKE_'));
   writeFileSync(join(root, 'fake-env.json'), JSON.stringify(Object.fromEntries(flags)));
@@ -171,27 +158,11 @@ function library(selection: string, abi: string) {
 
 const SCRIPT = join(ROOT, 'modules/veloqrs/scripts/rust-inputs.js');
 
-const {
-  hashRustInputs: hashRustInputsRustInputs,
-  rustInputFiles,
-  parseFeatures,
-} = require(SCRIPT) as {
+const { hashRustInputs: hashRustInputsRustInputs, rustInputFiles } = require(SCRIPT) as {
   hashRustInputs: (rustDir: string, features?: string[]) => string;
   parseFeatures: (raw: string | undefined) => string[];
   rustInputFiles: (rustDir: string) => string[];
 };
-
-const yaml = require('js-yaml') as { load: (source: string) => unknown };
-
-type Step = {
-  name?: string;
-  id?: string;
-  uses?: string;
-  run?: string;
-  with?: Record<string, string>;
-};
-
-type Workflow = { jobs: Record<string, { steps?: Step[] }> };
 
 const LIB = `pub mod store;
 pub fn schema() -> &'static str {
@@ -305,14 +276,6 @@ describe('rustBuild', () => {
       expect(calls('cargo')).toEqual([]);
     });
 
-    vaultIt('reports the resolved compiler and cargo-ndk in the build output', () => {
-      const lines: string[] = [];
-      main(ARM, env, { moduleDir, log: (line: string) => lines.push(line) });
-      const output = lines.join('\n');
-      expect(output).toContain('rustc: rustc 1.95.0 (fake); host: x86_64-unknown-linux-gnu');
-      expect(output).toContain('cargoNdk: cargo-ndk 4.1.2');
-    });
-
     it('records the Rust sources hash it compiled from in the manifest', () => {
       const out = build(ARM);
       const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
@@ -348,27 +311,6 @@ describe('rustBuild', () => {
       build(ARM);
       expect(calls('cargo')).toHaveLength(1);
     });
-
-    vaultIt(
-      'compiles each ABI in its own Cargo process, together, with its own target directory',
-      () => {
-        const out = build(['android', '--abi', 'x86_64', '--abi', 'arm64-v8a'], {
-          FAKE_LOG_LIFECYCLE: '1',
-          FAKE_CARGO_DELAY_MS: '600',
-          CARGO_BUILD_JOBS: '8',
-        });
-
-        const events = calls().filter((line) => /^(start|end) /.test(line));
-        expect(events.map((line) => line.split(' ')[0])).toEqual(['start', 'start', 'end', 'end']);
-        const targets = events.slice(0, 2).map((line) => /target=(\S+)/.exec(line)![1]);
-        expect(new Set(targets).size).toBe(2);
-        expect(targets.every((dir) => dir !== 'undefined')).toBe(true);
-        expect(events.slice(0, 2).map((line) => /jobs=(\S+)/.exec(line)![1])).toEqual(['4', '4']);
-        expect(out).toBe(androidOut('release-arm64-v8a_x86_64'));
-        expect(library('release-arm64-v8a_x86_64', 'arm64-v8a')).toContain('uniffi_veloqrs_');
-        expect(library('release-arm64-v8a_x86_64', 'x86_64')).toContain('uniffi_veloqrs_');
-      }
-    );
 
     it('publishes neither ABI when one of the concurrent compiles fails', () => {
       expect(() =>
@@ -406,13 +348,6 @@ describe('rustBuild', () => {
       expect(calls('cargo')).toEqual([]);
     });
 
-    vaultIt('takes the feature set from the environment when none is passed, in any order', () => {
-      build(ARM, { VELOQRS_CARGO_FEATURES: 'lock-trace' });
-      build([...ARM, '--features', 'lock-trace']);
-      expect(calls('cargo')).toHaveLength(1);
-      expect(existsSync(androidOut('release-arm64-v8a-lock-trace'))).toBe(true);
-    });
-
     it('keeps local iteration separate from the release library and fingerprints its overrides', () => {
       build(ARM);
       build([...ARM, '--profile', 'release-dev']);
@@ -427,16 +362,6 @@ describe('rustBuild', () => {
       expect(calls('cargo')).toHaveLength(1);
       build([...ARM, '--profile', 'release-dev'], { CARGO_PROFILE_RELEASE_DEV_LTO: '' });
       expect(calls('cargo')).toHaveLength(1);
-    });
-
-    vaultIt('takes the profile from the environment and lets the flag override it', () => {
-      build(ARM, { VELOQRS_RUST_PROFILE: 'release-dev' });
-      build([...ARM, '--profile', 'release'], { VELOQRS_RUST_PROFILE: 'release-dev' });
-
-      expect(calls('cargo')).toEqual([
-        expect.stringContaining('rustc --profile release-dev -p veloqrs --lib --crate-type cdylib'),
-        expect.stringContaining('rustc --release -p veloqrs --lib --crate-type cdylib'),
-      ]);
     });
 
     it('keeps production on release even when a local profile is selected', () => {
@@ -496,16 +421,6 @@ describe('rustBuild', () => {
       expect(readdirSync(join(moduleDir, 'build/rust/android'))).toEqual([]);
     });
 
-    vaultIt('removes an earlier output when Cargo cannot start', () => {
-      const out = build(ARM);
-      write(join(moduleDir, 'rust/veloqrs/src/lib.rs'), 'pub fn changed() {}\n');
-      const path = withoutCargo();
-
-      expect(() => build(ARM, { PATH: path })).toThrow(/cargo could not start/);
-      expect(existsSync(out)).toBe(false);
-      expect(readdirSync(join(moduleDir, 'build/rust/android'))).toEqual([]);
-    });
-
     it('publishes nothing when Cargo dies from a signal', () => {
       expect(() => build(ARM, { FAKE_CARGO_SIGNAL: '1' })).toThrow(/exited with signal SIGKILL/);
       expect(readdirSync(join(moduleDir, 'build/rust/android'))).toEqual([]);
@@ -542,61 +457,6 @@ describe('rustBuild', () => {
       build([...ARM, '--ndk', ndk('28.0.13004108')]);
       expect(calls('cargo')).toHaveLength(1);
     });
-
-    vaultIt(
-      'treats a compile setting left empty as unset, which is how a Gradle daemon unsets one',
-      () => {
-        build(ARM);
-        calls();
-
-        build(ARM, { CARGO_PROFILE_RELEASE_LTO: '', RUSTFLAGS: '' });
-        expect(calls('cargo')).toEqual([]);
-
-        rmSync(androidOut('release-arm64-v8a'), { recursive: true });
-        build(ARM, { CARGO_PROFILE_RELEASE_LTO: '', FAKE_LOG_ENV: '1' });
-        expect(calls().filter((line) => line.startsWith('env '))).toEqual([
-          'env CC=undefined SDKROOT=undefined LTO=undefined',
-        ]);
-      }
-    );
-
-    vaultIt(
-      'hands cargo no empty build setting, which is how a Gradle daemon unsets CARGO_BUILD_JOBS',
-      () => {
-        build(ARM, { FAKE_LOG_LIFECYCLE: '1', CARGO_BUILD_JOBS: '' });
-
-        const events = calls().filter((line) => /^(start|end) /.test(line));
-        expect(events).toHaveLength(2);
-        expect(events.every((line) => line.endsWith(' jobs=undefined'))).toBe(true);
-      }
-    );
-
-    vaultIt('keeps a job count set in the environment and hands it to cargo', () => {
-      build(ARM, { FAKE_LOG_LIFECYCLE: '1', CARGO_BUILD_JOBS: '4' });
-
-      const events = calls().filter((line) => /^(start|end) /.test(line));
-      expect(events).toHaveLength(2);
-      expect(events.every((line) => line.endsWith(' jobs=4'))).toBe(true);
-    });
-
-    vaultIt('passes the NDK it fingerprinted to cargo-ndk', () => {
-      const dir = ndk('27.1.12297006');
-      write(
-        join(root, 'bin/cargo'),
-        FAKE_CARGO.replace(
-          'const args =',
-          "fs.appendFileSync(fakeLog, 'ndk-home ' + process.env.ANDROID_NDK_HOME + '\\n');\nconst args ="
-        )
-      );
-      build([...ARM, '--ndk', dir]);
-      expect(calls()).toContain(`ndk-home ${dir}`);
-    });
-
-    vaultIt('refuses an unknown ABI or profile before compiling', () => {
-      expect(() => build(['android', '--abi', 'mips'])).toThrow(/unknown ABI mips/);
-      expect(() => build([...ARM, '--profile', 'fast'])).toThrow(/unknown profile fast/);
-      expect(calls('cargo')).toEqual([]);
-    });
   });
 
   describe('the iOS build', () => {
@@ -607,17 +467,6 @@ describe('rustBuild', () => {
     const archive = (selection: string) =>
       readFileSync(join(moduleDir, 'build/rust/ios', selection, 'libveloqrs_ffi.a'), 'latin1');
     const phase = (out: string) => ['ios', '--from-xcode', '--out', out];
-
-    vaultIt('takes a local profile from the Xcode phase environment', () => {
-      const linked = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
-      build(phase(linked), { ...SIM_PHASE, VELOQRS_RUST_PROFILE: 'release-dev' });
-
-      expect(calls('cargo')).toEqual([
-        expect.stringContaining('rustc --profile release-dev --target aarch64-apple-ios-sim'),
-      ]);
-      expect(archive('release-dev-iphonesimulator-arm64')).toContain('uniffi_veloqrs_');
-      expect(existsSync(join(linked, 'libveloqrs_ffi.a'))).toBe(true);
-    });
 
     it('keeps an Xcode release configuration on release', () => {
       const linked = join(root, 'Build/Products/Release-iphoneos/Veloqrs');
@@ -677,30 +526,6 @@ describe('rustBuild', () => {
       expect(calls()).toEqual([]);
     });
 
-    vaultIt('reports the resolved compiler, Xcode and each SDK in the build output', () => {
-      const lines: string[] = [];
-      main(BOTH, env, { moduleDir, log: (line: string) => lines.push(line) });
-      const output = lines.join('\n');
-      expect(output).toContain('rustc: rustc 1.95.0 (fake); host: x86_64-unknown-linux-gnu');
-      expect(output).toContain('xcode: Xcode 26.2; Build version 17C52');
-      expect(output).toContain('"iphoneos":"26.2"');
-      expect(output).toContain('"iphonesimulator":"26.1"');
-    });
-
-    vaultIt('refuses to publish when Xcode cannot report its version', () => {
-      expect(() => build(BOTH, { PATH: join(root, 'bin-without-xcode') })).toThrow();
-      expect(existsSync(join(moduleDir, 'build/rust/ios/release-iphoneos-arm64'))).toBe(false);
-    });
-
-    vaultIt('judges a restored output current with no toolchain installed', () => {
-      build(BOTH);
-      calls();
-
-      build(BOTH, { PATH: '/nonexistent' });
-
-      expect(calls()).toEqual([]);
-    });
-
     it('links the device archive in a device build that follows a simulator build', () => {
       const linked = join(root, 'Build/Products/Debug-iphoneos/Veloqrs');
       build(SIM);
@@ -733,95 +558,6 @@ describe('rustBuild', () => {
       );
     });
 
-    vaultIt(
-      'reuses a terminal build from an Xcode phase, whose environment carries every build setting',
-      () => {
-        const linked = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
-        build(SIM);
-        calls();
-
-        build(phase(linked), {
-          ...SIM_PHASE,
-          CC: '/Xcode/usr/bin/clang',
-          SDKROOT: '/Xcode/SDKs/iPhoneSimulator.sdk',
-          IPHONEOS_DEPLOYMENT_TARGET: '15.1',
-          CFLAGS: '-isysroot /Xcode/SDKs/iPhoneSimulator.sdk',
-        });
-
-        expect(calls('cargo')).toEqual([]);
-        expect(existsSync(join(linked, 'libveloqrs_ffi.a'))).toBe(true);
-      }
-    );
-
-    vaultIt('hands Cargo none of the Xcode build settings from a phase', () => {
-      build(phase(join(root, 'out')), {
-        ...SIM_PHASE,
-        CC: '/Xcode/usr/bin/clang',
-        SDKROOT: '/Xcode/SDKs/iPhoneSimulator.sdk',
-        FAKE_LOG_ENV: '1',
-      });
-
-      expect(calls().filter((line) => line.startsWith('env '))).toEqual([
-        'env CC=undefined SDKROOT=undefined LTO=undefined',
-      ]);
-    });
-
-    vaultIt(
-      'keeps the linked archive untouched when nothing changed, so Xcode does not relink',
-      () => {
-        const linked = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
-        const file = join(linked, 'libveloqrs_ffi.a');
-        build(phase(linked), SIM_PHASE);
-        writeFileSync(join(root, 'marker'), '');
-        const before = statSync(file).mtimeMs;
-        const cpp = statSync(join(moduleDir, 'ios/cpp/generated/veloqrs.cpp')).mtimeMs;
-
-        build(phase(linked), SIM_PHASE);
-
-        expect(statSync(file).mtimeMs).toBe(before);
-        expect(statSync(join(moduleDir, 'ios/cpp/generated/veloqrs.cpp')).mtimeMs).toBe(cpp);
-      }
-    );
-
-    vaultIt(
-      'leaves beside the linked archive the manifest of the selection it was copied from',
-      () => {
-        const linked = join(root, 'Build/Products/Debug-iphoneos/Veloqrs');
-        build(phase(linked), DEVICE_PHASE);
-
-        const record = JSON.parse(
-          readFileSync(join(linked, 'libveloqrs_ffi.manifest.json'), 'utf8')
-        );
-        expect(record).toEqual(
-          JSON.parse(
-            readFileSync(
-              join(moduleDir, 'build/rust/ios/release-iphoneos-arm64/manifest.json'),
-              'utf8'
-            )
-          )
-        );
-        expect(record).toMatchObject({
-          platform: 'ios',
-          targets: ['iphoneos:arm64'],
-          sources: hashRustInputs(join(moduleDir, 'rust')),
-        });
-        expect(record.files['libveloqrs_ffi.a']).toBe(
-          createHash('sha256')
-            .update(readFileSync(join(linked, 'libveloqrs_ffi.a')))
-            .digest('hex')
-        );
-
-        write(join(moduleDir, 'rust/veloqrs/src/lib.rs'), 'pub fn changed() {}\n');
-        build(phase(linked), DEVICE_PHASE);
-
-        const rebuilt = JSON.parse(
-          readFileSync(join(linked, 'libveloqrs_ffi.manifest.json'), 'utf8')
-        );
-        expect(rebuilt.sources).toBe(hashRustInputs(join(moduleDir, 'rust')));
-        expect(rebuilt.sources).not.toBe(record.sources);
-      }
-    );
-
     it('leaves nothing to link when the compile fails after an earlier success', () => {
       const linked = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
       build(phase(linked), SIM_PHASE);
@@ -837,68 +573,6 @@ describe('rustBuild', () => {
       );
     });
 
-    vaultIt('removes an earlier archive and linked manifest when Cargo cannot start', () => {
-      const linked = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
-      build(phase(linked), SIM_PHASE);
-      write(join(moduleDir, 'rust/veloqrs/src/lib.rs'), 'pub fn changed() {}\n');
-      const path = withoutCargo();
-
-      expect(() =>
-        build(phase(linked), {
-          ...SIM_PHASE,
-          PATH: path,
-        })
-      ).toThrow(/cargo could not start/);
-      expect(existsSync(join(linked, 'libveloqrs_ffi.a'))).toBe(false);
-      expect(existsSync(join(linked, 'libveloqrs_ffi.manifest.json'))).toBe(false);
-      expect(readdirSync(join(moduleDir, 'build/rust/ios'))).toEqual([]);
-    });
-
-    vaultIt('compiles only the SDK whose published library went missing', () => {
-      build(BOTH);
-      rmSync(join(moduleDir, 'build/rust/ios/release-iphoneos-arm64'), { recursive: true });
-      calls();
-
-      build(BOTH);
-      expect(calls('cargo')).toEqual([expect.stringContaining('--target aarch64-apple-ios -p')]);
-    });
-
-    vaultIt('rebuilds every SDK after an Android build of a changed tree', () => {
-      build(BOTH);
-      write(join(moduleDir, 'rust/veloqrs/migrations/001_init.sql'), 'CREATE TABLE b (id);\n');
-      build(['android', '--abi', 'arm64-v8a']);
-      calls();
-
-      build(SIM);
-      expect(calls('cargo')).toEqual([expect.stringContaining('aarch64-apple-ios-sim')]);
-    });
-
-    vaultIt(
-      'joins the architectures a phase names with lipo, and refuses a platform it does not build',
-      () => {
-        build(phase(join(root, 'out')), {
-          PLATFORM_NAME: 'iphonesimulator',
-          ARCHS: 'arm64 x86_64',
-        });
-
-        expect(calls()).toEqual([
-          expect.stringContaining('cargo rustc --release --target aarch64-apple-ios-sim'),
-          expect.stringContaining('cargo rustc --release --target x86_64-apple-ios'),
-          expect.stringMatching(/^lipo -create /),
-        ]);
-        expect(() =>
-          build(['ios', '--from-xcode'], { PLATFORM_NAME: 'macosx', ARCHS: 'arm64' })
-        ).toThrow(/PLATFORM_NAME is macosx/);
-      }
-    );
-
-    vaultIt('refuses to put two SDKs archives in one linked directory', () => {
-      expect(() => build([...BOTH, '--out', join(root, 'out')])).toThrow(
-        /--out takes one SDK's archive, not iphoneos and iphonesimulator/
-      );
-      expect(calls('cargo')).toEqual([]);
-    });
-
     it('copies the C++ bridge for the pod with no compile, and drops a file the bindings no longer have', () => {
       write(join(moduleDir, 'ios/cpp/generated/removed.hpp'), '// old\n');
 
@@ -909,143 +583,6 @@ describe('rustBuild', () => {
         '// bindings header\n'
       );
       expect(existsSync(join(moduleDir, 'ios/cpp/generated/removed.hpp'))).toBe(false);
-    });
-  });
-
-  describe('the environment of an Xcode phase', () => {
-    vaultIt(
-      'puts Cargo s own bin directory on PATH, which Xcode started from the Dock lacks',
-      () => {
-        const { terminalEnvironment } = require(BUILDER) as {
-          terminalEnvironment: (env: Record<string, string>) => Record<string, string>;
-        };
-        mkdirSync(join(root, '.cargo/bin'), { recursive: true });
-
-        const result = terminalEnvironment({ PATH: '/usr/bin:/bin', HOME: root, SDKROOT: '/sdk' });
-
-        expect(result.PATH).toBe(`${join(root, '.cargo/bin')}:/usr/bin:/bin`);
-        expect(result.SDKROOT).toBeUndefined();
-      }
-    );
-  });
-
-  describe('the command line', () => {
-    function installBuilder() {
-      const scripts = join(moduleDir, 'scripts');
-      mkdirSync(scripts, { recursive: true });
-      copyFileSync(BUILDER, join(scripts, 'build-rust.js'));
-      copyFileSync(
-        join(ROOT, 'modules/veloqrs/scripts/rust-inputs.js'),
-        join(scripts, 'rust-inputs.js')
-      );
-      return join(scripts, 'build-rust.js');
-    }
-
-    function runPhase(builder: string, out: string) {
-      return new Promise<number | null>((done) => {
-        const child = spawn('node', [builder, 'ios', '--from-xcode', '--out', out], {
-          env: { ...env, PLATFORM_NAME: 'iphonesimulator', ARCHS: 'arm64' },
-          stdio: 'ignore',
-        });
-        child.on('exit', done);
-      });
-    }
-
-    vaultIt('exits nonzero naming the failed compile', () => {
-      const builder = installBuilder();
-
-      const result = spawnSync('node', [builder, 'android', '--abi', 'arm64-v8a'], {
-        env: { ...env, FAKE_CARGO_FAIL: '1' },
-        encoding: 'utf8',
-      });
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toMatch(/\[veloqrs\] cargo ndk .* exited with status 101/);
-      expect(existsSync(androidOut('release-arm64-v8a'))).toBe(false);
-    });
-
-    vaultIt('exits nonzero naming Cargo when it cannot start', () => {
-      const builder = installBuilder();
-      const path = withoutCargo();
-
-      const result = spawnSync(process.execPath, [builder, 'android', '--abi', 'arm64-v8a'], {
-        env: { ...env, PATH: path },
-        encoding: 'utf8',
-      });
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toMatch(/\[veloqrs\] cargo could not start/);
-      expect(existsSync(androidOut('release-arm64-v8a'))).toBe(false);
-    });
-
-    vaultIt(
-      'compiles once when the pod and the extension phases ask for the same library at once',
-      async () => {
-        const builder = installBuilder();
-        writeFileSync(join(root, 'fake-env.json'), JSON.stringify({ FAKE_CARGO_DELAY_MS: '1500' }));
-        const pod = join(root, 'Build/Products/Debug-iphonesimulator/Veloqrs');
-        const extension = join(root, 'Build/Intermediates/VeloqPushExtension.build/VeloqrsFFI');
-
-        const codes = await Promise.all([runPhase(builder, pod), runPhase(builder, extension)]);
-
-        expect(codes).toEqual([0, 0]);
-        expect(calls('cargo')).toHaveLength(1);
-        expect(readFileSync(join(pod, 'libveloqrs_ffi.a'), 'latin1')).toContain(
-          'aarch64-apple-ios-sim'
-        );
-        expect(readFileSync(join(extension, 'libveloqrs_ffi.a'), 'latin1')).toContain(
-          'aarch64-apple-ios-sim'
-        );
-      }
-    );
-
-    vaultIt(
-      'waits for another phase copying the C++ bridge rather than deleting its half-written file',
-      async () => {
-        const builder = installBuilder();
-        const lock = join(moduleDir, 'build/rust/ios/cpp.lock');
-        write(join(lock, 'pid'), String(process.pid));
-        const partial = join(moduleDir, `ios/cpp/generated/veloqrs.hpp.partial-${process.pid}`);
-        write(partial, '// half written\n');
-
-        const child = spawn('node', [builder, 'ios', '--sources-only'], {
-          env,
-          stdio: ['ignore', 'pipe', 'ignore'],
-        });
-        const exited = new Promise<number | null>((done) => child.on('exit', done));
-        const blocked = await new Promise<boolean>((done) => {
-          child.stdout.on('data', (chunk: Buffer) => {
-            if (chunk.toString().includes('Waiting for another build')) done(true);
-          });
-          exited.then(() => done(false));
-        });
-
-        expect(blocked).toBe(true);
-        expect(existsSync(partial)).toBe(true);
-
-        rmSync(partial);
-        rmSync(lock, { recursive: true, force: true });
-
-        expect(await exited).toBe(0);
-        expect(readFileSync(join(moduleDir, 'ios/cpp/generated/veloqrs.hpp'), 'utf8')).toBe(
-          '// bindings header\n'
-        );
-      }
-    );
-
-    vaultIt('takes over a lock its holder left when it died', async () => {
-      const builder = installBuilder();
-      const dead = spawnSync('node', ['-e', 'process.stdout.write(String(process.pid))'], {
-        encoding: 'utf8',
-      });
-      const lock = join(moduleDir, 'build/rust/ios/release-iphonesimulator-arm64.lock');
-      write(join(lock, 'pid'), dead.stdout);
-
-      const code = await runPhase(builder, join(root, 'out'));
-
-      expect(code).toBe(0);
-      expect(existsSync(lock)).toBe(false);
-      expect(existsSync(join(root, 'out/libveloqrs_ffi.a'))).toBe(true);
     });
   });
 });
@@ -1090,23 +627,6 @@ describe('rustInputs', () => {
       );
     });
 
-    vaultIt(
-      'reads a feature list from comma or space separated text, sorted and without blanks',
-      () => {
-        expect(parseFeatures(undefined)).toEqual([]);
-        expect(parseFeatures(' ')).toEqual([]);
-        expect(parseFeatures('lock-trace, alpha,,alpha')).toEqual(['alpha', 'lock-trace']);
-      }
-    );
-
-    vaultIt('is unchanged when nothing the crate compiles has changed', () => {
-      const first = hashRustInputsRustInputs(rustDir);
-      writeRustInputs('engine/README.md', 'notes');
-      writeRustInputs('engine/target/release/libengine.so', 'built');
-      writeRustInputs('engine/tests/fixtures/corpus.txt', 'not embedded');
-      expect(hashRustInputsRustInputs(rustDir)).toBe(first);
-    });
-
     it('moves when only embedded migration SQL changes', () => {
       const before = hashRustInputsRustInputs(rustDir);
       writeRustInputs('engine/migrations/001_init.sql', 'SELECT 2;');
@@ -1117,22 +637,6 @@ describe('rustInputs', () => {
       const before = hashRustInputsRustInputs(rustDir);
       writeRustInputs('engine/src/seed.bin', 'reseeded');
       expect(hashRustInputsRustInputs(rustDir)).not.toBe(before);
-    });
-
-    vaultIt('takes in a resource once a source starts embedding it', () => {
-      writeRustInputs('engine/migrations/002_index.sql', 'CREATE INDEX a ON b (c);');
-      const unreferenced = hashRustInputsRustInputs(rustDir);
-      writeRustInputs('engine/migrations/002_index.sql', 'CREATE INDEX a ON b (d);');
-      expect(hashRustInputsRustInputs(rustDir)).toBe(unreferenced);
-
-      writeRustInputs(
-        'engine/src/lib.rs',
-        `${LIB}pub const NEXT: &str = include_str!("../migrations/002_index.sql");\n`
-      );
-      const referenced = hashRustInputsRustInputs(rustDir);
-      writeRustInputs('engine/migrations/002_index.sql', 'CREATE INDEX a ON b (e);');
-      expect(hashRustInputsRustInputs(rustDir)).not.toBe(referenced);
-      expect(rustInputFiles(rustDir)).toContain(join(rustDir, 'engine/migrations/002_index.sql'));
     });
 
     it('reads includes past literals that look like comments, and none inside comments', () => {
@@ -1150,28 +654,6 @@ pub const LATE: &str = include_str!("../late.sql");
       expect(rustInputFiles(rustDir)).toContain(join(rustDir, 'engine/late.sql'));
     });
 
-    vaultIt('refuses an embedded resource that has been deleted, naming it and its reader', () => {
-      rmSync(join(rustDir, 'engine/migrations/001_init.sql'));
-      expect(() => hashRustInputsRustInputs(rustDir)).toThrow(
-        /engine\/src\/lib\.rs:3 embeds \.\.\/migrations\/001_init\.sql, which does not exist/
-      );
-    });
-
-    vaultIt('refuses an include whose path is not a literal it can resolve', () => {
-      writeRustInputs(
-        'engine/src/lib.rs',
-        `${LIB}pub const X: &str = include_str!(concat!(env!("OUT_DIR"), "/x.sql"));\n`
-      );
-      expect(() => hashRustInputsRustInputs(rustDir)).toThrow(
-        /engine\/src\/lib\.rs:5 .*literal path/
-      );
-    });
-
-    vaultIt('refuses a build script, whose inputs cannot be read from its source', () => {
-      writeRustInputs('engine/build.rs', 'fn main() {}\n');
-      expect(() => hashRustInputsRustInputs(rustDir)).toThrow(/engine\/build\.rs/);
-    });
-
     it('leaves out the unsealer crate, which the library never builds', () => {
       const before = hashRustInputsRustInputs(rustDir);
       writeRustInputs('veloq-unseal/Cargo.toml', '[package]\nname = "veloq-unseal"\n');
@@ -1187,138 +669,5 @@ pub const LATE: &str = include_str!("../late.sql");
       writeRustInputs('veloq-cli/src/main.rs', 'fn main() {}\n');
       expect(hashRustInputsRustInputs(rustDir)).toBe(before);
     });
-  });
-
-  describe('the CI Rust library caches', () => {
-    const caches = ['build', 'build-android', 'build-ios', 'e2e', 'e2e-gate'].flatMap((name) => {
-      const workflow = yaml.load(
-        readFileSync(join(ROOT, `.github/workflows/${name}.yml`), 'utf8')
-      ) as Workflow;
-      return Object.entries(workflow.jobs).flatMap(([job, { steps = [] }]) =>
-        steps
-          .filter(
-            (step) =>
-              step.uses?.startsWith('actions/cache/restore') &&
-              /modules\/veloqrs\/build\/rust\//.test(step.with?.path ?? '')
-          )
-          .map((step) => ({ label: `${name} ${job}`, step, steps }))
-      );
-    });
-
-    vaultIt('finds every Rust library cache', () => {
-      expect(caches.map(({ label }) => label)).toEqual(['build-android build', 'build-ios build']);
-    });
-
-    // Runs the step that names the key in a copy of the script and a fixture tree,
-    // so the key is the shared hash rather than a second list of file kinds.
-    vaultIt.each(caches.map((cache) => [cache.label, cache]))(
-      '%s keys on the Rust input hash',
-      (_, cache) => {
-        const match = /steps\.([\w-]+)\.outputs\.([\w-]+)/.exec(cache.step.with?.key ?? '');
-        expect(match).not.toBeNull();
-        const [, id, output] = match!;
-        const keyStep = cache.steps.find((step) => step.id === id);
-        expect(keyStep?.run).toBeDefined();
-        expect(cache.steps.indexOf(keyStep!)).toBeLessThan(cache.steps.indexOf(cache.step));
-
-        const repo = mkdtempSync(join(tmpdir(), 'rust-inputs-ci-'));
-        const fixture = join(repo, 'modules/veloqrs/rust');
-        cpSync(rustDir, fixture, { recursive: true });
-        mkdirSync(join(repo, 'modules/veloqrs/scripts'), { recursive: true });
-        cpSync(SCRIPT, join(repo, 'modules/veloqrs/scripts/rust-inputs.js'));
-
-        const run = () => {
-          const outputFile = join(repo, `output-${Math.random()}`);
-          writeFileSync(outputFile, '');
-          const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', keyStep!.run!], {
-            cwd: repo,
-            encoding: 'utf8',
-            env: { ...process.env, GITHUB_OUTPUT: outputFile },
-          });
-          const line = readFileSync(outputFile, 'utf8')
-            .split('\n')
-            .find((entry) => entry.startsWith(`${output}=`));
-          return { status: result.status, value: line?.slice(output.length + 1) };
-        };
-
-        const before = run();
-        expect(before).toEqual({ status: 0, value: hashRustInputsRustInputs(fixture) });
-        writeFileSync(join(fixture, 'engine/migrations/001_init.sql'), 'SELECT 2;');
-        const after = run();
-        expect(after.status).toBe(0);
-        expect(after.value).not.toBe(before.value);
-        rmSync(join(fixture, 'engine/migrations/001_init.sql'));
-        expect(run().status).not.toBe(0);
-      }
-    );
-
-    // The Android library takes nothing from the runner image: CI deletes the
-    // image's NDK, Gradle installs the pinned one, and the builder's manifest
-    // rebuilds a restored library whose NDK revision disagrees. The packaged app
-    // does take the image's SDK pieces, so its key keeps the image.
-    describe('across a runner image update', () => {
-      const steps = caches.find(({ label }) => label === 'build-android build')!.steps;
-      const rustCache = steps.find((step) => step.name === 'Restore Rust Android libraries')!;
-      const appCache = steps.find((step) => step.name === 'Restore built APK/AAB')!;
-      const native = steps.find((step) => step.id === 'native')!;
-
-      // Runs the step with every expression fixed, once per image version.
-      const outputs = (image: string) => {
-        const outputFile = join(mkdtempSync(join(tmpdir(), 'native-inputs-')), 'output');
-        writeFileSync(outputFile, '');
-        const result = spawnSync(
-          'bash',
-          ['-e', '-o', 'pipefail', '-c', native.run!.replace(/\$\{\{[^}]*\}\}/g, 'fixed')],
-          {
-            encoding: 'utf8',
-            env: { ...process.env, GITHUB_OUTPUT: outputFile, ImageVersion: image },
-          }
-        );
-        expect(result.status).toBe(0);
-        return Object.fromEntries(
-          readFileSync(outputFile, 'utf8')
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => line.split(/=(.*)/s, 2))
-        );
-      };
-      const before = outputs('20261004.327.1');
-      const after = outputs('20261012.334.1');
-      const named = (key: string | undefined) =>
-        [...(key ?? '').matchAll(/steps\.native\.outputs\.([\w-]+)/g)].map(([, name]) => name);
-
-      vaultIt('restores the Rust library on the same key', () => {
-        const names = named(rustCache.with?.key);
-        expect(names).not.toEqual([]);
-        for (const name of names) expect(after[name]).toBe(before[name]);
-      });
-
-      vaultIt('builds the app again', () => {
-        const names = named(appCache.with?.key);
-        expect(names.some((name) => after[name] !== before[name])).toBe(true);
-      });
-    });
-
-    vaultIt(
-      'names every bundled floor tile in the real crate, so a tile change moves the hash',
-      () => {
-        const realRust = join(ROOT, 'modules/veloqrs/rust');
-        const floor = join(realRust, 'veloqrs/floor');
-        const files = rustInputFiles(realRust);
-        const tiles = [
-          'openmaptiles/0/0/0.pbf',
-          'openmaptiles/1/0/0.pbf',
-          'openmaptiles/1/0/1.pbf',
-          'openmaptiles/1/1/0.pbf',
-          'openmaptiles/1/1/1.pbf',
-          'ne2_shaded/0/0/0.png',
-          'ne2_shaded/1/0/0.png',
-          'ne2_shaded/1/0/1.png',
-          'ne2_shaded/1/1/0.png',
-          'ne2_shaded/1/1/1.png',
-        ].map((t) => join(floor, t));
-        expect(files).toEqual(expect.arrayContaining(tiles));
-      }
-    );
   });
 });

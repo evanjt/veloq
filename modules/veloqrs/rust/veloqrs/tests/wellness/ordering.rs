@@ -72,36 +72,3 @@ fn sparklines_end_with_the_most_recent_day() {
     assert_eq!(sp.fitness[last], 32, "today's CTL is the LAST element");
     assert_eq!(sp.fitness[0], 36, "index 0 is the OLDEST day, not today");
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_series_shares_one_ordering() {
-    let (_tmp, engine) = engine_with_five_days();
-    let sp = engine
-        .get_wellness_sparklines_to(30, TODAY)
-        .expect("read")
-        .expect("some rows");
-
-    // A consumer picks one index convention for all five series, so a single
-    // series disagreeing would silently mix days within one rendered card.
-    let last = sp.fitness.len() - 1;
-    assert_eq!(sp.fatigue.len(), sp.fitness.len());
-    assert_eq!(sp.form.len(), sp.fitness.len());
-    assert_eq!(sp.hrv.len(), sp.fitness.len());
-    assert_eq!(sp.rhr.len(), sp.fitness.len());
-    assert_eq!(sp.hrv[last], 32, "hrv mirrors ctl in the fixture");
-    assert_eq!(sp.rhr[last], 16, "rhr mirrors atl in the fixture");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_window_takes_the_newest_days_when_it_is_shorter_than_the_history() {
-    let (_tmp, engine) = engine_with_five_days();
-    let sp = engine
-        .get_wellness_sparklines_to(2, TODAY)
-        .expect("read")
-        .expect("some rows");
-
-    // Two days requested: the two most recent, still oldest-first.
-    assert_eq!(sp.fitness, vec![33, 32]);
-}

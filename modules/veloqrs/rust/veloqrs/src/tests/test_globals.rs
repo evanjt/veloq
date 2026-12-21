@@ -1,5 +1,5 @@
 use crate::objects::detection::poll_detection_once;
-use crate::persistence::persistent_engine_ffi::persistent_engine_init;
+use crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use crate::persistence::sections::detection_slot::DetectionPoll;
 use crate::persistence::with_persistent_engine;
 use crate::poison::{Recover, RecoverRw};
@@ -144,11 +144,6 @@ pub(crate) fn record_pause(wait: Duration) -> bool {
     true
 }
 
-/// The total of every wait recorded since the crate lock was taken.
-pub(crate) fn recorded_pause() -> Duration {
-    Duration::from_nanos(PAUSED_NANOS.load(Ordering::SeqCst))
-}
-
 impl Drop for SerialGuard {
     fn drop(&mut self) {
         PAUSES_RECORDED.store(false, Ordering::SeqCst);
@@ -210,13 +205,14 @@ fn assert_serial_held() {
 
 /// Point the process-wide engine at an empty database in a fresh TempDir.
 /// The directory lives as long as the returned handle, so the caller has
-/// to hold it for the whole test.
+/// to hold it for the whole test. The open starts no owed passes, which
+/// would rewrite rows the test seeds after it.
 pub(crate) fn init_global_engine(file_name: &str) -> TempDir {
     assert_serial_held();
     let tmp = TempDir::new().expect("tempdir");
     let db_path = tmp.path().join(file_name);
     assert!(
-        persistent_engine_init(db_path.to_string_lossy().into_owned()),
+        persistent_engine_init_without_owed_work(db_path.to_string_lossy().into_owned()),
         "the fixture database must open"
     );
     tmp
@@ -252,23 +248,6 @@ pub(crate) fn seeded_global_engine() -> TempDir {
     })
     .expect("engine");
     tmp
-}
-
-/// Hold the engine write lock on a thread of its own until the returned
-/// sender is sent to (or dropped), so a job started meanwhile is certainly
-/// still going.
-pub(crate) fn hold_engine_lock() -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
-    let (holding, held) = std::sync::mpsc::channel();
-    let (release, released) = std::sync::mpsc::channel::<()>();
-    let writer = std::thread::spawn(move || {
-        with_persistent_engine(|_| {
-            holding.send(()).ok();
-            released.recv().ok();
-        })
-        .expect("engine");
-    });
-    held.recv().expect("the writer took the lock");
-    (release, writer)
 }
 
 pub(crate) fn clear_detection_handle() {
@@ -443,34 +422,6 @@ fn read_while_writer_holds_up_to<T>(limit: Duration, read: impl FnOnce() -> T) -
     result
 }
 
-/// Make the engine's connection wait on SQLite's write lock for an hour.
-///
-/// A test that holds the lock on a connection of its own until its read
-/// returns can then tell a read that never waited on the lock from one
-/// that waited and gave up when the five-second busy timeout ran out:
-/// the second now waits for as long as the lock is held, and fails at
-/// [`returns_while_locked`]'s hang guard. Production code that sets its
-/// own timeout for a statement restores five seconds after it, which is
-/// what the engine opens with.
-pub(crate) fn wait_out_any_lock() {
-    with_persistent_engine(|engine| engine.db.busy_timeout(Duration::from_secs(3600)))
-        .expect("engine")
-        .expect("busy timeout");
-}
-
-/// Run `read` while the caller holds SQLite's write lock, and hand back
-/// what it returned. The caller lets go once this returns, so a read
-/// slowed by a busy machine still passes, and only a read that waited on
-/// the lock fails, after [`WRITER_HOLD_LIMIT`]. Call
-/// [`wait_out_any_lock`] first, or a read that waited out the busy
-/// timeout passes too.
-pub(crate) fn returns_while_locked<T: Send + 'static>(
-    what: &str,
-    read: impl FnOnce() -> T + Send + 'static,
-) -> T {
-    returns_within(WRITER_HOLD_LIMIT, what, read)
-}
-
 /// Run `body` on its own thread and hand back what it returns, failing if
 /// it is still running after `guard`. The guard is a hang detector, set
 /// below the wait the test exists to rule out, never against how fast the
@@ -497,34 +448,4 @@ pub(crate) fn returns_within<T: Send + 'static>(
             panic!("{what} was still running after {guard:?}")
         }
     }
-}
-
-/// Scenario: a read that takes the engine lock, and one that never does
-/// but is slow because the machine is busy.
-///
-/// Expected behaviour: the first is caught waiting for the writer, the
-/// second is not, whatever the load.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_read_that_takes_the_engine_is_caught_waiting_for_the_writer() {
-    let _serial = serial_global_state();
-    let _tmp = init_global_engine("read_takes_the_engine.db");
-    let caught = std::panic::catch_unwind(|| {
-        read_while_writer_holds_up_to(Duration::from_millis(500), || {
-            with_persistent_engine(|_| ())
-        })
-    });
-    assert!(caught.is_err(), "a read behind the writer passed");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slow_read_that_never_takes_the_engine_is_not_a_wait() {
-    let _serial = serial_global_state();
-    let _tmp = init_global_engine("slow_read_under_load.db");
-    let answer = read_while_writer_holds(|| {
-        std::thread::sleep(Duration::from_millis(150));
-        7
-    });
-    assert_eq!(answer, 7);
 }

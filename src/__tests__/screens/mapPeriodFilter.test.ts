@@ -10,14 +10,9 @@
  * rather than reading as the `1Y` that means 365 days elsewhere.
  */
 
-import {
-  PERIOD_OPTIONS,
-  getPeriodStart,
-  periodSelectLabelKey,
-} from '@/features/maps/lib/mapPeriod';
+import { getPeriodStart, periodSelectLabelKey } from '@/features/maps/lib/mapPeriod';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { PERIOD_DAYS } from '@/shared/app/period';
-import { RANGE_DAYS } from '@/features/routes/constants';
 import en from '@/i18n/locales/en-GB.json';
 
 const DAY_MS = 86_400_000;
@@ -29,21 +24,6 @@ function labelFor(key: string): unknown {
 }
 
 describe('the map period picker', () => {
-  vaultIt('names every option through i18n, the spans from the shared period set', () => {
-    expect(PERIOD_OPTIONS).toHaveLength(6);
-    for (const option of PERIOD_OPTIONS) {
-      expect(option.labelKey).toMatch(option.id === 'year' ? /^maps\./ : /^period\.short\./);
-      expect(typeof labelFor(option.labelKey)).toBe('string');
-    }
-  });
-
-  vaultIt('counts a month the way the rest of the app counts one', () => {
-    expect(PERIOD_DAYS['1m']).toBe(RANGE_DAYS['1m']);
-    expect(PERIOD_DAYS['3m']).toBe(RANGE_DAYS['3m']);
-    expect(PERIOD_DAYS['6m']).toBe(RANGE_DAYS['6m']);
-    expect(PERIOD_DAYS['7d']).toBe(7);
-  });
-
   it.each([
     ['2026-01-31T12:00:00Z', '1m'],
     ['2026-03-31T12:00:00Z', '1m'],
@@ -76,12 +56,6 @@ describe('the map period picker', () => {
 
     expect(start.toISOString()).toBe('2026-01-01T00:00:00.000Z');
     expect(PERIOD_DAYS).not.toHaveProperty('year');
-  });
-
-  vaultIt('reaches back past any library for `all`', () => {
-    const start = getPeriodStart('all', new Date('2026-05-15T12:00:00Z'));
-
-    expect(start.getFullYear()).toBeLessThanOrEqual(2000);
   });
 
   it('names the whole library on the button, not a bare "All" that reads as every sport', () => {

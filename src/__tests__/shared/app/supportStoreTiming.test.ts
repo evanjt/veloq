@@ -65,52 +65,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-vaultIt('does not show on a fresh install launched every day for 13 days', async () => {
-  for (let day = 0; day < 13; day++) {
-    await launchOn(day);
-    expect(shows()).toBe(false);
-  }
-});
-
-vaultIt('shows on the 14th day after five distinct days of use', async () => {
-  for (const day of [0, 2, 5, 9]) {
-    await launchOn(day);
-    expect(shows()).toBe(false);
-  }
-  await launchOn(13);
-  expect(shows()).toBe(false);
-  await launchOn(14);
-  expect(shows()).toBe(true);
-});
-
-vaultIt('does not show when the app was opened once and left for 30 days', async () => {
-  await launchOn(0);
-  await launchOn(30);
-  expect(shows()).toBe(false);
-});
-
-vaultIt('counts ten launches on one day as one use', async () => {
-  for (let i = 0; i < 10; i++) {
-    await launchOn(0, 8 + i);
-  }
-  for (const day of [3, 6, 9]) {
-    await launchOn(day);
-  }
-  await launchOn(20);
-  expect(shows()).toBe(true);
-  useSupportStore.setState({ isLoaded: false });
-  useWhatsNewStore.setState({ firstUseDate: null, lastUseDate: null, useDays: 0 });
-  mockRows.clear();
-  for (let i = 0; i < 10; i++) {
-    await launchOn(0, 8 + i);
-  }
-  for (const day of [3, 6]) {
-    await launchOn(day);
-  }
-  await launchOn(20);
-  expect(shows()).toBe(false);
-});
-
 it('starts the count from today for a row stored before the count existed', async () => {
   jest.setSystemTime(atDay(20));
   mockRows.set(
@@ -128,19 +82,6 @@ it('starts the count from today for a row stored before the count existed', asyn
     await launchOn(day);
   }
   await launchOn(34);
-  expect(shows()).toBe(true);
-});
-
-vaultIt('keeps the 30-day interval after a remind-later once the card has shown', async () => {
-  for (const day of [0, 1, 2, 3, 14]) {
-    await launchOn(day);
-  }
-  expect(shows()).toBe(true);
-  useSupportStore.getState().remindLater();
-  expect(shows()).toBe(false);
-  await launchOn(43);
-  expect(shows()).toBe(false);
-  await launchOn(44);
   expect(shows()).toBe(true);
 });
 

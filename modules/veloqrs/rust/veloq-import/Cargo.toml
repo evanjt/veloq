@@ -12,6 +12,9 @@ default = []
 # Counts the files decoded or peeked on each thread, for the engine's tests that
 # hold a path to reading no file at all. The engine turns it on for its tests only.
 decode-count = []
+# Builds whole-account exports from invented rides, for the tests of this crate
+# and the engine. Production builds leave it out.
+testkit = []
 # Runs the vault tests: edge cases kept for a release run, ignored otherwise.
 vault = []
 
@@ -31,3 +34,14 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 zip = { workspace = true }
+# The stream decoders the walk opens beside gzip, each pure Rust: bzip2 on its
+# Rust backend, xz and LZMA, Zstandard, and 7z archives.
+bzip2 = "0.6"
+lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "xz"] }
+ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"] }
+sevenz-rust2 = { version = "=0.24.0", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
+
+[dev-dependencies]
+crc32fast = "1"
+lzma-rust2 = { version = "0.22", features = ["encoder"] }
+sevenz-rust2 = { version = "=0.24.0", default-features = false, features = ["compress"] }

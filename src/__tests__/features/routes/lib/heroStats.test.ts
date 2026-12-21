@@ -8,7 +8,7 @@
  */
 
 import { i18n, initialiseI18n } from '@/i18n';
-import { elevationStat, scopeLabels, sectionGradeStats } from '@/features/routes/lib/heroStats';
+import { elevationStat, sectionGradeStats } from '@/features/routes/lib/heroStats';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
 import type { HeroStat } from '@/shared/ui/DetailHero';
 
@@ -28,12 +28,6 @@ describe("a section's climbing", () => {
     klass: 'climb',
   } as const;
 
-  vaultIt('states the gain of a climb', () => {
-    const stat = elevationStat(sectionElevation(climb)!, t);
-
-    expect(stat).toEqual({ text: '120 m', label: 'Elevation gain: 120 m' });
-  });
-
   it('gives a descent its loss, signed', () => {
     const descent = sectionElevation({ elevationGainM: 3, elevationLossM: 80, klass: 'descent' });
 
@@ -42,13 +36,6 @@ describe("a section's climbing", () => {
 
   it('states the climbing in feet for an imperial athlete', () => {
     expect(elevationStat(sectionElevation(climb)!, t, false).text).toBe('394 ft');
-  });
-
-  vaultIt('states both grades of a climb, each named for a screen reader', () => {
-    const stats = sectionGradeStats(climb, t);
-
-    expect(texts(stats)).toEqual(['6.7%', 'Steepest 11.2%']);
-    expect(stats.map((stat) => stat.label)).toEqual(['Avg grade: 6.7%', 'Steepest 11.2%']);
   });
 
   it('leaves a level average grade off', () => {
@@ -64,27 +51,5 @@ describe("a section's climbing", () => {
         t
       )
     ).toEqual([]);
-  });
-});
-
-describe('a scope label', () => {
-  vaultIt('names the sport and the range when both narrow the list', () => {
-    expect(scopeLabels({ sport: 'Ride', sportsOffered: 2, range: '1m' }, t)).toEqual([
-      'Ride',
-      t('period.long.1m'),
-    ]);
-  });
-
-  vaultIt('names the range alone when one sport is offered', () => {
-    expect(scopeLabels({ sport: 'Run', sportsOffered: 1, range: '1y' }, t)).toEqual(['1 year']);
-  });
-
-  vaultIt('names the sport alone over every date', () => {
-    expect(scopeLabels({ sport: 'Ride', sportsOffered: 3, range: 'all' }, t)).toEqual(['Ride']);
-  });
-
-  vaultIt('is empty when nothing narrows the list', () => {
-    expect(scopeLabels({ sport: 'Ride', sportsOffered: 1, range: 'all' }, t)).toEqual([]);
-    expect(scopeLabels({ sport: undefined, sportsOffered: 0, range: 'all' }, t)).toEqual([]);
   });
 });

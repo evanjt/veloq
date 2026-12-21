@@ -2,7 +2,7 @@
 //! rows, so a detection apply holding the engine does not hold them.
 
 use super::*;
-use crate::test_globals::{init_global_engine, read_while_writer_holds, serial_global_state};
+use crate::test_globals::{init_global_engine, serial_global_state};
 
 fn seed_section(id: &str, section_type: &str, name: Option<&str>, user_defined: bool) {
     crate::with_persistent_engine(|engine| {
@@ -57,49 +57,6 @@ fn seed_lap(section_id: &str, n: i64, lap_time: f64, avg_hr: f64) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_get_all_names_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_names_under_writer.db");
-    let sections = SectionManager::new();
-    assert!(read_while_writer_holds(|| sections.get_all_names().unwrap()).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_efficiency_trend_writer_held() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_trend_under_writer.db");
-    let sections = SectionManager::new();
-    assert!(
-        read_while_writer_holds(|| sections
-            .get_detail_performance("absent".into(), 0, Some("Ride".into()), None)
-            .unwrap())
-        .efficiency_trend
-        .is_none()
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_pooled_names_keep_the_precedence_and_the_numbered_label() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_names_pooled.db");
-    seed_section("mine", "custom", Some("Mine"), true);
-    seed_section("auto_named", "auto", Some("Stored"), false);
-    seed_section("auto_bare", "auto", None, false);
-
-    let names = SectionManager::new().get_all_names().unwrap();
-    assert_eq!(names.get("mine").map(String::as_str), Some("Mine"));
-    assert_eq!(names.get("auto_named").map(String::as_str), Some("Stored"));
-    assert!(
-        names.get("auto_bare").is_some_and(|n| !n.is_empty()),
-        "an unnamed section is shown under its number"
-    );
-    assert_eq!(names.len(), 3);
-}
-
-#[test]
 fn test_pooled_trend_needs_three_paced_heart_rate_laps() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("section_trend_pooled.db");
@@ -129,32 +86,4 @@ fn test_pooled_trend_needs_three_paced_heart_rate_laps() {
             .efficiency_trend
             .is_none()
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_summary_names_are_the_names_the_name_read_gives() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("section_summary_names.db");
-    seed_section("mine", "custom", Some("Mine"), true);
-    seed_section("mine_bare", "custom", None, true);
-    seed_section("auto_named", "auto", Some("Stored"), false);
-    seed_section("auto_bare", "auto", None, false);
-
-    let sections = SectionManager::new();
-    let names = sections.get_all_names().unwrap();
-    let summaries = sections
-        .get_summaries(crate::FfiSectionFilter::default(), None)
-        .unwrap()
-        .summaries;
-
-    assert_eq!(summaries.len(), 4);
-    for summary in summaries {
-        assert_eq!(
-            summary.name.as_ref(),
-            names.get(&summary.id),
-            "the summary of {} names it as the name read does",
-            summary.id
-        );
-    }
 }

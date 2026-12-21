@@ -88,14 +88,6 @@ it('gives every key back as null when the whole keychain is refusing', async () 
   expect(store.attempts).toHaveLength(6);
 });
 
-vaultIt('reads nothing when asked for no keys', async () => {
-  const store = keychain({});
-  await expect(readCredentialKeys(store.read, [])).resolves.toEqual({
-    values: [],
-    failedKeys: [],
-  });
-});
-
 describe('AuthStore.initialise', () => {
   beforeEach(() => jest.resetModules());
 

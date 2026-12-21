@@ -1,3 +1,7 @@
+import type { ExerciseSourceInfoInput } from '@/features/strength/components/ExerciseSourceInfo';
+import type { ExercisePickerSheetInput } from '@/features/strength/components/ExercisePicker';
+import type { FfiExercisePickerRow } from 'veloqrs';
+
 export { BodyPairWithLoupe } from './components/BodyPairWithLoupe';
 export { ExercisePicker, type ExercisePickerSheetInput } from './components/ExercisePicker';
 export { ExerciseTable } from './components/ExerciseTable';
@@ -33,3 +37,11 @@ export {
 } from './lib/analysis';
 
 export type { StrengthSummary, StrengthProgressionRecord } from './types';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/exercise-picker': { input: ExercisePickerSheetInput; result: FfiExercisePickerRow };
+    'sheets/exercise-source-info': { input: ExerciseSourceInfoInput; result: never };
+  }
+}

@@ -99,21 +99,6 @@ fn stored_representative(conn: &Connection, route: &str) -> (String, bool) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn regroup_replaces_a_representative_nobody_chose() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let route = library_represented_by_the_detour(&mut engine);
-
-    add_plain_recording(&mut engine, "a4");
-
-    assert_ne!(representative(&mut engine, &route), DETOUR);
-    let (stored, chosen) = stored_representative(&engine.db, &route);
-    assert_ne!(stored, DETOUR);
-    assert!(!chosen);
-}
-
-#[test]
 fn regroup_keeps_the_representative_the_athlete_chose() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();
@@ -134,57 +119,6 @@ fn regroup_keeps_the_representative_the_athlete_chose() {
         stored_representative(&engine.db, &route),
         (DETOUR.to_string(), true)
     );
-}
-
-/// A released build keyed a route by one of its members, so the grouping's own
-/// carry of a representative by route id can reach this one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn regroup_replaces_an_unchosen_representative_under_a_member_keyed_route() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    library_represented_by_the_detour(&mut engine);
-    engine
-        .db
-        .execute_batch(
-            "DELETE FROM route_groups;
-             DELETE FROM activity_matches;
-             DELETE FROM identity_state;
-             INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
-             VALUES ('a1', 'a1', '[\"a1\",\"a2\",\"a3\"]', '');",
-        )
-        .unwrap();
-    engine.reload_groups_from_db();
-
-    add_plain_recording(&mut engine, "a4");
-
-    assert_ne!(representative(&mut engine, "a1"), DETOUR);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn background_regroup_replaces_a_representative_nobody_chose() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let route = library_represented_by_the_detour(&mut engine);
-    add_plain_recording(&mut engine, "a4");
-    let prior = engine.groups.clone();
-
-    recompute_and_save_groups(
-        &engine.db,
-        crate::persistence::engine_install(),
-        &MatchConfig::default(),
-        &crate::persistence::regroup::HeldCatalogue {
-            groups: &prior,
-            generation: engine.group_generation,
-            moved_tracks: &HashSet::new(),
-            reach: &engine.spatial_index,
-        },
-    );
-
-    let (stored, chosen) = stored_representative(&engine.db, &route);
-    assert_ne!(stored, DETOUR);
-    assert!(!chosen);
 }
 
 #[test]

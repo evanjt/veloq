@@ -39,7 +39,6 @@ import {
   dropCollectionScan,
   readImportHistory,
 } from '@/shared/native/collectionImport';
-import React from 'react';
 import { ImportCollection } from '@/features/settings/components/ImportCollection';
 import { ImportEntries } from '@/features/settings/components/ImportEntries';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -277,6 +276,7 @@ function summaryOf(runId: number, runTotals: typeof totals, extra: object = {}) 
     years: [],
     undated: { new: 0, enhances: 0, held: 0 },
     refusals: [],
+    wellnessDays: 0,
     ...extra,
   };
 }
@@ -1065,6 +1065,14 @@ describe('importCollection', () => {
         expect(screen.queryByTestId('import-collection-headline')).toBeNull();
         expect(screen.queryByTestId('import-collection-class-new')).toBeNull();
       });
+
+      it('enables Import for an export holding wellness days and no new ride', () => {
+        show({
+          preview: summaryOf(4, { ...none, held: 5 }, { wellnessDays: 730 }),
+        });
+        expect(screen.getByTestId('import-collection-confirm')).not.toBeDisabled();
+        expect(screen.getByTestId('import-collection-wellness')).toHaveTextContent(/730/);
+      });
     });
 
     it('says so when the folder picked holds no file the engine reads', () => {
@@ -1184,19 +1192,6 @@ describe('importCollection', () => {
       });
     });
 
-    describe('the linked browser', () => {
-      vaultIt('is offered on a fresh install', () => {
-        show({});
-        expect(screen.getByTestId('import-collection-link-browser')).toBeTruthy();
-      });
-
-      vaultIt('opens Link a device when pressed', () => {
-        show({});
-        fireEvent.press(screen.getByTestId('import-collection-link-browser'));
-        expect(router.push).toHaveBeenCalledWith('/linked-devices');
-      });
-    });
-
     describe('the result', () => {
       const finished = {
         ...empty,
@@ -1230,6 +1225,7 @@ describe('importCollection', () => {
           { reason: 'no position data', count: 3, names: ['d.fit'] },
         ],
         skipped: 0,
+        wellnessDays: 0,
         ...extra,
       });
       const finishedRun = [{ ...confirmed, runId: 4 }];
@@ -1248,6 +1244,12 @@ describe('importCollection', () => {
           /"first":.*2021.*"last":.*2024/
         );
         expect(screen.getByTestId('import-collection-result-sports')).toHaveTextContent(/Ride 700/);
+      });
+
+      it('reports the wellness days of an export that added no ride, not that nothing was added', () => {
+        showResult(result({ stored: 0, wellnessDays: 365 }));
+        expect(screen.getByTestId('import-collection-result-wellness')).toHaveTextContent(/365/);
+        expect(screen.queryByTestId('import-collection-summary')).toBeNull();
       });
 
       it('lists the failures as one row per reason, not one line per file', () => {

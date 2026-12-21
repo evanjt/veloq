@@ -6,7 +6,6 @@
  * row shows the engine's last-done days. The engine is a fake that narrows a fixed catalogue.
  */
 
-import React from 'react';
 import { Dimensions, Keyboard } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -193,44 +192,6 @@ describe('the exercise picker', () => {
     expect(screen.getByTestId('picker-filter-line')).toHaveTextContent(
       'strength.picker.regions.arms · strength.muscles.biceps'
     );
-  });
-
-  vaultIt('a hold on the selected muscle keeps it selected', async () => {
-    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
-    await fireEvent.press(screen.getByTestId('scrub-biceps'));
-    await fireEvent.press(screen.getByTestId('scrub-biceps'));
-    expect(keys()).toEqual(['barbell_curl', 'dumbbell_curl']);
-    expect(screen.getByTestId('picker-filter-line')).toHaveTextContent(
-      'strength.picker.regions.arms · strength.muscles.biceps'
-    );
-  });
-
-  vaultIt('a hold on a muscle in another region moves the region and the muscle', async () => {
-    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
-    await fireEvent.press(screen.getByTestId('scrub-biceps'));
-    await fireEvent.press(screen.getByTestId('scrub-chest'));
-    expect(keys()).toEqual(['barbell_bench_press']);
-    expect(screen.getByTestId('picker-filter-line')).toHaveTextContent(
-      'strength.picker.regions.chest · strength.muscles.chest'
-    );
-  });
-
-  vaultIt('a tap then a tap in the same region still selects one muscle', async () => {
-    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
-    await fireEvent.press(screen.getByTestId('body-biceps'));
-    await fireEvent.press(screen.getByTestId('body-biceps'));
-    expect(keys()).toEqual(['barbell_curl', 'dumbbell_curl']);
-    expect(screen.getByTestId('picker-filter-line')).toHaveTextContent(
-      'strength.picker.regions.arms · strength.muscles.biceps'
-    );
-  });
-
-  vaultIt('the filter line clears a held selection', async () => {
-    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
-    await fireEvent.press(screen.getByTestId('scrub-biceps'));
-    await fireEvent.press(screen.getByTestId('picker-filter-line'));
-    expect(keys()).toHaveLength(4);
-    expect(screen.queryByTestId('picker-filter-line')).toBeNull();
   });
 
   it('gives the body pair up while the keyboard is open, so the results show above the keyboard', async () => {

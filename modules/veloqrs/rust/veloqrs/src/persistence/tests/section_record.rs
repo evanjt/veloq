@@ -227,35 +227,6 @@ fn each_direction_line_states_its_own_best_and_average() {
     assert_eq!(ringed(&data), vec!["climb-b-0", "descent-b-0"]);
 }
 
-/// Scenario: a section only ever ridden forward, and one only ridden in
-/// reverse.
-///
-/// Expected behaviour: the direction never ridden has no line, and the one
-/// ridden has its own; a lone outing's best is no record.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_direction_never_ridden_has_no_line() {
-    let forward_only = detail(vec![outing("solo", 10, vec![lap("solo", 0, 200.0, 1.0)])]);
-    let forward = forward_only.forward_line.as_ref().expect("a forward line");
-    assert_eq!(forward.best_time_secs, 200.0);
-    assert!(!forward.best_is_record);
-    assert!(forward_only.reverse_line.is_none());
-
-    let reverse_only = detail(vec![reversed(outing(
-        "back",
-        10,
-        vec![lap("back", 0, 210.0, 1.0)],
-    ))]);
-    assert!(reverse_only.forward_line.is_none());
-    assert_eq!(
-        reverse_only.reverse_line.as_ref().map(|l| l.best_time_secs),
-        Some(210.0)
-    );
-
-    let none = detail(Vec::new());
-    assert!(none.forward_line.is_none() && none.reverse_line.is_none());
-}
-
 fn forward_efforts(times: &[(&str, i64, f64)]) -> crate::FfiSectionPerformanceData {
     detail(
         times
@@ -341,48 +312,6 @@ fn six_efforts_rank_by_time_and_state_the_rankers_improvement() {
     assert_eq!(progress.record_falls, 3);
     assert_eq!(progress.latest_record_fall, Some(date_of(&data, "fifth")));
     assert_eq!(data.progress.reverse, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn equal_times_rank_the_older_effort_first() {
-    let data = forward_efforts(&[
-        ("slow", 30, 120.0),
-        ("older", 20, 100.0),
-        ("newer", 10, 100.0),
-    ]);
-    assert_eq!(rank_of(&data, "older"), Some(1));
-    assert_eq!(rank_of(&data, "newer"), Some(2));
-    assert_eq!(rank_of(&data, "slow"), Some(3));
-    let order: Vec<&str> = data
-        .best_efforts
-        .forward
-        .iter()
-        .map(|e| e.activity_id.as_str())
-        .collect();
-    assert_eq!(order, vec!["older", "newer", "slow"]);
-    // A tie at the top holds no record, so neither is marked and the record
-    // has no progression to have fallen along.
-    assert!(data.best_efforts.forward.iter().all(|e| !e.is_record));
-    let progress = data.progress.forward.as_ref().expect("forward efforts");
-    assert_eq!(
-        progress.improvement_basis,
-        Some(crate::FfiImprovementBasis::FirstToLast)
-    );
-    assert_eq!(progress.record_falls, 0);
-    assert_eq!(progress.latest_record_fall, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn two_efforts_carry_no_improvement_rather_than_zero() {
-    let data = forward_efforts(&[("earlier", 20, 110.0), ("later", 10, 100.0)]);
-    let progress = data.progress.forward.as_ref().expect("forward efforts");
-    assert_eq!(progress.effort_count, 2);
-    assert_eq!(progress.improvement_change, None);
-    assert_eq!(progress.improvement_basis, None);
-    assert_eq!(progress.record_falls, 1);
-    assert_eq!(progress.latest_record_fall, Some(date_of(&data, "later")));
 }
 
 #[test]

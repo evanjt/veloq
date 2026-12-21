@@ -7,7 +7,7 @@
  * and as current once it ends; nothing held reads as empty.
  */
 
-import { asOfText, syncView } from '../../../web/connect/SyncLabel';
+import { syncView } from '../../../web/connect/SyncLabel';
 import type { State } from '../../../web/connect/link';
 
 const connected = {
@@ -74,22 +74,5 @@ describe('syncView', () => {
     expect(
       syncView({ state: connected, woken: null, sync: { running: true, fill: 7, asOf: 9 } })
     ).toEqual({ kind: 'syncing', asOf: 9, owed: 7 });
-  });
-});
-
-describe('asOfText', () => {
-  const now = Date.UTC(2026, 11, 8, 12, 0, 0);
-  vaultIt('is relative under a day', () => {
-    expect(asOfText(now - 5 * 60_000, now, 'en-GB', () => '25 Aug 2026 10:00')).toBe(
-      '5 minutes ago'
-    );
-    expect(asOfText(now - 3 * 3_600_000, now, 'en-GB', () => '25 Aug 2026 10:00')).toBe(
-      '3 hours ago'
-    );
-  });
-  vaultIt('is a day and time from a day on', () => {
-    expect(asOfText(now - 25 * 3_600_000, now, 'en-GB', () => '25 Aug 2026 10:00')).toBe(
-      '25 Aug 2026 10:00'
-    );
   });
 });

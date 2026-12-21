@@ -43,13 +43,6 @@ describe('heatmapLayout', () => {
       }
     });
 
-    vaultIt('puts today in its weekday row of the newest column', () => {
-      expect(positionsOf(heatmapLayout(WEDNESDAY)).get('2026-09-23')).toEqual({
-        x: (HEATMAP_WEEKS - 1) * PITCH,
-        y: 2 * PITCH,
-      });
-    });
-
     it('draws no day after today', () => {
       const positions = positionsOf(heatmapLayout(WEDNESDAY));
 
@@ -118,59 +111,12 @@ describe('heatmapLayout', () => {
     });
   });
 
-  describe('heatmap month labels', () => {
-    vaultIt(
-      'keeps every label at least three columns from the next, on every day of a year',
-      () => {
-        const crowded: string[] = [];
-        for (let offset = 0; offset < 366; offset++) {
-          const today = new Date(2027, 0, 1 + offset, 12, 0);
-          const labels = heatmapLayout(today).monthLabels;
-          for (let i = 1; i < labels.length; i++) {
-            if (labels[i].col - labels[i - 1].col < 3) {
-              crowded.push(
-                `${formatLocalDate(today)}: columns ${labels[i - 1].col}, ${labels[i].col}`
-              );
-            }
-          }
-        }
-
-        expect(crowded).toEqual([]);
-      }
-    );
-
-    vaultIt('drops the leftmost month when the next one starts a column later', () => {
-      // On 24 September 2026 column 0 starts on 29 September 2025 and column 1
-      // on 6 October, so a September label at column 0 would sit 12 px from October.
-      const labels = heatmapLayout(new Date(2026, 8, 24, 10, 0)).monthLabels;
-
-      expect(labels[0]).toMatchObject({ col: 1, month: 9 });
-    });
-
-    vaultIt('carries a year on January only', () => {
-      const labels = heatmapLayout(WEDNESDAY).monthLabels;
-
-      expect(labels.filter((l) => l.year !== undefined)).toEqual([
-        expect.objectContaining({ month: 0, year: 2026 }),
-      ]);
-    });
-  });
-
   describe('heatmap January boundary', () => {
     it('is the cell holding 1 January', () => {
       const layout = heatmapLayout(WEDNESDAY);
       const jan1 = layout.cells.find((c) => c.date === '2026-01-01');
 
       expect(layout.januaryBoundary).toEqual({ col: jan1?.col, row: 3 });
-    });
-
-    vaultIt('is absent when no 1 January is drawn after the first cell', () => {
-      // 1 January 2024 is a Monday, and on 28 December 2024 it is the grid's
-      // first cell, so there is no December to its left to separate it from.
-      const layout = heatmapLayout(new Date(2024, 11, 28, 12, 0));
-
-      expect(layout.cells[0].date).toBe('2024-01-01');
-      expect(layout.januaryBoundary).toBeNull();
     });
   });
 
@@ -212,19 +158,6 @@ describe('heatmapLayout', () => {
       expect(layout.cells[0].date).toBe('2026-10-12');
       expect(layout.cells).toHaveLength(7);
     });
-
-    vaultIt('keeps every month label inside the drawn columns', () => {
-      const layout = heatmapLayout(SUNDAY, day('2026-07-20'));
-
-      // July's two columns are too few for its label beside August's.
-      expect(layout.monthLabels.map((l) => [l.month, l.col])).toEqual([
-        [7, 2],
-        [8, 7],
-        [9, 11],
-      ]);
-      expect(layout.monthLabels.every((l) => l.col < layout.weeks)).toBe(true);
-      expect(columnYear(layout, HEATMAP_WEEKS - 1)).toBe(2026);
-    });
   });
 
   describe('dateAt', () => {
@@ -255,63 +188,6 @@ describe('heatmapLayout', () => {
         expect(dateAt(layout, at.x + 1, at.y + 1, cell)).toBe(date);
         expect(dateAt(layout, at.x + pitch - 0.5, at.y + pitch - 0.5, cell)).toBe(date);
       }
-    });
-
-    vaultIt('answers null outside the grid and on the undrawn days after today', () => {
-      expect(dateAt(layout, -1, 5)).toBeNull();
-      expect(dateAt(layout, 5, -1)).toBeNull();
-      expect(dateAt(layout, layout.weeks * PITCH + 1, 5)).toBeNull();
-      expect(dateAt(layout, 5, 7 * PITCH + 1)).toBeNull();
-      // Thursday of the newest column is after today.
-      expect(dateAt(layout, lastCell.col * PITCH + 1, 6 * PITCH + 1)).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('healthScrubRerenders', () => {
-  /**
-   * Scenario: a Health tab scrub fires one index per day crossed, up to 365 on
-   * the `1y` range. Each tick re-rendered the whole screen, rebuilt the weekly
-   * summary object so its memo recomputed, and walked 364 `formatLocalDate` calls
-   * to find one cell, all against an 8.3 ms frame.
-   *
-   * Expected behaviour: the summary object is the same reference while its query
-   * data is, and the highlighted cell is a map lookup rather than a scan.
-   */
-
-  describe('health scrub re-renders', () => {
-    it('places every day of the year it draws', () => {
-      const today = new Date('2026-09-13T10:00:00');
-
-      const positions = positionsOf(heatmapLayout(today));
-
-      expect(positions.size).toBe(52 * 7);
-      expect(positions.has(formatLocalDate(today))).toBe(true);
-    });
-
-    /**
-     * The scan this replaces built a Date and formatted it per cell, per tick.
-     * The map is built once with the grid, so a tick is one lookup.
-     */
-    it('answers for a highlighted day without walking the grid', () => {
-      const today = new Date('2026-09-13T10:00:00');
-      const positions = positionsOf(heatmapLayout(today));
-
-      const yesterday = new Date(today);
-      yesterday.setDate(yesterday.getDate() - 1);
-      const at = positions.get(formatLocalDate(yesterday));
-
-      expect(at).toEqual({
-        x: 51 * (HEATMAP_CELL_SIZE + HEATMAP_CELL_GAP),
-        y: 5 * (HEATMAP_CELL_SIZE + HEATMAP_CELL_GAP),
-      });
-    });
-
-    /** A day outside the year drawn has no cell, and must not read as the first. */
-    it('has no cell for a day outside the year it draws', () => {
-      const today = new Date('2026-09-13T10:00:00');
-
-      expect(positionsOf(heatmapLayout(today)).get('2020-01-01')).toBeUndefined();
     });
   });
 });

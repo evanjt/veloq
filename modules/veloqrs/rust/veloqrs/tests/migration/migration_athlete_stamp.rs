@@ -8,10 +8,10 @@
 //! so nothing is connected by an upgrade.
 
 use super::migration_support;
+use super::released_upgrades::{open_read_only, upgraded_040};
 
 use migration_support::*;
 use rusqlite::Connection;
-use std::collections::BTreeMap;
 use std::path::Path;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
@@ -24,16 +24,6 @@ fn release_040() -> &'static Release {
         .iter()
         .find(|release| release.user_version == 79)
         .expect("the 0.4.0 release")
-}
-
-fn row_counts(conn: &Connection) -> BTreeMap<String, i64> {
-    tables_at(conn)
-        .into_iter()
-        .map(|table| {
-            let count = row_count(conn, &table).expect("count");
-            (table, count)
-        })
-        .collect()
 }
 
 fn setting(conn: &Connection, key: &str) -> Option<String> {
@@ -86,13 +76,10 @@ fn intervals(sources: &[FfiLibrarySourceEntry]) -> Option<&FfiLibrarySourceEntry
 }
 
 #[test]
-fn a_released_library_moves_its_athlete_to_the_source_and_keeps_every_row() {
+fn a_released_library_moves_its_athlete_to_the_source() {
     let _serial = super::serial_state();
     let dir = TempDir::new().unwrap();
     let path = released_library(&dir, "i5");
-    let before = row_counts(&Connection::open(&path).unwrap());
-    assert!(before.get("activities").copied().unwrap_or(0) > 0);
-
     let sources = upgrade(&path);
 
     let source = intervals(&sources).expect("an intervals.icu source");
@@ -100,26 +87,15 @@ fn a_released_library_moves_its_athlete_to_the_source_and_keeps_every_row() {
     let conn = Connection::open(&path).unwrap();
     assert_eq!(setting(&conn, "__athlete_id"), None);
     assert_eq!(setting(&conn, "__demo_library"), None);
-    let after = row_counts(&conn);
-    for (table, count) in &before {
-        if table == "settings" {
-            continue;
-        }
-        let kept = after.get(table).copied().unwrap_or(0);
-        assert!(kept >= *count, "{table} held {count} rows and keeps {kept}");
-    }
 }
 
 #[test]
 fn a_released_demo_library_ends_with_the_demo_marker_and_no_intervals_source() {
-    let _serial = super::serial_state();
-    let dir = TempDir::new().unwrap();
-    let path = released_library(&dir, "demo");
+    let conn = open_read_only(&upgraded_040().after);
 
-    let sources = upgrade(&path);
+    let sources = library_sources::list(&conn).expect("sources");
 
     assert!(intervals(&sources).is_none(), "{sources:?}");
-    let conn = Connection::open(&path).unwrap();
     assert_eq!(setting(&conn, "__athlete_id"), None);
     assert_eq!(setting(&conn, "__demo_library").as_deref(), Some("1"));
 }

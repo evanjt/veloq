@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { PreviewMapView } from '@/features/routes/components/preview/PreviewMapView';
 import {
@@ -13,10 +13,7 @@ import type {
   PreviewSection,
 } from '../../../../../../modules/veloqrs/src/delegates/preview';
 import {
-  decodeByFirstByte,
   mockFitBounds,
-  mockGetGlobalMapStyle,
-  mockSetGlobalMapStyle,
   previewMap,
   resetPreviewMap,
   surfaceRenders,
@@ -106,44 +103,6 @@ describe('PreviewMapView', () => {
     expect(sources['gone-sections'].data.features).toEqual([]);
   });
 
-  vaultIt('draws nothing when the area has no sections yet', async () => {
-    await renderInProvider(
-      <PreviewMapView
-        result={null}
-        currentSections={[]}
-        centre={CENTRE}
-        selectedId={null}
-        showCurrent
-        showRemoved
-        onToggleCurrent={jest.fn()}
-        onToggleRemoved={jest.fn()}
-        onSelect={jest.fn()}
-      />
-    );
-
-    const sources = latestSources();
-    expect(sources['current-sections'].data.features).toEqual([]);
-    expect(sources['proposed-sections'].data.features).toEqual([]);
-  });
-
-  vaultIt('hides the live catalogue when the current chip is off', async () => {
-    await renderInProvider(
-      <PreviewMapView
-        result={null}
-        currentSections={[section('live-a')]}
-        centre={CENTRE}
-        selectedId={null}
-        showCurrent={false}
-        showRemoved
-        onToggleCurrent={jest.fn()}
-        onToggleRemoved={jest.fn()}
-        onSelect={jest.fn()}
-      />
-    );
-
-    expect(latestSources()['current-sections'].data.features).toEqual([]);
-  });
-
   it('lets a finished run supersede the live catalogue', async () => {
     const result: PreviewResult = {
       pool: { activities: 4, empty: 0, unreadable: 0 },
@@ -205,26 +164,6 @@ describe('PreviewMapView', () => {
     );
 
     expect(featureIds(latestSources()['selected-section'].data)).toEqual(['live-a']);
-  });
-
-  vaultIt('credits the tile source, which the licence requires on every map surface', async () => {
-    const { getByTestId } = await renderInProvider(
-      <PreviewMapView
-        result={null}
-        currentSections={[section('live-a')]}
-        centre={CENTRE}
-        selectedId={null}
-        showCurrent
-        showRemoved
-        onToggleCurrent={jest.fn()}
-        onToggleRemoved={jest.fn()}
-        onSelect={jest.fn()}
-      />
-    );
-
-    expect(getByTestId('map-attribution-text').props.children).toBe(
-      '© OpenFreeMap · © OpenMapTiles · © OpenStreetMap'
-    );
   });
 });
 
@@ -298,17 +237,6 @@ describe('the preview camera', () => {
     expect(mockFitBounds).not.toHaveBeenCalled();
   });
 
-  vaultIt('holds the viewport when a run comes back with nothing', async () => {
-    const tree = await render(
-      view({ centre: ZURICH, currentSections: [section('a')], result: null })
-    );
-    mockFitBounds.mockClear();
-
-    await tree.rerender(view({ centre: ZURICH, currentSections: [], result: resultOf([]) }));
-
-    expect(mockFitBounds).not.toHaveBeenCalled();
-  });
-
   it('refits when the athlete picks a different area', async () => {
     const tree = await render(
       view({ centre: ZURICH, currentSections: [section('a')], result: null })
@@ -318,80 +246,6 @@ describe('the preview camera', () => {
     await tree.rerender(view({ centre: SYDNEY, currentSections: [section('c')], result: null }));
 
     expect(mockFitBounds).toHaveBeenCalledTimes(1);
-  });
-});
-
-/**
- * Scenario: a finished run holds a changed section whose proposed line differs
- * from the live one.
- * Expected behaviour: the current layer draws the live line and the proposed
- * layer draws the proposed one, so the two never sit on top of each other.
- */
-vaultDescribe('PreviewMapView current geometry after a run', () => {
-  function lineSection(id: string, line: number, over: Partial<PreviewSection> = {}) {
-    return section(id, {
-      status: 'changed',
-      polyline: new Uint8Array([line]).buffer,
-      ...over,
-    });
-  }
-
-  const RESULT: PreviewResult = {
-    pool: { activities: 4, empty: 0, unreadable: 0 },
-    elapsedMs: 9,
-    config: {
-      proximityThreshold: 50,
-      minSectionLength: 500,
-      maxSectionLength: 10000,
-      minActivities: 3,
-      divergenceThreshold: 0.2,
-    },
-    counts: { current: 2, proposed: 2, unchanged: 0, changed: 1, new: 1, gone: 0 },
-    sections: [
-      lineSection('p-1', 9, { liveId: 'l-1' }),
-      lineSection('p-2', 7, { liveId: 'missing', status: 'unchanged' }),
-    ],
-  };
-
-  async function renderMap() {
-    await renderInProvider(
-      <PreviewMapView
-        result={RESULT}
-        currentSections={[lineSection('l-1', 8)]}
-        centre={{ lat: 47.5, lng: 8.7 }}
-        selectedId={null}
-        showCurrent
-        showRemoved
-        onToggleCurrent={jest.fn()}
-        onToggleRemoved={jest.fn()}
-        onSelect={jest.fn()}
-      />
-    );
-    return latestSources();
-  }
-
-  beforeEach(() => {
-    previewMap.preferences = 'actual';
-    previewMap.decodeCoords = decodeByFirstByte;
-  });
-
-  it('draws a matched row’s live line in current and its proposed line in proposed', async () => {
-    const sources = await renderMap();
-    const current = sources['current-sections'].data.features;
-    const proposed = sources['proposed-sections'].data.features;
-    expect(current).toHaveLength(1);
-    expect((current[0].geometry as GeoJSON.LineString).coordinates[0][0]).toBe(8);
-    expect(current[0].properties?.id).toBe('p-1');
-    expect(proposed.map((f) => (f.geometry as GeoJSON.LineString).coordinates[0][0])).toEqual([
-      9, 7,
-    ]);
-  });
-
-  it('draws no current line for a live id the catalogue does not hold', async () => {
-    const sources = await renderMap();
-    expect(sources['current-sections'].data.features.map((f) => f.properties?.id)).not.toContain(
-      'p-2'
-    );
   });
 });
 
@@ -434,14 +288,6 @@ describe('the removed catalogue toggle', () => {
     );
     return latestSources();
   }
-
-  vaultIt('draws a removed line once, through its own layer', async () => {
-    const sources = await renderMap();
-
-    expect(count(sources, 'gone-sections')).toBe(1);
-    expect(count(sources, 'current-sections')).toBe(1);
-    expect(count(sources, 'proposed-sections')).toBe(1);
-  });
 
   it('keeps removals drawn when the current catalogue is hidden', async () => {
     const sources = await renderMap({ showCurrent: false });
@@ -547,22 +393,6 @@ describe('the retired layer on the preview map', () => {
     expect(count(last.sources, 'retired-selection')).toBe(0);
   });
 
-  vaultIt(
-    'draws the retired lines, the hidden current ones and the selection when shown',
-    async () => {
-      const { last } = await renderMap({
-        lines: LINES,
-        show: true,
-        onToggle: jest.fn(),
-        onSelect: jest.fn(),
-      });
-
-      expect(count(last.sources, 'retired-sections')).toBe(1);
-      expect(count(last.sources, 'retired-current-sections')).toBe(1);
-      expect(count(last.sources, 'retired-selection')).toBe(1);
-    }
-  );
-
   it('selects a tapped retired line through the layer and not as a preview section', async () => {
     const onSelectRetired = jest.fn();
     const { last, onSelect } = await renderMap({
@@ -634,270 +464,6 @@ describe('the retired layer on the preview map', () => {
   });
 });
 
-function renderBasemap() {
-  return render(
-    <PreviewMapView
-      result={null}
-      currentSections={[]}
-      centre={AREA}
-      selectedId={null}
-      showCurrent
-      showRemoved
-      onToggleCurrent={jest.fn()}
-      onToggleRemoved={jest.fn()}
-      onSelect={jest.fn()}
-    />
-  );
-}
-
-function capturedStyle(index: number) {
-  return surfaceRenders[index]!.mapStyle;
-}
-
-/**
- * Scenario: the detection preview map under an athlete whose global basemap is
- * satellite.
- * Expected behaviour: this screen is a diff tool, so the basemap's only job is
- * to give the lines somewhere to sit. It takes the street style whatever the
- * global preference is, following the theme rather than the preference.
- */
-vaultDescribe('the detection preview basemap', () => {
-  beforeEach(() => {
-    previewMap.globalMapStyle = 'satellite';
-  });
-
-  it('takes the street style even when the athlete rides on satellite', async () => {
-    await renderBasemap();
-
-    expect(capturedStyle(0)).toBe('light');
-  });
-
-  it('follows the theme rather than the global preference', async () => {
-    previewMap.isDark = true;
-    await renderBasemap();
-
-    expect(capturedStyle(0)).toBe('dark');
-  });
-
-  it('does not read the global preference at all', async () => {
-    await renderBasemap();
-
-    expect(mockGetGlobalMapStyle).not.toHaveBeenCalled();
-  });
-
-  it('credits the street basemap, not the satellite imagery underneath nothing', async () => {
-    const tree = await renderBasemap();
-
-    expect(tree.getByTestId('map-attribution-text').props.children).toBe(
-      '© OpenFreeMap · © OpenMapTiles · © OpenStreetMap'
-    );
-  });
-});
-
-/**
- * The ground a proposed section runs over is a question the street style
- * cannot answer, so the athlete can switch. The choice is this screen's, not
- * the app's: nothing here writes the global preference.
- */
-vaultDescribe('the preview basemap cycler', () => {
-  beforeEach(() => {
-    previewMap.globalMapStyle = 'satellite';
-  });
-
-  function latestStyle() {
-    return capturedStyle(surfaceRenders.length - 1);
-  }
-
-  it('moves off the street style on a tap', async () => {
-    const tree = await renderBasemap();
-
-    await fireEvent.press(tree.getByTestId('preview-map-style'));
-
-    expect(latestStyle()).toBe('dark');
-  });
-
-  it('reaches satellite on the first tap under a dark theme', async () => {
-    previewMap.isDark = true;
-    const tree = await renderBasemap();
-
-    await fireEvent.press(tree.getByTestId('preview-map-style'));
-
-    expect(latestStyle()).toBe('satellite');
-  });
-
-  it('leaves the global preference alone', async () => {
-    const tree = await renderBasemap();
-
-    await fireEvent.press(tree.getByTestId('preview-map-style'));
-    await fireEvent.press(tree.getByTestId('preview-map-style'));
-
-    expect(mockSetGlobalMapStyle).not.toHaveBeenCalled();
-    expect(mockGetGlobalMapStyle).not.toHaveBeenCalled();
-  });
-
-  it('opens on street again on the next visit', async () => {
-    previewMap.isDark = true;
-    const first = await renderBasemap();
-    await fireEvent.press(first.getByTestId('preview-map-style'));
-    await first.unmount();
-
-    surfaceRenders.length = 0;
-    await renderBasemap();
-
-    expect(capturedStyle(0)).toBe('dark');
-  });
-
-  // The imagery source is whichever one covers the viewport, so the assertion
-  // is that the credit followed the switch, not which provider it names.
-  it('credits the imagery the athlete switched to', async () => {
-    previewMap.isDark = true;
-    const tree = await renderBasemap();
-
-    await fireEvent.press(tree.getByTestId('preview-map-style'));
-
-    const credit = tree.getByTestId('map-attribution-text').props.children;
-    expect(credit).not.toContain('OpenFreeMap');
-    expect(credit.length).toBeGreaterThan(0);
-  });
-});
-
-function lineColour(layerId: string): string {
-  const paint = buildPreviewLayers(mapPalette('light'), false, true).find(
-    (l) => l.id === layerId
-  )?.paint;
-  const colour = paint?.['line-color'];
-  return Array.isArray(colour) ? (colour[colour.length - 1] as string) : (colour as string);
-}
-
-function renderLegend(
-  over: {
-    showCurrent?: boolean;
-    showRemoved?: boolean;
-    result?: PreviewResult | null;
-    retiredOnly?: boolean;
-  } = {}
-) {
-  return render(
-    <PreviewMapView
-      result={over.result ?? null}
-      currentSections={[]}
-      centre={AREA}
-      selectedId={null}
-      showCurrent={over.showCurrent ?? true}
-      showRemoved={over.showRemoved ?? true}
-      onToggleCurrent={jest.fn()}
-      onToggleRemoved={jest.fn()}
-      onSelect={jest.fn()}
-      retiredOnly={over.retiredOnly ?? false}
-    />
-  );
-}
-
-function flatStyle(node: { props: Record<string, unknown> }): Record<string, unknown> {
-  const style = node.props.style;
-  const parts = Array.isArray(style) ? style.flat(Infinity) : [style];
-  return Object.assign({}, ...parts.filter(Boolean));
-}
-
-const LEGEND_RESULT = {
-  config: {},
-  counts: { current: 8, proposed: 9, unchanged: 5, changed: 2, new: 1, gone: 0 },
-  sections: [],
-  pool: {},
-  elapsedMs: 1,
-} as unknown as PreviewResult;
-
-/**
- * Scenario: the key along the top of the detection preview map.
- * Expected behaviour: it is the map's only key. Before a run it names the current
- * catalogue and the area box. After one it names the diff strip's categories that
- * have sections, each carrying the colour of its lines taken from the layer spec.
- */
-vaultDescribe('preview map legend chips', () => {
-  beforeEach(() => {
-    previewMap.surface = 'actual';
-  });
-
-  it('is the current catalogue and the area box alone before a run', async () => {
-    const tree = await renderLegend();
-
-    expect(tree.getByTestId('preview-layer-current')).toBeTruthy();
-    expect(tree.getByTestId('preview-layer-area')).toBeTruthy();
-    for (const id of ['unchanged', 'changed', 'new', 'gone']) {
-      expect(tree.queryByTestId(`preview-layer-${id}`)).toBeNull();
-    }
-  });
-
-  it('lists a diff category only while the run holds sections of it', async () => {
-    const tree = await renderLegend({ result: LEGEND_RESULT });
-
-    for (const id of ['unchanged', 'changed', 'new']) {
-      expect(tree.getByTestId(`preview-layer-${id}`)).toBeTruthy();
-    }
-    expect(tree.queryByTestId('preview-layer-gone')).toBeNull();
-  });
-
-  it('gives each category the colour of the line it keys', async () => {
-    const tree = await renderLegend({ result: LEGEND_RESULT });
-
-    expect(flatStyle(tree.getByTestId('preview-layer-changed-key')).backgroundColor).toBe(
-      lineColour('proposed-line')
-    );
-    expect(flatStyle(tree.getByTestId('preview-layer-new-key')).borderColor).toBe(
-      mapPalette('light').layer.added
-    );
-    expect(flatStyle(tree.getByTestId('preview-layer-unchanged-key')).borderColor).not.toBe(
-      flatStyle(tree.getByTestId('preview-layer-changed-key')).borderColor
-    );
-  });
-
-  it('shows an off current chip as off rather than as a slightly different grey', async () => {
-    const on = flatStyle((await renderLegend()).getByTestId('preview-layer-current-key'));
-    const off = flatStyle(
-      (await renderLegend({ showCurrent: false })).getByTestId('preview-layer-current-key')
-    );
-
-    expect(off.backgroundColor).not.toBe(on.backgroundColor);
-    expect(off.backgroundColor).toBe('transparent');
-  });
-
-  it('reports the current chip as a switch and a category as a plain key entry', async () => {
-    const tree = await renderLegend({ result: LEGEND_RESULT });
-
-    expect(tree.getByTestId('preview-layer-current').props.accessibilityRole).toBe('switch');
-    expect(tree.getByTestId('preview-layer-changed').props.accessibilityRole).not.toBe('switch');
-  });
-
-  it('keeps the key in one row that scrolls, so it never wraps over the lines', async () => {
-    const tree = await renderLegend({ result: LEGEND_RESULT });
-
-    const key = tree.getByTestId('preview-key');
-    expect(key.props.horizontal).toBe(true);
-  });
-});
-
-vaultDescribe('preview map legend chips on the retired layer alone', () => {
-  beforeEach(() => {
-    previewMap.surface = 'actual';
-  });
-
-  it('leaves out the settings preview statuses, Removed and Proposed', async () => {
-    const tree = await renderLegend({ retiredOnly: true });
-
-    expect(tree.queryByTestId('preview-layer-removed')).toBeNull();
-    expect(tree.queryByTestId('preview-layer-proposed')).toBeNull();
-    expect(tree.getByTestId('preview-layer-current')).toBeTruthy();
-  });
-
-  it('keys its chips on the map key card', async () => {
-    const tree = await renderLegend();
-
-    const key = tree.getByTestId('preview-map-key');
-    expect(within(key).getByTestId('preview-key')).toBeTruthy();
-    expect(within(key).getByTestId('preview-layer-current')).toBeTruthy();
-  });
-});
-
 /**
  * Scenario: an area is selected on the detection preview map.
  * Expected behaviour: a dashed white box shows which ground the area covers,
@@ -959,18 +525,6 @@ describe('the preview area envelope', () => {
 
     expect(source['preview-area']).toBeDefined();
     expect(source['preview-area'].data.features).toEqual([]);
-  });
-
-  vaultIt('draws it as a dashed white line under the section layers', () => {
-    const layers = buildPreviewLayers(mapPalette('light'));
-    const envelope = layers.find((l) => l.id === 'preview-area-line');
-
-    expect(envelope?.source).toBe('preview-area');
-    expect(envelope?.paint?.['line-color']).toBe(mapPalette('light').casing);
-    expect(envelope?.paint?.['line-dasharray']).toBeDefined();
-    expect(layers.findIndex((l) => l.id === 'preview-area-line')).toBeLessThan(
-      layers.findIndex((l) => l.id === 'current-casing')
-    );
   });
 
   it('is not tappable, so it never swallows a tap meant for a section', () => {

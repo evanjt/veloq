@@ -97,7 +97,7 @@ function CardTile({
         className="panel card"
         data={{ history: hasHistory(insight) || undefined, open: open || undefined }}
       >
-        <p className="category" data-role="category">
+        <p className="category">
           {t(`connectPage.insights.category.${insight.category}` as never)}
         </p>
         <h3>

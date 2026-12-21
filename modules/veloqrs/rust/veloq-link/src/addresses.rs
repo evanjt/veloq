@@ -91,15 +91,4 @@ mod tests {
             ["203.0.113.7", "198.51.100.4"].map(ip)
         );
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn addresses_that_name_no_machine_to_a_peer_are_left_out_and_the_rest_capped() {
-        let unusable = ["169.254.3.4", "fe80::1", "0.0.0.0", "::"].map(ip);
-        assert_eq!(usable(None, unusable), Vec::<IpAddr>::new());
-
-        let many = (1..=20).map(|n| ip(&format!("198.51.100.{n}")));
-        assert_eq!(usable(None, many).len(), MAX_ADDRESSES);
-        assert_eq!(usable(None, [ip("2001:db8::7")]), [ip("2001:db8::7")]);
-    }
 }

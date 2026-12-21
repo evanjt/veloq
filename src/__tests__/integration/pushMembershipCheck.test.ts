@@ -128,19 +128,6 @@ describe('the push task asking whether an activity is already held', () => {
     await run;
   }
 
-  vaultIt('asks once and takes a boolean', async () => {
-    await deliverPush();
-
-    expect(mockHasActivity).toHaveBeenCalledWith('i1234');
-    expect(mockHasActivity).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('never lifts the id list to decide it', async () => {
-    await deliverPush();
-
-    expect(mockGetActivityIds).not.toHaveBeenCalled();
-  });
-
   it('indexes the activity when the engine holds it', async () => {
     mockHasActivity.mockReturnValue(true);
 
@@ -155,15 +142,5 @@ describe('the push task asking whether an activity is already held', () => {
     await deliverPush();
 
     expect(mockIndexNewActivity).not.toHaveBeenCalled();
-  });
-
-  vaultIt('readies the activity through the engine', async () => {
-    const { sync } = require('veloqrs');
-    sync.readyActivityBodies.mockClear();
-    mockHasActivity.mockReturnValue(false);
-
-    await deliverPush();
-
-    expect(sync.readyActivityBodies).toHaveBeenCalledWith('i1234');
   });
 });

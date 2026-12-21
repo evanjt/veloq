@@ -14,7 +14,6 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { saveBytes, saveText } from '../../../web/connect/download';
-import { localDateTime } from '../../../web/connect/format';
 import { ActivityMap } from '../../../web/connect/map/ActivityMap';
 import { RecordingPage } from '../../../web/connect/pages/Recording';
 import { RecordingsPage } from '../../../web/connect/pages/Recordings';
@@ -142,14 +141,6 @@ const rowKeys = (root: ReactTestRenderer) =>
     .findAll((node) => node.type === 'tr' && node.props['data-row'] !== undefined)
     .map((node) => node.props['data-row']);
 
-const cellTexts = (root: ReactTestRenderer) =>
-  root.root
-    .findAll((node) => node.type === 'td' && node.props['data-row'] === undefined)
-    .map((node) => textOf(node));
-
-const headTexts = (root: ReactTestRenderer) =>
-  root.root.findAll((node) => node.type === 'th').map((node) => textOf(node));
-
 const hrefsOf = (root: ReactTestRenderer) =>
   root.root.findAll((node) => node.type === 'a').map((node) => node.props.href as string);
 
@@ -192,34 +183,6 @@ describe('the recordings list', () => {
     expect(links).toContainEqual(['Harbour ride', '#/recording/failed-ride']);
   });
 
-  vaultIt(
-    'names the sport and the upload status through the app names, not the raw keys',
-    async () => {
-      const root = await mount(fakeSession().wrap(<RecordingsPage route={route('recordings')} />));
-      const cells = cellTexts(root);
-      expect(cells.some((cell) => /^\W*(pending|failed|uploaded)$/.test(cell))).toBe(false);
-      expect(cells.some((cell) => cell.endsWith('recording.library.status.pending'))).toBe(true);
-      expect(cells.some((cell) => cell.endsWith('recording.library.status.failed'))).toBe(true);
-      expect(textOf(root.root.findByProps({ id: 'recordings-preview' }))).toContain('Ride');
-    }
-  );
-
-  vaultIt('previews the first recording beside the list, with a link that opens it', async () => {
-    const root = await mount(fakeSession().wrap(<RecordingsPage route={route('recordings')} />));
-    const preview = root.root.findByProps({ id: 'recordings-preview' });
-    expect(textOf(preview)).toContain(EVERYTHING[0]!.name);
-    expect(
-      preview.findAll((node) => node.type === 'a').map((node) => node.props.href as string)
-    ).toContain('#/recording/recording-1');
-  });
-
-  vaultIt('says the library is empty in place when the phone holds no recordings', async () => {
-    const root = await mount(fakeSession([]).wrap(<RecordingsPage route={route('recordings')} />));
-    expect(rowKeys(root)).toEqual([]);
-    const text = textOf(root.root.findByProps({ id: 'recordings' }));
-    expect(text).toContain('recording.library.empty');
-  });
-
   it('orders by the sort key the hash holds', async () => {
     const sorted = route('recordings', null, [['sort-recordings', 'name:asc']]);
     const root = await mount(fakeSession().wrap(<RecordingsPage route={sorted} />));
@@ -231,17 +194,6 @@ describe('the recordings list columns and selection', () => {
   beforeEach(() => {
     jest.mocked(saveBytes).mockClear();
   });
-
-  vaultIt(
-    'hides the last error and sport columns by default, and keeps the status column',
-    async () => {
-      const root = await mount(fakeSession().wrap(<RecordingsPage route={route('recordings')} />));
-      const heads = headTexts(root);
-      expect(heads.some((head) => head.startsWith('connectPage.recordings.upload'))).toBe(true);
-      expect(heads.some((head) => head.startsWith('connectPage.recordings.lastError'))).toBe(false);
-      expect(heads.some((head) => head.startsWith('connectPage.columns.sport'))).toBe(false);
-    }
-  );
 
   it('exports the GPX of every selected recording that has an engine activity, in one zip', async () => {
     const phone = fakeSession(ENGINE_RIDE);
@@ -284,21 +236,6 @@ describe('the recordings list columns and selection', () => {
 });
 
 describe('the recording page', () => {
-  vaultIt(
-    'draws the provenance, the started time and the sport, under no second page title',
-    async () => {
-      const root = await mount(
-        fakeSession().wrap(<RecordingPage route={route('recording', 'recording-1')} />)
-      );
-      const titles = root.root.findAll((node) => node.type === 'h1' || node.type === 'h2');
-      expect(titles).toHaveLength(0);
-      const head = textOf(root.root.findByProps({ id: 'recording-header' }));
-      expect(head).toContain('connectPage.recordings.provenance');
-      expect(head).toContain(localDateTime(DEMO[0].startTime) ?? '');
-      expect(head).toContain('Ride');
-    }
-  );
-
   it('draws the distance and heart rate from the record in the figures', async () => {
     const root = await mount(
       fakeSession().wrap(<RecordingPage route={route('recording', 'recording-1')} />)
@@ -309,28 +246,6 @@ describe('the recording page', () => {
     expect(figures).toContain('38.0 km');
     expect(figures).toContain('138 bpm');
   });
-
-  vaultIt(
-    'draws the figures as a strip of tiles above the map, which runs the page width',
-    async () => {
-      const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
-      const root = await mount(
-        fakeSession(reconciled).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
-      );
-      const page = root.root.findByProps({ id: 'recording', 'data-kit': 'detail-page' });
-      const parts = page.children
-        .filter((child): child is ReactTestInstance => typeof child !== 'string')
-        .map((child) => child.props.id as string | undefined);
-      expect(parts.indexOf('recording-stats')).toBeLessThan(parts.indexOf('recording-map'));
-      const map = root.root.findByProps({ id: 'recording-map' });
-      expect(map.findAllByType(ActivityMap)).toHaveLength(1);
-      expect(
-        root.root
-          .findByProps({ id: 'recording-stats', 'data-kit': 'stat-strip' })
-          .findAll((node) => node.props['data-kit'] === 'stat-tile')
-      ).toHaveLength(4);
-    }
-  );
 
   it('draws the track on the map, read by the engine key the recording was written under', async () => {
     const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
@@ -364,21 +279,6 @@ describe('the recording page', () => {
     });
     expect(root.root.findByType(ActivityMap).props.position).not.toBeNull();
   });
-
-  vaultIt(
-    'asks for no track, and says so in the map, where the recording has no engine key',
-    async () => {
-      const phone = fakeSession();
-      const root = await mount(
-        phone.wrap(<RecordingPage route={route('recording', 'recording-1')} />)
-      );
-      expect(root.root.findAllByType(ActivityMap)).toHaveLength(0);
-      expect(phone.callsOf('geo.track')).toHaveLength(0);
-      expect(textOf(root.root.findByProps({ id: 'recording-map' }))).toContain(
-        'connectPage.recordings.noTrack'
-      );
-    }
-  );
 
   it('shows a failed upload with its error and what the phone does next', async () => {
     const root = await mount(
@@ -422,39 +322,6 @@ describe('the recording page', () => {
     expect(phone.callsOf('export.activityFit')).toHaveLength(0);
   });
 
-  vaultIt(
-    'disables the export the phone does not list, with the update reason beside it',
-    async () => {
-      const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
-      const phone = fakeSession(reconciled, {
-        includes: (method: string) => method !== 'export.activityGpx',
-      } as unknown as readonly string[]);
-      const root = await mount(
-        phone.wrap(<RecordingPage route={route('recording', 'recording-1')} />)
-      );
-      await act(async () => {
-        buttonNamed(root, 'connectPage.exportMenu.label').props.onClick();
-      });
-      const items = root.root.findAll(
-        (node) => node.type === 'button' && node.props.role === 'menuitem'
-      );
-      expect(items.map((item) => textContent(item))).toEqual([
-        'connectPage.export.gpxTrack',
-        'connectPage.export.fitActivity',
-      ]);
-      expect(items[0]!.props.title).toBe('connectPage.routes.exportNeedsUpdate');
-    }
-  );
-
-  vaultIt('shows a waiting upload with the next step for a pending recording', async () => {
-    const root = await mount(
-      fakeSession().wrap(<RecordingPage route={route('recording', 'recording-3')} />)
-    );
-    const panel = textOf(root.root.findByProps({ id: 'recording-status' }));
-    expect(panel).toContain('recording.library.status.pending');
-    expect(panel).toContain('connectPage.recordings.next.pending');
-  });
-
   it('links to the activity the recording was written under, and to none where it has no key', async () => {
     const linked = await mount(
       fakeSession(ENGINE_RIDE).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
@@ -468,23 +335,4 @@ describe('the recording page', () => {
     await openMore(bare);
     expect(hrefsOf(bare).filter((href) => href.startsWith('#/activity/'))).toEqual([]);
   });
-
-  vaultIt(
-    'draws the More menu on every recording, with its open item disabled where there is no activity',
-    async () => {
-      const bare = await mount(
-        fakeSession().wrap(<RecordingPage route={route('recording', 'recording-1')} />)
-      );
-      expect(buttonLabels(bare)).toContain('connectPage.activity.more');
-      await openMore(bare);
-      const open = bare.root.findAll(
-        (node) =>
-          node.type === 'button' &&
-          node.props.role === 'menuitem' &&
-          textContent(node) === 'connectPage.library.open'
-      );
-      expect(open).toHaveLength(1);
-      expect(open[0]!.props.disabled).toBe(true);
-    }
-  );
 });

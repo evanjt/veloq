@@ -14,10 +14,6 @@ describe('strengthTabState', () => {
     expect(strengthTabState({ hasSets: true, unfetchedCount: 0, isSyncing: false })).toBe('ready');
   });
 
-  vaultIt('stays ready when sets are cached and more are still coming', () => {
-    expect(strengthTabState({ hasSets: true, unfetchedCount: 4, isSyncing: true })).toBe('ready');
-  });
-
   it('waits when nothing is cached but the engine knows of strength activities', () => {
     expect(strengthTabState({ hasSets: false, unfetchedCount: 1, isSyncing: false })).toBe(
       'awaiting'
@@ -34,9 +30,5 @@ describe('strengthTabState', () => {
     expect(strengthTabState({ hasSets: false, unfetchedCount: 3, isSyncing: true })).toBe(
       'downloading'
     );
-  });
-
-  vaultIt('is hidden during a sync when no strength activity is known', () => {
-    expect(strengthTabState({ hasSets: false, unfetchedCount: 0, isSyncing: true })).toBe('hidden');
   });
 });

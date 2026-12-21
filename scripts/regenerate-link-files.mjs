@@ -28,6 +28,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const env = gitFreeEnv();
 const VECTORS = 'modules/veloqrs/rust/veloqrs/examples/link/vectors.json';
 
+// The feature set and profile the landing gate's `cargo build` uses, so the one compile serves both.
+const FEATURES = ['--features', 'synthetic'];
+
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: ROOT, env, encoding: 'utf8', ...options });
   if (result.error) throw new Error(`could not start ${command}: ${result.error.message}`);
@@ -39,16 +42,24 @@ function run(command, args, options = {}) {
   return result.stdout;
 }
 
-const methods = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_methods_json'], {
-  cwd: join(ROOT, 'modules/veloqrs/rust'),
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
+const methods = run(
+  'cargo',
+  ['run', '-q', '-p', 'veloqrs', ...FEATURES, '--example', 'link_methods_json'],
+  {
+    cwd: join(ROOT, 'modules/veloqrs/rust'),
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }
+);
 writeFileSync(join(ROOT, 'web/connect/methods.json'), methods);
 writeFileSync(join(ROOT, 'python/veloq/src/veloq/methods.json'), methods);
-const vectors = run('cargo', ['run', '-q', '-p', 'veloqrs', '--example', 'link_vectors_json'], {
-  cwd: join(ROOT, 'modules/veloqrs/rust'),
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
+const vectors = run(
+  'cargo',
+  ['run', '-q', '-p', 'veloqrs', ...FEATURES, '--example', 'link_vectors_json'],
+  {
+    cwd: join(ROOT, 'modules/veloqrs/rust'),
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }
+);
 writeFileSync(join(ROOT, VECTORS), vectors);
 run('npm', ['run', '--silent', 'ffi:generate'], { stdio: 'inherit' });
 run('node', ['scripts/generate-link-schema.mjs'], { stdio: 'inherit' });

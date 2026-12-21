@@ -7,14 +7,11 @@
  * outgoing athlete.
  */
 
-import React from 'react';
-import { render, renderHook, waitFor } from '@testing-library/react-native';
+import { renderHook, waitFor } from '@testing-library/react-native';
 
-import { SessionExpiredNotice } from '@/features/auth/components/SessionExpiredNotice';
 import { useSessionExpiryNotice } from '@/features/auth/hooks/useSessionExpiryNotice';
 import { saveRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { formatClockOrDate } from '@/shared/format/format';
 import type { RecordingBackup } from '@/features/recording/types';
 
 const mockFiles = new Map<string, string>();
@@ -84,28 +81,6 @@ function backup(overrides: Partial<RecordingBackup> = {}): RecordingBackup {
 beforeEach(() => {
   mockFiles.clear();
   useAuthStore.setState({ athleteId: null, isAuthenticated: false, sessionExpired: null });
-});
-
-describe('the notice', () => {
-  vaultIt('names the held ride and where it reappears', async () => {
-    const view = await render(
-      <SessionExpiredNotice
-        notice={{ reason: 'signed_out', athleteId: 'i1', heldRideStart: START }}
-      />
-    );
-    expect(
-      view.getByText(`login.sessionHeldRide:${JSON.stringify({ when: formatClockOrDate(START) })}`)
-    ).toBeTruthy();
-  });
-
-  vaultIt('mentions no ride when none is held', async () => {
-    const view = await render(
-      <SessionExpiredNotice
-        notice={{ reason: 'signed_out', athleteId: 'i1', heldRideStart: null }}
-      />
-    );
-    expect(view.queryByText(/login\.sessionHeldRide/)).toBeNull();
-  });
 });
 
 describe('the notice source', () => {

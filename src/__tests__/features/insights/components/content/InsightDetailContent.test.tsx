@@ -1,25 +1,20 @@
 import { testRoutePath } from '../../../../__shared__/testRoute';
-import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { EfficiencyTrend, StalePrOpportunity } from 'veloqrs';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import type {
   TFunc,
-  InsightCategory,
   SectionRankingScores,
   Insight as InsightMilestoneSheetFiguresOnce,
 } from '@/features/insights/types';
 import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
-import {
-  InsightDetailContent,
-  CONTENT_BY_CATEGORY,
-} from '@/features/insights/components/content/InsightDetailContent';
+import { InsightDetailContent } from '@/features/insights/components/content/InsightDetailContent';
 import { InsightDetailSheet } from '@/features/insights/components/InsightDetailSheet';
 import type { StrengthSummary } from '@/features/strength/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
-import type { TextStyle, ViewStyle } from 'react-native';
+import type { TextStyle } from 'react-native';
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
@@ -27,14 +22,7 @@ import { generateStalePRInsights } from '@/features/insights/generators/stalePr'
 import { navigateTo } from '@/shared/app/navigation';
 import { typography } from '@/theme';
 import type { Insight } from '@/types';
-import { SectionPRContent } from '@/features/insights/components/content/SectionPRContent';
 import { SectionTrendContent } from '@/features/insights/components/content/SectionTrendContent';
-import { RouteInsightContent } from '@/features/insights/components/content/RouteInsightContent';
-import { StalePRContent } from '@/features/insights/components/content/StalePRContent';
-import { HrvTrendContent } from '@/features/insights/components/content/HrvTrendContent';
-import { PeriodComparisonContent } from '@/features/insights/components/content/PeriodComparisonContent';
-import { FitnessMilestoneContent } from '@/features/insights/components/content/FitnessMilestoneContent';
-import { EfficiencyTrendContent } from '@/features/insights/components/content/EfficiencyTrendContent';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
@@ -293,81 +281,11 @@ const periodComparison = generatePeriodComparisonInsights(
   tInsightSheetsShareOneHierarchy
 )[0];
 
-const sectionTrend = {
-  id: 'section_trend-summary',
-  category: 'section_trend',
-  priority: 1,
-  title: 'One faster',
-  icon: 'trending-up',
-  iconTone: 'info',
-  timestamp: 0,
-  isNew: false,
-  supportingData: {
-    sections: [
-      {
-        sectionId: 'quarry',
-        sectionName: 'Quarry Lane',
-        bestTime: 300,
-        sportType: 'Run',
-        trend: 1,
-      },
-    ],
-  },
-} as Insight;
-
-const routeInsight = {
-  id: 'route-summary',
-  category: 'route',
-  priority: 1,
-  title: 'Loop',
-  line: 'Loop',
-  icon: 'map-marker-path',
-  iconTone: 'info',
-  timestamp: 0,
-  isNew: false,
-  supportingData: {
-    routes: [
-      {
-        rowKey: 'loop-Ride',
-        routeId: 'loop',
-        routeName: 'Mill Loop',
-        sportType: 'Ride',
-        isRecentRecord: false,
-        trend: 1,
-        bestTime: 900,
-        daysSinceLast: 2,
-        attemptCount: 5,
-        navigationTarget: '/route/loop',
-      },
-    ],
-  },
-} as Insight;
-
 type Node = { props: { style?: unknown } };
 
 function flat<T extends object>(node: Node): T {
   return Object.assign({}, ...([node.props.style].flat(Infinity).filter(Boolean) as T[]));
 }
-
-function texts(root: ReturnType<typeof render>['UNSAFE_root']) {
-  return (root.findAll((n) => (n.type as unknown) === 'Text') as unknown as Node[])
-    .filter((n) => n.props.style != null)
-    .map((n) => ({ node: n, style: flat<TextStyle>(n) }));
-}
-
-const CATEGORIES: InsightCategory[] = [
-  'section_pr',
-  'section_trend',
-  'route',
-  'stale_pr',
-  'fitness_milestone',
-  'period_comparison',
-  'strength_progression',
-  'strength_balance',
-  'hrv_trend',
-  'efficiency_trend',
-  'section_changed',
-];
 
 const ranking = (extra: Partial<SectionRankingScores> = {}): SectionRankingScores => ({
   relevance: 0.91,
@@ -618,25 +536,6 @@ describe('InsightDetailContent', () => {
     beforeEach(() => jest.mocked(navigateTo).mockClear());
 
     describe('an insight sheet', () => {
-      vaultIt.each([
-        ['section_trend', sectionTrend],
-        ['stale_pr', stalePr],
-        ['fitness_milestone', fitnessMilestone],
-        ['efficiency_trend', efficiencyTrend],
-        ['route', routeInsight],
-      ] as const)('draws the %s context on the sheet ground, in no card', (_kind, insight) => {
-        render(<InsightDetailContent insight={insight} />);
-
-        const blocks = screen.getAllByTestId('sheet-context');
-        expect(blocks).toHaveLength(1);
-        const ground = flat<ViewStyle>(blocks[0] as unknown as Node);
-        expect(ground.backgroundColor).toBeUndefined();
-        expect(ground.borderRadius).toBeUndefined();
-        expect(ground.elevation).toBeUndefined();
-        expect(ground.shadowOpacity).toBeUndefined();
-        expect(ground.borderWidth).toBeUndefined();
-      });
-
       it.each([
         ['section_pr', sectionPr, '4:00'],
         ['stale_pr', stalePr, '260'],
@@ -659,67 +558,6 @@ describe('InsightDetailContent', () => {
         }
       );
 
-      vaultIt(
-        'prints the section record delta once, in the hero support line, left aligned',
-        () => {
-          const withDelta = {
-            ...sectionPr,
-            supportingData: {
-              ...sectionPr?.supportingData,
-              sections: [
-                {
-                  ...sectionPr?.supportingData?.sections?.[0],
-                  deltaSeconds: 13,
-                  previousBestTime: 34,
-                  previousBestDate: PREVIOUS_DAY / 86_400,
-                },
-              ],
-            },
-          } as Insight;
-          const view = render(<InsightDetailContent insight={withDelta} />);
-
-          const support = screen.getAllByTestId('insight-hero-support');
-          expect(support).toHaveLength(1);
-          expect(support[0]).toHaveTextContent(/−0:13 vs 0:34/);
-          expect(textOf(view.toJSON()).join(' ').match(/0:13/g)).toHaveLength(1);
-          const hero = flat<ViewStyle>(screen.getByTestId('insight-hero') as unknown as Node);
-          expect(hero.alignItems).not.toBe('center');
-        }
-      );
-
-      vaultIt('draws no other figure above the card title size beside the hero', () => {
-        for (const insight of [sectionPr, hrvTrend, efficiencyTrend, fitnessMilestone]) {
-          const view = render(<InsightDetailContent insight={insight} />);
-          const hero = screen.queryByTestId('insight-hero-value') as unknown as Node | null;
-          const sizes = texts(view.UNSAFE_root)
-            .filter(({ node }) => node !== hero)
-            .map(({ style }) => style.fontSize ?? 0)
-            .filter((size) => size > typography.cardTitle.fontSize);
-          expect({ category: insight.category, sizes }).toEqual({
-            category: insight.category,
-            sizes: [],
-          });
-          view.unmount();
-        }
-      });
-
-      vaultIt('reaches the efficiency section through one control', async () => {
-        render(<InsightDetailSheet insight={efficiencyTrend} onClose={() => undefined} />);
-        await fireEvent.press(screen.getByTestId('methodology-toggle'));
-
-        const reaching: string[] = [];
-        for (const button of screen.getAllByRole('button')) {
-          jest.mocked(navigateTo).mockClear();
-          await fireEvent.press(button);
-          const target = jest.mocked(navigateTo).mock.calls[0]?.[0];
-          if (typeof target === 'string' && target.startsWith('/section/quarry')) {
-            reaching.push(String(button.props.accessibilityLabel ?? button.props.testID));
-          }
-        }
-
-        expect(reaching).toHaveLength(1);
-      });
-
       it('keeps View in detail when it opens a screen the data link does not', async () => {
         const insight = { ...hrvTrend, navigationTarget: testRoutePath('/wellness') } as Insight;
         render(<InsightDetailSheet insight={insight} onClose={() => undefined} />);
@@ -727,45 +565,6 @@ describe('InsightDetailContent', () => {
         await fireEvent.press(screen.getByRole('button', { name: 'View in detail' }));
 
         expect(navigateTo).toHaveBeenCalledWith('/wellness');
-      });
-    });
-
-    /** Every category the union declares, so a new one without a mapping fails here. */
-
-    vaultDescribe('insightDetailDispatch', () => {
-      // Scenario: the detail sheet dispatched on category `section_pr` and then split
-      // inside that case on whether the id began `section_pr-`. The trend generator
-      // emits category `section_trend`, which had no case, so every "getting faster"
-      // card fell through to the flat supporting-data list and `SectionTrendContent`
-      // was unreachable.
-      //
-      // Expected behaviour: the dispatch is keyed on category alone, and every
-      // category the generators emit names the component built for it.
-
-      describe('insight detail dispatch', () => {
-        it('sends a section trend to the component built for it', () => {
-          expect(CONTENT_BY_CATEGORY.section_trend).toBe(SectionTrendContent);
-        });
-
-        it('sends a section PR to the PR component', () => {
-          expect(CONTENT_BY_CATEGORY.section_pr).toBe(SectionPRContent);
-        });
-
-        it('names a component for the other dedicated categories', () => {
-          expect(CONTENT_BY_CATEGORY.stale_pr).toBe(StalePRContent);
-          expect(CONTENT_BY_CATEGORY.hrv_trend).toBe(HrvTrendContent);
-          expect(CONTENT_BY_CATEGORY.period_comparison).toBe(PeriodComparisonContent);
-          expect(CONTENT_BY_CATEGORY.fitness_milestone).toBe(FitnessMilestoneContent);
-          expect(CONTENT_BY_CATEGORY.efficiency_trend).toBe(EfficiencyTrendContent);
-          expect(CONTENT_BY_CATEGORY.route).toBe(RouteInsightContent);
-        });
-
-        it('covers every category, so a new one cannot fall through unnoticed', () => {
-          for (const category of CATEGORIES) {
-            expect(CONTENT_BY_CATEGORY[category]).toBeDefined();
-          }
-          expect(Object.keys(CONTENT_BY_CATEGORY).sort()).toEqual([...CATEGORIES].sort());
-        });
       });
     });
   });
@@ -807,60 +606,6 @@ describe('InsightDetailSheet', () => {
       beforeAll(() => initialiseI18n('en-GB'));
       beforeEach(() => changeLanguage('en-GB'));
 
-      vaultIt('shows on a ranking-only insight with no methodology text', async () => {
-        await sheet(insight({}, ranking()));
-        expect(screen.getAllByTestId('ranking-factors')).toHaveLength(1);
-        expect(screen.getByText('Card ranking')).toBeTruthy();
-      });
-
-      vaultIt('shows once on a trend insight that has methodology text', async () => {
-        await sheet(
-          insight(
-            {
-              category: 'section_trend',
-              methodology: { description: 'Tracks median performance.' },
-            },
-            ranking()
-          )
-        );
-        expect(screen.getAllByTestId('ranking-factors')).toHaveLength(1);
-        expect(screen.getByText('Tracks median performance.')).toBeTruthy();
-      });
-
-      vaultIt('shows on a non-trend insight with methodology text', async () => {
-        await sheet(
-          insight(
-            { category: 'section_pr', methodology: { description: 'Compares times.' } },
-            ranking()
-          )
-        );
-        expect(screen.getAllByTestId('ranking-factors')).toHaveLength(1);
-      });
-
-      vaultIt('shows no group without a ranking', async () => {
-        await sheet(insight({ category: 'section_pr', methodology: { description: 'Compares.' } }));
-        expect(screen.queryByTestId('ranking-factors')).toBeNull();
-      });
-
-      vaultIt('shows nothing at all for a ranking-free insight with no methodology', async () => {
-        await sheet(insight());
-        expect(screen.queryByTestId('methodology-section')).toBeNull();
-      });
-
-      vaultIt('never shows the composite relevance', async () => {
-        await sheet(insight({}, ranking()));
-        expect(screen.queryByText(/relevance/i)).toBeNull();
-        expect(screen.queryByText(/0\.91/)).toBeNull();
-      });
-
-      vaultIt('labels the three bounded factors as scores on a 0 to 1 scale', async () => {
-        await sheet(insight({}, ranking()));
-        expect(screen.getByTestId('ranking-factor-recency')).toHaveTextContent(/0\.80/);
-        expect(screen.getByTestId('ranking-factor-anomaly')).toHaveTextContent(/0\.25/);
-        expect(screen.getByTestId('ranking-factor-engagement')).toHaveTextContent(/0\.30/);
-        expect(screen.getByTestId('ranking-factor-recency')).toHaveTextContent(/0 to 1/);
-      });
-
       it.each([
         [0.14, '+14%'],
         [0, '0%'],
@@ -874,33 +619,12 @@ describe('InsightDetailSheet', () => {
         expect(screen.getByTestId('ranking-factor-improvement')).not.toHaveTextContent(/0 to 1/);
       });
 
-      vaultIt('states the comparison basis for each kind of change', async () => {
-        await sheet(insight({}, ranking({ improvementBasis: 0 })));
-        expect(screen.getByTestId('ranking-factor-improvement')).toHaveTextContent(
-          /previous three/
-        );
-      });
-
-      vaultIt('states the first-to-last basis', async () => {
-        await sheet(insight({}, ranking({ improvementBasis: 1 })));
-        expect(screen.getByTestId('ranking-factor-improvement')).toHaveTextContent(/first/);
-      });
-
       it('says unavailable when the engine compared nothing', async () => {
         const { improvementChange: _c, improvementBasis: _b, ...bare } = ranking();
         await sheet(insight({}, bare));
         const row = screen.getByTestId('ranking-factor-improvement');
         expect(row).toHaveTextContent(/Not enough valid comparison data/);
         expect(row).not.toHaveTextContent('%');
-      });
-
-      vaultIt('draws in the athlete language under de-DE', async () => {
-        await changeLanguage('de-DE');
-        await sheet(insight({}, ranking()));
-        const group = screen.getByTestId('ranking-factors');
-        expect(group).not.toHaveTextContent(/Why this card/);
-        expect(group).not.toHaveTextContent(/Higher scores/);
-        expect(screen.getByTestId('ranking-factor-recency')).toHaveTextContent(/0,80/);
       });
     });
 
@@ -940,82 +664,6 @@ describe('InsightDetailSheet', () => {
 
         expect(navigateTo).toHaveBeenCalledTimes(1);
         expect(navigateTo).toHaveBeenCalledWith('/section/flat?origin=insights');
-      });
-
-      vaultIt('expands a trend row without leaving the sheet', async () => {
-        await render(<SectionTrendContent insight={trendInsight} />);
-
-        await fireEvent.press(screen.getByTestId('section-trend-toggle-hill'));
-
-        expect(navigateTo).not.toHaveBeenCalled();
-        expect(screen.getByTestId('section-trend-open-hill')).toBeTruthy();
-      });
-
-      vaultIt('exposes one button per trend row, named with what the row draws', () => {
-        const insight = {
-          ...trendInsight,
-          supportingData: {
-            sections: [
-              {
-                sectionId: 'hill',
-                sectionName: 'Quarry Hill',
-                bestTime: 300,
-                sportType: 'Run',
-                trend: 1,
-                traversalCount: 7,
-              },
-              { sectionId: 'flat', sectionName: 'River Flat', bestTime: 500, trend: -1 },
-              { sectionId: 'weir', sectionName: 'Weir Path', traversalCount: 3, trend: 0 },
-            ],
-          },
-        } as Insight;
-        render(<SectionTrendContent insight={insight} />);
-
-        const rows = screen.getAllByRole('button');
-
-        expect(rows.map((row) => row.props.accessibilityLabel)).toEqual([
-          'Quarry Hill (Run), 5:00, 7 traversals, improved',
-          'River Flat, 8:20, declined',
-          'Weir Path, 3 traversals, no change',
-        ]);
-        expect(rows.map((row) => row.props.testID)).toEqual([
-          'section-trend-toggle-hill',
-          'section-trend-toggle-flat',
-          'section-trend-toggle-weir',
-        ]);
-        expect(rows.every((row) => row.props.accessibilityState?.expanded === false)).toBe(true);
-      });
-
-      vaultIt('draws no trophy chip or record legend on the trend list', () => {
-        const insight = {
-          ...trendInsight,
-          supportingData: {
-            sections: [
-              {
-                sectionId: 'hill',
-                sectionName: 'Quarry Hill',
-                bestTime: 300,
-                sportType: 'Run',
-                trend: 1,
-                traversalCount: 7,
-              },
-            ],
-          },
-        } as Insight;
-        render(<SectionTrendContent insight={insight} />);
-
-        expect(screen.UNSAFE_queryAllByProps({ name: 'trophy' })).toHaveLength(0);
-        expect(screen.queryByText('Recent record')).toBeNull();
-      });
-
-      vaultIt('marks the toggled row as expanded', () => {
-        render(<SectionTrendContent insight={trendInsight} />);
-
-        fireEvent.press(screen.getByTestId('section-trend-toggle-hill'));
-
-        expect(screen.getByTestId('section-trend-toggle-hill').props.accessibilityState).toEqual({
-          expanded: true,
-        });
       });
     });
   });

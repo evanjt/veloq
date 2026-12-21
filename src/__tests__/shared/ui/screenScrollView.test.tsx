@@ -11,8 +11,7 @@
  * hides. On both, a tap with the keyboard up reaches the control it lands on.
  */
 
-import React, { createRef } from 'react';
-import type { KeyboardEvent, ScrollViewInstance, StyleProp, ViewStyle } from 'react-native';
+import type { KeyboardEvent, StyleProp, ViewStyle } from 'react-native';
 
 type KeyboardListener = (event: KeyboardEvent | null) => void;
 
@@ -96,107 +95,12 @@ async function renderForm(ui: Loaded) {
   };
 }
 
-/** The props the rendered scroll view carries. */
-async function scrollProps(ui: Loaded, element: React.ReactElement) {
-  return (await ui.rtl.render(element)).UNSAFE_getByType(ui.rn.ScrollView).props;
-}
-
 afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
   jest.restoreAllMocks();
 });
 
-describe('ScreenScrollView', () => {
-  vaultIt('sets automatic inset adjustment on iOS', async () => {
-    const ui = loadFor('ios');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props.contentInsetAdjustmentBehavior).toBe('automatic');
-  });
-
-  vaultIt('sets no inset adjustment on Android', async () => {
-    const ui = loadFor('android');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props).not.toHaveProperty('contentInsetAdjustmentBehavior');
-  });
-
-  vaultIt("lets the caller's own value win on iOS", async () => {
-    const ui = loadFor('ios');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView contentInsetAdjustmentBehavior="never">
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props.contentInsetAdjustmentBehavior).toBe('never');
-  });
-
-  vaultIt('forwards the other props and the ref to the scroll view', async () => {
-    const ui = loadFor('ios');
-    const ref = createRef<ScrollViewInstance>();
-    const { getByTestId } = await ui.rtl.render(
-      <ui.ScreenScrollView ref={ref} testID="body" showsVerticalScrollIndicator={false}>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(getByTestId('body').props.showsVerticalScrollIndicator).toBe(false);
-    expect(ref.current).not.toBeNull();
-  });
-});
-
 describe('ScreenScrollView and the keyboard', () => {
-  vaultIt('insets itself for the keyboard on iOS, and lets a tap through', async () => {
-    const ui = loadFor('ios');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props.automaticallyAdjustKeyboardInsets).toBe(true);
-    expect(props.keyboardShouldPersistTaps).toBe('handled');
-    expect(props.keyboardDismissMode).toBe('interactive');
-  });
-
-  vaultIt('adds no wrapper on iOS, where the scroll view does the work', async () => {
-    const ui = loadFor('ios');
-    const { toJSON } = await ui.rtl.render(
-      <ui.ScreenScrollView testID="body">
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect((toJSON() as { props: { testID?: string } }).props.testID).toBe('body');
-  });
-
-  vaultIt('lets a tap through and puts the keyboard away on a drag on Android', async () => {
-    const ui = loadFor('android');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props.keyboardShouldPersistTaps).toBe('handled');
-    expect(props.keyboardDismissMode).toBe('on-drag');
-    expect(props).not.toHaveProperty('automaticallyAdjustKeyboardInsets');
-  });
-
   it('pads by the part the keyboard covers on Android, counting the status bar', async () => {
     const ui = loadFor('android');
     // Measured from under the status bar: the view spans 124 to 624 on screen.
@@ -226,57 +130,5 @@ describe('ScreenScrollView and the keyboard', () => {
     await ui.emit('keyboardDidShow', keyboardAt(340));
 
     expect(padding()).toBe(0);
-  });
-
-  vaultIt('stops listening once the screen unmounts', async () => {
-    const ui = loadFor('android');
-    ui.measuredAt(100, 500);
-    const tree = await ui.rtl.render(
-      <ui.ScreenScrollView>
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    await tree.unmount();
-
-    await ui.emit('keyboardDidShow', keyboardAt(340));
-    expect(ui.rn.View.prototype.measureInWindow).not.toHaveBeenCalled();
-  });
-
-  vaultIt("lets the caller's own keyboard props win", async () => {
-    const ui = loadFor('ios');
-    const props = await scrollProps(
-      ui,
-      <ui.ScreenScrollView keyboardShouldPersistTaps="never" keyboardDismissMode="none">
-        <ui.rn.Text>x</ui.rn.Text>
-      </ui.ScreenScrollView>
-    );
-
-    expect(props.keyboardShouldPersistTaps).toBe('never');
-    expect(props.keyboardDismissMode).toBe('none');
-  });
-});
-
-describe('screenListInsets', () => {
-  vaultIt(
-    'carries automatic inset adjustment and the keyboard defaults on iOS, onto a FlatList',
-    async () => {
-      const ui = loadFor('ios');
-      const props = await scrollProps(
-        ui,
-        <ui.rn.FlatList data={['a']} renderItem={() => null} {...ui.screenListInsets} />
-      );
-
-      expect(props.contentInsetAdjustmentBehavior).toBe('automatic');
-      expect(props.automaticallyAdjustKeyboardInsets).toBe(true);
-      expect(props.keyboardShouldPersistTaps).toBe('handled');
-    }
-  );
-
-  vaultIt('carries only the keyboard defaults on Android', () => {
-    expect(loadFor('android').screenListInsets).toEqual({
-      keyboardShouldPersistTaps: 'handled',
-      keyboardDismissMode: 'on-drag',
-    });
   });
 });

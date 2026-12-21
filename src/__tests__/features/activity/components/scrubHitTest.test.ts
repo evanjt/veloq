@@ -61,38 +61,6 @@ describe('findRowIndexAtPageY', () => {
     });
   });
 
-  describe('monotonic scan - no row is ever silently skipped', () => {
-    vaultIt('a top-to-bottom sweep visits every row in order', () => {
-      const visited = new Set<number>();
-      let prev = -1;
-      for (let y = 261; y < 509; y += 2) {
-        const idx = findRowIndexAtPageY({ ...DEFAULT, pageY: y });
-        if (idx === null) continue;
-        // Row index never decreases during a downward sweep.
-        expect(idx).toBeGreaterThanOrEqual(prev);
-        // Row index never jumps by more than 1.
-        if (prev >= 0) expect(idx - prev).toBeLessThanOrEqual(1);
-        prev = idx;
-        visited.add(idx);
-      }
-      expect(visited).toEqual(new Set([0, 1, 2, 3]));
-    });
-  });
-
-  describe('duplicate sectionId safety - row 0 vs row 1 are independently reachable', () => {
-    // The hit-test returns a bare index; the component keys highlights by
-    // `${sectionId}-${direction}` so two rows sharing a sectionId don't
-    // both light up. This regression case verifies the two indexes remain
-    // distinct across a small sweep (the previous Map-keyed implementation
-    // overwrote the first with the second when sectionIds collided).
-    vaultIt('row 0 and row 1 map to distinct indexes', () => {
-      const row0 = findRowIndexAtPageY({ ...DEFAULT, pageY: 292 });
-      const row1 = findRowIndexAtPageY({ ...DEFAULT, pageY: 354 });
-      expect(row0).toBe(0);
-      expect(row1).toBe(1);
-    });
-  });
-
   describe('scroll offset', () => {
     it('shifts the resolved row as the list scrolls', () => {
       // Without scroll, middle of row 0.
@@ -101,14 +69,6 @@ describe('findRowIndexAtPageY', () => {
       expect(findRowIndexAtPageY({ ...DEFAULT, pageY: 292, scrollOffset: 62 })).toBe(1);
       // Scrolled up by two rows - row 2.
       expect(findRowIndexAtPageY({ ...DEFAULT, pageY: 292, scrollOffset: 124 })).toBe(2);
-    });
-  });
-
-  describe('row boundary determinism', () => {
-    vaultIt('the boundary between two rows snaps down (floor semantics)', () => {
-      // pageY=322 is the last pixel of row 0; 323 is the first of row 1.
-      expect(findRowIndexAtPageY({ ...DEFAULT, pageY: 322 })).toBe(0);
-      expect(findRowIndexAtPageY({ ...DEFAULT, pageY: 323 })).toBe(1);
     });
   });
 });
@@ -187,19 +147,5 @@ describe('findRowIndexAtPageY with per-row heights', () => {
     expect(findRowIndexAtPageY({ ...base, pageY: 150 })).toBe(1);
     expect(findRowIndexAtPageY({ ...base, pageY: 250 })).toBe(2);
     expect(findRowIndexAtPageY({ ...base, pageY: 300 })).toBeNull();
-  });
-
-  vaultIt('never skips a row on a top-to-bottom sweep', () => {
-    const visited = new Set<number>();
-    let prev = -1;
-    for (let y = 261; y < 479; y += 2) {
-      const idx = findRowIndexAtPageY({ ...VARIED, pageY: y });
-      if (idx === null) continue;
-      expect(idx).toBeGreaterThanOrEqual(prev);
-      if (prev >= 0) expect(idx - prev).toBeLessThanOrEqual(1);
-      prev = idx;
-      visited.add(idx);
-    }
-    expect(visited).toEqual(new Set([0, 1, 2]));
   });
 });

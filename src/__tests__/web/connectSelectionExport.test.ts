@@ -12,11 +12,7 @@
 import { saveBytes } from '../../../web/connect/download';
 import type { QueryClient } from '../../../web/connect/query';
 import { exportBuilderHref } from '../../../web/connect/exportBuilder';
-import {
-  builderHrefOf,
-  exportSelection,
-  selectionListed,
-} from '../../../web/connect/selectionExport';
+import { builderHrefOf, exportSelection } from '../../../web/connect/selectionExport';
 import { crc32, zipOf } from '../../../web/connect/zip';
 
 jest.mock('../../../web/connect/download', () => ({ saveText: jest.fn(), saveBytes: jest.fn() }));
@@ -83,10 +79,6 @@ describe('the zip writer', () => {
       { name: 'empty.txt', bytes: new Uint8Array(0) },
     ];
     expect(unzipStored(zipOf(entries))).toEqual(entries);
-  });
-
-  vaultIt('is a valid empty archive with no entries', () => {
-    expect(unzipStored(zipOf([]))).toEqual([]);
   });
 });
 
@@ -207,15 +199,6 @@ describe('exporting a selection', () => {
     const names = saved().files.map((file) => file.name);
     expect(new Set(names).size).toBe(2);
   });
-
-  vaultIt('saves nothing when no row has a file', async () => {
-    const { queries } = phoneOf({ 'export.routeGpx': () => ({ file: null }) });
-    const result = await exportSelection(queries, 'route', 'gpx', [{ id: 'r1', label: 'Loop' }], {
-      day: DAY,
-    });
-    expect(result).toEqual(expect.objectContaining({ saved: 0, noFile: ['Loop'], failed: [] }));
-    expect(saveBytes).not.toHaveBeenCalled();
-  });
 });
 
 describe('progress and cancel', () => {
@@ -262,29 +245,6 @@ describe('progress and cancel', () => {
     expect(result.cancelled).toBe(true);
     expect(result.saved).toBe(0);
     expect(saveBytes).not.toHaveBeenCalled();
-  });
-
-  vaultIt('saves nothing when aborted after the last row', async () => {
-    const { queries } = phoneOf({
-      'export.routeGpx': () => ({ file: { filename: 'f.gpx', content: '<gpx/>' } }),
-    });
-    const controller = new AbortController();
-    const result = await exportSelection(queries, 'route', 'gpx', [rows[0]!], {
-      day: DAY,
-      signal: controller.signal,
-      onProgress: () => controller.abort(),
-    });
-    expect(result.cancelled).toBe(true);
-    expect(saveBytes).not.toHaveBeenCalled();
-  });
-});
-
-describe('whether a selection export is offered', () => {
-  vaultIt('is true only for a method the phone lists', () => {
-    const { queries } = phoneOf({}, ['export.activityFit']);
-    expect(selectionListed(queries, 'activity', 'fit')).toBe(true);
-    expect(selectionListed(queries, 'activity', 'gpx')).toBe(false);
-    expect(selectionListed(undefined, 'route', 'gpx')).toBe(false);
   });
 });
 

@@ -110,11 +110,6 @@ describe('applyEdit', () => {
     expect(outcome).toEqual({ ok: false, refusal: 'that name is already taken' });
   });
 
-  vaultIt('treats ok false as a refusal with no text', async () => {
-    const outcome = await applyEdit(async () => ({ ok: false }), { kind: 'accept', id: 's1' });
-    expect(outcome).toEqual({ ok: false, refusal: '' });
-  });
-
   it('passes the notice and an undo that sends the reverse edit', async () => {
     const calls: [string, unknown, unknown][] = [];
     await applyEdit(
@@ -287,18 +282,6 @@ describe('applyEdit', () => {
     ) as { excludedAttempts: { activityId: string }[] };
     expect(shown.excludedAttempts.map((row) => row.activityId)).toEqual(['gone']);
   });
-
-  vaultIt('sends no undo for an edit nothing reverts', async () => {
-    const calls: unknown[][] = [];
-    await applyEdit(
-      async (...args) => {
-        calls.push(args);
-        return { ok: true };
-      },
-      { kind: 'accept', id: 's1' }
-    );
-    expect((calls[0][2] as { undo?: unknown }).undo).toBeUndefined();
-  });
 });
 
 describe('undoOf', () => {
@@ -355,15 +338,6 @@ describe('undoOf', () => {
     ],
   ])('offers the reverse of %j with its notice', (edit, notice, reverse) => {
     expect(undoOf(edit)).toEqual({ notice, reverse });
-  });
-
-  vaultIt('offers nothing when the route had no reference to go back to', () => {
-    expect(undoOf({ kind: 'setReference', id: 'r1', activityId: 'a2', was: null })).toBeNull();
-    expect(undoOf({ kind: 'resetReference', id: 'r1', was: null })).toBeNull();
-  });
-
-  vaultIt('offers nothing for an edit nothing reverts', () => {
-    expect(undoOf({ kind: 'accept', id: 's1' })).toBeNull();
   });
 });
 

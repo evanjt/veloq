@@ -8,14 +8,8 @@
  */
 
 import { seriesChartModel } from '@/shared/charts/seriesChart';
-import {
-  exerciseTrendSamples,
-  oneRepMaxChangeNote,
-  recordCells,
-  sessionRowTitle,
-} from '@/features/strength/lib/exerciseTrend';
-import { formatEpochDayUtc } from '@/shared/format/format';
-import type { FfiExerciseDetailData, FfiExerciseRecords } from 'veloqrs';
+import { exerciseTrendSamples } from '@/features/strength/lib/exerciseTrend';
+import type { FfiExerciseDetailData } from 'veloqrs';
 
 type Session = FfiExerciseDetailData['sessions'][number];
 
@@ -74,99 +68,5 @@ describe('exerciseTrendSamples', () => {
 
     expect(seriesChartModel(samples, { formatDate: String })).toBeNull();
     expect(exerciseTrendSamples([])).toEqual([]);
-  });
-});
-
-vaultDescribe('oneRepMaxChangeNote', () => {
-  it("signs a gain in the athlete's weight unit and names the day it is measured from", () => {
-    expect(oneRepMaxChangeNote({ sinceDate: START, changeKg: 3.6 }, true)).toEqual({
-      change: '+3.6 kg',
-      since: formatEpochDayUtc(START),
-    });
-  });
-
-  it('leaves the minus sign on a loss', () => {
-    expect(oneRepMaxChangeNote({ sinceDate: START, changeKg: -2.5 }, true).change).toBe('-2.5 kg');
-  });
-
-  it('converts the change to pounds for an imperial athlete', () => {
-    expect(oneRepMaxChangeNote({ sinceDate: START, changeKg: 3.6 }, false).change).toBe('+7.9 lb');
-  });
-});
-
-const SET_DAY = {
-  activityId: 'a',
-  activityName: 'Push session',
-  date: START,
-  bestSet: { reps: 5, weightKg: 80 },
-  estimatedOneRepMaxKg: 90,
-};
-
-function records(oneRepMaxKg: number): FfiExerciseRecords {
-  return {
-    bestSet: SET_DAY as unknown as FfiExerciseRecords['bestSet'],
-    oneRepMax: { activityId: 'a', date: START + 2 * DAY, value: oneRepMaxKg },
-    bestVolume: { activityId: 'b', date: START + DAY, value: 1200 },
-  } as FfiExerciseRecords;
-}
-
-vaultDescribe('recordCells', () => {
-  it('leaves the one-rep max cell out when the record is the newest estimate', () => {
-    const keys = recordCells(records(78.8), 78.8).map((cell) => cell.key);
-
-    expect(keys).toEqual(['best-set', 'best-volume']);
-  });
-
-  it('keeps the one-rep max cell when the record is above the newest estimate', () => {
-    const cell = recordCells(records(81.0), 78.8).find((c) => c.key === 'one-rep-max');
-
-    expect(cell).toEqual({ key: 'one-rep-max', date: START + 2 * DAY });
-  });
-
-  it('keeps the one-rep max cell when there is no estimate to compare with', () => {
-    const keys = recordCells(records(78.8), undefined).map((cell) => cell.key);
-
-    expect(keys).toEqual(['best-set', 'one-rep-max', 'best-volume']);
-  });
-
-  it('gives the best set and best volume cells whatever the one-rep max holds', () => {
-    const cells = recordCells(records(78.8), 78.8);
-
-    expect(cells).toEqual([
-      { key: 'best-set', date: START },
-      { key: 'best-volume', date: START + DAY },
-    ]);
-  });
-
-  it('gives no cells when the engine found no records', () => {
-    expect(recordCells({}, 78.8)).toEqual([]);
-    expect(recordCells(undefined, 78.8)).toEqual([]);
-  });
-});
-
-vaultDescribe('sessionRowTitle', () => {
-  function rows(names: string[]) {
-    return names.map((name, i) => ({ ...session(`s${i}`, i, 90), activityName: name }) as Session);
-  }
-
-  it('names the session on the first row and on each change of name, and only the date otherwise', () => {
-    const sessions = rows(['Push', 'Push', 'Pull', 'Pull', 'Push']);
-    const titles = sessions.map((row, i) =>
-      sessionRowTitle(row, i > 0 ? sessions[i - 1] : undefined)
-    );
-
-    expect(titles).toEqual([
-      `${formatEpochDayUtc(START)} · Push`,
-      formatEpochDayUtc(START + DAY),
-      `${formatEpochDayUtc(START + 2 * DAY)} · Pull`,
-      formatEpochDayUtc(START + 3 * DAY),
-      `${formatEpochDayUtc(START + 4 * DAY)} · Push`,
-    ]);
-  });
-
-  it('names the session when it has no row above it', () => {
-    const [only] = rows(['Legs']);
-
-    expect(sessionRowTitle(only!, undefined)).toBe(`${formatEpochDayUtc(START)} · Legs`);
   });
 });

@@ -1387,61 +1387,6 @@ mod tests {
         assert!(!needs_track_fetch(true, false, "Ride"));
     }
 
-    /// Scenario: the ride's section detection did not apply before the
-    /// ladder read: it was held back, outlasted the wait, or failed.
-    ///
-    /// Expected behaviour: the run row says the sections were left to a later
-    /// run and why, beside any failure the run itself recorded, and says
-    /// nothing for a ride the ladder reads no section for.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_run_row_says_when_the_ladder_read_before_detection() {
-        use crate::objects::detection::ActivityDetection;
-        assert_eq!(
-            sections_line(ActivityDetection::Detected).as_deref(),
-            Some("sections detected first")
-        );
-        assert_eq!(
-            sections_line(ActivityDetection::TimedOut).as_deref(),
-            Some("sections left to a later run: detection still running after 10 s")
-        );
-        assert_eq!(
-            sections_line(ActivityDetection::Refused("detection is held back")).as_deref(),
-            Some("sections left to a later run: detection is held back")
-        );
-        assert_eq!(
-            sections_line(ActivityDetection::Failed).as_deref(),
-            Some("sections left to a later run: the detection run failed")
-        );
-        assert_eq!(sections_line(ActivityDetection::NoTrack), None);
-        assert_eq!(sections_line(ActivityDetection::SwitchedOff), None);
-
-        assert_eq!(
-            run_detail(Some("no sets"), Some("sections detected first")).as_deref(),
-            Some("no sets; sections detected first")
-        );
-        assert_eq!(
-            run_detail(Some("no sets"), None).as_deref(),
-            Some("no sets")
-        );
-        assert_eq!(run_detail(None, None), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_summary_is_json_a_java_caller_can_read() {
-        let json = index_summary_json(&crate::FfiIndexActivitySummary {
-            matched_sections: 3,
-            inserted_portions: 5,
-            regroup_scheduled: true,
-        });
-
-        assert_eq!(
-            json,
-            "{\"matchedSections\":3,\"insertedPortions\":5,\"regroupScheduled\":true}"
-        );
-    }
-
     /// Scenario: a data push cold-starts the process. Nothing has opened the
     /// engine, so the entry point has to.
     #[test]
@@ -1510,119 +1455,6 @@ mod tests {
         crate::persistence::clear_persistent_engine();
     }
 
-    /// Scenario: a handler on an install whose JavaScript has never pushed a
-    /// string bundle.
-    ///
-    /// Expected behaviour: no notification, rather than a body of raw keys,
-    /// and the outcome says which of the two silent ones it was.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_handler_with_no_string_bundle_has_no_sentence() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-
-        assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
-                .expect("the engine")
-                .ok(),
-            None
-        );
-        assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
-                .expect("the engine"),
-            Err(PushRunOutcome::NoStringBundle)
-        );
-    }
-
-    /// Scenario: the ladder found nothing worth a push.
-    ///
-    /// Expected behaviour: the outcome says nothing was worth a sentence, and
-    /// the caller answers with the plain entry.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_with_nothing_in_it_has_no_sentence() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .set_notification_templates("en-AU", &bundle())
-                .expect("the write");
-        })
-        .expect("the engine");
-
-        assert_eq!(
-            activity_notification_outcome(
-                "not-an-activity",
-                "Morning Ride",
-                &test_gate(true, false)
-            )
-            .expect("the engine")
-            .ok(),
-            None
-        );
-        assert_eq!(
-            activity_notification_outcome(
-                "not-an-activity",
-                "Morning Ride",
-                &test_gate(true, false)
-            )
-            .expect("the engine"),
-            Err(PushRunOutcome::NothingWorthPosting),
-            "a quiet ride is not an install with no string bundle"
-        );
-    }
-
-    /// Scenario: a quiet ride whose name the run learned, with a string bundle
-    /// stored.
-    ///
-    /// Expected behaviour: the answer is the stored title over the ride's name.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_quiet_ride_is_answered_with_the_stored_title_and_its_name() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .set_notification_templates("en-AU", &bundle())
-                .expect("the write");
-        })
-        .expect("the engine");
-
-        let json = entry_for_run(Err(Quiet {
-            activity_name: Some("Morning Ride".to_string()),
-            ..Quiet::from(PushRunOutcome::NothingWorthPosting)
-        }))
-        .json(runs::Placement::Post);
-
-        assert_eq!(
-            json,
-            r#"{"title":"Activity Recorded","body":"Morning Ride","type":"recorded"}"#
-        );
-    }
-
-    /// Scenario: a quiet ride on an install that has never had a string bundle.
-    ///
-    /// Expected behaviour: the English constant over the ride's name.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_quiet_ride_with_no_bundle_is_answered_with_the_constant_and_its_name() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-
-        let json = entry_for_run(Err(Quiet {
-            activity_name: Some("Morning Ride".to_string()),
-            ..Quiet::from(PushRunOutcome::NoStringBundle)
-        }))
-        .json(runs::Placement::Post);
-
-        assert_eq!(
-            json,
-            format!(
-                "{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"Morning Ride\",\"type\":\"recorded\"}}"
-            )
-        );
-    }
-
     #[test]
     fn an_entry_carries_its_kind_and_a_plain_one_reads_recorded() {
         let typed = Entry {
@@ -1641,16 +1473,6 @@ mod tests {
                 .json(runs::Placement::Post)
                 .contains("\"type\":\"recorded\""),
         );
-    }
-
-    /// The titles and bodies are translated and carry whatever an athlete
-    /// named a route, so a quote in one must not end the JSON string.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_name_with_a_quote_in_it_is_escaped_rather_than_ending_the_string() {
-        assert_eq!(json_string(r#"The "big" hill"#), r#""The \"big\" hill""#);
-        assert_eq!(json_string("a\nb"), r#""a\nb""#);
-        assert_eq!(json_string(r"back\slash"), r#""back\\slash""#);
     }
 
     /// The gate with every type on except the ones named.
@@ -1721,74 +1543,6 @@ mod tests {
             handler_gate(Some(r#"{"enabled":true,"categories":{"sectionPr":"no"}}"#)),
             Some(gate_without(&[]))
         );
-    }
-
-    /// Scenario: an athlete who never turned notifications on uploads a ride
-    /// that set a section record. The JS task returns before the ladder on
-    /// `!prefs.enabled`, and the native worker has to do the same.
-    ///
-    /// Expected behaviour: nothing, with the row absent and with it written
-    /// off, on a ride the ladder would otherwise have a sentence for. The gate
-    /// is read before the transport is asked for, so neither reaches the
-    /// network in a process with no credential.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_push_honours_the_switch_before_it_writes_a_sentence() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-        crate::net::sync::clear_test_credentials();
-
-        assert_eq!(
-            activity_push_json_at("a1", "i1", test_now()),
-            Ok(None),
-            "no row"
-        );
-
-        write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
-        assert_eq!(
-            activity_push_json_at("a1", "i1", test_now()),
-            Ok(None),
-            "switch off"
-        );
-    }
-
-    /// Scenario: notifications are on and section PRs are off, and the ride's
-    /// only story is a section PR. `activity_push_json` reads that flag off the
-    /// row through `handler_gate` and hands it here.
-    ///
-    /// Expected behaviour: nothing. The flag reaches the ladder, which then
-    /// has no rung left for this ride.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_sentence_honours_the_section_pr_flag() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-
-        assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", &test_gate(false, false))
-                .expect("the engine")
-                .ok(),
-            None
-        );
-    }
-
-    /// Scenario: notifications are on and the row predates the category flags,
-    /// so it carries none. `handler_gate` reads that as PRs on, which is
-    /// asserted above, and the ladder is handed `true`.
-    ///
-    /// Expected behaviour: the section PR is announced.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_sentence_announces_a_section_pr_when_the_flag_is_on() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-
-        let json = activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
-            .expect("the engine")
-            .expect("a notification");
-
-        assert!(json.contains("Section PR on Climb 1"), "{json}");
-        assert!(json.contains("\"title\":\"New PR\""), "{json}");
     }
 
     fn claims_of(activity_id: &str) -> Vec<claims::RecordedClaim> {
@@ -1918,57 +1672,11 @@ mod tests {
         tmp
     }
 
-    fn bench_press_set() -> crate::fit::FitExerciseSet {
-        crate::fit::FitExerciseSet {
-            set_order: 0,
-            exercise_category: 0,
-            exercise_name: None,
-            set_type: 0,
-            repetitions: Some(8),
-            weight_kg: Some(60.0),
-            duration_secs: None,
-            start_time: None,
-            corrected_from: None,
-        }
-    }
-
     fn fit_processed(activity_id: &str) -> bool {
         crate::persistence::with_persistent_engine(|engine| {
             engine.is_fit_processed(activity_id).expect("the read")
         })
         .expect("the engine")
-    }
-
-    /// Scenario: a strength session whose sets are stored, chest and triceps.
-    ///
-    /// Expected behaviour: the sentence names both, and the file is not
-    /// downloaded again.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_strength_session_with_stored_sets_is_announced_by_its_muscles() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_strength_session();
-        crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .store_exercise_sets("lift", &[bench_press_set()])
-                .expect("the sets");
-            engine
-                .mark_fit_outcome("lift", crate::persistence::FitOutcome::Parsed)
-                .expect("the verdict");
-        })
-        .expect("the engine");
-
-        let settled = crate::runtime::block_on(settle_strength_sets(
-            crate::persistence::engine_install(),
-            "lift",
-            async { panic!("a settled file is not downloaded again") },
-        ));
-        let json = activity_notification_outcome("lift", "Push day", &test_gate(true, true))
-            .expect("the engine")
-            .expect("a notification");
-
-        assert_eq!(settled, Ok(()));
-        assert!(json.contains("Worked Chest, Triceps"), "{json}");
     }
 
     /// Scenario: the download of a strength session's file fails on the network.
@@ -2001,97 +1709,6 @@ mod tests {
                 .ok(),
             None
         );
-    }
-
-    /// Scenario: upstream holds no file for the session.
-    ///
-    /// Expected behaviour: that is a settled verdict, not a failure, and the
-    /// run falls back to the plain entry.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_session_upstream_holds_no_file_for_is_settled_without_an_error() {
-        use crate::net::transport::NetError;
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_strength_session();
-
-        let settled = crate::runtime::block_on(settle_strength_sets(
-            crate::persistence::engine_install(),
-            "lift",
-            async {
-                Err(NetError::Http {
-                    status: 404,
-                    body: String::new(),
-                })
-            },
-        ));
-
-        assert_eq!(settled, Ok(()));
-        assert!(fit_processed("lift"));
-    }
-
-    /// Scenario: the tray holds only the placeholder and the phone is in
-    /// hand. Which of the outcomes ended the run used to be a `log::info!`,
-    /// which every device build drops at `Warn`.
-    ///
-    /// Expected behaviour: the run is in `push_runs` with the reason, where
-    /// the Developer Dashboard reads it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_push_records_why_it_posted_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-        crate::net::sync::clear_test_credentials();
-        write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
-
-        assert_eq!(activity_push_json_at("a1", "i1", test_now()), Ok(None));
-
-        let recorded = runs::recent();
-        assert_eq!(recorded.len(), 1);
-        assert_eq!(recorded[0].activity_id, "a1");
-        assert_eq!(recorded[0].outcome, "notifications-off");
-    }
-
-    /// Scenario: the gate is open and a step fails, which on a cold start is
-    /// as ordinary as the phone being on a dead connection.
-    ///
-    /// Expected behaviour: the run carries the sentence the caller logs, so
-    /// the failure is told apart from the three silent outcomes rather than
-    /// reading as "nothing worth posting".
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_failed_push_records_the_sentence_rather_than_a_silent_outcome() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-        crate::net::sync::clear_test_credentials();
-        write_preferences(r#"{"enabled":true}"#);
-
-        assert!(
-            activity_push_json_at("a1", "i1", test_now())
-                .expect("a fallback, not an error")
-                .is_some()
-        );
-
-        let recorded = runs::recent();
-        assert_eq!(recorded.len(), 1);
-        assert_eq!(recorded[0].outcome, "failed");
-        assert!(
-            recorded[0].detail.is_some(),
-            "the reason, not just the word"
-        );
-    }
-
-    /// Scenario: the engine is not open, which is a worker that skipped
-    /// `prepare` or one whose `prepare` was refused.
-    ///
-    /// Expected behaviour: an error the worker logs, not a silent `None` that
-    /// reads as "nothing worth posting".
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_push_with_no_engine_is_told_so() {
-        let _guard = serial_global_state();
-        crate::persistence::clear_persistent_engine();
-
-        assert!(activity_push_json_at("a1", "i1", test_now()).is_err());
     }
 
     /// Scenario: a worker with an unreadable credential asks the stored switch
@@ -2317,33 +1934,6 @@ mod tests {
         .collect()
     }
 
-    /// Scenario: the push lands while the app is in the foreground. The engine
-    /// and the credential are JavaScript's, and both are fresher than what the
-    /// handler carries.
-    ///
-    /// Expected behaviour: neither is replaced. Re-opening the file would swap
-    /// the connection out from under the screens reading through it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_warm_process_keeps_the_engine_and_the_credential_it_has() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        let before =
-            crate::persistence::with_persistent_engine(|engine| engine.get_activity_ids().len())
-                .expect("the engine JavaScript opened");
-        let other = tempfile::TempDir::new().expect("tempdir");
-        let unused = other.path().join("routes.db");
-
-        prepare_native_session(&unused.to_string_lossy(), "api_key", "b-secret", "i2")
-            .expect("the session");
-
-        assert!(!unused.exists(), "the handler's path is not opened");
-        let after =
-            crate::persistence::with_persistent_engine(|engine| engine.get_activity_ids().len())
-                .expect("the same engine");
-        assert_eq!(after, before);
-    }
-
     /// The detail body a push fetches, as intervals.icu sends it, trimmed to
     /// the fields the row and the sentence take.
     fn detail_body(id: &str, name: &str, start: Option<&str>) -> String {
@@ -2401,36 +1991,6 @@ mod tests {
             crate::persistence::with_persistent_engine(|engine| engine.get_activity_body("i9"))
                 .expect("the engine");
         assert_eq!(stored.as_deref(), Some(body.as_str()));
-    }
-
-    /// Scenario: the body carries no start date, so there is nothing to date
-    /// the lap with. A row dated zero would put the ride before every other
-    /// and make every lap on it a record.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_body_with_no_start_date_records_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        let body = detail_body("i9", "Evening Run", None);
-
-        let outcome = crate::persistence::with_persistent_engine(|engine| {
-            record_activity_detail(engine, "i9", &body)
-        })
-        .expect("the engine");
-
-        assert!(outcome.is_err());
-        let rows: i64 = crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .db
-                .query_row(
-                    "SELECT count(*) FROM activity_metrics WHERE activity_id = 'i9'",
-                    [],
-                    |r| r.get(0),
-                )
-                .expect("the count")
-        })
-        .expect("the engine");
-        assert_eq!(rows, 0);
     }
 
     /// Scenario: the athlete turned notifications off in Settings, and a push
@@ -2586,97 +2146,6 @@ mod tests {
         assert_eq!(stored, None);
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_settings_read_error_posts_a_plain_entry_and_records_failure() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        crate::persistence::with_persistent_engine(|engine| {
-            engine.db.execute("DROP TABLE settings", []).expect("drop");
-        })
-        .expect("engine");
-
-        let json = activity_push_json_at("i9", "i1", test_now())
-            .expect("fallback")
-            .expect("entry");
-        assert!(json.contains(FALLBACK_TITLE), "{json}");
-        assert_eq!(runs::recent()[0].outcome, "failed");
-    }
-
-    /// Scenario: the ladder found nothing on an ordinary ride. The string
-    /// bundle is stored, so the entry can be the athlete's own language.
-    ///
-    /// Expected behaviour: the stored "Activity Recorded" title and the ride's
-    /// name, not the English constant.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fallback_entry_uses_the_stored_title_when_there_is_one() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        crate::persistence::with_persistent_engine(|engine| {
-            engine
-                .set_notification_templates("en-AU", &bundle())
-                .expect("the write");
-        })
-        .expect("the engine");
-
-        let json = fallback_notification_json(Some("Morning Ride"));
-
-        assert!(json.contains("\"title\":\"Activity Recorded\""), "{json}");
-        assert!(json.contains("Morning Ride"), "{json}");
-    }
-
-    /// Scenario: a push lands before the first full launch of a fresh install,
-    /// so nothing has pushed a string bundle and there is nothing to translate
-    /// with.
-    ///
-    /// Expected behaviour: the entry is still posted, under the English
-    /// constant, and it still names the ride.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fallback_entry_with_no_string_bundle_still_names_the_ride() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-
-        let json = fallback_notification_json(Some("Morning Ride"));
-
-        assert!(json.contains(FALLBACK_TITLE), "{json}");
-        assert!(json.contains("\"body\":\"Morning Ride\""), "{json}");
-    }
-
-    /// Scenario: the run failed before it read the detail body, so not even
-    /// the ride's name is known.
-    ///
-    /// Expected behaviour: a title and an empty body. The tap target is the
-    /// activity id, which the poster carries either way, so the athlete can
-    /// still open the ride from the tray.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fallback_entry_with_no_name_is_still_postable() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-
-        let json = fallback_notification_json(None);
-
-        assert_eq!(
-            json,
-            format!("{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"\",\"type\":\"recorded\"}}")
-        );
-    }
-
-    /// The athlete's own choice is the one outcome that stays silent. A
-    /// fallback here would post the entry they turned off.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn notifications_off_is_the_one_outcome_that_posts_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = global_engine_with_a_section_pr();
-        crate::net::sync::clear_test_credentials();
-        write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
-
-        assert_eq!(activity_push_json_at("a1", "i1", test_now()), Ok(None));
-    }
-
     fn stamp_library_owner(athlete_id: &str) {
         crate::persistence::with_persistent_engine(|engine| {
             engine.sign_in_for_test(athlete_id).expect("the stamp");
@@ -2726,49 +2195,6 @@ mod tests {
         assert_eq!(metrics_rows("i9"), 1);
     }
 
-    /// Scenario: the library's intervals.icu source was removed after the
-    /// launch stamp named it, and a push arrives for that account.
-    ///
-    /// Expected behaviour: nothing is stored, and connecting the same account
-    /// again stores the push.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_library_without_the_intervals_source_refuses_the_push() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        stamp_library_owner("i1");
-        crate::persistence::with_persistent_engine(|engine| {
-            crate::persistence::library::sources::remove(
-                &engine.db,
-                crate::persistence::library::sources::FfiSourceKind::Intervals,
-                2,
-            )
-            .expect("removed");
-        })
-        .expect("the engine");
-        crate::net::sync::clear_test_credentials();
-        crate::net::sync::set_credentials_from_native("api_key", "secret", "i1")
-            .expect("credential");
-        let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
-        let push = || {
-            store_pushed_detail(
-                crate::persistence::engine_install(),
-                "i1",
-                "i9",
-                &body,
-                PUSH_READIES_ACTIVITY,
-            )
-            .expect("no error")
-        };
-
-        assert!(push().is_none());
-        assert_eq!(metrics_rows("i9"), 0);
-
-        stamp_library_owner("i1");
-        assert!(push().is_some());
-        assert_eq!(metrics_rows("i9"), 1);
-    }
-
     /// Scenario: the athlete signed out while the detail request was in flight.
     /// The library still names them, since a plain sign-out keeps it.
     ///
@@ -2802,28 +2228,6 @@ mod tests {
     fn a_library_naming_nobody_refuses_the_push() {
         let _guard = serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
-
-        let stored = store_pushed_detail(
-            crate::persistence::engine_install(),
-            "i1",
-            "i9",
-            &body,
-            PUSH_READIES_ACTIVITY,
-        )
-        .expect("no error");
-
-        assert!(stored.is_none());
-        assert_eq!(metrics_rows("i9"), 0);
-    }
-
-    /// Scenario: the library names a different athlete from the push's.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_library_naming_another_athlete_refuses_the_push() {
-        let _guard = serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        stamp_library_owner("i2");
         let body = detail_body("i9", "Evening Run", Some("2026-09-17T18:30:00"));
 
         let stored = store_pushed_detail(

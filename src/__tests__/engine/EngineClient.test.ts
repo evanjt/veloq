@@ -1,7 +1,4 @@
-import {
-  EngineClient,
-  type EngineClient as EngineClientEngineClientTyping,
-} from '../../../modules/veloqrs/src/EngineClient';
+import { EngineClient } from '../../../modules/veloqrs/src/EngineClient';
 import * as settingsDelegates from '../../../modules/veloqrs/src/delegates/settings';
 import { bindDelegates } from '../../../modules/veloqrs/src/delegates/bind';
 import * as heatmapDelegates from '../../../modules/veloqrs/src/delegates/heatmap';
@@ -13,17 +10,9 @@ import * as detectionDelegates from '../../../modules/veloqrs/src/delegates/dete
 import * as sectionDelegates from '../../../modules/veloqrs/src/delegates/sections';
 import * as previewDelegates from '../../../modules/veloqrs/src/delegates/preview';
 import * as activityDelegates from '../../../modules/veloqrs/src/delegates/activities';
-import * as fitnessDelegates from '../../../modules/veloqrs/src/delegates/fitness';
 import * as syncDelegates from '../../../modules/veloqrs/src/delegates/sync';
 import { initialiseRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
-import {
-  EngineLogLevel,
-  type FfiArchiveImport,
-  type FfiRecordRestoreResult,
-  type FfiUnplacedRecord,
-  type VeloqEngineLike,
-} from '../../../modules/veloqrs/src/generated/veloqrs';
 
 jest.mock('../../../modules/veloqrs/src/generated/veloqrs', () =>
   require('../__shared__/moduleVariants').variants(
@@ -511,67 +500,14 @@ function closedClientQuarantineReport() {
   return client;
 }
 
-type IsAny<T> = 0 extends 1 & T ? true : false;
-
-type Equals<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
-const engineIsNotAny: IsAny<EngineClientEngineClientTyping['engine']> extends false ? true : never =
-  true;
-
-const engineIsTheGeneratedHandle: Equals<
-  EngineClientEngineClientTyping['engine'],
-  VeloqEngineLike
-> = true;
-
-const importArchiveReturnsTheGeneratedResult: Equals<
-  ReturnType<EngineClientEngineClientTyping['importArchive']>,
-  Promise<FfiArchiveImport>
-> = true;
-
-const restoreJsonReturnsTheGeneratedResult: Equals<
-  ReturnType<EngineClientEngineClientTyping['restoreRecordJson']>,
-  Promise<FfiRecordRestoreResult>
-> = true;
-
-const unplacedRecordsAreTheGeneratedRecords: Equals<
-  ReturnType<EngineClientEngineClientTyping['getUnplacedBackupRecords']>,
-  Promise<FfiUnplacedRecord[]>
-> = true;
-
-function callsAMissingMethod(client: EngineClientEngineClientTyping) {
-  // @ts-expect-error the generated handle exports no such method
-  client.engine.runNoSuchExport();
-}
-
 const mockFlagsEngineEventDiagnostics = { initialiseThrows: false };
-
-let registered: Observer | null = null;
 
 const mockNativeEngineEngineEventDiagnostics = {
   isInitialized: () => true,
   initOutcome: () => 1,
-  setObserver: jest.fn((observer: Observer) => {
-    registered = observer;
-  }),
+  setObserver: jest.fn((_observer: Observer) => {}),
   destroy: jest.fn(),
 };
-
-function closedClientEngineEventDiagnostics() {
-  const client = EngineClient.getInstance();
-  /* eslint-disable @typescript-eslint/no-explicit-any */
-  (client as any).initialised = false;
-  (client as any).dbPath = null;
-  (client as any).engine = null;
-  (client as any).bindingInitialised = false;
-  (client as any).observerRegistered = false;
-  (client as any).pendingWrites = [];
-  (client as any).listeners = new Map();
-  (client as any).received = new Map();
-  (client as any).delivered = new Map();
-  /* eslint-enable @typescript-eslint/no-explicit-any */
-  return client;
-}
 
 const mockSetEngineLogLevel = jest.fn();
 
@@ -587,18 +523,6 @@ const mockNativeEngineEngineWriteFailures = {
   settings: () => mockSettingsEngineWriteFailures,
   markForRecomputation: jest.fn(),
 };
-
-function openClientEngineWriteFailures() {
-  const client = EngineClient.getInstance();
-  /* eslint-disable @typescript-eslint/no-explicit-any */
-  (client as any).initialised = false;
-  (client as any).dbPath = null;
-  (client as any).engine = null;
-  (client as any).pendingWrites = [];
-  /* eslint-enable @typescript-eslint/no-explicit-any */
-  expect(client.initWithPath('/data/routes.db')).toBe(true);
-  return client;
-}
 
 afterAll(settleVariants);
 
@@ -957,18 +881,6 @@ describe('EngineClient', () => {
         offs.forEach((off) => off());
       });
 
-      vaultIt('fans the settle out on the coarse sync channel too', async () => {
-        const { client, observer } = clientWithFakeEngine();
-        const seen: string[] = [];
-        const off = client.subscribe('sync', () => seen.push('sync'));
-
-        observer.syncSettled();
-        await flush();
-
-        expect(seen).toEqual(['sync']);
-        off();
-      });
-
       it('returns to the calling thread before any listener runs', () => {
         const { client, observer } = clientWithFakeEngine();
         let ran = false;
@@ -994,60 +906,6 @@ describe('EngineClient', () => {
         await flush();
 
         expect(ran).toBe(false);
-      });
-
-      vaultIt('refreshes the sections channel when a detection run ends', async () => {
-        const { client, observer } = clientWithFakeEngine();
-        const seen: string[] = [];
-        const off = client.subscribe('sections', () => seen.push('sections'));
-
-        observer.detectionApplied();
-        await flush();
-
-        expect(seen).toEqual(['sections']);
-        off();
-      });
-
-      vaultIt('announces a moved request count on its own channel', async () => {
-        const { client, observer } = clientWithFakeEngine();
-        const seen: string[] = [];
-        const off = client.subscribe('requestBudgetChanged', () =>
-          seen.push('requestBudgetChanged')
-        );
-
-        observer.requestBudgetChanged();
-        await flush();
-
-        expect(seen).toEqual(['requestBudgetChanged']);
-        off();
-      });
-
-      vaultIt('refreshes the groups channel when a regroup is swapped in', async () => {
-        const { client, observer } = clientWithFakeEngine();
-        const seen: string[] = [];
-        const off = client.subscribe('groups', () => seen.push('groups'));
-        const heard: string[] = [];
-        const offEvent = client.subscribe('groupsChanged', () => heard.push('groupsChanged'));
-
-        observer.groupsChanged();
-        await flush();
-
-        expect(seen).toEqual(['groups']);
-        expect(heard).toEqual(['groupsChanged']);
-        off();
-        offEvent();
-      });
-
-      vaultIt('refreshes activity reads when stored rows are announced', async () => {
-        const { client, observer } = clientWithFakeEngine();
-        const read = jest.fn();
-        const off = client.subscribe('activities', read);
-
-        observer.activitiesStored();
-        await flush();
-
-        expect(read).toHaveBeenCalledTimes(1);
-        off();
       });
 
       it.each(['importArchive', 'restoreRecordJson'] as const)(
@@ -1111,22 +969,6 @@ describe('EngineClient', () => {
         expect(seen.sort()).toEqual(['sections', 'settings']);
         offs.forEach((off) => off());
       });
-
-      vaultIt(
-        'announces a browser write on remoteWrote only for a fact this build knows',
-        async () => {
-          const { client, observer } = clientWithFakeEngine();
-          const seen: string[] = [];
-          const off = client.subscribe('remoteWrote', () => seen.push('remoteWrote'));
-
-          observer.remoteWrote('sections');
-          observer.remoteWrote('a kind this build does not know');
-          await flush();
-
-          expect(seen).toEqual(['remoteWrote']);
-          off();
-        }
-      );
     });
 
     describe('engineClearReopen', () => {
@@ -1549,10 +1391,6 @@ describe('EngineClient', () => {
           jest.restoreAllMocks();
         });
 
-        vaultIt('is not live before the engine opens', () => {
-          expect(closedClientObserverRegistration().eventsAreLive()).toBe(false);
-        });
-
         it('is live once the observer is registered', () => {
           const client = closedClientObserverRegistration();
           expect(client.initWithPath(DB)).toBe(true);
@@ -1767,17 +1605,6 @@ describe('EngineClient', () => {
           expect(mockSettingsPendingWriteReplay.setSettings).toHaveBeenCalledWith(pairs);
         });
 
-        vaultIt('writes a settings batch straight away once the engine is open', () => {
-          const client = closedClientPendingWriteReplay();
-          client.initWithPath(DB);
-
-          bindDelegates(client, settingsDelegates).setSettings([{ key: 'language', value: 'fr' }]);
-
-          expect(mockSettingsPendingWriteReplay.setSettings).toHaveBeenCalledWith([
-            { key: 'language', value: 'fr' },
-          ]);
-        });
-
         it('hands a refused settings batch to its writer', () => {
           const client = closedClientPendingWriteReplay();
           client.initWithPath(DB);
@@ -1869,47 +1696,6 @@ describe('EngineClient', () => {
           ]);
         });
 
-        vaultIt('replays activity bodies written before init and skips empty batches', () => {
-          const client = closedClientPendingWriteReplay();
-          const first = { activityId: 'a1', date: 1, raw: '{"name":"first"}' };
-          const second = { activityId: 'a2', date: 2, raw: '{"name":"second"}' };
-
-          activityDelegates.upsertActivityBodies(client, [first]);
-          activityDelegates.upsertActivityBodies(client, []);
-          activityDelegates.upsertActivityBodies(client, [second]);
-          expect(mockActivities.upsertActivityBodies).not.toHaveBeenCalled();
-
-          client.initWithPath(DB);
-
-          expect(mockActivities.upsertActivityBodies.mock.calls).toEqual([[[first]], [[second]]]);
-        });
-
-        vaultIt('replays wellness written before init and skips empty batches', () => {
-          const client = closedClientPendingWriteReplay();
-          const first = { date: '2026-01-01', ctl: 12 };
-          const second = { date: '2026-01-02', hrv: 45 };
-
-          fitnessDelegates.upsertWellness(client, [first]);
-          fitnessDelegates.upsertWellness(client, []);
-          fitnessDelegates.upsertWellness(client, [second]);
-          expect(mockFitness.upsertWellness).not.toHaveBeenCalled();
-
-          client.initWithPath(DB);
-
-          expect(mockFitness.upsertWellness.mock.calls).toEqual([[[first]], [[second]]]);
-        });
-
-        vaultIt('writes straight through and holds nothing once the engine is open', () => {
-          const client = closedClientPendingWriteReplay();
-          client.initWithPath(DB);
-
-          bindDelegates(client, settingsDelegates).setSetting('units', 'imperial');
-
-          expect(mockSettingsPendingWriteReplay.setSetting).toHaveBeenCalledTimes(1);
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          expect((client as any).pendingWrites).toHaveLength(0);
-        });
-
         it('drops what it held when the engine is torn down before it opens', () => {
           const client = closedClientPendingWriteReplay();
 
@@ -1978,23 +1764,6 @@ describe('EngineClient', () => {
           expect(mockSettingsPendingWriteReplay.setSetting.mock.calls[255][0]).toBe('key-299');
         });
 
-        // The bound is right. Losing writes without a word is not: a cold start that
-        // never opens the engine drops the athlete's oldest writes, and nothing said
-        // so.
-        vaultIt('says so when it drops a write, naming it', () => {
-          const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-          const client = closedClientPendingWriteReplay();
-
-          for (let i = 0; i < 258; i += 1) {
-            bindDelegates(client, settingsDelegates).setSetting(`key-${i}`, String(i));
-          }
-
-          const dropped = warn.mock.calls.map(([message]) => String(message));
-          expect(dropped).toHaveLength(2);
-          expect(dropped[0]).toContain('setSetting');
-          warn.mockRestore();
-        });
-
         it('counts what it dropped, so a diagnostic can read it', () => {
           jest.spyOn(console, 'warn').mockImplementation(() => {});
           const client = closedClientPendingWriteReplay();
@@ -2004,36 +1773,6 @@ describe('EngineClient', () => {
           }
 
           expect(client.droppedPendingWrites).toBe(44);
-        });
-
-        vaultIt('reports the total once at replay, where the loss finally matters', () => {
-          const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-          const client = closedClientPendingWriteReplay();
-          for (let i = 0; i < 300; i += 1) {
-            bindDelegates(client, settingsDelegates).setSetting(`key-${i}`, String(i));
-          }
-          warn.mockClear();
-
-          client.initWithPath(DB);
-
-          expect(warn.mock.calls.map(([message]) => String(message)).join('\n')).toContain('44');
-          expect(client.droppedPendingWrites).toBe(0);
-          warn.mockRestore();
-        });
-
-        vaultIt('says nothing when the queue never filled', () => {
-          const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-          const client = closedClientPendingWriteReplay();
-
-          bindDelegates(client, settingsDelegates).setSetting('units', 'metric');
-          client.initWithPath(DB);
-
-          const aboutDrops = warn.mock.calls
-            .map(([message]) => String(message))
-            .filter((message) => message.includes('drop'));
-          expect(aboutDrops).toEqual([]);
-          expect(client.droppedPendingWrites).toBe(0);
-          warn.mockRestore();
         });
 
         it('replays the writes that follow one that throws', () => {
@@ -2113,316 +1852,6 @@ describe('EngineClient', () => {
           expect(() => client.takeQuarantineReport()).toThrow(failure);
         });
       });
-    });
-  });
-
-  vaultDescribe('engineClientTyping', () => {
-    beforeAll(() => {
-      useVariant('../../../modules/veloqrs/src/generated/veloqrs', 0);
-      useVariant('@/shared/native/engine', 0);
-      useVariant('veloqrs', 0);
-      useVariant('@/shared/storage', 0);
-    });
-
-    /**
-     * Scenario: `EngineClient.engine` and the generated module were typed `any`, so
-     * a call to a method the bindings no longer export compiled and failed on the
-     * device.
-     *
-     * Expected behaviour: the engine handle is the generated `VeloqEngineLike`, so
-     * `tsc` rejects a call the bindings do not export. The assertions are checked
-     * by `tsc`; Jest only confirms the file loads.
-     */
-
-    it('types the engine handle against the generated bindings', () => {
-      expect([
-        engineIsNotAny,
-        engineIsTheGeneratedHandle,
-        importArchiveReturnsTheGeneratedResult,
-        restoreJsonReturnsTheGeneratedResult,
-        unplacedRecordsAreTheGeneratedRecords,
-        callsAMissingMethod,
-      ]).toBeDefined();
-    });
-  });
-});
-
-vaultDescribe('engineEventDiagnostics', () => {
-  beforeAll(() => {
-    useVariant('../../../modules/veloqrs/src/generated/veloqrs', 9);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/storage', 0);
-  });
-
-  afterAll(() => {
-    jest.restoreAllMocks();
-  });
-
-  /**
-   * Scenario: the sync line sat on its first step through five refreshes and a
-   * relaunch while Rust's announce thread kept waking, and nothing on any screen
-   * could say where between the Rust callback and the listener the event went.
-   *
-   * Expected behaviour: the client counts every announcement the moment it lands
-   * in JavaScript, counts every delivery that found a listener, and reports both
-   * beside the listener counts and the reason registration failed, so a phone in
-   * hand can read which side of the seam is silent.
-   */
-
-  describe('what the engine event seam reports', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-      mockFlagsEngineEventDiagnostics.initialiseThrows = false;
-      registered = null;
-      jest.spyOn(console, 'warn').mockImplementation(() => {});
-    });
-
-    afterEach(() => {
-      jest.restoreAllMocks();
-    });
-
-    it('says nothing has arrived before the engine opens', () => {
-      const report = closedClientEngineEventDiagnostics().engineEventDiagnostics();
-      expect(report.live).toBe(false);
-      expect(report.bindingInitError).toBeNull();
-      expect(report.observerError).toBeNull();
-      expect(report.received).toEqual({});
-    });
-
-    it('names the checksum failure that withheld the observer', () => {
-      mockFlagsEngineEventDiagnostics.initialiseThrows = true;
-      const client = closedClientEngineEventDiagnostics();
-      client.initWithPath(DB);
-      const report = client.engineEventDiagnostics();
-      expect(report.live).toBe(false);
-      expect(report.bindingInitError).toContain('checksum mismatch: get_stats');
-    });
-
-    it('counts arrivals, deliveries and listeners per channel', async () => {
-      const client = closedClientEngineEventDiagnostics();
-      client.initWithPath(DB);
-      expect(registered).not.toBeNull();
-      const off = client.subscribe('syncProgress', () => {});
-      const offAgain = client.subscribe('syncProgress', () => {});
-
-      registered!.syncProgress();
-      registered!.syncProgress();
-      registered!.bodyStored('power_curve', 'a1');
-      await flush();
-
-      const report = client.engineEventDiagnostics();
-      expect(report.live).toBe(true);
-      expect(report.received).toEqual({ syncProgress: 2, bodyStored: 1 });
-      expect(report.delivered).toEqual({ syncProgress: 2 });
-      expect(report.listeners).toEqual({ syncProgress: 2 });
-      off();
-      offAgain();
-    });
-
-    it('counts an arrival even when no listener is there to take it', async () => {
-      const client = closedClientEngineEventDiagnostics();
-      client.initWithPath(DB);
-
-      registered!.tilesGenerated();
-      await flush();
-
-      const report = client.engineEventDiagnostics();
-      expect(report.received).toEqual({ tilesGenerated: 1 });
-      expect(report.delivered).toEqual({});
-    });
-  });
-});
-
-vaultDescribe('engineTimedPlace', () => {
-  beforeAll(() => {
-    useVariant('../../../modules/veloqrs/src/generated/veloqrs', 10);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/storage', 0);
-  });
-
-  /**
-   * Scenario: the FFI gate holds a call to the budget of the place it is made
-   * from, and reads that place out of the ring entry's name.
-   *
-   * Expected behaviour: a tagged call is recorded as `name@place`, an untagged
-   * call under its bare name, and nothing is recorded while debug is off.
-   */
-
-  describe('EngineClient.timed', () => {
-    const recorded: string[] = [];
-
-    beforeEach(() => {
-      recorded.length = 0;
-      mockSetEngineLogLevel.mockClear();
-      EngineClient.setMetricRecorder((name) => recorded.push(name));
-    });
-
-    afterEach(() => {
-      EngineClient.setDebugEnabled(false);
-      EngineClient.setMetricRecorder(() => {});
-    });
-
-    it('records the place in the name and returns the result', () => {
-      EngineClient.setDebugEnabled(true);
-      const client = EngineClient.getInstance();
-      expect(client.timed('readA', () => 7, 'mount')).toBe(7);
-      expect(client.timed('readB', () => 8)).toBe(8);
-      expect(recorded).toEqual(['readA@mount', 'readB']);
-    });
-
-    it('records nothing while debug is off', () => {
-      const client = EngineClient.getInstance();
-      expect(client.timed('readA', () => 1, 'gesture')).toBe(1);
-      expect(recorded).toEqual([]);
-    });
-
-    it('raises the engine log level with debug and restores the boot level when disabled', () => {
-      EngineClient.setDebugEnabled(true);
-      EngineClient.setDebugEnabled(false);
-      expect(mockSetEngineLogLevel.mock.calls).toEqual([
-        [EngineLogLevel.Info],
-        [EngineLogLevel.Boot],
-      ]);
-    });
-  });
-
-  describe('launch calls', () => {
-    const recorded: string[] = [];
-
-    beforeEach(() => {
-      recorded.length = 0;
-      EngineClient.setMetricRecorder((name) => recorded.push(name));
-      EngineClient.setDebugEnabled(true);
-    });
-
-    afterEach(() => {
-      EngineClient.setDebugEnabled(false);
-      EngineClient.setMetricRecorder(() => {});
-    });
-
-    it('records launchData under the launch place', () => {
-      const { launchData } = require('../../../modules/veloqrs/src/delegates/launch');
-      const stats = { activityCount: 1 };
-      const host = {
-        ready: true,
-        heatmapTilesPath: null,
-        engine: { launchData: () => stats },
-        timed: EngineClient.getInstance().timed.bind(EngineClient.getInstance()),
-      };
-      const input = { routeWord: 'r', sectionWord: 's', heatmapEnabled: false };
-      expect(launchData(host, input)).toBe(stats);
-      expect(recorded).toEqual(['launchData@launch']);
-    });
-  });
-
-  describe('gesture-time calls', () => {
-    const recorded: string[] = [];
-
-    beforeEach(() => {
-      recorded.length = 0;
-      EngineClient.setMetricRecorder((name) => recorded.push(name));
-      EngineClient.setDebugEnabled(true);
-    });
-
-    afterEach(() => {
-      EngineClient.setDebugEnabled(false);
-      EngineClient.setMetricRecorder(() => {});
-    });
-
-    const hostWith = (engine: object) => ({
-      ready: true,
-      engine,
-      timed: EngineClient.getInstance().timed.bind(EngineClient.getInstance()),
-    });
-
-    it('records the first page of the routes read as a mount and every later page as a gesture', () => {
-      const { getRoutesScreenData } = require('../../../modules/veloqrs/src/delegates/routes');
-      const host = hostWith({ routes: () => ({ getScreenData: () => ({}) }) });
-      const page = (groupOffset: number, sectionOffset: number) =>
-        ({ groupOffset, sectionOffset }) as never;
-      getRoutesScreenData(host, page(0, 0));
-      getRoutesScreenData(host, page(20, 0));
-      getRoutesScreenData(host, page(0, 20));
-      expect(recorded).toEqual([
-        'getRoutesScreenData@mount',
-        'getRoutesScreenData@gesture',
-        'getRoutesScreenData@gesture',
-      ]);
-    });
-  });
-});
-
-vaultDescribe('engineWriteFailures', () => {
-  beforeAll(() => {
-    useVariant('../../../modules/veloqrs/src/generated/veloqrs', 11);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/storage', 0);
-  });
-
-  afterAll(() => {
-    jest.restoreAllMocks();
-  });
-
-  /**
-   * Scenario: the engine rejects a profile write, a sport-settings write or a
-   * recomputation request.
-   *
-   * Expected behaviour: each failure is logged with the export's name, and
-   * `markForRecomputation` reports whether it applied.
-   */
-
-  describe('engine write failures', () => {
-    let errorSpy: jest.SpyInstance;
-
-    beforeEach(() => {
-      jest.clearAllMocks();
-      errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-    });
-    afterEach(() => errorSpy.mockRestore());
-
-    it('logs a failed athlete profile write by name', () => {
-      const client = openClientEngineWriteFailures();
-      mockSettingsEngineWriteFailures.setAthleteProfile.mockImplementation(() => {
-        throw new Error('database is locked');
-      });
-
-      bindDelegates(client, settingsDelegates).setAthleteProfile('{}');
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('setAthleteProfile'),
-        expect.any(Error)
-      );
-    });
-
-    it('logs a failed sport settings write by name', () => {
-      const client = openClientEngineWriteFailures();
-      mockSettingsEngineWriteFailures.setSportSettings.mockImplementation(() => {
-        throw new Error('database is locked');
-      });
-
-      bindDelegates(client, settingsDelegates).setSportSettings('[]');
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('setSportSettings'),
-        expect.any(Error)
-      );
-    });
-
-    it('reports whether a recomputation request applied and logs a failure', () => {
-      const client = openClientEngineWriteFailures();
-      expect(client.markForRecomputation()).toBe(true);
-
-      mockNativeEngineEngineWriteFailures.markForRecomputation.mockImplementation(() => {
-        throw new Error('cleared');
-      });
-      expect(client.markForRecomputation()).toBe(false);
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.stringContaining('markForRecomputation'),
-        expect.any(Error)
-      );
     });
   });
 });

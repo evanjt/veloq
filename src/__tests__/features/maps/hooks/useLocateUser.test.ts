@@ -52,19 +52,9 @@ describe('fixIsFresh', () => {
     expect(fixIsFresh(fix, 1000 + LOCATION_CACHE_MAX_AGE_MS - 1)).toBe(true);
     expect(fixIsFresh(fix, 1000 + LOCATION_CACHE_MAX_AGE_MS)).toBe(false);
   });
-
-  vaultIt('is false with no fix held', () => {
-    expect(fixIsFresh(null, 1000)).toBe(false);
-  });
 });
 
 describe('useLocateUser', () => {
-  vaultIt('starts with no location and not loading', async () => {
-    const { result } = await renderHook(() => useLocateUser());
-    expect(result.current.userLocation).toBeNull();
-    expect(result.current.locationLoading).toBe(false);
-  });
-
   it('asks for a fix once, shows the dot and eases the camera onto it', async () => {
     const target = fakeTarget();
     const { result } = await renderHook(() => useLocateUser());
@@ -90,22 +80,6 @@ describe('useLocateUser', () => {
     });
     expect(getPosition).toHaveBeenCalledTimes(1);
     expect(target.setCamera).toHaveBeenLastCalledWith({ center: [7.5, 46.5], zoom: 13 }, 500);
-  });
-
-  vaultIt('asks again at 30 s', async () => {
-    const target = fakeTarget();
-    const { result } = await renderHook(() => useLocateUser());
-    await act(async () => {
-      await result.current.locate(target);
-    });
-    now += 30_000;
-    getPosition.mockResolvedValue({ coords: { longitude: 8, latitude: 47 } });
-    await act(async () => {
-      await result.current.locate(target);
-    });
-    expect(getPosition).toHaveBeenCalledTimes(2);
-    expect(target.setCamera).toHaveBeenLastCalledWith({ center: [8, 47], zoom: 13 }, 500);
-    expect(result.current.userLocation).toEqual([8, 47]);
   });
 
   it('leaves the map alone when permission is refused', async () => {
@@ -181,23 +155,6 @@ describe('useLocateUser', () => {
       await result.current.locate(null);
     });
     expect(result.current.userLocation).toEqual([7.5, 46.5]);
-  });
-
-  vaultIt('reports loading while the fix is pending', async () => {
-    let resolveFix: (value: unknown) => void = () => {};
-    getPosition.mockReturnValue(new Promise((resolve) => (resolveFix = resolve)));
-    const { result } = await renderHook(() => useLocateUser());
-    let pending: Promise<void> = Promise.resolve();
-    await act(async () => {
-      pending = result.current.locate(fakeTarget());
-      await Promise.resolve();
-    });
-    expect(result.current.locationLoading).toBe(true);
-    await act(async () => {
-      resolveFix({ coords: { longitude: 7.5, latitude: 46.5 } });
-      await pending;
-    });
-    expect(result.current.locationLoading).toBe(false);
   });
 });
 

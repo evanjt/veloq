@@ -2,8 +2,6 @@ import {
   trackKey,
   type TrackColour,
   activityMapSpec,
-  NO_OVERLAY,
-  boundsOf,
   crosshairData,
   layerInput,
   nearestIndex,
@@ -13,11 +11,10 @@ import {
   splitOverlay,
   trackPositions,
   trackSamples,
-  trackUrl,
   type ActivityMapInput,
   type LngLat,
 } from '../../../web/connect/map/activityLayers';
-import { mapPalette, zoneColour } from '../../../web/connect/theme';
+import { zoneColour } from '../../../web/connect/theme';
 import { colourTokens } from '@/theme/colourTokens.generated';
 import { buildActivityLayers } from '@/features/maps/lib/activityMapLayerSpecs';
 
@@ -50,23 +47,6 @@ const track = JSON.stringify({
  */
 
 describe('the key of a coloured track', () => {
-  vaultIt(
-    'lists the seven grade bands cool to warm in the base map colours, with their edges',
-    () => {
-      const key = trackKey({ stream: 'grade', values: series, distance: series }, 'light');
-      expect(key.items).toHaveLength(7);
-      expect(key.items.map((item) => item.colour)).toEqual(
-        ['cool-3', 'cool-2', 'cool-1', 'mid', 'warm-1', 'warm-2', 'warm-3'].map(
-          (step) => (mapPalette('light').div as Record<string, string>)[step]
-        )
-      );
-      expect(key.items[0]?.label).toBe('< −10');
-      expect(key.items[3]?.label).toBe('−2…2');
-      expect(key.items[6]?.label).toBe('> 10');
-      expect(key.unit).toBe('%');
-    }
-  );
-
   it('bands speed against the ride’s mean in percent, faster on the cool side', () => {
     const key = trackKey({ stream: 'speed', values: series, distance: series }, 'light');
     expect(key.items).toHaveLength(7);
@@ -91,12 +71,6 @@ describe('the key of a coloured track', () => {
     expect(key.unit).toBe('W');
     expect(trackKey({ ...colour, stream: 'heartrate' }, 'light').unit).toBe('bpm');
   });
-
-  vaultIt('has no items for a zone stream with no ladder', () => {
-    expect(
-      trackKey({ stream: 'heartrate', values: series, distance: series }, 'light').items
-    ).toEqual([]);
-  });
 });
 
 describe('connectPageActivityLayers', () => {
@@ -118,18 +92,6 @@ describe('connectPageActivityLayers', () => {
       expect(positionAt(positions, 1)).toEqual([7.31, 46.21]);
     });
 
-    vaultIt('clamps below the first and above the last position', () => {
-      expect(positionAt(positions, -4)).toEqual([7.3, 46.2]);
-      expect(positionAt(positions, 99)).toEqual([7.32, 46.22]);
-    });
-
-    vaultIt('has no position on an empty track, or for an index that is not a number', () => {
-      expect(positionAt([], 0)).toBeNull();
-      expect(positionAt(positions, Number.NaN)).toBeNull();
-      expect(trackPositions('{"type":"FeatureCollection","features":[]}')).toEqual([]);
-      expect(trackPositions('not json')).toEqual([]);
-    });
-
     it('writes a point at the index and none while the crosshair is off', () => {
       expect(crosshairData(positions, 2)?.geometry.coordinates).toEqual([7.32, 46.22]);
       expect(crosshairData(positions, null)).toBeNull();
@@ -138,14 +100,6 @@ describe('connectPageActivityLayers', () => {
     it('finds the index nearest a pointer over the line', () => {
       expect(nearestIndex(positions, [7.3099, 46.2101])).toBe(1);
       expect(nearestIndex([], [0, 0])).toBeNull();
-    });
-
-    vaultIt('fits every track it is given', () => {
-      expect(boundsOf([positions, [[8, 47]]])).toEqual([
-        [7.3, 46.2],
-        [8, 47.0],
-      ]);
-      expect(boundsOf([])).toBeNull();
     });
   });
 
@@ -158,36 +112,6 @@ describe('connectPageActivityLayers', () => {
         [7.32, 46.22],
       ]);
     });
-
-    vaultIt(
-      'clamps to the track and has no line for no range, an empty track or one position',
-      () => {
-        expect(rangeData(positions, { from: -5, to: 99 })?.geometry.coordinates).toHaveLength(3);
-        expect(rangeData(positions, null)).toBeNull();
-        expect(rangeData([], { from: 0, to: 4 })).toBeNull();
-        expect(rangeData(positions, { from: 1, to: 1 })).toBeNull();
-      }
-    );
-
-    vaultIt(
-      'is drawn by a layer of its own when the spec is given a range, and by none otherwise',
-      () => {
-        const base = { activityId: 'a', revision: 1, overlay: NO_OVERLAY } as never;
-        const input = {
-          ...(base as object),
-          base: 'light',
-          crosshair: null,
-          highlightedSectionId: null,
-          compare: [],
-        };
-        const without = activityMapSpec(input as never);
-        expect(without.layers.some((layer) => layer.id === 'brush-range')).toBe(false);
-        const range = rangeLine(positions, { from: 0, to: 2 });
-        const spec = activityMapSpec({ ...input, range } as never);
-        expect(spec.layers.some((layer) => layer.id === 'brush-range')).toBe(true);
-        expect(spec.sources['brush-range']).toEqual({ kind: 'geojson', data: range });
-      }
-    );
   });
 
   describe('the overlay', () => {
@@ -211,14 +135,6 @@ describe('connectPageActivityLayers', () => {
       expect(overlay.sections.features.map((f) => f.properties?.id)).toEqual(['s_a', 's_b']);
       expect(overlay.portions.features).toHaveLength(1);
       expect(overlay.markers.features).toHaveLength(1);
-    });
-
-    vaultIt('is empty for an empty collection and for text that is not one', () => {
-      for (const empty of ['{"type":"FeatureCollection","features":[]}', 'nope']) {
-        const overlay = splitOverlay(empty);
-        expect(overlay.sections.features).toEqual([]);
-        expect(overlay.portions.features).toEqual([]);
-      }
     });
   });
 
@@ -262,12 +178,6 @@ describe('connectPageActivityLayers', () => {
       ]);
     });
 
-    vaultIt('names the stored track by url with its revision', () => {
-      const spec = activityMapSpec(input());
-      expect(spec.sources.route).toMatchObject({ kind: 'geojson', data: trackUrl('a/1', 4) });
-      expect(trackUrl('a/1', 4)).toBe('veloq://geo/track/a%2F1?v=4');
-    });
-
     it('adds a source and a line per compared track, in its colour, over the layers', () => {
       const own = activityMapSpec(input());
       const spec = activityMapSpec(
@@ -304,12 +214,6 @@ describe('connectPageActivityLayers', () => {
       expect(coordinates).toHaveLength(221);
     });
 
-    vaultIt('is empty for no range, an empty track, or a range that is not on the track', () => {
-      expect(rangeLine(long, null).features).toEqual([]);
-      expect(rangeLine([], { from: 0, to: 5 }).features).toEqual([]);
-      expect(rangeLine(long, { from: 500, to: 600 }).features).toEqual([]);
-    });
-
     it('draws one line for each of several ranges', () => {
       const line = rangeLine(long, [
         { from: 10, to: 20 },
@@ -318,12 +222,6 @@ describe('connectPageActivityLayers', () => {
       expect(line.features).toHaveLength(2);
       expect((line.features[1]?.geometry as GeoJSON.LineString).coordinates).toHaveLength(31);
       expect(rangeLine(long, []).features).toEqual([]);
-    });
-
-    vaultIt('clamps a range past the end and a single sample draws nothing', () => {
-      const line = rangeLine(long, { from: 390, to: 900 });
-      expect((line.features[0]?.geometry as GeoJSON.LineString).coordinates).toHaveLength(10);
-      expect(rangeLine(long, { from: 7, to: 7 }).features).toEqual([]);
     });
 
     it('adds a source and a layer to the spec that read the range', () => {

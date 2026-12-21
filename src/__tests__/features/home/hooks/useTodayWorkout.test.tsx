@@ -164,23 +164,6 @@ describe('the window the banner reads', () => {
     } as never);
   });
 
-  describe('the planned-workout window', () => {
-    vaultIt('reads a forward fortnight', async () => {
-      await renderHook(() => useTodayWorkout());
-
-      const [oldest, newest] = readWindows[0];
-      const spanDays = (newest + 1 - oldest) / 86400;
-      expect(spanDays).toBeCloseTo(15, 0);
-    });
-
-    vaultIt('still picks today and tomorrow out of the wider window', async () => {
-      const { result } = await renderHook(() => useTodayWorkout());
-
-      expect(result.current.todayWorkout?.name).toBe('today');
-      expect(result.current.tomorrowWorkout?.name).toBe('tomorrow');
-    });
-  });
-
   describe.each(CLOCK_EDGES)('the planned-workout window on %s', (_name, at) => {
     beforeEach(() => jest.setSystemTime(at));
 

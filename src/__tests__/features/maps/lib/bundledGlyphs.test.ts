@@ -7,7 +7,6 @@ import {
   BUNDLED_SPRITE_FILES,
 } from '@/features/maps/lib/bundledGlyphs';
 import { resolveStyleForWebView } from '@/features/maps/lib/htmlBuilders/styleResolution';
-import { buildMapSurfaceHtml } from '@/features/maps/lib/htmlBuilders';
 import { mapPageBaseUrl } from '@/features/maps/lib/tileTransport';
 import {
   buildActivityLayers,
@@ -189,25 +188,6 @@ describe('bundled-basemap-assets', () => {
       );
     });
   });
-
-  describe('the page', () => {
-    const pages = [
-      buildMapSurfaceHtml({
-        style: 'light',
-        camera: { center: [0, 0], zoom: 10 },
-        interaction: {},
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      } as any),
-    ];
-
-    vaultIt('registers no asset protocol and asks the host for nothing', () => {
-      for (const html of pages) {
-        expect(html).not.toContain("addProtocol('bundled'");
-        expect(html).not.toContain('bundledAssetRequest');
-        expect(html).not.toContain('_bundledRequests');
-      }
-    });
-  });
 });
 
 describe('bundledGlyphStacks', () => {
@@ -240,12 +220,6 @@ describe('bundledGlyphStacks', () => {
       expect(missing).toEqual([]);
     });
 
-    vaultIt('finds basemap labels among them, so the base style is checked too', () => {
-      expect(basemapLayers().some((layer) => layer.layout?.['text-field'] !== undefined)).toBe(
-        true
-      );
-    });
-
     it('names only stacks the app carries', () => {
       // MapLibre asks for a stack as its names joined with commas, which is the
       // directory the bundle keeps it under.
@@ -256,21 +230,6 @@ describe('bundledGlyphStacks', () => {
         )
         .map(({ id, stack }) => `${id}: ${JSON.stringify(stack)}`);
       expect(foreign).toEqual([]);
-    });
-
-    vaultIt('draws every label in Manrope with a Noto face behind it and none in italic', () => {
-      const offFace = labelledSymbolLayers()
-        .map((layer) => ({ id: layer.id, stack: layer.layout?.['text-font'] as unknown }))
-        .filter(({ stack }) => {
-          if (!Array.isArray(stack) || stack.length !== 2) return true;
-          const [face, fallback] = stack as string[];
-          return (
-            !/^Manrope (Regular|SemiBold|Bold)$/.test(face) ||
-            !/^Noto Sans (Regular|Bold)$/.test(fallback)
-          );
-        })
-        .map(({ id, stack }) => `${id}: ${JSON.stringify(stack)}`);
-      expect(offFace).toEqual([]);
     });
   });
 

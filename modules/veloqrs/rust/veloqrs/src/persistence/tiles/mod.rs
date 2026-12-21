@@ -384,7 +384,13 @@ impl PersistentEngine {
     pub fn generate_tiles_background(&self) -> Option<TileGenerationHandle> {
         let requested = Instant::now();
         let tiles_path = self.heatmap_tiles_path.clone()?;
-        let db_path = self.db_path.clone();
+        let db_path = match self.worker_db_path("tile pass") {
+            Ok(path) => path,
+            Err(reason) => {
+                log::error!("[heatmap] Not started: {reason}");
+                return None;
+            }
+        };
 
         if self.activity_metadata.is_empty() {
             return None;

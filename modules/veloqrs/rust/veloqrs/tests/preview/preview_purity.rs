@@ -31,7 +31,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::FfiSectionConfig;
 use veloqrs::objects::SectionPreview;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::persistence::run::FfiRunState;
 use veloqrs::persistence::start::FfiStartOutcome;
 use veloqrs::persistence::start::FfiStartOutcome::Started;
@@ -189,7 +189,7 @@ fn an_abandoned_preview_does_not_wedge_the_slot() {
     let _serial = serial();
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("routes.db");
-    assert!(persistent_engine_init(
+    assert!(persistent_engine_init_without_owed_work(
         path.to_str().expect("utf-8 path").to_string()
     ));
     seed_engine();
@@ -248,7 +248,7 @@ fn a_full_preview_run_leaves_everything_the_athlete_saved_alone() {
     let _serial = serial();
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("routes.db");
-    assert!(persistent_engine_init(
+    assert!(persistent_engine_init_without_owed_work(
         path.to_str().expect("utf-8 path").to_string()
     ));
 
@@ -357,7 +357,7 @@ fn the_check_names_a_write_the_athlete_would_see_and_excuses_the_previews_own() 
     let _serial = serial();
     let dir = TempDir::new().expect("tempdir");
     let path = dir.path().join("routes.db");
-    assert!(persistent_engine_init(
+    assert!(persistent_engine_init_without_owed_work(
         path.to_str().expect("utf-8 path").to_string()
     ));
 

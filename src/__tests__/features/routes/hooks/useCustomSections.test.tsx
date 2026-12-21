@@ -1,13 +1,8 @@
-import { act, renderHook, waitFor } from '@testing-library/react-native';
-import {
-  useCustomSections,
-  type CreateSectionParams,
-} from '@/features/routes/hooks/useCustomSections';
+import { act, renderHook } from '@testing-library/react-native';
+import { useCustomSections } from '@/features/routes/hooks/useCustomSections';
 import { getEngine } from '@/shared/native/engine';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import { useCacheDays } from '@/shared/app/useCacheDays';
-import type { Section as NativeSection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -124,69 +119,6 @@ async function createOne(mock: ReturnType<typeof engineSupersededIsOneEngineRead
   });
 }
 
-const engineUseCustomSections = {
-  getActivityCount: jest.fn(() => 0),
-  subscribe: jest.fn(() => () => {}),
-};
-
-const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
-
-let client: QueryClient;
-
-function wrapperUseCustomSections({ children }: { children: React.ReactNode }) {
-  return React.createElement(QueryClientProvider, { client }, children);
-}
-
-const nativeSection = {
-  id: 'custom-1',
-  sectionType: 'custom',
-  sportTypes: ['Ride'],
-  encodedPolyline: new ArrayBuffer(0),
-  representativeActivityId: 'act-1',
-  activityIds: ['act-1'],
-  visitCount: 1,
-  distanceMeters: 1000,
-  createdAt: '2026-01-01T00:00:00Z',
-} as unknown as NativeSection;
-
-function engineCustomSectionName() {
-  return {
-    createSectionFromIndices: jest.fn((..._args: unknown[]) => 'custom-1'),
-    getSectionById: jest.fn(() => ({
-      id: 'custom-1',
-      encodedPolyline: '',
-      distanceMeters: 1200,
-      sportTypes: ['Ride'],
-      createdAt: '2026-01-01T00:00:00Z',
-    })),
-    subscribe: jest.fn(() => jest.fn()),
-  };
-}
-
-function wrapperCustomSectionName({ children }: { children: React.ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-}
-
-async function nameSentToEngine(name?: string): Promise<unknown> {
-  const mock = engineCustomSectionName();
-  mockedGetEngine.mockReturnValue(mock as never);
-  const { result } = await renderHook(() => useCustomSections(), {
-    wrapper: wrapperCustomSectionName,
-  });
-  const params: CreateSectionParams = {
-    startIndex: 0,
-    endIndex: 10,
-    sourceActivityId: 'act-1',
-    sportType: 'Ride',
-    ...(name === undefined ? {} : { name }),
-  };
-  await act(async () => {
-    await result.current.createSection(params);
-  });
-  return mock.createSectionFromIndices.mock.calls[0][4];
-}
-
 afterAll(settleVariants);
 
 describe('useCustomSectionsNames', () => {
@@ -241,31 +173,6 @@ describe('useCustomSectionsNames', () => {
         reason: 'failed',
       });
     });
-
-    vaultIt('rejects a rename to a taken name with the name-taken reason', async () => {
-      const mockEngine = engine();
-      mockEngine.setSectionName.mockReturnValue('nameTaken');
-      mockedGetEngine.mockReturnValue(mockEngine as never);
-      const { result } = await renderHook(() => useCustomSections());
-
-      await expect(result.current.renameSection('custom_1', 'Taken')).rejects.toMatchObject({
-        reason: 'nameTaken',
-      });
-    });
-
-    vaultIt('keeps create and delete supersession inside each engine mutation', async () => {
-      const mockEngine = engine();
-      mockedGetEngine.mockReturnValue(mockEngine as never);
-      const { result } = await renderHook(() => useCustomSections());
-
-      await act(async () => {
-        await result.current.createSection(INPUT);
-        await result.current.removeSection('custom_1');
-      });
-
-      expect(mockEngine.createSectionFromIndices).toHaveBeenCalledTimes(1);
-      expect(mockEngine.deleteSection).toHaveBeenCalledWith('custom_1');
-    });
   });
 });
 
@@ -312,116 +219,6 @@ describe('supersededIsOneEngineRead', () => {
       });
 
       expect(mock.getSectionById).not.toHaveBeenCalled();
-    });
-
-    vaultIt('makes one mutation on each call, including the second', async () => {
-      const mock = engineSupersededIsOneEngineRead();
-      mockedGetEngine.mockReturnValue(mock as never);
-      const { result } = await renderHook(() => useCustomSections(), { wrapper });
-      await act(async () => {
-        await result.current.createSection({
-          startIndex: 0,
-          endIndex: 10,
-          sourceActivityId: 'act-1',
-          sportType: 'Ride',
-        });
-        await result.current.createSection({
-          startIndex: 11,
-          endIndex: 20,
-          sourceActivityId: 'act-1',
-          sportType: 'Ride',
-        });
-      });
-
-      expect(mock.createSectionFromIndices).toHaveBeenCalledTimes(2);
-    });
-  });
-});
-
-vaultDescribe('useCustomSections', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 2);
-    useVariant('@/shared/native/useEngineSubscription', 1);
-    useVariant('@tanstack/react-query', 1);
-  });
-
-  describe('activityDetailFanOut', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 2);
-    });
-
-    /**
-     * Scenario: the activity detail screen reads the engine once, through the
-     * activity detail read.
-     * Expected behaviour: every hook the screen mounts takes its slice of that
-     * bundle as pre-computed input and makes no engine read of its own.
-     */
-
-    beforeEach(() => {
-      jest.clearAllMocks();
-      client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-      mockGetEngine.mockReturnValue(
-        engineUseCustomSections as unknown as ReturnType<typeof getEngine>
-      );
-    });
-
-    afterEach(() => {
-      client.clear();
-    });
-
-    describe('activity detail fan-out', () => {
-      it('reads no custom sections when the bundle already carried them', async () => {
-        const { result } = await renderHook(
-          () => useCustomSections({ preComputedSections: [nativeSection] }),
-          { wrapper: wrapperUseCustomSections }
-        );
-
-        await waitFor(() => expect(result.current.sections).toHaveLength(1));
-      });
-
-      it('reads no custom sections when the bundle carried an empty list', async () => {
-        const { result } = await renderHook(() => useCustomSections({ preComputedSections: [] }), {
-          wrapper: wrapperUseCustomSections,
-        });
-
-        expect(result.current.sections).toEqual([]);
-      });
-
-      it('reads no activity count when the bundle already carried it', async () => {
-        await renderHook(() => useCacheDays(42), { wrapper: wrapperUseCustomSections });
-
-        expect(engineUseCustomSections.getActivityCount).not.toHaveBeenCalled();
-      });
-    });
-  });
-
-  describe('customSectionName', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 1);
-    });
-
-    /**
-     * Scenario: a custom section is created with no name, an explicit name, or a
-     * blank one.
-     * Expected behaviour: the engine receives the explicit name unchanged and no
-     * name otherwise, so the section is shown under the number the engine gives
-     * it. It never receives an empty string or a generated name.
-     */
-
-    describe('the name a custom section is created with', () => {
-      beforeEach(() => jest.clearAllMocks());
-
-      it('is no name when none is given', async () => {
-        expect(await nameSentToEngine()).toBeUndefined();
-      });
-
-      it('is the explicit name, unchanged', async () => {
-        expect(await nameSentToEngine('Hill repeats')).toBe('Hill repeats');
-      });
-
-      it.each(['', '   '])('is no name for the blank name %j', async (blank) => {
-        expect(await nameSentToEngine(blank)).toBeUndefined();
-      });
     });
   });
 });

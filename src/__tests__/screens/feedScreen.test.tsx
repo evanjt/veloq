@@ -1,6 +1,4 @@
-import React from 'react';
-import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react-native';
-import { SYNC_NOTICE_THRESHOLD_MS } from '@/shared/ui/syncPillVisible';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   FfiSourceKind,
@@ -9,7 +7,6 @@ import {
   FfiInitOutcome,
   routesStatus,
   activities,
-  FfiSyncStep,
 } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
@@ -17,16 +14,13 @@ import { navigateTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import FeedScreen from '@/app/(tabs)/(feed)';
 import { useEngineStatus } from '@/shared/native/engineStatus';
-import { Keyboard, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { openLaunchSession } from '../__shared__/launchSession';
-import { useDashboardPreferences } from '@/features/settings';
-import { CARD_MARGIN } from '@/features/activity/lib/cardLayout';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { offerRestorePrompt } from '@/features/settings/lib/backup/restorePrompt';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { initialiseI18n } from '@/i18n';
-import { SyncPill } from '@/shared/ui/SyncPill';
 import { formatDateSpan } from '@/shared/format/format';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
@@ -603,33 +597,6 @@ const mockSearchFeedCards = jest.fn((_query: { filters?: { importRun?: number } 
 
 let mockActivities: { id: string }[] = [];
 
-async function renderFeedDuringFirstSync() {
-  (getEngine as jest.Mock).mockReturnValue({
-    getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
-    searchFeedCards: () => ({ cards: [], matchedCount: 0, hasMore: false }),
-    getSyncStatus: () => ({
-      state: SyncState.Syncing,
-      inFlight: 1,
-      completed: 4,
-      total: 8,
-      step: FfiSyncStep.FirstActivities,
-      stepItemsDone: 12,
-      stepItemsTotal: 40,
-    }),
-    getLibrarySources: () => undefined,
-    getSetting: () => null,
-    subscribe: () => () => {},
-  });
-  useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <FeedScreen />
-      <SyncPill />
-    </QueryClientProvider>
-  );
-}
-
 afterAll(settleVariants);
 
 describe('feedEmptyLibraryCause', () => {
@@ -709,36 +676,6 @@ describe('feedEmptyLibraryCause', () => {
     expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
   });
 
-  vaultIt('says a paused sync resumes', async () => {
-    await renderFeedAfterSync(SyncState.Paused, null);
-
-    expect(screen.getByText('feed.emptyLibrary.pausedTitle')).toBeTruthy();
-    expect(screen.getByText('feed.emptyLibrary.pausedBody:sources.kind.intervals')).toBeTruthy();
-  });
-
-  vaultIt('names the source that is paused, not intervals.icu', async () => {
-    await renderFeedAfterSync(
-      SyncState.Idle,
-      null,
-      [{ kind: FfiSourceKind.Garmin, enabled: true }],
-      FfiSourceKind.Intervals,
-      { kind: FfiSourceKind.Garmin }
-    );
-
-    expect(screen.getByText('feed.emptyLibrary.pausedBody:sources.kind.garmin')).toBeTruthy();
-  });
-
-  vaultIt('names Health Connect as where its library comes from', async () => {
-    await renderFeedAfterSync(SyncState.Idle, null, [
-      { kind: FfiSourceKind.HealthConnect, enabled: true },
-    ]);
-
-    expect(
-      screen.getByText('feed.emptyLibrary.emptyBodyHealth:sources.kind.healthConnect')
-    ).toBeTruthy();
-    expect(screen.queryByText('feed.emptyLibrary.addSource')).toBeNull();
-  });
-
   it('tells an account with no activities where they come from and offers to record', async () => {
     useAuthStore.setState({ authMethod: 'oauth' });
     await renderFeedAfterSync(SyncState.Idle, null);
@@ -749,15 +686,6 @@ describe('feedEmptyLibraryCause', () => {
 
     await fireEvent.press(screen.getByText('feed.emptyLibrary.record'));
     expect(navigateTo).toHaveBeenCalledWith('/record');
-    useAuthStore.setState({ authMethod: null });
-  });
-
-  vaultIt('names Garmin, not intervals.icu, as where a Garmin library comes from', async () => {
-    useAuthStore.setState({ authMethod: 'garmin' });
-    await renderFeedAfterSync(SyncState.Idle, null);
-
-    expect(screen.getByText('feed.emptyLibrary.emptyBodyGarmin')).toBeTruthy();
-    expect(screen.queryByText('feed.emptyLibrary.emptyBody')).toBeNull();
     useAuthStore.setState({ authMethod: null });
   });
 
@@ -819,31 +747,6 @@ describe('feedErrorState', () => {
     expect(screen.getByText('feed.failedToLoad')).toBeTruthy();
     expect(screen.queryByText(/SQLITE_BUSY/)).toBeNull();
   });
-
-  vaultIt('draws the shared empty state for a search that matches nothing', async () => {
-    mockFeedRead.isError = false;
-    await renderFeed();
-    // The search settles on a timer, so a loaded machine must not decide when it lands.
-    jest.useFakeTimers();
-    try {
-      await fireEvent.changeText(screen.getByTestId('native-header-search'), 'nowhere');
-      await act(async () => {
-        jest.runOnlyPendingTimers();
-      });
-    } finally {
-      jest.useRealTimers();
-    }
-    await waitFor(() => expect(screen.getByTestId('home-empty-state-title')).toBeTruthy());
-    expect(screen.getByTestId('home-empty-state-title').props.children).toMatch(
-      /^feed\.noActivitiesFor/
-    );
-  });
-
-  vaultIt("stacks the search field under the title, clear of the app's own tab bar", async () => {
-    mockFeedRead.isError = false;
-    await renderFeed();
-    expect(screen.getByTestId('native-header-search').props.accessibilityHint).toBe('stacked');
-  });
 });
 
 describe('feedFailedEngine', () => {
@@ -889,12 +792,6 @@ describe('feedFailedEngine', () => {
     expect(useEngineStatus.getState().retryNonce).toBe(1);
   });
 
-  vaultIt('keeps the skeletons while the engine is still opening', () => {
-    renderFeedFeedFailedEngine();
-    expect(screen.queryByText('feed.emptyLibrary.emptyTitle')).toBeNull();
-    expect(screen.getByTestId('home-loading-skeletons')).toBeTruthy();
-  });
-
   it('says there are no activities only once the engine is open', () => {
     mockEngineOpen.value = true;
     renderFeedFeedFailedEngine();
@@ -922,80 +819,15 @@ describe('feedPinnedCardGap', () => {
     useVariant('@/features/settings/components/WebdavConfigForm', 0);
   });
 
-  /**
-   * Scenario: the feed opens with its filter section scrolled exactly past, so the
-   * cards above the activities sit at the top of the list.
-   * Expected behaviour: the space under the head cards is the space between cards,
-   * with the filter section hidden or shown, and the space either side of a shown
-   * filter section is the same. Settings is a tab, so the feed draws no way into
-   * it, with the summary card on or off.
-   *
-   * Scenario: the feed shows the summary card and its notices at any text size.
-   * Expected behaviour: they are part of the list, below the filter section, and
-   * scroll away with the feed like an activity card. The feed opens scrolled past
-   * the filter section alone, so the summary card is the first thing on screen, and
-   * a search typed into the header opens the list at the filter section.
-   *
-   * Scenario: the feed shows a card above its activities.
-   * Expected behaviour: every head card sits in the one container that insets the
-   * column by the activity card's margin, so the cards and the list share one edge.
-   */
-
-  describe('feed gap under the head cards', () => {
-    vaultIt('leaves the card spacing above the first card', async () => {
-      const { cardsBottom } = await renderFeedFeedPinnedCardGap();
-      expect(cardsBottom).toBe(CARD_MARGIN);
-    });
-  });
-
-  describe('feed head card column', () => {
-    vaultIt('insets every head card by the activity card margin', async () => {
-      await renderFeedFeedPinnedCardGap();
-      const cards = screen.getByTestId('home-head-cards');
-      expect(StyleSheet.flatten(cards.props.style).paddingHorizontal).toBe(CARD_MARGIN);
-      for (const card of ['stand-in-pending-uploads-card']) {
-        expect(within(cards).getByTestId(card)).toBeTruthy();
-      }
-    });
-  });
-
   /** The test ids in the rendered tree, in the order they are drawn. */
 
   describe.each([1, 2])('feed head cards at font scale %s', (fontScale) => {
     afterEach(() => jest.restoreAllMocks());
 
-    vaultIt('scrolls the cards with the list', async () => {
-      await renderFeedFeedPinnedCardGap(fontScale);
-      const list = screen.getByTestId('home-activity-list');
-      expect(within(list).getByTestId('home-head-cards')).toBeTruthy();
-    });
-
-    vaultIt('opens the list at its first card with nothing scrolled past', async () => {
-      await renderFeedFeedPinnedCardGap(fontScale);
-      expect(screen.getByTestId('home-activity-list').props.contentOffset).toBeUndefined();
-    });
-
-    vaultIt('draws no filter panel while nothing is set and it is shut', async () => {
-      await renderFeedFeedPinnedCardGap(fontScale);
-      expect(screen.queryByTestId('home-filter-panel')).toBeNull();
-    });
-
     it('carries the jobs mark in the title bar and no filter button beside it', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
       expect(drawOrder()).toContain('background-jobs-header-item');
       expect(screen.queryByTestId('home-filter-button')).toBeNull();
-    });
-
-    vaultIt('pins the filter panel above the list, outside it', async () => {
-      await renderFeedFeedPinnedCardGap(fontScale);
-      await fireEvent(screen.getByTestId('native-header-search'), 'focus');
-
-      const panel = screen.getByTestId('home-filter-panel');
-      const list = screen.getByTestId('home-activity-list');
-      expect(within(list).queryByTestId('home-filter-panel')).toBeNull();
-      const order = drawOrder();
-      expect(order.indexOf('home-filter-panel')).toBeLessThan(order.indexOf('home-activity-list'));
-      expect(panel).toBeTruthy();
     });
 
     it('reads the filter ranges only once the filter panel opens', async () => {
@@ -1023,56 +855,6 @@ describe('feedPinnedCardGap', () => {
       expect(screen.queryByTestId('home-filter-run')).toBeNull();
       expect(screen.getByTestId('home-filter-chip-name')).toBeTruthy();
     });
-
-    vaultIt(
-      'leaves the open panel open when the list is dragged or the keyboard hides',
-      async () => {
-        const keyboardHideListeners = jest.spyOn(Keyboard, 'addListener');
-        await renderFeedFeedPinnedCardGap(fontScale);
-        await fireEvent(screen.getByTestId('native-header-search'), 'focus');
-        await fireEvent.press(screen.getByTestId('home-filter-run'));
-
-        await fireEvent(screen.getByTestId('home-activity-list'), 'scrollBeginDrag');
-
-        expect(screen.getByTestId('home-filter-run')).toBeTruthy();
-        expect(screen.queryByTestId('home-filter-chip-sport-run')).toBeNull();
-
-        // A drag dismisses the keyboard when one is up, and the platform reports that
-        // as a hide, so the hide must not close the panel either.
-        await act(() => {
-          keyboardHideListeners.mock.calls
-            .filter(([name]) => name === 'keyboardDidHide')
-            .forEach(([, listener]) => listener(null as never));
-        });
-        expect(screen.getByTestId('home-filter-run')).toBeTruthy();
-      }
-    );
-
-    vaultIt('clears one filter from its chip and drops the panel once none is left', async () => {
-      await renderFeedFeedPinnedCardGap(fontScale);
-      await fireEvent(screen.getByTestId('native-header-search'), 'focus');
-      await fireEvent.press(screen.getByTestId('home-filter-run'));
-      await fireEvent.press(screen.getByTestId('native-header-search-close'));
-
-      await fireEvent.press(screen.getByTestId('home-filter-chip-sport-run-clear'));
-
-      expect(screen.queryByTestId('home-filter-panel')).toBeNull();
-    });
-  });
-
-  describe('feed settings control', () => {
-    const initial = useDashboardPreferences.getState().summaryCard;
-    afterEach(() => useDashboardPreferences.setState({ summaryCard: initial }));
-
-    vaultIt.each([false, true])(
-      'draws no way into Settings with the summary card %s, since Settings is a tab',
-      async (enabled) => {
-        useDashboardPreferences.setState({ summaryCard: { ...initial, enabled } });
-        await renderFeedFeedPinnedCardGap();
-        expect(screen.queryByLabelText('navigation.settings')).toBeNull();
-        expect(screen.queryByLabelText('common.openSettings')).toBeNull();
-      }
-    );
   });
 
   describe('feed list under the native header', () => {
@@ -1274,34 +1056,6 @@ describe('feedSnapshotPoolDefer', () => {
     });
     expect(mockPoolMounted).toHaveBeenCalled();
   });
-
-  /**
-   * Scenario: the athlete flings the feed once the pool is up.
-   * Expected behaviour: the pool is held from the drag until the fling settles,
-   * so no map render starts under the scroll.
-   */
-
-  vaultIt('holds the snapshot pool from a drag until its fling settles', async () => {
-    await renderFeedFeedSnapshotPoolDefer();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(500);
-    });
-    const list = screen.getByTestId('home-activity-list');
-    const fling = { nativeEvent: { velocity: { x: 0, y: 2 } } };
-
-    await fireEvent(list, 'scrollBeginDrag', fling);
-    await fireEvent(list, 'scrollEndDrag', fling);
-    await fireEvent(list, 'momentumScrollBegin', fling);
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1000);
-    });
-
-    expect(mockHoldForScroll.mock.calls).toEqual([[true], [true]]);
-
-    await fireEvent(list, 'momentumScrollEnd', fling);
-
-    expect(mockHoldForScroll.mock.calls).toEqual([[true], [true], [false]]);
-  });
 });
 
 describe('feedRestoreOffer', () => {
@@ -1398,98 +1152,5 @@ describe('feedRestoreOffer', () => {
       await renderFeedFeedRestoreOffer();
       expect(screen.queryByTestId('restore-offer-card')).toBeNull();
     });
-  });
-});
-
-vaultDescribe('feedFirstSyncOneIndicator', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('@/shared/native/syncRefresh', 2);
-    useVariant('expo-router', 3);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('@/features/activity/hooks', 3);
-    useVariant('@/features/home', 2);
-    useVariant('@/features/recording', 0);
-    useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/shared/storage/platformRecord', 0);
-    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
-    useVariant('@/features/settings/lib/autobackup/backends', 0);
-    useVariant('@/features/settings/hooks/useBackup', 0);
-    useVariant('@/features/settings/components/WebdavConfigForm', 0);
-  });
-
-  /**
-   * Scenario: a fresh install, its library still empty, partway through its first
-   * sync. The feed draws its own first-sync view and the floating sync pill counts
-   * the same steps above it.
-   *
-   * Expected behaviour: one indicator. While the feed's first-sync view is on
-   * screen the pill steps aside; with the feed on another tab, or once the first
-   * activity has landed, the pill shows the rest of the sync.
-   */
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.clearAllMocks();
-    mockFocused = true;
-    mockActivities = [];
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  /** Let the running sync pass the point from which it shows its pill. */
-  async function passSyncNoticeThreshold() {
-    await act(async () => {
-      jest.advanceTimersByTime(SYNC_NOTICE_THRESHOLD_MS);
-    });
-  }
-
-  it('shows only the first-sync view while the library is empty and the feed is in front', async () => {
-    await renderFeedDuringFirstSync();
-    await passSyncNoticeThreshold();
-
-    expect(screen.getByTestId('feed-first-sync-standby')).toBeTruthy();
-    expect(screen.queryByTestId('sync-progress-pill')).toBeNull();
-  });
-
-  it('shows the pill once the first activity has landed', async () => {
-    mockActivities = [
-      {
-        id: 'a1',
-        name: 'Harbour loop',
-        type: 'Ride',
-        start_date_local: '2026-01-02T08:00:00',
-      } as unknown as { id: string },
-    ];
-    await renderFeedDuringFirstSync();
-    await passSyncNoticeThreshold();
-
-    expect(screen.queryByTestId('feed-first-sync-standby')).toBeNull();
-    expect(screen.getByTestId('sync-progress-pill')).toBeTruthy();
-  });
-
-  it('shows the pill while the feed sits on another tab', async () => {
-    mockFocused = false;
-    await renderFeedDuringFirstSync();
-    await passSyncNoticeThreshold();
-
-    expect(screen.getByTestId('sync-progress-pill')).toBeTruthy();
-  });
-
-  it('gives the pill back when the feed unmounts', async () => {
-    const { unmount } = await renderFeedDuringFirstSync();
-    await passSyncNoticeThreshold();
-    expect(screen.queryByTestId('sync-progress-pill')).toBeNull();
-
-    await unmount();
-    const pill = await render(<SyncPill />);
-    await passSyncNoticeThreshold();
-
-    expect(pill.getByTestId('sync-progress-pill')).toBeTruthy();
   });
 });

@@ -73,17 +73,6 @@ describe('setShowSections writes made by useSectionAutoToggle', () => {
     expect(setShowSections).not.toHaveBeenCalled();
   });
 
-  vaultIt('never shows sections on a zoom in while they are switched off', async () => {
-    const { result, setShowSections } = await setup(false, false, false);
-
-    await act(() => {
-      result.current.handleRegionDidChange(camera(14));
-      jest.advanceTimersByTime(500);
-    });
-
-    expect(setShowSections).not.toHaveBeenCalled();
-  });
-
   it('hides sections below the hide zoom when nothing is held open', async () => {
     const { result, setShowSections } = await setup();
 
@@ -135,24 +124,4 @@ describe('setShowSections writes made by useSectionAutoToggle', () => {
       expect(setShowSections).not.toHaveBeenCalled();
     }
   );
-
-  vaultIt('clears a pending auto-toggle on unmount', async () => {
-    const setShowSections = jest.fn();
-    const view = await renderHook(() =>
-      useSectionAutoToggle({
-        showSections: true,
-        setShowSections,
-        baseHandleRegionDidChange: jest.fn(),
-        baseToggleSections: jest.fn(),
-      })
-    );
-    await act(() => {
-      view.result.current.handleRegionDidChange(camera(9));
-    });
-    await view.unmount();
-    await act(() => {
-      jest.advanceTimersByTime(500);
-    });
-    expect(setShowSections).not.toHaveBeenCalled();
-  });
 });

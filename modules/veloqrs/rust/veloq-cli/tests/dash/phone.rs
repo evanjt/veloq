@@ -161,11 +161,6 @@ impl Phone {
         self.turn(|held| held.epoch = epoch);
     }
 
-    /// Whether an ask of `method` named the answer the phone still gives.
-    pub fn stood(&self, method: &str) -> bool {
-        self.held().stood.iter().any(|stood| stood == method)
-    }
-
     pub fn dials(&self) -> usize {
         self.held().dials
     }

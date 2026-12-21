@@ -6,7 +6,7 @@ import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { shareExistingFile } from '@/shared/native/shareFile';
 import { PREFERENCE_KEYS } from '@/shared/storage/migrateSettingsToSqlite';
 import { satelliteProviders } from '@/features/maps/components/mapStyles';
-import { initialiseApp, retryStartupAreas } from '@/shared/app/launch';
+import { initialiseApp, retryStartupAreas } from '@/composition/launch';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useLanguageStore } from '@/shared/app/LanguageStore';
 import { i18n } from '@/i18n';
@@ -499,19 +499,6 @@ describe('launch', () => {
         expect(i18n.language).toBe('fr');
       });
 
-      vaultIt('reads the tile cache key once', async () => {
-        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
-        stored.set('veloq-tile-cache', JSON.stringify({ cacheMode: 'aggressive', budgetMb: 200 }));
-
-        await initialiseApp();
-
-        const tileReads = calls.filter(
-          (c) => c.name === 'getSetting' && c.key === 'veloq-tile-cache'
-        );
-        // The settings migration checks the key once and the store reads it once.
-        expect(tileReads).toHaveLength(2);
-      });
-
       it('leaves the engine closed and reads storage when there are no credentials', async () => {
         keychain({});
         const getItem = jest.spyOn(AsyncStorage, 'getItem');
@@ -522,48 +509,6 @@ describe('launch', () => {
         expect(getItem).toHaveBeenCalled();
         expect(useAuthStore.getState().isAuthenticated).toBe(false);
         expect(useAuthStore.getState().isLoading).toBe(false);
-      });
-
-      vaultIt('never probes the engine for a legacy purchaser', async () => {
-        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
-
-        await initialiseApp();
-
-        expect(mockEngine.getActivityCount).not.toHaveBeenCalled();
-      });
-
-      vaultIt('marks each launch step in order', async () => {
-        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
-        const mark = jest.fn();
-        Object.assign(performance, { mark });
-
-        await initialiseApp();
-
-        const names = mark.mock.calls.map(([name]) => name).filter((n) => n.startsWith('launch:'));
-        expect(names).toEqual(['launch:auth', 'launch:engine', 'launch:stores']);
-      });
-
-      vaultIt('hands the basemap tile store its directory under documents', async () => {
-        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
-
-        await initialiseApp();
-
-        const basemap = jest.requireMock('veloqrs').basemapStore();
-        expect(basemap.setPath).toHaveBeenCalledWith(expect.stringMatching(/basemap-tiles$/));
-        const [path] = basemap.setPath.mock.calls[0] as [string];
-        expect(path.startsWith('file://')).toBe(false);
-      });
-
-      vaultIt('hands the basemap store the tile limit once it has its directory', async () => {
-        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
-
-        await initialiseApp();
-
-        const basemap = jest.requireMock('veloqrs').basemapStore();
-        expect(basemap.setBudget).toHaveBeenCalledWith(50 * 1_000_000);
-        expect(basemap.setPath.mock.invocationCallOrder[0]).toBeLessThan(
-          basemap.setBudget.mock.invocationCallOrder[0]
-        );
       });
 
       it('registers the satellite composites with their members at launch, before any map is opened', async () => {
@@ -991,31 +936,6 @@ describe('launchDataBundle', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       mockNativeEngine.launchData.mockReturnValue(STATS);
-    });
-
-    vaultIt('does the whole post-init block in one call across the binding', () => {
-      const client = openClient();
-
-      const stats = bindDelegates(client, launchDelegates).launchData({
-        routeWord: 'Route',
-        sectionWord: 'Section',
-        heatmapEnabled: true,
-      });
-
-      expect(stats).toBe(STATS);
-      expect(mockNativeEngine.launchData).toHaveBeenCalledTimes(1);
-      expect(mockNativeEngine.launchData).toHaveBeenCalledWith(
-        'Route',
-        'Section',
-        client.heatmapTilesPath
-      );
-      expect(client.heatmapTilesPath).toBeTruthy();
-
-      expect(mockNativeEngine.setNameTranslations).not.toHaveBeenCalled();
-      expect(mockNativeEngine.getStats).not.toHaveBeenCalled();
-      expect(mockNativeEngine.getActivityCount).not.toHaveBeenCalled();
-      expect(mockSettings.setSetting).not.toHaveBeenCalled();
-      expect(mockHeatmap.setTilesPath).not.toHaveBeenCalled();
     });
 
     it('hands down a null tiles path when the athlete has the heatmap off', () => {

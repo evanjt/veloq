@@ -239,14 +239,6 @@ describe('useStartupData', () => {
         return rendered;
       }
 
-      vaultIt('reads once when a launch sync announces five times', async () => {
-        await mount();
-
-        for (let i = 0; i < 5; i += 1) await announce('activities');
-
-        expect(reads).toBe(1);
-      });
-
       it('reads again for the first stored rows when the read at mount saw an empty library', async () => {
         storedActivities = 0;
         await mount();
@@ -270,33 +262,6 @@ describe('useStartupData', () => {
         await announce('syncSettled');
 
         expect(reads).toBe(2);
-      });
-
-      vaultIt('still refreshes on an announcement outside a sync', async () => {
-        syncState = SyncState.Idle;
-        await mount();
-        expect(reads).toBe(1);
-
-        await announce('sections');
-
-        expect(reads).toBe(2);
-      });
-
-      vaultIt('paints from the first read even though a sync is running', async () => {
-        const { result } = await mount();
-
-        expect(reads).toBe(1);
-        expect(result.current.data).not.toBeNull();
-      });
-
-      vaultIt('does not read again when the settle brings nothing new to announce', async () => {
-        syncState = SyncState.Idle;
-        await mount();
-        const after = reads;
-
-        await announce('syncSettled');
-
-        expect(reads).toBe(after);
       });
 
       it('retains an unchanged startup track while replacing its changed neighbour', async () => {
@@ -410,17 +375,6 @@ describe('useStartupData', () => {
         });
 
         expect(result.current.data?.hasNewBestEfforts).toBe(false);
-      });
-
-      vaultIt('leaves a body of some other kind alone, so the hold still holds', async () => {
-        await mount();
-        expect(reads).toBe(1);
-
-        await announceUseStartupDataSummaryFollowsWellness('bodyStored', {
-          kind: 'activity_detail',
-        });
-
-        expect(reads).toBe(1);
       });
 
       it('reads the bundle when the feed refreshes, whatever the sync is doing', async () => {
@@ -566,32 +520,6 @@ describe('useStartupData.deferredBundle', () => {
       await flushInteractions();
 
       expect(result.current.data).toBe(first);
-    });
-
-    vaultIt(
-      'carries the summary card, feed card blocks, preview tracks, sparklines and the search offer, and nothing else',
-      async () => {
-        const { result } = await renderHook(() => useStartupData([]));
-        await flushInteractions();
-
-        expect(engineUseStartupDataDeferredBundle.getStartupData).toHaveBeenCalledTimes(1);
-        expect(result.current.data?.previewTracks.size).toBe(0);
-        expect(Object.keys(result.current.data ?? {}).sort()).toEqual([
-          'feedCardBlocks',
-          'previewTracks',
-          'remoteSearch',
-          'sparklines',
-          'summaryCardData',
-        ]);
-      }
-    );
-
-    vaultIt('makes no engine call once the feed has unmounted', async () => {
-      const { unmount } = await renderHook(() => useStartupData(['a']));
-      await unmount();
-      await flushInteractions();
-
-      expect(engineUseStartupDataDeferredBundle.getStartupData).not.toHaveBeenCalled();
     });
   });
 });

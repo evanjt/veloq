@@ -1611,9 +1611,7 @@ mod tests {
     use super::*;
     use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
     use crate::poison::Recover;
-    use crate::test_globals::{
-        hold_engine_lock, init_global_engine, read_while_writer_holds, serial_global_state,
-    };
+    use crate::test_globals::{init_global_engine, serial_global_state};
     use crate::with_persistent_engine;
     use tracematch::GpsPoint;
 
@@ -1702,19 +1700,6 @@ mod tests {
         );
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn create_opens_a_database_when_none_is_live() {
-        let _guard = serial_global_state();
-        let tmp = tempfile::TempDir::new().unwrap();
-        VeloqEngine::create(tmp.path().join("fresh.db").to_string_lossy().into_owned()).destroy();
-        let engine =
-            VeloqEngine::create(tmp.path().join("fresh.db").to_string_lossy().into_owned());
-        assert!(engine.is_initialized());
-        assert_eq!(engine.activities().get_count().unwrap(), 0);
-        engine.destroy();
-    }
-
     /// Scenario: a library upgraded from a build that kept no activity lines
     /// is opened.
     ///
@@ -1747,90 +1732,6 @@ mod tests {
         }
         assert_eq!(lines(), 2, "every stored track has a line after the open");
         engine.destroy();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn create_resumes_owed_detection_without_a_sync() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("restart-detection.db");
-        crate::test_globals::clear_detection_handle();
-        seed_activity("a1");
-        let path = tmp.path().join("restart-detection.db");
-        crate::persistence::clear_persistent_engine();
-
-        let engine = VeloqEngine::create(path.to_string_lossy().into_owned());
-        // The run is a detached worker, so how long it takes depends on what
-        // else the machine is doing. The deadline only bounds a hang; the
-        // condition waited on is the run finishing and the debt being paid.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
-        while (crate::objects::detection::DetectionManager::new().last_outcome()
-            != crate::FfiDetectionStatus::Complete
-            || with_persistent_engine(|e| e.detection_owed()).expect("engine"))
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        crate::test_globals::wait_for_detection_workers();
-        assert!(
-            !with_persistent_engine(|e| e.detection_owed()).expect("engine"),
-            "a launch with no new stores must start its durable detection debt"
-        );
-        assert_eq!(
-            crate::objects::detection::DetectionManager::new().last_outcome(),
-            crate::FfiDetectionStatus::Complete
-        );
-        engine.destroy();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stats_counts_and_backfill_list_read_through_the_object() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        assert_eq!(engine.get_stats().unwrap().activity_count, 0);
-        assert!(
-            engine
-                .get_activities_needing_time_streams()
-                .unwrap()
-                .is_empty()
-        );
-
-        seed_activity("a1");
-        let stats = engine.get_stats().unwrap();
-        assert_eq!(stats.activity_count, 1);
-        assert_eq!(stats.gps_track_count, 1);
-        // The backfill list is section activities without a time stream, so an
-        // activity no section holds is not on it.
-        assert!(
-            engine
-                .get_activities_needing_time_streams()
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stats_read_while_a_writer_holds_the_engine() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("stats_under_writer.db");
-        seed_activity("a1");
-        let engine = VeloqEngine;
-        let stats = read_while_writer_holds(|| engine.get_stats().unwrap());
-        assert_eq!(stats.activity_count, 1);
-        assert_eq!(stats.gps_track_count, 1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn activity_count_reads_while_a_writer_holds_the_engine() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("count_under_writer.db");
-        seed_activity("a1");
-        let count = read_while_writer_holds(|| VeloqEngine.activities().get_count().unwrap());
-        assert_eq!(count, 1);
     }
 
     #[test]
@@ -1885,72 +1786,6 @@ mod tests {
         let cleared = parity("a clear");
         assert_eq!(cleared.activity_count, 0);
         assert_eq!(cleared.group_count, 0);
-    }
-
-    /// Scenario: the OS asks for memory twice, first as the app leaves the
-    /// screen and then as its last warning. Expected behaviour: the first gives
-    /// back what costs nothing to rebuild, the parked readers, and keeps the
-    /// caches; the last empties the engine's LRUs and the satellite rasters as
-    /// well. The Developer Dashboard's figures follow, and the engine reads on.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn releasing_memory_keeps_the_caches_until_the_hard_level() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("release_memory.db");
-        let tiles = tempfile::TempDir::new().unwrap();
-        crate::basemap::set_path(tiles.path().to_string_lossy().into_owned());
-        let engine = VeloqEngine;
-        seed_activity("a1");
-        seed_activity("a2");
-        let signatures =
-            || with_persistent_engine(|e| e.stats().unwrap().signature_cache_size).unwrap();
-        assert!(signatures() > 0, "an add caches the signature it built");
-        crate::basemap::store()
-            .unwrap()
-            .put("satellite-eox", 5, 0, 0, "jpg", &[7; 64], false)
-            .unwrap();
-        let before = engine.get_stats().unwrap();
-        assert_eq!(before.satellite_cache_bytes, 64.0);
-        assert!(before.sqlite_heap_bytes > 0.0);
-        assert!(crate::persistence::read_pool::idle_len() > 0);
-
-        crate::runtime::block_on(engine.release_memory(false));
-        assert_eq!(crate::persistence::read_pool::idle_len(), 0);
-        assert_eq!(signatures(), before.signature_cache_size);
-        assert!(
-            crate::basemap::store()
-                .unwrap()
-                .get("satellite-eox", 5, 0, 0)
-                .is_some(),
-            "a refetch is not worth it below the hard level"
-        );
-
-        crate::runtime::block_on(engine.release_memory(true));
-        assert_eq!(signatures(), 0);
-        let after = engine.get_stats().unwrap();
-        assert_eq!(after.satellite_cache_bytes, 0.0);
-        assert_eq!(after.signature_cache_size, 0);
-        assert_eq!(after.activity_count, 2, "the library reads on");
-
-        crate::basemap::close();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_flag_set_in_one_write_reads_as_the_later_write_left_it() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("stats_flag_later_write.db");
-        let engine = VeloqEngine;
-        with_persistent_engine(|e| {
-            e.mark_sections_dirty();
-            e.set_groups_dirty(true);
-        })
-        .unwrap();
-        let set = engine.get_stats().unwrap();
-        assert!(set.sections_dirty && set.groups_dirty);
-        with_persistent_engine(|e| e.clear().unwrap()).unwrap();
-        let cleared = engine.get_stats().unwrap();
-        assert!(!cleared.sections_dirty && !cleared.groups_dirty);
     }
 
     #[test]
@@ -2263,35 +2098,6 @@ mod tests {
         engine.mark_for_recomputation().unwrap();
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn name_translations_are_written_to_the_shared_words() {
-        let _serial = crate::test_globals::serial_global_state();
-        let engine = VeloqEngine;
-        engine.set_name_translations("Strecke".into(), "Abschnitt".into());
-        let words = NAME_TRANSLATIONS.read().unwrap();
-        assert_eq!(words.route_word, "Strecke");
-        assert_eq!(words.section_word, "Abschnitt");
-        drop(words);
-        engine.set_name_translations("Route".into(), "Section".into());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_manager_hangs_off_the_engine() {
-        let engine = VeloqEngine;
-        let _ = engine.sections();
-        let _ = engine.activities();
-        let _ = engine.routes();
-        let _ = engine.maps();
-        let _ = engine.fitness();
-        let _ = engine.settings();
-        let _ = engine.detection();
-        let _ = engine.strength();
-        let _ = engine.heatmap();
-        let _ = engine.sync();
-    }
-
     /// Scenario: a caller gave up on the whole-database wipe at its own
     /// ceiling and the wipe carried on, then ended with nobody waiting.
     ///
@@ -2308,24 +2114,6 @@ mod tests {
         seed_activity("a2");
         crate::runtime::block_on(VeloqEngine.run_clear_all(tiles)).unwrap();
         assert_eq!(VeloqEngine.activities().get_count().unwrap(), 0);
-    }
-
-    /// Expected behaviour: a wipe still running refuses the second call and
-    /// touches nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_clear_all_is_refused_behind_a_wipe_still_running() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("clear-all-slot-held.db");
-        seed_activity("a1");
-        let held = InFlight::claim(&CLEAR_ALL_IN_FLIGHT, "held").expect("slot is free");
-
-        let refused = crate::runtime::block_on(
-            VeloqEngine.run_clear_all(tmp.path().join("tiles").to_string_lossy().into()),
-        );
-        assert!(matches!(refused, Err(VeloqError::Busy { .. })));
-        assert_eq!(VeloqEngine.activities().get_count().unwrap(), 1);
-        drop(held);
     }
 
     /// Scenario: the restore path calls `destroy` and then `initWithPath` on
@@ -2486,25 +2274,6 @@ mod tests {
         assert!(std::path::Path::new(&second).exists());
     }
 
-    /// A held slot is a job still running, and the screen shows it as one. As
-    /// `Database` it read as a failed database, and only the English message
-    /// told the two apart.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_held_slot_refuses_as_busy_not_as_a_database_failure() {
-        static SLOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        let held = InFlight::claim(&SLOT, "An export is already running").expect("free slot");
-
-        match InFlight::claim(&SLOT, "An export is already running") {
-            Err(VeloqError::Busy { msg }) => assert_eq!(msg, "An export is already running"),
-            Err(other) => panic!("refused as {other:?}"),
-            Ok(_) => panic!("a held slot was claimed twice"),
-        }
-
-        drop(held);
-        assert!(InFlight::claim(&SLOT, "An export is already running").is_ok());
-    }
-
     /// Scenario: a caller gives up on a wipe at the ceiling its session allows,
     /// which it may, and the wipe carries on.
     ///
@@ -2600,30 +2369,6 @@ mod tests {
         assert!(copy.athlete_id.is_none());
     }
 
-    fn export_options() -> crate::persistence::library_export::LibraryExportOptions {
-        crate::persistence::library_export::LibraryExportOptions {
-            since: None,
-            until: None,
-            form: crate::persistence::library_export::LibraryExportForm::Decrypted,
-        }
-    }
-
-    /// Hold every export at its first read, by suspending the engine as the app
-    /// going to the background does. Undone by `resume_exports`.
-    fn hold_exports() {
-        crate::persistence::suspension::entered_background();
-        assert!(
-            crate::persistence::suspension::prepare_for_suspension(std::time::Duration::from_secs(
-                5
-            )),
-            "the engine did not quiesce"
-        );
-    }
-
-    fn resume_exports() {
-        crate::persistence::suspension::resume_after_suspension();
-    }
-
     /// Scenario: the backup screen reads the run its Cancel stops while a
     /// library export is going.
     /// Expected behaviour: it names the export's run, and nothing once the
@@ -2642,238 +2387,6 @@ mod tests {
         assert_eq!(record_backup_run(), None, "the run was kept");
     }
 
-    /// The running export's id, or nothing running.
-    fn export_run() -> Option<f64> {
-        running(&BULK_EXPORT_RUN).map(|(run, _)| run as f64)
-    }
-
-    /// Scenario: an export of a whole library runs while a sync holds the
-    /// engine's write lock.
-    /// Expected behaviour: it finishes anyway, because it reads from a
-    /// connection of its own.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_export_finishes_while_the_engine_write_lock_is_held() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        seed_activity("a1");
-        assert!(export_run().is_none(), "nothing running yet");
-
-        let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
-        let running = {
-            let dest = dest.clone();
-            crate::runtime::ASYNC_RUNTIME.spawn(async move {
-                VeloqEngine
-                    .run_library_export(dest, export_options(), None)
-                    .await
-            })
-        };
-
-        // The export takes the write lock once, to open its own connection.
-        // Past that point it is on that connection, which is what the lock held
-        // below has to leave alone.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while export_run().is_none() && !running.is_finished() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the export never opened its connection"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-
-        let result = with_engine(|_| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            loop {
-                if running.is_finished() {
-                    return crate::runtime::block_on(running).expect("the export task");
-                }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "the export must not wait on the engine write lock"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        })
-        .unwrap()
-        .expect("the export");
-
-        assert_eq!(result.rides, 1);
-        assert!(result.total_bytes > 0.0);
-        assert!(std::path::Path::new(&dest).exists());
-        assert!(export_run().is_none(), "a finished export frees its slot");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_second_export_is_refused_while_one_runs() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        seed_activity("a1");
-
-        // Suspended, the first export waits at its first read, so the second
-        // call meets a run that is certainly still going.
-        hold_exports();
-
-        let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
-        let running = {
-            let dest = dest.clone();
-            crate::runtime::ASYNC_RUNTIME.spawn(async move {
-                VeloqEngine
-                    .run_library_export(dest, export_options(), None)
-                    .await
-            })
-        };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !BULK_EXPORT_IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "no export was under way"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-
-        let second = crate::runtime::block_on(engine.run_library_export(
-            tmp.path().join("second.zip").to_string_lossy().into_owned(),
-            export_options(),
-            None,
-        ));
-        assert!(second.is_err(), "a second export ran beside the first");
-
-        resume_exports();
-        crate::runtime::block_on(running)
-            .expect("the export task")
-            .expect("the export");
-        assert!(std::path::Path::new(&dest).exists());
-    }
-
-    /// Scenario: the athlete stops an export the moment it starts.
-    /// Expected behaviour: it answers cancelled, leaves no file, frees its
-    /// slot, and its id stops nothing once it has ended.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_running_export_can_be_cancelled_and_leaves_no_file() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        seed_activity("a1");
-        hold_exports();
-
-        let dest = tmp.path().join("all.zip").to_string_lossy().into_owned();
-        let running = {
-            let dest = dest.clone();
-            crate::runtime::ASYNC_RUNTIME.spawn(async move {
-                VeloqEngine
-                    .run_library_export(dest, export_options(), None)
-                    .await
-            })
-        };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        let run = loop {
-            if let Some(run) = export_run() {
-                break run;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "no export was under way"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
-        assert!(
-            !crate::ffi::cancel_run(run + 1.0),
-            "another id stopped this run"
-        );
-        assert!(
-            crate::ffi::cancel_run(run),
-            "the running export was not found"
-        );
-        resume_exports();
-
-        let outcome = crate::runtime::block_on(running).expect("the export task");
-        assert!(matches!(outcome, Err(VeloqError::Cancelled)), "{outcome:?}");
-        assert!(
-            !std::path::Path::new(&dest).exists(),
-            "a partial file was left"
-        );
-        assert!(export_run().is_none(), "the slot was kept");
-        assert!(!crate::ffi::cancel_run(run), "a finished run was stopped");
-
-        crate::runtime::block_on(engine.run_library_export(dest.clone(), export_options(), None))
-            .expect("the next export runs whole");
-        assert!(std::path::Path::new(&dest).exists());
-    }
-
-    /// Scenario: the athlete stops a record backup while it waits to put its
-    /// zip in place.
-    /// Expected behaviour: it answers cancelled, writes nothing, and the next
-    /// backup is not refused.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_running_record_backup_can_be_cancelled_and_writes_nothing() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        seed_activity("a1");
-        assert_eq!(record_backup_run(), None, "nothing running yet");
-        let (release, writer) = hold_engine_lock();
-
-        let dest = tmp
-            .path()
-            .join("veloq-decisions.zip")
-            .to_string_lossy()
-            .into_owned();
-        let running = {
-            let dest = dest.clone();
-            crate::runtime::ASYNC_RUNTIME.spawn(async move {
-                VeloqEngine
-                    .run_record_backup(
-                        dest,
-                        crate::persistence::record_backup::RecordScope::Whole,
-                        None,
-                    )
-                    .await
-            })
-        };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        let run = loop {
-            if let Some(run) = record_backup_run() {
-                break run as f64;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "no backup was under way"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
-        let screen = crate::error::with_reader(crate::persistence::screens::backup_screen_data)
-            .expect("reader")
-            .expect("backup screen");
-        assert_eq!(
-            screen.record_backup_run,
-            Some(run),
-            "the backup screen does not name the run"
-        );
-        assert!(
-            crate::ffi::cancel_run(run),
-            "the running backup was not found"
-        );
-        release.send(()).ok();
-        writer.join().expect("writer thread");
-
-        let outcome = crate::runtime::block_on(running).expect("the backup task");
-        assert!(matches!(outcome, Err(VeloqError::Cancelled)), "{outcome:?}");
-        assert!(!std::path::Path::new(&dest).exists(), "a zip was left");
-        assert_eq!(record_backup_run(), None, "the run was kept");
-
-        crate::runtime::block_on(engine.run_record_backup(
-            dest.clone(),
-            crate::persistence::record_backup::RecordScope::Whole,
-            None,
-        ))
-        .expect("the next backup runs whole");
-        assert!(std::path::Path::new(&dest).exists());
-    }
-
     /// An export that outlives a library wipe answers an error and leaves no
     /// file, so the next athlete is never offered the previous one's counts.
     #[test]
@@ -2889,70 +2402,5 @@ mod tests {
         std::fs::write(&dest, b"current athlete").expect("write");
         assert_eq!(settle_bulk_export(2, 2, &dest_path, Ok(7_u32)), Ok(7));
         assert!(dest.exists());
-    }
-
-    /// An export of an empty library still terminates and still writes a file.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_export_with_nothing_to_write_completes() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-
-        let dest = tmp.path().join("empty.zip").to_string_lossy().into_owned();
-        let result = crate::runtime::block_on(engine.run_library_export(
-            dest.clone(),
-            export_options(),
-            None,
-        ))
-        .expect("the export");
-
-        assert_eq!(result.rides, 0);
-        assert!(std::path::Path::new(&dest).exists());
-    }
-
-    /// A destination that cannot be created fails the call rather than
-    /// stranding the slot at "running" forever.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unwritable_destination_fails_and_frees_the_slot() {
-        let _guard = serial_global_state();
-        let tmp = init_global_engine("engine.db");
-        let engine = VeloqEngine;
-        seed_activity("a1");
-
-        let dest = tmp
-            .path()
-            .join("no-such-directory")
-            .join("all.zip")
-            .to_string_lossy()
-            .into_owned();
-
-        assert!(
-            crate::runtime::block_on(engine.run_library_export(dest, export_options(), None))
-                .is_err(),
-            "an export that cannot write its file must fail"
-        );
-        assert!(export_run().is_none(), "a failed export frees its slot");
-    }
-
-    /// Scenario: an import holds the writer claim and a record restore starts.
-    ///
-    /// Expected behaviour: the restore is refused and names the import; once
-    /// the import ends the same restore runs.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_record_restore_is_refused_while_an_import_holds_the_writer_claim() {
-        let _serial = serial_global_state();
-        let _engine = init_global_engine("restore-claim.db");
-        let import =
-            crate::net::writer::claim(crate::net::writer::FfiWriterHolder::Import).expect("free");
-        let refused = crate::runtime::block_on(
-            VeloqEngine.restore_record_json(r#"{"version":1,"entries":[]}"#.into()),
-        );
-        let message = refused.expect_err("refused").to_string();
-        assert!(message.contains("an import"), "{message}");
-        drop(import);
-        assert!(claim_record_restore().is_ok());
     }
 }

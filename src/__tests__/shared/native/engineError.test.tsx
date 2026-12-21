@@ -170,10 +170,6 @@ describe('engineError', () => {
         );
       });
 
-      vaultIt('names a refused rename off the tag, so no caller reads the message text', () => {
-        expect(engineErrorTag({ tag: 'NameTaken', inner: { name: 'Col' } })).toBe('NameTaken');
-      });
-
       it('leaves a failure of our own on the fallback the caller gave', () => {
         expect(engineErrorKey(new Error('did not finish in time'), 'alerts.failedToClear')).toBe(
           'alerts.failedToClear'

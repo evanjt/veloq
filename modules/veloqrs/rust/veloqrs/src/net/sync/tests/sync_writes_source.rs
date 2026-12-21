@@ -26,27 +26,6 @@ fn indoor_entry() -> ManualEntry {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_manual_entry_reaches_the_source_create_with_its_body_unchanged() {
-    let source = RecordingSource::new();
-    let activity = indoor_entry();
-    let body = format!("{activity:?}");
-
-    let outcome = crate::runtime::block_on(write_with(
-        source.clone(),
-        Some("i1".into()),
-        move |s| async move { manual_activity_job(&s, &activity).await },
-    ));
-
-    assert_eq!(outcome.kind, FfiCallKind::Ok, "{}", outcome.message);
-    assert_eq!(outcome.id.as_deref(), Some("a9"));
-    assert_eq!(
-        source.calls(),
-        vec![asked("create_activity", &[&body], Lane::Interactive)]
-    );
-}
-
-#[test]
 fn a_credential_for_another_athlete_sends_nothing() {
     let source = RecordingSource::new();
     let activity = indoor_entry();
@@ -88,66 +67,6 @@ fn an_upload_reaches_the_source_with_its_file_and_details() {
         vec![asked(
             "upload_activity",
             &["/rides/r.fit", "r.fit", "rec-7", "Hill reps", "", "12"],
-            Lane::Interactive
-        )]
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_landed_lookup_hands_the_listed_window_to_the_matcher() {
-    let mut source = RecordingSource::new();
-    source.listed = vec![
-        ListedUpload {
-            upstream_ref: "a1".into(),
-            external_ref: Some("other".into()),
-            ..ListedUpload::default()
-        },
-        ListedUpload {
-            upstream_ref: "a2".into(),
-            external_ref: Some("rec-7".into()),
-            ..ListedUpload::default()
-        },
-    ];
-
-    let outcome = crate::runtime::block_on(write_with(source.clone(), None, move |s| async move {
-        landed_activity_job(&s, "2026-03-03", "2026-03-05", |listed| {
-            listed
-                .iter()
-                .find(|a| a.external_ref.as_deref() == Some("rec-7"))
-                .map(|a| a.upstream_ref.clone())
-        })
-        .await
-    }));
-
-    assert_eq!(outcome.kind, FfiCallKind::Ok, "{}", outcome.message);
-    assert_eq!(outcome.id.as_deref(), Some("a2"));
-    assert_eq!(
-        source.calls(),
-        vec![asked(
-            "activities_between",
-            &["2026-03-03", "2026-03-05"],
-            Lane::Interactive
-        )]
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_effort_names_the_activity_and_answers_its_id() {
-    let source = RecordingSource::new();
-
-    let outcome = crate::runtime::block_on(write_with(source.clone(), None, move |s| async move {
-        activity_rpe_job(&s, "a5".into(), 7).await
-    }));
-
-    assert_eq!(outcome.kind, FfiCallKind::Ok, "{}", outcome.message);
-    assert_eq!(outcome.id.as_deref(), Some("a5"));
-    assert_eq!(
-        source.calls(),
-        vec![asked(
-            "update_activity_rpe",
-            &["a5", "7"],
             Lane::Interactive
         )]
     );

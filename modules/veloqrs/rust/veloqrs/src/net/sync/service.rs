@@ -109,16 +109,6 @@ impl SyncService {
         g.as_ref().is_some_and(|c| c.athlete_id == athlete_id)
     }
 
-    /// The `Authorization` header value for the held credential, if any.
-    /// Only the credential tests read this: the app resolves headers through
-    /// `current_transport`.
-    #[cfg(test)]
-    pub(super) fn auth_header(&self) -> Option<String> {
-        let g = self.creds.lock_recover();
-        g.as_ref()
-            .map(|c| governor::format_auth_header(c.method.auth_method(&c.secret)))
-    }
-
     /// The scheme of the held credential, or none while signed out.
     pub(super) fn held_kind(&self) -> Option<AuthKind> {
         let g = self.creds.lock_recover();
@@ -530,6 +520,7 @@ impl SyncService {
 
     /// The short wait after a first transient failure has passed: the runs it
     /// left owed to the connection start again, as on an online edge.
+    #[cfg_attr(test, allow(dead_code))] // reached only from the non-test sleeper thread
     pub(crate) fn retry_transient_failure(&self) {
         let due = {
             let inner = self.inner.lock_recover();

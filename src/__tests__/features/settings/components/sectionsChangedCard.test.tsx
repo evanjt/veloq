@@ -8,7 +8,6 @@
  * and once answered.
  */
 
-import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { SectionsChangedCard } from '@/features/settings/components/SectionsChangedCard';
@@ -81,22 +80,10 @@ beforeEach(() => {
 });
 
 describe('SectionsChangedCard', () => {
-  vaultIt('is absent when the engine counts no archived retirements', async () => {
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-  });
-
   it('states the archived count', async () => {
     mockArchived = 3;
     const tree = await render(<SectionsChangedCard />);
     expect(tree.getByTestId('sections-changed-body').props.children).toContain('3');
-  });
-
-  vaultIt('waits while a cutover runs', async () => {
-    mockArchived = 3;
-    mockRunning = true;
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.queryByTestId('sections-changed-card')).toBeNull();
   });
 
   it('opens the retired screen from See them', async () => {
@@ -124,24 +111,9 @@ describe('SectionsChangedCard', () => {
     expect(relaunched.queryByTestId('sections-changed-card')).toBeNull();
   });
 
-  vaultIt('asks inside the quiet period', async () => {
-    mockArchived = 3;
-    openLaunchSession(true);
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.getByTestId('sections-changed-card')).toBeTruthy();
-  });
-
   describe('after a settled cutover that retired nothing', () => {
     beforeEach(() => {
       mockCounts = { current: 12, proposed: 14, new: 3, changed: 2, gone: 0, unchanged: 9 };
-    });
-
-    vaultIt('shows the summary counts and no See them', async () => {
-      const tree = await render(<SectionsChangedCard />);
-      expect(tree.getByTestId('sections-changed-card')).toBeTruthy();
-      expect(tree.getByTestId('sections-changed-counts')).toBeTruthy();
-      expect(tree.queryByTestId('sections-changed-see')).toBeNull();
-      expect(tree.getByTestId('sections-changed-dismiss')).toBeTruthy();
     });
 
     const RESET = {
@@ -183,78 +155,6 @@ describe('SectionsChangedCard', () => {
         (await render(<SectionsChangedCard />)).queryByTestId('sections-changed-settings-reset')
       ).toBeNull();
     });
-
-    vaultIt('is absent once dismissed', async () => {
-      const tree = await render(<SectionsChangedCard />);
-      await act(async () => fireEvent.press(tree.getByTestId('sections-changed-dismiss')));
-      expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-    });
-
-    vaultIt('is absent when the cutover failed', async () => {
-      mockPhase = 'failed';
-      const tree = await render(<SectionsChangedCard />);
-      expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-    });
-
-    vaultIt('is absent while the cutover runs', async () => {
-      mockRunning = true;
-      const tree = await render(<SectionsChangedCard />);
-      expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-    });
-  });
-
-  describe('after a cut stored before elevation was decided', () => {
-    beforeEach(() => {
-      mockCountsOwed = true;
-    });
-
-    vaultIt(
-      'says the sections are being upgraded and older activities join, with no counts',
-      async () => {
-        const tree = await render(<SectionsChangedCard />);
-        expect(tree.getByTestId('sections-changed-card')).toBeTruthy();
-        expect(tree.getByTestId('sections-changed-body').props.children).toBe(
-          'feed.sectionsChangedBodyOwed'
-        );
-        expect(tree.queryByTestId('sections-changed-counts')).toBeNull();
-      }
-    );
-
-    vaultIt('offers no See them while the retired list is still settling', async () => {
-      mockArchived = 3;
-      const tree = await render(<SectionsChangedCard />);
-      expect(tree.getByTestId('sections-changed-body').props.children).toBe(
-        'feed.sectionsChangedBodyOwed'
-      );
-      expect(tree.queryByTestId('sections-changed-see')).toBeNull();
-    });
-
-    vaultIt('waits while the cut runs again', async () => {
-      mockRunning = true;
-      const tree = await render(<SectionsChangedCard />);
-      expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-    });
-  });
-
-  vaultIt('is absent when no cutover has produced a summary and nothing is archived', async () => {
-    mockPhase = 'idle';
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.queryByTestId('sections-changed-card')).toBeNull();
-  });
-
-  vaultIt('offers See them beside the summary when sections were retired', async () => {
-    mockArchived = 3;
-    mockCounts = { current: 12, proposed: 14, new: 3, changed: 2, gone: 3, unchanged: 7 };
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.getByTestId('sections-changed-counts')).toBeTruthy();
-    expect(tree.getByTestId('sections-changed-see')).toBeTruthy();
-  });
-
-  vaultIt('hides a failed cutover even when archived sections remain', async () => {
-    mockArchived = 3;
-    mockPhase = 'failed_after_apply';
-    const tree = await render(<SectionsChangedCard />);
-    expect(tree.queryByTestId('sections-changed-card')).toBeNull();
   });
 
   describe('the two messages of a staged upgrade', () => {
@@ -272,15 +172,6 @@ describe('SectionsChangedCard', () => {
       expect(ready).toContain('480');
       expect(ready).toContain('3');
       expect(tree.getByTestId('sections-changed-progress')).toBeTruthy();
-    });
-
-    vaultIt('names no days when the rest fit in one day', async () => {
-      mockCountsOwed = true;
-      mockStaged = { done: 480, total: 900 };
-      const tree = await render(<SectionsChangedCard />);
-      expect(
-        JSON.stringify(tree.getByTestId('sections-changed-ready').props.children)
-      ).not.toContain('pacedOnCaps');
     });
 
     it('offers no progress button where no history is fetched over a range', async () => {

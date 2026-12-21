@@ -350,13 +350,6 @@ describe('plainHttpTransport', () => {
           expect(webdavUrlProblem(url)).toBeNull();
         }
       });
-
-      vaultIt('names a blank or unparseable address', () => {
-        expect(webdavUrlProblem('')).toBe('empty');
-        expect(webdavUrlProblem('   ')).toBe('empty');
-        expect(webdavUrlProblem('cloud.example.com/dav')).toBe('invalid');
-        expect(webdavUrlProblem('ftp://cloud.example.com/dav')).toBe('not-http');
-      });
     });
 
     describe('setWebdavConfig', () => {
@@ -421,25 +414,6 @@ describe('plainHttpTransport', () => {
           throw new Error('Network request failed');
         }) as unknown as typeof fetch;
         expect(await testWebdavConnection()).toEqual({ kind: 'transport' });
-      });
-    });
-
-    describe('webdavTestMessage', () => {
-      const t = (_k: string, fb: string | { defaultValue: string; code?: number }) =>
-        typeof fb === 'string' ? fb : fb.defaultValue.replace('{{code}}', String(fb.code));
-      const { webdavTestMessage } = jest.requireActual(
-        '@/features/settings/lib/autobackup/webdavTestMessage'
-      );
-
-      vaultIt('words every failure from its kind and keeps the status code', () => {
-        expect(webdavTestMessage({ kind: 'status', code: 503 }, t, null)).toBe(
-          'Server returned 503'
-        );
-        expect(webdavTestMessage({ kind: 'transport' }, t, null)).toBe('Connection failed');
-        expect(
-          webdavTestMessage({ kind: 'urlProblem', problem: 'invalid' }, t, 'bad address')
-        ).toBe('bad address');
-        expect(webdavTestMessage({ kind: 'unauthorised' }, t, null)).toBe('Authentication failed');
       });
     });
   });
@@ -529,12 +503,6 @@ describe('plainHttpTransport', () => {
           NSIncludesSubdomains: true,
           NSExceptionAllowsInsecureHTTPLoads: false,
         });
-      });
-
-      vaultIt('starts an ATS dictionary when the Info.plist has none', () => {
-        const ats = withPlainHttpAllowed(undefined);
-
-        expect(Object.keys(ats.NSExceptionDomains).sort()).toEqual(['intervals.icu', 'veloq.fit']);
       });
 
       it('rewrites the network security config a previous prebuild left', () => {

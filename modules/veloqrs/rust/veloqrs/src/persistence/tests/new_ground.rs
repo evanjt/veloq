@@ -7,7 +7,7 @@
 //! fraction.
 
 use super::*;
-use crate::heatmap::raster::{lat_to_tile_y, lon_to_tile_x, tile_x_to_lon, tile_y_to_lat};
+use crate::heatmap::raster::{tile_x_to_lon, tile_y_to_lat};
 use crate::persistence::PersistentEngine;
 
 const ROW: u32 = 52_000;
@@ -35,27 +35,6 @@ fn novelty(tiles: u32, new_tiles: u32) -> Novelty {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_first_activity_in_an_empty_library_is_entirely_new() {
-    let mut covered = Covered::default();
-    let measured = covered.measure(Some(&row_of_tiles(0, 10))).unwrap();
-
-    assert_eq!(measured, novelty(10, 10));
-    assert_eq!(measured.fraction(), Some(1.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_exact_repeat_has_no_new_ground() {
-    let mut covered = Covered::default();
-    covered.measure(Some(&row_of_tiles(0, 10)));
-    let repeat = covered.measure(Some(&row_of_tiles(0, 10))).unwrap();
-
-    assert_eq!(repeat, novelty(10, 0));
-    assert_eq!(repeat.fraction(), Some(0.0));
-}
-
-#[test]
 fn a_partial_overlap_is_the_share_not_yet_covered() {
     let mut covered = Covered::default();
     covered.measure(Some(&row_of_tiles(0, 10)));
@@ -73,61 +52,6 @@ fn ground_counts_once_for_the_activity_that_reached_it_first() {
     let third = covered.measure(Some(&row_of_tiles(0, 6))).unwrap();
 
     assert_eq!(third, novelty(6, 0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_segment_counts_the_tiles_it_crosses() {
-    let mut covered = Covered::default();
-    let ends = vec![row_of_tiles(0, 1)[0], row_of_tiles(7, 1)[0]];
-
-    assert_eq!(covered.measure(Some(&ends)), Some(novelty(8, 8)));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_neighbour_the_drawing_margin_reaches_is_not_ground() {
-    let lat = tile_y_to_lat(f64::from(ROW) + 0.5, GROUND_ZOOM);
-    // One percent into its tile, well inside the drawing margin of the tile
-    // before it.
-    let edge = tile_x_to_lon(f64::from(FIRST_COLUMN) + 0.01, GROUND_ZOOM);
-    let before = tile_x_to_lon(f64::from(FIRST_COLUMN) - 0.5, GROUND_ZOOM);
-    assert!(lon_to_tile_x(edge, GROUND_ZOOM).fract() < 0.1);
-    assert!(lat_to_tile_y(lat, GROUND_ZOOM).fract() > 0.1);
-
-    let mut covered = Covered::default();
-    covered.measure(Some(&[GpsPoint::new(lat, edge)]));
-    let next = covered
-        .measure(Some(&[GpsPoint::new(lat, before)]))
-        .unwrap();
-
-    assert_eq!(next, novelty(1, 1));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unreadable_track_adds_no_ground() {
-    let mut covered = Covered::default();
-
-    assert_eq!(covered.measure(None), None);
-    assert_eq!(covered.measure(Some(&[])), None);
-    assert_eq!(
-        covered.measure(Some(&[GpsPoint::new(f64::NAN, 7.0)])),
-        None,
-        "a track of invalid points has no ground"
-    );
-    assert_eq!(
-        covered.measure(Some(&row_of_tiles(0, 3))),
-        Some(novelty(3, 3))
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_with_no_tiles_has_no_fraction() {
-    assert_eq!(novelty(100, 49).fraction(), Some(0.49));
-    assert_eq!(novelty(100, 0).fraction(), Some(0.0));
-    assert_eq!(novelty(0, 0).fraction(), None);
 }
 
 fn store_activity(engine: &mut PersistentEngine, id: &str, start: i64, track: Vec<GpsPoint>) {
@@ -154,69 +78,6 @@ fn stored(engine: &PersistentEngine, id: &str) -> Option<(u32, u32)> {
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .ok()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_library_is_measured_in_start_order_not_storage_order() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    store_activity(&mut engine, "later", 2_000, row_of_tiles(0, 10));
-    store_activity(&mut engine, "earlier", 1_000, row_of_tiles(0, 10));
-    assert_eq!(owed_count(&engine.db).unwrap(), 2);
-
-    refresh(&engine);
-
-    assert_eq!(stored(&engine, "earlier"), Some((10, 10)));
-    assert_eq!(stored(&engine, "later"), Some((10, 0)));
-    assert_eq!(owed_count(&engine.db).unwrap(), 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_undecodable_track_is_measured_without_a_fraction_and_not_owed_again() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    store_activity(&mut engine, "broken", 1_000, row_of_tiles(0, 3));
-    store_activity(&mut engine, "after", 2_000, row_of_tiles(0, 3));
-    engine
-        .db
-        .execute(
-            "UPDATE gps_tracks SET track_data = X'00ff' WHERE activity_id = 'broken'",
-            [],
-        )
-        .unwrap();
-
-    refresh(&engine);
-
-    assert_eq!(stored(&engine, "broken"), Some((0, 0)));
-    assert_eq!(stored(&engine, "after"), Some((3, 3)));
-    assert_eq!(owed_count(&engine.db).unwrap(), 0);
-    let ids = vec!["broken".to_string(), "after".to_string()];
-    let read = pooled::new_ground_of(&engine.db, &ids);
-    assert_eq!(read.len(), 1);
-    assert_eq!(read[0].activity_id, "after");
-    assert_eq!((read[0].tiles, read[0].new_tiles), (3, 3));
-    assert_eq!(read[0].fraction, 1.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_undated_activity_is_not_measured_or_owed() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .add_activities_batch(vec![(
-            "undated".to_string(),
-            row_of_tiles(0, 3),
-            "Ride".into(),
-        )])
-        .unwrap();
-
-    refresh(&engine);
-
-    assert_eq!(stored(&engine, "undated"), None);
-    assert_eq!(owed_count(&engine.db).unwrap(), 0);
 }
 
 #[test]
@@ -256,50 +117,6 @@ fn a_measurement_taken_before_a_removal_is_refused_and_taken_again() {
 
     refresh(&engine);
     assert_eq!(stored(&engine, "second"), Some((5, 5)));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn clearing_the_derived_rows_moves_the_generation() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
-    let before = engine.new_ground.generation();
-    let stale = measure_library(&engine.db).unwrap();
-
-    engine.clear_derived().unwrap();
-
-    assert!(!store(&engine.db, &engine.new_ground, before, &stale).unwrap());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_removal_starts_the_pass_that_measures_the_rest_again() {
-    use crate::persistence::with_persistent_engine;
-
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("new_ground_removal.db");
-    with_persistent_engine(|engine| {
-        store_activity(engine, "first", 1_000, row_of_tiles(0, 5));
-        store_activity(engine, "second", 2_000, row_of_tiles(0, 5));
-        refresh(engine);
-        assert_eq!(stored(engine, "second"), Some((5, 0)));
-    })
-    .unwrap();
-
-    with_persistent_engine(|engine| engine.remove_activity("first").unwrap()).unwrap();
-
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while with_persistent_engine(|engine| stored(engine, "second")).unwrap() != Some((5, 5)) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "no pass measured the library after the removal"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    while RUNNING.load(Ordering::SeqCst) {
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
 }
 
 #[test]

@@ -25,6 +25,10 @@ mod migration_athlete_thresholds;
 
 mod migration_carry;
 
+mod change_ledger;
+mod released_upgrades;
+mod upgrade_suite;
+
 mod migration_catalogue_archive;
 
 mod migration_checksums;
@@ -59,6 +63,7 @@ mod migration_stream_exact_codec;
 
 mod migration_import_entry_facts;
 mod migration_import_scan;
+mod migration_import_wellness_days;
 mod migration_library_id;
 mod migration_pace_history_activity;
 mod migration_pack_state;

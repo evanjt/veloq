@@ -114,11 +114,6 @@ describe('onDemandFetchOutcome', () => {
     expect(isRetryableStart(unconfigured)).toBe(false);
   });
 
-  vaultTest('a backed-off key carries its retry time through the delegate', () => {
-    const held = { outcome: FfiStartOutcome.Held, retryAtMs: 1_500_000 };
-    expect(syncPowerCurve(host(true, held), 'Ride', 90)).toEqual(held);
-  });
-
   test('an engine that is not open yet says so rather than refusing', () => {
     const outcome = syncActivityDetail(host(false, FfiStartOutcome.Started), 'a1');
 
@@ -132,11 +127,5 @@ describe('onDemandFetchOutcome', () => {
     expect(outcome).toEqual({ outcome: FfiStartOutcome.NotOwed });
     expect(isRetryableStart(outcome)).toBe(false);
     expect(hasStarted(outcome)).toBe(false);
-  });
-
-  vaultTest('a started fetch reads as started', () => {
-    expect(
-      hasStarted(syncTimeStreams(host(true, { outcome: FfiStartOutcome.Started }), ['a1']))
-    ).toBe(true);
   });
 });

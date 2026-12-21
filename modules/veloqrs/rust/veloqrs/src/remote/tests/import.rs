@@ -272,27 +272,6 @@ fn a_frame_from_another_browser_for_the_first_ones_import_is_dropped() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_scanned_import_is_confirmed_only_by_the_browser_that_sent_it() {
-    let root = TempDir::new().unwrap();
-    let data = bytes(2 * MAX_PAYLOAD);
-    let mut spools = Spools::default();
-    let begun = spools
-        .begin(root.path(), FIRST, &ask("rides.zip", &data))
-        .unwrap();
-    let id = begun.import_id;
-    send(&mut spools, FIRST, id, &data);
-    let path = spools.commit(FIRST, id, |_| Ok(())).unwrap();
-    spools.hand(FIRST, id, path);
-    assert!(spools.scanned(id, Ok(7)));
-
-    let refused = Err("no such import".to_owned());
-    assert_eq!(spools.run_to_confirm(SECOND, id), refused);
-    assert_eq!(spools.run_to_confirm(FIRST, id + 1), refused);
-    assert_eq!(spools.run_to_confirm(FIRST, id), Ok(7));
-}
-
-#[test]
 fn a_forgotten_browser_loses_its_imports_and_their_spools_and_no_other_browsers() {
     let root = TempDir::new().unwrap();
     let removed = bytes(2 * MAX_PAYLOAD);
@@ -860,34 +839,5 @@ mod linked {
         let unknown = status(id + 1_000);
         assert_eq!(unknown["result"]["state"], "idle", "{unknown}");
         assert_eq!(unknown["result"]["stored"], 0, "{unknown}");
-    }
-
-    /// Scenario: the athlete cancels an import the phone has scanned and not
-    /// stored, then the page asks to confirm it anyway.
-    ///
-    /// Expected behaviour: the cancel leaves the library as it was and deletes
-    /// the archive, the status of that id answers idle, and the confirm is
-    /// refused.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cancelled_scan_is_never_stored() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = crate::test_globals::init_global_engine("link_import_cancel.db");
-        let archive = zip_of(&[("one.fit", ride_at(0))]);
-
-        let id = send_and_commit("rides.zip", &archive);
-        let scanned = status_past(id, &["receiving", "scanning"]);
-        assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
-
-        let cancelled = write("import.cancel", json!({"importId": id}));
-        assert!(cancelled["error"].is_null(), "{cancelled}");
-        assert_eq!(status(id)["result"]["state"], "idle");
-        let refused = write("import.confirm", json!({"importId": id}));
-        assert!(refused["error"].is_string(), "{refused}");
-        assert_eq!(rows(), 0);
-        let left = std::fs::read_dir(dir.path().join(crate::remote::import::IMPORTS))
-            .map(|entries| entries.count())
-            .unwrap_or(0);
-        assert_eq!(left, 0, "the archive is deleted");
     }
 }

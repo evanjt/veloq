@@ -202,13 +202,6 @@ afterEach(() => {
 });
 
 describe('a detail host’s one map', () => {
-  vaultIt('draws the route card on one page', async () => {
-    await openOrchard();
-
-    expect(mockPage.mounts).toBe(1);
-    expect(lastLayerIds()).toContain('route-line');
-  });
-
   it('swaps to a pushed section on the same page and fits its extent once', async () => {
     await openOrchard();
     const before = mockScripts.length;

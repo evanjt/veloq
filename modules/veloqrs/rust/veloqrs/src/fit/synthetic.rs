@@ -4,9 +4,9 @@
 //! invented and the positions sit on an arbitrary meridian line.
 
 use crate::fit::write::{
-    BASE_ENUM, BASE_SINT8, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, BASE_UINT32Z,
-    FIT_EPOCH_UNIX, INVALID_SINT8, INVALID_SINT32, INVALID_UINT8, INVALID_UINT16, INVALID_UINT32,
-    definition, wrap,
+    BASE_ENUM, BASE_SINT8, BASE_SINT32, BASE_STRING, BASE_UINT8, BASE_UINT16, BASE_UINT32,
+    BASE_UINT32Z, FIT_EPOCH_UNIX, INVALID_SINT8, INVALID_SINT32, INVALID_UINT8, INVALID_UINT16,
+    INVALID_UINT32, definition, wrap,
 };
 
 /// One `record` message. A field left `None` is written as the FIT invalid
@@ -95,6 +95,18 @@ pub(crate) struct Activity {
     pub thresholds: Option<Thresholds>,
     /// The `lap` messages, written between the records and the session.
     pub laps: Vec<Lap>,
+    /// A developer field every `record` message carries, as running-power and
+    /// trainer-app files write them.
+    pub developer_field: Option<DeveloperField>,
+}
+
+/// A developer field: a named one-byte value on each `record`, declared by a
+/// `developer_data_id` and a `field_description` message before the records.
+#[derive(Debug, Clone)]
+pub(crate) struct DeveloperField {
+    pub name: String,
+    /// One value per sample, in order.
+    pub values: Vec<u8>,
 }
 
 /// One `lap` message. `None` is written as invalid.
@@ -125,6 +137,7 @@ impl Activity {
         let mut data = Vec::new();
         self.write_file_id(&mut data);
         self.write_thresholds(&mut data);
+        self.write_developer_declaration(&mut data);
         self.write_records(&mut data);
         self.write_laps(&mut data);
         self.write_session(&mut data);
@@ -215,25 +228,64 @@ impl Activity {
         (self.start_unix + offset - FIT_EPOCH_UNIX) as u32
     }
 
-    fn write_records(&self, out: &mut Vec<u8>) {
+    fn write_developer_declaration(&self, out: &mut Vec<u8>) {
+        let Some(field) = &self.developer_field else {
+            return;
+        };
+        definition(out, 7, 207, &[(3, 1, BASE_UINT8)]);
+        out.push(7);
+        out.push(0);
+        let name_len = (field.name.len() + 1) as u8;
         definition(
             out,
-            0,
-            20,
+            8,
+            206,
             &[
-                (253, 4, BASE_UINT32),
-                (0, 4, BASE_SINT32),
-                (1, 4, BASE_SINT32),
-                (2, 2, BASE_UINT16),
-                (3, 1, BASE_UINT8),
-                (4, 1, BASE_UINT8),
-                (5, 4, BASE_UINT32),
-                (6, 2, BASE_UINT16),
-                (7, 2, BASE_UINT16),
-                (13, 1, BASE_SINT8),
+                (0, 1, BASE_UINT8),
+                (1, 1, BASE_UINT8),
+                (2, 1, BASE_UINT8),
+                (3, name_len, BASE_STRING),
             ],
         );
-        for s in &self.samples {
+        out.push(8);
+        out.extend_from_slice(&[0, 0, BASE_UINT8]);
+        out.extend_from_slice(field.name.as_bytes());
+        out.push(0);
+    }
+
+    fn write_records(&self, out: &mut Vec<u8>) {
+        let fields = [
+            (253, 4, BASE_UINT32),
+            (0, 4, BASE_SINT32),
+            (1, 4, BASE_SINT32),
+            (2, 2, BASE_UINT16),
+            (3, 1, BASE_UINT8),
+            (4, 1, BASE_UINT8),
+            (5, 4, BASE_UINT32),
+            (6, 2, BASE_UINT16),
+            (7, 2, BASE_UINT16),
+            (13, 1, BASE_SINT8),
+        ];
+        // A definition with developer fields sets bit 5 of its header and
+        // lists them after the fields: number, size and developer data index.
+        out.push(
+            0x40 | if self.developer_field.is_some() {
+                0x20
+            } else {
+                0
+            },
+        );
+        out.push(0);
+        out.push(0);
+        out.extend_from_slice(&20u16.to_le_bytes());
+        out.push(fields.len() as u8);
+        for (number, size, base) in fields {
+            out.extend_from_slice(&[number, size, base]);
+        }
+        if self.developer_field.is_some() {
+            out.extend_from_slice(&[1, 0, 1, 0]); // one field: number 0, one byte, developer data 0
+        }
+        for (i, s) in self.samples.iter().enumerate() {
             out.push(0);
             out.extend_from_slice(&self.fit_time(i64::from(s.at)).to_le_bytes());
             let (lat, lng) = match s.position {
@@ -250,6 +302,9 @@ impl Activity {
             out.extend_from_slice(&scaled_u16(s.speed.map(|v| v * 1000.0)).to_le_bytes());
             out.extend_from_slice(&s.power.unwrap_or(INVALID_UINT16).to_le_bytes());
             out.push(scaled_i8(s.temperature));
+            if let Some(field) = &self.developer_field {
+                out.push(field.values[i]);
+            }
         }
     }
 
@@ -445,6 +500,7 @@ pub(crate) fn outdoor_ride() -> Activity {
         legs: Vec::new(),
         thresholds: None,
         laps: Vec::new(),
+        developer_field: None,
         totals: SessionTotals {
             elapsed_secs: Some(30.0),
             timer_secs: Some(28.0),
@@ -474,4 +530,107 @@ pub(crate) fn indoor_ride() -> Activity {
     }
     ride.totals.ascent = None;
     ride
+}
+
+/// A small seeded generator, so a file is a function of its seed.
+pub(crate) struct Seeded(u64);
+
+impl Seeded {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A number in `0..bound`.
+    pub(crate) fn below(&mut self, bound: u64) -> u64 {
+        self.next() % bound
+    }
+
+    pub(crate) fn chance(&mut self, one_in: u64) -> bool {
+        self.below(one_in) == 0
+    }
+}
+
+/// How a sensor's reading is missing from a generated second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PowerReading {
+    Watts(u16),
+    Zero,
+    Missing,
+}
+
+/// A ride or run drawn from a seed, with what the generator wrote kept beside
+/// the file so a reader's output can be compared with it.
+pub(crate) struct Generated {
+    pub activity: Activity,
+    pub power: Vec<PowerReading>,
+    /// The developer field's value per sample, when the file has one.
+    pub developer: Option<Vec<u8>>,
+    /// The seconds after the start of each record, with gaps between some.
+    pub times: Vec<u32>,
+}
+
+/// An activity varied the way devices vary: a developer field or none, power
+/// that reads watts, zero or nothing, and records that skip seconds.
+pub(crate) fn generated(seed: u64) -> Generated {
+    let mut rng = Seeded::new(seed);
+    let count = 12 + rng.below(40) as usize;
+    let with_developer = rng.chance(2);
+    let zero_heavy = rng.chance(2);
+    let mut at = 0u32;
+    let mut times = Vec::new();
+    let mut power = Vec::new();
+    let mut samples = Vec::new();
+    for i in 0..count {
+        at += if rng.chance(6) {
+            2 + rng.below(30) as u32
+        } else {
+            1
+        };
+        let reading = match rng.below(if zero_heavy { 3 } else { 8 }) {
+            0 => PowerReading::Zero,
+            1 if !zero_heavy => PowerReading::Missing,
+            _ => PowerReading::Watts(1 + rng.below(600) as u16),
+        };
+        times.push(at);
+        power.push(reading);
+        samples.push(Sample {
+            at,
+            heart_rate: Some(90 + (i % 60) as u8),
+            cadence: Some(60 + rng.below(40) as u8),
+            distance: Some(f64::from(at) * 3.0),
+            speed: Some(3.0),
+            power: match reading {
+                PowerReading::Watts(w) => Some(w),
+                PowerReading::Zero => Some(0),
+                PowerReading::Missing => None,
+            },
+            ..Sample::default()
+        });
+    }
+    let developer = with_developer.then(|| (0..count).map(|_| rng.below(250) as u8).collect());
+    let mut activity = outdoor_ride();
+    activity.samples = samples;
+    activity.totals = SessionTotals {
+        elapsed_secs: Some(f64::from(at)),
+        timer_secs: Some(f64::from(at)),
+        ..SessionTotals::default()
+    };
+    activity.developer_field = developer.clone().map(|values| DeveloperField {
+        name: "generated_field".to_string(),
+        values,
+    });
+    Generated {
+        activity,
+        power,
+        developer,
+        times,
+    }
 }

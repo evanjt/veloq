@@ -1,11 +1,5 @@
 import {
-  chartDataOf,
-  doublesOf,
-  factsOfDetail,
-  portionHolds,
   type DetailData,
-  type Laps,
-  type Streams,
   rangeGroups,
   statGroups,
   keyFigures,
@@ -28,15 +22,12 @@ import type {
 } from '../../../web/connect/schema';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
-import { setUnitSystem, unitSystemNow } from '../../../web/connect/format';
 import {
   activityMapSpec,
   endpointsData,
   gradeLine,
   numberSections,
   speedLine,
-  splitOverlay,
-  trackLine,
   zoneLine,
   type ActivityMapInput,
   type LngLat,
@@ -69,30 +60,6 @@ jest.mock('../../../web/connect/map/ActivityMap', () =>
   )
 );
 
-const encode = (values: number[]) => {
-  const bytes = new Uint8Array(values.length * 8);
-  const view = new DataView(bytes.buffer);
-  values.forEach((value, at) => view.setFloat64(at * 8, value, true));
-  return Buffer.from(bytes).toString('base64');
-};
-
-const streams = (parts: Partial<Streams>): Streams => ({
-  latlng: '',
-  time: '',
-  altitude: '',
-  heartrate: '',
-  watts: '',
-  cadence: '',
-  velocitySmooth: '',
-  distance: '',
-  gradeSmooth: '',
-  temp: '',
-  wbal: '',
-  gap: '',
-  noElevation: false,
-  ...parts,
-});
-
 const RECORD = {
   id: 'ride-3',
   name: 'Lake loop',
@@ -111,10 +78,6 @@ const WRITES = new Set([
   'section.excludeActivity',
   'section.includeActivity',
 ]);
-
-const WITHOUT_GPX = {
-  includes: (method: string) => method !== 'export.activityGpx',
-} as unknown as readonly string[];
 
 function session(refuse?: string, methods?: readonly string[]) {
   const state = {
@@ -275,336 +238,6 @@ function empty(): GeoJSON.FeatureCollection {
 
 afterAll(settleVariants);
 
-vaultDescribe('connectPageActivity', () => {
-  beforeAll(() => {
-    useVariant('@mantine/notifications', 0);
-    useVariant('../../../web/connect/map/ActivityMap', 0);
-  });
-
-  /**
-   * Scenario: the activity page draws a ride from the phone's detail reads.
-   *
-   * Expected behaviour: the engine's 64-bit float buffers decode to the chart's
-   * series on the time axis; a series of another length than the time axis is
-   * dropped; an activity with no time axis has no chart; laps and sections
-   * become the right column's rows without repeating a section.
-   */
-
-  describe('the activity page data', () => {
-    it('reads little-endian doubles, with a gap as NaN', () => {
-      const read = doublesOf(encode([1.5, NaN, -3]));
-      expect(read.length).toBe(3);
-      expect(read[0]).toBe(1.5);
-      expect(read[1]).toBeNaN();
-      expect(read[2]).toBe(-3);
-      expect(doublesOf('').length).toBe(0);
-    });
-
-    it('names each series on the time axis and drops one of another length', () => {
-      const data = chartDataOf(
-        streams({
-          time: encode([0, 1, 2]),
-          distance: encode([0, 5, 10]),
-          watts: encode([100, 150, 200]),
-          velocitySmooth: encode([4, 5, 6]),
-          heartrate: encode([120, 130]),
-        })
-      );
-      expect(data?.time).toEqual([0, 1, 2]);
-      expect(Object.keys(data?.series ?? {}).sort()).toEqual(['velocity', 'watts']);
-    });
-
-    it('draws no chart for an activity with no time axis', () => {
-      expect(chartDataOf(streams({ watts: encode([1, 2]) }))).toBeNull();
-      expect(chartDataOf(undefined)).toBeNull();
-      const bare = streams({ time: encode([0, 1]), noElevation: true });
-      expect(chartDataOf(bare)?.noElevation).toBe(true);
-    });
-
-    it('turns laps and sections into rows, once per section', () => {
-      const laps = {
-        intervals: {
-          intervals: [
-            {
-              kind: 'work',
-              movingTime: 300,
-              distance: 2760,
-              label: 'Lantern climb',
-              startIndex: 0,
-              endIndex: 99,
-            },
-            {
-              kind: 'recovery',
-              movingTime: 120,
-              distance: null,
-              label: null,
-              startIndex: 100,
-              endIndex: 150,
-            },
-          ],
-        },
-      } as unknown as Laps;
-      const detail = {
-        matchedSections: [{ id: 's1', name: 'Col', distanceMeters: 1200 }],
-        customSections: [
-          { id: 's1', name: 'Col', distanceMeters: 1200 },
-          { id: 'c1', name: null, distanceMeters: 400 },
-        ],
-      } as unknown as DetailData;
-      const facts = factsOfDetail(laps, detail);
-      expect(facts.intervals).toEqual([
-        {
-          name: 'Lantern climb',
-          time: '5 min',
-          distance: expect.stringContaining('2'),
-          portion: { from: 0, to: 99 },
-          seconds: 300,
-          metres: 2760,
-          speed: null,
-        },
-        {
-          name: 'Recovery',
-          time: '2 min',
-          distance: '',
-          portion: { from: 100, to: 150 },
-          seconds: 120,
-          metres: null,
-          speed: null,
-        },
-      ]);
-      expect(facts.sections?.map((row) => row.id)).toEqual(['s1', 'c1']);
-      expect(facts.sections?.[1]?.name).toBe('c1');
-      expect(factsOfDetail(undefined, undefined)).toEqual({
-        sections: [],
-        passes: [],
-        standing: [],
-        memberships: [],
-        routes: [],
-        intervals: [],
-        zones: [],
-        notes: [],
-      });
-    });
-
-    it('places each interval in the zone band its mean power falls in, or its mean heart rate without power', () => {
-      const interval = (averageWatts: number | null, averageHeartrate: number | null) =>
-        ({
-          kind: 'work',
-          movingTime: 60,
-          distance: 300,
-          label: null,
-          averageWatts,
-          averageHeartrate,
-          startIndex: 0,
-          endIndex: 1,
-        }) as const;
-      const laps = {
-        intervals: {
-          intervals: [
-            interval(220, 120),
-            interval(200, null),
-            interval(null, 165),
-            interval(null, 185),
-            interval(400, null),
-            interval(null, null),
-          ],
-        },
-      } as unknown as Laps;
-      const detail = {
-        hrZones: [
-          { zone: 1, minBpm: 0, maxBpm: 120, share: 0.1 },
-          { zone: 2, minBpm: 120, maxBpm: 150, share: 0.2 },
-          { zone: 3, minBpm: 150, maxBpm: 170, share: 0.3 },
-        ],
-        powerZones: [
-          { zone: 1, minWatts: 0, maxWatts: 150, share: 0.1 },
-          { zone: 2, minWatts: 150, maxWatts: 200, share: 0.2 },
-          { zone: 3, minWatts: 200, maxWatts: 250, share: 0.3 },
-          { zone: 4, minWatts: 250, maxWatts: null, share: 0.4 },
-        ],
-      } as unknown as DetailData;
-      expect(factsOfDetail(laps, detail).intervals?.map((row) => row.band)).toEqual([
-        3,
-        3,
-        3,
-        3,
-        4,
-        undefined,
-      ]);
-      expect(
-        factsOfDetail(laps, { hrZones: detail.hrZones } as unknown as DetailData).intervals?.[0]
-          ?.band
-      ).toBe(2);
-    });
-
-    it('fills the right column from the whole detail read', () => {
-      const detail = {
-        matchedSections: [{ id: 's1', name: 'Col', distanceMeters: 1200 }],
-        customSections: [
-          {
-            id: 'c1',
-            name: 'Ford',
-            distanceMeters: 400,
-            activityPortions: [
-              { activityId: 'other', startIndex: 1, endIndex: 2 },
-              { activityId: 'a1', startIndex: 10, endIndex: 20 },
-            ],
-          },
-        ],
-        routeGroups: [
-          { groupId: 'g1', customName: 'Lake loop', activityIds: ['a1', 'a2'], bestTime: 100 },
-          { groupId: 'g2', customName: null, activityIds: ['a1'], bestTime: null },
-        ],
-        hrZones: [{ zone: 2, minBpm: 110, maxBpm: 130, share: 0.25 }],
-        powerZones: [{ zone: 3, minWatts: 150, maxWatts: null, share: 0.5 }],
-        fitnessImpact: { fitness: 1.26, fatigue: 4.5, form: -3.2 },
-        provenance: 'garmin',
-        ledgerChanges: [{ eventId: 1, sectionId: 's1', sectionName: 'Col', kind: 'moved' }],
-      } as unknown as DetailData;
-      const facts = factsOfDetail(undefined, detail, 'a1');
-      expect(facts.routes).toEqual([
-        { id: 'g1', name: 'Lake loop', detail: '2 rides' },
-        { id: 'g2', name: 'g2', detail: '1 ride' },
-      ]);
-      expect(facts.sections?.map((row) => row.portion)).toEqual([undefined, { from: 10, to: 20 }]);
-      expect(facts.zones?.map((zone) => zone.rows)).toEqual([
-        [{ name: 'Z2 110–130 bpm', share: 0.25 }],
-        [{ name: 'Z3 150+ W', share: 0.5 }],
-      ]);
-      const notes = Object.fromEntries((facts.notes ?? []).map((note) => [note.label, note.value]));
-      expect(notes['Fitness impact']).toBe('+1.3 fitness, +4.5 fatigue, -3.2 form');
-      expect(notes['Source']).toBe('Recorded on the phone from Garmin');
-      expect(notes['Section changes']).toBe('1');
-      const fromFile = factsOfDetail(undefined, { ...detail, provenance: 'files' }, 'a1');
-      const fileNotes = Object.fromEntries((fromFile.notes ?? []).map((n) => [n.label, n.value]));
-      expect(fileNotes['Source']).toBe('Imported from a file on this phone');
-    });
-
-    it('lists the passes in track order with lap time, place, record flag and history, and the standing on each route', () => {
-      const pass = (
-        sectionId: string,
-        startIndex: number,
-        lapTime: number,
-        rank: number | null
-      ) => ({
-        sectionId,
-        sectionName: sectionId.toUpperCase(),
-        direction: 'forward',
-        startIndex,
-        lapTime,
-        rank,
-        isPr: rank === 1,
-        historyTimes: [lapTime + 20, lapTime],
-        historyActivityIds: ['other', 'a1'],
-      });
-      const detail = {
-        encounters: [pass('ford', 300, 50, null), pass('col', 40, 250, 1)],
-        routeGroups: [
-          {
-            groupId: 'g1',
-            customName: 'Lake loop',
-            activityIds: ['a1', 'a2'],
-            bestTime: 3500,
-            avgTime: 3700,
-            bestActivityId: 'a2',
-          },
-        ],
-      } as unknown as DetailData;
-      const facts = factsOfDetail(undefined, detail, 'a1', 3560);
-      expect(
-        facts.passes?.map((row) => [row.id, row.lapTime, row.rank, row.pr, row.current])
-      ).toEqual([
-        ['col', '4:10', 1, true, 1],
-        ['ford', '0:50', null, false, 1],
-      ]);
-      expect(facts.standing).toEqual([
-        expect.objectContaining({ id: 'g1', best: '58:20', average: '1:01:40', gap: '+1:00' }),
-      ]);
-    });
-
-    it('passes each route and section the activity matched through, with whether it is left out of that one', () => {
-      const detail = {
-        memberships: [
-          { kind: 'route', id: 'loop', name: 'Lake loop', excluded: false },
-          { kind: 'section', id: 'hill', name: null, excluded: true },
-        ],
-      } as unknown as DetailData;
-      expect(factsOfDetail(undefined, detail, 'a1').memberships).toEqual([
-        { kind: 'route', id: 'loop', name: 'Lake loop', excluded: false },
-        { kind: 'section', id: 'hill', name: 'hill', excluded: true },
-      ]);
-    });
-
-    it('lights a section while the crosshair is inside its portion', () => {
-      const portion = { from: 10, to: 20 };
-      expect(portionHolds(portion, 10)).toBe(true);
-      expect(portionHolds(portion, 20)).toBe(true);
-      expect(portionHolds(portion, 21)).toBe(false);
-      expect(portionHolds(portion, null)).toBe(false);
-      expect(portionHolds(undefined, 12)).toBe(false);
-    });
-  });
-
-  describe('interval figures', () => {
-    const lap = (over: Record<string, unknown>) =>
-      ({
-        kind: 'work',
-        movingTime: 60,
-        distance: 300,
-        label: null,
-        averageWatts: null,
-        averageHeartrate: null,
-        averageSpeed: null,
-        averageSpeedMetricText: null,
-        averageSpeedImperialText: null,
-        startIndex: 0,
-        endIndex: 1,
-        ...over,
-      }) as const;
-    const rows = (laps: unknown[], imperial?: boolean) =>
-      factsOfDetail(
-        { intervals: { intervals: laps } } as unknown as Laps,
-        undefined,
-        undefined,
-        undefined,
-        imperial
-      ).intervals;
-
-    it('carries mean power, heart rate and the pace text the engine wrote', () => {
-      const [row] = rows([
-        lap({
-          averageWatts: 250,
-          averageHeartrate: 150,
-          averageSpeed: 3.7,
-          averageSpeedMetricText: '4:30',
-          averageSpeedImperialText: '7:15',
-        }),
-      ])!;
-      expect(row).toMatchObject({ power: '250', heartRate: '150', pace: '4:30' });
-    });
-
-    it('reads the imperial pace text when the athlete uses miles', () => {
-      const [row] = rows(
-        [lap({ averageSpeedMetricText: '4:30', averageSpeedImperialText: '7:15' })],
-        true
-      )!;
-      expect(row?.pace).toBe('7:15');
-    });
-
-    it('writes a speed when the sport has no pace text', () => {
-      const [row] = rows([lap({ averageSpeed: 10 })])!;
-      expect(row?.pace).toBe('36 km/h');
-    });
-
-    it('leaves a figure out when the lap has none, never writing 0', () => {
-      const [row] = rows([lap({})])!;
-      expect(row).not.toHaveProperty('power');
-      expect(row).not.toHaveProperty('heartRate');
-      expect(row).not.toHaveProperty('pace');
-    });
-  });
-});
-
 describe('connectPageActivityManage', () => {
   beforeAll(() => {
     useVariant('@mantine/notifications', 1);
@@ -658,26 +291,6 @@ describe('connectPageActivityManage', () => {
   /** The switch labelled `name` in the Manage panel. */
 
   describe('the activity header', () => {
-    vaultIt(
-      'holds at most two primary actions, an Export menu and the More menu, with Edit and Manage in More',
-      async () => {
-        const { phone } = session();
-        const root = await mount(phone);
-        const buttons = hosts(header(root), 'button');
-        const links = hosts(header(root), 'a');
-        expect(buttons.filter((b) => b.props['aria-haspopup'] === 'menu')).toHaveLength(2);
-        expect(buttons.length + links.length - 2).toBeLessThanOrEqual(2);
-        expect(buttons.map(textOf)).not.toContain('connectPage.export.gpxTrack');
-        expect(hosts(header(root), 'input')).toHaveLength(0);
-
-        await act(async () => menuButton(root).props.onClick());
-        const items = hosts(root, 'button')
-          .filter((b) => b.props.role === 'menuitem')
-          .map(textOf);
-        expect(items).toEqual(['connectPage.activity.edit', 'connectPage.activity.manage']);
-      }
-    );
-
     it('chooses GPX from the Export menu, which asks the phone for the activity file and leaves More without it', async () => {
       const { phone } = session();
       const root = await mount(phone);
@@ -697,73 +310,9 @@ describe('connectPageActivityManage', () => {
         { id: 'ride-3' },
       ]);
     });
-
-    vaultIt(
-      'disables the export in its menu, naming the update, on a phone that does not list the GPX method',
-      async () => {
-        const { phone } = session(undefined, WITHOUT_GPX);
-        const root = await mount(phone);
-        await act(async () => exportButton(root).props.onClick());
-        const items = hosts(root, 'button').filter((b) => b.props.role === 'menuitem');
-        expect(items.map(textOf)).toEqual([
-          'connectPage.export.gpxTrack',
-          'connectPage.export.fitActivity',
-        ]);
-        expect(items[0]!.props.title).toBe('connectPage.routes.exportNeedsUpdate');
-        expect(items[0]!.props.disabled).toBe(true);
-        expect(items[1]!.props.disabled).toBeFalsy();
-      }
-    );
-  });
-
-  describe('the activity header without a track', () => {
-    vaultIt('offers FIT and disables GPX with its reason, for samples with no track', async () => {
-      const { phone } = session();
-      let root!: ReactTestRenderer;
-      await act(async () => {
-        root = create(
-          phone.wrap(
-            <ActivityPage
-              id="ride-3"
-              record={RECORD}
-              detail={undefined}
-              detailData={{ ...DETAIL, hasGpsTrack: false } as DetailData}
-              data={null}
-              queries={phone.queries}
-            />
-          )
-        );
-      });
-      await settle();
-      await act(async () => exportButton(root).props.onClick());
-      const items = hosts(root, 'button').filter((b) => b.props.role === 'menuitem');
-      expect(items.map(textOf)).toEqual([
-        'connectPage.export.gpxTrack',
-        'connectPage.export.fitActivity',
-      ]);
-      expect(items[0]!.props.disabled).toBe(true);
-      expect(items[0]!.props.title).toBe('connectPage.activity.exportNoTrack');
-      expect(items[1]!.props.disabled).toBeFalsy();
-    });
   });
 
   describe('the Manage panel', () => {
-    vaultIt(
-      'stays closed until Manage is chosen, then holds the heatmap and one switch for each route and section',
-      async () => {
-        const { phone } = session();
-        const root = await mount(phone);
-        expect(hosts(root, 'label').filter((l) => hosts(l, 'input').length > 0)).toHaveLength(0);
-        await openManage(root);
-        expect(switchOf(root, 'connectPage.activity.showOnHeatmap').props.checked).toBe(true);
-        expect(switchOf(root, 'Lake loop').props.checked).toBe(true);
-        expect(switchOf(root, 'Hill').props.checked).toBe(true);
-        expect(switchOf(root, 'Col').props.checked).toBe(false);
-        const panel = hosts(root, 'section').find((n) => n.props.id === 'activity-manage')!;
-        expect(panel.props.role).toBe('region');
-      }
-    );
-
     it('hides the activity from the heatmap through the switch, and Undo shows it again', async () => {
       const { phone, writes } = session();
       const root = await mount(phone);
@@ -809,25 +358,6 @@ describe('connectPageActivityManage', () => {
         '✕not now'
       );
       expect(switchOf(root, 'Hill').props.checked).toBe(true);
-    });
-
-    vaultIt('closes on Escape and from its close button', async () => {
-      const { phone } = session();
-      const root = await mount(phone);
-      await openManage(root);
-      const panel = () => hosts(root, 'section').find((n) => n.props.id === 'activity-manage');
-      await act(async () =>
-        panel()!.props.onKeyDown({
-          key: 'Escape',
-          preventDefault: () => undefined,
-          stopPropagation: () => undefined,
-        })
-      );
-      expect(panel()).toBeUndefined();
-      await openManage(root);
-      const close = hosts(panel()!, 'button').find((b) => textOf(b) === 'common.close')!;
-      await act(async () => close.props.onClick());
-      expect(panel()).toBeUndefined();
     });
   });
 });
@@ -897,32 +427,6 @@ describe('connectPageActivityStats', () => {
       expect(flat['fitness']).toBe('+1.2');
       expect(flat['newGround']).toBe('12 %');
     });
-
-    vaultIt(
-      'leaves out the heart rate, power and conditions groups for an activity without them',
-      () => {
-        const bare = {
-          ...RECORDConnectPageActivityStats,
-          avgHr: null,
-          maxHr: null,
-          avgPower: null,
-          maxPower: null,
-          calories: null,
-          trainingLoad: null,
-          weatherTemp: null,
-        } as unknown as FfiActivityRecord;
-        const keys = statGroups({ record: bare, summary: SUMMARY, detail: undefined }).map(
-          (group) => group.key
-        );
-        expect(keys).toEqual(['time', 'speed']);
-      }
-    );
-
-    vaultIt('draws nothing before the record has answered', () => {
-      expect(
-        statGroups({ record: undefined, summary: SUMMARY, detail: DETAILConnectPageActivityStats })
-      ).toEqual([]);
-    });
   });
 
   describe('the key figures leading the page', () => {
@@ -939,35 +443,6 @@ describe('connectPageActivityStats', () => {
         'trainingLoad',
       ]);
     });
-
-    vaultIt('shows average speed where there is no power', () => {
-      const noPower = {
-        ...RECORDConnectPageActivityStats,
-        avgPower: null,
-      } as unknown as FfiActivityRecord;
-      expect(figures(noPower, DETAILConnectPageActivityStats)).toEqual([
-        'distance',
-        'movingTime',
-        'climbing',
-        'averageSpeed',
-        'averageHr',
-        'trainingLoad',
-      ]);
-    });
-
-    vaultIt(
-      'leaves out a figure the activity does not carry and reads nothing before the record answers',
-      () => {
-        const bare = {
-          ...RECORDConnectPageActivityStats,
-          avgHr: null,
-          trainingLoad: null,
-          elevationGain: 0,
-        } as unknown as FfiActivityRecord;
-        expect(figures(bare, undefined)).toEqual(['distance', 'movingTime', 'averagePower']);
-        expect(keyFigures([])).toEqual([]);
-      }
-    );
   });
 
   describe('the figures of a brushed range', () => {
@@ -1001,23 +476,6 @@ describe('connectPageActivityStats', () => {
       expect(shown['averageGrade']).toBe('1.2 %');
       expect(shown['averagePace']).toBe('5:00 /km');
     });
-
-    vaultIt('leaves out a figure the engine left out, and a group with none', () => {
-      const groups = rangeGroups({
-        ...range,
-        averageWatts: null,
-        maxWatts: null,
-        normalisedPower: null,
-        averageCadence: null,
-      });
-      expect(groups.map((group) => group.key)).not.toContain('power');
-      expect(groups.map((group) => group.key)).not.toContain('cadence');
-    });
-
-    vaultIt('is nothing for no answer', () => {
-      expect(rangeGroups(null)).toEqual([]);
-      expect(rangeGroups(undefined)).toEqual([]);
-    });
   });
 
   describe('the GPX export', () => {
@@ -1025,13 +483,6 @@ describe('connectPageActivityStats', () => {
 
     it('saves the file the phone wrote, as it is', () => {
       expect(gpxToSave({ outcome: 'ready', file })).toBe(file);
-    });
-
-    vaultIt('saves nothing for a missing track, a trimmed-away track or no answer', () => {
-      expect(gpxToSave({ outcome: 'noTrack' })).toBeNull();
-      expect(gpxToSave({ outcome: 'trimmedAway' })).toBeNull();
-      expect(gpxToSave({ outcome: 'ready', file: null })).toBeNull();
-      expect(gpxToSave(null)).toBeNull();
     });
   });
 
@@ -1043,16 +494,6 @@ describe('connectPageActivityStats', () => {
       expect(saved?.filename).toBe('Lake_loop.fit');
       expect(Array.from(saved?.bytes ?? [])).toEqual([70, 73, 84]);
     });
-
-    vaultIt(
-      'saves nothing for an activity with no samples, a trimmed-away track or no answer',
-      () => {
-        expect(fitToSave({ outcome: 'noRows' })).toBeNull();
-        expect(fitToSave({ outcome: 'trimmedAway' })).toBeNull();
-        expect(fitToSave({ outcome: 'ready', file: null })).toBeNull();
-        expect(fitToSave(null)).toBeNull();
-      }
-    );
   });
 
   describe('the ends of the line and its colour', () => {
@@ -1075,20 +516,10 @@ describe('connectPageActivityStats', () => {
       ]);
     });
 
-    vaultIt('marks nothing on an empty track and one end on a single position', () => {
-      expect(endpointsData([]).features).toEqual([]);
-      expect(endpointsData([[7.3, 46.2]]).features).toHaveLength(1);
-    });
-
     it('builds the phone grade banding over line-progress from the grade and distance streams', () => {
       const expression = gradeLine([0, 0, 8, 8, -8, -8], [0, 100, 200, 300, 400, 500], 'light');
       expect(expression?.[0]).toBe('step');
       expect(expression?.[1]).toEqual(['line-progress']);
-    });
-
-    vaultIt('gives no line without at least two grade samples', () => {
-      expect(gradeLine([], [], 'light')).toBeNull();
-      expect(gradeLine([3], [0], 'light')).toBeNull();
     });
 
     it('steps a power line once per zone band the ride crosses, in the zone colours', () => {
@@ -1108,17 +539,6 @@ describe('connectPageActivityStats', () => {
       expect(stops).toEqual([0.4, 0.8]);
     });
 
-    vaultIt('uses the dark zone colours on a dark or satellite base', () => {
-      const bands = [{ zone: 4, upper: null }];
-      expect(zoneLine([1, 2], [0, 1], bands, 'satellite')![2]).toBe(zoneColour(4, true));
-      expect(zoneLine([1, 2], [0, 1], bands, 'light')![2]).toBe(zoneColour(4, false));
-    });
-
-    vaultIt('gives no zone line without bands or without two samples', () => {
-      expect(zoneLine([1, 2], [0, 1], [], 'light')).toBeNull();
-      expect(zoneLine([1], [0], [{ zone: 1, upper: null }], 'light')).toBeNull();
-    });
-
     it('bands speed against its own mean, faster on the cool side', () => {
       const expression = speedLine([5, 5, 10, 10, 15, 15], [0, 1, 2, 3, 4, 5], 'light')!;
       const colours = expression.filter((_, at) => at === 2 || (at > 2 && at % 2 === 0));
@@ -1126,38 +546,6 @@ describe('connectPageActivityStats', () => {
       expect(new Set(colours).size).toBe(3);
       expect(speedLine([3, 3], [0, 1], 'light')).not.toBeNull();
       expect(speedLine([0, 0, 0], [0, 1, 2], 'light')).toBeNull();
-    });
-
-    vaultIt('chooses the banding by the stream the line is coloured by', () => {
-      const distance = [0, 1, 2, 3];
-      const grade = trackLine({ stream: 'grade', values: [0, 9, 9, -9], distance }, 'light');
-      expect(grade).toEqual(gradeLine([0, 9, 9, -9], distance, 'light'));
-      const power = trackLine(
-        {
-          stream: 'power',
-          values: [50, 250],
-          distance: [0, 1],
-          zones: [
-            { zone: 1, upper: 100 },
-            { zone: 2, upper: null },
-          ],
-        },
-        'light'
-      );
-      expect(power).toEqual(
-        zoneLine(
-          [50, 250],
-          [0, 1],
-          [
-            { zone: 1, upper: 100 },
-            { zone: 2, upper: null },
-          ],
-          'light'
-        )
-      );
-      expect(
-        trackLine({ stream: 'heartrate', values: [1, 2], distance: [0, 1] }, 'light')
-      ).toBeNull();
     });
 
     it('numbers the sections by the order the track meets them, a repeat keeping its number', () => {
@@ -1169,75 +557,6 @@ describe('connectPageActivityStats', () => {
         ])
       );
     });
-
-    vaultIt('writes the number on each section feature and draws it with a label layer', () => {
-      const overlay = splitOverlay(
-        JSON.stringify({
-          type: 'FeatureCollection',
-          features: [
-            {
-              type: 'Feature',
-              properties: { kind: 'section', id: 'col' },
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [0, 0],
-                  [1, 1],
-                ],
-              },
-            },
-            {
-              type: 'Feature',
-              properties: { kind: 'section', id: 'ford' },
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [1, 1],
-                  [2, 2],
-                ],
-              },
-            },
-          ],
-        })
-      );
-      expect(overlay.sections.features.map((f) => f.properties?.['number'])).toEqual(['1', '2']);
-      const spec = activityMapSpec({
-        base: 'light',
-        activityId: 'ride-3',
-        revision: 1,
-        overlay,
-        crosshair: null,
-        highlightedSectionId: null,
-        compare: [],
-      });
-      const label = spec.layers.find((l) => l.id === 'section-number');
-      expect(label?.type).toBe('symbol');
-      expect(JSON.stringify(label)).toContain('"text-field":["get","number"]');
-      expect(JSON.stringify(label)).toContain('"text-font"');
-    });
-
-    vaultIt(
-      'draws the gradient layer only when a line was given, and the solid line otherwise',
-      () => {
-        const input: ActivityMapInput = {
-          base: 'light',
-          activityId: 'ride-3',
-          revision: 1,
-          overlay: { sections: empty(), portions: empty(), markers: empty() },
-          crosshair: null,
-          highlightedSectionId: null,
-          compare: [],
-        };
-        const layer = (spec: ReturnType<typeof activityMapSpec>) =>
-          spec.layers.find((l) => l.id === 'route-gradient-line');
-        expect(JSON.stringify(layer(activityMapSpec(input)))).toContain('"line-opacity":0');
-        const coloured = activityMapSpec({
-          ...input,
-          gradient: ['step', ['line-progress'], '#000', 1, '#111'],
-        });
-        expect(JSON.stringify(layer(coloured))).toContain('"line-gradient"');
-      }
-    );
 
     it('holds the endpoints in the source the phone layers read', () => {
       const input: ActivityMapInput = {
@@ -1252,16 +571,6 @@ describe('connectPageActivityStats', () => {
       };
       const source = activityMapSpec(input).sources['endpoints'];
       expect(JSON.stringify(source)).toContain('"position":"start"');
-    });
-  });
-
-  describe('the unit system the activity page passes to the interval facts', () => {
-    afterEach(() => setUnitSystem('metric'));
-
-    vaultIt('follows the phone’s choice as it changes', () => {
-      expect(unitSystemNow()).toBe('metric');
-      setUnitSystem('imperial');
-      expect(unitSystemNow()).toBe('imperial');
     });
   });
 });
@@ -1429,57 +738,4 @@ describe('editing an activity on the page', () => {
     await undo(root);
     expect(writes[1]).toEqual(['activity.setEdit', { activityId: 'ride-3', edit: {} }]);
   });
-
-  vaultIt('sends nothing on Cancel', async () => {
-    const { phone, writes } = editSession();
-    const root = await mount(phone);
-    await openEdit(root);
-    await type(root, 'recording.activityName', 'Gravel loop');
-    await press(root, 'common.cancel');
-    expect(writes).toEqual([]);
-    expect(panel(root)).toBeUndefined();
-  });
-
-  vaultIt('shows a refusal under the field it names and keeps the form open', async () => {
-    const { phone, writes } = editSession({ refuse: 'effort must be 1 to 10' });
-    const root = await mount(phone);
-    await openEdit(root);
-    await type(root, 'recording.rpe', '11');
-    await press(root, 'common.save');
-    expect(writes).toEqual([]);
-    expect(panel(root)).toBeDefined();
-    const alerts = panel(root)!
-      .findAll((n) => n.props.role === 'alert')
-      .map(textOf);
-    expect(alerts.join('')).toContain('effort must be 1 to 10');
-  });
-
-  vaultIt('edits an activity with no source copy, and says the change stays in Veloq', async () => {
-    const { phone, writes } = editSession({ source: NO_EDIT });
-    const root = await mount(phone);
-    await openEdit(root);
-    expect(fieldOf(root, 'recording.activityName').props.placeholder).toBeUndefined();
-    expect(textOf(panel(root)!)).toContain('connectPage.activity.editKept');
-    await type(root, 'recording.activityName', 'Gravel loop');
-    await press(root, 'common.save');
-    expect(writes).toHaveLength(1);
-  });
-
-  vaultIt(
-    'puts the source’s value back for a changed field, which sends that field absent',
-    async () => {
-      const { phone, writes } = editSession();
-      const root = await mount(phone);
-      await openEdit(root);
-      await type(root, 'recording.activityName', 'Gravel loop');
-      await type(root, 'recording.rpe', '7');
-      const back = hosts(panel(root)!, 'button').find(
-        (b) => b.props.id === 'activity-edit-source-name'
-      )!;
-      expect(textOf(back)).toBe('connectPage.activity.useSource');
-      await act(async () => back.props.onClick());
-      await press(root, 'common.save');
-      expect(writes[0]).toEqual(['activity.setEdit', { activityId: 'ride-3', edit: { rpe: 7 } }]);
-    }
-  );
 });

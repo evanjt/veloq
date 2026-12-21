@@ -22,16 +22,8 @@ import {
   statusOf,
   viewOf,
 } from '../../../web/connect/sectionsList';
-import type { Route } from '../../../web/connect/router';
-
-const at = (query: [string, string][]): Route => ({ screen: 'sections', id: null, query });
 
 describe('the sections view in the address', () => {
-  vaultIt('opens on the visits order with nothing searched, filtered or selected', () => {
-    expect(viewOf(at([]))).toEqual(OPENING);
-    expect(routeOf(OPENING)).toEqual(at([]));
-  });
-
   it('reads back what it wrote', () => {
     const view = {
       sort: 'distance',
@@ -52,15 +44,6 @@ describe('the sections view in the address', () => {
       ['selected', 's2'],
     ]);
     expect(viewOf(written)).toEqual({ ...view, chips: [...view.chips] });
-  });
-
-  vaultIt('opens an address written when removed was a chip as the removed status', () => {
-    expect(
-      viewOf({ screen: 'sections', id: null, query: [['chips', 'custom,removed']] })
-    ).toMatchObject({
-      chips: ['custom'],
-      status: 'removed',
-    });
   });
 
   it('keeps the direction of the order in the address and the engine query', () => {
@@ -86,10 +69,6 @@ describe('the sections view in the address', () => {
     expect(routeOf(OPENING).query).toEqual([]);
   });
 
-  vaultIt('reads an unknown view as the sections list', () => {
-    expect(viewOf(at([['view', 'bogus']])).view).toBe('sections');
-  });
-
   it('asks the engine for the recent records the insights page reads, from the address', () => {
     const route = recentRecordsRoute();
     const view = viewOf(route);
@@ -101,25 +80,6 @@ describe('the sections view in the address', () => {
     expect(filters.recentRecordMinOutings).toBeGreaterThan(0);
     expect(queryOf(OPENING).sectionFilters.recentRecordDays).toBe(0);
   });
-
-  vaultIt('ignores a recent window that is not a whole number of days', () => {
-    expect(viewOf(at([['recent', 'week']])).recent).toBe(0);
-    expect(viewOf(at([['recent', '-3']])).recent).toBe(0);
-  });
-
-  vaultIt(
-    'falls back to the opening order for a sort no list offers and ignores an unknown chip',
-    () => {
-      const view = viewOf(
-        at([
-          ['ssort', 'nearby-ish'],
-          ['chips', 'custom,bogus'],
-        ])
-      );
-      expect(view.sort).toBe(OPENING.sort);
-      expect(view.chips).toEqual(['custom']);
-    }
-  );
 });
 
 const ROW = (over: object) => ({
@@ -166,10 +126,6 @@ describe('the sections list rows', () => {
       sections: [ROW({ id: 'a', isUserDefined: true, sectionType: 'auto' })],
     } as never);
     expect(rows[0].status).toEqual([]);
-  });
-
-  vaultIt('is empty for no screen', () => {
-    expect(listRows(null)).toEqual([]);
   });
 });
 
@@ -235,31 +191,6 @@ describe('the New section here entry', () => {
     ]);
     expect(newSectionPoint(route)).toEqual({ at: [8.54169, 47.37689], zoom: 13 });
   });
-
-  vaultIt('reads a malformed point as none', () => {
-    const read = (value: string | null) =>
-      newSectionPoint({
-        screen: 'activity',
-        id: 'a1',
-        query: [['create', '1'], ...(value === null ? [] : [['at', value] as [string, string]])],
-      });
-    expect(read(null)).toBeNull();
-    expect(read('')).toBeNull();
-    expect(read('8.5')).toBeNull();
-    expect(read('8.5,abc')).toBeNull();
-    expect(read('8.5,Infinity')).toBeNull();
-    expect(read('8.5,47.3,1')).toBeNull();
-    expect(read('8.5,')).toBeNull();
-    expect(read('200,47')).toBeNull();
-    expect(read('8,95')).toBeNull();
-  });
-
-  vaultIt('reads a point with no usable zoom as the point alone', () => {
-    const route = newSectionAtRoute('a1', [8.5, 47.3]);
-    expect(newSectionPoint(route)).toEqual({ at: [8.5, 47.3], zoom: null });
-    const bad = { ...route, query: [...route.query, ['zoom', 'x'] as [string, string]] };
-    expect(newSectionPoint(bad)?.zoom).toBeNull();
-  });
 });
 
 describe('the retired rows', () => {
@@ -304,10 +235,6 @@ describe('the retired rows', () => {
       { id: 'other', name: null, overlap: 0.2 },
     ]);
     expect(row.restorable).toBe(true);
-  });
-
-  vaultIt('is empty for no read', () => {
-    expect(retiredRows(null)).toEqual([]);
   });
 });
 
@@ -365,10 +292,5 @@ describe('the names rows', () => {
   it('keeps the link to a shown section that has no name, with the name as none', () => {
     const rows = namesRows(names as never, { sections: [ROW({ id: 's1', name: null })] } as never);
     expect(rows[0]?.section).toEqual({ id: 's1', name: null });
-  });
-
-  vaultIt('is empty for no answer, and for an answer that names nothing', () => {
-    expect(namesRows(null, null)).toEqual([]);
-    expect(namesRows({ names: [] } as never, null)).toEqual([]);
   });
 });

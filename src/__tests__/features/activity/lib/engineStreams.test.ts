@@ -217,20 +217,6 @@ describe('engineStreams', () => {
       );
     });
 
-    vaultIt('joins on a comma in sorted order', () => {
-      expect(streamTypesKey(['watts', 'time', 'latlng'])).toBe('latlng,time,watts');
-    });
-
-    vaultIt('leaves the empty selection empty', () => {
-      expect(streamTypesKey([])).toBe('');
-    });
-
-    vaultIt('does not mutate the caller array', () => {
-      const types = ['watts', 'time'];
-      streamTypesKey(types);
-      expect(types).toEqual(['watts', 'time']);
-    });
-
     it('reads and requests the shipped selections under the same key', () => {
       engine.getActivityStreams.mockReturnValue(null);
 

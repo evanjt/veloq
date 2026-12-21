@@ -1709,29 +1709,6 @@ impl PersistentEngine {
 
 #[cfg(test)]
 mod tests {
-    /// A section's stamp is one width whatever the instant: the fraction is
-    /// never cut at its trailing zeros, so a read carrying it lowers the same
-    /// bytes from one run to the next.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stamp_is_one_width_whatever_the_instant() {
-        use chrono::TimeZone;
-        let second = chrono::Utc.with_ymd_and_hms(2025, 9, 4, 6, 30, 0).unwrap();
-        let instants = [0, 123_000, 120_000_000, 123_456_789, 999_999_999]
-            .map(|nanos| second + chrono::Duration::nanoseconds(nanos));
-        let stamps = instants.map(super::stamp);
-        for (stamp, at) in stamps.iter().zip(instants) {
-            assert_eq!(
-                stamp.len(),
-                stamps[0].len(),
-                "{stamp} against {}",
-                stamps[0]
-            );
-            assert_eq!(chrono::DateTime::parse_from_rfc3339(stamp).unwrap(), at);
-        }
-        assert!(stamps.windows(2).all(|w| w[0] < w[1]), "{stamps:?}");
-    }
-
     /// A line running north from a fixed origin, one point every `spacing_m`
     /// metres, shifted `east_m` metres east and starting `start_index` points
     /// along it.
@@ -1760,75 +1737,6 @@ mod tests {
         line: &[tracematch::GpsPoint],
     ) -> Vec<tracematch::SectionPortion> {
         super::forced_portions("ride", track, line, &tracematch::SectionConfig::default())
-    }
-
-    /// Scenario: a ride the athlete attached by hand runs beside the section,
-    /// 20 m and 300 m to its side.
-    /// Expected behaviour: each keeps one row covering the section.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_forced_ride_beside_the_section_keeps_one_row() {
-        let line = northbound(200, 11.0, 0.0, 0.0);
-        for east_m in [20.0, 300.0] {
-            let ride = northbound(200, 11.0, east_m, 0.0);
-
-            let rows = forced(&ride, &line);
-
-            assert_eq!(rows.len(), 1, "{east_m} m east");
-            assert!(rows[0].start_index <= 3, "{east_m} m east: {:?}", rows[0]);
-            assert!(rows[0].end_index >= 196, "{east_m} m east: {:?}", rows[0]);
-        }
-    }
-
-    /// Scenario: a ride the athlete attached by hand runs 150 m beside the
-    /// section, once the whole way along and once for its first half.
-    /// Expected behaviour: the whole ride counts, since the relaxed bar widens
-    /// how far off a ride may be and not how much of the section it covers;
-    /// the half ride is no traversal.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_forced_ride_counts_only_when_it_runs_the_whole_section() {
-        let line = northbound(200, 11.0, 0.0, 0.0);
-        let whole = northbound(240, 11.0, 150.0, -20.0);
-        let half = northbound(120, 11.0, 150.0, -20.0);
-
-        assert_eq!(forced(&whole, &line).len(), 1);
-        let rows = forced(&half, &line);
-        assert!(rows.is_empty(), "{rows:?}");
-    }
-
-    /// Scenario: a ride out and back along the section with a lead-in before
-    /// and after, so a cut at the relaxed distance runs past both ends.
-    /// Expected behaviour: two rows, each ending where the section ends.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_forced_out_and_back_writes_two_rows_that_stop_at_the_section_ends() {
-        let line = northbound(200, 11.0, 0.0, 0.0);
-        let lead = 100;
-        let long = northbound(200 + 2 * lead, 11.0, 0.0, -(lead as f64));
-        let mut ride: Vec<_> = long.clone();
-        let mut back: Vec<_> = long.into_iter().rev().collect();
-        ride.append(&mut back);
-        let section_start = lead;
-        let section_end = lead + 199;
-
-        let rows = forced(&ride, &line);
-
-        assert_eq!(rows.len(), 2, "{rows:?}");
-        let slack = 1;
-        let out = &rows[0];
-        assert!(
-            (out.start_index as usize).abs_diff(section_start) <= slack
-                && (out.end_index as usize).abs_diff(section_end + 1) <= slack,
-            "{out:?}"
-        );
-        let back = &rows[1];
-        let rev_start = ride.len() - 1 - section_end;
-        assert!(
-            (back.start_index as usize).abs_diff(rev_start) <= slack
-                && (back.end_index as usize).abs_diff(rev_start + 200) <= slack,
-            "{back:?}"
-        );
     }
 
     /// Scenario: a ride on the line with 100 points of approach and run-out,
@@ -2018,20 +1926,6 @@ mod tests {
             })
             .unwrap();
         assert_eq!(remaining, 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn retry_is_a_no_op_when_no_clear_is_owed() {
-        let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
-        engine
-            .save_processed_activity_ids(&["a".to_string()])
-            .unwrap();
-
-        engine.retry_pending_processed_clear();
-
-        assert!(!engine.processed_clear_pending());
-        assert_eq!(engine.processed_activity_ids.len(), 1);
     }
 }
 

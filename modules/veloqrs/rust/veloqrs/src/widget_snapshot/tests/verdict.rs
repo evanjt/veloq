@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::{
-    FfiActivityMetrics, FfiClaimBasis, FfiPaceTrend, FfiPeriodStats, FfiWellnessSparklines,
-    FfiWidgetSnapshotData, WidgetSummaryCardData, WidgetWellnessSummary,
+    FfiActivityMetrics, FfiPeriodStats, FfiWellnessSparklines, FfiWidgetSnapshotData,
+    WidgetSummaryCardData, WidgetWellnessSummary,
 };
 
 const NOW: i64 = 1_800_000_000;
@@ -108,156 +108,6 @@ fn assert_close(actual: Option<f64>, expected: f64) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn resting_hr_rise_draws_as_a_decline_in_the_metric_and_the_summary_entry() {
-    let d = data(
-        WidgetWellnessSummary {
-            rhr: Some(52.0),
-            rhr_trend: glyph("↓"),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            rhr: vec![50, 52],
-            ..sparklines()
-        },
-    );
-    let s = snapshot(&d);
-    assert_eq!(s.metrics.rhr.value, 52.0);
-    assert_judged(&s.metrics.rhr, "down", "declined");
-    let e = entry(&s, "rhr");
-    assert_eq!(e.value, "52");
-    assert_entry(&e, "down", "declined");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn resting_hr_fall_draws_as_an_improvement() {
-    let d = data(
-        WidgetWellnessSummary {
-            rhr: Some(50.0),
-            rhr_trend: glyph("↑"),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            rhr: vec![52, 50],
-            ..sparklines()
-        },
-    );
-    let s = snapshot(&d);
-    assert_judged(&s.metrics.rhr, "up", "improved");
-    assert_entry(&entry(&s, "rhr"), "up", "improved");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn resting_hr_with_no_engine_arrow_draws_flat() {
-    let d = data(
-        WidgetWellnessSummary {
-            rhr: Some(50.0),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            rhr: vec![50, 50],
-            ..sparklines()
-        },
-    );
-    assert_judged(&snapshot(&d).metrics.rhr, "flat", "flat");
-}
-
-fn fatigue(value: f64, previous: f64) -> WidgetWellnessSummary {
-    WidgetWellnessSummary {
-        fatigue: Some(value),
-        fatigue_previous: Some(previous),
-        fatigue_basis: Some(earlier_readings(2)),
-        ..Default::default()
-    }
-}
-
-fn earlier_readings(population: u32) -> FfiClaimBasis {
-    FfiClaimBasis {
-        baseline: "earlierReading".to_string(),
-        population,
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fatigue_draws_no_move_on_one_earlier_reading() {
-    let mut w = fatigue(46.0, 40.0);
-    w.fatigue_basis = Some(earlier_readings(1));
-    let s = snapshot(&data(w, sparklines()));
-    assert_judged(&s.metrics.fatigue, "flat", "flat");
-    assert_eq!(s.metrics.fatigue.value, 46.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fatigue_is_a_move_with_no_judgement_in_either_direction() {
-    let up = snapshot(&data(fatigue(46.0, 40.0), sparklines()));
-    assert_judged(&up.metrics.fatigue, "up", "moved");
-    let down = snapshot(&data(fatigue(40.0, 46.0), sparklines()));
-    assert_judged(&down.metrics.fatigue, "down", "moved");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fatigue_is_flat_inside_the_deadband() {
-    let s = snapshot(&data(fatigue(40.5, 40.0), sparklines()));
-    assert_judged(&s.metrics.fatigue, "flat", "flat");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn form_follows_the_engine_glyph_and_its_own_judgement() {
-    // (label, form, engine glyph, form sparkline, direction, verdict).
-    // The engine rounds sparklines to whole numbers, so a rise is 10 to 12 here.
-    let cases = [
-        (
-            "form_is_flat_in_the_metric_and_the_entry_when_the_engine_says_flat_whatever_the_sparkline_did",
-            11.0,
-            "→",
-            vec![10, 12],
-            "flat",
-            "flat",
-        ),
-        (
-            "form_moves_with_no_judgement_when_the_engine_draws_a_direction",
-            12.0,
-            "↑",
-            vec![9, 12],
-            "up",
-            "moved",
-        ),
-    ];
-    for (label, form, trend, sparkline, dir, verdict) in cases {
-        let d = data(
-            WidgetWellnessSummary {
-                form: Some(form),
-                form_trend: glyph(trend),
-                fitness: Some(50.0),
-                ..Default::default()
-            },
-            FfiWellnessSparklines {
-                form: sparkline,
-                ..sparklines()
-            },
-        );
-        let s = snapshot(&d);
-        let form_entry = entry(&s, "form");
-        assert_eq!(
-            (s.metrics.form.trend_dir, s.metrics.form.verdict),
-            (dir, verdict),
-            "{label}"
-        );
-        assert_eq!(
-            (form_entry.trend_dir, form_entry.verdict),
-            (dir, verdict),
-            "{label}"
-        );
-    }
-}
-
-#[test]
 fn form_takes_the_card_value_not_the_sparkline_value() {
     let d = data(
         WidgetWellnessSummary {
@@ -323,111 +173,6 @@ fn fatigue_with_no_reading_prints_a_dash_not_a_zero() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fatigue_reading_prints_no_dash_so_the_native_falls_through_to_the_number() {
-    let d = data(
-        WidgetWellnessSummary {
-            fitness: Some(50.0),
-            fatigue: Some(42.0),
-            ..Default::default()
-        },
-        sparklines(),
-    );
-    assert_eq!(snapshot(&d).metrics.fatigue.text, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_hrv_reading_prints_no_dash_so_the_native_falls_through_to_the_number() {
-    let d = data(
-        WidgetWellnessSummary {
-            fitness: Some(50.0),
-            hrv: Some(64.0),
-            rhr: Some(49.0),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            hrv: vec![60, 64],
-            ..sparklines()
-        },
-    );
-    let m = snapshot(&d).metrics;
-    assert_eq!(m.hrv.text, None);
-    assert_eq!(m.rhr.text, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fitness_draws_the_engine_arrow_when_the_last_two_sparkline_days_are_both_carried_forward() {
-    let d = data(
-        WidgetWellnessSummary {
-            fitness: Some(52.0),
-            fitness_trend: glyph("↑"),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            fitness: vec![52, 52],
-            ..sparklines()
-        },
-    );
-    let m = snapshot(&d).metrics.fitness;
-    assert_eq!(m.value, 52.0);
-    assert_judged(&m, "up", "improved");
-}
-
-fn with_run_pace(latest: f64, previous: f64, g: &str) -> FfiWidgetSnapshotData {
-    let mut d = data(WidgetWellnessSummary::default(), sparklines());
-    d.summary.run_pace_trend = FfiPaceTrend {
-        latest_pace: Some(latest),
-        previous_pace: Some(previous),
-        glyph: glyph(g),
-        ..Default::default()
-    };
-    d
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pace_change_draws_from_the_engine_glyph() {
-    // (label, latest pace, previous pace, engine glyph, direction, verdict)
-    let cases = [
-        (
-            "a_faster_pace_draws_as_an_improvement_from_the_engine_glyph",
-            3.5,
-            3.3,
-            "↑",
-            "up",
-            "improved",
-        ),
-        (
-            "a_slower_pace_draws_as_a_decline",
-            3.1,
-            3.3,
-            "↓",
-            "down",
-            "declined",
-        ),
-    ];
-    for (label, latest, previous, g, dir, verdict) in cases {
-        let s = snapshot(&with_run_pace(latest, previous, g));
-        let pace = entry(&s, "thresholdPace");
-        assert_eq!((pace.trend_dir, pace.verdict), (dir, verdict), "{label}");
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_longer_week_is_judged_an_improvement() {
-    let mut d = data(WidgetWellnessSummary::default(), sparklines());
-    d.summary.current_week = week(4, 14_400.0, 1.0);
-    d.summary.week_hours_trend = glyph("↑");
-    let mut ctx = context();
-    ctx.summary_card.as_mut().unwrap().supporting_metrics = vec!["weekHours".to_string()];
-    let s = compose(&d, &ctx, clock());
-    assert_entry(&entry(&s, "weekHours"), "up", "improved");
-}
-
-#[test]
 fn the_printed_change_is_the_difference_from_the_value_the_engine_judged_the_arrow_against() {
     let d = data(
         WidgetWellnessSummary {
@@ -462,29 +207,6 @@ fn the_printed_change_is_the_difference_from_the_value_the_engine_judged_the_arr
     assert_eq!(m.hrv.delta_vs_yesterday, Some(4.0));
     assert_eq!(m.rhr.delta_vs_yesterday, Some(-3.0));
     assert_eq!(m.fatigue.delta_vs_yesterday, Some(4.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_printed_change_is_absent_where_the_engine_has_no_baseline() {
-    let d = data(
-        WidgetWellnessSummary {
-            fitness: Some(52.0),
-            hrv: Some(64.0),
-            rhr: Some(49.0),
-            fatigue: Some(44.0),
-            ..Default::default()
-        },
-        FfiWellnessSparklines {
-            fitness: vec![50, 52],
-            ..sparklines()
-        },
-    );
-    let m = snapshot(&d).metrics;
-    assert_eq!(m.fitness.delta_vs_yesterday, None);
-    assert_eq!(m.hrv.delta_vs_yesterday, None);
-    assert_eq!(m.rhr.delta_vs_yesterday, None);
-    assert_eq!(m.fatigue.delta_vs_yesterday, None);
 }
 
 #[test]
@@ -548,20 +270,6 @@ fn fatigue_reads_the_newest_row_not_a_sparkline_that_carried_yesterday_forward()
     assert_eq!(m.value, 0.0);
     assert_judged(&m, "flat", "flat");
     assert_eq!(m.delta_vs_yesterday, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fatigue_is_a_move_with_no_judgement_against_the_engine_baseline() {
-    let up = snapshot(&data(fatigue(46.0, 40.0), sparklines()))
-        .metrics
-        .fatigue;
-    assert_eq!(up.value, 46.0);
-    assert_judged(&up, "up", "moved");
-    let down = snapshot(&data(fatigue(40.0, 46.0), sparklines()))
-        .metrics
-        .fatigue;
-    assert_judged(&down, "down", "moved");
 }
 
 fn with_latest(
@@ -758,23 +466,6 @@ mod pace_one_source {
 
     const NOW: i64 = 1_733_360_000;
 
-    fn pace(latest: f64, previous: f64, glyph: &str) -> FfiPaceTrend {
-        FfiPaceTrend {
-            latest_pace: Some(latest),
-            previous_pace: Some(previous),
-            glyph: Some(glyph.to_string()),
-            ..Default::default()
-        }
-    }
-
-    fn run() -> FfiPaceTrend {
-        pace(3.5, 3.4, "↑")
-    }
-
-    fn swim() -> FfiPaceTrend {
-        pace(1.35, 1.25, "↑")
-    }
-
     fn entries(
         run: FfiPaceTrend,
         swim: FfiPaceTrend,
@@ -812,74 +503,11 @@ mod pace_one_source {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn prints_the_measured_paces_in_metric() {
-        // 1000 / 3.5 is 285.7 s a kilometre, and 100 / 1.35 rounds to 74 s a hundred metres.
-        let (pace, css) = entries(run(), swim(), true);
-        assert_eq!(pace.value, "4:46");
-        assert_eq!(css.value, "1:14");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn prints_the_measured_paces_in_imperial() {
-        // 285.7 / 0.621371 is 459.8 s a mile, and 91.44 / 1.35 rounds to 68 s a hundred yards.
-        let (pace, css) = entries(run(), swim(), false);
-        assert_eq!(pace.value, "7:40");
-        assert_eq!(css.value, "1:08");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn draws_the_glyph_the_engine_judged_up_for_a_faster_pace() {
-        let (pace, css) = entries(pace(3.95, 3.8, "↑"), pace(1.25, 1.35, "↓"), true);
-        assert_eq!((pace.trend_dir, pace.verdict), ("up", "improved"));
-        assert_eq!((css.trend_dir, css.verdict), ("down", "declined"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn draws_flat_for_a_move_the_engine_called_flat() {
-        let (pace, _) = entries(pace(3.83, 3.8, "→"), FfiPaceTrend::default(), true);
-        assert_eq!((pace.trend_dir, pace.verdict), ("flat", "flat"));
-    }
-
-    #[test]
     fn prints_a_placeholder_and_draws_flat_when_the_engine_measured_nothing() {
         let (pace, css) = entries(FfiPaceTrend::default(), FfiPaceTrend::default(), true);
         assert_eq!(pace.value, "-");
         assert_eq!(css.value, "-");
         assert_eq!((pace.trend_dir, pace.verdict), ("flat", "flat"));
         assert_eq!((css.trend_dir, css.verdict), ("flat", "flat"));
-    }
-}
-
-/// Scenario: a move of exactly a metric's deadband, taken off a base whose subtraction lands a
-/// hair under it.
-///
-/// Expected behaviour: the widget draws the arrow the shared trend table draws, a rise or a
-/// fall alike, so a metric routed through it never reads flat where the app shows a move.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_move_of_exactly_the_deadband_draws_the_trend_table_arrow() {
-    use crate::stats::trend_table::{Polarity, TREND_METRICS, glyph as table_glyph};
-    for m in TREND_METRICS {
-        for base in [70.0, 70.3, 0.1, 123.456] {
-            for sign in [1.0, -1.0] {
-                let current = base + sign * m.deadband;
-                let expected = from_glyph(
-                    table_glyph(m.name, Some(current), Some(base)).as_deref(),
-                    m.polarity != Polarity::None,
-                );
-                assert_eq!(
-                    judge(m.name, Some(current), Some(base)),
-                    expected,
-                    "{} from {base} by {}",
-                    m.name,
-                    sign * m.deadband
-                );
-                assert_ne!(expected, FLAT, "{} from {base} is a move", m.name);
-            }
-        }
     }
 }

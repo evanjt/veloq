@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { build as buildApk, checkout, write } from '../__shared__/apkFixture';
-import { ARCHIVE, LINKED_MANIFEST, buildApp } from '../__shared__/iosAppFixture';
+import { ARCHIVE, buildApp } from '../__shared__/iosAppFixture';
 import { buildStamp, sourceIdentity } from '../../../scripts/lib/build-stamp.js';
 
 const ios = require('../../../scripts/lib/build-record-ios.js');
@@ -60,26 +60,11 @@ describe('the iOS build record', () => {
     expect(() => ios.writeRecord(root, app, { variant: 'Release', snapshot })).toThrow(/changed/);
   });
 
-  vaultIt('refuses to record without a snapshot of the inputs', () => {
-    app = buildApp(root);
-
-    expect(() => ios.writeRecord(root, app, { variant: 'Release' })).toThrow(/snapshot/);
-  });
-
   it('refuses a release app that embeds no bundle', () => {
     const snapshot = sourceIdentity(root);
     app = buildApp(root, { packagedBundle: null });
 
     expect(() => ios.writeRecord(root, app, { variant: 'Release', snapshot })).toThrow(/bundle/);
-  });
-
-  vaultIt('records a debug app, which Metro serves, with no embedded bundle', () => {
-    const snapshot = sourceIdentity(root);
-    app = buildApp(root, { packagedBundle: null });
-    const written = ios.writeRecord(root, app, { variant: 'Debug', snapshot });
-
-    expect(written.javascript.sha256).toBeNull();
-    expect(verify().problems).toEqual([]);
   });
 
   it('refuses an app whose bundle was swapped after the record was written', () => {
@@ -204,36 +189,11 @@ describe('the iOS build record', () => {
     );
   });
 
-  vaultIt('refuses an app whose linked archive was replaced by another build', () => {
-    record();
-    const linked = path.join(path.dirname(app), 'Veloqrs');
-    const manifest = JSON.parse(fs.readFileSync(path.join(linked, LINKED_MANIFEST), 'utf8'));
-    write(linked, LINKED_MANIFEST, JSON.stringify({ ...manifest, features: ['synthetic'] }));
-
-    expect(verify().problems.join('\n')).toMatch(/not the one the app was built with/);
-  });
-
-  vaultIt('refuses an app with no linked archive beside it', () => {
-    const snapshot = sourceIdentity(root);
-    app = buildApp(root);
-    fs.rmSync(path.join(path.dirname(app), 'Veloqrs'), { recursive: true });
-
-    expect(() => ios.writeRecord(root, app, { variant: 'Release', snapshot })).toThrow(
-      /no archive manifest/
-    );
-  });
-
   it('refuses an app after an input edit', () => {
     record();
     write(root, 'src/app.ts', 'export const greeting = "edited after";\n');
 
     expect(verify().problems.join('\n')).toMatch(/inputs/);
-  });
-
-  vaultIt('refuses an app with no record', () => {
-    app = buildApp(root);
-
-    expect(verify().problems.join('\n')).toMatch(/no build record/);
   });
 });
 

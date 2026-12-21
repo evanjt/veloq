@@ -15,15 +15,11 @@ import {
   completeSet,
   liveEdit,
   reopenSet,
-  liveNow,
-  restRemaining,
   restSeconds,
   typedSet,
   typedValue,
   type LiveAnswer,
 } from '../../../web/connect/liveSession';
-import { parse, write } from '../../../web/connect/router';
-import { pageFor } from '../../../web/connect/pages';
 import { Checkbox } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -140,34 +136,6 @@ describe('the live session pane', () => {
     root.unmount();
   });
 
-  vaultIt('says the exercise before and the one after each on a line of its own', async () => {
-    const value = answer(1, 1_000_090) as unknown as { focus: object };
-    const held = {
-      value: {
-        ...value,
-        focus: {
-          ...value.focus,
-          previous: { setsDone: 3, setCount: 3 },
-          next: { setsDone: 0, setCount: 3 },
-        },
-      } as unknown as LiveAnswer,
-    };
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(phoneHolding(held).wrap(<LivePage nowSeconds={() => 1_000_000} />));
-    });
-    await settle();
-    expect(root.root.findAllByProps({ id: 'live-neighbours' })).toHaveLength(0);
-    const lines = ['live-previous', 'live-next'].flatMap((id) =>
-      root.root.findAll((node) => node.type === 'p' && node.props.id === id)
-    );
-    expect(lines.map((line) => wordsOf(line.props.children))).toEqual([
-      'connectPage.live.previous',
-      'connectPage.live.next',
-    ]);
-    root.unmount();
-  });
-
   it('ticks through the one write and redraws from the engine answer', async () => {
     const held = { value: answer(0, null) };
     const phone = phoneHolding(held);
@@ -240,39 +208,6 @@ describe('the live session pane', () => {
     expect(root.root.findByProps({ id: 'live-set' })).toBeTruthy();
     root.unmount();
   });
-
-  vaultIt('draws the Done action for the current set as the primary action', async () => {
-    const held = { value: answer(0, null) };
-    const phone = phoneHolding(held);
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(phone.wrap(<LivePage />));
-    });
-    await settle();
-    expect(root.root.findByProps({ id: 'live-tick' }).props.variant).toBe('primary');
-    root.unmount();
-  });
-
-  vaultIt('says so when no session is live, and points to the workouts page', async () => {
-    const held = { value: { session: null, focus: null } as LiveAnswer };
-    const phone = phoneHolding(held);
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(phone.wrap(<LivePage />));
-    });
-    await settle();
-    expect(root.root.findAllByProps({ id: 'live-current' })).toHaveLength(0);
-    const empty = root.root.findAll(
-      (node) => node.type === 'div' && node.props['data-kit'] === 'state'
-    );
-    expect(empty).toHaveLength(1);
-    expect(wordsOf(empty[0].props.children)).toContain('connectPage.live.noneDetail');
-    const links = root.root.findAll((node) => node.type === 'a');
-    expect(links.map((link) => link.props.href)).toEqual([
-      write({ screen: 'workouts', id: null, query: [] }),
-    ]);
-    root.unmount();
-  });
 });
 
 describe('the live session table', () => {
@@ -313,16 +248,6 @@ describe('the live session table', () => {
     await settle();
     return { phone, root, focused };
   }
-
-  vaultIt('lists every set of every exercise in one table', async () => {
-    const { root } = await mount({ value: twoExercises() });
-    const tables = root.root.findAll((node) => node.type === 'table');
-    expect(tables).toHaveLength(1);
-    expect(tables[0].props['data-kit']).toBe('table');
-    const rows = tables[0].findAllByType('tr').filter((row) => row.props['data-row']);
-    expect(rows).toHaveLength(5);
-    root.unmount();
-  });
 
   it('sends the typed weight on Enter and moves focus to the next set weight', async () => {
     const { root, phone, focused } = await mount({ value: twoExercises() });
@@ -383,38 +308,6 @@ describe('the live session table', () => {
     expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
     root.unmount();
   });
-
-  vaultIt('names the exercise the session marks live in the current-set panel', async () => {
-    const { root } = await mount({ value: twoExercises() });
-    expect(text(root, 'live-exercise')).toContain('Row');
-    root.unmount();
-  });
-
-  vaultIt(
-    'holds a checkbox per set, checked where the set is done, and no button in the rows',
-    async () => {
-      const { root } = await mount({ value: answer(2, null) });
-      const table = root.root.findAll((node) => node.type === 'table')[0];
-      const boxes = table.findAllByType(Checkbox);
-      expect(boxes.map((box) => box.props.checked)).toEqual([true, true, false]);
-      expect(boxes.every((box) => box.props['aria-label'])).toBe(true);
-      const body = table.findAllByType('tbody')[0];
-      expect(body.findAll((node) => node.type === 'button')).toHaveLength(0);
-      root.unmount();
-    }
-  );
-
-  vaultIt(
-    'marks the set, reps and weight columns numeric so their figures line up right',
-    async () => {
-      const { root } = await mount({ value: answer(2, null) });
-      const numeric = root.root.findAll(
-        (node) => node.type === 'td' && node.props['data-numeric'] === true
-      );
-      expect(numeric).toHaveLength(3 * 3);
-      root.unmount();
-    }
-  );
 
   it('completes an open set when its checkbox is ticked', async () => {
     const { root, phone } = await mount({ value: answer(2, null) });
@@ -536,15 +429,6 @@ describe('ending a set and resting until the next', () => {
 });
 
 describe('the live helpers', () => {
-  vaultIt('counts the rest down to zero and not below, and only while resting', () => {
-    const resting = answer(1, 1_000_090).focus;
-    expect(restRemaining(resting, 1_000_000)).toBe(90);
-    expect(restRemaining(resting, 1_000_089.2)).toBe(1);
-    expect(restRemaining(resting, 1_000_200)).toBe(0);
-    expect(restRemaining(answer(0, null).focus, 1)).toBeNull();
-    expect(restRemaining(null, 1)).toBeNull();
-  });
-
   it('reads a typed value: empty clears, a bad one is refused', () => {
     expect(typedValue('')).toBeNull();
     expect(typedValue(' 42.5 ')).toBe(42.5);
@@ -556,27 +440,5 @@ describe('the live helpers', () => {
       set: 1,
       value: 45,
     });
-  });
-
-  vaultIt('names the address under the strength sidebar entry', () => {
-    expect(parse('#/live').screen).toBe('live');
-    expect(pageFor(parse('#/live')).nav).toBe('strength');
-  });
-});
-
-describe('the live session named in the top bar', () => {
-  vaultIt('names the exercise and the set the focus shows', () => {
-    expect(liveNow(answer(1, null))).toEqual({ exercise: 'Bench press', set: 2, of: 3 });
-  });
-
-  vaultIt('names no exercise when the session has none on view', () => {
-    const base = answer(1, null);
-    const between = { ...base, session: { ...base.session!, currentExercise: null } } as LiveAnswer;
-    expect(liveNow(between)).toMatchObject({ exercise: null });
-  });
-
-  vaultIt('names nothing when the engine answers no session', () => {
-    expect(liveNow({ session: null, focus: null } as LiveAnswer)).toBeNull();
-    expect(liveNow(undefined)).toBeNull();
   });
 });

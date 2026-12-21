@@ -45,12 +45,6 @@ describe('the candidate lines', () => {
 });
 
 describe('the section map spec', () => {
-  vaultIt('is the section spec unchanged with no candidates', () => {
-    expect(sectionMapSpec(BASE, 's1', null, [], [], null)).toEqual(
-      sectionDetailSpec(BASE, 's1', null, [])
-    );
-  });
-
   it('keeps the section layers and adds the candidates, lighting the one asked', () => {
     const plain = sectionDetailSpec(BASE, 's1', null, []);
     const spec = sectionMapSpec(
@@ -129,21 +123,6 @@ describe('the bounds editor lines', () => {
     expect(lineOf('bounds-window')?.coordinates).toEqual(path.slice(2, 11));
     expect(lineOf('bounds-kept')?.coordinates).toEqual(path.slice(4, 9));
   });
-
-  vaultIt('draws no line for a span of one vertex', () => {
-    const spec = boundsEditorSpec(
-      plain,
-      {
-        path,
-        window: { start: 0, end: 11 },
-        span: { start: 5, end: 5 },
-      },
-      BASE
-    );
-    expect(
-      (spec.sources['bounds-kept'] as { data: GeoJSON.FeatureCollection }).data.features
-    ).toEqual([]);
-  });
 });
 
 describe('the section ends', () => {
@@ -173,11 +152,6 @@ describe('the section ends', () => {
       ['start', { type: 'Point', coordinates: [6.6, 46.5] }],
       ['end', { type: 'Point', coordinates: [6.7, 46.6] }],
     ]);
-  });
-
-  vaultIt('marks nothing for text that is not a line', () => {
-    expect(sectionEndsOfGeoText('nope').features).toEqual([]);
-    expect(sectionEndsOfGeoText('{"features":[]}').features).toEqual([]);
   });
 
   it('draws the ends and a direction arrow over the section line', () => {

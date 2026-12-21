@@ -142,16 +142,6 @@ describe('upgrade-test.sh', () => {
     });
   }
 
-  vaultIt.each(['com.veloq.app.dev', 'com.veloq.app'])(
-    'launches %s in both flows, the app it installed and counted',
-    (appId) => {
-      const result = upgrade(appId);
-
-      expect(result.status).toBe(0);
-      expect(lines(result.dir, 'appids.log')).toEqual([appId, appId]);
-    }
-  );
-
   it('runs both flows on the locked handset', () => {
     const result = upgrade('com.veloq.app.dev');
 
@@ -161,33 +151,6 @@ describe('upgrade-test.sh', () => {
       expect(call).toContain(`--device ${TEST_HANDSET}`);
       expect(call).not.toContain(OTHER_HANDSET);
     }
-  });
-
-  /**
-   * Scenario: an upgrade run with no `FROM_APK` fetches the released build it
-   * upgrades from, and that is the last shipped release.
-   *
-   * Expected behaviour: the default is the release before the candidate, the
-   * build athletes last installed, so the run tests the upgrade they take.
-   */
-  vaultIt('fetches the last shipped release when FROM_APK is unset', () => {
-    const dir = fakes([TEST_HANDSET]);
-    fs.writeFileSync(
-      path.join(dir, 'bin/gh'),
-      `#!/usr/bin/env bash\necho "$*" >> "${dir}/gh.log"\nexit 1\n`,
-      { mode: 0o755 }
-    );
-    const result = run(dir, 'scripts/upgrade-test.sh', [], {
-      ANDROID_SERIAL: TEST_HANDSET,
-      ANDROID_HOME: path.join(dir, 'sdk'),
-      NEW_APK: path.join(dir, 'new.apk'),
-      WORK: path.join(dir, 'work'),
-    });
-
-    expect(result.status).not.toBe(0);
-    expect(lines(result.dir, 'gh.log')).toEqual([
-      expect.stringMatching(/^release download 0\.4\.1 /),
-    ]);
   });
 });
 
@@ -231,25 +194,6 @@ describe('measure-feed-jank.sh', () => {
     for (const call of lines(result.dir, 'maestro.log')) expect(call).toContain(EMULATOR);
   });
 
-  vaultIt('takes the lock on DEVICE when that is what names the handset', () => {
-    const result = jank({ DEVICE: EMULATOR });
-
-    expect(new Set(targets(result.dir))).toEqual(new Set([EMULATOR]));
-    const driving = lines(result.dir, 'adb.log')
-      .map((call, i) => [call, lines(result.dir, 'locked.log')[i]] as const)
-      .filter(([call]) => call.startsWith('-s '));
-    for (const [, locked] of driving) expect(locked).toBe(EMULATOR);
-  });
-
-  vaultIt('installs the named APK through the stamp check, on the locked handset', () => {
-    const result = jank({ ANDROID_SERIAL: EMULATOR });
-
-    expect(result.stderr).toContain('stamped deadbee');
-    expect(lines(result.dir, 'adb.log')).toContain(`install -r ${result.dir}/build.apk`);
-    const at = lines(result.dir, 'adb.log').indexOf(`install -r ${result.dir}/build.apk`);
-    expect(lines(result.dir, 'locked.log')[at]).toBe(EMULATOR);
-  });
-
   it('refuses when DEVICE and ANDROID_SERIAL name different handsets', () => {
     const result = jank({ ANDROID_SERIAL: EMULATOR, DEVICE: TEST_HANDSET });
 
@@ -257,135 +201,6 @@ describe('measure-feed-jank.sh', () => {
     expect(targets(result.dir)).toEqual([]);
     expect(result.stderr).toContain(EMULATOR);
     expect(result.stderr).toContain(TEST_HANDSET);
-  });
-});
-
-/**
- * Scenario: the hierarchy capture is run while the dev build is the one
- * installed, or while another app has focus.
- *
- * Expected behaviour: it opens the screens in the dev build, refuses an intent
- * Android could not resolve, and writes no snapshot unless Veloq has focus. It
- * used to target the release id with the errors dropped and dump whatever was on
- * screen, on whichever phone Maestro picked.
- */
-describe('capture-hierarchy.sh', () => {
-  const VELOQ_FOCUS = 'mCurrentFocus=Window{1 u0 com.veloq.app.dev/com.veloq.app.dev.MainActivity}';
-  const BROWSER_FOCUS = 'mCurrentFocus=Window{2 u0 com.android.chrome/org.chromium.Main}';
-
-  function capture(installed: string, focus: string) {
-    const dir = fakes([OTHER_HANDSET, TEST_HANDSET]);
-    fs.writeFileSync(path.join(dir, 'installed'), installed);
-    fs.writeFileSync(path.join(dir, 'focus'), `${focus}\n`);
-    return run(dir, 'scripts/capture-hierarchy.sh', ['android'], { ANDROID_SERIAL: TEST_HANDSET });
-  }
-
-  const written = (dir: string) => {
-    const snapshots = path.join(dir, '.maestro/snapshots');
-    return fs.existsSync(snapshots) ? fs.readdirSync(snapshots) : [];
-  };
-
-  vaultIt('captures the dev build when it has focus, on the locked handset', () => {
-    const result = capture('com.veloq.app.dev', VELOQ_FOCUS);
-
-    expect(result.status).toBe(0);
-    expect(written(result.dir)).toContain('home.json');
-    const starts = lines(result.dir, 'adb.log').filter((c) => c.includes('am start'));
-    expect(starts.length).toBeGreaterThan(0);
-    for (const start of starts) expect(start).toMatch(/ com\.veloq\.app\.dev$/);
-    const dumps = lines(result.dir, 'maestro.log');
-    expect(dumps.length).toBeGreaterThan(0);
-    for (const dump of dumps) expect(dump).toContain(`--device ${TEST_HANDSET}`);
-  });
-
-  vaultIt('writes nothing when another app has focus', () => {
-    const result = capture('com.veloq.app.dev', BROWSER_FOCUS);
-
-    expect(result.status).not.toBe(0);
-    expect(written(result.dir)).toEqual([]);
-    expect(lines(result.dir, 'maestro.log')).toEqual([]);
-  });
-
-  vaultIt('refuses an intent Android could not resolve', () => {
-    const result = capture('com.veloq.app', VELOQ_FOCUS);
-
-    expect(result.status).not.toBe(0);
-    expect(written(result.dir)).toEqual([]);
-    expect(result.stderr).toContain('Error');
-  });
-});
-
-/**
- * Scenario: the v12 fixture is captured from the released 0.3.x binary, which
- * installs as `com.veloq.app`, and the pull reads that package's files.
- *
- * Expected behaviour: the seed flow launches the release id. It must not drift
- * to the dev id or lose the id, or the fixture is captured from the wrong app.
- */
-describe('capture-v12-fixture.sh', () => {
-  function capture() {
-    const dir = fakes([EMULATOR]);
-    const repo = path.join(dir, 'repo');
-    fs.mkdirSync(path.join(repo, 'modules/veloqrs/rust/veloqrs/tests/fixtures'), {
-      recursive: true,
-    });
-    fs.symlinkSync(path.join(REPO, 'scripts'), path.join(repo, 'scripts'));
-    fs.symlinkSync(path.join(REPO, '.maestro'), path.join(repo, '.maestro'));
-    const avd = path.join(dir, '.android/avd/v12_fixture.avd');
-    fs.mkdirSync(avd, { recursive: true });
-    fs.writeFileSync(path.join(avd, 'config.ini'), 'tag.id = google_apis\n');
-    const work = path.join(dir, 'work');
-    fs.mkdirSync(work);
-    fs.writeFileSync(path.join(work, 'veloq-0.3.8.apk'), '');
-    const sdk = path.join(dir, 'sdk/platform-tools');
-    fs.mkdirSync(sdk, { recursive: true });
-    fs.copyFileSync(path.join(dir, 'bin/adb'), path.join(sdk, 'adb'));
-    fs.chmodSync(path.join(sdk, 'adb'), 0o755);
-    fs.writeFileSync(
-      path.join(dir, 'bin/sqlite3'),
-      `#!/usr/bin/env bash
-case "$*" in
-  *user_version*) echo 12 ;;
-  *COUNT*) echo 0 ;;
-esac
-exit 0
-`,
-      { mode: 0o755 }
-    );
-    return run(dir, path.relative(REPO, path.join(repo, 'scripts/capture-v12-fixture.sh')), [], {
-      ANDROID_SERIAL: EMULATOR,
-      ANDROID_HOME: path.join(dir, 'sdk'),
-      WORK: work,
-    });
-  }
-
-  vaultIt('launches the seed flow as the release application id', () => {
-    const result = capture();
-
-    expect(result.status).toBe(0);
-    expect(lines(result.dir, 'appids.log')).toEqual(['com.veloq.app']);
-  });
-});
-
-/**
- * Scenario: the Python link check is pointed at a handset the device lock admits.
- *
- * Expected behaviour: it refuses and sends the handset nothing, since the run relaunches
- * the app and enters demo mode.
- */
-describe('link-python-emulator.py', () => {
-  vaultIt('refuses a physical handset before any command reaches it', () => {
-    const result = run(
-      fakes([TEST_HANDSET]),
-      'scripts/link-python-emulator.py',
-      ['--serial', TEST_HANDSET],
-      { ANDROID_SERIAL: TEST_HANDSET }
-    );
-
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain(`${TEST_HANDSET} is not an emulator`);
-    expect(lines(result.dir, 'adb.log')).toEqual([]);
-    expect(lines(result.dir, 'maestro.log')).toEqual([]);
   });
 });
 

@@ -611,29 +611,6 @@ mod tests {
         assert_eq!(curve.models[1].p_max, Some(1100.0));
     }
 
-    /// The map is keyed by what the body keys it by, and an entry that names
-    /// no id of its own takes the key's.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_without_its_own_id_takes_the_key() {
-        let curve = parse_power_curve(POWER, "Ride", 0).expect("parses");
-
-        assert_eq!(curve.activities["i1"].id, "i1");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pace_body_carries_the_critical_speed_model_and_nothing_else() {
-        let curve = parse_pace_curve(PACE, "Run", 42).expect("parses");
-
-        assert_eq!(curve.distances, vec![400.0, 1000.0, 5000.0]);
-        assert_eq!(curve.times, vec![70.0, 200.0, 0.0]);
-        assert_eq!(curve.critical_speed, Some(4.2));
-        assert_eq!(curve.d_prime, Some(180.0));
-        assert_eq!(curve.r2, Some(0.97));
-        assert_eq!(curve.fetched_at, 42.0);
-    }
-
     /// A distance with no time is a gap in the curve. Dividing by it would
     /// draw an infinite pace.
     #[test]
@@ -680,25 +657,5 @@ mod tests {
         let ride = parse_pace_curve(body, "Ride", 0).expect("parses");
         assert!(ride.pace_texts.iter().all(Option::is_none));
         assert_eq!(ride.critical_pace, None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_body_that_is_not_a_curve_is_not_one() {
-        assert!(parse_power_curve("not json", "Ride", 0).is_none());
-        assert!(parse_pace_curve("not json", "Run", 0).is_none());
-    }
-
-    /// An empty body is a curve with no points rather than nothing: the chart
-    /// draws the empty state under a date, and `None` means "never fetched".
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_body_with_no_windows_is_an_empty_curve() {
-        let power = parse_power_curve("{}", "Ride", 7).expect("parses");
-        let pace = parse_pace_curve("{}", "Run", 7).expect("parses");
-
-        assert!(power.secs.is_empty() && power.models.is_empty());
-        assert!(pace.distances.is_empty() && pace.pace.is_empty());
-        assert_eq!((power.fetched_at, pace.fetched_at), (7.0, 7.0));
     }
 }

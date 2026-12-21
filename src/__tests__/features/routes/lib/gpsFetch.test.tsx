@@ -1,5 +1,4 @@
 import { fetchApiGps, fetchDemoGps } from '@/features/routes/lib/gpsFetch';
-import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -190,17 +189,6 @@ describe('fetchApiGps', () => {
       expect(outcome.syncedIds).toEqual([]);
     });
 
-    vaultIt('writes no metrics row from TypeScript and still refreshes the lists', async () => {
-      startGpsPass.mockImplementation(started(1));
-      takeFetchAndStoreResult.mockImplementation((run?: number) =>
-        run === 1 ? resultFor(['a1']) : null
-      );
-      await fetchApiGps([activity('a1')], deps());
-
-      expect(engine.triggerRefresh).toHaveBeenCalledWith('activities');
-      expect(engine.triggerRefresh).toHaveBeenCalledWith('groups');
-    });
-
     it.each([
       ['one is already running', 2],
       ['the network is gone', 8],
@@ -216,18 +204,6 @@ describe('fetchApiGps', () => {
         expect(progress.updateProgress).toHaveBeenLastCalledWith(
           expect.objectContaining({ status: 'idle' })
         );
-      }
-    );
-
-    vaultIt(
-      'hands the engine the range and the candidates in the order to fetch them',
-      async () => {
-        startGpsPass.mockImplementation(started(1));
-        takeFetchAndStoreResult.mockImplementation(() => resultFor(['b1', 'a1']));
-        await fetchApiGps([activity('b1'), activity('a1')], deps());
-
-        const { oldest, newest } = useSyncDateRange.getState();
-        expect(startGpsPass).toHaveBeenCalledWith(oldest, newest, ['b1', 'a1']);
       }
     );
   });

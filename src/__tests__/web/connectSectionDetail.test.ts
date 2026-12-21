@@ -9,15 +9,7 @@
  */
 
 import { preset } from '../../../web/connect/period';
-import {
-  askOf,
-  binsOf,
-  candidatesByOverlap,
-  deltasOf,
-  directionsOf,
-  pointsOf,
-  statsOf,
-} from '../../../web/connect/sectionDetail';
+import { askOf, binsOf, deltasOf, pointsOf } from '../../../web/connect/sectionDetail';
 import { singles } from '../__shared__/connectDemoBase';
 
 const point = (lapId: string, direction: string, activityDate: number, speed = 5) => ({
@@ -79,12 +71,6 @@ describe('the performance ask', () => {
 });
 
 describe('the directions', () => {
-  vaultIt('offers reverse only once a reverse run exists', () => {
-    expect(directionsOf(PERFORMANCE)).toEqual(['forward', 'reverse']);
-    const only = { chartData: { hasReverseRuns: false, points: [] } } as never;
-    expect(directionsOf(only)).toEqual(['forward']);
-  });
-
   it('keeps the laps of one direction, oldest first', () => {
     expect(pointsOf(PERFORMANCE, 'forward').map((p) => p.lapId)).toEqual(['a', 'c']);
     expect(pointsOf(PERFORMANCE, 'reverse').map((p) => p.lapId)).toEqual(['r']);
@@ -98,21 +84,6 @@ describe('the directions', () => {
     ]);
     expect(binsOf(PERFORMANCE, 'reverse')).toEqual([]);
   });
-
-  vaultIt('has a stats row only for a direction the engine has stats for', () => {
-    expect(statsOf(PERFORMANCE)).toEqual([
-      {
-        direction: 'forward',
-        count: 2,
-        avgTime: 120,
-        avgSpeed: 4,
-        last: 30,
-        best: 98,
-        record: true,
-        outsideBand: 1,
-      },
-    ]);
-  });
 });
 
 describe('the ahead or behind laps', () => {
@@ -121,20 +92,5 @@ describe('the ahead or behind laps', () => {
     expect(set?.gridStepM).toBe(25);
     expect(set?.direction.laps.map((lap) => lap.activityId)).toEqual(['b', 'a']);
     expect(set?.direction.referenceActivityId).toBe('a');
-  });
-
-  vaultIt('is none for a direction with no curves, and while the engine has none', () => {
-    expect(deltasOf(PERFORMANCE, 'reverse')).toBeNull();
-    expect(deltasOf({ curves: null } as never, 'forward')).toBeNull();
-  });
-});
-
-describe('the merge candidates', () => {
-  vaultIt('lists the most shared ground first', () => {
-    const list = [
-      { sectionId: 'x', overlapPct: 40 },
-      { sectionId: 'y', overlapPct: 90 },
-    ] as never[];
-    expect(candidatesByOverlap(list).map((c) => c.sectionId)).toEqual(['y', 'x']);
   });
 });

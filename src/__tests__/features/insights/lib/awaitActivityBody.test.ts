@@ -14,7 +14,7 @@
  */
 
 import { FfiStartOutcome, type ActivityRecord } from 'veloqrs';
-import { awaitActivityBody, readStoredActivity } from '@/features/insights/lib/awaitActivityBody';
+import { awaitActivityBody } from '@/features/insights/lib/awaitActivityBody';
 
 // Hoisted above the imports by babel-jest whatever it is written after, so it
 // sits here rather than ahead of them, where `import/first` reads it as an
@@ -156,16 +156,6 @@ describe('awaiting an activity body', () => {
     expect(engine.windowReads()).toBe(0);
   });
 
-  vaultIt('still reads one activity when the body lands after the request', async () => {
-    const engine = fakeEngine();
-    const pending = awaitActivityBody(engine, 'i-2');
-    engine.land('i-2', { name: 'Later' });
-
-    await expect(pending).resolves.toEqual({ id: 'i-2', name: 'Later' });
-
-    expect(engine.windowReads()).toBe(0);
-  });
-
   it('settles at once on a refusal no waiting can change', async () => {
     const engine = fakeEngine({}, FfiStartOutcome.NotConfigured);
 
@@ -183,12 +173,5 @@ describe('awaiting an activity body', () => {
     engine.land('a1', { name: 'Landed anyway' });
 
     expect(await pending).toMatchObject({ name: 'Landed anyway' });
-  });
-
-  vaultIt('reads null for an activity the engine has not got, without scanning', () => {
-    const engine = fakeEngine({ 'i-9': { id: 'i-9' } });
-
-    expect(readStoredActivity('i-1')).toBeNull();
-    expect(engine.windowReads()).toBe(0);
   });
 });

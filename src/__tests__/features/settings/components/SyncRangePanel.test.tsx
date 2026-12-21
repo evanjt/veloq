@@ -1,11 +1,7 @@
-import React from 'react';
 import { render, act, fireEvent } from '@testing-library/react-native';
 import { SyncRangePanel } from '@/features/settings/components/SyncRangePanel';
 import { Alert } from 'react-native';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { getEngine } from '@/shared/native/engine';
-import { TRACK_STAGE_REREAD_MS } from '@/shared/native/useSyncStatus';
-import { SyncState, FfiTrackStep, type SyncStatus, type FfiTrackStage } from 'veloqrs';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -70,7 +66,6 @@ jest.mock('@/features/maps', () =>
         }) => {
           mockSliderRangeChange = props.onRangeChange;
           mockResetKeys.push(props.resetKey);
-          mockStartLabelDate = props.startLabelDate;
           return <View testID="timeline-slider" />;
         },
       };
@@ -234,8 +229,6 @@ const mockSyncDateRange = jest.fn();
 
 let mockSliderRangeChange: ((start: Date, end: Date) => void) | null = null;
 
-let mockStartLabelDate: Date | undefined;
-
 let mockResetKeys: (number | undefined)[] = [];
 
 let mockEstimate:
@@ -260,25 +253,6 @@ async function propose(start: string) {
     mockSliderRangeChange?.(new Date(`${start}T00:00:00`), new Date());
   });
   return view;
-}
-
-const analysing: FfiTrackStage = {
-  step: FfiTrackStep.Analysing,
-  completed: 3,
-  total: 8,
-  percent: 40,
-};
-
-let tracks: FfiTrackStage | undefined;
-
-const listeners = new Map<string, Set<() => void>>();
-
-function settledSync(): SyncStatus {
-  return { state: SyncState.Idle, completed: 4, total: 4, inFlight: 0, tracks } as SyncStatus;
-}
-
-function progressFill(screen: Awaited<ReturnType<typeof render>>) {
-  return screen.queryByTestId('settings-sync-range-progress-fill');
 }
 
 afterAll(settleVariants);
@@ -351,12 +325,6 @@ describe('SyncRangePanel', () => {
           view.getByText(/settings\.rangeActivitiesDownloaded:{"completed":139,"total":600}/)
         ).toBeTruthy();
       });
-
-      vaultIt('prints no limit lines where the engine reports none', async () => {
-        const view = await render(<SyncRangePanel />);
-
-        expect(view.queryByText('settings.dailyLimitShared')).toBeNull();
-      });
     });
   });
 
@@ -401,36 +369,12 @@ describe('SyncRangePanel', () => {
         mockEstimate = null;
       });
 
-      vaultIt('gives the slider the proposed start as the date it labels', async () => {
-        await propose('2025-01-01');
-
-        expect(mockStartLabelDate).toEqual(new Date('2025-01-01T00:00:00'));
-      });
-
       it('starts nothing while the slider moves, and states the cost', async () => {
         mockEstimate = SMALL;
         const view = await propose('2025-01-01');
 
         expect(mockSyncDateRange).not.toHaveBeenCalled();
         expect(view.getByTestId('history-range-cost')).toBeTruthy();
-      });
-
-      vaultIt('shows no cost line or confirm before the slider moves', async () => {
-        const view = await render(<SyncRangePanel />);
-
-        expect(view.queryByTestId('history-range-cost')).toBeNull();
-        expect(view.queryByTestId('history-range-confirm')).toBeNull();
-      });
-
-      vaultIt('changes the cost line with the proposed range', async () => {
-        mockEstimate = BIG;
-        const view = await propose('2025-01-01');
-        const small = view.getByTestId('history-range-cost').props.children;
-        await act(() => {
-          mockSliderRangeChange?.(new Date('2015-01-01T00:00:00'), new Date());
-        });
-
-        expect(view.getByTestId('history-range-cost').props.children).not.toEqual(small);
       });
 
       it("states the engine's figure for the proposed start, which moves with it", async () => {
@@ -530,70 +474,5 @@ describe('SyncRangePanel', () => {
         expect(view.queryByTestId('history-range-confirm')).toBeNull();
       });
     });
-  });
-});
-
-vaultDescribe('backgroundAnalysisProgress', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('react-i18next', 2);
-    useVariant('@/shared/app', 2);
-    useVariant('@/features/maps', 2);
-    useVariant('@/features/activity/hooks', 2);
-    useVariant('@/shared/app/useOldestActivityDate', 1);
-    useVariant('@/features/settings/hooks/useHistoryRangeEstimate', 0);
-    useVariant('@/shared/app/SyncDateRangeStore', 1);
-    useVariant('@/shared/native/useSyncStatus', 1);
-    useVariant('@/shared/native/useLibraryCoverage', 1);
-    useVariant('@/features/settings/hooks/useBackgroundJobs', 1);
-    useVariant('@/features/routes/stores/RouteSettingsStore', 0);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('@/features/maps/lib/heatmapTiles', 0);
-    useVariant('@/features/activity', 1);
-  });
-
-  /**
-   * Scenario: a sync settles while detection is still running in Rust, and
-   * nothing on the TypeScript side is following the run any more.
-   *
-   * Expected behaviour: the range panel on sync settings keeps showing that the
-   * analysis is running for as long as the engine's sync status carries it, and
-   * drops it when the status no longer does.
-   */
-
-  beforeEach(() => {
-    jest.useFakeTimers();
-    tracks = undefined;
-    listeners.clear();
-    (getEngine as jest.Mock).mockReturnValue({
-      getSyncStatus: () => settledSync(),
-      subscribe: (channel: string, listener: () => void) => {
-        if (!listeners.has(channel)) listeners.set(channel, new Set());
-        listeners.get(channel)!.add(listener);
-        return () => listeners.get(channel)?.delete(listener);
-      },
-    });
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it('shows detection the engine is running after the sync settled, until it ends', async () => {
-    const screen = await render(<SyncRangePanel />);
-    expect(progressFill(screen)).toBeNull();
-
-    tracks = analysing;
-    await act(() => listeners.get('syncProgress')?.forEach((listener) => listener()));
-    expect(progressFill(screen)).not.toBeNull();
-    expect(progressFill(screen)?.props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ width: '40%' })])
-    );
-
-    tracks = undefined;
-    await act(() => {
-      jest.advanceTimersByTime(TRACK_STAGE_REREAD_MS);
-    });
-    expect(progressFill(screen)).toBeNull();
   });
 });

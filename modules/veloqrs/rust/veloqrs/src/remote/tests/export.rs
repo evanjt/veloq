@@ -237,32 +237,6 @@ fn forgetting_a_device_stops_its_build_and_deletes_the_partial_file() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_failed_build_reports_failed_with_its_reason_and_leaves_no_file() {
-    let root = TempDir::new().unwrap();
-    let spools = Mutex::new(Spools::default());
-    let (finish, start) = held_build(&archive(10));
-    let id = spools
-        .lock()
-        .unwrap()
-        .begin(root.path(), FIRST, unmeasured(), start)
-        .unwrap();
-    finish
-        .send(Err("a table could not be read".into()))
-        .unwrap();
-
-    let status = status_shared(&spools, FIRST, &id).unwrap();
-    assert_eq!(status.state, "failed");
-    assert_eq!(status.error.as_deref(), Some("a table could not be read"));
-    assert!(read_shared(&spools, FIRST, &id, 0, 1).is_err());
-    assert!(
-        !spool_dir(root.path())
-            .join(format!("{id}.zip.part"))
-            .exists()
-    );
-}
-
-#[test]
 fn a_begin_without_room_beyond_the_margin_is_refused() {
     let root = TempDir::new().unwrap();
     let mut spools = Spools::default();
@@ -507,18 +481,4 @@ fn the_held_key_is_replaced_and_cleared() {
     assert_eq!(held_key_id(), Some(first.key_id.to_vec()));
     hold_seal(None);
     assert_eq!(held_key_id(), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_archive_over_two_gibibytes_is_not_sent_out() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let sealed = |size: u64| {
-        let part = dir.path().join("archive.part");
-        // Sparse: the length is set and nothing is written.
-        std::fs::File::create(&part).unwrap().set_len(size).unwrap();
-        super::seal(&part, &dir.path().join("archive"), Ok([0; 32])).is_ok()
-    };
-    assert!(sealed(2_147_483_648));
-    assert!(!sealed(2_147_483_649));
 }

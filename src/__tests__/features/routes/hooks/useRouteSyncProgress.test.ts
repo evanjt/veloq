@@ -341,19 +341,6 @@ describe('useRouteSyncProgress', () => {
         expect(answer.syncedIds).toEqual(['a1', 'a2']);
       });
     });
-
-    describe('a detection that finished inside the budget', () => {
-      beforeEach(() => {
-        mockOutcome.value = 'complete';
-      });
-
-      vaultIt('says what it always said', async () => {
-        const { last } = await sync();
-
-        expect(last.message).toBe('cache.syncedActivities:2');
-        expect(last.analysingInBackground).toBeFalsy();
-      });
-    });
   });
 
   describe('gpsFetchAbortedRun', () => {

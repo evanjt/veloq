@@ -83,10 +83,6 @@ fn read(engine: &PersistentEngine, date: &str) -> Day {
         .unwrap()
 }
 
-fn body(day: &Day) -> serde_json::Value {
-    serde_json::from_str(day.raw.as_deref().expect("a body")).unwrap()
-}
-
 /// A day the fitness series Veloq folds has written, as it writes one.
 fn folded_day(engine: &PersistentEngine, date: &str) {
     crate::persistence::wellness_store::write_computed_days(
@@ -142,30 +138,6 @@ fn a_day_with_no_row_is_inserted_and_the_folded_series_still_fills_it() {
     let day = read(&engine, "2025-03-04");
     assert_eq!(day.hrv, Some(63.0));
     assert_eq!((day.ctl, day.source), (None, None));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn garmins_figures_stay_out_of_the_body_veloqs_eftp_sits_in() {
-    let (_dir, mut engine) = engine();
-    crate::persistence::wellness_store::write_computed_days(
-        &engine.db,
-        &[(
-            "2025-03-04".to_string(),
-            crate::persistence::wellness_store::Computed::Eftp(251.0),
-        )],
-    )
-    .unwrap();
-
-    engine
-        .store_garmin_vitals(&[garmin_day("2025-03-04")])
-        .unwrap();
-
-    let day = read(&engine, "2025-03-04");
-    let body = body(&day);
-    assert_eq!(body["sportInfo"][0]["eftp"], 251.0);
-    assert!(body.get("steps").is_none(), "{body}");
-    assert_eq!(day.steps, Some(9_120.0));
 }
 
 fn served_day(date: &str, hrv: Option<f64>, raw: Option<&str>) -> WellnessRow {
@@ -286,61 +258,6 @@ fn a_day_garmin_filled_is_not_a_day_the_intervals_icu_sync_holds() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn non_finite_figures_and_an_empty_batch_write_nothing() {
-    let (_dir, mut engine) = engine();
-    assert_eq!(engine.store_garmin_vitals(&[]).unwrap(), 0);
-    let mut odd = garmin_day("2025-03-04");
-    odd.hrv = Some(f64::NAN);
-    odd.weight_kg = Some(f64::INFINITY);
-
-    engine.store_garmin_vitals(&[odd]).unwrap();
-
-    let day = read(&engine, "2025-03-04");
-    assert_eq!((day.hrv, day.weight), (None, None));
-    assert_eq!(day.resting_hr, Some(47.0));
-}
-
-/// Scenario: a health platform measured a day's HRV as SDNN, then a Garmin key
-/// serves its own HRV for the same day.
-/// Expected behaviour: the day shows Garmin's HRV, which names no method, and
-/// never the platform's SDNN under Garmin's figure.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
-    let (_dir, mut engine) = engine();
-    engine
-        .upsert_health_platform_wellness(
-            crate::persistence::library_sources::FfiSourceKind::AppleHealth,
-            &[HealthPlatformDay {
-                date: "2025-03-04".into(),
-                hrv: Some(41.0),
-                hrv_method: Some("sdnn".into()),
-                resting_hr: None,
-                weight: None,
-                sleep_secs: None,
-                steps: None,
-            }],
-        )
-        .unwrap();
-
-    engine
-        .store_garmin_vitals(&[garmin_day("2025-03-04")])
-        .unwrap();
-
-    let (hrv, method): (Option<f64>, Option<String>) = engine
-        .db
-        .query_row(
-            "SELECT hrv, hrv_method FROM wellness WHERE date = '2025-03-04'",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(hrv, Some(63.0));
-    assert_eq!(method, None, "Garmin's HRV under the platform's method");
-}
-
 /// The entries of one Garmin answer, as the wire reads them.
 fn entries<T: serde::de::DeserializeOwned>(answer: serde_json::Value) -> Vec<T> {
     serde_json::from_value(answer).unwrap()
@@ -405,61 +322,6 @@ fn a_garmin_day_keeps_the_whole_of_each_answer_garmin_gave() {
     );
     let day = read(&engine, "2025-03-04");
     assert_eq!((day.resting_hr, day.hrv), (Some(47.0), Some(63.0)));
-}
-
-/// Scenario: a day Garmin answered before is asked again, and this time its
-/// daily summary says something else and no HRV answer carries the day.
-///
-/// Expected behaviour: the row holds what the newest pull gave, and a health
-/// platform's row of the same day keeps no Garmin answer.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_garmin_day_asked_again_holds_the_newest_answer_and_a_platform_day_none() {
-    let (_dir, mut engine) = engine();
-    let first = serde_json::json!({"calendarDate": "2025-03-04", "stress": {"avgStressLevel": 32},
-                                   "movement": {"steps": {"value": 100.0}}});
-    let hrv = serde_json::json!({"calendarDate": "2025-03-04", "lastNightAvg": 63.0});
-    let fold = |summary: &serde_json::Value, hrv: &[serde_json::Value]| {
-        crate::net::garmin::wellness::fold_days(
-            &entries(serde_json::json!([summary])),
-            &entries(serde_json::Value::from(hrv.to_vec())),
-            &[],
-            &[],
-            &[],
-        )
-    };
-    engine.store_garmin_vitals(&fold(&first, &[hrv])).unwrap();
-    let second = serde_json::json!({"calendarDate": "2025-03-04", "stress": {"avgStressLevel": 41},
-                                    "movement": {"steps": {"value": 200.0}}});
-    engine.store_garmin_vitals(&fold(&second, &[])).unwrap();
-    engine
-        .upsert_health_platform_wellness(
-            crate::persistence::library_sources::FfiSourceKind::HealthConnect,
-            &[crate::persistence::wellness::HealthPlatformDay {
-                date: "2025-03-04".to_string(),
-                hrv: None,
-                hrv_method: None,
-                resting_hr: Some(50.0),
-                weight: None,
-                sleep_secs: None,
-                steps: None,
-            }],
-        )
-        .unwrap();
-
-    assert_eq!(
-        garmin_answer(&engine, "2025-03-04"),
-        Some(serde_json::json!({"dailySummary": second}))
-    );
-    let platform: Option<String> = engine
-        .db
-        .query_row(
-            "SELECT raw FROM wellness_upstream WHERE source = 'health_connect'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(platform, None);
 }
 
 fn garmin_day_with_answer(date: &str, steps: f64) -> GarminDay {

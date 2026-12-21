@@ -27,13 +27,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { FfiPullTrigger, SyncState } from 'veloqrs';
 
-import { restoreGarminKey } from '@/features/settings/lib/garmin/garminConnector';
 import { useEngineStatus } from './engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useNetwork } from '@/shared/app/NetworkContext';
 import { useForeground } from '@/shared/app/useRetryTriggers';
-
-import { scheduleWidgetSnapshot } from '@/features/home/lib/widgetBridge';
 
 import { cancelSyncRefresh } from './syncRefresh';
 
@@ -42,7 +39,13 @@ import { subscribeToFallbackTick } from './eventFallback';
 import { pullSources } from './pullSources';
 import { useSyncState } from './useSyncStatus';
 
-export function useEngineSync(): void {
+/** What the sync hook calls into the features for, handed in by the composition root. */
+export interface EngineSyncHooks {
+  restoreGarminKey: () => Promise<unknown>;
+  scheduleWidgetSnapshot: () => void;
+}
+
+export function useEngineSync({ restoreGarminKey, scheduleWidgetSnapshot }: EngineSyncHooks): void {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
   const authMethod = useAuthStore((s) => s.authMethod);
@@ -88,7 +91,15 @@ export function useEngineSync(): void {
       else pulledForRef.current = before;
     };
     void restoreGarminKey().then(pull, pull);
-  }, [isAuthenticated, isDemoMode, authMethod, hasReading, engineReadyNonce, resetNonce]);
+  }, [
+    isAuthenticated,
+    isDemoMode,
+    authMethod,
+    hasReading,
+    engineReadyNonce,
+    resetNonce,
+    restoreGarminKey,
+  ]);
 
   useForeground(() => {
     // Before the launch pull there is nothing to bring up to date.
@@ -166,5 +177,5 @@ export function useEngineSync(): void {
     // has just woken every reader, and the write is the insights read, the
     // ranking and the composition in one task.
     scheduleWidgetSnapshot();
-  }, [state]);
+  }, [state, scheduleWidgetSnapshot]);
 }

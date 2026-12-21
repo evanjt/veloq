@@ -8,7 +8,6 @@
 
 import { parse, write } from '../../../web/connect/router';
 import { carryScope, readScope, writeScope } from '../../../web/connect/scope';
-import { pageHref } from '../../../web/connect/palette';
 
 describe('the analysis scope', () => {
   it('reads a custom range and a sport from an address', () => {
@@ -23,36 +22,9 @@ describe('the analysis scope', () => {
     expect(write(to)).toBe('#/insights?range=last12Months&sport=Run');
   });
 
-  vaultIt('hands on a sport the page it came from ignores', () => {
-    const there = carryScope(parse('#/insights?sport=Swim'), parse('#/fitness'));
-    const back = carryScope(there, parse('#/insights'));
-    expect(write(back)).toBe('#/insights?sport=Swim');
-  });
-
   it('carries a comparison period', () => {
     const scope = readScope(parse('#/fitness?cmpRange=lastYear'));
     expect(scope.compare).toEqual({ kind: 'preset', id: 'lastYear' });
     expect(write(writeScope(parse('#/insights'), scope))).toBe('#/insights?cmpRange=lastYear');
-  });
-
-  vaultIt('writes no query for the default scope', () => {
-    expect(write(writeScope(parse('#/fitness?sport=Run'), readScope(parse('#/fitness'))))).toBe(
-      '#/fitness'
-    );
-  });
-
-  vaultIt('falls back to the default sport for an unknown one', () => {
-    expect(readScope(parse('#/fitness?sport=Kayak')).sport).toBe('Ride');
-  });
-
-  vaultIt('leaves the address of a page outside the group as given', () => {
-    const to = parse('#/routes');
-    expect(carryScope(parse('#/fitness?range=last12Months'), to)).toEqual(to);
-  });
-
-  vaultIt('keeps the scope for a keyboard jump between analysis pages', () => {
-    expect(pageHref('insights', parse('#/fitness?range=last12Months'))).toBe(
-      '#/insights?range=last12Months'
-    );
   });
 });

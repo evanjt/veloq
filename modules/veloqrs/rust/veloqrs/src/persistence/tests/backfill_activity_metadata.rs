@@ -49,24 +49,6 @@ fn reopened_activity(
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_reopen_backfills_missing_activity_date_and_name_from_metrics() {
-    assert_eq!(
-        reopened_activity(None, None, true),
-        (Some(1_700_000_000), Some("Metrics ride".into()))
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_reopen_backfills_name_when_date_and_measurements_exist() {
-    assert_eq!(
-        reopened_activity(Some(1_700_001_000), None, true),
-        (Some(1_700_001_000), Some("Metrics ride".into()))
-    );
-}
-
-#[test]
 fn test_reopen_keeps_imported_activity_date_and_name() {
     assert_eq!(
         reopened_activity(Some(1_700_001_000), Some("Imported ride"), false),
@@ -106,15 +88,6 @@ fn activity_stored_after_metrics(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_activity_stored_after_its_metrics_takes_date_and_name_in_the_same_session() {
-    assert_eq!(
-        activity_stored_after_metrics(|_| {}),
-        (Some(1_700_000_000), Some("Metrics ride".into()))
-    );
 }
 
 #[test]

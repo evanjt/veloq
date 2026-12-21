@@ -15,19 +15,34 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use veloqrs::PersistentEngine;
 
-/// A deliberate change of a shared value across a rebuild:
-/// `(migration, table, column, reason)`. Every entry carries its reason.
-const ALLOWED: &[(usize, &str, &str, &str)] = &[];
-
 /// What a column takes when its declared type and foreign keys cannot say.
 enum Given {
     /// One of the values a CHECK list allows.
     Text(&'static str),
+    /// The one number a CHECK allows.
+    Whole(i64),
     /// A key into a parent row that a copy filters on but no FK declares.
     Key(&'static str, &'static str),
 }
 
 const OVERRIDES: &[(&str, &str, Given)] = &[
+    (
+        "activity_indicators",
+        "indicator_type",
+        Given::Text("section_pr"),
+    ),
+    ("section_geometry", "source", Given::Text("exact")),
+    ("evidence_cache", "id", Given::Whole(1)),
+    ("route_line_layer", "id", Given::Whole(1)),
+    ("remote_identity", "id", Given::Whole(1)),
+    ("linked_watches", "platform", Given::Text("ios")),
+    ("import_seen", "outcome", Given::Text("stored")),
+    ("import_runs", "origin", Given::Text("picker")),
+    ("import_entries", "origin", Given::Text("picker")),
+    ("import_runs", "state", Given::Text("done")),
+    ("import_entries", "state", Given::Text("done")),
+    ("wellness_upstream", "source", Given::Text("garmin")),
+    ("geocoded_names", "kind", Given::Text("route")),
     ("section_intents", "kind", Given::Text("named")),
     ("sections", "section_type", Given::Text("custom")),
     (
@@ -61,10 +76,21 @@ impl<'a> Filler<'a> {
     }
 
     fn fill(&self, conn: &Connection, table: &str) {
-        self.fill_row(conn, table, 0);
+        if let Err(e) = self.try_fill(conn, table) {
+            panic!("fill {table}: {e}; add an override for the column SQLite refused");
+        }
     }
 
-    fn fill_row(&self, conn: &Connection, table: &str, depth: usize) -> HashMap<String, Value> {
+    fn try_fill(&self, conn: &Connection, table: &str) -> Result<(), rusqlite::Error> {
+        self.fill_row(conn, table, 0).map(|_| ())
+    }
+
+    fn fill_row(
+        &self,
+        conn: &Connection,
+        table: &str,
+        depth: usize,
+    ) -> Result<HashMap<String, Value>, rusqlite::Error> {
         assert!(depth < 8, "filling {table} recursed through its parents");
         let k = self.next.get();
         self.next.set(k + 1);
@@ -82,15 +108,18 @@ impl<'a> Filler<'a> {
                 .map(|(_, _, given)| given);
             let value = match given {
                 Some(Given::Text(text)) => Value::Text((*text).to_string()),
+                Some(Given::Whole(number)) => Value::Integer(*number),
                 Some(Given::Key(parent, to)) => self
-                    .fill_row(conn, parent, depth + 1)
+                    .fill_row(conn, parent, depth + 1)?
                     .remove(*to)
                     .unwrap_or_else(|| panic!("{parent} has no column {to}")),
                 None => match keys.iter().find(|key| key.from == column.name) {
                     Some(key) => {
-                        let parent = parents
-                            .entry(key.id)
-                            .or_insert_with(|| self.fill_row(conn, &key.parent, depth + 1));
+                        let parent = parents.entry(key.id).or_insert(self.fill_row(
+                            conn,
+                            &key.parent,
+                            depth + 1,
+                        )?);
                         let to = key
                             .to
                             .clone()
@@ -113,11 +142,8 @@ impl<'a> Filler<'a> {
             names.join(", ")
         );
         let values: Vec<&Value> = row.iter().map(|(_, value)| value).collect();
-        conn.execute(&sql, rusqlite::params_from_iter(values))
-            .unwrap_or_else(|e| {
-                panic!("fill {table}: {e}; add an override for the column SQLite refused")
-            });
-        row.into_iter().collect()
+        conn.execute(&sql, rusqlite::params_from_iter(values))?;
+        Ok(row.into_iter().collect())
     }
 }
 
@@ -210,13 +236,8 @@ fn every_rebuild_in_the_chain_carries_its_rows_and_values() {
             filler.fill(conn, table);
         })
         .into_iter()
-        .filter(|loss| {
-            !ALLOWED.iter().any(|(migration, table, column, _)| {
-                loss.migration == *migration
-                    && loss.table == *table
-                    && loss.column.as_deref() == Some(*column)
-            })
-        })
+        // A deliberate change across a rebuild is named in the change ledger.
+        .filter(|loss| !super::change_ledger::names_carry_loss(loss))
         .map(|loss| loss.to_string())
         .collect();
     assert!(
@@ -317,4 +338,120 @@ fn a_change_made_in_place_is_not_a_rebuild() {
         &|_, table| panic!("{table} was taken for a rebuild"),
     );
     assert_eq!(losses, Vec::new());
+}
+
+fn invented_steps(steps: &[&'static str]) -> Vec<CarryLoss> {
+    let filler = Filler::new(&[]);
+    let mut scripts = vec![TRAIL_LOG];
+    scripts.extend_from_slice(steps);
+    step_losses(&scripts, &|conn, table| {
+        filler.fill(conn, table);
+        filler.fill(conn, table);
+    })
+}
+
+#[test]
+fn a_step_that_deletes_rows_in_place_is_reported_with_its_table() {
+    let losses = invented_steps(&["DELETE FROM trail_log WHERE grade > 0;"]);
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert_eq!(
+        (
+            losses[0].migration,
+            losses[0].table.as_str(),
+            &losses[0].column
+        ),
+        (2, "trail_log", &None)
+    );
+    assert!(losses[0].what.contains("2 rows became"), "{}", losses[0]);
+}
+
+#[test]
+fn a_step_that_updates_a_value_in_place_is_reported_with_its_column() {
+    let losses = invented_steps(&["UPDATE trail_log SET note = 'worn';"]);
+    let found: Vec<(usize, &str, Option<&str>)> = losses
+        .iter()
+        .map(|loss| (loss.migration, loss.table.as_str(), loss.column.as_deref()))
+        .collect();
+    assert_eq!(found, vec![(2, "trail_log", Some("note"))], "{losses:?}");
+}
+
+#[test]
+fn a_step_that_changes_nothing_in_place_reports_nothing() {
+    let losses = invented_steps(&["ALTER TABLE trail_log ADD COLUMN surface TEXT;
+         UPDATE trail_log SET surface = 'gravel';
+         UPDATE trail_log SET note = note;"]);
+    assert_eq!(losses, Vec::new());
+}
+
+#[test]
+fn a_hook_that_changes_rows_at_its_step_is_reported_with_the_hook() {
+    let mut scripts = vec![TRAIL_LOG];
+    scripts.push("ALTER TABLE trail_log ADD COLUMN surface TEXT;");
+    let filler = Filler::new(&[]);
+    let losses = step_losses_with_hooks(
+        &scripts,
+        &|conn, table| {
+            filler.fill(conn, table);
+            filler.fill(conn, table);
+        },
+        &|conn, step| {
+            if step != 2 {
+                return Vec::new();
+            }
+            conn.execute("DELETE FROM trail_log WHERE grade > 0", [])
+                .expect("hook delete");
+            vec!["prune_trail_log"]
+        },
+    );
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert_eq!(
+        (losses[0].migration, losses[0].hooks.clone()),
+        (2, vec!["prune_trail_log"])
+    );
+}
+
+#[test]
+fn the_schema_pass_runs_on_a_memory_connection() {
+    let mut conn = Connection::open_in_memory().expect("open");
+    PersistentEngine::run_schema_pass(&mut conn).expect("schema pass");
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("user_version");
+    assert_eq!(
+        version as usize,
+        PersistentEngine::migration_scripts().len()
+    );
+}
+
+#[test]
+fn a_step_that_drops_a_table_is_reported() {
+    let losses = invented_steps(&["DROP TABLE trail_log;"]);
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert_eq!(losses[0].table, "trail_log");
+}
+
+#[test]
+fn every_step_in_the_chain_keeps_its_rows_and_values_or_is_named() {
+    let filler = Filler::new(OVERRIDES);
+    let losses: Vec<String> = step_losses_with_hooks(
+        &PersistentEngine::migration_scripts(),
+        &|conn, table| {
+            if let Err(e) = filler.try_fill(conn, table) {
+                eprintln!("UNFILLED {table}: {e}");
+            }
+        },
+        &|conn, step| {
+            PersistentEngine::run_step_hooks(conn, step as i32)
+                .unwrap_or_else(|e| panic!("hooks at step {step}: {e}"))
+        },
+    )
+    .into_iter()
+    .filter(|loss| !super::change_ledger::names_carry_loss(loss))
+    .map(|loss| loss.to_string())
+    .collect();
+    assert!(
+        losses.is_empty(),
+        "steps changed rows the ledger does not name:\n{}",
+        losses.join("\n")
+    );
 }

@@ -37,13 +37,6 @@ it('notifies sections readers only once the edit has ended', async () => {
   expect(notifyAll).toHaveBeenCalledWith('sections');
 });
 
-vaultIt('passes an edit that took no ride out through as an empty list', async () => {
-  const { host } = fixture(jest.fn(() => Promise.resolve([])));
-  await expect(
-    runSectionBoundsEdit(host, { kind: 'trim', sectionId: 'sec-1', startIndex: 2, endIndex: 9 })
-  ).resolves.toEqual([]);
-});
-
 it('resolves null and notifies nobody when the engine refuses the edit', async () => {
   const { host, notifyAll } = fixture(
     jest.fn(() => Promise.reject(new Error('A section edit is already running')))

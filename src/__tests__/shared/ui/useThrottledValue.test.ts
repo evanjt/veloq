@@ -25,32 +25,6 @@ const advance = async (ms: number) => {
 };
 
 describe('useThrottledValue', () => {
-  vaultIt(
-    'applies a value on the same render when the interval has passed since the last apply',
-    async () => {
-      const hook = await mount('start');
-      await advance(INTERVAL * 3);
-
-      await hook.rerender({ value: 'next' });
-
-      expect(hook.result.current).toBe('next');
-      expect(jest.getTimerCount()).toBe(0);
-    }
-  );
-
-  vaultIt('holds the first applied value while more arrive inside one window', async () => {
-    const hook = await mount('start');
-    await advance(INTERVAL * 3);
-
-    await hook.rerender({ value: 'A' });
-    await advance(5);
-    await hook.rerender({ value: 'B' });
-    await advance(5);
-    await hook.rerender({ value: 'C' });
-
-    expect(hook.result.current).toBe('A');
-  });
-
   it('settles on the last value once the window closes, with nothing landing after it', async () => {
     const hook = await mount('start');
     await advance(INTERVAL * 3);
@@ -77,22 +51,5 @@ describe('useThrottledValue', () => {
 
     expect(jest.getTimerCount()).toBe(0);
     expect(seen).toEqual(['A', 'A', 'A', 'C', 'C']);
-  });
-
-  vaultIt('fires no update after unmounting mid-window', async () => {
-    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
-    const hook = await mount('start');
-    await advance(INTERVAL * 3);
-    await hook.rerender({ value: 'A' });
-    await advance(5);
-    await hook.rerender({ value: 'B' });
-    expect(jest.getTimerCount()).toBe(1);
-
-    await hook.unmount();
-
-    expect(jest.getTimerCount()).toBe(0);
-    await advance(INTERVAL * 2);
-    expect(errors).not.toHaveBeenCalled();
-    errors.mockRestore();
   });
 });

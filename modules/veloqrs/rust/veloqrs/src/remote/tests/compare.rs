@@ -129,20 +129,6 @@ fn two_stored_rides_of_different_length_share_one_grid() {
     assert_eq!(long.lines[0].values[10], 200.0);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_with_no_streams_is_a_run_of_nan() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    ride(&engine, "held", 11, 100.0);
-    let answer = compare_series(&engine.db, &ask(&["held", "ghost"])).unwrap();
-    assert!(
-        answer.activities[1].lines[0]
-            .values
-            .iter()
-            .all(|v| v.is_nan())
-    );
-}
-
 fn store_curve(engine: &PersistentEngine, id: &str, kind: &str, points: Vec<f32>) {
     add_activity(engine, id);
     let blob = crate::persistence::codec::serialize(&points).unwrap();

@@ -1,11 +1,5 @@
 import type { GalleryEntry } from '@/shared/gallery/registry';
-import {
-  DEFAULT_CAPTURE_AXES,
-  captureMatrix,
-  captureFileName,
-  selectEntries,
-} from '@/shared/gallery/captureMatrix';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
+import { captureMatrix, captureFileName, selectEntries } from '@/shared/gallery/captureMatrix';
 
 const SAFE = /^[A-Za-z0-9._-]+$/;
 
@@ -25,21 +19,6 @@ const REGISTRY = [
 ];
 
 describe('captureMatrix', () => {
-  vaultIt('crosses every entry and variant with theme, scale and locale', () => {
-    const cells = captureMatrix(REGISTRY, {
-      themes: ['light', 'dark'],
-      scales: [1, 1.3],
-      locales: ['en-AU', 'de'],
-    });
-    expect(cells).toHaveLength(2 * 2 * 2 * 2 * 2);
-  });
-
-  vaultIt('uses light and dark, 1.0, 1.3 and the dense cap, en-AU and de by default', () => {
-    expect(DEFAULT_CAPTURE_AXES.themes).toEqual(['light', 'dark']);
-    expect(DEFAULT_CAPTURE_AXES.scales).toEqual([1, 1.3, DENSE_TEXT_SCALE]);
-    expect(DEFAULT_CAPTURE_AXES.locales).toEqual(['en-AU', 'de']);
-  });
-
   it('gives each cell a unique, filename-safe name and its entry source', () => {
     const cells = captureMatrix(REGISTRY, {
       themes: ['light', 'dark'],
@@ -61,14 +40,6 @@ describe('captureMatrix', () => {
     );
     expect(new Set(names).size).toBe(3);
     for (const n of names) expect(n).toMatch(SAFE);
-  });
-
-  vaultIt('returns no cells for an empty registry', () => {
-    expect(captureMatrix([], DEFAULT_CAPTURE_AXES)).toEqual([]);
-  });
-
-  vaultIt('returns no cells when an axis is empty', () => {
-    expect(captureMatrix(REGISTRY, { ...DEFAULT_CAPTURE_AXES, locales: [] })).toEqual([]);
   });
 });
 

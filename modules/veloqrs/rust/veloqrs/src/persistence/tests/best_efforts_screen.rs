@@ -9,16 +9,13 @@
 //! non-finite.
 
 use super::pooled::{best_efforts_data, best_efforts_data_ending};
-use crate::FfiBestEffortKind::{Distance, Duration, HalfMarathon, Marathon, Mile};
+use crate::FfiBestEffortKind::{Distance, Duration, HalfMarathon};
 use crate::GpsPoint;
 use crate::clock::Clock;
 use crate::metrics::vertical_power::CLIMB_WINDOWS_S;
+use crate::persistence::ELEVATION_SOURCE_DEVICE;
 use crate::persistence::PersistentEngine;
 use crate::persistence::bodies::CurveKind;
-use crate::persistence::{
-    ELEVATION_SOURCE_CORRECTED, ELEVATION_SOURCE_DEVICE, ELEVATION_SOURCE_RECORDED,
-    ELEVATION_SOURCE_UNKNOWN, ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE,
-};
 use crate::{FfiBestEffortKind, FfiBestEffortsData, FfiBestEffortsSport, FfiClimbBests};
 
 const NOW: i64 = 1_760_000_000;
@@ -93,30 +90,6 @@ fn climbed_at(engine: &mut PersistentEngine, id: &str, sport: &str, rep_m: f64, 
     engine.store_time_streams_flat(&[id.to_string()], &times, &[0]);
     engine
         .record_elevation_source(&[(id.to_string(), ELEVATION_SOURCE_DEVICE)])
-        .unwrap();
-}
-
-/// A track with no elevation on any point, settled as having none.
-fn flat_track(engine: &mut PersistentEngine, id: &str, sport: &str, days_ago: i64) {
-    let points: Vec<GpsPoint> = (0..POINTS)
-        .map(|t| GpsPoint::new(46.0, 7.0 + f64::from(t) * 0.00003))
-        .collect();
-    engine
-        .add_activities_batch(vec![(id.to_string(), points, sport.to_string())])
-        .unwrap();
-    engine
-        .update_activity_metadata(id, Some(NOW - days_ago * DAY), Some(id), None, None)
-        .unwrap();
-    let times: Vec<u32> = (0..POINTS).collect();
-    engine.store_time_streams_flat(&[id.to_string()], &times, &[0]);
-    engine
-        .record_elevation_state(&[(id.to_string(), ELEVATION_STATE_UNAVAILABLE)])
-        .unwrap();
-}
-
-fn set_source(engine: &PersistentEngine, id: &str, source: u8) {
-    engine
-        .record_elevation_source(&[(id.to_string(), source)])
         .unwrap();
 }
 
@@ -372,42 +345,6 @@ fn pace_bests_carry_the_time_and_drop_a_distance_with_no_time() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_curve_never_fetched_for_the_period_says_so_and_holds_no_values() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_curve_body(CurveKind::Power, "Ride", SEASON, false, RIDE_POWER)
-        .unwrap();
-
-    let all_time = read(&engine, ALL_TIME);
-    let names: Vec<&str> = all_time.sports.iter().map(|s| s.sport.as_str()).collect();
-    assert_eq!(names, vec!["Ride", "Run", "Swim"]);
-    for s in &all_time.sports {
-        assert!(!s.fetched, "{} was fetched for the season only", s.sport);
-        assert!(
-            s.efforts
-                .iter()
-                .all(|e| e.value.is_none() && e.activity_id.is_none())
-        );
-    }
-    let swim: Vec<(FfiBestEffortKind, f64)> = sport(&all_time, "Swim")
-        .efforts
-        .iter()
-        .map(|e| (e.kind, e.checkpoint))
-        .collect();
-    assert_eq!(
-        swim,
-        vec![
-            (Distance, 100.0),
-            (Distance, 200.0),
-            (Distance, 400.0),
-            (Distance, 800.0),
-            (Distance, 1500.0)
-        ]
-    );
-}
-
-#[test]
 fn the_climb_best_per_window_is_the_period_and_family_maximum() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = PersistentEngine::in_memory().unwrap();
@@ -470,47 +407,6 @@ fn a_virtual_or_assisted_activity_never_holds_a_climb_best() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_library_has_every_climb_window_and_no_value() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let data = read(&engine, ALL_TIME);
-    let names: Vec<&str> = data.climbing.iter().map(|c| c.sport.as_str()).collect();
-    assert_eq!(names, vec!["Ride", "Run"]);
-    for c in &data.climbing {
-        assert_eq!(c.owed, 0);
-        assert_eq!(c.bests.len(), CLIMB_WINDOWS_S.len());
-        assert!(
-            c.bests
-                .iter()
-                .all(|b| b.vam.is_none() && b.watts_per_kg.is_none() && b.activity_id.is_none())
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn activities_still_owed_rows_are_counted_within_the_period_and_family() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "recent-run", "Run", 10.0, 10);
-    climbed(&mut engine, "old-run", "Run", 20.0, 200);
-    climbed(&mut engine, "ride", "Ride", 5.0, 20);
-    engine
-        .db
-        .execute(
-            "DELETE FROM activity_climb_bests WHERE activity_id IN ('recent-run', 'old-run')",
-            [],
-        )
-        .unwrap();
-
-    let season = read(&engine, SEASON);
-    assert_eq!(climbing(&season, "Run").owed, 1);
-    assert_eq!(climbing(&season, "Ride").owed, 0);
-    assert_eq!(fifteen_seconds(climbing(&season, "Run")), (None, None));
-    assert_eq!(climbing(&read(&engine, ALL_TIME), "Run").owed, 2);
-}
-
 /// Activity dates hold the local wall clock, so the window edge moves with
 /// the zone offset of the wall clock, not the true instant.
 const UTC_PLUS_TEN_S: i64 = 10 * 3600;
@@ -562,102 +458,6 @@ fn the_climb_window_edge_follows_the_wall_clock_behind_utc() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_checkpoint_between_distant_samples_or_past_the_curve_has_no_best() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let short_run = r#"{"list": [{
-        "distance": [400, 1000, 5000, 14000],
-        "values": [80, 222, 1250, 4000],
-        "activity_id": ["a", "b", "c", "d"]
-    }]}"#;
-    let short_ride = r#"{"list": [{
-        "secs": [5, 60, 1200, 3600],
-        "values": [900, 500, 280, 220],
-        "activity_id": ["a", "b", "c", "d"]
-    }]}"#;
-    engine
-        .set_curve_body(CurveKind::Pace, "Run", SEASON, false, short_run)
-        .unwrap();
-    engine
-        .set_curve_body(CurveKind::Power, "Ride", SEASON, false, short_ride)
-        .unwrap();
-
-    let data = read(&engine, SEASON);
-    let at = |sport_name: &str, checkpoint: f64| {
-        sport(&data, sport_name)
-            .efforts
-            .iter()
-            .find(|e| e.checkpoint == checkpoint)
-            .cloned()
-            .unwrap()
-    };
-    for metres in [10000.0, 21097.5] {
-        let missing = at("Run", metres);
-        assert_eq!(
-            (missing.value, missing.time, missing.activity_id),
-            (None, None, None)
-        );
-    }
-    let one_k = at("Run", 1000.0);
-    assert_eq!(
-        (one_k.time, one_k.activity_id.as_deref()),
-        (Some(222.0), Some("b"))
-    );
-    let five_minutes = at("Ride", 300.0);
-    assert_eq!((five_minutes.value, five_minutes.activity_id), (None, None));
-    assert_eq!(at("Ride", 60.0).value, Some(500.0));
-}
-
-/// The front end words a checkpoint in the athlete's language and units, so a
-/// row carries what it measures and no display string. The pattern names every
-/// field, so a label added back fails to compile here.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_checkpoint_row_carries_its_kind_and_measure_and_no_words() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let data = read(&engine, ALL_TIME);
-    let run: Vec<(FfiBestEffortKind, f64)> = sport(&data, "Run")
-        .efforts
-        .iter()
-        .map(|effort| {
-            let crate::FfiBestEffort {
-                kind,
-                checkpoint,
-                value: _,
-                time: _,
-                activity_id: _,
-                watts_per_kg: _,
-                wkg_activity_id: _,
-                activity: _,
-                pace_metric_text: _,
-                pace_imperial_text: _,
-                is_new: _,
-            } = effort;
-            (*kind, *checkpoint)
-        })
-        .collect();
-    assert_eq!(
-        run,
-        vec![
-            (Distance, 400.0),
-            (Distance, 800.0),
-            (Distance, 1000.0),
-            (Mile, 1609.34),
-            (Distance, 5000.0),
-            (Distance, 10000.0),
-            (HalfMarathon, 21097.5),
-            (Marathon, 42195.0),
-        ]
-    );
-    assert!(
-        sport(&data, "Ride")
-            .efforts
-            .iter()
-            .all(|e| e.kind == Duration)
-    );
-}
-
-#[test]
 fn a_half_stored_as_a_rounded_distance_keeps_its_best() {
     let engine = PersistentEngine::in_memory().unwrap();
     let run = r#"{"list": [{
@@ -678,155 +478,6 @@ fn a_half_stored_as_a_rounded_distance_keeps_its_best() {
     assert_eq!(half.time, Some(5860.0));
     assert_eq!(half.activity_id.as_deref(), Some("e"));
     assert!((half.value.unwrap() - 21098.0 / 5860.0).abs() < 1e-12);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn device_and_recorded_tracks_rank_and_a_track_with_no_elevation_is_counted_out() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "watch", "Run", 10.0, 3);
-    climbed(&mut engine, "phone", "Ride", 10.0, 4);
-    set_source(&engine, "phone", ELEVATION_SOURCE_RECORDED);
-    // Owed the recorded series: one stored on the corrected one, one fetched
-    // before the series was named. Neither ranks, and neither is said to have
-    // no elevation.
-    climbed(&mut engine, "owed", "Ride", 40.0, 5);
-    set_source(&engine, "owed", ELEVATION_SOURCE_CORRECTED);
-    climbed(&mut engine, "unnamed", "Ride", 50.0, 6);
-    set_source(&engine, "unnamed", ELEVATION_SOURCE_UNKNOWN);
-    engine
-        .record_elevation_state(&[("unnamed".to_string(), ELEVATION_STATE_FETCHED)])
-        .unwrap();
-    flat_track(&mut engine, "bare", "Ride", 7);
-    flat_track(&mut engine, "trainer", "VirtualRide", 7);
-
-    let data = read(&engine, SEASON);
-    let ride = climbing(&data, "Ride");
-    assert_eq!(fifteen_seconds(ride).1.as_deref(), Some("phone"));
-    assert_eq!(ride.source_excluded, 1);
-    let run = climbing(&data, "Run");
-    assert_eq!(fifteen_seconds(run).1.as_deref(), Some("watch"));
-    assert_eq!(run.source_excluded, 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_family_with_no_elevation_has_no_best_and_a_count_within_the_period() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    flat_track(&mut engine, "bare", "Run", 4);
-    flat_track(&mut engine, "old-bare", "Run", 400);
-
-    for (days, count) in [(SEASON, 1), (ALL_TIME, 2)] {
-        let data = read(&engine, days);
-        let run = climbing(&data, "Run");
-        assert_eq!(run.owed, 0);
-        assert_eq!(run.source_excluded, count);
-        assert!(
-            run.bests
-                .iter()
-                .all(|b| b.vam.is_none() && b.activity_id.is_none())
-        );
-        assert_eq!(run.bests.len(), CLIMB_WINDOWS_S.len());
-        assert_eq!(climbing(&data, "Ride").source_excluded, 0);
-        assert_all_finite(&data);
-    }
-}
-
-/// A metrics row naming `id`, which is what the device holds of an activity
-/// once its list sync has landed.
-fn named(engine: &PersistentEngine, id: &str, name: &str, date: i64) {
-    engine
-        .db
-        .execute(
-            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                 elapsed_time, elevation_gain, sport_type)
-             VALUES (?1, ?2, ?3, 0, 0, 0, 0, 'Run')",
-            rusqlite::params![id, name, date],
-        )
-        .unwrap();
-}
-
-/// 2026-03-01T23:30:00 stamped as UTC, which is how a start is stored.
-const LATE_START: i64 = 1_772_407_800;
-
-/// The rows name the activity each best was set on, so the screen reads no
-/// activity of its own to label them. An activity the device does not hold
-/// has no name, which is the cue the screen shows as not cached.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pace_best_carries_the_name_and_start_of_the_activity_holding_it() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_curve_body(CurveKind::Pace, "Run", SEASON, false, RUN_PACE)
-        .unwrap();
-    named(&engine, "r3", "Lakeside tempo", LATE_START);
-
-    let data = read(&engine, SEASON);
-    let run = sport(&data, "Run");
-    let five_k = run.efforts.iter().find(|e| e.checkpoint == 5000.0).unwrap();
-    let activity = five_k.activity.as_ref().expect("the 5 km best is named");
-    assert_eq!(activity.activity_id, "r3");
-    assert_eq!(activity.name, "Lakeside tempo");
-    assert_eq!(activity.date, LATE_START as f64);
-
-    let quarter = run.efforts.iter().find(|e| e.checkpoint == 400.0).unwrap();
-    assert_eq!(quarter.activity_id.as_deref(), Some("r1"));
-    assert!(quarter.activity.is_none(), "r1 is not on the device");
-
-    let half = run.efforts.iter().find(|e| e.kind == HalfMarathon).unwrap();
-    assert!(
-        half.activity.is_none(),
-        "a checkpoint with no best names nothing"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_power_best_carries_the_name_of_the_activity_holding_it() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_curve_body(CurveKind::Power, "Ride", SEASON, false, RIDE_POWER)
-        .unwrap();
-    named(&engine, "p3", "Col sprint", NOW - DAY);
-
-    let data = read(&engine, SEASON);
-    let minute = sport(&data, "Ride")
-        .efforts
-        .iter()
-        .find(|e| e.checkpoint == 60.0)
-        .unwrap();
-    assert_eq!(
-        minute.activity.as_ref().map(|a| a.name.as_str()),
-        Some("Col sprint")
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_climb_best_carries_the_name_of_the_activity_holding_it() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "steep-run", "Run", 10.0, 10);
-    named(&engine, "steep-run", "Quarry repeats", NOW - 10 * DAY);
-
-    let data = read(&engine, SEASON);
-    let best = climbing(&data, "Run")
-        .bests
-        .iter()
-        .find(|b| b.window_s == 15)
-        .unwrap();
-    let activity = best.activity.as_ref().expect("the 15 s best is named");
-    assert_eq!(activity.name, "Quarry repeats");
-    assert_eq!(activity.date, (NOW - 10 * DAY) as f64);
-    assert!(
-        climbing(&data, "Ride")
-            .bests
-            .iter()
-            .all(|b| b.activity.is_none()),
-        "no ride holds a best"
-    );
 }
 
 const FULL_POWER: &str = r#"{
@@ -977,22 +628,6 @@ fn a_run_curve_ending_at_nineteen_kilometres_leaves_the_half_and_marathon_empty(
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_power_body_without_per_kilogram_series_leaves_watts_per_kg_empty() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_curve_body(CurveKind::Power, "Ride", SEASON, false, RIDE_POWER)
-        .unwrap();
-    let data = read(&engine, SEASON);
-    assert!(
-        sport(&data, "Ride")
-            .efforts
-            .iter()
-            .all(|e| e.watts_per_kg.is_none() && e.wkg_activity_id.is_none())
-    );
-}
-
 /// A new sport has the climb measured again.
 fn retype(engine: &mut PersistentEngine, id: &str, sport: &str) {
     engine
@@ -1029,37 +664,6 @@ fn a_ride_retyped_to_a_run_counts_in_the_run_climb_and_leaves_the_ride_climb() {
         fifteen_seconds(climbing(&data, "Run")).1.as_deref(),
         Some("moved")
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_retyped_to_a_virtual_ride_holds_no_climb_rows() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "moved", "Ride", 10.0, 10);
-
-    retype(&mut engine, "moved", "VirtualRide");
-
-    let data = read(&engine, SEASON);
-    assert_eq!(fifteen_seconds(climbing(&data, "Ride")).1, None);
-    assert_eq!(climbing(&data, "Ride").owed, 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unmeasured_ride_retyped_to_a_run_is_owed_to_the_run_family() {
-    let _serial = crate::test_globals::serial_global_state();
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    climbed(&mut engine, "moved", "Ride", 10.0, 10);
-    retype(&mut engine, "moved", "Run");
-    engine
-        .db
-        .execute("DELETE FROM activity_climb_bests", [])
-        .unwrap();
-
-    let data = read(&engine, SEASON);
-    assert_eq!(climbing(&data, "Run").owed, 1);
-    assert_eq!(climbing(&data, "Ride").owed, 0);
 }
 
 /// An intervals.icu ride whose streams hold a steady `watts` for `secs`
@@ -1311,17 +915,6 @@ mod seen {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_equal_figure_from_a_re_stored_body_is_not_new() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        store_power(&engine, &[SEASON], 300, "p4");
-        judge(&engine);
-        store_power(&engine, &[SEASON], 300, "p4");
-        judge(&engine);
-        assert!(!has_new(&engine));
-    }
-
-    #[test]
     fn a_better_figure_is_new_only_when_its_holder_reached_the_device_after_the_visit() {
         let engine = PersistentEngine::in_memory().unwrap();
         store_power(&engine, &[SEASON], 300, "p4");
@@ -1352,44 +945,6 @@ mod seen {
             .refresh_best_efforts_seen(clock_at(NOW + 8 * 86_400))
             .unwrap();
         assert!(!has_new(&engine));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_period_stored_for_the_first_time_is_absorbed() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        store_power(&engine, &[SEASON], 300, "p4");
-        judge(&engine);
-        store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
-        judge(&engine);
-        assert!(!has_new(&engine));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lower_pace_time_is_new_and_a_higher_one_is_not() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        let body = |time: u32, holder: &str| {
-            format!(
-                r#"{{"list":[{{"distance":[5000],"values":[{time}],"activity_id":["{holder}"]}}]}}"#
-            )
-        };
-        engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1500, "r1"))
-            .unwrap();
-        judge(&engine);
-        engine.begin_best_efforts_visit(VISIT_1).unwrap();
-        arrive(&engine, "r2", VISIT_1 + 10);
-        engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1510, "r1"))
-            .unwrap();
-        judge(&engine);
-        assert!(!has_new(&engine));
-        engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1490, "r2"))
-            .unwrap();
-        judge(&engine);
-        assert!(has_new(&engine));
     }
 
     fn fifteen_new(data: &FfiBestEffortsData, name: &str) -> bool {

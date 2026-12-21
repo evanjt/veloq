@@ -145,20 +145,6 @@ fn resolve_original(garmin_id: i64, key: &str, pool: &[Candidate]) -> Matched {
     }
 }
 
-/// The sport intervals.icu names a ride by, from the type key Garmin's list
-/// gives it. A key no arm names reads as `Other`, which matches any sport.
-fn sport_of_listed(type_key: &str) -> &'static str {
-    match type_key {
-        "cycling" | "road_biking" | "gravel_cycling" | "indoor_cycling" | "mountain_biking"
-        | "e_bike_fitness" | "e_bike_mountain" | "cyclocross" | "track_cycling" => "Ride",
-        "running" | "treadmill_running" | "track_running" | "trail_running" => "Run",
-        "lap_swimming" | "open_water_swimming" => "Swim",
-        "walking" => "Walk",
-        "hiking" => "Hike",
-        _ => "Other",
-    }
-}
-
 /// Whether intervals.icu serves, in full, the Garmin import that is the ride
 /// the list entry describes, found by start and sport as a Garmin original is
 /// linked to its copy. An import held back as a stub does not count, since the
@@ -182,7 +168,7 @@ pub fn served_import_of_listed(conn: &Connection, listed: &ListedActivity) -> Sq
         sport: listed
             .activity_type
             .as_ref()
-            .map_or("Other", |t| sport_of_listed(&t.type_key))
+            .map_or("Other", |t| crate::sport::from_type_key(&t.type_key))
             .to_string(),
         elapsed_secs: listed.elapsed_duration.map(|s| s.round() as i64),
     };

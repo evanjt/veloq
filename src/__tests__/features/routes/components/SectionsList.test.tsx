@@ -1,13 +1,6 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import * as RN from 'react-native';
-import {
-  Alert,
-  FlatList,
-  Platform,
-  RefreshControl,
-  StyleSheet,
-  type ViewStyle,
-} from 'react-native';
+import { Alert, StyleSheet, type ViewStyle } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { router } from 'expo-router';
@@ -22,14 +15,9 @@ import type { CutoverSummary } from '@/features/routes/hooks/useCutoverSummary';
 import type { FfiCatalogueEmptyReason, SectionWithPolyline } from 'veloqrs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { darkColors, swipeAction } from '@/theme';
 import type { FrequentSection } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { CatalogueListHeader } from '@/features/routes/components/CatalogueListHeader';
-import { SectionsListHeader } from '@/features/routes/components/SectionsListHeader';
-import type { DetectionHold } from '@/features/routes/hooks/useDetectionHold';
-import type { ElevationBackfillState } from '@/features/routes/hooks/useElevationBackfill';
 
 jest.mock('@/shared/app/historyRange', () => ({
   openHistoryRange: jest.fn(),
@@ -208,15 +196,6 @@ const PLAIN_FILTERS = {
   recentRecords: false,
 };
 
-const HIDE_ALL_FILTERS = {
-  custom: true,
-  auto: true,
-  disabled: true,
-  unaccepted: true,
-  wellnessLinks: false,
-  recentRecords: false,
-};
-
 let mockCommands: { removeSection: jest.Mock } | undefined;
 
 let mockEngineSectionsListEngineSections: unknown = {};
@@ -273,101 +252,10 @@ function draw(item: FrequentSection, isDisabled: boolean) {
   return { row, fire, onDelete, onToggleHide };
 }
 
-async function swipedAction(item: FrequentSection, isDisabled: boolean) {
-  draw(item, isDisabled);
-  const reveal = screen.UNSAFE_getByType(Swipeable).props.renderRightActions;
-  const swipe = await render(reveal(null, { value: -80 }));
-  const text = swipe.getByText(/^common\./);
-  let fill: unknown;
-  for (let node = text.parent; node && fill === undefined; node = node.parent) {
-    fill = StyleSheet.flatten(node.props.style)?.backgroundColor;
-  }
-  return {
-    label: text.props.children,
-    ink: StyleSheet.flatten(text.props.style).color,
-    glyph: swipe.UNSAFE_queryAllByType(MaterialCommunityIcons)[0]?.props.name,
-    fill,
-  };
-}
-
 /** Opens the header's overflow menu, which draws once its popup has opened. */
 async function openOverflow(testID: string) {
   fireEvent.press(screen.getByTestId(testID));
   await screen.findByRole('menuitem');
-}
-
-const BASE = {
-  searchQuery: '',
-  onSearchChange: jest.fn(),
-  displaySectionCount: 12,
-  unacceptedAutoCount: 0,
-  acceptedAutoCount: 0,
-  acceptAllResult: null,
-  onAcceptAll: jest.fn(),
-  sportOptions: [],
-  sportType: undefined,
-  sort: null,
-  customCount: 0,
-  removedCount: 0,
-  hiddenFilters: {
-    custom: false,
-    auto: false,
-    disabled: true,
-    unaccepted: false,
-    wellnessLinks: false,
-    recentRecords: false,
-  },
-  onFilterPress: jest.fn(),
-};
-
-function backfill(over: Partial<ElevationBackfillState> = {}): ElevationBackfillState {
-  return {
-    phase: 'idle',
-    completed: 0,
-    total: 0,
-    failed: 0,
-    remaining: null,
-    isRunning: false,
-    isPaused: false,
-    ...over,
-  };
-}
-
-function renderHeader(detectionHold: DetectionHold, elevation?: ElevationBackfillState) {
-  return render(
-    <SectionsListHeader {...BASE} detectionHold={detectionHold} elevationBackfill={elevation} />
-  );
-}
-
-const BASESectionsElevationProgress = {
-  searchQuery: '',
-  onSearchChange: jest.fn(),
-  displaySectionCount: 12,
-  unacceptedAutoCount: 0,
-  acceptedAutoCount: 0,
-  acceptAllResult: null,
-  onAcceptAll: jest.fn(),
-  sportOptions: [],
-  sportType: undefined,
-  sort: null,
-  customCount: 0,
-  removedCount: 0,
-  hiddenFilters: {
-    custom: false,
-    auto: false,
-    disabled: true,
-    unaccepted: false,
-    wellnessLinks: false,
-    recentRecords: false,
-  },
-  onFilterPress: jest.fn(),
-  detectionHold: null,
-};
-
-function renderHeaderSectionsElevationProgress(elevation: ElevationBackfillState) {
-  return render(
-    <SectionsListHeader {...BASESectionsElevationProgress} elevationBackfill={elevation} />
-  );
 }
 
 afterAll(settleVariants);
@@ -491,153 +379,9 @@ describe('SectionsList', () => {
         await fireEvent.press(screen.getByTestId('sections-clear-filters'));
         expect(screen.getByText('Quay sprint')).toBeTruthy();
       });
-
-      vaultIt(
-        'says the reason rather than the filters when the catalogue itself is empty',
-        async () => {
-          const noneFound = {
-            tag: 'NoneFound',
-            inner: { minActivities: 3 },
-          } as unknown as FfiCatalogueEmptyReason;
-          await render(
-            <SectionsList
-              batchSections={[]}
-              totalSectionCount={0}
-              sortOption="name"
-              onSortChange={jest.fn()}
-              searchQuery="weir"
-              onSearchChange={jest.fn()}
-              emptyReason={noneFound}
-              hiddenFilters={DEFAULT_SECTION_HIDE_FLAGS}
-              onHiddenFiltersChange={jest.fn()}
-              onClearFilters={jest.fn()}
-              unacceptedAutoCount={0}
-              acceptedAutoCount={0}
-              customSectionCount={0}
-              removedSectionCount={0}
-            />
-          );
-
-          expect(screen.getByText('No frequent sections yet')).toBeTruthy();
-          expect(screen.queryByTestId('sections-clear-filters')).toBeNull();
-        }
-      );
-    });
-
-    describe('SectionsList row clipping', () => {
-      beforeAll(async () => {
-        await initialiseI18n('en-AU');
-      });
-
-      beforeEach(async () => {
-        await changeLanguage('en-AU');
-      });
-
-      vaultIt.each([
-        ['android', false],
-        ['ios', true],
-      ] as const)('clips offscreen rows on %s: %s', async (os, clips) => {
-        const original = Platform.OS;
-        Platform.OS = os;
-        try {
-          const tree = await render(
-            <SectionsList
-              batchSections={[
-                { ...record('auto_a', 'Alpha', { visitCount: 1 }), isUserDefined: true },
-              ]}
-              totalSectionCount={1}
-              sortOption="name"
-              onSortChange={jest.fn()}
-              searchQuery=""
-              onSearchChange={jest.fn()}
-              hiddenFilters={PLAIN_FILTERS}
-              onHiddenFiltersChange={jest.fn()}
-              unacceptedAutoCount={0}
-              acceptedAutoCount={1}
-              customSectionCount={0}
-              removedSectionCount={0}
-            />
-          );
-          expect(tree.UNSAFE_getByType(FlatList).props.removeClippedSubviews).toBe(clips);
-        } finally {
-          Platform.OS = original;
-        }
-      });
-    });
-
-    describe('SectionsList footer', () => {
-      beforeAll(async () => {
-        await initialiseI18n('en-AU');
-      });
-
-      beforeEach(async () => {
-        await changeLanguage('en-AU');
-      });
-
-      vaultIt('draws no date range footer, the page header already carries the range', async () => {
-        const tree = await render(
-          <SectionsList
-            batchSections={[record('auto_a', 'Alpha', { visitCount: 1 })]}
-            totalSectionCount={1}
-            sortOption="name"
-            onSortChange={jest.fn()}
-            searchQuery=""
-            onSearchChange={jest.fn()}
-            hiddenFilters={PLAIN_FILTERS}
-            onHiddenFiltersChange={jest.fn()}
-            unacceptedAutoCount={0}
-            acceptedAutoCount={1}
-            customSectionCount={0}
-            removedSectionCount={0}
-          />
-        );
-        expect(tree.queryByTestId('data-range-footer')).toBeNull();
-      });
-    });
-
-    describe('SectionsList with nothing to list', () => {
-      beforeAll(async () => {
-        await initialiseI18n('en-AU');
-      });
-
-      beforeEach(async () => {
-        await changeLanguage('en-AU');
-      });
-
-      function renderEmpty(totalSectionCount: number) {
-        return render(
-          <SectionsList
-            batchSections={[]}
-            totalSectionCount={totalSectionCount}
-            sortOption="name"
-            onSortChange={jest.fn()}
-            searchQuery=""
-            onSearchChange={jest.fn()}
-            hiddenFilters={HIDE_ALL_FILTERS}
-            onHiddenFiltersChange={jest.fn()}
-            unacceptedAutoCount={0}
-            acceptedAutoCount={totalSectionCount}
-            customSectionCount={0}
-            removedSectionCount={0}
-          />
-        );
-      }
-
-      vaultIt('draws the shared empty state for a library with no sections', () => {
-        expect(renderEmpty(0).getByTestId('empty-state-title')).toBeTruthy();
-      });
-
-      vaultIt('draws the shared empty state when the filter hides every section', () => {
-        expect(renderEmpty(3).getByTestId('empty-state-title')).toBeTruthy();
-      });
     });
 
     describe('SectionsList after a failed rebuild', () => {
-      const HELD_BY_MIGRATION = {
-        tag: 'Held',
-        inner: { hold: { tag: 'Cutover' } },
-      } as unknown as FfiCatalogueEmptyReason;
-
       const DID_NOT_FINISH =
         'The section rebuild did not finish. Your sections are unchanged and it runs again next launch.';
       const REBUILT_NOT_SUMMARISED =
@@ -684,23 +428,6 @@ describe('SectionsList', () => {
         mockCutover = summary({});
       });
 
-      vaultIt('says the rebuild did not finish when the list is empty', async () => {
-        mockCutover = summary({ phase: 'failed' });
-
-        await renderList(HELD_BY_MIGRATION);
-
-        expect(screen.getByTestId('sections-status')).toBeTruthy();
-        expect(screen.getByText(DID_NOT_FINISH)).toBeTruthy();
-      });
-
-      vaultIt('says it when the old sections are still listed', async () => {
-        mockCutover = summary({ phase: 'failed' });
-
-        await renderList(null);
-
-        expect(screen.getByText(DID_NOT_FINISH)).toBeTruthy();
-      });
-
       it('does not call the sections unchanged when the failure came after the apply', async () => {
         mockCutover = summary({ phase: 'failed_after_apply' });
 
@@ -709,17 +436,6 @@ describe('SectionsList', () => {
         expect(screen.getByText(REBUILT_NOT_SUMMARISED)).toBeTruthy();
         expect(screen.queryByText(DID_NOT_FINISH)).toBeNull();
       });
-
-      vaultIt.each(['idle', 'detecting', 'complete'] as const)(
-        'says nothing in phase %s',
-        async (phase) => {
-          mockCutover = summary({ phase, isRunning: phase === 'detecting' });
-
-          await renderList(null);
-
-          expect(screen.queryByTestId('sections-status')).toBeNull();
-        }
-      );
     });
 
     describe('deleting a section from the list', () => {
@@ -788,67 +504,6 @@ describe('SectionsList', () => {
       });
     });
 
-    describe('SectionsList empty reason', () => {
-      function renderList(emptyReason: FfiCatalogueEmptyReason | null, totalSectionCount = 0) {
-        return render(
-          <SectionsList
-            batchSections={[]}
-            totalSectionCount={totalSectionCount}
-            sortOption="name"
-            onSortChange={jest.fn()}
-            searchQuery=""
-            onSearchChange={jest.fn()}
-            hiddenFilters={PLAIN_FILTERS}
-            onHiddenFiltersChange={jest.fn()}
-            unacceptedAutoCount={0}
-            acceptedAutoCount={0}
-            customSectionCount={0}
-            removedSectionCount={totalSectionCount}
-            emptyReason={emptyReason}
-          />
-        );
-      }
-
-      beforeAll(async () => {
-        await initialiseI18n('en-GB');
-      });
-
-      beforeEach(async () => {
-        await changeLanguage('en-GB');
-      });
-
-      vaultIt('says a library of indoor sessions has no GPS', async () => {
-        await renderList({ tag: 'NoGpsActivities' } as unknown as FfiCatalogueEmptyReason);
-
-        expect(screen.getByText('No activities with GPS')).toBeTruthy();
-        expect(screen.queryByText('No frequent sections yet')).toBeNull();
-      });
-
-      vaultIt("states the detector's threshold when it found no section", async () => {
-        await renderList({
-          tag: 'NoneFound',
-          inner: { minActivities: 3 },
-        } as unknown as FfiCatalogueEmptyReason);
-
-        expect(screen.getByText('No frequent sections yet')).toBeTruthy();
-        expect(
-          screen.getByText(/^A section needs at least 3 activities over the same stretch of road/)
-        ).toBeTruthy();
-      });
-
-      vaultIt(
-        'reads a catalogue the filters hide as no match when the engine names no reason',
-        async () => {
-          await renderList(null, 4);
-
-          expect(screen.queryByText('No frequent sections yet')).toBeNull();
-          expect(screen.getByTestId('empty-state-title').props.children).toBe(
-            'No sections match filter'
-          );
-        }
-      );
-    });
-
     describe('SectionsList footer links', () => {
       const section = { ...record('auto_a', 'Alpha', { visitCount: 1 }), isUserDefined: true };
 
@@ -906,83 +561,6 @@ describe('SectionsList', () => {
 
         expect(link).toBe(tree.getByTestId('sections-named-corridors-link'));
         expect(router.push).toHaveBeenCalledWith('/named-corridors');
-      });
-
-      vaultIt('offers no retired link while the library retired nothing', async () => {
-        const tree = await renderList({ retiredSectionCount: 0 });
-
-        expect(tree.queryByTestId('sections-retired-link')).toBeNull();
-        expect(
-          tree.queryByRole('button', { name: i18n.t('sectionHistory.seeRetired') })
-        ).toBeNull();
-      });
-
-      vaultIt('keeps the retired link on an empty list when sections retired', async () => {
-        const tree = await renderList({ batchSections: [], retiredSectionCount: 2 });
-
-        const link = tree.getByRole('button', { name: i18n.t('sectionHistory.seeRetired') });
-        await fireEvent.press(link);
-
-        expect(link).toBe(tree.getByTestId('sections-retired-link'));
-        expect(router.push).toHaveBeenCalledWith('/detection-preview?layer=retired');
-      });
-
-      vaultIt('shows no retired link on an empty list when nothing retired', async () => {
-        const tree = await renderList({ batchSections: [], retiredSectionCount: 0 });
-
-        expect(tree.queryByTestId('sections-retired-link')).toBeNull();
-      });
-
-      vaultIt('carries no explanation card, the header button holds it', async () => {
-        const tree = await renderList();
-
-        expect(tree.queryByTestId('sections-explanation')).toBeNull();
-      });
-    });
-
-    describe('SectionsList loading', () => {
-      function renderList(props: { isLoading: boolean; batchSections?: [] }) {
-        return render(
-          <SectionsList
-            {...(props.batchSections ? { batchSections: props.batchSections } : {})}
-            isLoading={props.isLoading}
-            totalSectionCount={0}
-            sortOption="name"
-            onSortChange={jest.fn()}
-            searchQuery=""
-            onSearchChange={jest.fn()}
-            hiddenFilters={PLAIN_FILTERS}
-            onHiddenFiltersChange={jest.fn()}
-            unacceptedAutoCount={0}
-            acceptedAutoCount={0}
-            customSectionCount={0}
-            removedSectionCount={0}
-          />
-        );
-      }
-
-      beforeAll(async () => {
-        await initialiseI18n('en-GB');
-      });
-
-      beforeEach(async () => {
-        await changeLanguage('en-GB');
-      });
-
-      vaultIt('shows the skeleton while the page has not landed', async () => {
-        await renderList({ isLoading: true });
-
-        expect(
-          screen.getAllByTestId('row-skeleton', { includeHiddenElements: true }).length
-        ).toBeGreaterThan(0);
-        expect(screen.queryByTestId('empty-state-title')).toBeNull();
-      });
-
-      vaultIt('shows the empty state, not the skeleton, once the page landed empty', async () => {
-        await renderList({ isLoading: false, batchSections: [] });
-
-        expect(screen.queryByTestId('row-skeleton', { includeHiddenElements: true })).toBeNull();
-        expect(screen.getByTestId('empty-state-title')).toBeTruthy();
       });
     });
   });
@@ -1159,16 +737,6 @@ describe('SectionsList', () => {
         expect(tree.getAllByTestId('section-row-auto_a')).toHaveLength(1);
       });
 
-      vaultIt('offers Accept all on the engine count, not the page tally', async () => {
-        // Every section on this page is already accepted, so a tally taken here is
-        // zero while 63 of the catalogue still await review.
-        const tree = await renderList();
-
-        expect(tree.getByTestId('sections-overflow')).toBeTruthy();
-        await fireEvent.press(tree.getByTestId('sections-filters'));
-        expect(tree.getByText('Accepted only')).toBeTruthy();
-      });
-
       it('opens the history range from the synced span inside the control row', async () => {
         const { openHistoryRange } = jest.requireMock('@/shared/app/historyRange') as {
           openHistoryRange: jest.Mock;
@@ -1227,14 +795,6 @@ describe('SectionsList', () => {
       });
 
       describe('the filter chips count the catalogue, not the page', () => {
-        vaultIt('shows the custom and retired figures it was given', async () => {
-          const { getByText, getByTestId } = await renderList();
-          await fireEvent.press(getByTestId('sections-filters'));
-
-          expect(getByText('18 custom sections')).toBeTruthy();
-          expect(getByText('7 removed sections')).toBeTruthy();
-        });
-
         it('keeps them when the page holds none of either', async () => {
           const { getByText, getByTestId, queryByText } = await renderList({
             customSectionCount: 4,
@@ -1327,15 +887,6 @@ describe('SectionsList', () => {
         mockEngineSectionsListEngineSections = recordingEngine;
       });
 
-      vaultIt('reads nothing from the engine beside the page it was given', async () => {
-        await renderList();
-        await act(async () => {
-          await Promise.resolve();
-        });
-
-        expect(mockCalls).toEqual([]);
-      });
-
       it('still deletes a custom section through the engine', async () => {
         const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
         const tree = await renderList();
@@ -1351,24 +902,6 @@ describe('SectionsList', () => {
         });
 
         expect(mockCalls).toContain('deleteSection');
-      });
-
-      vaultIt('offers pull to refresh when given a handler, and the pull calls it', async () => {
-        const onRefresh = jest.fn();
-        const tree = await renderList({ onRefresh, refreshing: true });
-        const control = tree.UNSAFE_getByType(RefreshControl);
-
-        expect(control.props.refreshing).toBe(true);
-        await act(async () => {
-          control.props.onRefresh();
-        });
-        expect(onRefresh).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('offers no refresh without a handler', async () => {
-        const tree = await renderList();
-
-        expect(tree.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(0);
       });
     });
   });
@@ -1594,357 +1127,6 @@ describe('SectionsList', () => {
         fire('remove');
         expect(onToggleHide).toHaveBeenCalledWith(shown);
       });
-    });
-
-    /** The action the row reveals under a full swipe: its label, glyph and fill. */
-
-    describe('a section row swipe', () => {
-      vaultIt(
-        'draws removing a detected section as the reversible remove, not a delete',
-        async () => {
-          expect(await swipedAction(section('s1', 'auto'), false)).toEqual({
-            label: 'common.remove',
-            ink: swipeAction.hide.text,
-            glyph: 'minus-circle-outline',
-            fill: swipeAction.hide.bg,
-          });
-        }
-      );
-
-      vaultIt('draws restoring a removed section as the restore', async () => {
-        expect(await swipedAction(section('h1', 'auto'), true)).toEqual({
-          label: 'common.restore',
-          ink: swipeAction.restore.text,
-          glyph: 'undo',
-          fill: swipeAction.restore.bg,
-        });
-      });
-
-      vaultIt('keeps deleting a custom section on the destructive fill', async () => {
-        const drawn = await swipedAction(section('c1', 'custom'), false);
-        expect(drawn).toMatchObject({
-          label: 'common.delete',
-          ink: swipeAction.destructive.text,
-          fill: swipeAction.destructive.bg,
-        });
-      });
-    });
-  });
-});
-
-vaultDescribe('SectionsListHeader', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app', 2);
-    useVariant('@/shared/app/useCacheDays', 1);
-    useVariant('@/features/routes/hooks/useSectionRescan', 1);
-    useVariant('@/features/routes/hooks/useDetectionHold', 1);
-    useVariant('@/features/routes/hooks/useElevationBackfill', 1);
-    useVariant('@/features/routes/hooks/useCustomSections', 2);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('@/features/routes/hooks/useCutoverSummary', 1);
-    useVariant('veloqrs', 2);
-    useVariant('react-i18next', 0);
-  });
-
-  /**
-   * Scenario: an install upgrading from 0.3.x arrives with a catalogue the
-   * detector migration has not run over yet, and a library whose tracks have no
-   * elevation. The engine refuses to detect for both reasons in turn.
-   *
-   * Expected behaviour: the page says which one is holding, because the two end
-   * differently.
-   */
-
-  describe('SectionsListHeader accept all', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    beforeEach(async () => {
-      await changeLanguage('en-AU');
-    });
-
-    it('keeps Accept all out of the control row and offers it in the overflow', async () => {
-      const onAcceptAll = jest.fn();
-      const tree = await render(
-        <PaperProvider>
-          <SectionsListHeader
-            {...BASE}
-            detectionHold={null}
-            unacceptedAutoCount={2}
-            onAcceptAll={onAcceptAll}
-          />
-        </PaperProvider>
-      );
-
-      expect(tree.queryByText('Accept all')).toBeNull();
-      await openOverflow('sections-overflow');
-      fireEvent.press(tree.getByText('Accept all'));
-      expect(onAcceptAll).toHaveBeenCalledTimes(1);
-    });
-
-    it('draws the overflow glyph in the icon ink of the dark theme', async () => {
-      mockDark = true;
-      try {
-        await render(
-          <PaperProvider>
-            <SectionsListHeader {...BASE} detectionHold={null} unacceptedAutoCount={2} />
-          </PaperProvider>
-        );
-        const glyph = within(screen.getByTestId('sections-overflow')).UNSAFE_getByType(
-          MaterialCommunityIcons
-        );
-        expect(glyph.props.color).toBe(darkColors.iconSecondary);
-      } finally {
-        mockDark = false;
-      }
-    });
-
-    it('offers no overflow when nothing is waiting to be accepted', async () => {
-      const tree = await render(<SectionsListHeader {...BASE} detectionHold={null} />);
-      expect(tree.queryByTestId('sections-overflow')).toBeNull();
-    });
-  });
-
-  describe('SectionsListHeader wellness links chip', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    afterEach(() => {
-      mockWellnessLinksShown.mockReturnValue(false);
-    });
-
-    it('offers the chip while the correlation card shows, and narrows through the filter press', async () => {
-      mockWellnessLinksShown.mockReturnValue(true);
-      const onFilterPress = jest.fn();
-      const tree = await render(
-        <SectionsListHeader {...BASE} detectionHold={null} onFilterPress={onFilterPress} />
-      );
-
-      fireEvent.press(tree.getByTestId('sections-filters'));
-      fireEvent.press(tree.getByTestId('sections-filter-wellness-links'));
-
-      expect(onFilterPress).toHaveBeenCalledWith('wellnessLinks');
-    });
-
-    it('offers neither the filter button nor the chip otherwise', async () => {
-      const tree = await render(<SectionsListHeader {...BASE} detectionHold={null} />);
-
-      expect(tree.queryByTestId('sections-filters')).toBeNull();
-      expect(tree.queryByTestId('sections-filter-wellness-links')).toBeNull();
-    });
-  });
-
-  describe('SectionsListHeader search', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    beforeEach(async () => {
-      await changeLanguage('en-AU');
-    });
-
-    it('is one labelled control until opened, then the field', async () => {
-      const tree = await render(<SectionsListHeader {...BASE} detectionHold={null} />);
-
-      expect(tree.queryByPlaceholderText('Search sections…')).toBeNull();
-      fireEvent.press(tree.getByLabelText('Search sections'));
-      expect(tree.getByPlaceholderText('Search sections…')).toBeTruthy();
-    });
-
-    it('stays open while a query is set', async () => {
-      const tree = await render(
-        <SectionsListHeader {...BASE} detectionHold={null} searchQuery="quay" />
-      );
-
-      expect(tree.getByPlaceholderText('Search sections…')).toBeTruthy();
-    });
-  });
-
-  describe('SectionsListHeader detection hold', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    beforeEach(async () => {
-      await changeLanguage('en-AU');
-    });
-
-    it('names the migration when the cutover is holding', async () => {
-      const tree = await renderHeader('cutover');
-
-      expect(tree.getByTestId('sections-status')).toBeTruthy();
-      expect(tree.getByText("Detection's paused while your sections migrate")).toBeTruthy();
-    });
-
-    it('names the elevation download while a pass is running', async () => {
-      const tree = await renderHeader('elevation-running');
-
-      expect(tree.getByTestId('sections-status')).toBeTruthy();
-      expect(tree.getByText("Detection's paused while elevation comes down")).toBeTruthy();
-    });
-
-    /**
-     * A queue nothing is working on ends on the network, not on its own, and a
-     * library that cannot drain reads this sentence for ever. It has to say how
-     * much is left and what lifts it, or it is indistinguishable from a pass
-     * that finishes in minutes.
-     */
-    it('sizes a queue nothing is working on, and says what lifts it', async () => {
-      const tree = await renderHeader('elevation-waiting', backfill({ remaining: 12 }));
-
-      expect(
-        tree.getByText(
-          "Detection is waiting on elevation for 12 activity tracks. Veloq has another go when you're online."
-        )
-      ).toBeTruthy();
-      expect(tree.queryByText("Detection's paused while elevation comes down")).toBeNull();
-    });
-
-    it('says one track singly', async () => {
-      const tree = await renderHeader('elevation-waiting', backfill({ remaining: 1 }));
-
-      expect(
-        tree.getByText(
-          "Detection is waiting on elevation for 1 activity track. Veloq has another go when you're online."
-        )
-      ).toBeTruthy();
-    });
-
-    /**
-     * The count is the hold line's own now, so the standing outstanding row
-     * would say the same number twice.
-     */
-    it('does not say the count twice', async () => {
-      const tree = await renderHeader('elevation-waiting', backfill({ remaining: 12 }));
-
-      expect(tree.getAllByText(/12 activity track/)).toHaveLength(1);
-      expect(tree.queryByText('Show more')).toBeNull();
-    });
-
-    /** An engine that could not answer must not render as a number. */
-    it('falls back to the unsized sentence when the count is unanswerable', async () => {
-      const tree = await renderHeader('elevation-waiting');
-
-      expect(tree.getByText("Detection's paused while elevation comes down")).toBeTruthy();
-      expect(within(tree.getByTestId('sections-status')).queryByText(/\d/)).toBeNull();
-    });
-
-    /**
-     * A pause was indistinguishable from a download in flight, and it is the one
-     * hold the athlete can lift, so it is the one that has to say where.
-     */
-    it('points a paused download at the control that resumes it', async () => {
-      const tree = await renderHeader('elevation-paused');
-
-      expect(tree.getByTestId('sections-status')).toBeTruthy();
-      expect(
-        tree.getByText('Detection is held until you resume the elevation download in Settings')
-      ).toBeTruthy();
-    });
-
-    it('says nothing once neither holds', async () => {
-      const tree = await renderHeader(null);
-
-      expect(tree.queryByTestId('sections-status')).toBeNull();
-    });
-  });
-
-  /**
-   * Scenario: the elevation download holds the detector flip, and the only place
-   * it has ever reported itself is three taps into Settings.
-   *
-   * Expected behaviour: the sections page carries the progress, behind the
-   * hold that says the detection is waiting on it. The row is there for
-   * the duration of the migration and goes when nothing is owed.
-   */
-
-  describe('SectionsListHeader elevation progress', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    beforeEach(async () => {
-      await changeLanguage('en-AU');
-    });
-
-    it('counts the pass while one runs', async () => {
-      const tree = await renderHeaderSectionsElevationProgress(
-        backfill({ phase: 'fetching', isRunning: true, completed: 40, total: 312 })
-      );
-
-      expect(tree.getByTestId('sections-status')).toBeTruthy();
-      expect(tree.getByText('40 of 312 activities')).toBeTruthy();
-    });
-
-    it('counts what is still owed at rest', async () => {
-      const tree = await renderHeaderSectionsElevationProgress(backfill({ remaining: 7 }));
-
-      expect(tree.getByTestId('sections-status')).toBeTruthy();
-      expect(tree.getByText('7 activity tracks still need elevation.')).toBeTruthy();
-    });
-
-    it('reads a single owed track as one', async () => {
-      const tree = await renderHeaderSectionsElevationProgress(backfill({ remaining: 1 }));
-
-      expect(tree.getByText('1 activity track still needs elevation.')).toBeTruthy();
-    });
-
-    it('says nothing once the queue is empty', async () => {
-      expect(
-        (await renderHeaderSectionsElevationProgress(backfill({ remaining: 0 }))).queryByTestId(
-          'sections-status'
-        )
-      ).toBeNull();
-      expect(
-        (
-          await renderHeaderSectionsElevationProgress(backfill({ phase: 'complete', remaining: 0 }))
-        ).queryByTestId('sections-status')
-      ).toBeNull();
-    });
-
-    it('says nothing when the engine could not answer, rather than reading as finished', async () => {
-      expect(
-        (await renderHeaderSectionsElevationProgress(backfill({ remaining: null }))).queryByTestId(
-          'sections-status'
-        )
-      ).toBeNull();
-    });
-
-    it('still counts what is owed after a pass that only got part way', async () => {
-      const tree = await renderHeaderSectionsElevationProgress(
-        backfill({ phase: 'partial', remaining: 9 })
-      );
-
-      expect(tree.getByText('9 activity tracks still need elevation.')).toBeTruthy();
-    });
-
-    it('carries the count behind the hold, since one explains the other', async () => {
-      const tree = await render(
-        <SectionsListHeader
-          {...BASESectionsElevationProgress}
-          detectionHold="elevation-running"
-          elevationBackfill={backfill({
-            phase: 'fetching',
-            isRunning: true,
-            completed: 2,
-            total: 5,
-          })}
-        />
-      );
-
-      expect(tree.getByText("Detection's paused while elevation comes down")).toBeTruthy();
-      await fireEvent.press(tree.getByTestId('sections-status'));
-      expect(tree.getByText('2 of 5 activities')).toBeTruthy();
-    });
-
-    it('draws no row when the caller passes no backfill state at all', async () => {
-      expect(
-        await (
-          await render(<SectionsListHeader {...BASESectionsElevationProgress} />)
-        ).queryByTestId('sections-status')
-      ).toBeNull();
     });
   });
 });

@@ -86,9 +86,6 @@ import {
 } from '@/shared/ui';
 import { colors, darkColors, iconSize, layout, typography } from '@/theme';
 import type { ButtonSize, ButtonVariant } from '@/shared/ui';
-import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
-import { SECTION_GALLERY_ENTRIES } from './sectionEntries';
-import { STRENGTH_GALLERY_ENTRIES } from './strengthEntries';
 import type { GalleryEntry, GalleryVariant } from './types';
 
 export type { GalleryEntry };
@@ -336,7 +333,7 @@ const PERIOD_OPTIONS = [
 const NOTICE_TONES = ['error', 'warning', 'info', 'neutral'] as const;
 
 /** The one list of what the gallery shows. */
-export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
+const sharedEntries: GalleryEntry[] = [
   entry<ButtonFixture>({
     id: 'button',
     title: 'Button',
@@ -1683,10 +1680,17 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
       },
     ],
   }),
-  ...FEATURE_GALLERY_ENTRIES,
-  ...SECTION_GALLERY_ENTRIES,
-  ...STRENGTH_GALLERY_ENTRIES,
 ];
+
+/** Every entry the gallery draws: the shared components', then those registered above them. */
+export const GALLERY_ENTRIES: readonly GalleryEntry[] = sharedEntries;
+
+/** Adds entries owned by code above `src/shared`. An id already present is kept as it is. */
+export function registerGalleryEntries(entries: readonly GalleryEntry[]): void {
+  for (const added of entries) {
+    if (!sharedEntries.some((e) => e.id === added.id)) sharedEntries.push(added);
+  }
+}
 
 export function findVariant(
   entryId: string,

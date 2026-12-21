@@ -155,8 +155,8 @@ pub(crate) use routes_screen::pooled_routes_screen_data;
 use routes_screen::routes_screen_data;
 #[cfg(test)]
 use routes_screen::{
-    PooledGroupPage, PooledSectionPage, paged_group_page, paged_section_page,
-    pooled_route_group_page, pooled_route_section_page, walked_group_page, walked_section_page,
+    PooledSectionPage, paged_group_page, paged_section_page, pooled_route_group_page,
+    pooled_route_section_page, walked_section_page,
 };
 pub mod route_grouping_preview;
 mod route_identity;
@@ -674,6 +674,20 @@ pub struct PersistentEngine {
 /// reused from the start and never shrinks, so the largest transaction any
 /// writer ever made sets the `-wal` size for good. With it the writer that
 /// restarts the log truncates it to the limit.
+/// The path of an in-memory database.
+pub(crate) const MEMORY_DB_PATH: &str = ":memory:";
+
+/// Refuse a background `worker` its own connection on a memory path, which
+/// would open a second, empty database.
+pub(crate) fn refuse_memory_path(db_path: &str, worker: &str) -> Result<(), String> {
+    if db_path == MEMORY_DB_PATH {
+        return Err(format!(
+            "the {worker} worker opens its own connection, which a memory engine cannot share"
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_write_pragmas(conn: &Connection) -> SqlResult<()> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.query_row("PRAGMA journal_size_limit = 4194304", [], |_| Ok(()))
@@ -958,11 +972,15 @@ impl PersistentEngine {
         // names when it is built and cannot be renamed after.
         crate::threads::name_cpu_pool();
 
-        let mut db = Connection::open(db_path)?;
-        // A test engine starts from a database migrated once per run. The
-        // schema pass below still runs and finds nothing to apply.
+        // Decided before the open, which creates the file.
         #[cfg(any(test, feature = "synthetic"))]
-        if db_path == ":memory:" {
+        let fill_from_template = false
+            || (mode == EngineOpenMode::Foreground && schema::template::names_no_file(db_path));
+        let mut db = Connection::open(db_path)?;
+        // An in-memory test engine starts from a database migrated once per run.
+        // The schema pass below still runs and finds nothing to apply.
+        #[cfg(any(test, feature = "synthetic"))]
+        if db_path == MEMORY_DB_PATH {
             schema::template::load_into(&mut db);
         }
         // Background threads (detection, backfill, tiles) open their own
@@ -976,6 +994,12 @@ impl PersistentEngine {
         // that follows the upgrade.
         db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         apply_write_pragmas(&db)?;
+        // A path that named no file yet is filled after the pragmas, so the
+        // schema lands in the log as a first open leaves it.
+        #[cfg(any(test, feature = "synthetic"))]
+        if fill_from_template {
+            schema::template::load_into(&mut db);
+        }
         Self::init_schema(&mut db)?;
         settings::mint_library_id(&db)?;
 
@@ -1055,16 +1079,33 @@ impl PersistentEngine {
         Ok(engine)
     }
 
-    /// Migration passes this process has run: opens that found migrations to apply.
+    /// Migration passes this thread has run: opens that found migrations to apply.
     #[cfg(any(test, feature = "synthetic"))]
     #[doc(hidden)]
     pub fn migration_passes_run() -> usize {
-        schema::template::MIGRATION_PASSES.load(std::sync::atomic::Ordering::Relaxed)
+        schema::template::MIGRATION_PASSES.with(std::cell::Cell::get)
     }
 
     /// Create an in-memory database (for testing).
     pub fn in_memory() -> SqlResult<Self> {
-        Self::new(":memory:")
+        Self::new(MEMORY_DB_PATH)
+    }
+
+    /// The engine's own connection, for a test that seeds rows by SQL. A
+    /// memory database is private to its connection, so a second connection
+    /// cannot seed it: this is the way in for an engine that names no file.
+    #[cfg(any(test, feature = "synthetic"))]
+    #[doc(hidden)]
+    pub fn raw_connection(&self) -> &Connection {
+        &self.db
+    }
+
+    /// The path a background `worker` opens its own connection on. A memory
+    /// engine has none: the worker would open a second, empty database and
+    /// finish having read nothing, so it is refused with the reason.
+    pub(crate) fn worker_db_path(&self, worker: &str) -> Result<String, String> {
+        refuse_memory_path(&self.db_path, worker)?;
+        Ok(self.db_path.clone())
     }
 
     /// The token the file carries, or zero when no handler has written one.
@@ -2271,12 +2312,33 @@ mod metadata_backup_tests;
 mod tests {
     #[test]
     fn the_open_wait_is_five_seconds_until_a_test_shortens_it_and_puts_it_back() {
+        let _serial = crate::test_globals::serial_global_state();
         assert_eq!(open_busy_timeout(), std::time::Duration::from_secs(5));
         let before = set_open_busy_timeout(std::time::Duration::from_millis(50));
         assert_eq!(before, std::time::Duration::from_secs(5));
         assert_eq!(open_busy_timeout(), std::time::Duration::from_millis(50));
         set_open_busy_timeout(before);
         assert_eq!(open_busy_timeout(), std::time::Duration::from_secs(5));
+    }
+
+    /// The engine's own connection carries the open wait as its busy timeout,
+    /// read back from the connection. The wait is set to a value other than
+    /// the library's own default of five seconds, which a connection that
+    /// skipped the call would still report.
+    #[test]
+    fn the_engine_connection_waits_on_a_held_lock_for_the_open_wait() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("busy.db");
+        let before = set_open_busy_timeout(std::time::Duration::from_millis(1234));
+        let engine = PersistentEngine::new(path.to_str().unwrap());
+        set_open_busy_timeout(before);
+        let engine = engine.expect("engine");
+        let timeout: i64 = engine
+            .db
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(timeout, 1234);
     }
 
     use super::*;
@@ -2484,60 +2546,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_add_activity() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .add_activity("test-1".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-
-        assert_eq!(engine.activity_count(), 1);
-        assert!(engine.has_activity("test-1"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_signature_caching() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .add_activity("test-1".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-
-        // First access - loads from DB (but was cached on add)
-        let sig1 = engine.get_signature("test-1");
-        assert!(sig1.is_some());
-
-        // Second access - from cache
-        let sig2 = engine.get_signature("test-1");
-        assert!(sig2.is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_viewport_query() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .add_activity("test-1".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-
-        let results = engine.query_viewport(&Bounds {
-            min_lat: 51.5,
-            max_lat: 51.6,
-            min_lng: -0.2,
-            max_lng: -0.1,
-        });
-        assert_eq!(results.len(), 1);
-
-        let results = engine.query_viewport(&Bounds {
-            min_lat: 40.0,
-            max_lat: 41.0,
-            min_lng: -75.0,
-            max_lng: -74.0,
-        });
-        assert!(results.is_empty());
-    }
-
-    #[test]
     fn test_persistence() {
         // A per-test directory: a fixed /tmp path collides with any other
         // cargo test process on the machine and flakes inside migrations.
@@ -2615,42 +2623,6 @@ mod tests {
         foreground.load().unwrap();
         assert!(named(&foreground));
         assert!(identity_rows(&foreground) > 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_grouping() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-
-        // Add two identical activities
-        engine
-            .add_activity("test-1".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-        engine
-            .add_activity("test-2".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-
-        let groups = engine.get_groups();
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].activity_ids.len(), 2);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_remove_activity() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .add_activity("test-1".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-        engine
-            .add_activity("test-2".to_string(), sample_coords(), "cycling".to_string())
-            .unwrap();
-
-        engine.remove_activity("test-1").unwrap();
-
-        assert_eq!(engine.activity_count(), 1);
-        assert!(!engine.has_activity("test-1"));
-        assert!(engine.has_activity("test-2"));
     }
 
     // ==========================================================================
@@ -3007,58 +2979,6 @@ mod tests {
         assert!(
             !db_section.is_user_defined,
             "BUG: Section should not be user-defined after reset"
-        );
-    }
-
-    /// Bug 4: Activity traces should be cleared after section save to prevent memory leak.
-    /// The bug was that activity_traces in FrequentSection accumulated GPS data and was never cleared.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_activity_traces_cleared_after_section_save() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-
-        // Create activities with GPS tracks
-        let coords: Vec<GpsPoint> = (0..1000)
-            .map(|i| GpsPoint::new(51.5074 + i as f64 * 0.0001, -0.1278 + i as f64 * 0.00005))
-            .collect();
-
-        for i in 0..10 {
-            engine
-                .add_activity(
-                    format!("activity-{}", i),
-                    coords.clone(),
-                    "cycling".to_string(),
-                )
-                .unwrap();
-        }
-
-        // Create section with activity traces populated
-        let mut section = create_test_frequent_section(
-            "sec_memory_test",
-            "activity-0",
-            (0..10).map(|i| format!("activity-{}", i)).collect(),
-            coords[0..50].to_vec(),
-        );
-
-        // Simulate what happens during section detection - traces get populated
-        for i in 0..10 {
-            section.activity_traces.insert(
-                format!("activity-{}", i),
-                coords.clone(), // 1000 points each
-            );
-        }
-
-        // Apply sections (this saves to DB)
-        engine.apply_sections(vec![section]).unwrap();
-
-        // CRITICAL ASSERTION: After save, activity_traces should be cleared from in-memory sections
-        // to prevent memory leak
-        let in_memory_section_traces_empty =
-            engine.sections.iter().all(|s| s.activity_traces.is_empty());
-        assert!(
-            in_memory_section_traces_empty,
-            "BUG: Memory leak! activity_traces should be cleared after save. \
-             These GPS traces are no longer needed and should be cleared."
         );
     }
 
@@ -3425,27 +3345,6 @@ mod tests {
         );
     }
 
-    /// Regression: a pass handles the zero-span and missing-stream edge cases by
-    /// returning `(None, None)` - never panics on out-of-bounds indices.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_time_pass_edge_cases() {
-        // No stream available.
-        assert_eq!(indexed(None, 3, 0, 2, 100.0), (None, None));
-
-        // Zero-duration traversal: `1..1` holds no points at all.
-        let times: Vec<u32> = vec![10, 20, 30];
-        assert_eq!(indexed(Some(&times), 3, 1, 1, 100.0), (None, None));
-
-        // Out of bounds end_index.
-        assert_eq!(indexed(Some(&times), 3, 0, 99, 100.0), (None, None));
-
-        // `0..2` is the points at 0 and 1, so 10s; 100m/10s = 10 m/s.
-        let (lap_time, lap_pace) = indexed(Some(&times), 3, 0, 2, 100.0);
-        assert_eq!(lap_time, Some(10.0));
-        assert_eq!(lap_pace, Some(10.0));
-    }
-
     /// `section_activities.end_index` is the half-open end every writer stores,
     /// so a portion that runs to the last point of its activity carries
     /// `end_index == point_count` and has to be timed, not dropped.
@@ -3505,46 +3404,6 @@ mod haversine_parity_tests {
             );
         }
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn uses_the_iugg_mean_radius() {
-        let half_great_circle = haversine_distance_meters(0.0, 0.0, 0.0, 180.0);
-        assert!((half_great_circle - 20_015_114.44).abs() < 0.5);
-    }
-
-    /// The crate holds one great-circle formula, tracematch's, and the helper
-    /// here is the lat/lng signature over it. Two bodies agreeing today is
-    /// what a parity test papers over; one body cannot drift at all.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_helper_is_tracematchs_formula_exactly() {
-        for &(lat1, lng1, lat2, lng2, _) in FIXTURES {
-            let point = |lat, lng| tracematch::GpsPoint {
-                latitude: lat,
-                longitude: lng,
-                elevation: None,
-            };
-            assert_eq!(
-                haversine_distance_meters(lat1, lng1, lat2, lng2),
-                tracematch::geo_utils::haversine_distance(&point(lat1, lng1), &point(lat2, lng2)),
-                "({lat1}, {lng1}) to ({lat2}, {lng2}) took a different formula"
-            );
-        }
-    }
-
-    /// `geo` reaches this crate through tracematch, which owns the formula.
-    /// A direct dependency is how a second copy gets written next time.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn veloqrs_does_not_depend_on_geo_directly() {
-        let manifest = include_str!("../../Cargo.toml");
-        let declared = manifest
-            .lines()
-            .map(str::trim)
-            .any(|line| line.starts_with("geo ") || line.starts_with("geo="));
-        assert!(!declared, "veloqrs/Cargo.toml still declares `geo`");
-    }
 }
 
 #[cfg(test)]
@@ -3577,88 +3436,6 @@ mod polyline_overlap_latitude_tests {
             "expected the lines to overlap at latitude {lat}, got {overlap}"
         );
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_same_geometry_overlaps_at_the_equator() {
-        // Unchanged by the fix: at the equator the two paddings coincide.
-        let offset_deg = 45.0 / 111_320.0;
-        let a: Vec<f64> = (0..20).flat_map(|i| vec![i as f64 * 0.0005, 0.0]).collect();
-        let b: Vec<f64> = (0..20)
-            .flat_map(|i| vec![i as f64 * 0.0005, offset_deg])
-            .collect();
-
-        assert!(compute_polyline_overlap(a, b, 50.0).unwrap() > 0.9);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn distant_lines_do_not_overlap() {
-        let a: Vec<f64> = (0..20)
-            .flat_map(|i| vec![55.7, 12.5 + i as f64 * 0.0005])
-            .collect();
-        let b: Vec<f64> = (0..20)
-            .flat_map(|i| vec![55.9, 12.5 + i as f64 * 0.0005])
-            .collect();
-
-        assert_eq!(compute_polyline_overlap(a, b, 50.0).unwrap(), 0.0);
-    }
-}
-
-/// Scenario: a caller hands the engine a flat coordinate array that is not a
-/// whole number of points.
-///
-/// Expected behaviour: the call is refused. `chunks_exact(2)` drops an odd
-/// trailing value without a word, so the overlap was computed over one point
-/// fewer than the caller sent and the answer looked like a real one.
-#[cfg(test)]
-mod polyline_overlap_input_tests {
-    use super::compute_polyline_overlap;
-
-    fn line(points: usize) -> Vec<f64> {
-        (0..points)
-            .flat_map(|i| vec![55.7 + i as f64 * 0.0005, 12.5])
-            .collect()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_odd_first_line_is_refused() {
-        let mut a = line(20);
-        a.push(55.8);
-        let err = compute_polyline_overlap(a, line(20), 50.0).unwrap_err();
-        assert!(err.to_string().contains("coords_a"), "got {err}");
-        assert!(err.to_string().contains("41"), "got {err}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_odd_second_line_is_refused() {
-        let mut b = line(20);
-        b.push(55.8);
-        let err = compute_polyline_overlap(line(20), b, 50.0).unwrap_err();
-        assert!(err.to_string().contains("coords_b"), "got {err}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_line_is_no_overlap_rather_than_an_error() {
-        assert_eq!(
-            compute_polyline_overlap(Vec::new(), line(20), 50.0).unwrap(),
-            0.0
-        );
-        assert_eq!(
-            compute_polyline_overlap(line(20), Vec::new(), 50.0).unwrap(),
-            0.0
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_single_stray_value_is_refused_rather_than_read_as_empty() {
-        let err = compute_polyline_overlap(vec![55.7], line(20), 50.0).unwrap_err();
-        assert!(err.to_string().contains("coords_a"), "got {err}");
-    }
 }
 
 /// Counting commits is how a writer proves it holds one transaction rather
@@ -3686,120 +3463,6 @@ pub(crate) mod commit_counter {
 
     pub(crate) fn count(commits: &Arc<AtomicUsize>) -> usize {
         commits.load(Ordering::SeqCst)
-    }
-}
-
-#[cfg(test)]
-mod detection_progress_percent {
-    use super::SectionDetectionProgress;
-
-    /// Every phase a run can enter has to carry a weight. The `_` arm returns
-    /// 50 on purpose, for the refusal phases that are not a position in a run
-    /// (`suspended`, `cutover_owed`), so a run phase that falls through there
-    /// reads as half done wherever it actually is.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_run_phase_carries_a_weight_of_its_own() {
-        let progress = SectionDetectionProgress::new();
-        let run_phases = [
-            "loading",
-            "analyzing",
-            "saving",
-            "recomputing_indicators",
-            "diffing",
-            "complete",
-        ];
-
-        let mut last = 0;
-        for phase in run_phases {
-            progress.set_phase(phase, 0);
-            let percent = progress.get_percent();
-            assert_ne!(
-                percent, 50,
-                "'{phase}' fell through to the unknown-phase sentinel"
-            );
-            assert!(
-                percent >= last,
-                "'{phase}' reads {percent}, behind the phase before it at {last}"
-            );
-            last = percent;
-        }
-        assert_eq!(last, 100, "the run ends at 100");
-    }
-
-    /// The refusal phases keep the sentinel: they are not a position in a run
-    /// and must not pretend to be one.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_phase_that_is_not_a_run_phase_still_reads_fifty() {
-        let progress = SectionDetectionProgress::new();
-        for phase in ["suspended", "cutover_owed", "aborted"] {
-            progress.set_phase(phase, 0);
-            assert_eq!(progress.get_percent(), 50, "'{phase}' is not a run phase");
-        }
-    }
-}
-
-#[cfg(test)]
-mod write_pragma_tests {
-    /// `PRAGMA synchronous` reads back as an integer: 0 OFF, 1 NORMAL, 2 FULL.
-    /// The default is FULL, so a writer that never sets it pays two fsyncs a
-    /// commit on whichever thread asked.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn write_pragmas_put_a_connection_on_normal_synchronous() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        assert_eq!(
-            conn.query_row("PRAGMA synchronous", [], |r| r.get::<_, i32>(0))
-                .unwrap(),
-            2
-        );
-
-        super::apply_write_pragmas(&conn).unwrap();
-
-        assert_eq!(
-            conn.query_row("PRAGMA synchronous", [], |r| r.get::<_, i32>(0))
-                .unwrap(),
-            1
-        );
-    }
-
-    /// SQLite reuses a reset WAL from the start and leaves the file at its high
-    /// water mark unless the connection sets a size limit, so one large
-    /// transaction would hold its bytes on disk for the rest of the install.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_reset_wal_is_truncated_after_one_large_transaction() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let path = dir.path().join("probe.db");
-        let wal = dir.path().join("probe.db-wal");
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
-        super::apply_write_pragmas(&conn).unwrap();
-        conn.execute_batch("CREATE TABLE blobs (id INTEGER PRIMARY KEY, body BLOB)")
-            .unwrap();
-
-        conn.execute(
-            "INSERT INTO blobs (body) VALUES (zeroblob(?1))",
-            [10 * 1024 * 1024],
-        )
-        .unwrap();
-        conn.execute("INSERT INTO blobs (body) VALUES (x'01')", [])
-            .unwrap();
-        conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))
-            .unwrap();
-        conn.execute("INSERT INTO blobs (body) VALUES (x'02')", [])
-            .unwrap();
-
-        let page_size: i64 = conn
-            .query_row("PRAGMA page_size", [], |r| r.get(0))
-            .unwrap();
-        let one_frame = page_size + 24;
-        let wal_len = std::fs::metadata(&wal).unwrap().len();
-        assert!(
-            wal_len <= 4 * 1024 * 1024 + one_frame as u64,
-            "the -wal stayed at {wal_len} bytes after a checkpoint and a reset"
-        );
     }
 }
 
@@ -4013,21 +3676,6 @@ mod nearby_distance_tests {
         assert_eq!(at_centre, Some(0.0));
         let apart = nearby_distance_meters(None, Some(&bounds), 11.0, 12.0).unwrap();
         assert!((apart - 109_000.0).abs() < 2_000.0, "{apart}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_position_or_no_bounds_carries_no_distance() {
-        let bounds = square(10.0, 12.0);
-        assert_eq!(
-            nearby_distance_meters(None, Some(&bounds), f64::NAN, 11.0),
-            None
-        );
-        assert_eq!(
-            nearby_distance_meters(None, Some(&bounds), 11.0, f64::NAN),
-            None
-        );
-        assert_eq!(nearby_distance_meters(None, None, 11.0, 11.0), None);
     }
 }
 

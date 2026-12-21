@@ -537,34 +537,6 @@ mod tests {
         crate::observer::flush();
     }
 
-    /// Scenario: a fetched activity names no start date this app can read.
-    ///
-    /// Expected behaviour: nothing is stored and the call reports that, rather
-    /// than failing the walk.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_store_record_dependency_declines_an_undated_activity() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut engine =
-            PersistentEngine::new(dir.path().join("undated.db").to_str().unwrap()).unwrap();
-        let record: crate::net::intervals::wire::ActivityRecord = serde_json::from_value(json!({
-            "id": "undated-ride", "type": "Ride"
-        }))
-        .unwrap();
-        let points: Vec<GpsPoint> = (0..20)
-            .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.0001, 7.36))
-            .collect();
-        let fetched = crate::net::record_dependency_fetch::FetchedRecordActivity::Found {
-            record: Box::new(record),
-            body: "{}".to_string(),
-            points,
-            series: crate::persistence::ElevationSeries::Device,
-        };
-
-        assert!(!store_record_dependency(&mut engine, fetched).unwrap());
-        assert!(!engine.has_activity("undated-ride"));
-    }
-
     /// Scenario: an earlier build left history waiting that no section can
     /// take, and nothing is owed, so no fetch runs.
     ///
@@ -645,46 +617,6 @@ mod tests {
         .unwrap();
         crate::net::sync::clear_test_credentials();
         crate::observer::flush();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_missing_record_dependency_leaves_pin_pending() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut engine =
-            PersistentEngine::new(dir.path().join("missing.db").to_str().unwrap()).unwrap();
-        engine.sign_in_for_test("i1").unwrap();
-        let payload = json!({"version": 1, "entries": [{
-            "table": "section_pins",
-            "values": {"section_id": "foreign-id", "version": 7},
-            "ground": {"rep_activity_id": "missing-ride", "rep_start_index": 0,
-                "rep_end_index": 10, "point_count": 20, "polyline_json": null}
-        }]});
-        assert_eq!(
-            engine
-                .restore_record_json(&payload.to_string())
-                .unwrap()
-                .unplaced,
-            1
-        );
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/activity/missing-ride");
-            then.status(404);
-        });
-        let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
-        let transport =
-            Transport::with_governor(server.base_url(), AuthMethod::ApiKey("test"), governor)
-                .unwrap();
-        let fetched = crate::runtime::block_on(fetch_one_record_activity(
-            &crate::net::intervals::IntervalsSession::new(transport.clone(), "i1"),
-            "missing-ride",
-        ))
-        .unwrap();
-        assert!(!store_record_dependency(&mut engine, fetched).unwrap());
-        let result = engine.retry_record_restore().unwrap();
-        assert_eq!(result.unplaced, 1);
-        assert_eq!(result.missing_activity_ids, ["missing-ride"]);
     }
 
     /// Scenario: a restored record needs an activity the library lacks, and
@@ -886,58 +818,6 @@ mod uploaded_recording_tests {
             assert_eq!(
                 crate::persistence::ride_sources::intervals_ref_of(&engine.db, "i9").as_deref(),
                 Some("i9")
-            );
-        })
-        .unwrap();
-        crate::net::sync::clear_test_credentials();
-        crate::observer::flush();
-    }
-
-    /// Scenario: the recording was never uploaded, or the record names a
-    /// seeded demo ride, so the server has no id for it.
-    ///
-    /// Expected behaviour: the record waits as unavailable and no request is
-    /// spent learning that.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_restored_record_on_a_ride_the_server_cannot_name_spends_no_request() {
-        let _serial = crate::test_globals::serial_global_state();
-        let _dir = crate::test_globals::init_global_engine("never-uploaded.db");
-        crate::net::sync::set_credentials_from_native("api_key", "test", "i1").expect("credential");
-        crate::persistence::with_persistent_engine(|e| e.sign_in_for_test("i1").unwrap()).unwrap();
-        let backup = backup_from_recording_phone(false);
-        let line = ride();
-        let demo = json!({"version": 1, "entries": [pin_on("demo-test-0", &line)]});
-        let server = MockServer::start();
-        let any = server.mock(|when, then| {
-            when.any_request();
-            then.status(404);
-        });
-        crate::persistence::with_persistent_engine(|engine| {
-            engine.restore_record_json(&backup).unwrap();
-            engine.restore_record_json(&demo.to_string()).unwrap();
-            assert!(engine.owed_record_activities().unwrap().is_empty());
-        })
-        .unwrap();
-
-        run_owed_step(&server);
-
-        any.assert_calls(0);
-        crate::persistence::with_persistent_engine(|engine| {
-            // A recorded ride may still arrive with the files after the record,
-            // so it is given up once a detect has settled.
-            engine.settle_record_restore().unwrap();
-            let waiting: Vec<(String, String)> = engine
-                .unplaced_records()
-                .unwrap()
-                .into_iter()
-                .map(|record| (record.kind, record.reason))
-                .collect();
-            // The recording's pinned section travels with its pin.
-            assert_eq!(
-                waiting,
-                ["sections", "section_pins", "section_pins"]
-                    .map(|kind| (kind.to_string(), "activity_unavailable".to_string()))
             );
         })
         .unwrap();

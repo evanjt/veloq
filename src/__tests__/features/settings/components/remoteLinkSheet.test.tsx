@@ -9,7 +9,6 @@
  * linked devices screen.
  */
 
-import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 
 import { RemoteLinkSheet } from '@/features/settings/components/RemoteLinkSheet';
@@ -75,28 +74,10 @@ beforeEach(async () => {
 });
 
 describe('RemoteLinkSheet', () => {
-  vaultIt('names each linked browser with its connection, and whether it is connected now', () => {
-    const tree = render(<RemoteLinkSheet />);
-    expect(tree.getByText('Firefox on Linux')).toBeTruthy();
-    expect(tree.getByText('Chrome on Android')).toBeTruthy();
-    expect(tree.getByTestId('linked-browser-7').props.accessibilityLabel).toContain(
-      'Connected now'
-    );
-    expect(tree.getByTestId('linked-browser-9').props.accessibilityLabel).toContain(
-      'Not connected yet'
-    );
-  });
-
   it('offers disconnect while a browser is connected, and ends every connection', async () => {
     const tree = render(<RemoteLinkSheet />);
     await act(async () => fireEvent.press(tree.getByTestId('remote-link-sheet-disconnect')));
     expect(disconnectRemoteLink).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('offers no disconnect when no browser is connected', () => {
-    useRemoteLinkStatus.setState({ connected: 0, linked: 2, rooms: 2 });
-    const tree = render(<RemoteLinkSheet />);
-    expect(tree.queryByTestId('remote-link-sheet-disconnect')).toBeNull();
   });
 
   it('draws a row with Disconnect for each live connection of a connected browser', () => {

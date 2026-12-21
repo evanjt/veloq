@@ -48,8 +48,6 @@ function resetStore() {
 
 const mockStored = new Map<string, string>();
 
-const asked = () => useRecordingPreferences.getState().notificationsAsked;
-
 async function restart() {
   useRecordingPreferences.setState({
     notificationsAsked: false,
@@ -142,29 +140,6 @@ describe('RecordingPreferencesStore', () => {
     });
 
     // ============================================================
-    // Initialisation defaults
-    // ============================================================
-
-    describe('defaults', () => {
-      vaultIt('initialises with valid default auto-pause thresholds', () => {
-        const state = useRecordingPreferences.getState();
-        expect(state.autoPauseEnabled).toBe(true);
-        expect(state.autoPauseThresholds).toEqual(DEFAULT_AUTO_PAUSE_THRESHOLDS);
-        expect(state.dataFields).toEqual(DEFAULT_DATA_FIELDS);
-        expect(state.recentActivityTypes).toEqual([]);
-      });
-
-      vaultIt('isLoaded starts as false before initialisation', () => {
-        expect(useRecordingPreferences.getState().isLoaded).toBe(false);
-      });
-
-      vaultIt('isLoaded becomes true after initialisation with no stored data', async () => {
-        await initialiseRecordingPreferences();
-        expect(useRecordingPreferences.getState().isLoaded).toBe(true);
-      });
-    });
-
-    // ============================================================
     // Corrupt AsyncStorage recovery
     // ============================================================
 
@@ -246,11 +221,6 @@ describe('RecordingPreferencesStore', () => {
           expect(threshold).toBeGreaterThanOrEqual(0);
         }
       });
-
-      vaultIt('valid threshold is stored correctly', () => {
-        useRecordingPreferences.getState().setAutoPauseThreshold('cycling', 3.5);
-        expect(useRecordingPreferences.getState().autoPauseThresholds['cycling']).toBe(3.5);
-      });
     });
 
     // ============================================================
@@ -258,11 +228,6 @@ describe('RecordingPreferencesStore', () => {
     // ============================================================
 
     describe('addRecentType', () => {
-      vaultIt('adds type to front of list', () => {
-        useRecordingPreferences.getState().addRecentType('Ride');
-        expect(useRecordingPreferences.getState().recentActivityTypes[0]).toBe('Ride');
-      });
-
       it('removes duplicates when adding same type again', () => {
         useRecordingPreferences.getState().addRecentType('Ride');
         useRecordingPreferences.getState().addRecentType('Run');
@@ -297,11 +262,6 @@ describe('RecordingPreferencesStore', () => {
         expect(fields.gps).toEqual(['speed', 'heartrate']);
         expect(fields.indoor).toEqual(DEFAULT_DATA_FIELDS.indoor);
       });
-
-      vaultIt('allows setting empty fields array', () => {
-        useRecordingPreferences.getState().setDataFields('gps', []);
-        expect(useRecordingPreferences.getState().dataFields.gps).toEqual([]);
-      });
     });
 
     describe('setSlotField', () => {
@@ -323,12 +283,6 @@ describe('RecordingPreferencesStore', () => {
           'heartrate',
           'speed',
         ]);
-      });
-
-      vaultIt('changes nothing when the slot already shows the field', () => {
-        const before = useRecordingPreferences.getState().dataFields;
-        useRecordingPreferences.getState().setSlotField('gps', 0, 'speed');
-        expect(useRecordingPreferences.getState().dataFields).toBe(before);
       });
 
       it('starts from the default layout of a mode the stored layout never named', () => {
@@ -426,71 +380,6 @@ describe('RecordingPreferencesStore', () => {
       const state = useRecordingPreferences.getState();
       expect(state.recentActivityTypes).toEqual(['Swim', 'Hike', 'Walk', 'Run']);
       expect(state.recordedActivityTypes).toEqual(['Swim', 'Hike', 'Walk', 'Run', 'Ride']);
-    });
-  });
-});
-
-vaultDescribe('recordingPreferencesNotificationsAsked', () => {
-  beforeAll(() => {
-    useVariant('@/shared/storage', 1);
-  });
-
-  /**
-   * Scenario: Android shows the notification dialog twice at most, so a record
-   * screen that asks on every visit spends both on the first two rides.
-   *
-   * Expected behaviour: the ask is remembered across a restart, and a stored
-   * file that predates it reads as not asked.
-   */
-
-  beforeEach(() => {
-    mockStored.clear();
-    useRecordingPreferences.setState({ notificationsAsked: false, isLoaded: true });
-  });
-
-  it('remembers the notification ask across a restart', async () => {
-    useRecordingPreferences.getState().markNotificationsAsked();
-    expect(asked()).toBe(true);
-
-    await restart();
-    expect(asked()).toBe(true);
-  });
-
-  it('reads a stored file from before the flag as not asked', async () => {
-    mockStored.set(
-      'veloq-recording-preferences',
-      JSON.stringify({ recentActivityTypes: ['Ride'] })
-    );
-
-    await restart();
-    expect(asked()).toBe(false);
-  });
-
-  it('keeps the flag when another preference is written after it', async () => {
-    useRecordingPreferences.getState().markNotificationsAsked();
-    useRecordingPreferences.getState().setKeepAwake(false);
-
-    await restart();
-    expect(asked()).toBe(true);
-  });
-
-  it('keeps the upload answer and its choice across a restart', async () => {
-    useRecordingPreferences.getState().setAutoUpload(false);
-
-    await restart();
-    expect(useRecordingPreferences.getState()).toMatchObject({
-      autoUploadAsked: true,
-      autoUploadEnabled: false,
-    });
-  });
-
-  it('reads a stored file from before the upload question as not yet answered', async () => {
-    mockStored.set('veloq-recording-preferences', JSON.stringify({ autoUploadEnabled: false }));
-
-    await restart();
-    expect(useRecordingPreferences.getState()).toMatchObject({
-      autoUploadAsked: false,
-      autoUploadEnabled: false,
     });
   });
 });

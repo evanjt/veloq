@@ -14,6 +14,7 @@ import {
   SwipeableTabs,
 } from '@/shared/ui';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
+import { BackgroundJobsHeaderItem } from '@/features/settings';
 import { Badge } from '@/shared/ui/Badge';
 import {
   aboutInsights,
@@ -668,7 +669,7 @@ function InsightsScreenContent() {
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <TabHeaderActions>
+        <TabHeaderActions trailing={<BackgroundJobsHeaderItem />}>
           <Badge
             tone="neutral"
             text={t('insights.beta')}

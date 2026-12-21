@@ -459,12 +459,7 @@ function StrengthPane({
         <Card className="strength-table" label={exercisesTitle}>
           <CardHeader title={exercisesTitle} />
           {split === null ? null : (
-            <p
-              id="strength-muscle-split"
-              className="meta"
-              data-primary={split.primary}
-              data-secondary={split.secondary}
-            >
+            <p id="strength-muscle-split" className="meta" data-primary={split.primary}>
               {splitText(t, split)}
             </p>
           )}

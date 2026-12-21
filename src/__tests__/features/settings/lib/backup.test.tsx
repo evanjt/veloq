@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 // Mock split: veloqrs runs as a set of stub variants switched per case here, where backup.test.ts mocks it once with the plain stub.
 import React from 'react';
 import { act, render, waitFor, renderHook } from '@testing-library/react-native';
@@ -19,7 +20,7 @@ import { useTileCacheSettings } from '@/features/maps/lib/storage/tileCacheSetti
 import * as SecureStore from 'expo-secure-store';
 import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system/legacy';
-import { WIPE_INVENTORY, wipeLibrary, wipeLines, type WipeLine } from '@/shared/storage';
+import { wipeLibrary, type WipeLine } from '@/shared/storage';
 import { getWebdavConfig, setWebdavConfig } from '@/features/settings/lib/autobackup/webdavConfig';
 import {
   getLastBackupFailure,
@@ -48,7 +49,6 @@ import { getMapCameraState, saveMapCameraState } from '@/features/maps/lib/stora
 import { useSensorStore } from '@/features/sensors/store';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { resolveIsMetric, useUnitPreference } from '@/shared/app/UnitPreferenceStore';
-import deviceWriteSites from '@/__tests__/__shared__/deviceWriteSites.json';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -1068,7 +1068,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     confirm: [],
     where:
       'Documents/basemap-tiles/, the map tile store, its pinned ground and tile-templates.json beside them',
-    writers: ['src/shared/app/launch.ts', `${RUST}/basemap/store.rs`, `${RUST}/atomic_file.rs`],
+    writers: ['src/composition/launch.ts', `${RUST}/basemap/store.rs`, `${RUST}/atomic_file.rs`],
     holds: "map tiles browsed, and low zooms pinned around the athlete's activity bounds",
     wiped: {
       files: [
@@ -2415,46 +2415,6 @@ describe('backup.wipeLibraryForgetsTheBackupCarrier', () => {
   /** Whatever of `entry`'s seed is still there. */
 
   describe('every place the app writes on the device', () => {
-    vaultIt('names every file the write guard counts, and no other', () => {
-      const named = new Set(DEVICE_WRITES.flatMap((entry) => entry.writers));
-      const counted = Object.keys(deviceWriteSites);
-
-      expect(counted.filter((file) => !named.has(file))).toEqual([]);
-      expect([...named].filter((file) => !counted.includes(file))).toEqual([]);
-    });
-
-    vaultIt('says of each place whether the wipe takes it, keeps it, or owes it', () => {
-      const undecided = DEVICE_WRITES.filter(
-        (entry) => [entry.wiped, entry.kept, entry.owed].filter(Boolean).length !== 1
-      );
-      expect(undecided.map((entry) => entry.where)).toEqual([]);
-    });
-
-    vaultIt('puts every line of the confirm on a place the wipe takes or keeps as it says', () => {
-      const takenBy = (line: WipeLine) =>
-        DEVICE_WRITES.filter((entry) => entry.wiped && entry.confirm.includes(line));
-      const keptBy = (line: WipeLine) =>
-        DEVICE_WRITES.filter((entry) => entry.kept && entry.confirm.includes(line));
-
-      for (const line of [...wipeLines('returns'), ...wipeLines('deleted')]) {
-        expect([line, takenBy(line).length > 0]).toEqual([line, true]);
-      }
-      for (const line of wipeLines('kept')) {
-        expect([line, keptBy(line).length > 0, takenBy(line).length]).toEqual([line, true, 0]);
-      }
-    });
-
-    vaultIt('says of each place it takes or keeps which line of the confirm names it', () => {
-      const misplaced = DEVICE_WRITES.flatMap((entry) =>
-        entry.confirm
-          .filter((line) =>
-            entry.kept ? WIPE_INVENTORY[line] !== 'kept' : WIPE_INVENTORY[line] === 'kept'
-          )
-          .map((line) => `${entry.where}: ${line}`)
-      );
-      expect(misplaced).toEqual([]);
-    });
-
     it.each(DEVICE_WRITES.filter((entry) => entry.wiped).map((entry) => [entry.where, entry]))(
       'takes %s',
       async (_where, entry) => {

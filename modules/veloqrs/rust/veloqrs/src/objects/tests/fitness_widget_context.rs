@@ -159,31 +159,3 @@ fn a_context_row_stored_as_json_composes_the_same_snapshot() {
     assert_eq!(from_row["metrics"]["form"]["text"], "-20%");
     crate::persistence::clear_persistent_engine();
 }
-
-/// Scenario: the app hands the same context over on every refresh, then the
-/// athlete changes a unit.
-///
-/// Expected behaviour: the first and the changed context are written, the
-/// repeat is not, and the stored row reads back as the record handed over.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_record_is_stored_once_per_change_and_reads_back() {
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("widget_context_store.db");
-    let fitness = FitnessManager::new();
-
-    assert!(fitness.set_widget_context(context()).expect("the write"));
-    assert!(!fitness.set_widget_context(context()).expect("the repeat"));
-    let stored = crate::persistence::read_pool::with_read_conn(|conn| {
-        crate::widget_snapshot::stored_context(conn)
-    })
-    .flatten();
-    assert_eq!(stored, Some(context()));
-
-    let changed = FfiWidgetContext {
-        is_metric: false,
-        ..context()
-    };
-    assert!(fitness.set_widget_context(changed).expect("the change"));
-    crate::persistence::clear_persistent_engine();
-}

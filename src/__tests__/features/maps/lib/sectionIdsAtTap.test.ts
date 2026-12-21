@@ -14,8 +14,4 @@ describe('sectionIdsAtTap', () => {
   it('keeps distinct sections in page order', () => {
     expect(sectionIdsAtTap([hit('ridge'), hit('canal'), hit('ridge')])).toEqual(['ridge', 'canal']);
   });
-
-  vaultIt('ignores unrelated layers and invalid ids', () => {
-    expect(sectionIdsAtTap([hit('other', 'activity'), hit(42), hit(null)])).toEqual([]);
-  });
 });

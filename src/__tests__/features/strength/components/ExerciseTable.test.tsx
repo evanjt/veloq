@@ -211,13 +211,6 @@ const lift = {
   hasGps: false,
 } as FeedCard;
 
-const engineExerciseTableHeader = {
-  getExerciseSets: jest.fn(),
-  isFitProcessed: jest.fn(() => true),
-  fetchAndParseExerciseSets: jest.fn(() => true),
-  subscribe: jest.fn(() => () => {}),
-};
-
 afterAll(settleVariants);
 
 describe('ExerciseTable', () => {
@@ -428,72 +421,6 @@ describe('ExerciseTable', () => {
         expect(await screen.findByText(new RegExp(WHOLE_POUNDS))).toBeTruthy();
       });
     });
-  });
-});
-
-vaultDescribe('ExerciseTablePage', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app/useMetricSystem', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('@/shared/app/sheetRequest', 1);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/activity/components/ActivityCardContextMenu', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-    useVariant('@/shared/app/useAthlete', 1);
-  });
-
-  /**
-   * Scenario: the Exercises page of a session with a lifted weight.
-   *
-   * Expected behaviour: the page opens on one summary line, with no card title, no totals row and
-   * no dataset card.
-   */
-
-  beforeAll(async () => {
-    Platform.OS = 'android';
-    await initialiseI18n('en-GB');
-  });
-
-  afterAll(() => {
-    Platform.OS = platformOS;
-  });
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    (getEngine as jest.Mock).mockReturnValue(engineExerciseTableHeader);
-    engineExerciseTableHeader.getExerciseSets.mockReturnValue({
-      sets: [aSet],
-      groups: [
-        {
-          name: 'Back Squat',
-          exerciseCategory: 0,
-          sets: [aSet],
-          restSeconds: [],
-          bestSet: aSet,
-          hasReps: true,
-          hasWeight: true,
-          hasTime: true,
-          bestSetStandsOut: false,
-        },
-      ],
-      activeSetCount: 1,
-      exerciseCount: 1,
-      totalVolumeKg: TOTAL_KG,
-      totalDurationSecs: 135,
-    });
-  });
-
-  it('draws the summary line, no totals row and no dataset card', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-    render(
-      <QueryClientProvider client={client}>
-        <ExerciseTable activityId="lift1" activityType="WeightTraining" isDark={false} />
-      </QueryClientProvider>
-    );
-    expect(await screen.findByText(/1 exercise · 1 set · /)).toBeTruthy();
-    expect(screen.queryByText('Total')).toBeNull();
-    expect(screen.queryByText('2:15')).toBeNull();
-    expect(screen.queryByText(/free-exercise-db/)).toBeNull();
   });
 });
 

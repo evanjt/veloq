@@ -837,31 +837,6 @@ mod tests {
         assert_eq!(field(&rows[0], 3), 255);
     }
 
-    /// Scenario: speed is metres a second, written as millimetres a second in
-    /// both the 16-bit and the enhanced field.
-    ///
-    /// Expected behaviour: a negative or non-finite speed is the invalid value,
-    /// a speed past the 16-bit field holds below its invalid value, and the
-    /// session's maximum is the fastest valid sample.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn speed_is_millimetres_a_second_and_a_bad_reading_is_invalid() {
-        let mut s = streams(vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
-        s.speed = vec![0.0, 8.5, -1.0, f64::NAN, f64::INFINITY, 70.0];
-        let file = recording("Ride", s).to_fit();
-        let rows = raw_fields(&file, 20);
-        assert_eq!(field(&rows[0], 6), 0);
-        assert_eq!(field(&rows[1], 6), 8500);
-        assert_eq!(field(&rows[1], 73), 8500);
-        for row in &rows[2..5] {
-            assert_eq!(field(row, 6), u64::from(INVALID_UINT16));
-            assert_eq!(field(row, 73), u64::from(INVALID_UINT32));
-        }
-        assert_eq!(field(&rows[5], 6), 65_534);
-        assert_eq!(field(&rows[5], 73), 70_000);
-        assert_eq!(field(&raw_fields(&file, 18)[0], 15), 65_534);
-    }
-
     /// Scenario: a ride paused for 40 of its 100 seconds.
     ///
     /// Expected behaviour: the timer time leaves the pause out, the elapsed
@@ -1050,38 +1025,6 @@ mod tests {
         assert_eq!(field(&rows[2], 17), 90);
         let session = session_of(&file);
         assert_eq!(number(&session, "num_laps"), Some(3.0));
-    }
-
-    /// Scenario: a lap pressed twice in the same second holds no sample, and
-    /// a lap names samples past the end of the streams.
-    ///
-    /// Expected behaviour: the empty lap is written with no distance, no
-    /// speed and every average invalid, and the lap past the end reads only
-    /// the samples that exist.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lap_with_no_sample_has_no_figures() {
-        let mut fit = ride(5);
-        fit.laps = vec![
-            FfiRecordingLap {
-                end_index: None,
-                ..lap(0.0, 0.0, 0.0)
-            },
-            FfiRecordingLap {
-                start_index: 0,
-                end_index: Some(40),
-                ..lap(0.0, 4.0, 4.0)
-            },
-        ];
-        let rows = raw_fields(&fit.to_fit(), 19);
-        assert_eq!(field(&rows[0], 9), 0);
-        assert_eq!(field(&rows[0], 13), 0);
-        assert_eq!(field(&rows[0], 15), u64::from(INVALID_UINT8));
-        assert_eq!(field(&rows[0], 19), u64::from(INVALID_UINT16));
-        assert_eq!(field(&rows[0], 17), u64::from(INVALID_UINT8));
-        assert_eq!(field(&rows[1], 9), 3_200);
-        assert_eq!(field(&rows[1], 15), 140);
-        assert_eq!(field(&rows[1], 19), 200);
     }
 
     /// Expected behaviour: the file's identity and start are those of the

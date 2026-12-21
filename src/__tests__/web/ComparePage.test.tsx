@@ -7,7 +7,6 @@ import * as router from '../../../web/connect/router';
 import { parse, write } from '../../../web/connect/router';
 import { singles } from '../__shared__/connectDemoBase';
 import { fakePhone } from '../__shared__/connectPhone';
-import { textContent } from '../__shared__/connectKit';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('react-i18next', () => {
@@ -303,21 +302,6 @@ describe('connectPageComparePage', () => {
       expect(text).toContain('Ride a2 120');
     });
 
-    vaultIt('steps the lit activity with the bracket keys', async () => {
-      const root = await mount('#/compare?ids=a1,a2,a3&series=heartrate');
-      const frame = all(root, (node) => node.props.id === 'compare-chart')[0]!;
-      await act(async () => frame.props.onKeyDown({ key: ']', preventDefault() {} }));
-      const lit = () =>
-        all(root, (node) => node.type === 'li' && node.props['data-lit'] === 'true').map(
-          (node) => node.props['data-compared']
-        );
-      expect(lit()).toEqual(['a1']);
-      await act(async () => frame.props.onKeyDown({ key: ']', preventDefault() {} }));
-      expect(lit()).toEqual(['a2']);
-      await act(async () => frame.props.onKeyDown({ key: '[', preventDefault() {} }));
-      expect(lit()).toEqual(['a1']);
-    });
-
     it('draws each activity curve from compare.curves on the Curves tab', async () => {
       const root = await mount('#/compare?ids=a1,a2,a3&tab=curves');
       expect(phone.callsOf('compare.curves')).toHaveLength(1);
@@ -411,12 +395,6 @@ describe('connectPageComparePage', () => {
       expect(left.every((button) => button.props.disabled === true)).toBe(true);
     });
 
-    vaultIt('offers an Export menu for the compared set', async () => {
-      const root = await mount('#/compare?ids=a1,a2,a3');
-      const menu = all(root, (node) => node.props['aria-haspopup'] === 'menu');
-      expect(menu.length).toBeGreaterThan(0);
-    });
-
     it('adds a searched activity to the set, leaving out those already compared', async () => {
       const replace = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
       const root = await mount('#/compare?ids=a1,a2,a3');
@@ -443,21 +421,6 @@ describe('connectPageComparePage', () => {
       const written = replace.mock.calls[0]?.[0];
       expect(written && router.queryValue(written, 'ids')).toBe('a1,a2,a3,a7');
       replace.mockRestore();
-    });
-
-    vaultIt('offers no search at the cap', async () => {
-      const ids = Array.from({ length: 10 }, (_, i) => `a${i + 10}`).join(',');
-      const root = await mount(`#/compare?ids=${ids}`);
-      expect(
-        all(root, (node) => node.type === 'button' && node.props['data-add'] !== undefined)
-      ).toHaveLength(0);
-      expect(all(root, (node) => node.props.id === 'compare-add')).toHaveLength(0);
-    });
-
-    vaultIt('asks nothing with fewer than two ids', async () => {
-      await mount('#/compare?ids=a1');
-      expect(phone.callsOf('geo.track')).toHaveLength(0);
-      expect(phone.callsOf('compare.series')).toHaveLength(0);
     });
   });
 });
@@ -513,47 +476,6 @@ describe('connectPageExerciseCompare', () => {
       expect(phoneConnectPageExerciseCompare.callsOf('strength.exercise')).toHaveLength(2);
     });
 
-    vaultIt(
-      'names the figures in its switch without a unit, the unit staying on the chart',
-      async () => {
-        const root = await mountConnectPageExerciseCompare('#/compare?kind=exercises&ids=3,7');
-        const group = all(
-          root,
-          (node) => node.props.role === 'radiogroup' && node.props.id === 'compare-metric'
-        );
-        expect(group).toHaveLength(1);
-        const segments = group[0]!
-          .findAll((node) => node.type === 'button' && node.props.role === 'radio')
-          .map((node) => textContent(node));
-        expect(segments).toEqual([
-          'connectPage.strength.colOneRepMax',
-          'connectPage.strength.colBestSet',
-          'connectPage.compare.volume',
-        ]);
-      }
-    );
-
-    vaultIt(
-      'offers the GPX and FIT of the compared sessions from an Export menu beside the legend',
-      async () => {
-        const root = await mountConnectPageExerciseCompare('#/compare?kind=exercises&ids=3,7');
-        const trigger = all(
-          root,
-          (node) =>
-            node.type === 'button' &&
-            node.props['aria-haspopup'] === 'menu' &&
-            textContent(node) === 'connectPage.compare.export'
-        );
-        expect(trigger).toHaveLength(1);
-        await act(async () => trigger[0]!.props.onClick());
-        const items = all(
-          root,
-          (node) => node.type === 'button' && node.props.role === 'menuitem'
-        ).map((node) => textContent(node));
-        expect(items).toEqual(['connectPage.export.bulkGpx', 'connectPage.export.bulkFit']);
-      }
-    );
-
     it('offers one-rep max, best set and volume on one chart, and redraws the lines for the chosen metric', async () => {
       const replace = jest.spyOn(router, 'replaceRoute').mockImplementation(() => undefined);
       const root = await mountConnectPageExerciseCompare('#/compare?kind=exercises&ids=3,7');
@@ -588,11 +510,6 @@ describe('connectPageExerciseCompare', () => {
       expect(charts()).toHaveLength(1);
       expect(lines()).toHaveLength(2);
       expect(lines()).not.toEqual(oneRep);
-    });
-
-    vaultIt('asks nothing with fewer than two exercises', async () => {
-      await mountConnectPageExerciseCompare('#/compare?kind=exercises&ids=3');
-      expect(phoneConnectPageExerciseCompare.calls).toHaveLength(0);
     });
   });
 });

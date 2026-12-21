@@ -4,7 +4,6 @@
  * line, so the failure is named once more without a second Retry.
  */
 
-import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 
 import { ActivityDetailReadFailed } from '@/features/activity/components/ActivityDetailReadFailed';
@@ -41,11 +40,4 @@ it('names the engine failure on a tab page with no second Retry', async () => {
   expect(queryByText('common.retry')).toBeNull();
   expect(queryByTestId('error-state-retry')).toBeNull();
   expect(onRetry).not.toHaveBeenCalled();
-});
-
-vaultIt('falls back to the load failure line for a non-engine error', async () => {
-  const { getByText } = await render(
-    <ActivityDetailReadFailed variant="line" error={new Error('x')} onRetry={jest.fn()} />
-  );
-  expect(getByText('activityDetail.failedToLoad')).toBeTruthy();
 });

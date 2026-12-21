@@ -198,11 +198,6 @@ fn log_level() -> log::LevelFilter {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", test))]
-fn initialise_log_level() {
-    log::set_max_level(log_level());
-}
-
 /// Initialise logging for Android
 #[cfg(target_os = "android")]
 pub(crate) fn init_logging() {

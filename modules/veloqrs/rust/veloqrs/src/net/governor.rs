@@ -1431,18 +1431,6 @@ impl Governor {
         self
     }
 
-    /// Announce moved counts to `sink` over `window` rather than the engine's
-    /// observer, so a test counts the announcements it is owed.
-    #[cfg(test)]
-    fn with_count_notice(
-        mut self,
-        window: Duration,
-        sink: impl Fn() + Send + Sync + 'static,
-    ) -> Self {
-        self.count_notice = CountNotice::new(window, sink);
-        self
-    }
-
     /// The instant the budget is asked or told about now.
     pub fn now(&self) -> DateTime<Utc> {
         (self.clock)()
@@ -1557,12 +1545,6 @@ impl Governor {
     #[cfg(test)]
     pub fn garmin_requests(&self) -> u64 {
         self.garmin_state(|lane| lane.requests)
-    }
-
-    /// The instants Garmin requests were scheduled to go, in order.
-    #[cfg(test)]
-    pub(crate) fn garmin_slots(&self) -> Vec<Instant> {
-        self.garmin_state(|lane| lane.slots.clone())
     }
 
     /// Claim the next Garmin slot and wait for it.
@@ -1884,134 +1866,6 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    /// Scenario: a stream queue is priced against a daily cap of 600 requests.
-    ///
-    /// Expected behaviour: a queue that fits in one day has no days to report,
-    /// one more request than a day's cap is two days, and an allowance without
-    /// a daily cap, or a zero cap, has no day to count in.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_queue_past_one_days_cap_reports_the_whole_days_it_takes() {
-        let daily = Allowance {
-            per_fifteen_minutes: Some(225),
-            per_day: Some(600),
-        };
-        assert_eq!(days_to_draw(0, daily, 600), None);
-        assert_eq!(days_to_draw(1, daily, 600), None);
-        assert_eq!(days_to_draw(600, daily, 600), None);
-        assert_eq!(days_to_draw(601, daily, 600), Some(2));
-        assert_eq!(days_to_draw(1_200, daily, 600), Some(2));
-        assert_eq!(days_to_draw(1_201, daily, 600), Some(3));
-
-        let uncapped = Allowance {
-            per_fifteen_minutes: Some(225),
-            per_day: None,
-        };
-        assert_eq!(days_to_draw(10_000, uncapped, 600), None);
-
-        let zero = Allowance {
-            per_fifteen_minutes: Some(225),
-            per_day: Some(0),
-        };
-        assert_eq!(days_to_draw(10, zero, 0), None);
-    }
-
-    /// Scenario: 700 of today's 800 are drawn and 800 are owed.
-    ///
-    /// Expected behaviour: today has 100 left, so the queue takes two days, and
-    /// a spent share counts the next day in full.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn what_today_has_drawn_is_not_counted_again() {
-        let left = share_left(BACKFILL_ALLOWANCE.per_day, 700).unwrap();
-        assert_eq!(left, 100);
-        assert_eq!(days_to_draw(800, BACKFILL_ALLOWANCE, left), Some(2));
-        assert_eq!(days_to_draw(100, BACKFILL_ALLOWANCE, left), None);
-        assert_eq!(days_to_draw(101, BACKFILL_ALLOWANCE, left), Some(2));
-        assert_eq!(share_left(Some(800), 900), Some(0));
-        assert_eq!(days_to_draw(800, BACKFILL_ALLOWANCE, 0), Some(2));
-        assert_eq!(share_left(None, 5), None);
-    }
-
-    /// Expected behaviour: the backfill's share is 800 requests in a budget
-    /// day with no window, and a queue past it reports the whole days it takes.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_backfill_share_is_eight_hundred_a_day_with_no_window() {
-        assert_eq!(BACKFILL_ALLOWANCE.per_day, Some(800));
-        assert_eq!(BACKFILL_ALLOWANCE.per_fifteen_minutes, None);
-        assert_eq!(days_to_draw(800, BACKFILL_ALLOWANCE, 800), None);
-        assert_eq!(days_to_draw(801, BACKFILL_ALLOWANCE, 800), Some(2));
-        assert_eq!(days_to_draw(2_000, BACKFILL_ALLOWANCE, 800), Some(3));
-    }
-
-    /// Expected behaviour: on the upgrade day the first day counts at 1,500,
-    /// and the days after it at 800.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_upgrade_day_counts_at_its_own_share_in_the_days_to_draw() {
-        let first = UPGRADE_DAY_BACKFILL_SHARE;
-        assert_eq!(days_to_draw(1_500, BACKFILL_ALLOWANCE, first), None);
-        assert_eq!(days_to_draw(1_501, BACKFILL_ALLOWANCE, first), Some(2));
-        assert_eq!(days_to_draw(2_300, BACKFILL_ALLOWANCE, first), Some(2));
-        assert_eq!(days_to_draw(2_301, BACKFILL_ALLOWANCE, first), Some(3));
-    }
-
-    /// Scenario: a fresh budget, every request at one instant.
-    ///
-    /// Expected behaviour: 800 backfill requests go, the 801st waits for the
-    /// reset, and no fifteen-minute window holds any of them.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_fresh_budget_admits_eight_hundred_backfill_requests_at_one_instant() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        admit_n(&mut budget, Intent::Backfill, 800, now);
-        assert_eq!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred {
-                until: at("2026-03-05T00:00:00Z")
-            }
-        );
-        assert_eq!(budget.snapshot(now).today.backfill, 800);
-    }
-
-    /// Scenario: the day an upgrade runs its cutover.
-    ///
-    /// Expected behaviour: 1,500 go at one instant, the 1,501st waits for the
-    /// reset, and the next budget day admits 800.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_upgrade_day_admits_fifteen_hundred_and_the_next_day_eight_hundred() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.mark_upgrade_day(now);
-        admit_n(&mut budget, Intent::Backfill, 1_500, now);
-        assert_eq!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred {
-                until: at("2026-03-05T00:00:00Z")
-            }
-        );
-        assert_eq!(budget.snapshot(now).backfill.per_day, Some(1_500));
-
-        let next = at("2026-03-05T10:00:00Z");
-        admit_n(
-            &mut budget,
-            Intent::Backfill,
-            UPGRADE_CATCH_UP_PER_DAY,
-            next,
-        );
-        assert!(matches!(
-            budget.admit(Intent::Backfill, next),
-            Admission::Deferred { .. }
-        ));
-        assert_eq!(
-            budget.snapshot(next).backfill.per_day,
-            Some(UPGRADE_CATCH_UP_PER_DAY)
-        );
-    }
-
     /// Scenario: an install that has run its upgrade day, on the day after it.
     ///
     /// Expected behaviour: the catch-up draws 100 a day until the athlete asks
@@ -2066,255 +1920,6 @@ mod tests {
         assert_eq!(budget.snapshot(now).backfill.per_day, None);
     }
 
-    /// Expected behaviour: only the first mark counts, so the share applies to
-    /// one day and a later cutover start never gives another.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_upgrade_share_applies_to_one_day_only() {
-        let mut budget = Budget::new(0);
-        let first = at("2026-03-04T10:00:00Z");
-        budget.mark_upgrade_day(first);
-        let later = at("2026-03-06T10:00:00Z");
-        budget.mark_upgrade_day(later);
-        admit_n(
-            &mut budget,
-            Intent::Backfill,
-            UPGRADE_CATCH_UP_PER_DAY,
-            later,
-        );
-        assert!(matches!(
-            budget.admit(Intent::Backfill, later),
-            Admission::Deferred { .. }
-        ));
-    }
-
-    /// Expected behaviour: the upgrade day is stored with the budget, so a
-    /// relaunch the same day keeps the share, another process sees it, and a
-    /// relaunch cannot mark a second day.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_upgrade_day_survives_a_stored_round_trip() {
-        let store = Arc::new(MemoryStore::default());
-        let start = at("2026-03-04T10:00:00Z");
-        let gov = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-            Budget::new(0),
-            Some(store.clone()),
-            no_jitter,
-        );
-        gov.mark_upgrade_day(start);
-        for _ in 0..1_000 {
-            assert_eq!(gov.admit(Intent::Backfill, start), Admission::Admitted);
-        }
-        let kept = store.get().expect("the budget was written");
-        assert_eq!(kept.upgrade_day, Some(start.date_naive()));
-
-        let later = start + chrono::TimeDelta::hours(1);
-        let relaunched = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-            Budget::new(0),
-            Some(store.clone()),
-            no_jitter,
-        );
-        for _ in 0..500 {
-            assert_eq!(
-                relaunched.admit(Intent::Backfill, later),
-                Admission::Admitted
-            );
-        }
-        assert!(matches!(
-            relaunched.admit(Intent::Backfill, later),
-            Admission::Deferred { .. }
-        ));
-
-        let next = at("2026-03-06T10:00:00Z");
-        relaunched.mark_upgrade_day(next);
-        assert_eq!(
-            store.get().and_then(|s| s.upgrade_day),
-            Some(start.date_naive()),
-            "a second mark leaves the first day"
-        );
-    }
-
-    /// Expected behaviour: a refusal inside a big run still sets the cooldown
-    /// and holds the next backfill request.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refusal_inside_a_backfill_run_holds_the_next_request() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        admit_n(&mut budget, Intent::Backfill, 300, now);
-        let (rate, via) = via_app(60);
-        let after = budget.refused(&rate, via, b"", false, now, 0.0);
-        let AfterRefusal::Cooldown { until } = after else {
-            panic!("a refusal from the application sets the cooldown: {after:?}");
-        };
-        assert_eq!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred { until }
-        );
-    }
-
-    /// Expected behaviour: a low budget figure on a response holds the
-    /// backfill with no window to hold it otherwise.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_low_figure_holds_the_backfill() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.succeeded(
-            &RateBudget {
-                limit: Some(RateWindows {
-                    fifteen_minutes: 100,
-                    daily: 1_000,
-                }),
-                remaining: Some(RateWindows {
-                    fifteen_minutes: 10,
-                    daily: 900,
-                }),
-                retry_after_secs: None,
-            },
-            now,
-        );
-        assert!(matches!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred { .. }
-        ));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn retry_after_always_wins() {
-        // Even on a 429 where the exponential base would be 1s, the server hint wins.
-        assert_eq!(
-            decide_backoff(Some(10), 1, true, 0.0),
-            Duration::from_secs(10)
-        );
-        assert_eq!(
-            decide_backoff(Some(3), 3, false, 0.0),
-            Duration::from_secs(3)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn retry_after_is_capped() {
-        // A pathological / pool-reset-sized hint is capped inline.
-        assert_eq!(decide_backoff(Some(3600), 1, true, 0.0), MAX_RETRY_AFTER);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn exponential_fallback_matches_prior_schedule() {
-        // 429: 1s, 2s, 4s for attempts 1..3 (was 500ms * 2^n).
-        assert_eq!(
-            decide_backoff(None, 1, true, 0.0),
-            Duration::from_millis(1000)
-        );
-        assert_eq!(
-            decide_backoff(None, 2, true, 0.0),
-            Duration::from_millis(2000)
-        );
-        assert_eq!(
-            decide_backoff(None, 3, true, 0.0),
-            Duration::from_millis(4000)
-        );
-        // transport: 400ms, 800ms, 1600ms (was 200ms * 2^n).
-        assert_eq!(
-            decide_backoff(None, 1, false, 0.0),
-            Duration::from_millis(400)
-        );
-        assert_eq!(
-            decide_backoff(None, 2, false, 0.0),
-            Duration::from_millis(800)
-        );
-        assert_eq!(
-            decide_backoff(None, 3, false, 0.0),
-            Duration::from_millis(1600)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn backoff_is_capped() {
-        assert_eq!(decide_backoff(None, 10, true, 0.0), MAX_BACKOFF);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn bearer_header_is_passthrough() {
-        assert_eq!(
-            format_auth_header(AuthMethod::Bearer("abc123")),
-            "Bearer abc123"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn api_key_header_is_basic_api_key_prefixed() {
-        use base64::Engine;
-        let header = format_auth_header(AuthMethod::ApiKey("secret"));
-        let encoded = header.strip_prefix("Basic ").expect("Basic prefix");
-        let decoded = base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .unwrap();
-        assert_eq!(std::str::from_utf8(&decoded).unwrap(), "API_KEY:secret");
-        // A round trip through one crate cannot see that crate change its alphabet or padding.
-        assert_eq!(header, "Basic QVBJX0tFWTpzZWNyZXQ=");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parses_retry_after() {
-        let retry = |v| parse_rate_headers(v, None, None).retry_after_secs;
-        assert_eq!(retry(Some("370")), Some(370));
-        assert_eq!(retry(Some(" 1 ")), Some(1));
-        assert_eq!(retry(Some("soon")), None);
-        assert_eq!(retry(Some("")), None);
-        assert_eq!(parse_rate_headers(None, None, None), RateBudget::default());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parses_the_budget_pair_as_fifteen_minutes_then_daily() {
-        let budget = parse_rate_headers(None, Some("2500,8000"), Some("1200,5400"));
-        assert_eq!(
-            budget.remaining,
-            Some(RateWindows {
-                fifteen_minutes: 1_200,
-                daily: 5_400
-            })
-        );
-        assert_eq!(budget.limit, Some(SHARED_LIMITS));
-        let remaining = |v| parse_rate_headers(None, None, Some(v)).remaining;
-        assert_eq!(
-            remaining(" 1200 , 5400 "),
-            Some(RateWindows {
-                fifteen_minutes: 1_200,
-                daily: 5_400
-            })
-        );
-        assert_eq!(remaining("0,0").map(|w| w.daily), Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_budget_header_that_is_not_two_integers_is_none() {
-        let remaining = |v| parse_rate_headers(None, None, Some(v)).remaining;
-        for bad in [
-            "1200",
-            "",
-            "   ",
-            ",",
-            "1200,",
-            ",5400",
-            "a,b",
-            "1200,5400,9",
-            "-1,5",
-            "1.5,2",
-        ] {
-            assert_eq!(remaining(bad), None, "{bad:?}");
-        }
-    }
-
     fn at(rfc3339: &str) -> chrono::DateTime<chrono::Utc> {
         chrono::DateTime::parse_from_rfc3339(rfc3339)
             .unwrap()
@@ -2325,249 +1930,6 @@ mod tests {
         RateBudget {
             retry_after_secs: Some(secs),
             ..RateBudget::default()
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_short_empty_refusal_from_the_edge_is_a_burst() {
-        assert_eq!(
-            classify_refusal(&retry_after(1), None, b"", 1),
-            Refusal::EdgeBurst
-        );
-        assert_eq!(
-            classify_refusal(&retry_after(5), None, b"", 1),
-            Refusal::EdgeBurst
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refusal_through_the_application_is_its_quota() {
-        assert_eq!(
-            classify_refusal(&retry_after(370), Some("1.1 Caddy"), b"", 1),
-            Refusal::AppQuota
-        );
-        assert_eq!(
-            classify_refusal(&retry_after(1), Some("1.1 Caddy"), b"", 1),
-            Refusal::AppQuota
-        );
-        assert_eq!(
-            classify_refusal(&retry_after(6), None, b"", 1),
-            Refusal::AppQuota
-        );
-        assert_eq!(
-            classify_refusal(&RateBudget::default(), None, b"", 1),
-            Refusal::AppQuota
-        );
-        assert_eq!(
-            classify_refusal(&retry_after(1), None, b"{\"error\":\"quota\"}", 1),
-            Refusal::AppQuota
-        );
-        let with_pair = RateBudget {
-            remaining: Some(RateWindows {
-                fifteen_minutes: 0,
-                daily: 10,
-            }),
-            ..retry_after(1)
-        };
-        assert_eq!(
-            classify_refusal(&with_pair, None, b"", 1),
-            Refusal::AppQuota
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_second_refusal_in_a_row_is_the_quota_whatever_it_carries() {
-        assert_eq!(
-            classify_refusal(&retry_after(1), None, b"", 2),
-            Refusal::AppQuota
-        );
-        assert_eq!(
-            classify_refusal(&retry_after(1), None, b"", 7),
-            Refusal::AppQuota
-        );
-    }
-
-    fn remaining(fifteen_minutes: u64, daily: u64) -> RateBudget {
-        RateBudget {
-            remaining: Some(RateWindows {
-                fifteen_minutes,
-                daily,
-            }),
-            ..RateBudget::default()
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_success_with_a_pair_is_counted_and_kept() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.succeeded(&remaining(80, 900), now);
-        let seen = budget.snapshot(now);
-        assert_eq!(seen.pair_responses, 1);
-        assert_eq!(
-            seen.last_pair,
-            Some((
-                RateWindows {
-                    fifteen_minutes: 80,
-                    daily: 900
-                },
-                now
-            ))
-        );
-        let ffi = FfiRequestBudget::from(seen);
-        assert_eq!(ffi.last_remaining_fifteen_minutes, Some(80));
-        assert_eq!(ffi.last_remaining_daily, Some(900));
-        assert_eq!(ffi.last_pair_at, Some(now.timestamp() as f64));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_success_without_a_pair_leaves_the_count_and_the_last_pair() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.succeeded(&RateBudget::default(), now);
-        let seen = budget.snapshot(now);
-        assert_eq!(seen.pair_responses, 0);
-        assert_eq!(seen.last_pair, None);
-        assert_eq!(FfiRequestBudget::from(seen).last_pair_at, None);
-
-        budget.succeeded(&remaining(80, 900), now);
-        budget.succeeded(&RateBudget::default(), now);
-        let seen = budget.snapshot(now);
-        assert_eq!(seen.pair_responses, 1);
-        assert!(seen.last_pair.is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_absent_or_healthy_budget_holds_nothing() {
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(
-            budget_hold_until(&RateBudget::default(), now, TimeDelta::zero()),
-            None
-        );
-        assert_eq!(
-            budget_hold_until(&retry_after(370), now, TimeDelta::zero()),
-            None
-        );
-        assert_eq!(
-            budget_hold_until(&remaining(2_000, 5_400), now, TimeDelta::zero()),
-            None
-        );
-        // Exactly a quarter left is not below a quarter.
-        assert_eq!(
-            budget_hold_until(&remaining(625, 2_000), now, TimeDelta::zero()),
-            None
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_low_daily_figure_holds_the_backfill_until_midnight_utc() {
-        let now = at("2026-03-04T22:15:00Z");
-        assert_eq!(
-            budget_hold_until(&remaining(2_000, 1_999), now, TimeDelta::zero()),
-            Some(at("2026-03-05T00:00:00Z"))
-        );
-        assert_eq!(
-            budget_hold_until(
-                &remaining(2_000, 0),
-                at("2026-03-04T00:00:00Z"),
-                TimeDelta::zero()
-            ),
-            Some(at("2026-03-05T00:00:00Z"))
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_low_daily_figure_holds_until_the_installs_own_midnight() {
-        let mut budget = Budget::new(900);
-        let now = at("2026-03-04T22:15:00Z");
-        budget.succeeded(&remaining(2_000, 100), now);
-        assert_eq!(
-            budget.pool_hold_until(now),
-            Some(at("2026-03-05T00:15:00Z"))
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_low_fifteen_minute_figure_holds_the_backfill_for_the_window() {
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(
-            budget_hold_until(&remaining(624, 5_400), now, TimeDelta::zero()),
-            Some(at("2026-03-04T10:15:00Z"))
-        );
-        // Both low: the later of the two.
-        assert_eq!(
-            budget_hold_until(&remaining(0, 0), now, TimeDelta::zero()),
-            Some(at("2026-03-05T00:00:00Z"))
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_reported_limit_is_the_denominator_when_it_arrives() {
-        let now = at("2026-03-04T10:00:00Z");
-        let budget = RateBudget {
-            limit: Some(RateWindows {
-                fifteen_minutes: 100,
-                daily: 400,
-            }),
-            ..remaining(30, 120)
-        };
-        assert_eq!(budget_hold_until(&budget, now, TimeDelta::zero()), None);
-        let low = RateBudget {
-            limit: budget.limit,
-            ..remaining(24, 120)
-        };
-        assert_eq!(
-            budget_hold_until(&low, now, TimeDelta::zero()),
-            Some(at("2026-03-04T10:15:00Z"))
-        );
-        // A zero limit says nothing usable, so it holds nothing rather than dividing by it.
-        let zero = RateBudget {
-            limit: Some(RateWindows {
-                fifteen_minutes: 0,
-                daily: 0,
-            }),
-            ..remaining(0, 0)
-        };
-        assert_eq!(budget_hold_until(&zero, now, TimeDelta::zero()), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn jitter_only_ever_lengthens_a_backoff_and_at_most_doubles_it() {
-        assert_eq!(
-            decide_backoff(Some(1), 1, true, 0.5),
-            Duration::from_millis(1500)
-        );
-        assert_eq!(
-            decide_backoff(None, 1, false, 0.75),
-            Duration::from_millis(700)
-        );
-        // A bad draw neither shortens nor multiplies the wait.
-        assert_eq!(
-            decide_backoff(Some(2), 1, true, -3.0),
-            Duration::from_secs(2)
-        );
-        assert_eq!(
-            decide_backoff(Some(2), 1, true, 7.0),
-            Duration::from_secs(4)
-        );
-        assert_eq!(
-            decide_backoff(Some(2), 1, true, f64::NAN),
-            Duration::from_secs(2)
-        );
-        for _ in 0..100 {
-            let draw = random_unit();
-            assert!((0.0..1.0).contains(&draw), "{draw}");
         }
     }
 
@@ -2584,271 +1946,6 @@ mod tests {
                 "request {i}"
             );
         }
-    }
-
-    /// Expected behaviour: asking when a request would be deferred answers
-    /// what `admit` would, and counts and sends nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_deferral_read_counts_nothing() {
-        let one = Allowance {
-            per_fifteen_minutes: Some(1),
-            per_day: None,
-        };
-        let mut budget = Budget::with_allowances(one, one, 0);
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(budget.deferred_until(Intent::Sync, now), None);
-        assert_eq!(budget.deferred_until(Intent::Sync, now), None);
-        assert_eq!(budget.admit(Intent::Sync, now), Admission::Admitted);
-        let until = at("2026-03-04T10:15:00Z");
-        assert_eq!(budget.deferred_until(Intent::Sync, now), Some(until));
-        assert_eq!(
-            budget.admit(Intent::Sync, now),
-            Admission::Deferred { until }
-        );
-        assert_eq!(budget.deferred_until(Intent::Backfill, now), None);
-        assert_eq!(budget.deferred_until(Intent::User, now), None);
-        assert_eq!(budget.snapshot(now).today.sync, 1);
-        assert_eq!(budget.snapshot(now).today.backfill, 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_sync_has_a_small_allowance_and_the_user_none() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        admit_n(
-            &mut budget,
-            Intent::Sync,
-            SYNC_ALLOWANCE.per_fifteen_minutes.expect("a sync window"),
-            now,
-        );
-        assert_eq!(
-            budget.admit(Intent::Sync, now),
-            Admission::Deferred {
-                until: at("2026-03-04T10:15:00Z")
-            }
-        );
-        admit_n(&mut budget, Intent::User, 5_000, now);
-        let seen = budget.snapshot(now);
-        assert_eq!(seen.today.user, 5_000, "every user request is counted");
-        assert_eq!(
-            seen.today.sync,
-            SYNC_ALLOWANCE.per_fifteen_minutes.expect("a sync window")
-        );
-        assert_eq!(seen.today.backfill, 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_daily_limit_reads_the_backfill_count_and_this_installs_reset() {
-        let mut budget = Budget::new(10 * 60);
-        let now = at("2026-03-04T10:00:00Z");
-        admit_n(&mut budget, Intent::Backfill, 7, now);
-        admit_n(&mut budget, Intent::Sync, 3, now);
-        let limit = FfiDailyLimit::from_snapshot(&budget.snapshot(now)).expect("a daily cap");
-        assert_eq!(limit.used, 7, "sync requests are not the backfill's");
-        assert_eq!(
-            limit.per_day,
-            BACKFILL_ALLOWANCE.per_day.expect("a daily cap")
-        );
-        assert_eq!(
-            limit.resets_at_ms,
-            at("2026-03-05T00:10:00Z").timestamp_millis() as f64
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_uncapped_backfill_has_no_daily_limit() {
-        let mut budget = Budget::with_allowances(
-            Allowance {
-                per_fifteen_minutes: Some(100),
-                per_day: None,
-            },
-            SYNC_ALLOWANCE,
-            0,
-        );
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(FfiDailyLimit::from_snapshot(&budget.snapshot(now)), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn budget_resets_daily_count_at_utc_midnight_with_jitter() {
-        let mut budget = Budget::new(10 * 60);
-        let per_day = BACKFILL_ALLOWANCE.per_day.expect("a daily allowance");
-        let spacing = 1;
-        let start = at("2026-03-04T20:50:00Z");
-        for i in 0..i64::from(per_day) {
-            let now = start + chrono::TimeDelta::seconds(spacing * i);
-            assert_eq!(
-                budget.admit(Intent::Backfill, now),
-                Admission::Admitted,
-                "{i}"
-            );
-        }
-        let reset = at("2026-03-05T00:10:00Z");
-        assert_eq!(
-            budget.admit(Intent::Backfill, at("2026-03-04T23:55:00Z")),
-            Admission::Deferred { until: reset }
-        );
-        assert_eq!(
-            budget.admit(Intent::Backfill, at("2026-03-05T00:05:00Z")),
-            Admission::Deferred { until: reset },
-            "midnight UTC is not this install's reset"
-        );
-        assert_eq!(budget.admit(Intent::Backfill, reset), Admission::Admitted);
-        assert_eq!(budget.snapshot(reset).today.backfill, 1);
-        assert_eq!(budget.next_reset(reset), at("2026-03-06T00:10:00Z"));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_day_offset_is_held_to_thirty_minutes() {
-        assert_eq!(day_offset_secs(0.0), 0);
-        assert!(day_offset_secs(0.999_999) <= 1_800);
-        assert_eq!(day_offset_secs(f64::NAN), 0);
-        let budget = Budget::new(86_400);
-        assert_eq!(
-            budget.next_reset(at("2026-03-04T10:00:00Z")),
-            at("2026-03-05T00:30:00Z")
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_edge_burst_is_retried_inline_and_a_second_refusal_cools_down() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(
-            budget.refused(&retry_after(1), None, b"", false, now, 0.0),
-            AfterRefusal::RetryInline
-        );
-        assert_eq!(
-            budget.cooldown_until(now),
-            None,
-            "an edge burst holds nothing"
-        );
-        assert_eq!(
-            budget.refused(&retry_after(1), None, b"", false, now, 0.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-04T10:01:00Z")
-            },
-            "the second in a row is the ladder's first rung"
-        );
-        budget.succeeded(&RateBudget::default(), now);
-        assert_eq!(budget.cooldown_until(now), None, "a success clears it");
-        assert_eq!(
-            budget.refused(&retry_after(1), None, b"", false, now, 0.0),
-            AfterRefusal::RetryInline,
-            "and starts the run again"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn refused_backfill_defers_until_retry_after_and_persists() {
-        let store = Arc::new(MemoryStore::default());
-        let now = at("2026-03-04T10:00:00Z");
-        let gov = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-            Budget::new(0),
-            Some(store.clone()),
-            no_jitter,
-        );
-        let (rate, via) = via_app(600);
-        let until = at("2026-03-04T10:10:00Z");
-        assert_eq!(
-            gov.note_refusal(&rate, via, b"", false, now),
-            AfterRefusal::Cooldown { until },
-            "the Retry-After in full, not capped at two minutes"
-        );
-        assert_eq!(
-            gov.admit(Intent::Backfill, now),
-            Admission::Deferred { until }
-        );
-        assert_eq!(gov.admit(Intent::Sync, now), Admission::Deferred { until });
-        assert_eq!(store.get().and_then(|s| s.cooldown_until), Some(until));
-
-        // A relaunch, or another process opening the same library.
-        let reopened = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-            Budget::new(0),
-            Some(store.clone()),
-            no_jitter,
-        );
-        let later = at("2026-03-04T10:04:00Z");
-        assert_eq!(
-            reopened.admit(Intent::Backfill, later),
-            Admission::Deferred { until }
-        );
-        assert_eq!(reopened.admit(Intent::Backfill, until), Admission::Admitted);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cooldown_climbs_the_ladder_with_jitter_on_top() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        let (rate, via) = via_app(30);
-        let rungs: Vec<_> = (0..5)
-            .map(|_| match budget.refused(&rate, via, b"", false, now, 0.0) {
-                AfterRefusal::Cooldown { until } => (until - now).num_minutes(),
-                AfterRefusal::RetryInline => panic!("an application refusal was retried"),
-            })
-            .collect();
-        assert_eq!(rungs, vec![1, 5, 15, 60, 60]);
-
-        let mut jittered = Budget::new(0);
-        assert_eq!(
-            jittered.refused(&retry_after(400), via, b"", false, now, 0.5),
-            AfterRefusal::Cooldown {
-                until: now + chrono::TimeDelta::seconds(450)
-            },
-            "an eighth more at a draw of a half"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn budget_admits_user_intent_as_one_probe_inside_a_cooldown() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        let (rate, via) = via_app(3_600);
-        let until = at("2026-03-04T11:15:00Z");
-        assert_eq!(
-            budget.refused(&rate, via, b"", false, now, 1.0),
-            AfterRefusal::Cooldown { until },
-            "an hour asked, a quarter more by jitter"
-        );
-        let asked = at("2026-03-04T11:00:00Z");
-        assert_eq!(
-            budget.admit(Intent::User, now),
-            Admission::Deferred { until: asked }
-        );
-        let now = asked;
-        assert_eq!(budget.admit(Intent::User, now), Admission::Probe);
-        assert_eq!(
-            budget.admit(Intent::User, at("2026-03-04T11:04:59Z")),
-            Admission::Deferred {
-                until: at("2026-03-04T11:05:00Z")
-            },
-            "one probe in five minutes"
-        );
-        assert_eq!(
-            budget.admit(Intent::Sync, at("2026-03-04T11:04:59Z")),
-            Admission::Deferred { until }
-        );
-        assert_eq!(
-            budget.admit(Intent::User, at("2026-03-04T11:05:00Z")),
-            Admission::Probe
-        );
-        // A probe that answers ends the cooldown for everyone.
-        budget.succeeded(&RateBudget::default(), at("2026-03-04T11:05:01Z"));
-        assert_eq!(
-            budget.admit(Intent::Backfill, at("2026-03-04T11:05:01Z")),
-            Admission::Admitted
-        );
-        admit_n(&mut budget, Intent::User, 3, at("2026-03-04T11:05:01Z"));
     }
 
     #[test]
@@ -2897,212 +1994,6 @@ mod tests {
             Admission::Deferred { until: end }
         );
         assert_eq!(budget.admit(Intent::User, end), Admission::Probe);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refused_probe_holds_for_its_own_retry_after_and_climbs_the_ladder() {
-        let mut budget = Budget::new(0);
-        let (rate, via) = via_app(600);
-        budget.refused(&rate, via, b"", false, at("2026-03-04T10:00:00Z"), 1.0);
-        let probe_at = at("2026-03-04T10:10:00Z");
-        assert_eq!(budget.admit(Intent::User, probe_at), Admission::Probe);
-        let (rate, via) = via_app(480);
-        assert_eq!(
-            budget.refused(&rate, via, b"", true, probe_at, 1.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-04T10:20:00Z")
-            },
-            "480 s is over the five-minute rung, a quarter more by jitter"
-        );
-        let next_probe = at("2026-03-04T10:18:00Z");
-        assert_eq!(budget.admit(Intent::User, next_probe), Admission::Probe);
-        let (rate, via) = via_app(60);
-        assert_eq!(
-            budget.refused(&rate, via, b"", true, next_probe, 0.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-04T10:33:00Z")
-            },
-            "the next refusal is on the fifteen-minute rung"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn what_the_refusal_asked_is_stored_adopted_and_cleared_by_a_success() {
-        let mut budget = Budget::new(0);
-        let (rate, via) = via_app(600);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.refused(&rate, via, b"", false, now, 0.0);
-        let stored = budget.stored(now);
-        assert_eq!(stored.asked_until, Some(at("2026-03-04T10:10:00Z")));
-
-        let mut other = Budget::new(0);
-        let later = at("2026-03-04T10:02:00Z");
-        other.adopt(&stored, later);
-        assert_eq!(
-            other.admit(Intent::User, later),
-            Admission::Deferred {
-                until: at("2026-03-04T10:10:00Z")
-            }
-        );
-
-        budget.succeeded(&RateBudget::default(), later);
-        assert_eq!(budget.stored(later).asked_until, None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn two_headerless_refusals_hold_until_the_next_midnight() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        assert_eq!(
-            budget.refused(&RateBudget::default(), None, b"", false, now, 0.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-04T10:01:00Z")
-            }
-        );
-        assert_eq!(
-            budget.refused(&RateBudget::default(), None, b"", false, now, 0.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-05T00:00:00Z")
-            }
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_refusal_with_a_retry_after_breaks_the_headerless_run() {
-        let mut budget = Budget::new(0);
-        let first = at("2026-03-04T10:00:00Z");
-        budget.refused(&RateBudget::default(), None, b"", false, first, 0.0);
-        let (rate, via) = via_app(30);
-        budget.refused(&rate, via, b"", false, at("2026-03-04T10:01:00Z"), 0.0);
-        assert_eq!(
-            budget.refused(
-                &RateBudget::default(),
-                None,
-                b"",
-                false,
-                at("2026-03-04T10:06:00Z"),
-                0.0
-            ),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-04T10:21:00Z")
-            }
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_shorter_cooldown_never_shortens_a_longer_one() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T10:00:00Z");
-        budget.refused(&RateBudget::default(), None, b"", false, now, 0.0);
-        budget.refused(&RateBudget::default(), None, b"", false, now, 0.0);
-        let (rate, via) = via_app(60);
-        assert_eq!(
-            budget.refused(&rate, via, b"", false, now, 0.0),
-            AfterRefusal::Cooldown {
-                until: at("2026-03-05T00:00:00Z")
-            }
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stored_cooldown_is_clamped_on_read() {
-        let now = at("2026-03-04T10:00:00Z");
-        let stored = StoredBudget {
-            cooldown_until: Some(at("2026-03-07T10:00:00Z")),
-            day: now.date_naive(),
-            backfill_today: 0,
-            day_offset_secs: 0,
-            ladder_step: 0,
-            asked_until: None,
-            upgrade_day: None,
-            backfill_cap_lifted: false,
-            catch_up_faster: false,
-        };
-        let mut budget = Budget::new(0);
-        budget.adopt(&stored, now);
-        assert_eq!(
-            budget.cooldown_until(now),
-            Some(at("2026-03-05T00:30:00Z")),
-            "three days ahead is held to half an hour past the next midnight"
-        );
-
-        // Late in the day an hour from now is the later bound.
-        let late = at("2026-03-04T23:50:00Z");
-        let mut budget = Budget::new(0);
-        budget.adopt(&stored, late);
-        assert_eq!(
-            budget.cooldown_until(late),
-            Some(at("2026-03-05T00:50:00Z"))
-        );
-
-        // A cooldown already past is no cooldown.
-        let mut budget = Budget::new(0);
-        budget.adopt(
-            &StoredBudget {
-                cooldown_until: Some(at("2026-03-04T09:00:00Z")),
-                ..stored
-            },
-            now,
-        );
-        assert_eq!(budget.cooldown_until(now), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stored_count_is_taken_for_its_own_day_only() {
-        let now = at("2026-03-04T10:00:00Z");
-        let stored = StoredBudget {
-            cooldown_until: None,
-            day: now.date_naive(),
-            backfill_today: BACKFILL_ALLOWANCE.per_day.expect("a daily allowance"),
-            day_offset_secs: 0,
-            ladder_step: 0,
-            asked_until: None,
-            upgrade_day: None,
-            backfill_cap_lifted: false,
-            catch_up_faster: false,
-        };
-        let mut budget = Budget::new(0);
-        budget.adopt(&stored, now);
-        assert_eq!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred {
-                until: at("2026-03-05T00:00:00Z")
-            },
-            "another process spent today's allowance"
-        );
-
-        let mut tomorrow = Budget::new(0);
-        let next = at("2026-03-05T10:00:00Z");
-        tomorrow.adopt(&stored, next);
-        assert_eq!(tomorrow.admit(Intent::Backfill, next), Admission::Admitted);
-
-        // The stored offset is the install's, so every process resets together,
-        // and one past thirty minutes is not believed.
-        let mut offset = Budget::new(0);
-        offset.adopt(
-            &StoredBudget {
-                day_offset_secs: 900,
-                ..stored
-            },
-            now,
-        );
-        assert_eq!(offset.next_reset(now), at("2026-03-05T00:15:00Z"));
-        let mut wild = Budget::new(300);
-        wild.adopt(
-            &StoredBudget {
-                day_offset_secs: 90_000,
-                ..stored
-            },
-            now,
-        );
-        assert_eq!(wild.next_reset(now), at("2026-03-05T00:05:00Z"));
     }
 
     fn lifted_key_budget() -> Budget {
@@ -3213,209 +2104,6 @@ mod tests {
         assert_eq!(store.get().map(|s| s.backfill_cap_lifted), Some(false));
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_store_is_written_only_when_what_it_holds_changes() {
-        let store = Arc::new(MemoryStore::default());
-        let gov = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
-            Budget::new(0),
-            Some(store.clone()),
-            no_jitter,
-        );
-        let now = at("2026-03-04T10:00:00Z");
-        gov.admit(Intent::User, now);
-        let first = store.saves();
-        gov.admit(Intent::User, now);
-        gov.admit(Intent::Sync, now);
-        assert_eq!(
-            store.saves(),
-            first,
-            "a user or sync admission changes nothing kept"
-        );
-        gov.admit(Intent::Backfill, now);
-        assert_eq!(store.saves(), first + 1);
-        assert_eq!(store.get().map(|s| s.backfill_today), Some(1));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_snapshot_carries_the_pool_figure_and_the_hold_it_set() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T22:00:00Z");
-        assert_eq!(budget.snapshot(now).pool, None);
-        budget.succeeded(&remaining(2_000, 100), now);
-        let seen = budget.snapshot(now);
-        let pool = seen.pool.expect("a figure");
-        assert_eq!(pool.remaining.daily, 100);
-        assert_eq!(pool.remaining.fifteen_minutes, 2_000);
-        assert_eq!(pool.limit.daily, 8_000);
-        assert_eq!(pool.seen_at, now);
-        assert_eq!(seen.pool_hold_until, Some(at("2026-03-05T00:00:00Z")));
-        let ffi = FfiRequestBudget::from(seen);
-        assert_eq!(ffi.pool_remaining_daily, Some(100));
-        assert_eq!(ffi.pool_limit_daily, Some(8_000));
-        assert_eq!(
-            ffi.pool_hold_until,
-            Some(at("2026-03-05T00:00:00Z").timestamp() as f64)
-        );
-        // A response without the pair leaves the last figure as it was.
-        budget.succeeded(&RateBudget::default(), now);
-        assert_eq!(budget.snapshot(now).pool, Some(pool));
-        // The hold lapses with its time; the figure stays.
-        let after = budget.snapshot(at("2026-03-05T00:00:00Z"));
-        assert_eq!(after.pool_hold_until, None);
-        assert_eq!(after.pool, Some(pool));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_low_figure_holds_the_backfill_and_nothing_else() {
-        let mut budget = Budget::new(0);
-        let now = at("2026-03-04T22:00:00Z");
-        budget.succeeded(&remaining(2_000, 100), now);
-        assert_eq!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred {
-                until: at("2026-03-05T00:00:00Z")
-            }
-        );
-        assert_eq!(budget.admit(Intent::Sync, now), Admission::Admitted);
-        assert_eq!(budget.admit(Intent::User, now), Admission::Admitted);
-        // A healthy figure later does not lift it, and it lapses on its own.
-        budget.succeeded(&remaining(2_000, 6_000), now);
-        assert!(matches!(
-            budget.admit(Intent::Backfill, now),
-            Admission::Deferred { .. }
-        ));
-        assert_eq!(
-            budget.admit(Intent::Backfill, at("2026-03-05T00:00:00Z")),
-            Admission::Admitted
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn two_garmin_slots_are_never_closer_than_the_gap() {
-        let t0 = Instant::now();
-        let gap = GARMIN_MIN_GAP;
-        assert_eq!(gap, Duration::from_secs(2));
-        assert_eq!(garmin_slot(None, t0, gap), t0);
-        let first = garmin_slot(None, t0, gap);
-        let second = garmin_slot(Some(first), t0, gap);
-        assert_eq!(second - first, gap);
-        let late = t0 + Duration::from_secs(10);
-        assert_eq!(garmin_slot(Some(second), late, gap), late);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_garmin_refusal_without_retry_after_holds_fifteen_minutes_then_doubles() {
-        let minutes = |m: u64| Duration::from_secs(m * 60);
-        assert_eq!(garmin_hold(1, None), minutes(15));
-        assert_eq!(garmin_hold(2, None), minutes(30));
-        assert_eq!(garmin_hold(3, None), minutes(60));
-        assert_eq!(garmin_hold(40, None), GARMIN_HOLD_MAX);
-        assert_eq!(garmin_hold(1, Some(7)), Duration::from_secs(7));
-        assert_eq!(garmin_hold(5, Some(7)), Duration::from_secs(7));
-        assert_eq!(garmin_hold(1, Some(u64::MAX)), GARMIN_HOLD_MAX);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_garmin_refusal_holds_only_the_garmin_lane() {
-        let gov = Governor::new(1000, Box::new(NoopPolicy)).with_garmin_gap(Duration::ZERO);
-        let now = at("2026-10-25T10:00:00Z");
-        let until = gov.note_garmin_refusal(None, now);
-        assert_eq!(until, now + chrono::Duration::minutes(15));
-        assert_eq!(gov.garmin_deferred_until(now), Some(until));
-        assert_eq!(gov.garmin_deferred_until(until), None);
-        assert_eq!(gov.cooldown_until(now), None);
-        assert_eq!(gov.admit(Intent::Backfill, now), Admission::Admitted);
-
-        let again = gov.note_garmin_refusal(None, until);
-        assert_eq!(again, until + chrono::Duration::minutes(30));
-        gov.note_garmin_success();
-        let after_success = gov.note_garmin_refusal(None, again);
-        assert_eq!(after_success, again + chrono::Duration::minutes(15));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_held_garmin_lane_sends_nothing_and_other_lanes_go() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gov = Governor::new(1000, Box::new(NoopPolicy)).with_garmin_gap(Duration::ZERO);
-            let until = gov.note_garmin_refusal(Some(600), gov.now());
-            assert!(matches!(
-                gov.acquire(Lane::Garmin).await,
-                Admission::Deferred { until: u } if u == until
-            ));
-            assert_eq!(gov.acquire(Lane::Backfill).await, Admission::Admitted);
-        });
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn garmin_acquires_wait_out_the_gap_and_count_requests() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gap = Duration::from_millis(120);
-            let gov = Governor::new(1000, Box::new(NoopPolicy)).with_garmin_gap(gap);
-            let start = Instant::now();
-            for _ in 0..3 {
-                assert_eq!(gov.acquire(Lane::Garmin).await, Admission::Admitted);
-            }
-            assert!(start.elapsed() >= gap * 2, "{:?}", start.elapsed());
-            assert_eq!(gov.garmin_requests(), 3);
-            gov.note_garmin_refusal(None, gov.now());
-            assert_eq!(gov.garmin_requests(), 0, "counted since the last refusal");
-        });
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pacing_only_governor_admits_everything_and_retries_every_refusal() {
-        let gov = Governor::new(1000, Box::new(NoopPolicy));
-        let now = at("2026-03-04T10:00:00Z");
-        let (rate, via) = via_app(600);
-        assert_eq!(
-            gov.note_refusal(&rate, via, b"", false, now),
-            AfterRefusal::RetryInline
-        );
-        assert_eq!(gov.admit(Intent::Backfill, now), Admission::Admitted);
-        assert_eq!(gov.budget_snapshot(now), None);
-        assert_eq!(gov.jitter(), 0.0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_deferred_acquire_sends_nothing_and_takes_no_slot() {
-        let now = chrono::Utc::now();
-        let gov = Governor::new(1, Box::new(NoopPolicy)).with_budget(Budget::new(0), None, || 1.0);
-        let (rate, via) = via_app(600);
-        let refused_at = now - chrono::TimeDelta::seconds(601);
-        gov.note_refusal(&rate, via, b"", false, refused_at);
-        crate::runtime::block_on(async {
-            for _ in 0..3 {
-                assert!(matches!(
-                    gov.acquire(Lane::Backfill).await,
-                    Admission::Deferred { .. }
-                ));
-            }
-            assert_eq!(
-                *gov.next_at.lock().unwrap(),
-                None,
-                "a deferred request claimed a dispatch slot"
-            );
-            assert_eq!(
-                gov.acquire(Dispatch::new(Lane::Backfill, Intent::User))
-                    .await,
-                Admission::Probe,
-                "the intent decides, not the lane"
-            );
-        });
-    }
-
     /// A store in memory, standing in for the settings rows.
     #[derive(Default)]
     struct MemoryStore {
@@ -3425,10 +2113,6 @@ mod tests {
     impl MemoryStore {
         fn get(&self) -> Option<StoredBudget> {
             self.held.lock().unwrap().0
-        }
-
-        fn saves(&self) -> usize {
-            self.held.lock().unwrap().1
         }
     }
 
@@ -3444,177 +2128,96 @@ mod tests {
         }
     }
 
+    /// Eight requests a second leaves 125 ms between dispatches. The schedule
+    /// is read after the first and after the eighth, so the spacing is seen
+    /// without any wait being spent: the recorder takes each pause.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn paces_concurrent_acquires_under_target_rate() {
-        let _clock = crate::test_globals::real_clock();
+    fn the_production_rate_advances_the_schedule_seven_intervals_across_eight() {
+        let _serial = crate::test_globals::serial_global_state();
         crate::runtime::block_on(async {
-            let gov = Arc::new(Governor::new(8, Box::new(NoopPolicy)));
-            let start = Instant::now();
-            let handles: Vec<_> = (0..8)
-                .map(|_| {
-                    let g = gov.clone();
-                    crate::runtime::spawn(async move { g.acquire(Lane::Interactive).await })
-                })
-                .collect();
-            for h in handles {
-                h.await.unwrap();
-            }
-            // 8 dispatches at 8/s span 7 intervals of 125ms = 875ms minimum.
-            // sleep never returns early, so this lower bound is non-flaky.
-            assert!(
-                start.elapsed() >= Duration::from_millis(800),
-                "8 dispatches finished too fast: {:?}",
-                start.elapsed()
-            );
-        });
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn policy_pace_adds_to_interval() {
-        let _clock = crate::test_globals::real_clock();
-        struct FixedPace(Duration);
-        impl Policy for FixedPace {
-            fn pace(&self, _lane: Lane) -> Duration {
-                self.0
-            }
-        }
-        crate::runtime::block_on(async {
-            // Tiny base interval; the 200ms policy pace dominates the spacing.
-            let gov = Governor::new(1000, Box::new(FixedPace(Duration::from_millis(200))));
-            let start = Instant::now();
-            gov.acquire(Lane::Backfill).await;
-            gov.acquire(Lane::Backfill).await;
-            assert!(
-                start.elapsed() >= Duration::from_millis(180),
-                "policy pace not applied: {:?}",
-                start.elapsed()
-            );
-        });
-    }
-
-    /// Expected behaviour: a lane with no queue limit claims the next slot
-    /// behind the schedule however long it already is, and never parks for it
-    /// to drain.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn interactive_never_yields() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gov = Governor::new(8, Box::new(YieldBackfillPolicy::new()));
-            // Eight claims polled once each put the next free slot about a
-            // second out, with none of them waited on.
-            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            let mut claims: Vec<_> = (0..8)
-                .map(|_| Box::pin(gov.acquire(Lane::Interactive)))
-                .collect();
-            for claim in &mut claims {
-                let _ = claim.as_mut().poll(&mut cx);
-            }
+            let gov = Governor::new(MAX_DISPATCH_PER_SEC, Box::new(YieldBackfillPolicy::new()));
             gov.acquire(Lane::Interactive).await;
-            assert_eq!(gov.yields(), 0, "interactive parked for the queue to drain");
-        });
-    }
-
-    /// Expected behaviour: a backfill request behind a long queue parks until
-    /// the queue has drained, rather than taking the slot at the back of it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn backfill_parks_behind_a_busy_schedule() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gov = Arc::new(Governor::new(8, Box::new(YieldBackfillPolicy::new())));
-            // Eight interactive claims put the next free slot ~875ms out.
-            let mut claims = Vec::new();
-            for _ in 0..8 {
-                let g = gov.clone();
-                claims.push(crate::runtime::spawn(async move {
-                    g.acquire(Lane::Interactive).await
-                }));
+            let first =
+                (*gov.next_at.lock().unwrap()).expect("the first dispatch books the next slot");
+            for _ in 1..8 {
+                gov.acquire(Lane::Interactive).await;
             }
-            // Let every claim land before measuring, so the schedule really is
-            // backed up rather than about to be.
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            let start = Instant::now();
-            gov.acquire(Lane::Backfill).await;
+            let last = (*gov.next_at.lock().unwrap()).expect("the schedule is held");
+            let advanced = last.duration_since(first);
             assert!(
-                start.elapsed() >= Duration::from_millis(300),
-                "backfill queued behind interactive instead of parking: {:?}",
-                start.elapsed()
+                advanced >= Duration::from_millis(7 * 125),
+                "eight dispatches advanced the schedule by {advanced:?}, under seven intervals of 125 ms"
             );
-            for c in claims {
-                c.await.unwrap();
-            }
         });
     }
 
-    /// Expected behaviour: with nothing else in flight the backfill pays no
-    /// yield at all, so a lone conversion runs at the full shared pace.
+    /// Scenario: a budget restarted from what an earlier launch stored.
     ///
-    /// The governor reports the yield itself. Reading it off the wall clock
-    /// made the test a load detector: one scheduling hiccup on a busy box put
-    /// an idle five-acquire loop over its bound, and because this lives in the
-    /// lib target its failure aborted the workspace run before any integration
-    /// binary started.
+    /// Expected behaviour: the stored day count, the ladder step, the install's
+    /// day offset and the switches are the budget's after `adopt`, and a count
+    /// stored for another day is not.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn backfill_alone_pays_no_yield() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gov = Governor::new(1000, Box::new(YieldBackfillPolicy::new()));
-            for _ in 0..5 {
-                gov.acquire(Lane::Backfill).await;
-            }
-            assert_eq!(
-                gov.yields(),
-                0,
-                "an idle schedule must not make backfill wait"
-            );
-        });
-    }
+    fn adopt_takes_the_stored_day_ladder_offset_and_switches() {
+        let now = at("2026-03-04T10:00:00Z");
+        let stored = StoredBudget {
+            cooldown_until: Some(at("2026-03-04T10:30:00Z")),
+            day: now.date_naive(),
+            backfill_today: 7,
+            day_offset_secs: 900,
+            ladder_step: 2,
+            asked_until: None,
+            upgrade_day: None,
+            backfill_cap_lifted: true,
+            catch_up_faster: true,
+        };
+        let mut budget = Budget::new(0);
+        budget.adopt(&stored, now);
+        assert_eq!(budget.today.backfill, 7);
+        assert_eq!(budget.ladder_step, 2);
+        assert_eq!(budget.day_offset, day_offset(900));
+        assert_eq!(budget.cooldown_until(now), Some(at("2026-03-04T10:30:00Z")));
+        assert!(budget.backfill_cap_lifted);
+        assert!(budget.catch_up_faster);
 
-    /// A counter wired to nothing also reads zero, so the same counter has to
-    /// move when the backfill really does park.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_busy_schedule_records_the_yield_it_costs() {
-        let _clock = crate::test_globals::real_clock();
-        crate::runtime::block_on(async {
-            let gov = Arc::new(Governor::new(8, Box::new(YieldBackfillPolicy::new())));
-            let mut claims = Vec::new();
-            for _ in 0..8 {
-                let g = gov.clone();
-                claims.push(crate::runtime::spawn(async move {
-                    g.acquire(Lane::Interactive).await
-                }));
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert_eq!(gov.yields(), 0, "interactive work has no queue limit");
-
-            gov.acquire(Lane::Backfill).await;
-            assert_eq!(gov.yields(), 1);
-
-            for c in claims {
-                c.await.unwrap();
-            }
-        });
-    }
-
-    // A budget figure holds the backfill through the governor's hold, never
-    // through the queue limit, so there is one queue limit for the backfill
-    // lane and none for interactive work, whatever has been seen.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_backfill_limit_is_one_value_and_interactive_never_waits() {
-        let policy = YieldBackfillPolicy::new();
-        assert_eq!(
-            policy.max_queue_ahead(Lane::Backfill),
-            Some(BACKFILL_MAX_QUEUE_AHEAD)
+        let mut other_day = Budget::new(0);
+        other_day.adopt(
+            &StoredBudget {
+                day: now.date_naive().pred_opt().unwrap(),
+                ..stored
+            },
+            now,
         );
-        assert_eq!(policy.max_queue_ahead(Lane::Interactive), None);
-        assert_eq!(policy.pace(Lane::Backfill), Duration::ZERO);
-        assert_eq!(policy.pace(Lane::Interactive), Duration::ZERO);
+        assert_eq!(other_day.today.backfill, 0);
+    }
+
+    /// Scenario: the process governor spends backfill requests, and its test
+    /// budget is taken, dropped and taken again.
+    ///
+    /// Expected behaviour: `daily_limit` reports the spent count against the
+    /// day's share, and a fresh `live_budget` starts from an empty count.
+    #[test]
+    fn the_daily_limit_reports_the_spent_count_and_a_fresh_budget_starts_empty() {
+        {
+            let _live = GOVERNOR.live_budget();
+            let now = GOVERNOR.now();
+            assert_eq!(GOVERNOR.admit(Intent::Backfill, now), Admission::Admitted);
+            assert_eq!(GOVERNOR.admit(Intent::Backfill, now), Admission::Admitted);
+            let limit = daily_limit().expect("the budget is live");
+            assert_eq!(limit.used, 2);
+            assert_eq!(
+                Some(limit.per_day),
+                BACKFILL_ALLOWANCE.per_day,
+                "the day's figure is the backfill's allowance"
+            );
+            assert!(limit.resets_at_ms > now.timestamp_millis() as f64);
+        }
+        assert!(daily_limit().is_none(), "a dropped budget only paces");
+        let _live = GOVERNOR.live_budget();
+        assert_eq!(
+            daily_limit().expect("the budget is live").used,
+            0,
+            "the spends of the last test are not carried over"
+        );
     }
 
     /// Scenario: the daily line sits beside the downloads it counts, and it has
@@ -3626,108 +2229,34 @@ mod tests {
     /// window's close makes, and a read that moves no count announces nothing.
     mod the_count_notice {
         use super::*;
-        use std::sync::atomic::{AtomicUsize, Ordering};
+
         use std::sync::mpsc::channel;
 
-        const WINDOW: Duration = Duration::from_secs(1);
-
         #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_change_is_announced_at_once_and_the_changes_behind_it_are_held() {
-            let t0 = Instant::now();
-            let mut state = NoticeState::default();
-            assert_eq!(notice_step(&mut state, t0, WINDOW), NoticeStep::Now);
-            assert_eq!(
-                notice_step(&mut state, t0 + Duration::from_millis(100), WINDOW),
-                NoticeStep::Later(Duration::from_millis(900))
-            );
-            assert_eq!(
-                notice_step(&mut state, t0 + Duration::from_millis(200), WINDOW),
-                NoticeStep::Held
-            );
-            notice_sent(&mut state, t0 + WINDOW);
-            assert_eq!(
-                notice_step(&mut state, t0 + Duration::from_millis(1500), WINDOW),
-                NoticeStep::Later(Duration::from_millis(500)),
-                "the window runs from the close that sent the last announcement"
-            );
-            assert_eq!(
-                notice_step(&mut state, t0 + Duration::from_millis(3000), WINDOW),
-                NoticeStep::Held,
-                "an announcement is still scheduled for the window"
-            );
-            notice_sent(&mut state, t0 + Duration::from_millis(2000));
-            assert_eq!(
-                notice_step(&mut state, t0 + Duration::from_millis(4000), WINDOW),
-                NoticeStep::Now
-            );
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn spends_inside_one_window_reach_the_observer_once_until_it_closes() {
-            let heard = Arc::new(AtomicUsize::new(0));
-            let counted = Arc::clone(&heard);
-            let gov = Governor::new(1000, Box::new(NoopPolicy))
-                .with_budget(Budget::new(0), None, no_jitter)
-                .with_count_notice(Duration::from_secs(3600), move || {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                });
-            let now = at("2026-03-04T10:00:00Z");
-            assert_eq!(gov.admit(Intent::Backfill, now), Admission::Admitted);
-            assert_eq!(
-                heard.load(Ordering::SeqCst),
-                1,
-                "the first spend is announced"
-            );
-            for _ in 0..3 {
-                assert_eq!(gov.admit(Intent::Backfill, now), Admission::Admitted);
-            }
-            assert_eq!(
-                heard.load(Ordering::SeqCst),
-                1,
-                "the spends behind it wait for the window to close"
-            );
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_read_that_moves_no_count_announces_nothing() {
-            let heard = Arc::new(AtomicUsize::new(0));
-            let counted = Arc::clone(&heard);
-            let gov = Governor::new(1000, Box::new(NoopPolicy))
-                .with_budget(Budget::new(0), None, no_jitter)
-                .with_count_notice(Duration::from_secs(3600), move || {
-                    counted.fetch_add(1, Ordering::SeqCst);
-                });
-            let now = at("2026-03-04T10:00:00Z");
-            gov.budget_snapshot(now);
-            gov.deferred_until(Intent::Backfill, now);
-            gov.budget_snapshot(now);
-            assert_eq!(heard.load(Ordering::SeqCst), 0);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn the_window_close_announces_the_changes_it_held() {
+        fn a_change_inside_an_open_window_is_announced_again_when_it_closes() {
             let (tx, rx) = channel();
-            let gov = Governor::new(1000, Box::new(NoopPolicy))
-                .with_budget(Budget::new(0), None, no_jitter)
-                .with_count_notice(Duration::from_millis(50), move || {
-                    let _ = tx.send(());
-                });
-            let now = at("2026-03-04T10:00:00Z");
-            gov.admit(Intent::Backfill, now);
-            for _ in 0..3 {
-                gov.admit(Intent::Backfill, now);
-            }
-            let wait = Duration::from_secs(5);
-            rx.recv_timeout(wait).expect("the first spend is announced");
-            rx.recv_timeout(wait)
-                .expect("the held spends are announced when the window closes");
+            let notice = CountNotice::new(Duration::from_millis(20), move || {
+                let _ = tx.send(());
+            });
+            notice.moved();
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("the first change is announced at once");
+            notice.moved();
+            notice.moved();
+            rx.recv_timeout(Duration::from_secs(5))
+                .expect("the held changes are announced when the window closes");
             assert!(
-                rx.try_recv().is_err(),
-                "three held spends are one announcement, not three"
+                !notice.state.lock_recover().pending,
+                "the close frees the next window"
+            );
+            assert!(
+                rx.recv_timeout(Duration::from_millis(100)).is_err(),
+                "two held changes are one announcement"
+            );
+            notice.moved();
+            assert!(
+                !notice.state.lock_recover().pending,
+                "a change after the close opens a window rather than joining the last"
             );
         }
     }

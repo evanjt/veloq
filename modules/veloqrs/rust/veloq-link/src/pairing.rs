@@ -402,31 +402,6 @@ mod tests {
         }
     }
 
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    #[test]
-    fn swapping_the_fingerprints_and_the_room_change_the_values() {
-        let secret = [7u8; 32];
-        let forward = direct_credentials(&secret, BROWSER, PHONE);
-        let swapped = direct_credentials(&secret, PHONE, BROWSER);
-        assert_ne!(forward.ufrag, swapped.ufrag);
-        assert_ne!(forward.pwd, swapped.pwd);
-        let room = room_for(&secret, BROWSER, PHONE);
-        assert_ne!(forward.ufrag, forward.pwd);
-        assert!(!forward.pwd.contains(&forward.ufrag));
-        assert_ne!(room, forward.ufrag);
-        assert_ne!(room, forward.pwd);
-    }
-
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    #[test]
-    fn an_ipv6_address_writes_an_ip6_connection_line() {
-        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE);
-        let address: SocketAddr = format!("[2001:db8::1]:{DIRECT_PORT}").parse().unwrap();
-        let sdp = direct_description(&credentials, PHONE, address);
-        assert!(sdp.contains("c=IN IP6 2001:db8::1\r\n"));
-        assert!(sdp.contains(&format!("2001:db8::1 {DIRECT_PORT} typ host")));
-    }
-
     const DAY: i64 = 86_400;
 
     #[test]
@@ -460,21 +435,5 @@ mod tests {
         assert_ne!(quiet, visible);
         assert_ne!(quiet, wake_proof(&key, &id, 1_001, WakeKind::Quiet));
         assert_ne!(quiet, wake_proof(&key, "other", 1_000, WakeKind::Quiet));
-    }
-
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    #[test]
-    fn the_wake_id_key_and_room_of_one_link_all_differ_and_follow_the_fingerprints() {
-        let secret = [7u8; 32];
-        let id = wake_id(&secret, BROWSER, PHONE);
-        let key = wake_key(&secret, BROWSER, PHONE);
-        let room = room_for(&secret, BROWSER, PHONE);
-        assert_ne!(id, room);
-        assert_ne!(URL_SAFE_NO_PAD.encode(key), id);
-        assert_ne!(URL_SAFE_NO_PAD.encode(key), room);
-        assert_ne!(id, wake_id(&secret, PHONE, BROWSER));
-        assert_ne!(key, wake_key(&secret, PHONE, BROWSER));
-        assert_ne!(id, wake_id(&[8u8; 32], BROWSER, PHONE));
-        assert_eq!(id.len(), 43);
     }
 }

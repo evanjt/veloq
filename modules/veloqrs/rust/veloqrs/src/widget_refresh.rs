@@ -78,7 +78,7 @@ impl WidgetRefresh {
 #[derive(Debug, Clone, Copy)]
 pub enum NativeCredential<'a> {
     /// A method and a secret, as the Android worker stores them.
-    #[cfg(any(target_os = "android", test))]
+    #[cfg(target_os = "android")]
     Method {
         method: &'a str,
         secret: &'a str,
@@ -125,7 +125,7 @@ fn refresh_snapshot_within(
 /// one for the life of the process.
 fn prepare(db_path: &str, credential: NativeCredential<'_>) -> Result<(), String> {
     let (method, secret, athlete_id) = match credential {
-        #[cfg(any(target_os = "android", test))]
+        #[cfg(target_os = "android")]
         NativeCredential::Method {
             method,
             secret,

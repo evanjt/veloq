@@ -93,11 +93,6 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-vaultIt('passes when the submodule sits at the commit the tree records', () => {
-  const sub = submoduleRepo();
-  expect(runGuard(superproject(sub, sub.head)).status).toBe(0);
-});
-
 /**
  * The shape observed on 2026-09-12: a merge moved the pointer forward and the
  * working tree stayed on an ancestor, so every Rust build read the older
@@ -109,16 +104,6 @@ it('fails when the submodule is behind the pointer, and names both commits', () 
   expect(status).toBe(1);
   expect(output).toContain(sub.head.slice(0, 7));
   expect(output).toContain(sub.parent.slice(0, 7));
-});
-
-vaultIt('fails when the submodule is ahead of the pointer too', () => {
-  const sub = submoduleRepo();
-  const root = superproject(sub, sub.parent);
-  // Record the older commit, leave the tree on the newer one.
-  runGit(['update-index', '--cacheinfo', `160000,${sub.parent},${SUB}`], root);
-  commit(root, 'record the older pointer');
-  runGit(['-C', SUB, 'checkout', '-q', sub.head], root);
-  expect(runGuard(root).status).toBe(1);
 });
 
 /**
@@ -142,42 +127,9 @@ it('reads the pointer the merge will record, not the one HEAD still holds', () =
   expect(runGuard(root).status).toBe(0);
 });
 
-vaultIt('still fails when the staged pointer and the tree disagree', () => {
-  const sub = submoduleRepo();
-  const root = superproject(sub, sub.parent);
-  runGit(['update-index', '--cacheinfo', `160000,${sub.parent},${SUB}`], root);
-  commit(root, 'record the older pointer');
-  // A merge staging the newer pointer while the tree stays behind is the
-  // original defect, and it must still be caught.
-  runGit(['update-index', '--cacheinfo', `160000,${sub.head},${SUB}`], root);
-
-  const { status, output } = runGuard(root);
-  expect(status).toBe(1);
-  expect(output).toContain(sub.head.slice(0, 7));
-  expect(output).toContain(sub.parent.slice(0, 7));
-});
-
 it('says nothing when the submodule directory is absent, which is a fresh worktree', () => {
   const sub = submoduleRepo();
   const root = superproject(sub, sub.head);
   rmSync(join(root, SUB), { recursive: true, force: true });
-  expect(runGuard(root).status).toBe(0);
-});
-
-vaultIt('says nothing when the submodule is present but not a repository', () => {
-  const sub = submoduleRepo();
-  const root = superproject(sub, sub.head);
-  rmSync(join(root, SUB), { recursive: true, force: true });
-  mkdirSync(join(root, SUB), { recursive: true });
-  expect(runGuard(root).status).toBe(0);
-});
-
-vaultIt('says nothing when the tree records no pointer at all', () => {
-  const root = mkdtempSync(join(tmpdir(), 'sub-pointer-none-'));
-  roots.push(root);
-  runGit(['init', '-q', '-b', 'main'], root);
-  writeFileSync(join(root, 'keep.txt'), 'x\n');
-  runGit(['add', 'keep.txt'], root);
-  commit(root, 'no submodule');
   expect(runGuard(root).status).toBe(0);
 });

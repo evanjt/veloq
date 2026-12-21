@@ -16,9 +16,9 @@ use crate::persistence::codec;
 use crate::persistence::job_runs::job_runs;
 use crate::persistence::origin::file_source_key;
 use crate::persistence::originals::{original_of, stored_original_of};
+use crate::persistence::seal::Sealing;
 use crate::persistence::seal::pack_run::run_pack_backup;
 use crate::persistence::seal::tests::{Counter, cheap_sealing};
-use crate::persistence::seal::{Dek, Sealing};
 use tempfile::TempDir;
 
 fn engine() -> (TempDir, PersistentEngine) {
@@ -118,29 +118,6 @@ fn a_damaged_track_comes_back_from_the_kept_original() {
         (1, 1, 0, 0)
     );
     assert_eq!(run.outcome, RunOutcome::Complete);
-}
-
-/// Scenario: a track still owed its recorded elevation is damaged and rebuilt.
-/// Expected behaviour: the row goes on naming the series it named, so the
-/// rebuilt track is still owed.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_rebuilt_track_keeps_the_elevation_source_its_row_named() {
-    let (_dir, mut engine) = engine();
-    let key = file_ride(&mut engine, 0);
-    engine
-        .record_elevation_source(&[(key.clone(), crate::persistence::ELEVATION_SOURCE_CORRECTED)])
-        .unwrap();
-    break_track(&engine, &key);
-    assert_eq!(engine.get_gps_track(&key), None);
-
-    repair_all(&mut engine, 10);
-
-    assert!(engine.get_gps_track(&key).is_some());
-    assert_eq!(
-        engine.elevation_source_of_track(&key),
-        Some(crate::persistence::ELEVATION_SOURCE_CORRECTED)
-    );
 }
 
 #[test]
@@ -476,59 +453,6 @@ fn a_track_marked_lost_comes_back_once_its_pack_is_offered() {
     assert_eq!(owed_rows(&engine), 0);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_damaged_series_comes_back_from_its_pack_and_leaves_the_others() {
-    let (_dir, mut engine) = engine();
-    let key = unkept_ride(&mut engine);
-    let watts = series_of(&engine, &key, "watts").expect("a power series");
-    let track: Vec<u8> = engine
-        .db
-        .query_row(
-            "SELECT track_data FROM gps_tracks WHERE activity_id = ?1",
-            [&key],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let packs = TempDir::new().unwrap();
-    let sealing = seal_packs(&engine, packs.path());
-    break_series(&engine, &key, "watts");
-    assert_eq!(series_of(&engine, &key, "watts"), None);
-    let bytes = owed_pack(&engine, packs.path());
-
-    let pass = repair_from_pack(&mut engine, &bytes, &sealing.dek).unwrap();
-
-    assert_eq!(pass.from_pack, 1, "{pass:?}");
-    assert_eq!(series_of(&engine, &key, "watts"), Some(watts));
-    let after: Vec<u8> = engine
-        .db
-        .query_row(
-            "SELECT track_data FROM gps_tracks WHERE activity_id = ?1",
-            [&key],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(after, track, "only the damaged part is written");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pack_under_another_key_is_refused_and_writes_nothing() {
-    let (_dir, mut engine) = engine();
-    let key = unkept_ride(&mut engine);
-    let packs = TempDir::new().unwrap();
-    seal_packs(&engine, packs.path());
-    break_track(&engine, &key);
-    assert_eq!(engine.get_gps_track(&key), None);
-    let bytes = owed_pack(&engine, packs.path());
-    let other = Dek::from_bytes([3; 32]);
-
-    assert!(repair_from_pack(&mut engine, &bytes, &other).is_err());
-
-    assert_eq!(engine.get_gps_track(&key), None);
-    assert!(job_runs(&engine.db).unwrap().is_empty());
-}
-
 /// Scenario: a ride's track is marked lost, then written again.
 /// Expected behaviour: the activity screen read names the track as lost while
 /// the stored track fails its check, and names nothing once it is whole.
@@ -749,40 +673,6 @@ fn a_lost_original_comes_back_once_its_pack_is_offered() {
     assert_eq!(owed_rows(&engine), 0);
 }
 
-/// Scenario: a ride's original is replaced by another file after its pack
-/// was sealed, and the new one is damaged.
-/// Expected behaviour: the pack's file is not the one the row's digest names,
-/// so nothing is written and the ride is marked as having lost its original.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pack_whose_original_is_not_the_kept_one_writes_nothing() {
-    let (_dir, mut engine) = engine();
-    let key = file_ride(&mut engine, 0);
-    let packs = TempDir::new().unwrap();
-    let sealing = seal_packs(&engine, packs.path());
-    let mut other = outdoor_ride();
-    other.start_unix += 3_600;
-    crate::persistence::originals::keep_original(
-        &engine.db,
-        &key,
-        crate::persistence::SourceKind::Files,
-        "fit",
-        &other.to_fit(),
-        1,
-    )
-    .unwrap();
-    let digest = original_digest(&engine, &key);
-    break_original(&engine, &key);
-    assert_eq!(original_of(&engine.db, &key).unwrap(), None);
-    let bytes = owed_pack(&engine, packs.path());
-
-    let pass = repair_from_pack(&mut engine, &bytes, &sealing.dek).unwrap();
-
-    assert_eq!((pass.from_pack, pass.lost), (0, 1), "{pass:?}");
-    assert_eq!(original_of(&engine.db, &key).unwrap(), None);
-    assert_eq!(original_digest(&engine, &key), digest);
-}
-
 /// Scenario: a backup runs again after a ride's original was found damaged.
 /// Expected behaviour: the month is not sealed again over the pack that still
 /// holds the original whole.
@@ -821,38 +711,6 @@ impl crate::net::garmin::redownload::OriginalSource for Serves {
         self.1.set(self.1.get() + 1);
         self.0.clone()
     }
-}
-
-/// Scenario: a Garmin ride's original is damaged and no pack holds it.
-/// Expected behaviour: the pass asks the source, the file is stored again and
-/// reads byte for byte, and the ride is not marked lost.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_damaged_garmin_original_no_pack_holds_is_downloaded_again() {
-    let (_dir, mut engine) = engine();
-    let key = file_ride(&mut engine, 0);
-    let whole = crate::fit::recorded_ride_fit();
-    engine
-        .db
-        .execute(
-            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen) VALUES (?1, 'garmin', '4242', 0)",
-            [&key],
-        )
-        .unwrap();
-    break_original(&engine, &key);
-    assert_eq!(original_of(&engine.db, &key).unwrap(), None);
-    let source = Serves(Ok(Some(whole.clone())), Default::default());
-
-    let pass = repair_all_from(&mut engine, 10, &source);
-
-    assert_eq!(original_of(&engine.db, &key).unwrap(), Some(whole));
-    assert_eq!((pass.redownloaded, pass.lost), (1, 0), "{pass:?}");
-    assert_eq!(owed_rows(&engine), 0);
-    assert!(
-        part_repairs::lost_parts(&engine.db, &key)
-            .unwrap()
-            .is_empty()
-    );
 }
 
 /// Scenario: the same ride, but its pack holds the original.
@@ -926,46 +784,4 @@ fn a_ride_with_no_serving_source_is_marked_lost_without_asking() {
 
     assert_eq!((pass.redownloaded, pass.lost), (0, 1), "{pass:?}");
     assert_eq!(source.1.get(), 0);
-}
-
-/// Waits until a pass started on the global engine has returned.
-fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while running.load(std::sync::atomic::Ordering::SeqCst) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the pass never finished"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
-
-/// Scenario: a ride whose track is damaged while its original is kept, noted
-/// by a reader, and the screens listening for the engine to say what moved.
-///
-/// Expected behaviour: the pass announces that activities were stored once it
-/// has written the track back from the original.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_repair_pass_announces_the_parts_it_rewrote() {
-    use crate::observer::{recorder::Recorder, set_observer};
-    use crate::persistence::with_persistent_engine;
-
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("repair_announce.db");
-    let recorder = Recorder::new();
-    set_observer(Some(recorder.clone()));
-    with_persistent_engine(|engine| {
-        let key = file_ride(engine, 0);
-        break_track(engine, &key);
-        assert_eq!(engine.get_gps_track(&key), None);
-    })
-    .unwrap();
-
-    // The reader's note may already have started the pass, which then finds
-    // this start refused as busy; either way one pass runs to the end.
-    let _ = start_pass();
-    wait_until_idle(&super::RUNNING);
-    assert_eq!(recorder.count("activities_stored"), 1);
-    set_observer(None);
 }

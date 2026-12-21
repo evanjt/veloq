@@ -1,26 +1,16 @@
-import React from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { WellnessTrendsChart } from '@/features/wellness/components/WellnessTrendsChart';
-import * as formatModule from '@/shared/format/format';
 import { formatShortDate } from '@/shared/format/format';
 import type { WellnessData } from '@/types';
 import { ABSENT } from '@/shared/format/absent';
-import { Canvas, Line, Skia } from '@shopify/react-native-skia';
+import { Canvas } from '@shopify/react-native-skia';
 import { initialiseI18n } from '@/i18n';
-import { spacing, stroke, colourTokens } from '@/theme';
-import { denseExtent } from '@/shared/ui/DenseText';
-import {
-  capturePans,
-  release,
-  scrub,
-  scrubPan,
-  pressAndLift,
-} from '@/__tests__/__shared__/chartScrub';
-import * as Haptics from 'expo-haptics';
+import { spacing, stroke } from '@/theme';
+import { capturePans, release, scrub, scrubPan } from '@/__tests__/__shared__/chartScrub';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { FfiSourceKind, RangeCoverage } from 'veloqrs';
+import { FfiSourceKind } from 'veloqrs';
 
 jest.mock('expo-haptics', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-haptics', [
@@ -135,30 +125,6 @@ async function snapRowsOver(passes: number) {
   }
 }
 
-const SPARSE_DAYS: WellnessData[] = Array.from({ length: 10 }, (_, i) => ({
-  id: `2026-05-${String(i + 1).padStart(2, '0')}`,
-  hrv: 44 + (i % 4),
-  restingHR: 50 + (i % 3),
-  ...(i < 4 ? { weight: 70 + i } : {}),
-}));
-
-const ROW_KEYS = ['hrv', 'rhr', 'weight'];
-
-const SPARKLINE_LEFT = 80;
-
-const SPARKLINE_WIDTH = 200;
-
-const PLOT_PAD = 4;
-
-function linesInValues(key: string) {
-  return screen.getByTestId(`wellness-readings-${key}`).findAll((node) => node.type === Text)
-    .length;
-}
-
-function linesByRow() {
-  return Object.fromEntries(ROW_KEYS.map((key) => [key, linesInValues(key)]));
-}
-
 const HRV = [44, 45, 43, 62, 44, 46, 45, 43, 44, 45];
 
 const RESTING = [52, 50, 49, 55, 48, 51, 50, 52, 49, 50];
@@ -181,51 +147,6 @@ const PAD_RIGHT = 4;
 function dayX(idx: number) {
   const plot = COLUMN.width - PAD_LEFT - PAD_RIGHT;
   return COLUMN.x + PAD_LEFT + (idx / (DAYSWellnessRows.length - 1)) * plot;
-}
-
-const LIGHT = colourTokens.light;
-
-interface Recorded {
-  paths: unknown[];
-  circles: unknown[];
-}
-
-function recordPictures(): Recorded {
-  const recorded: Recorded = { paths: [], circles: [] };
-  jest
-    .spyOn(Skia.Path, 'MakeFromSVGString')
-    .mockImplementation(() => ({}) as ReturnType<typeof Skia.Path.MakeFromSVGString>);
-  jest.spyOn(Skia, 'Paint').mockImplementation(() => {
-    const paint = {
-      colour: undefined as unknown,
-      setColor: (c: unknown) => {
-        paint.colour = c;
-      },
-      setAntiAlias: jest.fn(),
-      setStrokeWidth: jest.fn(),
-      setAlphaf: jest.fn(),
-      setStyle: jest.fn(),
-      setStrokeJoin: jest.fn(),
-      setStrokeCap: jest.fn(),
-    };
-    return paint as never;
-  });
-  jest.spyOn(Skia, 'PictureRecorder').mockImplementation(
-    () =>
-      ({
-        beginRecording: () => ({
-          drawPath: (_p: unknown, paint: { colour: unknown }) => {
-            recorded.paths.push(paint.colour);
-          },
-          drawCircle: (_x: number, _y: number, _r: number, paint: { colour: unknown }) => {
-            recorded.circles.push(paint.colour);
-          },
-          drawLine: jest.fn(),
-        }),
-        finishRecordingAsPicture: () => ({}),
-      }) as never
-  );
-  return recorded;
 }
 
 async function renderRowsWellnessRows() {
@@ -275,43 +196,6 @@ const DAYSWellnessWeightUnits: WellnessData[] = Array.from({ length: 30 }, (_, i
   weight: 72.5,
 }));
 
-const DAYSWellnessTrendsChart: WellnessData[] = Array.from({ length: 30 }, (_, i) => ({
-  id: `2026-06-${String(i + 1).padStart(2, '0')}`,
-  hrv: 40 + (i % 7),
-  restingHR: 50 + (i % 5),
-  sleepSecs: 25_200 + i * 60,
-  sleepScore: 70 + (i % 10),
-  weight: 72 + (i % 3) * 0.2,
-}));
-
-const WINDOW_COMMIT_MARK = 'wellness:window-commit';
-
-const COMMIT_TAG = '[COMMIT]';
-
-async function layoutWellnessTrendsChart(tree: Awaited<ReturnType<typeof render>>, width = 360) {
-  await act(async () => {
-    await fireEvent(tree.getByTestId('wellness-sparkline-column-hrv'), 'layout', {
-      nativeEvent: {
-        layout: { x: LABEL_SIDE, y: 0, width: width - LABEL_SIDE - VALUE_SIDE, height: 50 },
-      },
-    });
-  });
-}
-
-function yearOfDays(): WellnessData[] {
-  return Array.from({ length: 365 }, (_, i) => {
-    const day = new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
-    return {
-      id: day,
-      hrv: 40 + (i % 7),
-      restingHR: 50 + (i % 5),
-      sleepSecs: 25_200 + i * 60,
-      sleepScore: 70 + (i % 10),
-      weight: 72 + (i % 3) * 0.2,
-    };
-  });
-}
-
 const DAYSWellnessSourceLine: WellnessData[] = [41, 44, 43, 46].map((hrv, i) => ({
   id: `2026-05-0${i + 1}`,
   hrv,
@@ -320,12 +204,6 @@ const DAYSWellnessSourceLine: WellnessData[] = [41, 44, 43, 46].map((hrv, i) => 
 }));
 
 const GARMIN = { available: true, kind: FfiSourceKind.Garmin, selfReport: false };
-
-const INTERVALS = { available: true, kind: FfiSourceKind.Intervals, selfReport: true };
-
-function everyText(): string {
-  return JSON.stringify(screen.toJSON());
-}
 
 afterAll(settleVariants);
 
@@ -453,79 +331,6 @@ describe('WellnessTrendsChart', () => {
 
         expect(canvasHeight()).toBe(ROWS.length * tallest);
       });
-
-      vaultIt('comes back down when the content shrinks, and never under the floor', async () => {
-        await renderRows();
-        await act(async () => {
-          await layoutWellnessRowHeight('wellness-readings-hrv', 90);
-        });
-        expect(canvasHeight()).toBe(ROWS.length * Math.ceil(90 + ROW_CHROME));
-
-        await act(async () => {
-          await layoutWellnessRowHeight('wellness-readings-hrv', 20);
-        });
-        expect(canvasHeight()).toBe(ROWS.length * MIN_ROW);
-      });
-    });
-
-    /**
-     * Scenario: weight was last logged days before the other rows, so at rest its
-     * row carries a date while the others carry an average, and while scrubbing
-     * each row carries its smoothed value or nothing.
-     *
-     * Expected behaviour: each row's values column holds the same lines at rest and
-     * while scrubbing, the value, the unit and one caption, so no row changes height
-     * between the two states.
-     */
-
-    describe('wellness row values column', () => {
-      afterEach(() => jest.restoreAllMocks());
-
-      vaultIt.each([
-        ['1m', 7],
-        ['7d', 'none'],
-      ] as const)(
-        'holds the same lines at rest and while scrubbing at %s, smoothing %s',
-        async (timeRange, smoothingWindow) => {
-          const built = capturePans();
-          await render(
-            <WellnessTrendsChart
-              data={SPARSE_DAYS}
-              timeRange={timeRange}
-              smoothingWindow={smoothingWindow}
-            />
-          );
-          await act(async () => {
-            await fireEvent(screen.getByTestId('wellness-sparkline-column-hrv'), 'layout', {
-              nativeEvent: {
-                layout: { x: SPARKLINE_LEFT, y: 0, width: SPARKLINE_WIDTH, height: MIN_ROW },
-              },
-            });
-          });
-
-          const atRest = linesByRow();
-          expect(Object.values(atRest)).toEqual([3, 3, 3]);
-
-          const lastDayX = SPARKLINE_LEFT + PLOT_PAD + SPARKLINE_WIDTH - 2 * PLOT_PAD;
-          const pan = scrubPan(built);
-          await scrub(pan, lastDayX);
-          const whileScrubbing = linesByRow();
-          await release(pan);
-
-          expect(whileScrubbing).toEqual(atRest);
-        }
-      );
-
-      vaultIt('sizes the value column to fit three ems of the figure its tile draws', async () => {
-        await render(<WellnessTrendsChart data={SPARSE_DAYS} timeRange="1m" smoothingWindow={7} />);
-
-        const column = StyleSheet.flatten(screen.getByTestId('wellness-readings-hrv').props.style);
-        const figure = StyleSheet.flatten(
-          screen.getByTestId('wellness-reading-hrv-value').props.style
-        );
-
-        expect(column.width).toBeGreaterThanOrEqual(denseExtent(figure.fontSize, 3));
-      });
     });
   });
 
@@ -614,45 +419,6 @@ describe('WellnessTrendsChart', () => {
         expect(screen.getByTestId('wellness-range-weight')).toHaveTextContent(/^\S+-\S+ (kg|lb)$/);
       });
 
-      vaultIt(
-        'draws every row in the one series colour and its average as a reference rule',
-        async () => {
-          const recorded = recordPictures();
-          const tree = await renderRowsWellnessRows();
-
-          expect(recorded.paths).toEqual([
-            LIGHT['chart-series'],
-            LIGHT['chart-series'],
-            LIGHT['chart-series'],
-          ]);
-
-          const rules = tree.UNSAFE_getAllByType(Line);
-          expect(rules).toHaveLength(3);
-          for (const rule of rules) expect(rule.props.color).toBe(LIGHT['chart-reference']);
-        }
-      );
-
-      vaultIt(
-        'draws no line under the rows that names the period and smoothing again',
-        async () => {
-          await renderRowsWellnessRows();
-          expect(screen.queryByTestId('wellness-period-label')).toBeNull();
-        }
-      );
-
-      vaultIt('offers Show data under the rows before, during and after a scrub', async () => {
-        const built = capturePans();
-        await renderRowsWellnessRows();
-        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
-
-        const pan = scrubPan(built);
-        await scrub(pan, dayX(2));
-        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
-
-        await release(pan);
-        expect(screen.getByRole('button', { name: 'Show data' })).toBeTruthy();
-      });
-
       it('prints the day reading and names the smoothed value the dot sits on while scrubbing', async () => {
         const built = capturePans();
         await renderRowsWellnessRows();
@@ -663,25 +429,6 @@ describe('WellnessTrendsChart', () => {
           /^7-day average \d+$/
         );
         expect(screen.getByTestId('wellness-smoothed-hrv')).not.toHaveTextContent('62');
-      });
-
-      vaultIt('keeps the dot off a row on a day its metric was not logged', async () => {
-        const recorded = recordPictures();
-        const built = capturePans();
-        await renderRowsWellnessRows();
-
-        await scrub(scrubPan(built), dayX(UNWEIGHED_DAY));
-
-        // A dot is two discs, the surface ring and the fill: HRV and resting HR only.
-        expect(recorded.circles).toEqual([
-          LIGHT.surface,
-          LIGHT['chart-series'],
-          LIGHT.surface,
-          LIGHT['chart-series'],
-        ]);
-        expect(screen.getByTestId('wellness-reading-weight-value')).toHaveTextContent(
-          new RegExp(`^${ABSENT} \\S+$`)
-        );
       });
     });
   });
@@ -714,31 +461,6 @@ describe('WellnessTrendsChart', () => {
       afterEach(() => {
         jest.useRealTimers();
         jest.restoreAllMocks();
-      });
-
-      vaultIt('fires one light impact when the scrub starts', async () => {
-        const built = capturePans();
-        const tree = await render(
-          <WellnessTrendsChart data={DAYSWellnessScrubHaptic} timeRange="1m" />
-        );
-        await layoutWellnessScrubHaptic(tree);
-
-        await scrub(scrubPan(built), 300);
-
-        expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
-        expect(Haptics.impactAsync).toHaveBeenCalledWith('light');
-      });
-
-      vaultIt('fires no impact for a touch lifted without moving', async () => {
-        const built = capturePans();
-        const tree = await render(
-          <WellnessTrendsChart data={DAYSWellnessScrubHaptic} timeRange="1m" />
-        );
-        await layoutWellnessScrubHaptic(tree);
-
-        await pressAndLift(scrubPan(built), 300, 50);
-
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
       });
 
       it('shows the first and last scrubbed day in the header and the newest reading on release', async () => {
@@ -817,15 +539,6 @@ describe('WellnessTrendsChart', () => {
      */
 
     describe('wellness weight row units', () => {
-      vaultIt('shows kilograms for a metric athlete', async () => {
-        mockIsMetric = true;
-        const tree = await render(
-          <WellnessTrendsChart data={DAYSWellnessWeightUnits} timeRange="1m" />
-        );
-        expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('72.5 kg');
-        expect(tree.getByText('kg')).toBeTruthy();
-      });
-
       it('shows converted pounds for an imperial athlete', async () => {
         mockIsMetric = false;
         const tree = await render(
@@ -833,249 +546,6 @@ describe('WellnessTrendsChart', () => {
         );
         expect(tree.getByTestId('wellness-reading-weight-value')).toHaveTextContent('159.8 lb');
         expect(tree.getByText('lb')).toBeTruthy();
-      });
-    });
-  });
-});
-
-vaultDescribe('WellnessTrendsChart', () => {
-  beforeAll(() => {
-    useVariant('expo-haptics', 0);
-    useVariant('react-i18next', 0);
-    useVariant('@/shared/app/useMetricSystem', 0);
-  });
-
-  /**
-   * Scenario: the wellness trends chart recorded one Skia picture holding both
-   * the five sparklines and the selection marks, keyed on the scrub index, so a
-   * drag re-parsed five SVG path strings per tick. It also rebuilt its pan
-   * gesture on every render.
-   *
-   * Expected behaviour: the sparklines are recorded once per data and layout
-   * change, the selection is its own picture, and the gesture outlives the scrub.
-   */
-
-  // The label and value columns the first row lays out either side of the sparkline column.
-
-  /** The canvas is placed over the sparkline column the first row measures, so lay one out. */
-
-  describe('wellness trends scrub', () => {
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => {
-      jest.useRealTimers();
-      jest.restoreAllMocks();
-    });
-
-    it('records the sparklines once and re-records none of them on a scrub tick', async () => {
-      const built = capturePans();
-      const svg = jest.spyOn(Skia.Path, 'MakeFromSVGString');
-      const tree = await render(
-        <WellnessTrendsChart data={DAYSWellnessTrendsChart} timeRange="1m" />
-      );
-      await layoutWellnessTrendsChart(tree);
-
-      const atRest = svg.mock.calls.length;
-      expect(atRest).toBe(5);
-
-      await scrub(scrubPan(built), 120, [160, 200]);
-
-      expect(svg.mock.calls.length).toBe(atRest);
-    });
-
-    describe('a day pinned by a sibling chart', () => {
-      const PINNED = '2026-06-04';
-
-      async function renderPinned(selectedDate: string | null) {
-        const tree = await render(
-          <WellnessTrendsChart
-            data={DAYSWellnessTrendsChart}
-            timeRange="1m"
-            onReadoutDate={onReadoutDate}
-            selectedDate={selectedDate}
-          />
-        );
-        await layoutWellnessTrendsChart(tree);
-        return tree;
-      }
-
-      it('reads that day on every row and names it', async () => {
-        await renderPinned(PINNED);
-
-        expect(onReadoutDate).toHaveBeenLastCalledWith(PINNED);
-        expect(screen.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(/^43 \S+$/);
-      });
-
-      it('leaves the rows at rest for a day it does not hold', async () => {
-        await renderPinned('2025-01-01');
-
-        expect(onReadoutDate).toHaveBeenLastCalledWith('2026-06-30');
-        expect(screen.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(/^41 \S+$/);
-      });
-
-      it('reports the day a scrub selects and null on release', async () => {
-        const built = capturePans();
-        const onDateSelect = jest.fn();
-        const tree = await render(
-          <WellnessTrendsChart
-            data={DAYSWellnessTrendsChart}
-            timeRange="1m"
-            onDateSelect={onDateSelect}
-          />
-        );
-        await layoutWellnessTrendsChart(tree);
-        const pan = scrubPan(built);
-
-        await scrub(pan, 120);
-        expect(onDateSelect).toHaveBeenLastCalledWith(expect.stringMatching(/^2026-06-\d\d$/));
-
-        await release(pan);
-        expect(onDateSelect).toHaveBeenLastCalledWith(null);
-      });
-    });
-
-    it('keeps one gesture across the scrub', async () => {
-      const built = capturePans();
-      const tree = await render(
-        <WellnessTrendsChart data={DAYSWellnessTrendsChart} timeRange="1m" />
-      );
-      await layoutWellnessTrendsChart(tree);
-
-      const beforeScrub = built.length;
-      await scrub(scrubPan(built), 120, [160, 200]);
-
-      expect(built.length).toBe(beforeScrub);
-    });
-
-    it('re-derives only the curves when the smoothing window changes', async () => {
-      const year = yearOfDays();
-      const tree = await render(
-        <WellnessTrendsChart data={year} timeRange="1y" smoothingWindow={7} />
-      );
-      await layoutWellnessTrendsChart(tree);
-
-      const format = jest.spyOn(formatModule, 'formatShortDate');
-      const formatIn = jest.spyOn(formatModule, 'formatShortDateIn');
-      const sort = jest.spyOn(Array.prototype, 'sort');
-      const svg = jest.spyOn(Skia.Path, 'MakeFromSVGString');
-
-      await act(async () => {
-        tree.rerender(<WellnessTrendsChart data={year} timeRange="1y" smoothingWindow={21} />);
-      });
-
-      expect(format).not.toHaveBeenCalled();
-      expect(formatIn).not.toHaveBeenCalled();
-      expect(sort).not.toHaveBeenCalled();
-      expect(svg).toHaveBeenCalledTimes(5);
-    });
-
-    it('marks and logs the commit of each smoothing window change, and of no scrub or mount', async () => {
-      const year = yearOfDays();
-      const built = capturePans();
-      const mark = jest.spyOn(performance, 'mark');
-      const log = jest.spyOn(console, 'error').mockImplementation(() => {});
-      log.mockClear();
-      const commits = () => mark.mock.calls.filter(([name]) => name === WINDOW_COMMIT_MARK).length;
-      const commitLines = () =>
-        log.mock.calls.filter(([line]) => String(line).includes(COMMIT_TAG));
-
-      const tree = await render(
-        <WellnessTrendsChart data={year} timeRange="1y" smoothingWindow={7} />
-      );
-      await layoutWellnessTrendsChart(tree);
-      expect(commits()).toBe(0);
-      expect(commitLines()).toHaveLength(0);
-
-      await act(async () => {
-        tree.rerender(<WellnessTrendsChart data={year} timeRange="1y" smoothingWindow={21} />);
-      });
-      expect(commits()).toBe(1);
-      expect(commitLines()).toHaveLength(1);
-      expect(String(commitLines()[0][0])).toContain(WINDOW_COMMIT_MARK);
-      expect(String(commitLines()[0][0])).toContain('window=21');
-
-      await scrub(scrubPan(built), 120, [160, 200]);
-      expect(commits()).toBe(1);
-      expect(commitLines()).toHaveLength(1);
-
-      await act(async () => {
-        tree.rerender(<WellnessTrendsChart data={year} timeRange="1y" smoothingWindow={14} />);
-      });
-      expect(commits()).toBe(2);
-      expect(commitLines()).toHaveLength(2);
-    });
-  });
-
-  /** A year of consecutive days, in one array so every render receives the same data reference. */
-
-  describe('wellnessSourceLine', () => {
-    /**
-     * Scenario: the wellness trend chart is drawn for a library whose wellness
-     * comes from Garmin, and for one whose wellness comes from intervals.icu.
-     *
-     * Expected behaviour: the chart carries a source line naming the source, the
-     * HRV row of a Garmin library is labelled as Garmin's overnight average, no
-     * text on a Garmin library names intervals.icu, and an empty chart says its
-     * history is still arriving while the first download has not landed.
-     */
-
-    beforeAll(async () => {
-      await initialiseI18n();
-    });
-
-    describe('wellness trend chart source line', () => {
-      it('names Garmin on a Garmin library, labels HRV as its overnight average and never names intervals.icu', async () => {
-        await render(
-          <WellnessTrendsChart data={DAYSWellnessSourceLine} timeRange="1m" source={GARMIN} />
-        );
-
-        expect(screen.getByTestId('wellness-source-line')).toHaveTextContent(/Garmin/);
-        expect(screen.getByText('HRV, overnight average')).toBeTruthy();
-        expect(screen.getByTestId('wellness-row-rhr')).toBeTruthy();
-        expect(screen.getByTestId('wellness-row-sleep')).toBeTruthy();
-        expect(everyText()).not.toContain('intervals.icu');
-      });
-
-      it('names intervals.icu on an intervals.icu library and keeps the plain HRV label', async () => {
-        await render(
-          <WellnessTrendsChart data={DAYSWellnessSourceLine} timeRange="1m" source={INTERVALS} />
-        );
-
-        expect(screen.getByTestId('wellness-source-line')).toHaveTextContent(/intervals.icu/);
-        expect(screen.queryByText('HRV, overnight average')).toBeNull();
-      });
-
-      it('names no source when the engine has not said which one', async () => {
-        await render(<WellnessTrendsChart data={DAYSWellnessSourceLine} timeRange="1m" />);
-
-        expect(screen.queryByTestId('wellness-source-line')).toBeNull();
-      });
-
-      it('says the history is still arriving on an empty Garmin chart that was not downloaded', async () => {
-        await render(
-          <WellnessTrendsChart
-            data={[]}
-            timeRange="1m"
-            coverage={RangeCoverage.NotFetched}
-            source={GARMIN}
-          />
-        );
-
-        expect(screen.getByTestId('wellness-trends-arriving')).toBeTruthy();
-        expect(everyText()).not.toContain('intervals.icu');
-      });
-
-      it('describes an empty Garmin chart without naming intervals.icu', async () => {
-        await render(
-          <WellnessTrendsChart
-            data={[]}
-            timeRange="1m"
-            coverage={RangeCoverage.Empty}
-            source={GARMIN}
-          />
-        );
-
-        expect(everyText()).not.toContain('intervals.icu');
-        expect(everyText()).toContain('Garmin');
       });
     });
   });

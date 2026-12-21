@@ -1179,12 +1179,6 @@ pub(crate) mod pooled {
         COMPUTATIONS.with(Cell::get)
     }
 
-    /// How many tracks and time streams those computations decoded.
-    #[cfg(test)]
-    pub(crate) fn decodes() -> usize {
-        DECODES.with(Cell::get)
-    }
-
     fn count(counter: &'static std::thread::LocalKey<Cell<usize>>) {
         counter.with(|count| count.set(count.get() + 1));
     }

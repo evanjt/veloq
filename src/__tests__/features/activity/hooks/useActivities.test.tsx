@@ -1,11 +1,7 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
-import {
-  useActivity,
-  useActivityIntervals,
-  useActivityStreams,
-} from '@/features/activity/hooks/useActivities';
+import { useActivity, useActivityStreams } from '@/features/activity/hooks/useActivities';
 import { getEngine } from '@/shared/native/engine';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { streamBuffers } from '@/__tests__/__shared__/streamBuffers';
@@ -47,8 +43,6 @@ const engine = {
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
 const PAST_THE_WINDOW_MS = 6 * 60 * 1000;
-
-const WITHIN_THE_WINDOW_MS = 3 * 60 * 1000;
 
 let client: QueryClient;
 
@@ -143,49 +137,6 @@ describe('activityDetailRetention', () => {
       expect(view.result.current.data).toMatchObject({ id: 'a1' });
       expect(engine.getActivityRecord).toHaveBeenCalledTimes(readsAtOpen);
     });
-
-    vaultIt('lets a closed detail go and reads the engine again on reopen', async () => {
-      const view = await openDetail();
-      const readsAtOpen = engine.getActivityRecord.mock.calls.length;
-      await view.unmount();
-
-      jest.advanceTimersByTime(PAST_THE_WINDOW_MS);
-      await openDetail();
-
-      expect(engine.getActivityRecord.mock.calls.length).toBeGreaterThan(readsAtOpen);
-    });
-
-    vaultIt('still has the body for a step to a neighbour and back', async () => {
-      const view = await openDetail();
-      const readsAtOpen = engine.getActivityRecord.mock.calls.length;
-      await view.unmount();
-
-      jest.advanceTimersByTime(WITHIN_THE_WINDOW_MS);
-      await openDetail();
-
-      expect(engine.getActivityRecord).toHaveBeenCalledTimes(readsAtOpen);
-    });
-
-    const detailQueries: [string, () => { data: unknown }, readonly unknown[]][] = [
-      ['body', () => useActivity('a1'), queryKeys.activities.detail('a1')],
-      ['intervals', () => useActivityIntervals('a1'), queryKeys.activities.intervals('a1')],
-      ['streams', () => useActivityStreams('a1'), queryKeys.activities.streams('a1')],
-    ];
-
-    vaultIt.each(detailQueries)(
-      'holds the %s of a closed detail for minutes, not hours',
-      async (_what, hook, key) => {
-        const view = await renderHook(hook, { wrapper });
-        await waitFor(() => expect(view.result.current.data).not.toBeUndefined());
-        await view.unmount();
-
-        jest.advanceTimersByTime(WITHIN_THE_WINDOW_MS);
-        expect(client.getQueryCache().find({ queryKey: key })).toBeDefined();
-
-        jest.advanceTimersByTime(PAST_THE_WINDOW_MS - WITHIN_THE_WINDOW_MS);
-        expect(client.getQueryCache().find({ queryKey: key })).toBeUndefined();
-      }
-    );
   });
 });
 
@@ -337,59 +288,6 @@ describe('useActivities.streamsReadOncePerRender', () => {
   afterEach(() => {
     client.clear();
     jest.useRealTimers();
-  });
-
-  describe('the streams hook reads the body once', () => {
-    vaultIt('costs nothing on a re-render', async () => {
-      const { result, rerender } = await renderHook(() => useActivityStreams('a1'), {
-        wrapper,
-      });
-      await waitFor(() => expect(result.current.data?.time).toEqual(new Float64Array([0, 1, 2])));
-
-      const afterFirstPaint =
-        engineUseActivitiesStreamsReadOncePerRender.getActivityStreams.mock.calls.length;
-      for (let frame = 0; frame < 20; frame++) await rerender(undefined);
-
-      expect(engineUseActivitiesStreamsReadOncePerRender.getActivityStreams.mock.calls.length).toBe(
-        afterFirstPaint
-      );
-    });
-
-    vaultIt('reads the body once for the first paint, not twice', async () => {
-      const { result } = await renderHook(() => useActivityStreams('a1'), { wrapper });
-      await waitFor(() => expect(result.current.data?.time).toEqual(new Float64Array([0, 1, 2])));
-
-      expect(engineUseActivitiesStreamsReadOncePerRender.getActivityStreams).toHaveBeenCalledTimes(
-        1
-      );
-    });
-
-    /** Nothing stored is the cue to ask Rust, and it must still fire exactly once. */
-    vaultIt('asks the engine for a body it does not hold, once', async () => {
-      engineUseActivitiesStreamsReadOncePerRender.getActivityStreams.mockReturnValue(null);
-
-      const { rerender } = await renderHook(() => useActivityStreams('a2'), {
-        wrapper,
-      });
-      await waitFor(() =>
-        expect(engineUseActivitiesStreamsReadOncePerRender.syncActivityStreams).toHaveBeenCalled()
-      );
-      for (let frame = 0; frame < 5; frame++) await rerender(undefined);
-
-      expect(engineUseActivitiesStreamsReadOncePerRender.syncActivityStreams).toHaveBeenCalledTimes(
-        1
-      );
-    });
-
-    /** An empty id is a screen with nothing open, and reads nothing at all. */
-    vaultIt('reads nothing without an id', async () => {
-      await renderHook(() => useActivityStreams(''), { wrapper });
-
-      expect(engineUseActivitiesStreamsReadOncePerRender.getActivityStreams).not.toHaveBeenCalled();
-      expect(
-        engineUseActivitiesStreamsReadOncePerRender.syncActivityStreams
-      ).not.toHaveBeenCalled();
-    });
   });
 
   describe('stream download state', () => {

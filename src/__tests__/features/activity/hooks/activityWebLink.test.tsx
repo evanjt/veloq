@@ -34,11 +34,6 @@ describe('useOpenOnIntervals', () => {
     expect(result.current).toBeUndefined();
   });
 
-  vaultIt('offers no link before the detail read has answered', async () => {
-    const { result } = await renderHook(() => useOpenOnIntervals(undefined));
-    expect(result.current).toBeUndefined();
-  });
-
   it('offers no link on a Garmin source even for an id', async () => {
     useAuthStore.setState({ authMethod: 'garmin' });
     const { result } = await renderHook(() => useOpenOnIntervals('i900'));

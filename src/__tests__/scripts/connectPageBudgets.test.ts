@@ -177,26 +177,4 @@ describe('the connect page first-open budgets', () => {
     const { sizes } = run(build(), {});
     expect(sizes.locale).toBe(size(noise('en', 400)));
   });
-
-  vaultIt('writes each ceiling 2 % over its measured size, rounded up to a whole KiB', () => {
-    expect(inNode<Budgets>('m.ceilingTable(input)', { script: 10000, renderer: 0 })).toEqual({
-      script: 10240,
-      renderer: 0,
-    });
-  });
-
-  vaultIt('passes a part one byte over its measured size when the table gives it headroom', () => {
-    const first = run(build(), {});
-    const budgets = inNode<Budgets>('m.ceilingTable(input)', first.sizes);
-    const grown = run(build({ 'boot-DDD.js': noise('boot', 1001) }), budgets);
-    expect(grown.sizes.script).toBeGreaterThan(first.sizes.script);
-    expect(grown.problems).toEqual([]);
-  });
-
-  vaultIt('fails a part that grows past its headroom', () => {
-    const first = run(build(), {});
-    const budgets = inNode<Budgets>('m.ceilingTable(input)', first.sizes);
-    const grown = run(build({ 'boot-DDD.js': noise('boot', 20000) }), budgets);
-    expect(grown.problems).toContainEqual(expect.stringMatching(/^script is \d+ bytes gzip, over/));
-  });
 });

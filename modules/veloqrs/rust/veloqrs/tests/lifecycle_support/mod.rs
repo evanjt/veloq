@@ -163,46 +163,6 @@ fn coordinate_digest(polyline: &[GpsPoint]) -> u64 {
     h
 }
 
-/// Two catalogues that differ only in where the line sits must not share a
-/// signature. Distance, point count, sport and membership all survive a
-/// wholesale translation, so the geometry digest is the only thing separating
-/// them, and every self-comparison contract rests on that.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn signature_separates_translated_ground() {
-    let at = |lat: f64| SectionSnapshot {
-        sections: [(
-            "sec_ride_0".to_string(),
-            SectionFingerprint {
-                activity_ids: ["a1".to_string(), "a2".to_string()].into_iter().collect(),
-                visit_count: 2,
-                polyline_point_count: 3,
-                distance_meters: 1234.0,
-                polyline: vec![
-                    GpsPoint::new(lat, 7.35),
-                    GpsPoint::new(lat + 0.01, 7.36),
-                    GpsPoint::new(lat + 0.02, 7.37),
-                ],
-                sport_type: "Ride".to_string(),
-                rank_score: None,
-                klass: None,
-                is_user_defined: false,
-            },
-        )]
-        .into_iter()
-        .collect(),
-    };
-    assert_eq!(
-        at(46.23).catalogue_signature(),
-        at(46.23).catalogue_signature()
-    );
-    assert_ne!(
-        at(46.23).catalogue_signature(),
-        at(46.40).catalogue_signature(),
-        "a section translated onto different ground kept its signature"
-    );
-}
-
 /// Metres between two points (haversine). Local so the harness owns its
 /// ground-match maths and doesn't depend on tracematch internals.
 fn haversine_m(a: &GpsPoint, b: &GpsPoint) -> f64 {
@@ -572,44 +532,6 @@ pub fn assert_catalogue_populated(label: &str, snap: &SectionSnapshot) {
         snap.count() > 0,
         "{label}: catalogue is empty, the comparison that follows would assert nothing"
     );
-}
-
-/// A wiped or never-formed catalogue must score zero on every survival metric.
-/// Scoring it 1.0 let the identity gates pass while asserting on nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn survival_metrics_never_pass_on_an_empty_catalogue() {
-    let empty = SectionSnapshot {
-        sections: BTreeMap::new(),
-    };
-    let populated = SectionSnapshot {
-        sections: [(
-            "sec_ride_0".to_string(),
-            SectionFingerprint {
-                activity_ids: ["a1".to_string()].into_iter().collect(),
-                visit_count: 2,
-                polyline_point_count: 2,
-                distance_meters: 500.0,
-                polyline: vec![GpsPoint::new(46.23, 7.35), GpsPoint::new(46.24, 7.36)],
-                sport_type: "Ride".to_string(),
-                rank_score: None,
-                klass: None,
-                is_user_defined: false,
-            },
-        )]
-        .into_iter()
-        .collect(),
-    };
-
-    assert_eq!(id_survival(&empty, &empty), 0.0);
-    assert_eq!(ground_survival(&empty, &empty), 0.0);
-    assert_eq!(identity_retention(&empty, &empty), 0.0);
-
-    assert_eq!(id_survival(&populated, &empty), 0.0);
-    assert_eq!(ground_survival(&populated, &empty), 0.0);
-    assert_eq!(identity_retention(&populated, &empty), 0.0);
-
-    assert_eq!(identity_retention(&populated, &populated), 1.0);
 }
 
 /// The busiest section (highest visit count, most robust ground), for edit

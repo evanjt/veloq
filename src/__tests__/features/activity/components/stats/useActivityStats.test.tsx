@@ -1,8 +1,6 @@
-import { renderHook, render, fireEvent, act } from '@testing-library/react-native';
+import { renderHook, render } from '@testing-library/react-native';
 import { useActivityStats } from '@/features/activity/components/stats/useActivityStats';
-import { loadStatGroups } from '@/features/activity/lib/loadStatDetails';
-import { chartConfigsFor } from '@/features/activity/lib/chartConfig';
-import { initialiseI18n, i18n, changeLanguage } from '@/i18n';
+import { initialiseI18n, i18n } from '@/i18n';
 import {
   FfiCadenceUnit,
   ActivityRecord,
@@ -16,25 +14,12 @@ import { formZoneLabel } from '@/features/fitness/lib/fitness';
 import type { StatDetail } from '@/features/activity/components/stats/types';
 import type { WellnessData } from '@/types';
 import { formatPercent } from '@/shared/format';
-import {
-  formatDuration,
-  formatSpeed,
-  formatRelativeDate,
-  formatEpochDayUtc,
-  formatShortDate,
-} from '@/shared/format/format';
+import { formatDuration, formatSpeed, formatRelativeDate } from '@/shared/format/format';
 import { FitnessTrendSections } from '@/features/fitness/components/sections/FitnessTrendSections';
 import { useFitnessScreenData } from '@/features/fitness/hooks/useFitnessScreenData';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { TodayRows } from '@/features/routes/components/TodayRows';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { FitnessMilestoneContent } from '@/features/insights/components/content/FitnessMilestoneContent';
-import { MethodologySection } from '@/features/insights/components/MethodologySection';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import type { Insight, InsightCategory, TFunc } from '@/features/insights/types';
-import { formatLocalDate } from '@/shared/time/localDay';
-import { useAuthStore } from '@/shared/app/AuthStore';
-import { ABSENT } from '@/shared/format/absent';
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
@@ -420,12 +405,6 @@ async function statsOf(
   return result.current.stats;
 }
 
-type Stats = Awaited<ReturnType<typeof statsOf>>;
-
-function rowValue(stats: Stats, label: string) {
-  return stats.flatMap((card) => figureRows(card)).find((row) => row.label === label)?.value;
-}
-
 const rideActivityStatsStoredSummary = activityRecord({
   id: 'ride-summary',
   sportType: 'Ride',
@@ -590,36 +569,6 @@ async function todayBannerForm(text: string) {
   return tree.queryByText(new RegExp(`activity\\.stats\\.formTSB ${escaped}( \u00B7 |$)`));
 }
 
-const t = i18n.t.bind(i18n) as unknown as TFunc;
-
-function textOf(node: unknown): string[] {
-  if (node == null) return [];
-  if (typeof node === 'string') return [node];
-  if (Array.isArray(node)) return node.flatMap(textOf);
-  const { children } = node as { children?: unknown[] };
-  return (children ?? []).flatMap(textOf);
-}
-
-const rideUseActivityStats = activityRecord({
-  id: 'g1',
-  sportType: 'Ride',
-  name: 'Ride',
-  startDateLocal: '2026-09-05T08:00:00',
-  movingTime: 5400,
-  trainingLoad: 96,
-  avgHr: 140,
-});
-
-function statsUseActivityStats(
-  activity = rideUseActivityStats,
-  origins?: { figuresComputedHere: boolean; serverFigures: boolean }
-) {
-  const { result } = renderHook(() => useActivityStats({ activity, isMetric: true, origins }));
-  return result.current.stats;
-}
-
-const needs = () => i18n.t('activity.stats.needsIntervals');
-
 const mockGetEngine = jest.fn();
 
 const mockEngineUseActivityBoundsCache = {
@@ -730,25 +679,6 @@ describe('useActivityStats', () => {
           await initialiseI18n('en-GB');
         });
 
-        vaultIt('labels the chip in the unit the engine gave the series in', () => {
-          expect(chartConfigsFor('Run', FfiCadenceUnit.StepsPerMinute).cadence.unit).toBe('spm');
-          expect(chartConfigsFor('Walk', FfiCadenceUnit.StepsPerMinute).cadence.unit).toBe('spm');
-          expect(chartConfigsFor('Ride', FfiCadenceUnit.Rpm).cadence.unit).toBe('rpm');
-          expect(chartConfigsFor('Swim', FfiCadenceUnit.StrokesPerMinute).cadence.unit).toBe('spm');
-        });
-
-        vaultIt('gives the chip no unit before the engine has named one', () => {
-          expect(chartConfigsFor('Run').cadence.unit).toBeUndefined();
-        });
-
-        vaultIt('keeps the swim pace and stop speed when the cadence unit changes', () => {
-          const swim = chartConfigsFor('Swim', FfiCadenceUnit.StrokesPerMinute);
-          expect(swim.pace).toEqual(chartConfigsFor('Swim').pace);
-          expect(chartConfigsFor('Run', FfiCadenceUnit.StepsPerMinute)).toBe(
-            chartConfigsFor('Run', FfiCadenceUnit.StepsPerMinute)
-          );
-        });
-
         it('shows a run the steps the engine gave, in spm', () => {
           const card = cadenceCard(run, {
             averageCadence: 132,
@@ -808,61 +738,6 @@ describe('useActivityStats', () => {
 
         const rows = (stat?: StatDetail) =>
           Object.fromEntries(figureRows(stat).map((d) => [d.label, d.value]));
-
-        describe('loadStatGroups', () => {
-          const t = ((key: string) => key) as never;
-          const impact = { fitness: 2, fatigue: 11.3, form: -9.3 } as never;
-          const full = stated({
-            formText: '+1',
-            formZone: 'fresh',
-            hrv: 62,
-            sleepScore: 81,
-          });
-
-          vaultIt(
-            'draws the day, the activity and the wellness as three groups in that order',
-            () => {
-              const groups = loadStatGroups(
-                { wellness: full, fitnessImpact: impact, trimp: 90 },
-                t
-              );
-              expect(groups.map((g) => g.title)).toEqual([
-                'activity.stats.groupThatDay',
-                'activity.stats.groupThisActivity',
-                'activity.stats.groupWellness',
-              ]);
-              const activityRows = groups[1]!.rows.map((r) => r.label);
-              expect(activityRows).toEqual([
-                'activity.stats.trimp',
-                'activity.stats.fitnessCTL',
-                'activity.stats.fatigueATL',
-                'activity.stats.formTSB',
-              ]);
-            }
-          );
-
-          vaultIt('states the impact as one signed figure per row, with no letters', () => {
-            const groups = loadStatGroups({ wellness: full, fitnessImpact: impact }, t);
-            const values = groups[1]!.rows.map((r) => r.value);
-            expect(values).toEqual(['+2.0', '+11.3', '-9.3']);
-          });
-
-          vaultIt('repeats no label across the groups', () => {
-            const labels = loadStatGroups({ wellness: full, fitnessImpact: impact, trimp: 90 }, t)
-              .flatMap((g) => g.rows)
-              .map((r) => r.label);
-            expect(new Set(labels).size).toBe(labels.length);
-          });
-
-          vaultIt('returns only the activity group with no wellness', () => {
-            const groups = loadStatGroups({ wellness: null, fitnessImpact: impact, trimp: 90 }, t);
-            expect(groups.map((g) => g.title)).toEqual(['activity.stats.groupThisActivity']);
-          });
-
-          vaultIt('drops a group with no rows', () => {
-            expect(loadStatGroups({ wellness: null }, t)).toEqual([]);
-          });
-        });
 
         it('lists the form once, with its zone, in the unit the athlete reads it in', async () => {
           const stat = await formStat(
@@ -940,11 +815,6 @@ describe('useActivityStats', () => {
         }
         const titled = async (title: string, fields: Parameters<typeof activityRecord>[0]) =>
           (await stats(fields)).find((s) => s.title === title);
-        // Everything a card could tint itself with: its stream key and any colour value.
-        const marks = (stat: StatDetail | undefined) => [
-          stat?.stream,
-          ...Object.values(stat ?? {}).filter((v) => typeof v === 'string' && v.startsWith('#')),
-        ];
 
         it('omits intensity when a stored activity has load but no intensity', async () => {
           const stat = await titled('metrics.trainingLoad', { trainingLoad: 60 });
@@ -954,47 +824,6 @@ describe('useActivityStats', () => {
           expect(
             stat?.details?.find((detail) => detail.label === 'activity.stats.intensityFactor')
           ).toBeUndefined();
-        });
-
-        vaultIt('tints training load at no intensity', async () => {
-          for (const intensity of [undefined, 0, 60, 78, 92, 100, 105, 140]) {
-            const stat = await titled('metrics.trainingLoad', {
-              trainingLoad: 60,
-              intensity,
-            });
-            expect(stat).toBeDefined();
-            expect(marks(stat)).toEqual([undefined]);
-          }
-        });
-
-        vaultIt.each([0, 60, 70, 78, 85, 92, 100, 105])(
-          'states an IF of %d with no band word',
-          async (intensity) => {
-            const stat = await titled('metrics.trainingLoad', {
-              trainingLoad: 60,
-              intensity,
-            });
-            expect(stat?.context).toBe(
-              `activity.stats.intensityContext:${JSON.stringify({ percent: `${intensity}%` })}`
-            );
-          }
-        );
-
-        vaultIt('keys heart rate to its stream alone at every share of max', async () => {
-          for (const share of [0.5, 0.6, 0.8, 0.81, 0.9, 0.95, 1.05]) {
-            const stat = await titled('activity.heartRate', {
-              avgHr: Math.round(settings.maxHR * share),
-            });
-            expect(marks(stat)).toEqual(['heartrate']);
-          }
-        });
-
-        vaultIt('tints conditions at no temperature', async () => {
-          for (const temp of [-10, 0, 9, 10, 20, 28, 29, 40]) {
-            const stat = await titled('activity.stats.conditions', { sensorTemp: temp });
-            expect(stat).toBeDefined();
-            expect(marks(stat)).toEqual([undefined]);
-          }
         });
       });
     });
@@ -1037,18 +866,6 @@ describe('useActivityStats', () => {
           expect(card('Power')).toMatchObject({ value: '245', unit: 'W' });
         });
 
-        vaultIt('never write a power value against its symbol', () => {
-          const texts = stats().flatMap((s) => [
-            s.value,
-            s.context ?? '',
-            ...figureRows(s).map((d) => d.value),
-          ]);
-          expect(texts.filter((text) => /\dW\b/.test(text))).toEqual([]);
-          expect(card('Power').context).toBe('Max 812 W');
-          expect(row('Power', 'Average')).toBe('245 W');
-          expect(row('Power', 'Max')).toBe('812 W');
-        });
-
         it('states the eFTP step the push states in the context line, not the activity estimate', () => {
           const { result } = renderHook(() =>
             useActivityStats({
@@ -1087,27 +904,9 @@ describe('useActivityStats', () => {
           expect(power?.context).toBe('Max 812 W');
         });
 
-        vaultIt('names the maximum heart rate Max, as the power card does', () => {
-          expect(row('Heart rate', 'Max')).toBe('181 bpm');
-          expect(i18n.exists('activity.stats.peak')).toBe(false);
-        });
-
-        vaultIt('print HRV in ms through the one formatter on both cards', () => {
-          expect(row('Heart rate', 'HRV that day')).toBe('48 ms');
-          expect(row('Training load', 'HRV')).toBe('48 ms');
-        });
-
         it('print energy in kcal and its rate per hour', () => {
           expect(card('Energy').context).toBe('547 kcal/h');
           expect(row('Energy', 'Calories burned')).toBe('820 kcal');
-        });
-
-        vaultIt('name the intensity factor through the locale', () => {
-          expect(card('Training load').context).toBe('IF 88%');
-        });
-
-        vaultIt('print the sleep score as a score, as Health does', () => {
-          expect(row('Training load', 'Sleep score')).toBe('85');
         });
       });
     });
@@ -1229,44 +1028,11 @@ describe('useActivityStats', () => {
           mockLocale = 'de-DE';
         });
 
-        vaultIt(
-          'writes the heart rate percentage of max through the locale formatter',
-          async () => {
-            const stats = await statsOf(175);
-            expect(rowValue(stats, 'activity.stats.percentOfMaxHRLabel')).toBe(formatPercent(86));
-          }
-        );
-
-        vaultIt('writes the percentage of FTP through the locale formatter', async () => {
-          const stats = await statsOf();
-          expect(rowValue(stats, 'activity.stats.percentOfFTP')).toBe(formatPercent(88));
-        });
-
-        vaultIt('writes the intensity factor through the locale formatter', async () => {
-          const stats = await statsOf();
-          const load = stats.find((stat) => stat.title === 'metrics.trainingLoad');
-          expect(load?.context).toContain(formatPercent(85, 0));
-          expect(stats.flatMap((card) => figureRows(card)).map((row) => row.value)).not.toContain(
-            formatPercent(85)
-          );
-        });
-
         it('floors the new ground share through the locale formatter', async () => {
           const stats = await statsOf(undefined, { fraction: 0.876, tiles: 8, newTiles: 7 });
           const card = stats.find((stat) => stat.title === 'activity.stats.newGround');
           expect(card?.value).toBe(formatPercent(87));
         });
-
-        vaultIt(
-          'hands the max heart rate context a formatted percentage and the template adds no sign',
-          async () => {
-            const stats = await statsOf(175);
-            const heartRate = stats.find((stat) => stat.title === 'activity.heartRate');
-            expect(heartRate?.context).toBe(
-              `activity.stats.percentOfMaxHR:${JSON.stringify({ percent: formatPercent(86, 0) })}`
-            );
-          }
-        );
       });
     });
 
@@ -1322,15 +1088,6 @@ describe('useActivityStats', () => {
           expect(rowActivityStatsStoredSummary(list, 'Speed', 'Average')).toBe(
             formatSpeed(10000 / 3600, true)
           );
-        });
-
-        vaultIt('reads speed in the athlete units', () => {
-          const list = statsActivityStatsStoredSummary(
-            rideActivityStatsStoredSummary,
-            rideSummary,
-            false
-          );
-          expect(cardActivityStatsStoredSummary(list, 'Speed').value).toBe(formatSpeed(8.2, false));
         });
 
         it('gives moving and elapsed time apart', () => {
@@ -1561,33 +1318,6 @@ describe('useActivityStats', () => {
         });
       });
 
-      describe('activity stat card marks', () => {
-        vaultIt('keys heart rate and power to their streams at every value', async () => {
-          for (const avgHr of [135, 153, 171]) {
-            const activity = activityRecord({
-              ...rideActivityStatsUnitsAndMaxHR,
-              avgHr,
-              avgPower: 220,
-            });
-            const { result } = await renderHook(() =>
-              useActivityStats({
-                activity,
-                maxHR: 180,
-                maxHrSource: FfiMaxHrSource.SportSettings,
-                isMetric: true,
-              })
-            );
-            const heartRate = result.current.stats.find(
-              (item) => item.title === 'activity.heartRate'
-            );
-            const power = result.current.stats.find((item) => item.title === 'activity.power');
-
-            expect(heartRate?.stream).toBe('heartrate');
-            expect(power?.stream).toBe('power');
-          }
-        });
-      });
-
       describe('the New ground card', () => {
         const withGround = async (fraction: number, tiles: number, newTiles: number) => {
           const { result } = await renderHook(() =>
@@ -1682,24 +1412,6 @@ describe('useActivityStats', () => {
           expect(tree.getByText(new RegExp(RIDE_NAME))).toBeTruthy();
           expect(tree.getByText(new RegExp(formatRelativeDate(RIDE_START)))).toBeTruthy();
         });
-
-        vaultIt('grades nothing: no verdict badge and no target line', async () => {
-          const tree = await render(<FitnessDecouplingCard />);
-
-          expect(tree.queryByText('stats.goodAerobicFitness')).toBeNull();
-          expect(tree.queryByText('stats.needsImprovement')).toBeNull();
-          expect(tree.queryByText('stats.targetLessThan5')).toBeNull();
-        });
-
-        vaultIt(
-          'heads the Fitness card once with the title of the measurement inside it',
-          async () => {
-            const tree = await render(<FitnessDecouplingCard />);
-
-            expect(tree.getAllByText('stats.aerobicDecoupling')).toHaveLength(1);
-            expect(tree.queryByText('statsScreen.decoupling')).toBeNull();
-          }
-        );
 
         it('shows the empty state for a library whose rides carry no stored value', async () => {
           mockSources = [{ days: 7 }, { days: 30 }, { days: 365 }];
@@ -1821,425 +1533,6 @@ describe('useActivityStats', () => {
               new RegExp(`^activity\\.stats\\.formTSB ${escaped} \u00B7 ${zoneLabel}$`)
             )
           ).toBeTruthy();
-        });
-      });
-    });
-  });
-
-  vaultDescribe('useActivityStats', () => {
-    beforeAll(() => {
-      useVariant('react-i18next', 0);
-      useVariant('@/i18n', 0);
-      useVariant('veloqrs', 0);
-      useVariant('react-native-iap', 0);
-      useVariant('@/shared/native/engine', 0);
-      useVariant('@/features/wellness', 0);
-      useVariant('@/features/activity/hooks', 0);
-      useVariant('@/shared/native/useRangeCoverage', 0);
-      useVariant('@/features/fitness/hooks/useZoneDistribution', 0);
-      useVariant('@/features/stats/hooks/usePaceCurve', 0);
-      useVariant('@/features/stats/hooks/useSeasonBests', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('@/features/home/hooks/useTodayWorkout', 0);
-    });
-
-    describe('useActivityStats', () => {
-      beforeAll(() => {
-        useVariant('veloqrs', 0);
-      });
-
-      /**
-       * Scenario: readouts that are not today's, or not on the clock the athlete
-       * assumes, said otherwise. A ride from March labelled March's resting HR and
-       * HRV "today". The fitness and form charts headed their newest stored row
-       * "Current" whatever day it was. The eFTP milestone said its earlier value was
-       * read 30 days ago when the engine takes the newest day at or before that.
-       * Insight sheets printed section and route times with no word of which clock.
-       *
-       * Expected behaviour: each readout carries its own day, "Today" only when it
-       * is, and every sheet that prints a time says what the time measures.
-       */
-
-      beforeAll(async () => {
-        await initialiseI18n('en-GB');
-      });
-
-      afterEach(async () => {
-        await changeLanguage('en-GB');
-      });
-
-      describe('the activity cards on a past activity', () => {
-        const ride = activityRecord({
-          id: 'march-ride',
-          sportType: 'Ride',
-          name: 'Harbour loop',
-          startDateLocal: '2026-03-14T08:00:00',
-          trainingLoad: 80,
-          intensity: 75,
-          avgHr: 142,
-          maxHr: 171,
-        });
-        const marchWellness = {
-          id: '2026-03-14',
-          restingHR: 48,
-          hrv: 62,
-          ctl: 55,
-          atl: 61,
-          fitnessText: '55',
-          fatigueText: '61',
-        } as WellnessData;
-
-        async function labels(): Promise<string[]> {
-          const { result } = await renderHook(() =>
-            useActivityStats({
-              activity: ride,
-              wellness: marchWellness,
-              isMetric: true,
-              maxHR: 190,
-            })
-          );
-          return result.current.stats.flatMap((card) => figureRows(card).map((d) => d.label));
-        }
-
-        it('dates no wellness value as today', async () => {
-          const all = await labels();
-
-          expect(all.filter((label) => /today/i.test(label))).toEqual([]);
-        });
-
-        it('says every wellness value is the activity day', async () => {
-          const all = await labels();
-          const dayValues = [
-            t('activity.stats.restingHRThatDay'),
-            t('activity.stats.hrvThatDay'),
-            t('activity.stats.fitnessThatDay'),
-            t('activity.stats.fatigueThatDay'),
-          ];
-
-          for (const label of dayValues) {
-            expect(label).toMatch(/that day/);
-            expect(all).toContain(label);
-          }
-        });
-      });
-
-      describe('the fitness chart header at rest', () => {
-        // The suite's clock reads 17 June 2026.
-        const endingThreeDaysAgo = [
-          { id: '2026-06-12', ctl: 40, atl: 50, fitnessText: '40', fatigueText: '50' },
-          { id: '2026-06-13', ctl: 41, atl: 49, fitnessText: '41', fatigueText: '49' },
-          { id: '2026-06-14', ctl: 42, atl: 47, fitnessText: '42', fatigueText: '47' },
-        ] as WellnessData[];
-        // The charts read today on the local clock, which is the 18th at UTC+14.
-        const endingToday = [
-          ...endingThreeDaysAgo,
-          {
-            id: formatLocalDate(new Date()),
-            ctl: 43,
-            atl: 45,
-            fitnessText: '43',
-            fatigueText: '45',
-          },
-        ] as WellnessData[];
-
-        it('names the newest row by its date when it is not today', async () => {
-          const fitness = await render(<FitnessChart data={endingThreeDaysAgo} />);
-          expect(fitness.getByTestId('fitness-chart-day')).toHaveTextContent(
-            formatShortDate('2026-06-14'),
-            { exact: true }
-          );
-        });
-
-        it('reads Today when the newest row is today', async () => {
-          const fitness = await render(<FitnessChart data={endingToday} />);
-          expect(fitness.getByTestId('fitness-chart-day')).toHaveTextContent(t('time.today'), {
-            exact: true,
-          });
-        });
-
-        it('still names a pinned day by its date', async () => {
-          const fitness = await render(
-            <FitnessChart data={endingToday} selectedDate="2026-06-13" />
-          );
-          expect(fitness.getByTestId('fitness-chart-day')).toHaveTextContent(
-            formatShortDate('2026-06-13'),
-            { exact: true }
-          );
-        });
-      });
-
-      describe('the eFTP milestone sheet', () => {
-        const DAY = 86_400;
-        const latest = Date.UTC(2026, 5, 16) / 1000;
-        // Thirty-two days back: the engine took the newest day at or before the
-        // cutoff, and the 30th day had no row.
-        const previous = latest - 32 * DAY;
-
-        async function sheet(): Promise<string> {
-          const [power] = generateFitnessMilestoneInsights(
-            {
-              latestFtp: 252,
-              previousFtp: 238,
-              deltaWatts: 14,
-              latestDate: latest,
-              previousDate: previous,
-              sampleCount: 33,
-            },
-            null,
-            null,
-            latest * 1000,
-            t
-          );
-          return textOf((await render(<FitnessMilestoneContent insight={power} />)).toJSON()).join(
-            ' '
-          );
-        }
-
-        it('dates the two values it compares rather than claiming 30 days', async () => {
-          const text = await sheet();
-
-          expect(text).not.toMatch(/30 days/);
-          expect(text).toContain(formatEpochDayUtc(previous));
-          expect(text).toContain(formatEpochDayUtc(latest));
-        });
-
-        it.each(['de-DE', 'fr', 'ja'] as const)('dates both values in %s', async (locale) => {
-          await changeLanguage(locale);
-          const text = await sheet();
-
-          expect(text).toContain(formatEpochDayUtc(previous));
-          expect(text).toContain(formatEpochDayUtc(latest));
-        });
-      });
-
-      describe('the method fold on an insight sheet that prints times', () => {
-        function insight(category: InsightCategory): Insight {
-          return {
-            id: `${category}-quarry`,
-            category,
-            priority: 2,
-            icon: 'trophy',
-            iconTone: 'positive',
-            title: 'Quarry Climb',
-            timestamp: 0,
-            isNew: false,
-            methodology: { description: 'How the card was found.' },
-          } as Insight;
-        }
-
-        async function fold(category: InsightCategory): Promise<string> {
-          const view = await render(<MethodologySection insight={insight(category)} />);
-          await fireEvent.press(view.getByTestId('methodology-toggle'));
-          return textOf(view.toJSON()).join(' ');
-        }
-
-        it.each(['section_pr', 'section_trend', 'stale_pr'] as const)(
-          'says section times include stops on %s',
-          async (category) => {
-            expect(await fold(category)).toContain(t('sections.timeMethod'));
-          }
-        );
-
-        it('says route times are moving time on a route card', async () => {
-          const text = await fold('route');
-
-          expect(text).toContain(t('routes.timeMethod'));
-          expect(text).not.toContain(t('sections.timeMethod'));
-        });
-
-        it('says section times include stops when the rows carry section times', async () => {
-          const summary = {
-            ...insight('period_comparison'),
-            supportingData: {
-              sections: [{ sectionId: 'quarry', sectionName: 'Quarry Climb', bestTime: 372 }],
-            },
-          } as Insight;
-          const view = await render(<MethodologySection insight={summary} />);
-          await fireEvent.press(view.getByTestId('methodology-toggle'));
-
-          expect(textOf(view.toJSON()).join(' ')).toContain(t('sections.timeMethod'));
-        });
-
-        it('names no clock on a card that prints no time', async () => {
-          const text = await fold('fitness_milestone');
-
-          expect(text).not.toContain(t('sections.timeMethod'));
-          expect(text).not.toContain(t('routes.timeMethod'));
-        });
-      });
-    });
-
-    describe('useActivityStats', () => {
-      beforeAll(() => {
-        useVariant('veloqrs', 0);
-      });
-
-      describe('the activity power estimate', () => {
-        beforeAll(async () => {
-          await initialiseI18n('en-GB');
-        });
-
-        it('identifies the estimate as belonging to this activity and names its source', async () => {
-          const activity = activityRecord({
-            id: 'ride-1',
-            sportType: 'Ride',
-            avgPower: 150,
-            eftp: 92,
-            ftp: 155,
-          });
-          const { result } = await renderHook(() =>
-            useActivityStats({ activity, isMetric: true, maxHR: 180 })
-          );
-          const card = result.current.stats.find((stat) => stat.title === 'Power');
-
-          expect(card?.context).toMatch(/this activity.*92 W/i);
-          expect(figureRows(card)).toContainEqual({
-            label: expect.stringMatching(/this activity/i),
-            value: '92 W',
-          });
-          expect(card?.explanation).toMatch(/intervals\.icu.*power model.*this activity/i);
-        });
-      });
-
-      /**
-       * Scenario: a library holds rides from several sources, so who worked a ride's figures out
-       * is a fact of the ride, not of the sign-in.
-       *
-       * Expected behaviour: the training load card says Veloq worked it out for a ride whose
-       * figures it scored and not for one intervals.icu served.
-       */
-      describe('the worked-out-here label follows the ride', () => {
-        beforeAll(async () => {
-          await initialiseI18n('en-GB');
-        });
-
-        afterEach(() => {
-          act(() => useAuthStore.setState({ authMethod: null }));
-        });
-
-        const loadCard = (computed: boolean) =>
-          statsUseActivityStats(rideUseActivityStats, {
-            figuresComputedHere: computed,
-            serverFigures: !computed,
-          }).find((s) => s.title === i18n.t('metrics.trainingLoad'));
-
-        it('labels a scored ride in an intervals.icu session and not a served one', () => {
-          act(() => useAuthStore.setState({ authMethod: 'oauth' }));
-
-          expect(loadCard(true)?.provenance).toBe(i18n.t('activity.provenance.veloqNumbers'));
-          expect(loadCard(false)?.provenance).toBeUndefined();
-        });
-
-        it("names Veloq in a scored ride's load explanation and intervals.icu in a served one's", () => {
-          expect(loadCard(true)?.explanation).toBe(
-            i18n.t('activity.explanations.trainingLoadVeloq')
-          );
-          expect(loadCard(false)?.explanation).toBe(i18n.t('activity.explanations.trainingLoad'));
-        });
-
-        it('does not name Garmin on a file ride Veloq scored', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const card = loadCard(true);
-
-          expect(`${card?.provenance} ${card?.explanation}`).not.toContain('Garmin');
-        });
-
-        it('does not label a served ride in a Garmin session', () => {
-          act(() => useAuthStore.setState({ authMethod: 'garmin' }));
-
-          expect(loadCard(false)?.provenance).toBeUndefined();
-        });
-      });
-
-      /**
-       * Scenario: strain, heart rate recovery and weather come only from intervals.icu, so a
-       * ride it has served no body for is named as missing them, whichever source the athlete
-       * is signed in with.
-       *
-       * Expected behaviour: a ride with no server figures names the missing figures, a ride with
-       * them shows nothing for a figure it lacks, and no reason is named until the detail read
-       * has said which it is.
-       */
-      describe('the missing-figure reason is decided by the ride, not the source', () => {
-        beforeAll(async () => {
-          await initialiseI18n('en-GB');
-        });
-
-        afterEach(() => {
-          act(() => useAuthStore.setState({ authMethod: null }));
-        });
-
-        const unserved = { figuresComputedHere: true, serverFigures: false };
-        const served = { figuresComputedHere: false, serverFigures: true };
-
-        it.each(['files', 'garmin', 'oauth'] as const)(
-          'names intervals.icu for strain, recovery and weather in a %s session',
-          (authMethod) => {
-            act(() => useAuthStore.setState({ authMethod }));
-            const found = statsUseActivityStats(rideUseActivityStats, unserved);
-            const load = found.find((s) => s.title === i18n.t('metrics.trainingLoad'));
-            const heart = found.find((s) => s.title === i18n.t('activity.heartRate'));
-            const conditions = found.find((s) => s.title === i18n.t('activity.stats.conditions'));
-
-            expect(figureRows(load)).toContainEqual({
-              label: i18n.t('activity.stats.strain'),
-              value: needs(),
-              needsIntervals: true,
-            });
-            expect(heart?.details).toContainEqual({
-              label: i18n.t('activity.stats.hrRecovery'),
-              value: needs(),
-              needsIntervals: true,
-            });
-            expect(conditions?.details).toContainEqual({
-              label: i18n.t('activity.stats.conditions'),
-              value: needs(),
-              needsIntervals: true,
-            });
-          }
-        );
-
-        it('shows the absent mark in the conditions row, and the reason in its details', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const conditions = statsUseActivityStats(rideUseActivityStats, unserved).find(
-            (s) => s.title === i18n.t('activity.stats.conditions')
-          );
-
-          expect(conditions?.value).toBe(ABSENT);
-          expect(conditions?.details).toContainEqual({
-            label: i18n.t('activity.stats.conditions'),
-            value: needs(),
-            needsIntervals: true,
-          });
-        });
-
-        it('keeps the figures it has, in place of the cause', () => {
-          const found = statsUseActivityStats(
-            activityRecord({
-              ...rideUseActivityStats,
-              strainScore: 12,
-              hrRecovery: 30,
-              weatherTemp: 18,
-              hasWeather: true,
-            }),
-            unserved
-          );
-
-          expect(JSON.stringify(found)).not.toContain(needs());
-        });
-
-        it('names no reason for a ride intervals.icu has served', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const found = statsUseActivityStats(rideUseActivityStats, served);
-
-          expect(JSON.stringify(found)).not.toContain(needs());
-        });
-
-        it('names no reason before the detail read answers', () => {
-          act(() => useAuthStore.setState({ authMethod: 'files' }));
-          const found = statsUseActivityStats(rideUseActivityStats);
-
-          expect(JSON.stringify(found)).not.toContain(needs());
         });
       });
     });

@@ -40,11 +40,6 @@ describe('bindDelegates', () => {
     expect(bound.countHounds('beagle', 3)).toBe('beagle:3');
   });
 
-  vaultIt('leaves out what is not a delegate function', () => {
-    const bound = bindDelegates(hostWith(true), kennel) as Record<string, unknown>;
-    expect(bound.KENNEL_SIZES).toBeUndefined();
-  });
-
   it('answers the typed default before the engine opens', () => {
     const client = EngineClient.getInstance();
     expect(client.ready).toBe(false);

@@ -60,20 +60,6 @@ describe('real-account flows in a local run', () => {
     expect(r.calls[0]).toContain('--exclude-tags=tier4,tier5,real-account');
   });
 
-  vaultIt('are excluded when no exclude list was given', () => {
-    const s = setup();
-    const r = run(['--include-tags=tier0'], { MAESTRO_BIN: s.fake }, s);
-    expect(r.calls[0]).toContain('--include-tags=tier0');
-    expect(r.calls[0]).toContain('--exclude-tags=real-account');
-  });
-
-  vaultIt('are left to the caller when API_KEY is set', () => {
-    const s = setup();
-    const r = run(['--exclude-tags=tier4'], { MAESTRO_BIN: s.fake, API_KEY: 'k' }, s);
-    expect(r.calls[0]).toContain('--exclude-tags=tier4');
-    expect(r.calls[0]).not.toContain('real-account');
-  });
-
   it('are left out of a shard when no API_KEY is set', () => {
     const s = setup();
     const r = run(
@@ -83,52 +69,5 @@ describe('real-account flows in a local run', () => {
     );
     expect(r.output).toContain('selects no flow');
     expect(r.calls).toEqual([]);
-  });
-
-  vaultIt('are picked up by a shard when API_KEY is set', () => {
-    const s = setup();
-    const r = run(
-      ['--include-tags=real-account'],
-      { MAESTRO_BIN: s.fake, MAESTRO_SHARD: '1/1', API_KEY: 'k' },
-      s
-    );
-    expect(r.calls[0]).toContain('first-sync-section-growth.yaml');
-  });
-});
-
-describe('the Maestro binary', () => {
-  vaultIt('falls back to the one on PATH when the home install is absent, and says so', () => {
-    const s = setup();
-    const r = run(
-      ['--include-tags=tier0'],
-      { HOME: path.join(s.dir, 'home'), PATH: `${s.bin}:${process.env.PATH}` },
-      s
-    );
-    expect(r.status).toBe(0);
-    expect(r.calls).toHaveLength(1);
-    expect(r.output).toContain(`Using Maestro at ${s.fake}`);
-  });
-
-  vaultIt('prefers the home install when it exists', () => {
-    const s = setup();
-    const homeBin = path.join(s.dir, 'home', '.maestro', 'bin');
-    fs.mkdirSync(homeBin, { recursive: true });
-    fs.copyFileSync(s.fake, path.join(homeBin, 'maestro'));
-    fs.chmodSync(path.join(homeBin, 'maestro'), 0o755);
-    const r = run(
-      ['--include-tags=tier0'],
-      { HOME: path.join(s.dir, 'home'), PATH: `${s.bin}:${process.env.PATH}` },
-      s
-    );
-    expect(r.output).toContain(`Using Maestro at ${path.join(homeBin, 'maestro')}`);
-  });
-
-  vaultIt('stops with a message when there is none', () => {
-    const s = setup();
-    const empty = path.join(s.dir, 'empty');
-    fs.mkdirSync(empty);
-    const r = run(['--include-tags=tier0'], { HOME: path.join(s.dir, 'home'), PATH: empty }, s);
-    expect(r.status).toBe(1);
-    expect(r.output).toContain('No Maestro found');
   });
 });

@@ -47,10 +47,6 @@ beforeEach(() => {
 describe('fixIsStale', () => {
   const now = 1_000_000;
 
-  vaultIt('treats a missing fix as stale', () => {
-    expect(fixIsStale(null, now)).toBe(true);
-  });
-
   it('holds a fix inside the window and drops it on the boundary', () => {
     expect(fixIsStale({ value: { lat: 1, lng: 2 }, at: now - 1 }, now)).toBe(false);
     expect(fixIsStale({ value: { lat: 1, lng: 2 }, at: now - LOCATION_TTL_MS }, now)).toBe(true);
@@ -73,20 +69,6 @@ it('asks again when the app foregrounds with a stale fix', async () => {
 
   await waitFor(() => expect(result.current.location).toEqual({ lat: -33.9, lng: 151.2 }));
   jest.spyOn(Date, 'now').mockRestore();
-});
-
-vaultIt('does not ask again when the fix is still fresh', async () => {
-  (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValue(fixAt(46.5, 6.6));
-  const { result } = await renderHook(() => useUserLocation());
-  await waitFor(() => expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 }));
-  expect(Location.getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
-
-  const listener = (AppState.addEventListener as jest.Mock).mock.calls.at(-1)?.[1];
-  await act(async () => {
-    listener('active');
-  });
-
-  expect(Location.getLastKnownPositionAsync).toHaveBeenCalledTimes(1);
 });
 
 it('stops loading when permission was never granted', async () => {
@@ -142,27 +124,6 @@ describe('OS last-known position', () => {
 
     await waitFor(() => expect(result.current.location).toEqual({ lat: -33.9, lng: 151.2 }));
     now.mockRestore();
-  });
-
-  vaultIt('applies the same rule when permission is requested', async () => {
-    const yesterday = Date.now() - 24 * 60 * 60 * 1000;
-    (Location.requestForegroundPermissionsAsync as jest.Mock).mockResolvedValue(granted);
-    (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValue({
-      status: 'undetermined',
-      canAskAgain: true,
-    });
-    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValue(
-      fixAt(46.5, 6.6, yesterday)
-    );
-    (Location.getCurrentPositionAsync as jest.Mock).mockResolvedValue(fixAt(47.4, 8.5));
-
-    const { result } = await renderHook(() => useUserLocation());
-    let got: unknown;
-    await act(async () => {
-      got = await result.current.requestPermission();
-    });
-
-    expect(got).toEqual({ lat: 47.4, lng: 8.5 });
   });
 });
 

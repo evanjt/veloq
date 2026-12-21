@@ -1,0 +1,15 @@
+# bug: a local date prints its month from zero, one month early
+# catches: npx jest --config config/jest.config.js src/__tests__/shared/time
+
+diff --git a/src/shared/time/localDay.ts b/src/shared/time/localDay.ts
+--- a/src/shared/time/localDay.ts
++++ b/src/shared/time/localDay.ts
+@@ -22,7 +22,7 @@
+  */
+ export function formatLocalDate(date: Date): string {
+   const year = date.getFullYear();
+-  const month = String(date.getMonth() + 1).padStart(2, '0');
++  const month = String(date.getMonth()).padStart(2, '0');
+   const day = String(date.getDate()).padStart(2, '0');
+   return `${year}-${month}-${day}`;
+ }

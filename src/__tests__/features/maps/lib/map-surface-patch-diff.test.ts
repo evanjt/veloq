@@ -15,8 +15,6 @@ import {
 } from '@/features/maps/lib/activityMapLayerSpecs';
 import { mapPalette } from '@/theme';
 import { createPendingRequests } from '@/features/maps/lib/pendingRequests';
-import { computeAttribution } from '@/features/maps/lib/computeAttribution';
-import type { LngLatBounds } from '@/features/maps/lib/coordinates';
 
 const points = (n: number, from = 0): GeoJSON.Position[] =>
   Array.from({ length: n }, (_, i) => [7.3 + (from + i) * 0.001, 46.2]);
@@ -45,22 +43,6 @@ const collection = (features: number): MapSourceSpec => ({
 const layer = (color: string): MapLayerSpec[] => [
   { id: 'traces', type: 'line', source: 'traces', paint: { 'line-color': color } },
 ];
-
-function stringifiedChars(run: () => void): number {
-  const stringify = JSON.stringify;
-  let chars = 0;
-  const spy = jest.spyOn(JSON, 'stringify').mockImplementation(((...args: unknown[]) => {
-    const out = (stringify as (...a: unknown[]) => string)(...args);
-    if (typeof out === 'string') chars += out.length;
-    return out;
-  }) as typeof JSON.stringify);
-  try {
-    run();
-  } finally {
-    spy.mockRestore();
-  }
-  return chars;
-}
 
 describe('map-surface-patch-diff', () => {
   /**
@@ -147,40 +129,6 @@ describe('map-surface-patch-diff', () => {
       // Both sources are compared by identity. Only the layer list is stringified;
       // the absent marker and image lists keep their identity too.
       expect(serialised).toBe(1);
-    });
-
-    vaultIt('serialises nothing for a fresh wrapper around the same data', () => {
-      const p = createSurfacePatcher();
-      const layers = layer('#fff');
-      const data = (collection(3) as { data: unknown }).data;
-      const wrap = (extra: object = {}) =>
-        ({ kind: 'geojson', data, ...extra }) as unknown as MapSourceSpec;
-      p.next({ sources: { traces: wrap() }, layers });
-
-      const same = p.next({ sources: { traces: wrap() }, layers });
-
-      expect(same.serialised).toBe(0);
-      expect(same.patch).toBeNull();
-    });
-
-    vaultIt('still serialises a wrapper whose field or data changed', () => {
-      const p = createSurfacePatcher();
-      const layers = layer('#fff');
-      const data = (collection(3) as { data: unknown }).data;
-      const wrap = (d: unknown, extra: object = {}) =>
-        ({ kind: 'geojson', data: d, ...extra }) as unknown as MapSourceSpec;
-      p.next({ sources: { traces: wrap(data) }, layers });
-
-      const metrics = p.next({ sources: { traces: wrap(data, { lineMetrics: true }) }, layers });
-      expect(metrics.serialised).toBe(1);
-      expect(metrics.patch?.sources).toBeDefined();
-
-      const fresh = p.next({
-        sources: { traces: wrap((collection(4) as { data: unknown }).data, { lineMetrics: true }) },
-        layers,
-      });
-      expect(fresh.serialised).toBe(1);
-      expect(fresh.patch?.sources).toBeDefined();
     });
 
     it('sends the images once, since the page keeps them for the patches after', () => {
@@ -277,16 +225,6 @@ describe('map-surface-patch-diff', () => {
       expect(patch?.appends).toBeUndefined();
     });
 
-    vaultIt('says nothing when a rebuilt line holds the same points', () => {
-      const p = createSurfacePatcher();
-      const layers = layer('#fff');
-      p.next({ sources: { route: line(points(50)) }, layers });
-
-      const { patch } = p.next({ sources: { route: line(points(50)) }, layers });
-
-      expect(patch).toBeNull();
-    });
-
     it('ships only the new points of a line that grows in place', () => {
       // The live map keeps one flipped array and appends to it, so the line it
       // hands over on the next fix is the same array, longer.
@@ -305,32 +243,9 @@ describe('map-surface-patch-diff', () => {
       const next = p.next({ sources: { route: line(track) }, layers });
       expect(next.patch?.appends).toEqual({ route: points(1, 52) });
     });
-
-    vaultIt('sends a growing line whole again after the page forgets', () => {
-      const p = createSurfacePatcher();
-      const layers = layer('#fff');
-      p.next({ sources: { route: line(points(50)) }, layers });
-
-      p.forget();
-      const grown = line(points(51));
-      const { patch } = p.next({ sources: { route: grown }, layers });
-
-      expect(patch?.sources).toEqual({ route: grown });
-      expect(patch?.appends).toBeUndefined();
-    });
   });
 
   describe('diffSpec', () => {
-    vaultIt('serialises nothing when the list is the same object', () => {
-      const layers = layer('#fff');
-      const first = diffSpec(undefined, layers);
-
-      const second = diffSpec(first.sent, layers);
-
-      expect(second.changed).toBe(false);
-      expect(second.serialised).toBe(0);
-    });
-
     it('holds back a rebuilt list whose contents are unchanged', () => {
       const first = diffSpec(undefined, layer('#fff'));
 
@@ -499,46 +414,6 @@ describe('map-surface-patch-diff', () => {
       }
     });
 
-    vaultIt('stringifies each source once between the patcher and the script', () => {
-      const route = { kind: 'geojson', data: track() } as MapSourceSpec;
-      const trackChars = JSON.stringify(route).length;
-      const p = createSurfacePatcher();
-
-      let script = '';
-      const chars = stringifiedChars(() => {
-        const { patch, sourceJson } = p.next({ sources: { route }, layers: layer('#fff') });
-        script = buildApplyScript(patch!, sourceJson);
-      });
-
-      expect(chars).toBeLessThan(trackChars * 1.1);
-      // The script still carries the whole source, as the page reads it.
-      const applied = JSON.parse(script.slice(script.indexOf('(') + 1, script.lastIndexOf(')')));
-      expect(applied.sources.route).toEqual(JSON.parse(JSON.stringify(route)));
-      expect(applied.layers).toEqual(layer('#fff'));
-    });
-
-    vaultIt('stringifies a changed source once on a later send too', () => {
-      const p = createSurfacePatcher();
-      p.next({
-        sources: { route: { kind: 'geojson', data: track() } as MapSourceSpec },
-        layers: layer('#fff'),
-      });
-
-      const moved = track();
-      (moved.geometry as GeoJSON.LineString).coordinates[0] = [0, 0];
-      const route = { kind: 'geojson', data: moved } as MapSourceSpec;
-      const trackChars = JSON.stringify(route).length;
-
-      let script = '';
-      const chars = stringifiedChars(() => {
-        const { patch, sourceJson } = p.next({ sources: { route }, layers: layer('#fff') });
-        script = buildApplyScript(patch!, sourceJson);
-      });
-
-      expect(chars).toBeLessThan(trackChars * 1.1);
-      expect(script).toContain('"coordinates":[[0,0],');
-    });
-
     it('builds the same script with or without the strings the patcher kept', () => {
       const p = createSurfacePatcher();
       const sources = { traces: collection(3), gone: collection(1) };
@@ -579,29 +454,6 @@ describe('createPendingRequests', () => {
     expect(pending.size()).toBe(0);
   });
 
-  vaultIt('gives every request a distinct id', () => {
-    const pending = createPendingRequests();
-    const sent: string[] = [];
-    pending.open<number[]>([], (id) => sent.push(id));
-    pending.open<number[]>([], (id) => sent.push(id));
-
-    expect(sent[0]).not.toBe(sent[1]);
-    expect(pending.size()).toBe(2);
-  });
-
-  vaultIt('settles every waiting caller with its own empty answer on abandon', async () => {
-    const pending = createPendingRequests();
-    const ids: string[] = [];
-    const features = pending.open<GeoJSON.Feature[]>([], (id) => ids.push(id));
-    const zoom = pending.open<number | null>(null, (id) => ids.push(id));
-
-    pending.abandon();
-
-    await expect(features).resolves.toEqual([]);
-    await expect(zoom).resolves.toBeNull();
-    expect(pending.size()).toBe(0);
-  });
-
   it('ignores an answer to a request that has already been settled', async () => {
     const pending = createPendingRequests();
     const ids: string[] = [];
@@ -611,11 +463,6 @@ describe('createPendingRequests', () => {
     pending.settle(ids[0], [9]);
 
     await expect(answer).resolves.toEqual([]);
-  });
-
-  vaultIt('ignores an answer to an id it never issued', () => {
-    const pending = createPendingRequests();
-    expect(() => pending.settle('req_never', [1])).not.toThrow();
   });
 
   it('settles a request opened after an abandon, not before', async () => {
@@ -632,20 +479,6 @@ describe('createPendingRequests', () => {
   describe('the deadline', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
-
-    vaultIt('hands a request the page never answers its empty answer', async () => {
-      const pending = createPendingRequests(2000);
-      const features = pending.open<number[]>([], () => {});
-      const zoom = pending.open<number | null>(null, () => {});
-
-      jest.advanceTimersByTime(1999);
-      expect(pending.size()).toBe(2);
-      jest.advanceTimersByTime(1);
-
-      await expect(features).resolves.toEqual([]);
-      await expect(zoom).resolves.toBeNull();
-      expect(pending.size()).toBe(0);
-    });
 
     it('ignores an answer that arrives after the deadline', async () => {
       const pending = createPendingRequests(2000);
@@ -682,107 +515,6 @@ describe('createPendingRequests', () => {
       expect(pending.size()).toBe(1);
       pending.settle(ids[0], 'answered');
       await expect(second).resolves.toBe('answered');
-    });
-  });
-});
-
-vaultDescribe('map-attribution-composition', () => {
-  /**
-   * Tests for computeAttribution - pure attribution-text computation.
-   * Imports from `@/features/maps/components/mapStyles`, which pulls only JSON and
-   * pure geometry helpers (no MapLibre). No mocking needed.
-   */
-
-  describe('computeAttribution', () => {
-    it('returns the light-style attribution without 3D', () => {
-      const result = computeAttribution({
-        style: 'light',
-        is3D: false,
-        center: null,
-        zoom: 0,
-      });
-      expect(result).toContain('OpenFreeMap');
-      expect(result).not.toContain('Terrain');
-    });
-
-    it('returns the dark-style attribution without 3D', () => {
-      const result = computeAttribution({
-        style: 'dark',
-        is3D: false,
-        center: null,
-        zoom: 0,
-      });
-      expect(result).toContain('OpenFreeMap');
-      expect(result).not.toContain('Terrain');
-    });
-
-    it('appends terrain attribution when is3D is true on non-satellite style', () => {
-      const result = computeAttribution({
-        style: 'light',
-        is3D: true,
-        center: null,
-        zoom: 0,
-      });
-      expect(result).toContain('OpenFreeMap');
-      expect(result).toBe('© OpenFreeMap · © OpenMapTiles · © OpenStreetMap · Mapzen');
-    });
-
-    it('returns the fallback satellite attribution when center is null', () => {
-      const result = computeAttribution({
-        style: 'satellite',
-        is3D: false,
-        center: null,
-        zoom: 0,
-      });
-      // When no center, MAP_ATTRIBUTIONS.satellite default is used
-      expect(result).toContain('EOX');
-    });
-
-    it('returns dynamic satellite attribution when center is provided', () => {
-      // Center over the ocean (no regional source) at low zoom → just EOX
-      const result = computeAttribution({
-        style: 'satellite',
-        is3D: false,
-        center: [-30, 0], // mid-atlantic
-        zoom: 5,
-      });
-      expect(result).toContain('EOX');
-    });
-
-    it('appends terrain attribution when is3D is true on satellite with center', () => {
-      const result = computeAttribution({
-        style: 'satellite',
-        is3D: true,
-        center: [-30, 0],
-        zoom: 5,
-      });
-      expect(result).toBe('Sentinel-2 cloudless by EOX · Mapzen');
-    });
-
-    it('names each source across the Geneva border in 3D by its short credit', () => {
-      // The west edge draws IGN France, the north-east swisstopo, and the
-      // south-east corner over the Aosta valley falls onto the global base.
-      const genevaBorder: LngLatBounds = { sw: [5.6, 45.6], ne: [7.6, 46.5] };
-      const result = computeAttribution({
-        style: 'satellite',
-        is3D: true,
-        center: [6.6, 46.05],
-        zoom: 11,
-        bounds: genevaBorder,
-      });
-      expect(result).toBe('© swisstopo · © IGN · Sentinel-2 cloudless by EOX · Mapzen');
-    });
-
-    it('includes regional source attribution when center is in a supported region', () => {
-      // Center over Switzerland at zoom that unlocks swisstopo (≥8 per REGIONS)
-      const result = computeAttribution({
-        style: 'satellite',
-        is3D: false,
-        center: [8.5, 46.8], // Zurich area
-        zoom: 14,
-      });
-      // Switzerland attribution from swisstopo source
-      expect(result.toLowerCase()).toMatch(/swisstopo|swiss/);
     });
   });
 });

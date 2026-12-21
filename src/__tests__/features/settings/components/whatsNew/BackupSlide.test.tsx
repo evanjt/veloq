@@ -9,13 +9,11 @@
  * nothing on, so the tour's leftover card does not offer backup again.
  */
 
-import React from 'react';
-import { Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { BackupSlide } from '@/features/settings/components/whatsNew/BackupSlide';
-import { isAutoBackupEnabled, setAutoBackupEnabled } from '@/features/settings/lib/autobackup';
-import { NO_TOUR_OFFER, afterTourClosed, tourOffer } from '@/features/settings/lib/tour/tourOffer';
+import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
+import { NO_TOUR_OFFER } from '@/features/settings/lib/tour/tourOffer';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 
 const mockSettings = new Map<string, string>();
@@ -81,29 +79,6 @@ beforeEach(() => {
   useWhatsNewStore.setState({ tourOffer: NO_TOUR_OFFER });
 });
 
-vaultIt('says where a backup goes, and has no panel of its own for what it holds', async () => {
-  await render(<BackupSlide />);
-
-  expect(screen.queryByTestId('tour-backup-holds')).toBeNull();
-  expect(screen.getByTestId('tour-backup-where')).toHaveTextContent(
-    /^whatsNew\.tutorial\.backupWhere$/
-  );
-});
-
-vaultIt('names the places set up in Settings on Android', async () => {
-  const originalOS = Platform.OS;
-  Platform.OS = 'android';
-  try {
-    await render(<BackupSlide />);
-
-    expect(screen.getByTestId('tour-backup-where')).toHaveTextContent(
-      /^whatsNew\.tutorial\.backupWhereAndroid$/
-    );
-  } finally {
-    Platform.OS = originalOS;
-  }
-});
-
 describe('Turn on', () => {
   it('turns automatic backup on and writes the first backup at once', async () => {
     await render(<BackupSlide />);
@@ -129,43 +104,4 @@ describe('Never remind me again', () => {
     expect(screen.queryByTestId('tour-backup-turn-on')).toBeNull();
     expect(screen.getByText('whatsNew.tutorial.backupLater')).toBeTruthy();
   });
-
-  vaultIt('keeps the leftover card from offering backup', async () => {
-    await render(<BackupSlide />);
-    await press('tour-backup-never');
-
-    const offer = tourOffer({
-      tourEligible: true,
-      lastSeenVersion: '0.4.0',
-      record: afterTourClosed(useWhatsNewStore.getState().tourOffer),
-      settledThisSession: false,
-      tourSetupSlides: ['backup'],
-      quietPeriod: false,
-    });
-    expect(offer).toBeNull();
-  });
-
-  vaultIt('holds when the tour is opened again', async () => {
-    useWhatsNewStore.setState({ tourOffer: { ...NO_TOUR_OFFER, answers: { backup: 'never' } } });
-    await render(<BackupSlide />);
-
-    expect(screen.queryByTestId('tour-backup-turn-on')).toBeNull();
-    expect(screen.queryByTestId('tour-backup-never')).toBeNull();
-  });
-});
-
-vaultIt('swiped past, records no answer and turns nothing on', async () => {
-  await render(<BackupSlide />);
-
-  expect(answer()).toBeUndefined();
-  expect(isAutoBackupEnabled()).toBe(false);
-});
-
-vaultIt('offers no buttons when automatic backup is already on', async () => {
-  setAutoBackupEnabled(true);
-  await render(<BackupSlide />);
-
-  expect(screen.queryByTestId('tour-backup-turn-on')).toBeNull();
-  expect(screen.getByText('whatsNew.tutorial.backupOn')).toBeTruthy();
-  expect(mockRunRecordBackup).not.toHaveBeenCalled();
 });

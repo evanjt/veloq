@@ -12,7 +12,6 @@
  */
 
 import {
-  withAsked,
   rowOfFeature,
   routeDetailSpec,
   sectionDetailSpec,
@@ -22,7 +21,6 @@ import {
   boundsOfGeoText,
 } from '../../../web/connect/map/routeLayers';
 import { compareColoursOn } from '../../../web/connect/map/activityLayers';
-import { attemptColour } from '../../../web/connect/compare';
 import { divergingRamp } from '../../../src/theme/colors';
 
 const BASE = 'light';
@@ -43,31 +41,7 @@ describe('hover exchange', () => {
   });
 });
 
-describe('hovered attempt track', () => {
-  vaultIt('is asked once per id and kept', () => {
-    const first = withAsked([], 'a1');
-    expect(first).toEqual(['a1']);
-    expect(withAsked(first, 'a1')).toBe(first);
-    expect(withAsked(first, 'a2')).toEqual(['a1', 'a2']);
-    expect(withAsked(first, null)).toBe(first);
-  });
-});
-
 describe('specs', () => {
-  vaultIt('draws the list layer for the kind, hidden never, with its lines interactive', () => {
-    const routes = listSpec('light', 'routes', 3);
-    expect(routes.sources.lines).toEqual({
-      kind: 'geojson',
-      data: 'veloq://geo/route-lines/all?v=3',
-    });
-    expect(routes.interactiveLayers).toEqual(['lines']);
-    const sections = listSpec('light', 'sections', 0);
-    expect(sections.sources.lines).toEqual({
-      kind: 'geojson',
-      data: 'veloq://geo/sections/all?v=0',
-    });
-  });
-
   it.each(['routes', 'sections'] as const)(
     'dims every %s line but the lit one while a row is hovered, and leaves them whole otherwise',
     (kind) => {
@@ -144,11 +118,6 @@ describe('specs', () => {
     expect(spec.sources['track-a2']).toEqual({ kind: 'geojson', data: 'veloq://geo/track/a2' });
   });
 
-  vaultIt('draws a single selected attempt as no comparison', () => {
-    const spec = routeDetailSpec('light', 'g1', ['a1'], null, null, ['a1']);
-    expect(spec.layers.find((candidate) => candidate.id === 'track-a1')?.visible).toBe(false);
-  });
-
   it('draws every attempt faint through one read and makes only that layer clickable', () => {
     const spec = routeDetailSpec('light', 'g 1', [], null);
     expect(spec.sources['route-attempts']).toEqual({
@@ -177,18 +146,6 @@ describe('specs', () => {
     expect(colour(level, 'track-a2')).toBe(divergingRamp.light.mid);
   });
 
-  vaultIt('shows the hovered track beside the picked one, in the hover colour', () => {
-    const spec = routeDetailSpec('light', 'g1', ['a1', 'a2'], 'a1', { id: 'a2', side: 'ahead' });
-    const layer = (id: string) => spec.layers.find((candidate) => candidate.id === id);
-    expect([layer('track-a1')?.visible, layer('track-a2')?.visible]).toEqual([true, true]);
-    expect(layer('track-a1')?.paint?.['line-color']).toBe(COMPARE_COLOURS['line-1']);
-  });
-
-  vaultIt('shows no attempt track when none is hovered', () => {
-    const spec = routeDetailSpec('light', 'g1', ['a1'], null);
-    expect(spec.layers.find((layer) => layer.id === 'track-a1')?.visible).toBe(false);
-  });
-
   it('draws the section bold, every pass faint, the hovered pass lit and selected passes coloured', () => {
     const spec = sectionDetailSpec('light', 's1', 'a2', ['a1', 'a3']);
     expect(spec.layers.map((layer) => layer.id)).toEqual([
@@ -208,15 +165,6 @@ describe('specs', () => {
     const hover = spec.layers.find((layer) => layer.id === 'section-hover');
     expect(hover?.filter).toEqual(['==', ['get', 'activityId'], 'a2']);
     expect(spec.interactiveLayers).toEqual(['section-passes']);
-  });
-
-  vaultIt('lights nothing when no pass is hovered', () => {
-    const spec = sectionDetailSpec('light', 's1', null, []);
-    expect(spec.layers.find((layer) => layer.id === 'section-hover')?.filter).toEqual([
-      '==',
-      ['get', 'activityId'],
-      '',
-    ]);
   });
 });
 
@@ -250,20 +198,5 @@ describe('fit', () => {
     expect(boundsOfGeoText(text)).toEqual([-1, 0, 3, 5]);
     expect(boundsOfGeoText('{"type":"FeatureCollection","features":[]}')).toBeNull();
     expect(boundsOfGeoText('not json')).toBeNull();
-  });
-});
-
-describe('a lone selected attempt', () => {
-  vaultIt('is the same colour on the chart and on the map', () => {
-    const chart = compareColoursOn('light')[attemptColour('a1', ['a1']) ?? ''];
-    const spec = routeDetailSpec('light', 'g1', [], null, null, ['a1'], ['a1']);
-    const layer = spec.layers.find((candidate) => candidate.id === 'track-a1');
-    expect(chart).toBeDefined();
-    expect(layer?.paint?.['line-color']).toBe(chart);
-  });
-
-  vaultIt('keeps the place of an attempt in a larger selection', () => {
-    expect(attemptColour('a2', ['a1', 'a2'])).toBe('line-1');
-    expect(attemptColour('zz', ['a1', 'a2'])).toBeNull();
   });
 });

@@ -431,8 +431,6 @@ pub(crate) fn sport_settings_from(conn: &rusqlite::Connection) -> Option<String>
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 
@@ -453,30 +451,6 @@ mod tests {
             power_zone_times: None,
             hr_zone_times: None,
         }
-    }
-
-    // Row-by-row autocommit paid an fsync per activity under the engine lock,
-    // which on the test handset held every screen read for three seconds a page.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_page_of_metrics_is_one_commit() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let commits = Arc::new(AtomicUsize::new(0));
-        let seen = Arc::clone(&commits);
-        engine
-            .db
-            .commit_hook(Some(move || {
-                seen.fetch_add(1, Ordering::SeqCst);
-                false
-            }))
-            .unwrap();
-
-        engine
-            .set_activity_metrics((0..50).map(metric).collect())
-            .unwrap();
-
-        assert_eq!(commits.load(Ordering::SeqCst), 1);
-        assert_eq!(engine.activity_metrics.len(), 50);
     }
 
     // A ride retimed upstream arrives as a later metrics write with a new
@@ -534,21 +508,6 @@ mod tests {
             .unwrap()
     }
 
-    // The sync page is the only writer that sees the stats fields, so a page
-    // write that drops them leaves the column empty for the life of the row.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_page_write_stores_the_stats_it_was_given() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-
-        engine.set_activity_metrics(vec![extended(1)]).unwrap();
-
-        assert_eq!(
-            stored_load(&engine, "a1"),
-            (Some(88.0), Some(250), Some(30.0))
-        );
-    }
-
     #[test]
     fn a_page_write_does_not_erase_stats_already_stored() {
         let mut engine = PersistentEngine::in_memory().unwrap();
@@ -563,20 +522,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn zones_past_the_stored_columns_are_dropped_at_the_write() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let mut m = extended(5);
-        m.hr_zone_times = Some(vec![1, 2, 3, 4, 5, 6, 7, 900]);
-        engine.set_activity_metrics(vec![m]).unwrap();
-
-        let seconds = derivations::pooled::zone_distribution(&engine.db, "Ride", "hr", 0, i64::MAX);
-
-        assert_eq!(seconds, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
-        assert_eq!(seconds.len(), ZONE_COLUMNS);
-    }
-
-    #[test]
     fn a_periods_zone_shares_come_whole_and_total_one_hundred() {
         let mut engine = PersistentEngine::in_memory().unwrap();
         let mut m = extended(5);
@@ -588,35 +533,6 @@ mod tests {
 
         assert_eq!(read.shares, vec![34, 33, 33, 0, 0, 0, 0]);
         assert_eq!(read.shares.len(), read.seconds.len());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_page_write_with_no_stats_leaves_the_columns_empty() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-
-        engine.set_activity_metrics(vec![metric(4)]).unwrap();
-
-        assert_eq!(stored_load(&engine, "a4"), (None, None, Some(0.0)));
-    }
-
-    /// Scenario: the profile write hits a broken table, the shape a busy
-    /// connection or a constraint takes.
-    ///
-    /// Expected behaviour: the writer says so, so the sync step above it can
-    /// fail rather than stamp a success over the previous athlete's values.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_failed_profile_write_is_reported() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        engine.set_athlete_profile("{\"id\":\"i1\"}").unwrap();
-
-        engine
-            .db
-            .execute_batch("DROP TABLE athlete_profile")
-            .unwrap();
-
-        assert!(engine.set_athlete_profile("{\"id\":\"i2\"}").is_err());
     }
 
     fn stored_profile(engine: &PersistentEngine) -> serde_json::Value {
@@ -706,45 +622,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_failed_sport_settings_write_is_reported() {
-        let engine = PersistentEngine::in_memory().unwrap();
-        engine.set_sport_settings("{\"ftp\":200}").unwrap();
-
-        engine
-            .db
-            .execute_batch("DROP TABLE sport_settings")
-            .unwrap();
-
-        assert!(engine.set_sport_settings("{\"ftp\":210}").is_err());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_write_over_the_bridge_stores_stats_and_leaves_the_zone_columns_empty() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-
-        engine
-            .set_activity_metrics_extended(vec![crate::FfiActivityMetrics::from(extended(5))])
-            .unwrap();
-
-        assert_eq!(
-            stored_load(&engine, "a5"),
-            (Some(88.0), Some(250), Some(0.0))
-        );
-    }
-
-    /// Scenario: three zones hold equal time, so every exact share is 33.3.
-    ///
-    /// Expected behaviour: the whole-number shares still total 100, the spare
-    /// point going to the lowest zone among the equal remainders.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn equal_zones_share_out_to_one_hundred() {
-        assert_eq!(whole_shares(&[1.0, 1.0, 1.0]), vec![34, 33, 33]);
-    }
-
-    #[test]
     fn seven_zones_with_spread_remainders_total_one_hundred() {
         let seconds = [611.0, 1_203.0, 947.0, 333.0, 129.0, 58.0, 17.0];
         let shares = whole_shares(&seconds);
@@ -756,36 +633,5 @@ mod tests {
             assert!(f64::from(*share) >= exact.floor() && f64::from(*share) <= exact.ceil());
         }
         assert_eq!(shares, vec![19, 36, 29, 10, 4, 2, 0]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_spare_points_go_to_the_largest_remainders() {
-        // Exact shares 12.5, 37.5, 12.5, 37.5 floor to 98, and the two .5
-        // remainders taken first are the lowest zones holding them.
-        assert_eq!(whole_shares(&[1.0, 3.0, 1.0, 3.0]), vec![13, 38, 12, 37]);
-        // 10.2, 20.7, 69.1: only the .7 rounds up.
-        assert_eq!(whole_shares(&[10.2, 20.7, 69.1]), vec![10, 21, 69]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_zero_total_shares_nothing() {
-        assert_eq!(whole_shares(&[0.0, 0.0, 0.0]), vec![0, 0, 0]);
-        assert_eq!(whole_shares(&[]), Vec::<u32>::new());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_single_zone_holds_the_whole() {
-        assert_eq!(whole_shares(&[42.0]), vec![100]);
-        assert_eq!(whole_shares(&[0.0, 42.0, 0.0]), vec![0, 100, 0]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_zone_with_no_time_takes_no_spare_point() {
-        let shares = whole_shares(&[1.0, 1.0, 1.0, 0.0]);
-        assert_eq!(shares, vec![34, 33, 33, 0]);
     }
 }

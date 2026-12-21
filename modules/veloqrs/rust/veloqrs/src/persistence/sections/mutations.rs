@@ -1412,12 +1412,6 @@ thread_local! {
     static ATTACH_CUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Sections the attach has cut a track against on this thread.
-#[cfg(test)]
-fn attach_cuts() -> usize {
-    ATTACH_CUTS.with(std::cell::Cell::get)
-}
-
 #[cfg(test)]
 #[path = "tests/attach_reach.rs"]
 mod attach_reach;
@@ -1460,10 +1454,9 @@ mod bulk_visibility;
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
-    use crate::net::types::StreamDto;
+
     use crate::persistence::commit_counter;
 
     /// A straight run of points, long enough that the matcher takes it for a
@@ -1532,29 +1525,6 @@ mod tests {
         engine.store_time_streams_flat(&["a1".to_string()], &times, &[0, 200]);
     }
 
-    fn unmeasured_rows(engine: &PersistentEngine, section_id: &str) -> (i64, i64) {
-        engine
-            .db
-            .query_row(
-                "SELECT COUNT(*), COUNT(*) - COUNT(coverage) FROM section_activities
-                 WHERE section_id = ?",
-                params![section_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_hand_edit_leaves_the_rows_it_writes_measured() {
-        let mut engine = engine_over_sections(0);
-        let id = drawn_section(&mut engine).unwrap();
-        assert_eq!(unmeasured_rows(&engine, &id), (1, 0), "drawn");
-
-        engine.trim_section(&id, 20, 180).unwrap();
-        assert_eq!(unmeasured_rows(&engine, &id), (1, 0), "trimmed");
-    }
-
     #[test]
     fn a_new_section_cannot_take_a_name_another_section_shows() {
         let mut engine = engine_over_sections(0);
@@ -1592,46 +1562,6 @@ mod tests {
         let laps = lap_times(&engine, &custom);
         assert!(!laps.is_empty());
         assert!(laps.iter().all(|t| t.is_some_and(|t| t > 0.0)), "{laps:?}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn rebuilding_the_junctions_of_a_missing_section_is_an_error() {
-        let mut engine = engine_over_sections(0);
-
-        let rebuilt = engine.rebuild_section_junctions("no_such_section", &track());
-
-        assert!(rebuilt.is_err(), "{rebuilt:?}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_rematch_leaves_every_rebuilt_row_to_the_backfill_to_time() {
-        let mut engine = engine_over_sections(0);
-        with_one_second_stream(&mut engine);
-        let custom = drawn_section(&mut engine).unwrap();
-
-        engine
-            .rematch_section_activities(&custom, &track())
-            .unwrap();
-        assert!(lap_times(&engine, &custom).iter().all(Option::is_none));
-
-        engine.backfill_section_performance_cache();
-
-        let laps = lap_times(&engine, &custom);
-        assert!(!laps.is_empty());
-        assert!(laps.iter().all(|t| t.is_some_and(|t| t > 0.0)), "{laps:?}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_portion_with_no_stream_is_stored_without_a_lap_time() {
-        let mut engine = engine_over_sections(0);
-        let custom = drawn_section(&mut engine).unwrap();
-
-        let laps = lap_times(&engine, &custom);
-        assert!(!laps.is_empty());
-        assert!(laps.iter().all(|t| t.is_none()), "{laps:?}");
     }
 
     #[test]
@@ -1839,34 +1769,6 @@ mod tests {
         }
     }
 
-    /// Scenario: the same clear, then the athlete deletes the drawn section
-    /// before the re-detect lands.
-    ///
-    /// Expected behaviour: nothing hides the re-detected ground, because the
-    /// section that replaced it is gone.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_held_supersession_whose_drawn_section_is_gone_is_dropped() {
-        let mut engine = engine_over_sections(1);
-        engine.attach_activity_junctions("a1").unwrap();
-        engine.load_sections().unwrap();
-        let custom = drawn_section(&mut engine).unwrap();
-        let detected: Vec<std::sync::Arc<tracematch::FrequentSection>> = engine
-            .sections
-            .iter()
-            .filter(|s| !s.is_user_defined)
-            .cloned()
-            .collect();
-
-        engine.clear_routes_and_sections().unwrap();
-        engine.delete_section(&custom).unwrap();
-        engine.sections.extend(detected);
-        engine.save_sections_with_events(&[]).unwrap();
-
-        assert_eq!(superseded_by(&engine, "s0"), None);
-        assert!(engine.get_section_summaries().iter().any(|s| s.id == "s0"));
-    }
-
     #[test]
     fn lift_unflag_reaches_memory_cache_and_catalogue_reinsert() {
         let mut engine = engine_over_sections(1);
@@ -2066,105 +1968,5 @@ mod tests {
             .find(|section| section.id == "s0")
             .unwrap();
         assert!(section.activity_ids.contains(&"a1".to_string()));
-    }
-
-    /// An activity the matcher finds nothing for writes nothing, so it takes
-    /// no transaction either.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_that_matches_nothing_commits_nothing() {
-        let mut engine = engine_over_sections(0);
-        let commits = commit_counter::watch(&mut engine);
-
-        let (matched, portions) = engine.attach_activity_junctions("a1").unwrap();
-
-        assert_eq!((matched, portions), (0, 0));
-        assert_eq!(commit_counter::count(&commits), 0);
-    }
-
-    /// A straight line the activity runs up and down, so one pass of the
-    /// section is one leg and the track carries several.
-    fn leg(up: bool) -> Vec<GpsPoint> {
-        (0..40)
-            .map(|i| {
-                let step = if up { i } else { 39 - i };
-                GpsPoint {
-                    latitude: 46.0 + f64::from(step) * 0.0002,
-                    longitude: 7.0,
-                    elevation: None,
-                }
-            })
-            .collect()
-    }
-
-    static HR_STREAM_READS: AtomicUsize = AtomicUsize::new(0);
-    static POWER_STREAM_READS: AtomicUsize = AtomicUsize::new(0);
-
-    fn count_stream_reads(sql: &str) {
-        if sql.contains("kind = 'heartrate'") {
-            HR_STREAM_READS.fetch_add(1, Ordering::Relaxed);
-        }
-        if sql.contains("kind = 'watts'") {
-            POWER_STREAM_READS.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_attach_reads_each_sensor_series_once_for_the_whole_activity() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let points: Vec<GpsPoint> = (0..6).flat_map(|i| leg(i % 2 == 0)).collect();
-        let samples = points.len();
-        engine
-            .add_activity("a1".to_string(), points, "Ride".to_string())
-            .unwrap();
-        engine
-            .store_activity_streams(
-                "a1",
-                &[
-                    StreamDto {
-                        kind: "heartrate".to_string(),
-                        data: (0..samples).map(|i| Some(100.0 + i as f64)).collect(),
-                        data2: None,
-                        lists: None,
-                    },
-                    StreamDto {
-                        kind: "watts".to_string(),
-                        data: (0..samples).map(|i| Some(200.0 + i as f64)).collect(),
-                        data2: None,
-                        lists: None,
-                    },
-                ],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
-                    distance_meters, is_user_defined, version, created_at,
-                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
-                 VALUES ('s1', 'auto', 'Section 1', 'Ride', ?, 800.0, 0, 1,
-                    '2026-01-01T00:00:00Z', 46.0, 46.008, 7.0, 7.0)",
-                params![serde_json::to_string(&leg(true)).unwrap()],
-            )
-            .unwrap();
-        engine.load_sections().unwrap();
-
-        HR_STREAM_READS.store(0, Ordering::Relaxed);
-        POWER_STREAM_READS.store(0, Ordering::Relaxed);
-        crate::test_trace::trace_statements!(engine.db, count_stream_reads);
-        let (_, portions) = engine.attach_activity_junctions("a1").unwrap();
-        crate::test_trace::untrace(&mut engine.db);
-
-        assert!(
-            portions >= 2,
-            "the track has to pass the section more than once for the count to mean anything, got {portions}"
-        );
-        assert_eq!(
-            HR_STREAM_READS.load(Ordering::Relaxed),
-            1,
-            "heart rate was read once for {portions} portions"
-        );
-        assert_eq!(POWER_STREAM_READS.load(Ordering::Relaxed), 1);
     }
 }

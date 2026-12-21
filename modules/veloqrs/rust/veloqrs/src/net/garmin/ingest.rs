@@ -235,7 +235,19 @@ pub fn prepare_activity(
     listed: Option<&ListedActivity>,
     format: &'static str,
 ) -> Result<Prepared, IngestError> {
-    let sport = crate::sport::from_fit(activity.sport, activity.sub_sport);
+    // A GPX or TCX that names no sport takes the list's. A FIT keeps its own,
+    // and one with none is a multisport file whose legs differ.
+    let (sport_number, sub_sport) = match activity.sport {
+        Some(_) => (activity.sport, activity.sub_sport),
+        None if format == "fit" => (None, activity.sub_sport),
+        None => listed
+            .and_then(|l| l.activity_type.as_ref())
+            .and_then(|kind| crate::sport::listed_fit(&kind.type_key))
+            .map_or((None, activity.sub_sport), |(sport, sub)| {
+                (Some(sport), Some(sub))
+            }),
+    };
+    let sport = crate::sport::from_fit(sport_number, sub_sport);
     let raw = activity.streams();
     let samples = raw
         .iter()
@@ -271,8 +283,8 @@ pub fn prepare_activity(
     let identity = FileRide {
         start_unix: activity.start_unix,
         offset_secs: start_wall - activity.start_unix,
-        sport: activity.sport,
-        sub_sport: activity.sub_sport,
+        sport: sport_number,
+        sub_sport,
         device_serial: activity.serial_number,
         created_unix: activity.time_created,
         elapsed_secs: activity.totals.elapsed_secs.map(|s| s.round() as i64),

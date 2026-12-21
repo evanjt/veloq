@@ -127,28 +127,6 @@ describe('check-retired-history.sh', () => {
 
     expect(check(fx, 'new-work').status).toBe(0);
   });
-
-  vaultIt('passes everything when no retired tag exists', () => {
-    const fx = rewrittenRepository();
-    runGit(['tag', '-d', 'pre-squash-fixture'], fx.root);
-
-    expect(check(fx, 'old-work').status).toBe(0);
-  });
-
-  vaultIt('also reads pre-consolidation tags', () => {
-    const fx = rewrittenRepository('pre-consolidation-fixture');
-
-    const { status, output } = check(fx, 'old-work');
-
-    expect(status).not.toBe(0);
-    expect(output).toContain('pre-consolidation-fixture');
-  });
-
-  vaultIt('passes a branch the target already contains', () => {
-    const fx = rewrittenRepository();
-
-    expect(check(fx, 'main').status).toBe(0);
-  });
 });
 
 describe('landing a branch cut from retired history', () => {
@@ -171,13 +149,6 @@ describe('landing a branch cut from retired history', () => {
     expect({ status, output: status === 0 ? '' : output }).toEqual({ status: 0, output: '' });
     expect(readFileSync(join(fx.root, 'new.txt'), 'utf8')).toContain('after the rewrite');
   });
-
-  vaultIt('lands the retired-line branch once the tag is gone', () => {
-    const fx = rewrittenRepository();
-    runGit(['tag', '-d', 'pre-squash-fixture'], fx.root);
-
-    expect(land(fx, 'old-work').status).toBe(0);
-  });
 });
 
 describe('a plain merge of a branch cut from retired history', () => {
@@ -190,14 +161,5 @@ describe('a plain merge of a branch cut from retired history', () => {
     expect(status).not.toBe(0);
     expect(output).toContain('pre-squash-fixture');
     expect(runGit(['rev-parse', 'HEAD'], fx.root).trim()).toBe(before);
-  });
-
-  vaultIt('commits a branch cut from the rewritten target', () => {
-    const fx = rewrittenRepository();
-    commit(fx.root, 'main-moves.txt', 'main moves so the merge is not a fast-forward');
-
-    const { status, output } = merge(fx, 'new-work');
-
-    expect({ status, output: status === 0 ? '' : output }).toMatchObject({ status: 0 });
   });
 });

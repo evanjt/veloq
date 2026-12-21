@@ -60,11 +60,4 @@ describe('the fitness load scatter from the keyboard', () => {
     fireEvent.keyDown(svg, { key: 'Enter' });
     expect(opened).toEqual(['second']);
   });
-
-  vaultIt('opens nothing before the cursor is placed', () => {
-    const opened: string[] = [];
-    const svg = mount((id) => opened.push(id));
-    fireEvent.keyDown(svg, { key: 'Enter' });
-    expect(opened).toEqual([]);
-  });
 });

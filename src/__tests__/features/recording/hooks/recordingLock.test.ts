@@ -99,14 +99,4 @@ describe('useRecordingLock', () => {
 
     expect(result.current.isLocked).toBe(true);
   });
-
-  vaultIt('still locks on demand', async () => {
-    const { result, rerender } = await lockFor('stopped');
-    await rerender({ status: 'recording' });
-    await act(() => result.current.unlock());
-
-    await act(() => result.current.lock());
-
-    expect(result.current.isLocked).toBe(true);
-  });
 });

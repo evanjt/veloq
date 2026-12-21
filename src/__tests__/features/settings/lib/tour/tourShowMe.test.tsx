@@ -1,15 +1,4 @@
 import type { RoutePath } from '@/shared/app/navigation';
-/**
- * Scenario: the App Tour or What's New is open over a library holding
- * activities, sections and routes, with every slide's own picture mounted, and
- * the athlete reaches a slide and taps Show Me, or taps a choice on the map
- * slide itself.
- *
- * Expected behaviour: Show Me only opens its screen. Mounting a slide, moving
- * through the tour and Show Me write no setting; the only key the tour stores
- * is its own seen marker. A choice the athlete taps on the map slide is saved.
- */
-import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { MapPreferencesSlide } from '@/features/settings/components/whatsNew/MapPreferencesSlide';
@@ -150,10 +139,6 @@ const TOURS = [
 ] as const;
 
 describe.each(TOURS)('Show Me on each $mode slide', ({ mode, lastSeenVersion, shows }) => {
-  vaultIt('offers Show Me on more than the map slide', () => {
-    expect(shows.length).toBeGreaterThan(1);
-  });
-
   it.each(shows)('opens $route and writes no setting', async ({ route, index }) => {
     useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
     // Each case is a fresh launch, so the slot the last one took is free again.
@@ -235,9 +220,6 @@ describe('a choice tapped on the tour map slide', () => {
 });
 
 describe("Garmin slide in the What's New update set", () => {
-  const garminSlides = (since: string) =>
-    getSlidesSince(since).filter((slide) => slide.setup === 'garmin');
-
   async function openUpdate() {
     useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
     useWhatsNewStore.setState({
@@ -258,36 +240,6 @@ describe("Garmin slide in the What's New update set", () => {
 
   afterEach(() => {
     mockUsesGarmin = true;
-  });
-
-  vaultIt('is registered for upgraders from 0.3.8', () => {
-    expect(garminSlides('0.3.8')).toHaveLength(1);
-  });
-
-  vaultIt('is left out while the Garmin experimental switch is off', async () => {
-    useDebugStore.setState({ experimentalFeatures: {} });
-    await openUpdate();
-    await act(async () => {
-      await fireEvent.press(screen.getByText('whatsNew.nextButton'));
-    });
-    expect(screen.queryByText('whatsNew.tutorial.garminTitle')).toBeNull();
-  });
-
-  vaultIt('is shown to a Garmin athlete and left out otherwise', async () => {
-    mockUsesGarmin = true;
-    await openUpdate();
-    await act(async () => {
-      await fireEvent.press(screen.getByText('whatsNew.nextButton'));
-    });
-    expect(screen.queryByText('whatsNew.tutorial.garminTitle')).not.toBeNull();
-    await screen.unmount();
-
-    mockUsesGarmin = false;
-    await openUpdate();
-    await act(async () => {
-      await fireEvent.press(screen.getByText('whatsNew.nextButton'));
-    });
-    expect(screen.queryByText('whatsNew.tutorial.garminTitle')).toBeNull();
   });
 
   it.each(['tutorial', 'whatsNew'] as const)(

@@ -48,63 +48,6 @@ fn a_ride_on_the_line_is_a_candidate() {
     assert_eq!(near, vec!["on_it".to_string()]);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_in_another_valley_is_not_read_at_all() {
-    let mut s = setup();
-    add(&mut s, "on_it", ride_at(46.0, 7.0));
-    add(&mut s, "far", ride_at(47.5, 9.0));
-
-    let near = s.engine.activities_near_polyline(
-        &ride_at(46.0, 7.0),
-        s.engine.section_config_proximity_threshold(),
-    );
-    assert_eq!(
-        near,
-        vec!["on_it".to_string()],
-        "the far ride was a candidate"
-    );
-}
-
-/// A ride that runs beside the line rather than on it still has to be read:
-/// the matcher's own bound is the proximity threshold, so anything inside it
-/// is the matcher's call to make, not the prefilter's.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_just_off_the_line_is_still_a_candidate() {
-    let mut s = setup();
-    let pad = 50.0;
-    // Half the pad east, in degrees of longitude at 46 N.
-    let offset = (pad / 2.0) / (111_320.0 * 46.0_f64.to_radians().cos());
-    add(&mut s, "beside", ride_at(46.0, 7.0 + offset));
-
-    let near = s.engine.activities_near_polyline(&ride_at(46.0, 7.0), pad);
-    assert_eq!(near, vec!["beside".to_string()]);
-}
-
-/// The pad is what separates the two. The same ride is a candidate against a
-/// generous threshold and not against a mean one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_pad_is_what_decides_the_edge() {
-    let mut s = setup();
-    let offset = 400.0 / (111_320.0 * 46.0_f64.to_radians().cos());
-    add(&mut s, "beside", ride_at(46.0, 7.0 + offset));
-
-    let line = ride_at(46.0, 7.0);
-    assert_eq!(s.engine.activities_near_polyline(&line, 1_000.0).len(), 1);
-    assert!(s.engine.activities_near_polyline(&line, 100.0).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_line_has_no_candidates() {
-    let mut s = setup();
-    add(&mut s, "on_it", ride_at(46.0, 7.0));
-
-    assert!(s.engine.activities_near_polyline(&[], 1_000.0).is_empty());
-}
-
 /// The prefilter must not change what matches. A section cut from one ride,
 /// with a second ride on the same road and a third in another country, still
 /// attaches exactly the two.

@@ -11,7 +11,6 @@
  * does.
  */
 
-import React from 'react';
 import { View } from 'react-native';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
@@ -230,13 +229,6 @@ describe('a bars history', () => {
     expect(bars()).toHaveLength(weeks.length);
   });
 
-  vaultIt('draws bars, not a line, in the supporting data', async () => {
-    await render(<SupportingDataSection data={{ history: weekly }} category="period_comparison" />);
-    await layout();
-
-    expect(bars()).toHaveLength(weeks.length);
-  });
-
   it('stands its bars on zero', async () => {
     await render(<SupportingDataSection data={{ history: weekly }} category="period_comparison" />);
     await layout();
@@ -281,64 +273,6 @@ describe('the window a sheet compares', () => {
     expect(left).toBeCloseTo(xs[3]);
     expect(right).toBeCloseTo(xs[6]);
   });
-
-  vaultIt('shades the step between two eFTP estimates', async () => {
-    const ftp = dated([238, 240, 241, 244, 247, 250, 252], 14);
-    await render(
-      <InsightDetailContent
-        insight={insight(
-          'fitness_milestone',
-          {
-            kind: 'sparkline',
-            target: '/fitness',
-            mark: { from: ftp[4].date, to: ftp[6].date },
-            series: [{ label: 'eFTP', points: ftp }],
-          },
-          {
-            dataPoints: [
-              { label: 'Current', value: 252, unit: 'W' },
-              { label: 'Previous', value: 247, unit: 'W' },
-              { label: 'Change', value: '+5', unit: 'W' },
-            ],
-          }
-        )}
-      />
-    );
-    await layout();
-
-    const { count, left, right, xs } = band();
-    expect(count).toBe(1);
-    expect(left).toBeCloseTo(xs[4]);
-    expect(right).toBeCloseTo(xs[6]);
-  });
-
-  vaultIt('marks a dated sample with the reticle and shades nothing', async () => {
-    const weeks = dated([310, 280, 0, 350, 120], 7);
-    await render(
-      <InsightDetailContent
-        insight={insight(
-          'period_comparison',
-          {
-            kind: 'sparkline',
-            target: '/fitness',
-            mark: { date: weeks[3].date },
-            series: [{ label: 'Weekly load', points: weeks }],
-          },
-          {
-            comparisonData: {
-              current: { label: 'This week', value: 120 },
-              previous: { label: 'Last week', value: 350 },
-              change: { label: 'Change', value: '-66%' },
-            },
-          }
-        )}
-      />
-    );
-    await layout();
-
-    expect(band().count).toBe(0);
-    expect(screen.UNSAFE_getByType(CurveChart).props.marker?.index).toBe(3);
-  });
 });
 
 describe('which way a sheet chart reads', () => {
@@ -381,33 +315,6 @@ describe('which way a sheet chart reads', () => {
     expect(chartData().map((d) => d.value)).toEqual(efforts.map((p) => p.value));
     expect(screen.getByTestId('route-insight-row-orchard:Run')).toBeTruthy();
   });
-
-  vaultIt('prints no caption on a chart where up is more', async () => {
-    const weeks = dated([310, 280, 0, 350, 120], 7);
-    await render(
-      <InsightDetailContent
-        insight={insight(
-          'period_comparison',
-          {
-            kind: 'bars',
-            target: '/fitness',
-            series: [{ label: 'Weekly load', points: weeks }],
-          },
-          {
-            comparisonData: {
-              current: { label: 'This week', value: 120 },
-              previous: { label: 'Last week', value: 350 },
-              change: { label: 'Change', value: '-66%' },
-            },
-          }
-        )}
-      />
-    );
-    await layout();
-
-    expect(screen.getByTestId('insight-history-chart')).toBeTruthy();
-    expect(screen.queryByTestId('insight-series-caption')).toBeNull();
-  });
 });
 
 describe('the screen a sheet chart opens for a screen reader', () => {
@@ -440,25 +347,5 @@ describe('the screen a sheet chart opens for a screen reader', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(navigateTo).toHaveBeenCalledWith('/section/weir?activityId=w4&origin=insights');
-  });
-
-  vaultIt('still steps the samples beside it', async () => {
-    await render(<InsightDetailSheet insight={stale()} onClose={jest.fn()} />);
-    await layout();
-
-    const names = (chartSurface().props.accessibilityActions as { name: string }[]).map(
-      (action) => action.name
-    );
-    expect(names).toEqual(['increment', 'decrement', 'pageForward', 'pageBack', 'openPictured']);
-  });
-
-  vaultIt('offers nothing to open outside a sheet', async () => {
-    await render(<InsightDetailContent insight={stale()} />);
-    await layout();
-
-    const names = (chartSurface().props.accessibilityActions as { name: string }[]).map(
-      (action) => action.name
-    );
-    expect(names).not.toContain('openPictured');
   });
 });

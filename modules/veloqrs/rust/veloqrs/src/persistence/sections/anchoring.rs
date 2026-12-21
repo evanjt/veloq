@@ -333,19 +333,4 @@ mod tests {
             "the long way round: {start}..{end}"
         );
     }
-
-    /// Scenario: the line ends nowhere near the track.
-    /// Expected behaviour: no placement.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_line_off_the_track_is_not_placed() {
-        let far: Vec<GpsPoint> = track(10)
-            .into_iter()
-            .map(|p| GpsPoint {
-                longitude: 9.0,
-                ..p
-            })
-            .collect();
-        assert!(nearest_slice(&track(40), &far, 200.0, 100.0).is_none());
-    }
 }

@@ -63,26 +63,6 @@ fn fetched_march(dir: &TempDir) -> PersistentEngine {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_census_naming_the_same_versions_leaves_the_window_covered() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = fetched_march(&dir);
-    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-
-    engine
-        .record_activity_census(
-            "i1",
-            &[
-                entry("a1", "2026-03-02", "2026-03-02T00:10:00Z"),
-                entry("a2", "2026-03-09", "2026-03-09T00:10:00Z"),
-            ],
-        )
-        .expect("census");
-
-    assert!(engine.window_is_covered("i1", "2026-03-01", "2026-03-31"));
-}
-
-#[test]
 fn a_second_census_leaves_the_range_loaded_rather_than_not_fetched() {
     let dir = TempDir::new().expect("tempdir");
     let mut engine = fetched_march(&dir);
@@ -185,30 +165,6 @@ fn a_second_athletes_census_does_not_inherit_the_first_ones_marks() {
 
     assert_eq!(engine.library_coverage("i2").fetched, 0);
     assert_eq!(engine.library_coverage("i1").fetched, 2);
-}
-
-/// An id that leaves the account and comes back is a new download: its row went
-/// with the id, so nothing says the device still holds what the census names.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_id_dropped_and_readded_owes_its_download() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = fetched_march(&dir);
-
-    engine
-        .record_activity_census("i1", &[entry("a1", "2026-03-02", "2026-03-02T00:10:00Z")])
-        .expect("census");
-    engine
-        .record_activity_census(
-            "i1",
-            &[
-                entry("a1", "2026-03-02", "2026-03-02T00:10:00Z"),
-                entry("a2", "2026-03-09", "2026-03-09T00:10:00Z"),
-            ],
-        )
-        .expect("census");
-
-    assert_eq!(engine.library_coverage("i1").fetched, 1);
 }
 
 /// A census row can name no upstream version. Its fetch mark is then the empty

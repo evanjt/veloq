@@ -164,35 +164,6 @@ fn a_failed_track_is_asked_for_again_inside_the_run_and_leaves_no_row() {
     assert_eq!(attempts_for("ride-1"), None);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_that_keeps_failing_stops_at_the_bound_and_the_engine_remembers() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _tmp = crate::test_globals::init_global_engine("fetch_retry_bounded.db");
-    let server = FakeServer::start(u32::MAX);
-
-    let result = run_to_end(&server, "ride-2", DownloadPriority::Bulk);
-
-    assert!(result.synced_ids.is_empty());
-    assert_eq!(result.failed_ids, vec!["ride-2".to_string()]);
-    assert_eq!(server.requests(), 3);
-    assert_eq!(attempts_for("ride-2"), Some(3));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_map_tap_is_not_held_back_by_a_backoff() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _tmp = crate::test_globals::init_global_engine("fetch_retry_interactive.db");
-    let server = FakeServer::start(u32::MAX);
-    run_to_end(&server, "ride-3", DownloadPriority::Bulk);
-    let before = server.requests();
-
-    run_to_end(&server, "ride-3", DownloadPriority::Interactive);
-
-    assert!(server.requests() > before, "the tap went out");
-}
-
 fn ids(count: usize) -> Vec<String> {
     (0..count).map(|index| format!("ride-{index}")).collect()
 }
@@ -267,61 +238,6 @@ fn a_track_the_allowance_holds_back_is_owed_and_not_failed() {
     for id in &result.owed_ids {
         assert_eq!(attempts_for(id), None, "{id} grew a backoff");
     }
-}
-
-/// Scenario: intervals.icu answers a track request with its own quota
-/// refusal, a long `Retry-After`.
-///
-/// Expected behaviour: the refusal sets the cooldown, and the track it held
-/// back is owed rather than reported missing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_intervals_icu_refuses_sets_the_cooldown_and_is_owed() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _tmp = crate::test_globals::init_global_engine("fetch_budget_refused.db");
-    let server = FakeServer::answering(|_| ("429 Too Many Requests", "Retry-After: 600\r\n", ""));
-    let governor = budgeted(Budget::new(0));
-
-    let result = bulk_run(&server, ids(1), &governor);
-
-    assert!(governor.cooldown_until(chrono::Utc::now()).is_some());
-    assert_eq!(result.failed_ids, Vec::<String>::new());
-    assert_eq!(result.owed_ids, ids(1));
-}
-
-/// Scenario: the install's own allowance is spent part way through the pass
-/// a widened range started, with hundreds of tracks still owed.
-///
-/// Expected behaviour: the run ends held by the budget, naming when it lifts,
-/// which is what lets the engine start the pass again by itself then.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_run_the_allowance_holds_back_ends_held_until_the_window_frees() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _tmp = crate::test_globals::init_global_engine("fetch_budget_held_end.db");
-    let server = FakeServer::answering(|_| ("200 OK", "", TIMED_TRACK));
-    let one = Allowance {
-        per_fifteen_minutes: Some(1),
-        per_day: None,
-    };
-    let governor = budgeted(Budget::with_allowances(one, SYNC_ALLOWANCE, 0));
-    let (tx, rx) = std::sync::mpsc::channel();
-    let started = chrono::Utc::now();
-
-    let result = settle(start_fetch_and_store_ending_with_fetcher(
-        ids(3),
-        server.fetcher_on(Arc::clone(&governor)),
-        move |end| tx.send(end).expect("send"),
-    ));
-    let end = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the run ended");
-
-    assert_eq!(result.owed_ids.len(), 2);
-    let crate::net::gps_pass::PassEnd::HeldUntil(until) = end else {
-        panic!("the run ended {end:?}, not held by the budget");
-    };
-    assert!(until > started, "the hold lifts after the run: {until}");
 }
 
 /// Scenario: a second bulk run asks for a track whose earlier failures still

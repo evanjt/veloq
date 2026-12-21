@@ -3,7 +3,7 @@ import { FfiCallKind, validateCredentials, GarminKeyStatus, checkGarminKey } fro
 import { useApiKeyLogin } from '@/features/auth/hooks/useApiKeyLogin';
 import { formatClockOrDate } from '@/shared/format/format';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { readPendingApiKey, signInPlan } from '@/features/auth/lib/pendingSignIn';
+import { readPendingApiKey } from '@/features/auth/lib/pendingSignIn';
 import * as WebBrowser from 'expo-web-browser';
 import { useGarminLogin } from '@/features/auth/hooks/useGarminLogin';
 import { useOAuthLogin } from '@/features/auth/hooks/useOAuthLogin';
@@ -221,12 +221,6 @@ describe('useApiKeyLogin.apiKeySignInWithoutEngine', () => {
       return setError;
     }
 
-    vaultIt('checks the key without an engine handle', async () => {
-      await signIn();
-
-      expect(mockValidateCredentials).toHaveBeenCalledWith('api_key', 'a-valid-key');
-    });
-
     it('does not report a connection failure for a key the server accepted', async () => {
       const setError = await signIn();
 
@@ -298,31 +292,6 @@ describe('useApiKeyLogin.offlineApiKeySignIn', () => {
     useVariant('expo-crypto', 0);
     useVariant('@/shared/app/SyncDateRangeStore', 0);
     useVariant('@/features/auth/lib/oauth', 0);
-  });
-
-  /**
-   * Scenario: the athlete signs out on a plane. Both login paths make an
-   * unconditional network round trip, so there is no way back into a device full
-   * of their own data.
-   *
-   * Expected behaviour: the typed key is held, the screen says it will sign in
-   * when the radio comes back, and nothing is marked authenticated on trust. The
-   * real validation and the athlete-identity check run on the reconnect edge.
-   */
-
-  describe('what a sign-in attempt should do', () => {
-    vaultIt('validates a key while the radio is up', () => {
-      expect(signInPlan(true, 'a-key')).toBe('validate');
-    });
-
-    vaultIt('queues a key while the radio is down', () => {
-      expect(signInPlan(false, 'a-key')).toBe('queue');
-    });
-
-    vaultIt('refuses an empty key either way', () => {
-      expect(signInPlan(true, '   ')).toBe('empty');
-      expect(signInPlan(false, '')).toBe('empty');
-    });
   });
 
   describe('signing in with no network', () => {

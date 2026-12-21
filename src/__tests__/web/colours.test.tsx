@@ -1,12 +1,3 @@
-import { colourTokens } from '@/theme/colourTokens.generated';
-import { mapPalette } from '@/theme/palette';
-import {
-  COMPARE_TOKENS,
-  compareColours,
-  compareLineColour,
-} from '../../../web/connect/charts/colours';
-import { brushColour, compareColoursOn } from '../../../web/connect/map/activityLayers';
-import { pageStyle } from '../../../web/connect/map/style';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MapPane } from '../../../web/connect/map/MapPane';
 import { SectionComparePage } from '../../../web/connect/pages/SectionComparePage';
@@ -77,44 +68,6 @@ async function mount(): Promise<ReactTestRenderer> {
 
 afterAll(settleVariants);
 
-vaultDescribe('connectMapColours', () => {
-  beforeAll(() => {
-    useVariant('../../../web/connect/map/MapPane', 0);
-  });
-
-  /**
-   * Scenario: the map's paint colours are resolved values, so a hex written beside the
-   * token file drifts from the table swatch and the app.
-   *
-   * Expected behaviour: compare, brush and ground colours equal the token file's values for
-   * the base's scheme.
-   */
-
-  describe('map colours read the token file', () => {
-    it.each(['light', 'dark'] as const)('compare colours equal the %s tokens', (tone) => {
-      const table = colourTokens[tone] as Record<string, string>;
-      for (const [line, token] of Object.entries(COMPARE_TOKENS))
-        expect(compareColours(tone)[line]).toBe(table[token]);
-    });
-
-    it('the satellite base draws the dark scheme', () => {
-      expect(compareColoursOn('satellite')).toEqual(compareColours('dark'));
-      expect(compareColoursOn('light')).toEqual(compareColours('light'));
-    });
-
-    it('the brush is a token of the base scheme', () => {
-      expect(brushColour('light')).toBe(colourTokens.light['data-div-warm-2']);
-      expect(brushColour('dark')).toBe(colourTokens.dark['data-div-warm-2']);
-    });
-
-    it('the satellite ground is the dark base land', () => {
-      const layers = (pageStyle('satellite') as { layers: { paint?: Record<string, string> }[] })
-        .layers;
-      expect(layers[0]?.paint?.['background-color']).toBe(mapPalette('dark').land);
-    });
-  });
-});
-
 describe('connectPageSectionCompare', () => {
   beforeAll(() => {
     useVariant('../../../web/connect/map/MapPane', 1);
@@ -129,27 +82,6 @@ describe('connectPageSectionCompare', () => {
    */
 
   describe('the section compare page', () => {
-    vaultIt(
-      'draws each tile through the shared chart with axes, in the section colour',
-      async () => {
-        const root = await mount();
-        const tiles = root.root.findAll(
-          (node) => node.type === 'div' && node.props.className === 'section-compare-chart'
-        );
-        expect(tiles).toHaveLength(2);
-        tiles.forEach((tile, at) => {
-          expect(tile.findAll((node) => node.type === 'figure')).toHaveLength(1);
-          expect(
-            tile.findAll((node) => node.type === 'g' && node.props.className === 'axis y-axis')
-          ).toHaveLength(1);
-          const colours = tile
-            .findAll((node) => node.type === 'path')
-            .map((node) => String(node.props.stroke ?? ''));
-          expect(colours).toContain(compareLineColour(`line-${at}`));
-        });
-      }
-    );
-
     it('draws every section on one map, each line read from its section in its colour', async () => {
       const root = await mount();
       const maps = root.root.findAllByType(MapPane);

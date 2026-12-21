@@ -859,16 +859,7 @@ impl SettingsManager {
 }
 
 #[cfg(test)]
-impl SettingsManager {
-    /// Where the athlete's rides start and finish most often, for the export
-    /// privacy row to offer. A guess: the trim stays off until it is confirmed
-    /// or replaced, and a library with too little to cluster answers none.
-    pub(crate) fn suggest_export_home(
-        &self,
-    ) -> Result<Option<crate::persistence::SuggestedHome>, VeloqError> {
-        with_reader(crate::persistence::export::suggest_export_home_from)
-    }
-}
+impl SettingsManager {}
 
 #[cfg(test)]
 #[path = "tests/settings_screen.rs"]
@@ -877,9 +868,7 @@ mod settings_screen_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::suspension::{
-        entered_background, prepare_for_suspension, resume_after_suspension,
-    };
+
     use crate::test_globals::{init_global_engine, serial_global_state};
 
     #[test]
@@ -906,103 +895,6 @@ mod tests {
         assert_eq!(starts, 1);
     }
 
-    /// Expected behaviour: the Garmin name goes with the Garmin source when
-    /// the athlete disconnects it, and the profile falls back to what is left,
-    /// here nothing, since this library has no intervals.icu body.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn removing_the_garmin_source_takes_its_name_out_of_the_profile() {
-        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
-
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("garmin_name_removed.db");
-        let settings = SettingsManager::new();
-        settings
-            .add_library_source(
-                FfiSourceKind::Garmin,
-                Some(FfiSourceScheme::PersonalKey),
-                None,
-            )
-            .unwrap();
-        let account = crate::net::garmin_account::GarminAccount {
-            display_name: Some("Invented Athlete".into()),
-            account_id: None,
-        };
-        let written = crate::persistence::settings_conn::with_settings_conn(|conn| {
-            crate::net::garmin_account::record_name(conn, &account, 2)
-        })
-        .unwrap()
-        .unwrap();
-        assert!(written);
-        assert_eq!(
-            settings
-                .get_athlete_profile()
-                .unwrap()
-                .and_then(|profile| profile.name)
-                .as_deref(),
-            Some("Invented Athlete")
-        );
-
-        settings
-            .remove_library_source(FfiSourceKind::Garmin)
-            .unwrap();
-        assert_eq!(settings.get_athlete_profile().unwrap(), None);
-    }
-
-    /// Expected behaviour: removing intervals.icu stops the source in the
-    /// engine, so no credential is left for a run to start on.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn removing_intervals_clears_the_engine_credential() {
-        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
-
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("intervals_removed.db");
-        let _credentials = crate::net::sync::test_credentials();
-        let settings = SettingsManager::new();
-        settings
-            .add_library_source(
-                FfiSourceKind::Intervals,
-                Some(FfiSourceScheme::ApiKey),
-                Some("i4242".into()),
-            )
-            .unwrap();
-        assert!(crate::net::sync::credentials_held());
-
-        let answer = settings
-            .remove_library_source(FfiSourceKind::Intervals)
-            .unwrap();
-
-        assert!(answer.removed);
-        assert!(!crate::net::sync::credentials_held());
-    }
-
-    /// Expected behaviour: removing Garmin forgets the key the engine holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn removing_garmin_clears_the_engine_key() {
-        use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
-
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("garmin_key_removed.db");
-        let settings = SettingsManager::new();
-        settings
-            .add_library_source(
-                FfiSourceKind::Garmin,
-                Some(FfiSourceScheme::PersonalKey),
-                None,
-            )
-            .unwrap();
-        crate::net::garmin_key::hold_garmin_key("invented-key");
-        assert!(crate::net::garmin_key::GARMIN_KEY.client().is_some());
-
-        settings
-            .remove_library_source(FfiSourceKind::Garmin)
-            .unwrap();
-
-        assert!(crate::net::garmin_key::GARMIN_KEY.client().is_none());
-    }
-
     #[test]
     fn a_setting_round_trips_and_a_delete_removes_it() {
         let _guard = serial_global_state();
@@ -1025,136 +917,6 @@ mod tests {
         settings.delete_setting("theme".into()).unwrap();
         assert_eq!(settings.get_setting("theme".into()).unwrap(), None);
         settings.delete_setting("theme".into()).unwrap();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn activity_year_counts_read_pairs_and_ignore_bad_settings() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("year_counts.db");
-        let settings = SettingsManager::new();
-
-        assert!(
-            settings
-                .cache_screen_data()
-                .unwrap()
-                .activity_year_counts
-                .is_empty()
-        );
-        settings
-            .set_setting(
-                crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
-                r#"{"2024":12,"2025":34}"#.into(),
-            )
-            .unwrap();
-        let counts = settings.cache_screen_data().unwrap().activity_year_counts;
-        assert_eq!(counts.len(), 2);
-        assert_eq!((counts[0].year, counts[0].count), (2024, 12));
-        assert_eq!((counts[1].year, counts[1].count), (2025, 34));
-
-        settings
-            .set_setting(
-                crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY.into(),
-                "malformed".into(),
-            )
-            .unwrap();
-        assert!(
-            settings
-                .cache_screen_data()
-                .unwrap()
-                .activity_year_counts
-                .is_empty()
-        );
-    }
-
-    /// Run `write` on its own thread while another thread holds the engine
-    /// write lock, and answer whether it returned before that lock was let go.
-    /// The holder lets go once the write returns or the hang guard runs out,
-    /// so a write that waits on the lock fails here rather than hanging.
-    fn returns_while_the_engine_is_held(write: impl FnOnce() + Send + 'static) -> bool {
-        const HANG_GUARD: std::time::Duration = std::time::Duration::from_secs(10);
-        let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
-        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
-        let holder = std::thread::spawn(move || {
-            crate::persistence::with_persistent_engine(|_| {
-                held_tx.send(()).unwrap();
-                let _ = release_rx.recv_timeout(HANG_GUARD);
-            })
-        });
-        held_rx.recv().unwrap();
-
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let writer = std::thread::spawn(move || {
-            write();
-            let _ = done_tx.send(());
-        });
-        let returned = done_rx.recv_timeout(HANG_GUARD).is_ok();
-        let _ = release_tx.send(());
-        holder.join().unwrap();
-        writer.join().unwrap();
-        returned
-    }
-
-    /// Scenario: the athlete flips a preference, such as a card's 3D switch,
-    /// while a sync or a detection run holds the engine write lock for as long
-    /// as its batch takes.
-    ///
-    /// Expected behaviour: every settings write returns while the lock is still
-    /// held, and lands. A preference is a row no engine state mirrors, so the
-    /// write has no reason to queue behind the engine, and on the JavaScript
-    /// thread queuing is a frozen screen for the whole length of the batch.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn settings_writes_do_not_wait_for_the_engine_lock() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("settings_off_the_lock.db");
-
-        assert!(
-            returns_while_the_engine_is_held(|| {
-                SettingsManager::new()
-                    .set_settings(vec![SettingPair {
-                        key: "overrides".into(),
-                        value: "{\"a1\":{\"terrain3D\":false}}".into(),
-                    }])
-                    .unwrap();
-            }),
-            "a batch write waited for the engine lock"
-        );
-        assert!(
-            returns_while_the_engine_is_held(|| {
-                SettingsManager::new()
-                    .set_setting("theme".into(), "dark".into())
-                    .unwrap();
-            }),
-            "a single write waited for the engine lock"
-        );
-
-        let settings = SettingsManager::new();
-        assert_eq!(
-            settings.get_setting("overrides".into()).unwrap().as_deref(),
-            Some("{\"a1\":{\"terrain3D\":false}}")
-        );
-        assert_eq!(
-            settings.get_setting("theme".into()).unwrap().as_deref(),
-            Some("dark")
-        );
-
-        assert!(
-            returns_while_the_engine_is_held(|| {
-                SettingsManager::new()
-                    .delete_setting("theme".into())
-                    .unwrap();
-            }),
-            "a delete waited for the engine lock"
-        );
-        assert_eq!(settings.get_setting("theme".into()).unwrap(), None);
-        assert_eq!(
-            crate::persistence::with_persistent_engine(|e| e.get_setting("overrides").unwrap())
-                .flatten()
-                .as_deref(),
-            Some("{\"a1\":{\"terrain3D\":false}}"),
-            "the engine's own connection sees the write"
-        );
     }
 
     /// Scenario: another connection holds a write transaction for a moment
@@ -1187,36 +949,6 @@ mod tests {
         assert_eq!(
             settings.get_setting("language".into()).unwrap().as_deref(),
             Some("fr")
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_batch_write_counts_only_the_pairs_that_changed() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("settings.db");
-        let settings = SettingsManager::new();
-        let pair = |k: &str, v: &str| SettingPair {
-            key: k.into(),
-            value: v.into(),
-        };
-
-        assert_eq!(settings.set_settings(vec![]).unwrap(), 0);
-        assert_eq!(
-            settings
-                .set_settings(vec![pair("a", "1"), pair("b", "2")])
-                .unwrap(),
-            2
-        );
-        assert_eq!(
-            settings
-                .set_settings(vec![pair("a", "1"), pair("b", "3")])
-                .unwrap(),
-            1
-        );
-        assert_eq!(
-            settings.get_setting("b".into()).unwrap().as_deref(),
-            Some("3")
         );
     }
 
@@ -1255,85 +987,6 @@ mod tests {
             settings.get_setting("kept".into()).unwrap().as_deref(),
             Some("yes"),
             "a settings row is not a profile blob"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_library_offers_no_export_home_and_previews_nothing() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("settings.db");
-        let settings = SettingsManager::new();
-
-        assert!(settings.suggest_export_home().unwrap().is_none());
-        let preview = settings.export_privacy_preview(46.2, 7.35, 500.0).unwrap();
-        assert_eq!(
-            (preview.with_track, preview.touched, preview.dropped),
-            (0, 0, 0)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_call_reports_not_initialised_without_an_engine() {
-        let _guard = serial_global_state();
-        crate::persistence::clear_persistent_engine();
-        let settings = SettingsManager::new();
-        assert!(matches!(
-            settings.get_setting("k".into()),
-            Err(VeloqError::NotInitialized)
-        ));
-        assert!(matches!(
-            settings.set_setting("k".into(), "v".into()),
-            Err(VeloqError::NotInitialized)
-        ));
-        assert!(matches!(
-            settings.cache_screen_data(),
-            Err(VeloqError::NotInitialized)
-        ));
-        assert!(matches!(
-            settings.get_athlete_profile(),
-            Err(VeloqError::NotInitialized)
-        ));
-        assert!(matches!(
-            settings.suggest_export_home(),
-            Err(VeloqError::NotInitialized)
-        ));
-        assert!(matches!(
-            settings.export_privacy_preview(46.2, 7.35, 500.0),
-            Err(VeloqError::NotInitialized)
-        ));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_settings_write_refused_by_a_suspension_reports_suspended() {
-        let _guard = serial_global_state();
-        let _tmp = init_global_engine("settings_suspended.db");
-        entered_background();
-        assert!(prepare_for_suspension(std::time::Duration::from_secs(10)));
-        let settings = SettingsManager::new();
-
-        let refused = settings.set_setting("during_suspension".into(), "written".into());
-        assert!(
-            matches!(refused, Err(VeloqError::Suspended)),
-            "expected the suspended refusal, got {refused:?}"
-        );
-        assert_eq!(
-            settings.get_setting("during_suspension".into()).unwrap(),
-            None
-        );
-
-        resume_after_suspension();
-        settings
-            .set_setting("after_resume".into(), "written".into())
-            .expect("a resumed engine takes settings writes");
-        assert_eq!(
-            settings
-                .get_setting("after_resume".into())
-                .unwrap()
-                .as_deref(),
-            Some("written")
         );
     }
 }

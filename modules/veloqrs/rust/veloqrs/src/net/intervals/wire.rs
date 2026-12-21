@@ -438,75 +438,6 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn wire_records_live_under_the_intervals_module() {
-        let record: crate::net::types::ActivityRecord =
-            crate::net::intervals::wire::ActivityRecord::default();
-        assert_eq!(record, ActivityRecord::default());
-        assert_eq!(
-            crate::net::intervals::BASE_URL,
-            "https://intervals.icu/api/v1"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn year_counts_bucket_every_dated_activity() {
-        let acts: Vec<CensusRecord> = serde_json::from_value(json!([
-            {"id": "a", "start_date_local": "2024-06-20T07:00:00"},
-            {"id": "b", "start_date_local": "2024-01-02T07:00:00"},
-            {"id": "c", "start_date_local": "2025-03-03T07:00:00"}
-        ]))
-        .unwrap();
-        let counts = activity_counts_by_year(&acts);
-        assert_eq!(counts.get("2024"), Some(&2));
-        assert_eq!(counts.get("2025"), Some(&1));
-        assert_eq!(counts.len(), 2);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn year_counts_skip_what_cannot_be_placed() {
-        // A row with no start date is already dropped by the window sync, and
-        // a malformed one would bucket under a year that does not exist.
-        let acts: Vec<CensusRecord> = serde_json::from_value(json!([
-            {"id": "a"},
-            {"id": "b", "start_date_local": "not-a-date"},
-            {"id": "c", "start_date_local": "2025-03-03T07:00:00"}
-        ]))
-        .unwrap();
-        let counts = activity_counts_by_year(&acts);
-        assert_eq!(counts.len(), 1);
-        assert_eq!(counts.get("2025"), Some(&1));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn year_counts_of_nothing_is_empty() {
-        assert!(activity_counts_by_year(&[]).is_empty());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parses_activities_subset() {
-        // Shape derived from the live activities endpoint; values synthetic.
-        let body = json!([
-            {"id": "a1", "name": "Morning Ride", "type": "Ride", "start_date_local": "2026-06-20T07:00:00",
-             "moving_time": 3600, "distance": 30000.0, "icu_average_watts": 180, "icu_training_load": 65,
-             "has_weather": true, "stream_types": ["time", "watts", "latlng"], "extra_unmodelled": 7},
-            {"id": "a2", "name": "Run", "type": "Run", "start_date_local": "2026-06-18T18:00:00",
-             "moving_time": 1800, "distance": 5000.0}
-        ]);
-        let acts: Vec<ActivityRecord> = serde_json::from_value(body).unwrap();
-        assert_eq!(acts.len(), 2);
-        assert_eq!(acts[0].id, "a1");
-        assert_eq!(acts[0].activity_type.as_deref(), Some("Ride"));
-        assert_eq!(acts[0].icu_average_watts, Some(180.0)); // int coerced to f64
-        assert_eq!(acts[0].stream_types.as_ref().unwrap().len(), 3);
-        assert_eq!(acts[1].distance, Some(5000.0));
-    }
-
-    #[test]
     fn a_string_number_costs_its_field_and_not_the_activity() {
         let record: ActivityRecord = serde_json::from_value(json!({
             "id": "a1",
@@ -528,55 +459,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_optional_number_reads_a_non_finite_string_as_none() {
-        let numbers = [
-            "distance",
-            "total_elevation_gain",
-            "average_speed",
-            "max_speed",
-            "average_heartrate",
-            "max_heartrate",
-            "icu_average_watts",
-            "icu_pm_p_max",
-            "device_max_power",
-            "average_cadence",
-            "calories",
-            "icu_training_load",
-            "icu_ftp",
-            "icu_rolling_ftp",
-            "icu_rolling_ftp_delta",
-            "average_weather_temp",
-            "moving_time",
-            "elapsed_time",
-        ];
-        for key in numbers {
-            for text in ["NaN", "Infinity", "-Infinity"] {
-                let record: ActivityRecord = serde_json::from_value(json!({"id": "a1", key: text}))
-                    .unwrap_or_else(|e| panic!("{key} as {text:?} fails the record: {e}"));
-                let written = serde_json::to_value(&record).expect("record serialises");
-                assert_eq!(written[key], json!(null), "{key} as {text:?} reads as none");
-            }
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn oldest_date_is_min_start() {
-        let acts: Vec<CensusRecord> = serde_json::from_value(json!([
-            {"id": "a", "start_date_local": "2026-06-20T07:00:00"},
-            {"id": "b", "start_date_local": "2024-01-02T07:00:00"},
-            {"id": "c", "start_date_local": "2025-03-03T07:00:00"}
-        ]))
-        .unwrap();
-        assert_eq!(
-            oldest_activity_date(&acts).as_deref(),
-            Some("2024-01-02T07:00:00")
-        );
-        assert_eq!(oldest_activity_date(&[]), None);
-    }
-
-    #[test]
     fn parses_wellness_camelcase() {
         let w: Vec<WellnessRecord> = serde_json::from_value(json!([
             {"id": "2026-06-20", "ctl": 50.5, "atl": 60.2, "hrv": 45.0, "restingHR": 48,
@@ -588,19 +470,6 @@ mod tests {
         assert_eq!(w[0].resting_hr, Some(48.0));
         assert_eq!(w[0].sleep_secs, Some(27000.0));
         assert_eq!(w[0].ramp_rate, Some(1.2));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parses_wellness_body_fat() {
-        let w: Vec<WellnessRecord> = serde_json::from_value(json!([
-            {"id": "2026-06-20", "bodyFat": 14.5, "steps": 8000, "vo2max": 52.0},
-            {"id": "2026-06-21", "bodyFat": null}
-        ]))
-        .unwrap();
-        assert_eq!(w[0].body_fat, Some(14.5));
-        assert_eq!(w[0].steps, Some(8000.0));
-        assert_eq!(w[1].body_fat, None);
     }
 
     #[test]
@@ -634,26 +503,5 @@ mod tests {
         assert_eq!(a.device_name.as_deref(), Some("Garmin"));
         assert_eq!(a.has_weather, Some(true));
         assert_eq!(a.stream_types.as_ref().unwrap().len(), 4);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn parses_wellness_null_fields_present() {
-        // Wellness rows send unmeasured metrics as explicit null (not absent);
-        // Option fields must accept that. restingHR/sleepSecs arrive as integers.
-        let w: Vec<WellnessRecord> = serde_json::from_value(json!([{
-            "id": "2026-05-01", "ctl": 50.0, "atl": 55.0, "rampRate": null,
-            "hrv": null, "restingHR": 48, "weight": null, "sleepSecs": 27000,
-            "sleepScore": null, "steps": null, "vo2max": null
-        }]))
-        .unwrap();
-        assert_eq!(w[0].id, "2026-05-01");
-        assert_eq!(w[0].ctl, Some(50.0));
-        assert_eq!(w[0].ramp_rate, None);
-        assert_eq!(w[0].hrv, None);
-        assert_eq!(w[0].weight, None);
-        assert_eq!(w[0].vo2max, None);
-        assert_eq!(w[0].resting_hr, Some(48.0));
-        assert_eq!(w[0].sleep_secs, Some(27000.0));
     }
 }

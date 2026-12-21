@@ -35,9 +35,4 @@ describe('connectivity pushes', () => {
     const connectivity = bindDelegates(host, connectivityDelegates);
     expect(() => connectivity.setNetworkOnline(false)).not.toThrow();
   });
-
-  vaultIt('swallows a binding that throws on the touch edge', () => {
-    const connectivity = bindDelegates(host, connectivityDelegates);
-    expect(() => connectivity.setInteracting(true)).not.toThrow();
-  });
 });

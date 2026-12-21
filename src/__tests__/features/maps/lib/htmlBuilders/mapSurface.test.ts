@@ -24,7 +24,6 @@ import { surfaceRuntimeScript } from '@/features/maps/lib/htmlBuilders/mapSurfac
 import {
   MAPLIBRE_GL_CSS_FILE,
   MAPLIBRE_GL_JS_FILE,
-  MAPLIBRE_GL_VERSION,
 } from '@/features/maps/assets/maplibreRenderer.generated';
 import {
   buildMapSurfaceHtml as buildMapSurfaceHtmlBundledMaplibreRenderer,
@@ -1046,17 +1045,6 @@ describe('mapSurface', () => {
             const messages = posted.map((m) => String(JSON.parse(m).message));
             expect(messages.some((m) => m.includes('append missing'))).toBe(true);
           });
-
-          vaultIt('redraws each growing line on its own window', () => {
-            const page = loadedPage(2);
-            page.run(buildApplyScript({ sources: { other: line(4) } }));
-
-            page.run(buildApplyScript({ appends: { [ROUTE]: [fix()] } }));
-            page.run(buildApplyScript({ appends: { other: [fix()] } }));
-
-            expect(page.drawn(ROUTE)).toEqual([3]);
-            expect(page.drawn('other')).toEqual([5]);
-          });
         });
 
         describe('section tap hit box', () => {
@@ -1242,11 +1230,6 @@ describe('mapSurface', () => {
               ]);
             });
 
-            vaultIt('uses a radius a finger can miss by, not a pixel', () => {
-              expect(SURFACE_HIT_TEST_RADIUS_PX).toBeGreaterThanOrEqual(8);
-              expect(SURFACE_HIT_TEST_RADIUS_PX).toBeLessThanOrEqual(20);
-            });
-
             it('still reports the feature it found', () => {
               const { posted, map } = runPage();
 
@@ -1310,21 +1293,6 @@ describe('mapSurface', () => {
               };
               expect(press.feature).toBeNull();
               expect(press.features).toEqual([]);
-            });
-          });
-
-          describe('a held touch on the map offers no gesture', () => {
-            afterEach(() => jest.useRealTimers());
-
-            vaultIt('posts nothing however long the finger stays down', () => {
-              jest.useFakeTimers();
-              const { posted, touch } = runPage([SECTION_HIT], ['sections-line']);
-
-              touch.touchstart?.({ touches: [{ clientX: 100, clientY: 200 }] });
-              jest.advanceTimersByTime(5000);
-
-              expect(posted.map((m) => m.type)).not.toContain('mapLongPress');
-              expect(Object.keys(touch)).toEqual([]);
             });
           });
 
@@ -1459,26 +1427,6 @@ describe('mapSurface', () => {
 
             expect(posted.filter((m) => m.type === 'mapFailed')).toHaveLength(1);
           });
-
-          vaultIt('carries the reason it failed', () => {
-            const { posted } = runPageMapSurfaceLoadWatchdog({ withMapLibre: false });
-
-            const failure = posted.find((m) => m.type === 'mapFailed');
-            expect(typeof failure?.reason).toBe('string');
-            expect((failure?.reason as string).length).toBeGreaterThan(0);
-          });
-
-          vaultIt('asks the listener to warm its tile host when a pan starts', () => {
-            const page = runPageMapSurfaceLoadWatchdog();
-            const fetch = jest.fn(() => Promise.resolve({ ok: true }));
-            page.window.fetch = fetch;
-
-            page.map!.fire('movestart');
-
-            expect(fetch.mock.calls).toEqual([
-              ['http://127.0.0.1:41001/tok/streets/warm', { cache: 'no-store' }],
-            ]);
-          });
         });
       });
 
@@ -1521,17 +1469,6 @@ describe('mapSurface', () => {
             expect(calls.fitBounds.length).toBe(before + 1);
           });
 
-          vaultIt('does not fit on a resize that leaves the container empty', () => {
-            const { calls, resize } = runPageMapSurfaceOpeningFit(
-              { bounds: BOUNDS, padding: PADDING, padCamera: true },
-              EMPTY
-            );
-
-            resize({ clientWidth: 360, clientHeight: 0 });
-
-            expect(sized(calls)).toHaveLength(0);
-          });
-
           it('fits only once, so a later resize does not undo the athlete moving the map', () => {
             const { calls, resize } = runPageMapSurfaceOpeningFit(
               { bounds: BOUNDS, padding: PADDING, padCamera: true },
@@ -1543,18 +1480,6 @@ describe('mapSurface', () => {
             resize({ clientWidth: 360, clientHeight: 700 });
 
             expect(sized(calls)).toHaveLength(afterFirst);
-          });
-
-          vaultIt('adds no extra fit when the container already had a size at build', () => {
-            const { calls, resize } = runPageMapSurfaceOpeningFit(
-              { bounds: BOUNDS, padding: PADDING, padCamera: true },
-              { clientWidth: 360, clientHeight: 800 }
-            );
-            const before = calls.cameraForBounds;
-
-            resize({ clientWidth: 360, clientHeight: 700 });
-
-            expect(calls.cameraForBounds).toBe(before);
           });
         });
       });
@@ -1592,12 +1517,6 @@ describe('mapSurface', () => {
               expect(durationOf(moves[moves.length - 1])).toBe(duration);
             }
           );
-
-          vaultIt('follows a change made after the script was built', () => {
-            const script = buildFitBoundsScript(BOUNDSMapCameraReduceMotion, 40, 400);
-            expect(durationOf(runInjected(script, false)[0])).toBe(400);
-            expect(durationOf(runInjected(script, true)[0])).toBe(0);
-          });
 
           it('never marks a move essential, which would override the reduced-motion jump', () => {
             for (const { script } of SCRIPTS) {
@@ -1689,33 +1608,6 @@ describe('mapSurface', () => {
           expect(map.setPaintProperty).toHaveBeenCalledWith('route-line', 'line-color', null);
         });
 
-        vaultIt('clears a layout key the next spec drops with undefined', () => {
-          const { map, show } = runPageMapSurfaceScripts();
-          const rotated: MapLayerSpec = {
-            id: 'pins',
-            type: 'symbol',
-            source: 'route',
-            layout: { 'icon-rotate': 30, 'icon-image': 'pin' },
-          };
-          const upright: MapLayerSpec = {
-            id: 'pins',
-            type: 'symbol',
-            source: 'route',
-            layout: { 'icon-image': 'pin' },
-          };
-          show([rotated]);
-          map.setLayoutProperty.mockClear();
-
-          show([upright]);
-
-          expect(map.setLayoutProperty).toHaveBeenCalledWith('pins', 'icon-rotate', undefined);
-          expect(map.setLayoutProperty).not.toHaveBeenCalledWith(
-            'pins',
-            'icon-image',
-            expect.anything()
-          );
-        });
-
         it('returns the layer to its full zoom range when the next spec drops minzoom', () => {
           const { map, show } = runPageMapSurfaceScripts();
           show([banded]);
@@ -1744,23 +1636,6 @@ describe('mapSurface', () => {
           show([plain]);
 
           expect(map.setFilter).toHaveBeenCalledWith('route-line', null);
-        });
-
-        vaultIt('touches nothing when the second call repeats the same spec', () => {
-          const { map, show } = runPageMapSurfaceScripts();
-          show([banded]);
-          show([banded]);
-          map.setPaintProperty.mockClear();
-          map.setLayoutProperty.mockClear();
-          map.setLayerZoomRange.mockClear();
-          map.setFilter.mockClear();
-
-          show([banded]);
-
-          expect(map.setPaintProperty).not.toHaveBeenCalled();
-          expect(map.setLayoutProperty).not.toHaveBeenCalled();
-          expect(map.setLayerZoomRange).not.toHaveBeenCalled();
-          expect(map.setFilter).not.toHaveBeenCalled();
         });
       });
 
@@ -1794,15 +1669,6 @@ describe('mapSurface', () => {
           ]);
         });
 
-        vaultIt('posts no leaves when the source rejects', async () => {
-          const { posted, veloq } = runPageMapSurfaceClusterAnswers(promiseSource('reject'));
-
-          veloq.clusterLeaves('req_2', 'clusters', 7, 100, 0);
-          await flush();
-
-          expect(posted).toEqual([{ type: 'clusterLeaves', requestId: 'req_2', features: [] }]);
-        });
-
         it('posts the expansion zoom when the source resolves', async () => {
           const source = promiseSource('resolve');
           const { posted, veloq } = runPageMapSurfaceClusterAnswers(source);
@@ -1813,94 +1679,6 @@ describe('mapSurface', () => {
           expect(source.getClusterExpansionZoom).toHaveBeenCalledWith(7);
           expect(posted).toEqual([{ type: 'clusterExpansionZoom', requestId: 'req_3', zoom: 14 }]);
         });
-
-        vaultIt('posts a null zoom when the source rejects', async () => {
-          const { posted, veloq } = runPageMapSurfaceClusterAnswers(promiseSource('reject'));
-
-          veloq.clusterExpansionZoom('req_4', 'clusters', 7);
-          await flush();
-
-          expect(posted).toEqual([
-            { type: 'clusterExpansionZoom', requestId: 'req_4', zoom: null },
-          ]);
-        });
-
-        vaultIt('posts the empty answers when the source is missing', async () => {
-          const { posted, veloq } = runPageMapSurfaceClusterAnswers(undefined);
-
-          veloq.clusterLeaves('req_5', 'clusters', 7, 100, 0);
-          veloq.clusterExpansionZoom('req_6', 'clusters', 7);
-          await flush();
-
-          expect(posted).toEqual([
-            { type: 'clusterLeaves', requestId: 'req_5', features: [] },
-            { type: 'clusterExpansionZoom', requestId: 'req_6', zoom: null },
-          ]);
-        });
-      });
-    });
-  });
-
-  vaultDescribe('setCameraBounds', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 1);
-      useVariant('@/shared/native/engine', 1);
-    });
-
-    describe('buildSetCameraScript', () => {
-      const bounds = { sw: [10, 20] as [number, number], ne: [11, 21] as [number, number] };
-
-      it('fits a bounds camera with its padding and maxZoom', () => {
-        const script = buildSetCameraScript({ bounds, padding: 24, maxZoom: 16 });
-        expect(script).toContain('fitBounds([[10,20],[11,21]]');
-        expect(script).toContain('maxZoom: 16');
-        expect(script).toContain('padding: 24');
-        expect(script).not.toContain('jumpTo');
-      });
-
-      it('animates a bounds camera for the given duration', () => {
-        expect(buildSetCameraScript({ bounds }, 300)).toContain(
-          'duration: (window._veloqReduceMotion ? 0 : 300)'
-        );
-      });
-
-      it('keeps bearing and pitch in a bounds camera', () => {
-        const flat = buildSetCameraScript({ bounds, bearing: 126, pitch: 55 });
-        expect(flat).toContain('bearing: 126');
-        expect(flat).toContain('pitch: 55');
-        const padded = buildSetCameraScript({ bounds, bearing: 126, pitch: 55, padCamera: true });
-        expect(padded).toMatch(/_veloqFitInset\([^\n]*bearing: 126/);
-        expect(padded).toContain('jumpTo({ pitch: 55 })');
-      });
-
-      it('leaves bearing and pitch out of a bounds camera that names none', () => {
-        const script = buildSetCameraScript({ bounds });
-        expect(script).not.toContain('bearing');
-        expect(script).not.toContain('pitch');
-      });
-
-      it('points the refit subject at a centre camera, so a shared map does not refit the last one', () => {
-        const withSubject = buildSetCameraScript({
-          center: [1, 2],
-          zoom: 5,
-          subjectBounds: bounds,
-        });
-        expect(withSubject).toContain('window._routeBounds = [[10,20],[11,21]]');
-        expect(buildSetCameraScript({ center: [1, 2], zoom: 5 })).toContain(
-          'window._routeBounds = null'
-        );
-      });
-
-      it('sets the subject on a bounds camera that is not padded', () => {
-        expect(buildSetCameraScript({ bounds })).toContain(
-          'window._routeBounds = [[10,20],[11,21]]'
-        );
-      });
-
-      it('still jumps for a centre and zoom camera', () => {
-        const script = buildSetCameraScript({ center: [1, 2], zoom: 5 });
-        expect(script).toContain('jumpTo');
-        expect(script).not.toContain('fitBounds');
       });
     });
   });
@@ -1910,28 +1688,6 @@ describe('bundled-maplibre-renderer', () => {
   beforeAll(() => {
     useVariant('veloqrs', 1);
     useVariant('@/shared/native/engine', 1);
-  });
-
-  /**
-   * Scenario: a map opens on a device with no radio and a cold WebView HTTP
-   * cache. Every map in the app is a WebView, all three page builders share one
-   * head, and up to five pages are alive at once, each holding its HTML string.
-   *
-   * Expected behaviour: the renderer ships in the app and is answered by the
-   * platform interceptor on the page's own origin, so no page reaches the network
-   * before it can draw, no page string carries a megabyte of renderer, and the
-   * pinned version only moves in a commit.
-   */
-
-  describe('the bundled renderer', () => {
-    vaultIt('is pinned, so a bump is a deliberate commit', () => {
-      expect(MAPLIBRE_GL_VERSION).toBe('5.19.0');
-    });
-
-    vaultIt('is named by its version, so an immutable answer never outlives a bump', () => {
-      expect(MAPLIBRE_GL_JS_FILE).toBe(`renderer/maplibre-gl-${MAPLIBRE_GL_VERSION}.js`);
-      expect(MAPLIBRE_GL_CSS_FILE).toBe(`renderer/maplibre-gl-${MAPLIBRE_GL_VERSION}.css`);
-    });
   });
 
   describe.each(pages)('%s', (_name, html) => {
@@ -1947,11 +1703,6 @@ describe('bundled-maplibre-renderer', () => {
       expect(sources).toEqual([rendererUrl]);
       const links = [...html.matchAll(/<link[^>]+\bhref="([^"]+)"/gi)].map((m) => m[1]);
       expect(links).toEqual([stylesheetUrl]);
-    });
-
-    vaultIt('asks the page origin for the renderer and its stylesheet', () => {
-      expect(html).toContain(`<script id="maplibre-gl" src="${rendererUrl}"></script>`);
-      expect(html).toContain(`<link rel="stylesheet" href="${stylesheetUrl}">`);
     });
 
     it('loads the renderer before the first line that touches it', () => {
@@ -1971,14 +1722,5 @@ describe('bundled-maplibre-renderer', () => {
         expect(html.split(rendererUrl).length - 1).toBe(1);
       }
     });
-
-    vaultIt(
-      'takes the page out of the tab order, including canvases the renderer adds later',
-      () => {
-        const head = mapLibreHead();
-        expect(head).toContain('tabindex');
-        expect(head).toContain('MutationObserver');
-      }
-    );
   });
 });

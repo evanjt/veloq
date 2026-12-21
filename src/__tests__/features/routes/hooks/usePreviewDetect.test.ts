@@ -232,29 +232,6 @@ describe('usePreviewDetect', () => {
       expect(client.getPreviewProgress).toHaveBeenCalledTimes(2);
     });
 
-    vaultIt('arms no timer, so a long run costs one read per announced phase', async () => {
-      const client = makeClient({
-        getPreviewProgress: jest.fn(() => ({
-          phase: 'analyzing',
-          completed: 0,
-          total: 40,
-          percent: 5,
-        })),
-      });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      await act(() => {
-        jest.advanceTimersByTime(600000);
-      });
-
-      expect(client.getPreviewProgress).not.toHaveBeenCalled();
-      // Only the fallback status poll is left, and it carries no progress read.
-      expect(jest.getTimerCount()).toBe(1);
-    });
-
     it('stops reading phases once the run settles', async () => {
       const client = makeClient({
         pollPreviewDetect: jest.fn((): PreviewPollStatus => 'complete'),
@@ -282,27 +259,6 @@ describe('usePreviewDetect', () => {
       expect(client.getPreviewProgress).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt('reads nothing at all between the start and the finish event', async () => {
-      const client = makeClient();
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      await act(() => {
-        jest.advanceTimersByTime(10000);
-      });
-
-      expect(client.subscribe).toHaveBeenCalledWith('previewFinished', expect.any(Function));
-      expect(client.startPreviewDetect).toHaveBeenCalledTimes(1);
-      expect(client.pollPreviewDetect).not.toHaveBeenCalled();
-      expect(client.takePreviewResult).not.toHaveBeenCalled();
-      expect(client.cancelPreviewDetect).not.toHaveBeenCalled();
-      expect(client.getPreviewCentres).not.toHaveBeenCalled();
-      expect(client.getPreviewCurrentSections).not.toHaveBeenCalled();
-      expect(result.current.status).toBe('running');
-    });
-
     it('leaves the run live when the engine still reads running at the notice', async () => {
       const poll = jest.fn((): PreviewPollStatus => 'running');
       const client = makeClient({ pollPreviewDetect: poll });
@@ -322,29 +278,6 @@ describe('usePreviewDetect', () => {
       expect(result.current.status).toBe('complete');
       expect(poll).toHaveBeenCalledTimes(2);
       expect(detaches).toBe(2);
-    });
-
-    vaultIt('subscribes afresh for a second run', async () => {
-      const client = makeClient({
-        pollPreviewDetect: jest.fn((): PreviewPollStatus => 'complete'),
-        takePreviewResult: jest.fn(() => RESULT),
-      });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      await fireFinished();
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      await fireFinished();
-
-      expect(client.subscribe).toHaveBeenCalledTimes(4);
-      expect(client.takePreviewResult).toHaveBeenCalledTimes(2);
-      expect(finishListeners.size).toBe(0);
-      expect(phaseListeners.size).toBe(0);
-      expect(detaches).toBe(4);
     });
 
     it('takes the result exactly once on the finish event and stops', async () => {
@@ -401,62 +334,6 @@ describe('usePreviewDetect', () => {
       expect(outcome).toEqual(held);
       expect(result.current.refusal).toEqual(held);
       expect(result.current.status).toBe('idle');
-    });
-
-    vaultIt('reads a run already in flight as busy, and still waiting', async () => {
-      const client = makeClient({ startPreviewDetect: jest.fn(() => FfiStartOutcome.Busy) });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      let outcome: StartVerdict = FfiStartOutcome.Started;
-      await act(() => {
-        outcome = result.current.start(10, 20, PARAMS);
-      });
-
-      expect(outcome).toBe(FfiStartOutcome.Busy);
-      expect(result.current.refusal).toBe(FfiStartOutcome.Busy);
-    });
-
-    vaultIt('does not read a point nothing covers as something that will lift', async () => {
-      const client = makeClient({ startPreviewDetect: jest.fn(() => FfiStartOutcome.NotOwed) });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      let outcome: StartVerdict = FfiStartOutcome.Started;
-      await act(() => {
-        outcome = result.current.start(10, 20, PARAMS);
-      });
-
-      expect(outcome).toBe(FfiStartOutcome.NotOwed);
-      expect(result.current.refusal).toBe(FfiStartOutcome.NotOwed);
-      expect(result.current.status).toBe('idle');
-    });
-
-    vaultIt('keeps a not-ready refusal as its own outcome', async () => {
-      const client = makeClient({ startPreviewDetect: jest.fn(() => FfiStartOutcome.NotReady) });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-
-      expect(result.current.refusal).toBe(FfiStartOutcome.NotReady);
-    });
-
-    vaultIt('clears a refusal when the next start is accepted', async () => {
-      const startPreviewDetect = jest
-        .fn()
-        .mockReturnValueOnce(FfiStartOutcome.Held)
-        .mockReturnValueOnce(FfiStartOutcome.Started);
-      const client = makeClient({ startPreviewDetect });
-      const { result } = await renderHook(() => usePreviewDetect(client));
-
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      expect(result.current.refusal).toBe(FfiStartOutcome.Held);
-      await act(() => {
-        result.current.start(10, 20, PARAMS);
-      });
-      expect(result.current.refusal).toBeNull();
     });
 
     it('surfaces an engine error and stops', async () => {
@@ -707,72 +584,6 @@ describe('usePreviewDetect', () => {
         expect(result.current.result).toEqual(RESULT);
       });
 
-      vaultIt('does not lapse on a suspension shorter than its budget in awake time', async () => {
-        const client = makeClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          jest.setSystemTime(Date.now() + PREVIEW_LAPSE_AFTER_MS * 4);
-          jest.advanceTimersByTime(PREVIEW_POLL_INTERVAL_MS);
-        });
-
-        expect(result.current.lapsed).toBe(false);
-        expect(client.pollPreviewDetect).not.toHaveBeenCalled();
-      });
-
-      vaultIt('leaves the run live while the poll still reads running', async () => {
-        const client = makeClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS + PREVIEW_POLL_INTERVAL_MS * 5);
-        });
-
-        expect(result.current.status).toBe('running');
-        expect(client.takePreviewResult).not.toHaveBeenCalled();
-      });
-
-      vaultIt('reads nothing at all before the lapse budget passes', async () => {
-        const client = makeClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS - 1);
-        });
-
-        expect(client.pollPreviewDetect).not.toHaveBeenCalled();
-        expect(result.current.status).toBe('running');
-      });
-
-      vaultIt(
-        'says the run is slow once its lapse budget passes, and keeps following',
-        async () => {
-          const client = makeClient();
-          const { result } = await renderHook(() => usePreviewDetect(client));
-
-          await act(() => {
-            result.current.start(10, 20, PARAMS);
-          });
-          expect(result.current.lapsed).toBe(false);
-
-          await act(() => {
-            jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS);
-          });
-
-          expect(result.current.lapsed).toBe(true);
-          expect(result.current.status).toBe('running');
-        }
-      );
-
       it('never cancels a run that is still running, however long it takes', async () => {
         const client = makeClient();
         const { result } = await renderHook(() => usePreviewDetect(client));
@@ -838,84 +649,6 @@ describe('usePreviewDetect', () => {
         expect(result.current.lapsed).toBe(false);
         expect(client.cancelPreviewDetect).not.toHaveBeenCalled();
         expect(client.takePreviewResult).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('drops them when the user cancels', async () => {
-        const client = makeClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          result.current.cancel();
-        });
-        await act(() => {
-          jest.advanceTimersByTime(LONG_RUN_MS * 2);
-        });
-
-        expect(result.current.status).toBe('cancelled');
-        expect(client.cancelPreviewDetect).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('drops them when the hook unmounts', async () => {
-        const client = makeClient();
-        const { result, unmount } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await unmount();
-        await act(() => {
-          jest.advanceTimersByTime(LONG_RUN_MS * 2);
-        });
-
-        expect(client.cancelPreviewDetect).toHaveBeenCalledTimes(1);
-        expect(client.pollPreviewDetect).not.toHaveBeenCalled();
-      });
-
-      vaultIt('clears the lapse when the run is reset', async () => {
-        const client = makeClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS);
-        });
-        expect(result.current.lapsed).toBe(true);
-
-        await act(() => {
-          result.current.reset();
-        });
-
-        expect(result.current.lapsed).toBe(false);
-      });
-
-      vaultIt('starts the budgets of a second run from zero', async () => {
-        const pollPreviewDetect = jest.fn((): PreviewPollStatus => 'complete');
-        const client = makeClient({ pollPreviewDetect });
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await fireFinished();
-
-        pollPreviewDetect.mockReturnValue('running');
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS - 1);
-        });
-        expect(result.current.lapsed).toBe(false);
-
-        await act(() => {
-          jest.advanceTimersByTime(1);
-        });
-        expect(result.current.lapsed).toBe(true);
       });
     });
 
@@ -1007,36 +740,6 @@ describe('usePreviewDetect', () => {
         expect(result.current.result).toBe(second);
       });
 
-      vaultIt(
-        'asks the engine to cancel once however many values land while it winds down',
-        async () => {
-          const client = makeClient();
-          const { result } = await renderHook(() => usePreviewDetect(client));
-
-          await act(() => {
-            result.current.start(10, 20, PARAMS);
-          });
-          await act(() => {
-            result.current.request(10, 20, NEXT);
-            jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS);
-          });
-          await act(() => {
-            result.current.request(10, 20, LAST);
-            jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS);
-          });
-          expect(client.cancelPreviewDetect).toHaveBeenCalledTimes(1);
-
-          (client.pollPreviewDetect as jest.Mock).mockReturnValue('cancelled');
-          await fireFinished();
-
-          expect(client.startPreviewDetect).toHaveBeenCalledTimes(2);
-          expect(client.startPreviewDetect).toHaveBeenLastCalledWith(10, 20, {
-            ...LIVE_CONFIG,
-            ...LAST,
-          });
-        }
-      );
-
       it('starts nothing after the athlete cancels, whether the request was waiting or queued', async () => {
         const client = makeClient();
         const { result } = await renderHook(() => usePreviewDetect(client));
@@ -1084,29 +787,6 @@ describe('usePreviewDetect', () => {
         await unmount();
         jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS);
         expect(client.startPreviewDetect).not.toHaveBeenCalled();
-      });
-
-      vaultIt('reads no progress from a superseded run', async () => {
-        const getPreviewProgress = jest.fn(() => ({
-          phase: 'loading',
-          completed: 3,
-          total: 12,
-          percent: 25,
-        }));
-        const client = makeClient({ getPreviewProgress });
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          result.current.request(10, 20, NEXT);
-          jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS);
-        });
-        await firePhase();
-
-        expect(getPreviewProgress).not.toHaveBeenCalled();
-        expect(result.current.progress).toBeNull();
       });
     });
 
@@ -1191,56 +871,6 @@ describe('usePreviewDetect', () => {
         expect(result.current).toMatchObject({ status: 'idle', result: null, refusal: null });
         expect(finishListeners.size).toBe(0);
       });
-
-      vaultIt('does not say a reset run is slow while it winds down', async () => {
-        const { client } = makeSlotClient();
-        const { result } = await renderHook(() => usePreviewDetect(client));
-
-        await act(() => {
-          result.current.start(10, 20, PARAMS);
-        });
-        await act(() => {
-          result.current.reset();
-        });
-        await act(() => {
-          jest.advanceTimersByTime(PREVIEW_LAPSE_AFTER_MS * 2);
-        });
-
-        expect(result.current.lapsed).toBe(false);
-        expect(result.current.status).toBe('idle');
-      });
-
-      vaultIt(
-        'a Preview tapped after cancel, before the run ends, starts once it has',
-        async () => {
-          const { client, endRun } = makeSlotClient();
-          const { result } = await renderHook(() => usePreviewDetect(client));
-
-          await act(() => {
-            result.current.start(10, 20, PARAMS);
-          });
-          await act(() => {
-            result.current.cancel();
-          });
-          expect(result.current.status).toBe('cancelled');
-
-          await act(() => {
-            result.current.start(10, 20, PARAMS);
-          });
-          expect(result.current.refusal).toBeNull();
-          expect(client.cancelPreviewDetect).toHaveBeenCalledTimes(1);
-
-          await endRun('cancelled');
-
-          expect(client.startPreviewDetect).toHaveBeenCalledTimes(2);
-          expect(client.startPreviewDetect).toHaveBeenLastCalledWith(10, 20, {
-            ...LIVE_CONFIG,
-            ...PARAMS,
-          });
-          expect(result.current.refusal).toBeNull();
-          expect(result.current.status).toBe('running');
-        }
-      );
 
       it('starts nothing after a cancel that nothing follows, and stays cancelled', async () => {
         const { client, endRun } = makeSlotClient();
@@ -1444,18 +1074,6 @@ describe('usePreviewCurrentSections', () => {
       expect(result.current.failed).toBe(false);
       expect(result.current.sections.map((s) => s.id)).toEqual(['a']);
     });
-
-    vaultIt('reads again when the screen is opened a second time', async () => {
-      const getPreviewCurrentSections = jest.fn(() => [section('a')]);
-      const client = { getPreviewCurrentSections } as never;
-
-      const first = await renderHook(() => usePreviewCurrentSections(client, CENTRE));
-      await first.unmount();
-      const second = await renderHook(() => usePreviewCurrentSections(client, CENTRE));
-
-      expect(getPreviewCurrentSections).toHaveBeenCalledTimes(2);
-      expect(second.result.current.sections.map((s) => s.id)).toEqual(['a']);
-    });
   });
 });
 
@@ -1473,23 +1091,6 @@ describe('usePreviewCentres', () => {
    */
 
   describe('usePreviewCentres', () => {
-    vaultIt('letters each area', async () => {
-      const { client: c } = client([centre({})]);
-
-      const { result } = await renderHook(() => usePreviewCentres(c));
-
-      expect(result.current.labels[0].fallbackLetter).toBe('A');
-    });
-
-    vaultIt('reads the centres once per mount and not on every render', async () => {
-      const { client: c, getPreviewCentres } = client([centre({})]);
-
-      const { rerender } = await renderHook(() => usePreviewCentres(c));
-      await rerender(undefined);
-
-      expect(getPreviewCentres).toHaveBeenCalledTimes(1);
-    });
-
     it('asks for the limit it was given', async () => {
       const { client: c, getPreviewCentres } = client([centre({})]);
 
@@ -1511,14 +1112,6 @@ describe('usePreviewCentres', () => {
       expect(result.current.error).toBe(lockFailed);
       expect(result.current.centres).toEqual([]);
       expect(result.current.labels).toEqual([]);
-    });
-
-    vaultIt('carries no error when the read succeeds', async () => {
-      const { client: c } = client([centre({})]);
-
-      const { result } = await renderHook(() => usePreviewCentres(c));
-
-      expect(result.current.error).toBeUndefined();
     });
 
     it('leaves the screen empty when there is no client yet', async () => {

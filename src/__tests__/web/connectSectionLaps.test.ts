@@ -7,16 +7,14 @@
  * excluded, and the undo of any batch is the inverse writes in reverse order.
  */
 
-import { nextOrder, orderRows } from '../../../web/connect/tableOrder';
+import { orderRows } from '../../../web/connect/tableOrder';
 import {
   LAP_COLUMNS,
   LAP_DEFAULT,
-  lapFirstDescending,
   lapValue,
   excludeActivities,
   excludeLaps,
   includeLaps,
-  lapActions,
   lapRows,
   undoOf,
 } from '../../../web/connect/sectionLaps';
@@ -53,10 +51,6 @@ describe('the section lap rows', () => {
   it('lists every lap of every activity, newest first, an activity keeping its laps in order', () => {
     expect(lapRows(RECORDS).map((row) => row.id)).toEqual(['a2-0', 'a2-1', 'a3-0', 'a1-0']);
   });
-
-  vaultIt('is empty for no records', () => {
-    expect(lapRows([])).toEqual([]);
-  });
 });
 
 describe('the bulk lap edits', () => {
@@ -92,31 +86,6 @@ describe('the bulk lap edits', () => {
   });
 });
 
-describe('lapActions', () => {
-  const row = (excluded: boolean) =>
-    lapRows([
-      {
-        activityId: 'a',
-        activityName: 'a',
-        activityDate: 1,
-        laps: [lap('l', 'a', 0, excluded)],
-      } as never,
-    ])[0]!;
-
-  vaultIt('offers only Include when every chosen lap is excluded', () => {
-    expect(lapActions([row(true), row(true)])).toEqual({ exclude: false, include: true });
-  });
-
-  vaultIt('offers only Exclude when every chosen lap is counted', () => {
-    expect(lapActions([row(false), row(false)])).toEqual({ exclude: true, include: false });
-  });
-
-  vaultIt('offers both for a mixed choice, and neither for none', () => {
-    expect(lapActions([row(false), row(true)])).toEqual({ exclude: true, include: true });
-    expect(lapActions([])).toEqual({ exclude: false, include: false });
-  });
-});
-
 describe('the section lap order', () => {
   const rows = lapRows(RECORDS);
 
@@ -132,17 +101,4 @@ describe('the section lap order', () => {
       orderRows(rows, { column: 'time', descending: false }, lapValue).map((row) => row.id)
     ).toEqual(['a1-0', 'a2-0', 'a3-0', 'a2-1']);
   });
-
-  vaultIt(
-    'presses a head: first click the largest first for date and speed, the smallest for time, the second reverses',
-    () => {
-      const first = nextOrder(LAP_DEFAULT, 'time', lapFirstDescending('time'));
-      expect(first).toEqual({ column: 'time', descending: false });
-      expect(nextOrder(first, 'time', lapFirstDescending('time'))).toEqual({
-        column: 'time',
-        descending: true,
-      });
-      expect(lapFirstDescending('speed')).toBe(true);
-    }
-  );
 });

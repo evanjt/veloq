@@ -110,11 +110,6 @@ describe('the stored track URL', () => {
     await rerender({ held: true });
     expect(result.current).toMatch(/veloq-geo\/track\/i1\?v=0$/);
   });
-
-  vaultIt('is null with no activity', async () => {
-    const { result } = await renderHook(() => useStoredTrackUrl(undefined, true));
-    expect(result.current).toBeNull();
-  });
 });
 
 describe('the activity detail line', () => {

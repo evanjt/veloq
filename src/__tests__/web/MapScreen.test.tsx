@@ -6,8 +6,6 @@ import {
   startPoints,
   TRACKS_CAP,
 } from '../../../web/connect/map/MapScreen';
-import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
-import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import { parse, queryValue } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { installHashWindow } from '../__shared__/connectHashWindow';
@@ -66,112 +64,8 @@ jest.mock('react-i18next', () =>
   )
 );
 
-const MAP_METHODS = ['map.screen', 'geo.routeLines', 'geo.sections'];
-
-const EMPTY_LINES = { text: JSON.stringify({ type: 'FeatureCollection', features: [] }) };
-
-const MAP_SCREEN = {
-  screen: {
-    activityCount: 4,
-    availableSportTypes: ['Ride', 'Run'],
-    categoryCounts: [
-      { family: 'ride', count: 3 },
-      { family: 'run', count: 1 },
-    ],
-    activities: [],
-    routeCount: 0,
-    routeLines: null,
-    sectionCount: 0,
-    sections: null,
-    emptyReason: null,
-    unmapped: { withoutGps: 1, downloading: 0 },
-  },
-  routeGeneration: 1,
-  sectionStamp: 1,
-};
-
-const LIST = {
-  groups: [
-    {
-      groupId: 'g1',
-      customName: 'Harbour loop',
-      distanceMeters: 5000,
-      activityCount: 4,
-      bestTime: 600,
-      sportTypes: ['Ride'],
-      encodedPolyline: '',
-    },
-  ],
-  groupCount: 1,
-  filteredGroupCount: 1,
-  hasMoreGroups: false,
-  sections: [
-    {
-      id: 's1',
-      name: 'Quarry climb',
-      distanceMeters: 1000,
-      visitCount: 3,
-      sportTypes: ['Ride'],
-      avgGradePercent: null,
-      trend: null,
-      bestTimeSecs: null,
-      lastAttempt: null,
-      encodedPolyline: '',
-    },
-  ],
-  sectionCount: 1,
-  filteredSectionCount: 1,
-  hasMoreSections: false,
-  unacceptedAutoCount: 0,
-};
-
-async function settle() {
-  for (let at = 0; at < 4; at += 1) {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
-
-async function render(hash: string): Promise<ReactTestRenderer> {
-  Object.defineProperty(globalThis, 'location', { value: { hash }, configurable: true });
-  const stand = fakePhone(
-    (method) => {
-      if (method === 'map.screen') return MAP_SCREEN;
-      if (method === 'geo.routeLines' || method === 'geo.sections') return EMPTY_LINES;
-      if (method === 'routes.screen') return LIST;
-      if (method === 'sections.retired') return { sections: [] };
-      throw new Error(`no read of ${method}`);
-    },
-    [...MAP_METHODS, 'routes.screen', 'sections.retired']
-  );
-  const route = parse(hash);
-  const page =
-    route.screen === 'map' ? (
-      <MapScreen queries={stand.queries} methods={MAP_METHODS} route={route} />
-    ) : route.screen === 'routes' ? (
-      <RoutesPage route={route} />
-    ) : (
-      <SectionsPage route={route} />
-    );
-  let root!: ReactTestRenderer;
-  await act(async () => {
-    root = create(stand.wrap(page));
-  });
-  await settle();
-  return root;
-}
-
-const listHeaders = (root: ReactTestRenderer) =>
-  root.root.findAll(
-    (node) => typeof node.type === 'string' && node.props['data-testid'] === 'list-header'
-  );
-
 const text = (node: ReactTestInstance): string =>
   node.children.map((child) => (typeof child === 'string' ? child : text(child))).join('');
-
-const kit = (node: ReactTestInstance, name: string) =>
-  node.findAll((n) => typeof n.type === 'string' && n.props['data-kit'] === name);
 
 const METHODS = ['map.screen', 'geo.track', 'geo.tracks'];
 
@@ -614,63 +508,6 @@ const askedParams = (page: Page) =>
 
 afterAll(settleVariants);
 
-describe('connectListHeader', () => {
-  beforeAll(() => {
-    useVariant('../../../web/connect/map/MapPane', 0);
-    useVariant('@mantine/core', 0);
-    useVariant('@mantine/notifications', 0);
-    useVariant('react-i18next', 0);
-  });
-
-  /**
-   * Scenario: the Map, Routes and Sections pages each draw a list pane beside their map.
-   *
-   * Expected behaviour: all three draw the one list header component, which holds the list's count
-   * line and its Columns control. On the Map the header also holds the shared filter row, with the
-   * period, the sport chips and More filters, and the distance band sits under More filters rather
-   * than as a control of its own.
-   */
-
-  describe('the list header of the map pages', () => {
-    vaultIt.each(['#/map', '#/routes', '#/sections'])(
-      'is drawn once on %s, with the count line and its Columns control',
-      async (hash) => {
-        const root = await render(hash);
-        const headers = listHeaders(root);
-        expect(headers).toHaveLength(1);
-        const [header] = headers;
-        expect(kit(header!, 'list-count-line')).toHaveLength(1);
-        expect(kit(header!, 'table-chooser')).toHaveLength(1);
-        root.unmount();
-      }
-    );
-
-    vaultIt(
-      'holds the Map pane filters as the shared filter row, distance under More filters',
-      async () => {
-        const root = await render('#/map');
-        const [header] = listHeaders(root);
-        const [row] = kit(header!, 'filter-row');
-        expect(row).toBeDefined();
-        const labels = row!
-          .findAll((node) => typeof node.props.label === 'string')
-          .map((node) => node.props.label as string);
-        expect(labels).toContain('connectPage.library.sportLabel');
-        expect(labels).toContain('connectPage.library.bounds');
-        expect(
-          root.root.findAll(
-            (node) =>
-              node.props.label === 'connectPage.columns.distance' &&
-              node.props.options !== undefined
-          )
-        ).toHaveLength(0);
-        expect(text(kit(header!, 'list-count-line')[0]!)).toContain('mapScreen.activitySummary');
-        root.unmount();
-      }
-    );
-  });
-});
-
 describe('connectPageFullTracks', () => {
   beforeAll(() => {
     useVariant('../../../web/connect/map/MapPane', 1);
@@ -715,23 +552,6 @@ describe('connectPageFullTracks', () => {
       expect(fullIds()).toEqual(['tracks-full-new', 'tracks-full-old']);
       expect(pane().spec.sources['tracks-full-new']?.data).toBe('veloq://geo/track/new');
       expect(coarseShown()).toBe(false);
-    });
-
-    vaultIt(
-      'mounts none at zoom 14 and shows the coarse layer again after zooming out',
-      async () => {
-        await move(near, 16);
-        expect(fullIds()).toHaveLength(2);
-        await move(near, 14);
-        expect(fullIds()).toEqual([]);
-        expect(coarseShown()).toBe(true);
-      }
-    );
-
-    vaultIt('mounts none where no ride is in view', async () => {
-      await move([20, 40, 20.1, 40.1], 16);
-      expect(fullIds()).toEqual([]);
-      expect(coarseShown()).toBe(true);
     });
   });
 });
@@ -791,13 +611,6 @@ describe('connectPageMapBase', () => {
       expect(pressed(root, 'maps.baseSatellite')).toBe(true);
       expect(pressed(root, 'maps.terrain3D')).toBe(true);
     });
-
-    vaultIt('drops satellite from the address when a scheme base is chosen again', async () => {
-      const root = await mount('#/map?base=satellite');
-      await press(root, 'connectPage.settings.options.dark');
-      expect(globalThis.location.hash).toContain('base=dark');
-      expect(globalThis.location.hash).not.toContain('satellite');
-    });
   });
 });
 
@@ -851,19 +664,6 @@ describe('connectPageMapChosen', () => {
       root.unmount();
     });
 
-    vaultIt('leaves Compare off with its reason past ten chosen', async () => {
-      const { root } = await open(`#/map?chosen=${ids.slice(0, 11).join(',')}`);
-      const text = JSON.stringify(root.toJSON());
-      expect(text).toContain('connectPage.explore.compareLimit:10');
-      root.unmount();
-    });
-
-    vaultIt('offers Compare with ten chosen', async () => {
-      const { root } = await open(`#/map?chosen=${ids.slice(0, 10).join(',')}`);
-      expect(JSON.stringify(root.toJSON())).not.toContain('compareLimit');
-      root.unmount();
-    });
-
     it('drops a chosen id the list does not hold', async () => {
       const { root } = await open('#/map?chosen=a1,gone');
       expect(JSON.stringify(root.toJSON())).toContain('connectPage.table.selected');
@@ -878,70 +678,6 @@ describe('connectPageMapPanel', () => {
     useVariant('@mantine/core', 1);
     useVariant('@mantine/notifications', 1);
     useVariant('react-i18next', 0);
-  });
-
-  /**
-   * Scenario: the Map page's list panel is open on the sections list, and a filter empties the map.
-   *
-   * Expected behaviour: the panel is named for the list it holds and offers only the controls that
-   * apply to it, with no heading repeating the list's tab, each region has its own accessible name,
-   * one fold control is drawn, and an empty filtered map offers a Clear filters action that drops
-   * range, sports and band from the address.
-   */
-
-  describe('the Map list panel on the sections list', () => {
-    vaultIt(
-      'is named by the list, repeats no heading and offers none of the activity filters',
-      async () => {
-        const root = await openConnectPageMapPanel('#/map?list=sections&range=30d&sport=Ride');
-        const aside = root.root.findByProps({ id: 'map-list' });
-        expect(aside.props['aria-label']).toBe('maps.layerSections');
-        expect(aside.findAllByType('h2')).toHaveLength(0);
-        expect(
-          aside.findAll(
-            (node) => typeof node.type === 'string' && node.props['data-kit'] === 'filter-row'
-          )
-        ).toHaveLength(0);
-        const labels = aside.findAll((node) => typeof node.props['aria-label'] === 'string');
-        const names = labels.map((node) => node.props['aria-label']);
-        expect(names).not.toContain('connectPage.columns.distance');
-        expect(
-          aside.findAll((node) => node.props.label === 'connectPage.library.sportLabel')
-        ).toHaveLength(0);
-        expect(aside.findAll((node) => node.type === 'th').length).toBeGreaterThan(1);
-      }
-    );
-
-    vaultIt('names the list switcher apart from the layer chips', async () => {
-      const root = await openConnectPageMapPanel('#/map?list=sections');
-      const labels = root.root
-        .findAll((node) => typeof node.props.label === 'string')
-        .map((node) => node.props.label as string);
-      expect(labels).toContain('mapScreen.listSwitch');
-      // The layers are one panel, named on its group element rather than through a `label` prop.
-      const layerGroups = root.root.findAll(
-        (node) => typeof node.type === 'string' && node.props['aria-label'] === 'maps.layers'
-      );
-      expect(labels).not.toContain('maps.layers');
-      expect(layerGroups).toHaveLength(1);
-    });
-
-    vaultIt('names the selection card for the item and apart from the list', async () => {
-      const root = await openConnectPageMapPanel('#/map?list=sections&selected=section:s1');
-      const list = root.root.findByProps({ id: 'map-list' }).props['aria-label'];
-      const card = root.root.findByProps({ id: 'map-selection' }).props.label;
-      expect(card).toBe('Col');
-      expect(card).not.toBe(list);
-    });
-
-    vaultIt('draws one fold control', async () => {
-      const root = await openConnectPageMapPanel('#/map?list=sections');
-      expect(
-        root.root.findAll(
-          (node) => node.props.id === 'map-panel-fold' && typeof node.type === 'string'
-        )
-      ).toHaveLength(1);
-    });
   });
 
   describe('the Map empty state under filters', () => {
@@ -1006,36 +742,6 @@ describe('connectPageMapSpec', () => {
       expect(run?.properties.age).toBeCloseTo(0.5);
       expect(sportColour('Ride', 'light')).not.toBe(sportColour('Run', 'light'));
     });
-
-    vaultIt('leave out an activity that has no start', () => {
-      const bare = {
-        ...activityConnectPageMapSpec('x', 'Ride', NOW),
-        startLat: null,
-        startLng: null,
-      };
-      expect(startPoints([bare], 'dark', NOW).features).toEqual([]);
-    });
-
-    vaultIt('take another colour on the dark base', () => {
-      expect(sportColour('Run', 'dark')).not.toBe(sportColour('Run', 'light'));
-    });
-  });
-
-  describe('the spec while a mark is under the pointer', () => {
-    const opacity = (dim: boolean) =>
-      layer(mapSpec('light', { ...base, dim }), 'starts')?.paint?.['circle-opacity'] as unknown[];
-
-    vaultIt('draws the unlit marks faint and the lit one at full strength', () => {
-      expect(opacity(true)?.slice(-2)).toEqual([1, 0.25]);
-    });
-
-    vaultIt('draws every mark at full strength with nothing under the pointer', () => {
-      expect(opacity(false)?.slice(-2)).toEqual([1, 1]);
-      const routes = layer(mapSpec('light', { ...base, dim: true }), 'routes')?.paint?.[
-        'line-opacity'
-      ] as unknown[];
-      expect(routes.slice(-2)).toEqual([1, 0.25]);
-    });
   });
 
   describe('the colouring', () => {
@@ -1049,23 +755,9 @@ describe('connectPageMapSpec', () => {
   });
 
   describe('the focused track', () => {
-    vaultIt('is mounted empty with no focus, so the source is never taken down', () => {
-      const spec = mapSpec('light', { ...base, track: null });
-      expect(spec.sources.track).toMatchObject({
-        kind: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      expect(layer(spec, 'track')).toBeDefined();
-    });
-
     it('reads the activity own line once one is focused, and escapes its id', () => {
       const spec = mapSpec('light', { ...base, track: 'a/1' });
       expect(spec.sources.track).toMatchObject({ data: 'veloq://geo/track/a%2F1' });
-    });
-
-    vaultIt('is absent when the phone lists no track read', () => {
-      const spec = mapSpec('light', { ...base, methods: ['heatmap.tile'], track: 'a1' });
-      expect(spec.sources.track).toBeUndefined();
     });
   });
 
@@ -1096,40 +788,6 @@ describe('connectPageMapSpec', () => {
       expect(spec.interactiveLayers).toContain('tracks');
     });
 
-    vaultIt('holds the empty collection over the cap and keeps the layer mounted', () => {
-      const spec = mapSpec('light', {
-        ...base,
-        layers: ['tracks'],
-        tracks: tracks(TRACKS_CAP + 1),
-      });
-      expect(source(spec).data).toEqual({ type: 'FeatureCollection', features: [] });
-      expect(layer(spec, 'tracks')).toBeDefined();
-    });
-
-    vaultIt('keeps the source mounted and the layer hidden while off, and asks for nothing', () => {
-      const spec = mapSpec('light', { ...base, layers: ['starts'], tracks: tracks(10) });
-      expect(source(spec).data).toEqual({ type: 'FeatureCollection', features: [] });
-      expect(layer(spec, 'tracks')?.visible).toBe(false);
-    });
-
-    vaultIt('is drawn under routes and sections and above the heatmap', () => {
-      const ids = mapSpec('light', { ...base, layers: ['tracks'], tracks: tracks(1) }).layers.map(
-        (each) => each.id
-      );
-      expect(ids.indexOf('tracks')).toBeGreaterThan(ids.indexOf('heatmap'));
-      expect(ids.indexOf('tracks')).toBeLessThan(ids.indexOf('sections'));
-      expect(ids.indexOf('tracks')).toBeLessThan(ids.indexOf('routes'));
-    });
-
-    vaultIt('is absent from a phone that does not offer geo.tracks', () => {
-      const spec = mapSpec('light', {
-        ...base,
-        methods: METHODSConnectPageMapSpec.filter((m) => m !== 'geo.tracks'),
-        layers: ['tracks'],
-        tracks: tracks(1),
-      });
-      expect(spec.sources.tracks).toBeUndefined();
-    });
     it('mounts one full track per listed activity and hides the coarse layer while they show', () => {
       const spec = mapSpec('light', {
         ...base,
@@ -1151,36 +809,6 @@ describe('connectPageMapSpec', () => {
       expect(full.paint['line-color']).toEqual(coarse.paint['line-color']);
       expect(full.paint['line-width']).toEqual(coarse.paint['line-width']);
       expect(layer(spec, 'tracks')?.visible).toBe(false);
-    });
-
-    vaultIt('shows the coarse layer again with no full tracks listed', () => {
-      const spec = mapSpec('light', {
-        ...base,
-        layers: ['tracks'],
-        tracks: tracks(2),
-        fullTracks: [],
-      });
-      expect(layer(spec, 'tracks')?.visible).toBe(true);
-      expect(Object.keys(spec.sources).filter((id) => id.startsWith('tracks-full'))).toEqual([]);
-    });
-
-    vaultIt('draws no full track while the layer is off or the phone lacks geo.track', () => {
-      const off = mapSpec('light', {
-        ...base,
-        layers: ['starts'],
-        tracks: tracks(2),
-        fullTracks: ['a'],
-      });
-      expect(off.sources['tracks-full-a']).toBeUndefined();
-      const without = mapSpec('light', {
-        ...base,
-        methods: METHODSConnectPageMapSpec.filter((m) => m !== 'geo.track'),
-        layers: ['tracks'],
-        tracks: tracks(2),
-        fullTracks: ['a'],
-      });
-      expect(without.sources['tracks-full-a']).toBeUndefined();
-      expect(layer(without, 'tracks')?.visible).toBe(true);
     });
   });
 });

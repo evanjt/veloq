@@ -247,12 +247,6 @@ impl FollowerCore {
         self.vertices.len() - 1
     }
 
-    /// Segments the latest `advance` measured a fix against, the cost the tests bound.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn last_segments_visited(&self) -> usize {
-        self.visited
-    }
-
     /// The turns of the route in its own direction, nearest the start first.
     pub(crate) fn turns(&self) -> &[RouteTurn] {
         &self.turns

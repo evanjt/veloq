@@ -151,6 +151,15 @@ fn check_literal(defs: &[String], column: &str) -> Option<String> {
     if !def.to_uppercase().contains("CHECK") {
         return None;
     }
+    if let Some(at) = def.find("= ") {
+        let digits: String = def[at + 2..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if !digits.is_empty() && def[..at].to_uppercase().contains("CHECK") {
+            return Some(digits);
+        }
+    }
     let start = def.find('\'')? + 1;
     let rest = &def[start..];
     let end = rest.find('\'')?;
@@ -159,7 +168,10 @@ fn check_literal(defs: &[String], column: &str) -> Option<String> {
 
 fn probe_value(decl_type: &str, constrained: Option<String>) -> Value {
     if let Some(literal) = constrained {
-        return Value::Text(literal);
+        return match literal.parse::<i64>() {
+            Ok(number) => Value::Integer(number),
+            Err(_) => Value::Text(literal),
+        };
     }
     let t = decl_type.to_uppercase();
     if t.contains("INT") {
@@ -250,6 +262,281 @@ fn seed_probe_rows(conn: &Connection) -> Vec<Probe> {
         });
     }
     probes
+}
+
+// ----------------------------------------------------------------------------
+// Seeded random rows
+//
+// The same walk as the probe rows, with each value drawn from a generator that a
+// seed fixes. A column keeps to its declared type, a CHECK list, and the parent
+// row a foreign key names, so every row inserts and a failure is rerun by its
+// seed alone. The generator is the small one below rather than a property-testing
+// crate: nothing here shrinks, because a table holds one row and the seed is the
+// whole reproduction.
+// ----------------------------------------------------------------------------
+
+/// Columns that name a parent row without a declared foreign key, and that an
+/// upgrade deletes the row for when the parent is absent: (table, column,
+/// parent table, parent column). The filler copies the parent's value.
+const UNDECLARED_REFERENCES: &[(&str, &str, &str, &str)] =
+    &[("section_activities", "activity_id", "activities", "id")];
+
+/// Columns that name another row without a declared foreign key, and that an
+/// upgrade repairs to null when the named row is absent. A random value there
+/// would be a dangling reference, which the repair clears by design, so the
+/// filler writes null.
+const DANGLING_CLEARED: &[(&str, &str)] = &[("sections", "superseded_by")];
+
+/// SplitMix64, the seeded generator behind the random rows.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, bound: u64) -> u64 {
+        self.next() % bound
+    }
+}
+
+/// Every quoted literal of a column's CHECK, or the integer a `= N` check names.
+fn check_literals(defs: &[String], column: &str) -> Vec<String> {
+    let Some(def) = defs.iter().find(|d| {
+        d.split_whitespace().next().is_some_and(|t| {
+            t.trim_matches(['"', '`', '[', ']'])
+                .eq_ignore_ascii_case(column)
+        })
+    }) else {
+        return Vec::new();
+    };
+    if !def.to_uppercase().contains("CHECK") {
+        return Vec::new();
+    }
+    if let Some(literal) = check_literal(defs, column)
+        && literal.parse::<i64>().is_ok()
+    {
+        return vec![literal];
+    }
+    let mut literals = Vec::new();
+    let mut rest = def.as_str();
+    while let Some(open) = rest.find('\'') {
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('\'') else {
+            break;
+        };
+        literals.push(after[..close].to_string());
+        rest = &after[close + 1..];
+    }
+    literals
+}
+
+fn random_value(rng: &mut Rng, decl_type: &str, allowed: &[String]) -> Value {
+    if !allowed.is_empty() {
+        let literal = allowed[rng.below(allowed.len() as u64) as usize].clone();
+        return match literal.parse::<i64>() {
+            Ok(number) => Value::Integer(number),
+            Err(_) => Value::Text(literal),
+        };
+    }
+    let t = decl_type.to_uppercase();
+    if t.contains("INT") {
+        Value::Integer(rng.below(100_000) as i64)
+    } else if t.contains("REAL") || t.contains("FLOA") || t.contains("DOUB") {
+        Value::Real(rng.below(100_000) as f64 / 100.0)
+    } else if t.contains("BLOB") {
+        let length = 1 + rng.below(6) as usize;
+        Value::Blob((0..length).map(|_| rng.below(256) as u8).collect())
+    } else {
+        Value::Text(format!("r{:012x}", rng.next() & 0xFFFF_FFFF_FFFF))
+    }
+}
+
+/// The column of `parent` a foreign key names: `to`, or the parent's primary key.
+fn referenced_column(conn: &Connection, parent: &str, to: Option<String>) -> String {
+    to.unwrap_or_else(|| {
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA table_info(\"{parent}\")"))
+            .expect("table_info");
+        stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(1)?, row.get::<_, i64>(5)?))
+        })
+        .expect("read table_info")
+        .filter_map(Result::ok)
+        .find(|(_, pk)| *pk > 0)
+        .map(|(name, _)| name)
+        .unwrap_or_else(|| panic!("{parent} names no primary key to reference"))
+    })
+}
+
+/// The columns of `table` declared NOT NULL.
+fn not_null_columns(conn: &Connection, table: &str) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info(\"{table}\")"))
+        .expect("table_info");
+    stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(1)?, row.get::<_, i64>(3)?))
+    })
+    .expect("read table_info")
+    .filter_map(Result::ok)
+    .filter(|(_, not_null)| *not_null != 0)
+    .map(|(name, _)| name)
+    .collect()
+}
+
+/// Write one row of seeded random values into every table, parents first, and
+/// return what was written. A foreign-key column takes the value its parent's
+/// row holds, so the row inserts with foreign keys enforced.
+fn seed_random_rows(conn: &Connection, seed: u64) -> Vec<Probe> {
+    let mut rng = Rng(seed);
+    let mut probes: Vec<Probe> = Vec::new();
+    for table in insertion_order(conn) {
+        let defs = column_definitions(&table_ddl(conn, &table));
+        let mut references: HashMap<String, Value> = HashMap::new();
+        let mut self_references: Vec<(String, Option<String>)> = Vec::new();
+        let mut stmt = conn
+            .prepare(&format!("PRAGMA foreign_key_list(\"{table}\")"))
+            .expect("foreign_key_list");
+        let keys: Vec<(String, String, Option<String>)> = stmt
+            .query_map([], |row| Ok((row.get(2)?, row.get(3)?, row.get(4)?)))
+            .expect("read foreign keys")
+            .collect::<Result<_, _>>()
+            .expect("foreign key rows");
+        for (parent, from, to) in keys {
+            let Some(parent_row) = probes.iter().find(|p| p.table == parent) else {
+                // A reference to its own table has no row to name yet.
+                self_references.push((from, to));
+                continue;
+            };
+            let target = referenced_column(conn, &parent, to);
+            if let Some(at) = parent_row.columns.iter().position(|c| *c == target) {
+                references.insert(from, parent_row.values[at].clone());
+            }
+        }
+
+        for (child, column, parent, target) in UNDECLARED_REFERENCES {
+            if *child != table {
+                continue;
+            }
+            let parent_row = probes
+                .iter()
+                .find(|p| p.table == *parent)
+                .expect("parent row");
+            let at = parent_row
+                .columns
+                .iter()
+                .position(|c| c == target)
+                .expect("target");
+            references.insert((*column).to_string(), parent_row.values[at].clone());
+        }
+
+        let mut columns = Vec::new();
+        let mut values = Vec::new();
+        for (name, decl_type) in declared_types(conn, &table) {
+            let value = match references.remove(&name) {
+                Some(value) => value,
+                None if DANGLING_CLEARED.contains(&(table.as_str(), name.as_str())) => Value::Null,
+                None => random_value(&mut rng, &decl_type, &check_literals(&defs, &name)),
+            };
+            columns.push(name);
+            values.push(value);
+        }
+        assert!(!columns.is_empty(), "table {table} reported no columns");
+
+        // A nullable reference to its own table is left null, since no other row
+        // exists; one that must hold a value names the row itself.
+        let not_null = not_null_columns(conn, &table);
+        for (from, to) in self_references {
+            let at = columns.iter().position(|c| *c == from).expect("fk column");
+            values[at] = if not_null.contains(&from) {
+                let target = referenced_column(conn, &table, to);
+                let target_at = columns.iter().position(|c| *c == target).expect("target");
+                values[target_at].clone()
+            } else {
+                Value::Null
+            };
+        }
+
+        let placeholders = vec!["?"; columns.len()].join(",");
+        let quoted = columns
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(",");
+        conn.execute(
+            &format!("INSERT INTO \"{table}\" ({quoted}) VALUES ({placeholders})"),
+            rusqlite::params_from_iter(values.iter()),
+        )
+        .unwrap_or_else(|e| panic!("seed {seed:#x}: random row into {table}: {e}"));
+
+        probes.push(Probe {
+            table,
+            columns,
+            values,
+        });
+    }
+    probes
+}
+
+#[cfg(test)]
+fn made_up_schema() -> Connection {
+    let conn = Connection::open_in_memory().expect("memory db");
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE boat_seat (
+             id INTEGER PRIMARY KEY,
+             crew_id TEXT NOT NULL REFERENCES crew(id),
+             seat INTEGER NOT NULL CHECK (seat = 3),
+             note BLOB
+         );
+         CREATE TABLE crew (
+             id TEXT PRIMARY KEY,
+             kind TEXT NOT NULL CHECK (kind IN ('rower', 'cox', 'coach')),
+             weight REAL NOT NULL
+         );",
+    )
+    .expect("made-up schema");
+    conn
+}
+
+/// Scenario: a made-up schema with a CHECK list, a fixed-value CHECK and a
+/// foreign key, filled from many seeds.
+/// Expected behaviour: every generated row inserts with foreign keys enforced,
+/// the child names its parent's row, a seed reproduces its rows, and two seeds
+/// differ.
+#[test]
+fn the_random_filler_writes_rows_that_satisfy_checks_and_foreign_keys() {
+    let mut seen_ids = std::collections::HashSet::new();
+    for seed in 0..64u64 {
+        let rows = seed_random_rows(&made_up_schema(), seed);
+        assert_eq!(rows.len(), 2);
+        let crew = rows.iter().find(|p| p.table == "crew").expect("crew row");
+        let seat = rows
+            .iter()
+            .find(|p| p.table == "boat_seat")
+            .expect("seat row");
+        assert!(
+            matches!(&crew.values[1], Value::Text(k) if ["rower", "cox", "coach"].contains(&k.as_str()))
+        );
+        assert_eq!(seat.values[1], crew.values[0]);
+        assert_eq!(seat.values[2], Value::Integer(3));
+        seen_ids.insert(format!("{:?}", crew.values[0]));
+
+        let again = seed_random_rows(&made_up_schema(), seed);
+        assert_eq!(
+            again[0].values, rows[0].values,
+            "seed {seed} is not repeatable"
+        );
+        assert_eq!(
+            again[1].values, rows[1].values,
+            "seed {seed} is not repeatable"
+        );
+    }
+    assert!(seen_ids.len() > 60, "seeds must draw different rows");
 }
 
 /// Two derived tables are cleared on purpose, so their probes must be empty.
@@ -359,6 +646,113 @@ fn every_released_version_upgrades_without_losing_a_row() {
         }
     }
 }
+
+/// Scenario: a probe row in every table of the schema a release shipped, 12
+/// and the two later releases whose libraries are captured.
+/// Expected behaviour: the upgrade keeps every row of every table, except what
+/// the change ledger names.
+#[test]
+fn a_probe_row_in_every_table_of_a_released_schema_survives_the_upgrade() {
+    let _serial_state = super::serial_state();
+    for release in RELEASES {
+        let seeded_at = release.user_version;
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join(format!("v{seeded_at}.db"));
+        let before = {
+            let conn = seed_at_version(&path, seeded_at);
+            seed_probe_rows(&conn);
+            let mut rows = super::released_upgrades::snapshot(&conn);
+            // The probe's window is not the six-week one, so the prune that
+            // drops every other window removes it.
+            rows.remove("pace_history");
+            rows
+        };
+
+        migrate_only(&path);
+
+        let after = super::released_upgrades::snapshot(&Connection::open(&path).expect("reopen"));
+        let lost =
+            super::released_upgrades::rows_lost(&before, &after, super::change_ledger::CHANGES);
+        assert!(
+            lost.is_empty(),
+            "{}: a probe row did not survive:\n{}",
+            release.name,
+            lost.join("\n")
+        );
+    }
+}
+
+/// Upgrade a library of seeded random rows at `release`'s schema and name every
+/// row the change ledger does not account for. A failure carries the seed.
+fn random_library_loses(release: &Release, seed: u64) -> Vec<String> {
+    let seeded_at = release.user_version;
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join(format!("v{seeded_at}.db"));
+    let before = {
+        let conn = seed_at_version(&path, seeded_at);
+        seed_random_rows(&conn, seed);
+        let mut rows = super::released_upgrades::snapshot(&conn);
+        rows.remove("pace_history");
+        rows
+    };
+    migrate_only(&path);
+    let after = super::released_upgrades::snapshot(&Connection::open(&path).expect("reopen"));
+    super::released_upgrades::rows_lost(&before, &after, super::change_ledger::CHANGES)
+}
+
+fn assert_random_libraries_upgrade(seeds: impl Iterator<Item = u64> + Clone) {
+    let _serial_state = super::serial_state();
+    for release in RELEASES {
+        for seed in seeds.clone() {
+            let lost = random_library_loses(release, seed);
+            assert!(
+                lost.is_empty(),
+                "{} seed {seed:#x}: a random row did not survive:\n{}",
+                release.name,
+                lost.join("\n")
+            );
+        }
+    }
+}
+
+/// Scenario: a library of seeded random values in every table of each released
+/// schema.
+/// Expected behaviour: the upgrade keeps every row the ledger does not name;
+/// three fixed seeds per release run in every job.
+#[test]
+fn three_random_libraries_per_release_upgrade_without_loss() {
+    assert_random_libraries_upgrade(1..=3u64);
+}
+
+/// The same check over 256 seeds per release, run on demand and before a
+/// release. The seeds are four tests of 64 so each stays inside a test's
+/// time limit.
+macro_rules! vault_seed_range {
+    ($name:ident, $seeds:expr) => {
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn $name() {
+            assert_random_libraries_upgrade($seeds);
+        }
+    };
+}
+
+vault_seed_range!(
+    random_libraries_seeds_4_to_67_upgrade_without_loss,
+    4..=67u64
+);
+vault_seed_range!(
+    random_libraries_seeds_68_to_131_upgrade_without_loss,
+    68..=131u64
+);
+vault_seed_range!(
+    random_libraries_seeds_132_to_195_upgrade_without_loss,
+    132..=195u64
+);
+vault_seed_range!(
+    random_libraries_seeds_196_to_259_upgrade_without_loss,
+    196..=259u64
+);
 
 // ----------------------------------------------------------------------------
 // The release-critical case: user_version = 12, what every 0.3.0 to 0.3.8

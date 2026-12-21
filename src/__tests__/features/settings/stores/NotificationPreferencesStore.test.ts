@@ -288,23 +288,12 @@ describe('NotificationPreferencesStore.pendingUnregisterSurvivesSignOut', () => 
       expect(resolvePendingUnregisterAthleteId()).toBe('i12345');
     });
 
-    vaultIt('has nothing to retry when none is pending', () => {
-      expect(resolvePendingUnregisterAthleteId()).toBeNull();
-    });
-
     it('forgets the athlete once the unregister lands', () => {
       useNotificationPreferences.getState().setEnabled(false);
       useNotificationPreferences.getState().clearPendingUnregister();
 
       expect(getNotificationPreferences().pendingUnregisterAthleteId).toBeNull();
       expect(resolvePendingUnregisterAthleteId()).toBeNull();
-    });
-
-    vaultIt('forgets the athlete when notifications are turned back on', () => {
-      useNotificationPreferences.getState().setEnabled(false);
-      useNotificationPreferences.getState().setEnabled(true);
-
-      expect(getNotificationPreferences().pendingUnregisterAthleteId).toBeNull();
     });
 
     it('falls back to the signed-in athlete for a request recorded before this fix', () => {

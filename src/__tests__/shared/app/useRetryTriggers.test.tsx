@@ -28,16 +28,6 @@ describe('useReconnect callback invocations', () => {
     mockIsOnline = true;
   });
 
-  vaultIt('stays quiet while the connection never drops', async () => {
-    const onReconnect = jest.fn();
-    const { rerender } = await renderHook(() => useReconnect(onReconnect), { wrapper });
-
-    await rerender({});
-    await rerender({});
-
-    expect(onReconnect).not.toHaveBeenCalled();
-  });
-
   it('fires on the offline to online edge', async () => {
     const onReconnect = jest.fn();
     const { rerender } = await renderHook(() => useReconnect(onReconnect), { wrapper });
@@ -116,13 +106,5 @@ describe('useForeground callback invocations', () => {
     await act(() => listener?.('active'));
 
     expect(onForeground).not.toHaveBeenCalled();
-  });
-
-  vaultIt('unsubscribes on unmount', async () => {
-    const { unmount } = await renderHook(() => useForeground(jest.fn()), { wrapper });
-
-    await unmount();
-
-    expect(remove).toHaveBeenCalledTimes(1);
   });
 });

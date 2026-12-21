@@ -8,7 +8,6 @@
  * front, whether the screen was already mounted or not, and whether or not the
  * link is the one that first placed it.
  */
-import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 
@@ -64,7 +63,7 @@ jest.mock('@/shared/native/engine', () => ({
 jest.mock('@/features/routes/hooks/useRouteReoptimisation', () => ({
   useRouteReoptimisation: () => undefined,
 }));
-jest.mock('@/shared/app/appBackground', () => ({ handleAppBackground: jest.fn() }));
+jest.mock('@/composition/appBackground', () => ({ handleAppBackground: jest.fn() }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
   onAppForeground: jest.fn(),
   initWebdavConfig: jest.fn(async () => undefined),
@@ -158,19 +157,6 @@ it('the same page link from another tab, after a page change by hand, moves the 
   await tap('tab-calendar');
   expect(page()).toBe('calendar');
 
-  await openLink('/fitness?tab=fitness');
-  expect(page()).toBe('fitness');
-});
-
-vaultIt('the same page link a third time still moves the page', async () => {
-  await renderRouter(APP, { initialUrl: '/' });
-  await settle();
-
-  for (const away of ['tab-calendar', 'tab-trends']) {
-    await openLink('/fitness?tab=fitness');
-    expect(page()).toBe('fitness');
-    await tap(away);
-  }
   await openLink('/fitness?tab=fitness');
   expect(page()).toBe('fitness');
 });

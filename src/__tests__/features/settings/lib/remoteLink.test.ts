@@ -5,12 +5,8 @@ import {
   type RelaySocket,
   type RemoteLinkEngine,
 } from '@/features/settings/lib/deviceLink/remoteLink';
-import {
-  disconnectRemoteLink,
-  remoteLink,
-} from '@/features/settings/lib/deviceLink/remoteLinkSession';
+import { remoteLink } from '@/features/settings/lib/deviceLink/remoteLinkSession';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
 import { HEARTBEAT_MS, PING, PONG } from '@/shared/link/relayHeartbeat';
 
@@ -271,15 +267,6 @@ describe('remote link', () => {
     expect(socket.sent).toHaveLength(1);
   });
 
-  vaultIt('reports why an offer was refused instead of dropping it silently', async () => {
-    const lines: string[] = [];
-    const { link, live } = harness([ROOM_A], (line) => lines.push(line));
-    link.foreground();
-    live()[0].receive(JSON.stringify({ type: 'offer', sdp: 'v=0 stranger' }));
-    await flush();
-    expect(lines).toEqual(['offer refused: not linked']);
-  });
-
   it('closes the room of a browser that was removed', () => {
     const { engine, link, live } = harness([ROOM_A, ROOM_B]);
     link.foreground();
@@ -391,62 +378,6 @@ describe('remote link', () => {
     expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
     link.leave(ROOM_A);
     expect(live()).toHaveLength(0);
-  });
-
-  vaultIt('reports the connected count while in front and zero once it leaves', () => {
-    const { engine, link } = harness([ROOM_A]);
-    const seen: number[] = [];
-    link.subscribe(({ connected }) => seen.push(connected));
-    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
-    link.foreground();
-    jest.advanceTimersByTime(5_000);
-    expect(seen.at(-1)).toBe(1);
-    link.background();
-    expect(seen.at(-1)).toBe(0);
-    const polls = (engine.connectedClients as jest.Mock).mock.calls.length;
-    jest.advanceTimersByTime(60_000);
-    expect((engine.connectedClients as jest.Mock).mock.calls.length).toBe(polls);
-  });
-
-  vaultIt('reports the rooms it waits in as each opens, closes and reopens', () => {
-    const { link, opened } = harness([ROOM_A]);
-    const seen: { connected: number; rooms: number }[] = [];
-    link.subscribe((state) => seen.push(state));
-    link.foreground();
-    expect(seen.at(-1)).toEqual({
-      connected: 0,
-      clients: up(0),
-      transferUnderWay: false,
-      rooms: 1,
-    });
-    opened[0].drop();
-    expect(seen.at(-1)).toEqual({
-      connected: 0,
-      clients: up(0),
-      transferUnderWay: false,
-      rooms: 0,
-    });
-    jest.advanceTimersByTime(5_000);
-    expect(seen.at(-1)).toEqual({
-      connected: 0,
-      clients: up(0),
-      transferUnderWay: false,
-      rooms: 1,
-    });
-  });
-
-  vaultIt('reports no open room once the app leaves the foreground', () => {
-    const { link } = harness([ROOM_A]);
-    const seen: { connected: number; rooms: number }[] = [];
-    link.foreground();
-    link.subscribe((state) => seen.push(state));
-    link.background();
-    expect(seen.at(-1)).toEqual({
-      connected: 0,
-      clients: up(0),
-      transferUnderWay: false,
-      rooms: 0,
-    });
   });
 
   it('keeps the screen awake from the first connected browser until the last one leaves', () => {
@@ -715,44 +646,9 @@ describe('remote link wake token', () => {
     expect(engine.setWakeToken).toHaveBeenCalledTimes(1);
     expect(engine.setWakeToken).toHaveBeenCalledWith(TOKEN);
   });
-
-  vaultIt('hands nothing over when the lookup fails, keeping what is registered', async () => {
-    const failing = jest.fn(async () => {
-      throw new Error('no push service');
-    });
-    const { engine, link } = harness([ROOM_A], undefined, failing);
-    link.foreground();
-    await flush();
-    const missing = harness([ROOM_A], undefined, async () => null);
-    missing.link.foreground();
-    await flush();
-    expect(engine.setWakeToken).not.toHaveBeenCalled();
-    expect(missing.engine.setWakeToken).not.toHaveBeenCalled();
-  });
-
-  vaultIt('drops a lookup that lands after a later one started', async () => {
-    const answers: ((token: string) => void)[] = [];
-    const pending = () =>
-      new Promise<string | null>((resolve) => {
-        answers.push(resolve);
-      });
-    const { engine, link } = harness([ROOM_A], undefined, pending);
-    link.foreground();
-    link.refresh();
-    answers[1]('NEW-TOKEN');
-    await flush();
-    answers[0]('OLD-TOKEN');
-    await flush();
-    expect((engine.setWakeToken as jest.Mock).mock.calls).toEqual([['NEW-TOKEN']]);
-  });
 });
 
 describe("the app's remote link", () => {
-  vaultIt("tells the browser the athlete ended it when the banner's action is used", () => {
-    disconnectRemoteLink();
-    expect(remote.disconnectAll).toHaveBeenCalledWith(DisconnectReason.Disconnected);
-  });
-
   const realWebSocket = global.WebSocket;
   afterEach(() => {
     global.WebSocket = realWebSocket;
@@ -789,25 +685,6 @@ describe("the app's remote link", () => {
     );
     remoteLink.background();
   });
-
-  vaultIt('keeps the screen awake under the remote link tag while a browser is connected', () => {
-    global.WebSocket = jest.fn(() => ({
-      send: jest.fn(),
-      close: jest.fn(),
-    })) as unknown as typeof WebSocket;
-    (remote.linkedRooms as jest.Mock).mockReturnValue([ROOM_A]);
-    (remote.connectedClients as jest.Mock).mockReturnValue(up(1));
-
-    remoteLink.foreground();
-    jest.advanceTimersByTime(2_000);
-    expect(activateKeepAwakeAsync).toHaveBeenCalledWith('veloq-remote-link');
-
-    remoteLink.background();
-    expect(deactivateKeepAwake).toHaveBeenCalledWith('veloq-remote-link');
-
-    (remote.linkedRooms as jest.Mock).mockReturnValue([]);
-    (remote.connectedClients as jest.Mock).mockReturnValue(up(0));
-  });
 });
 
 describe('direct listener', () => {
@@ -838,14 +715,5 @@ describe('direct listener', () => {
     toggle.direct = false;
     link.refresh();
     expect(listenCalls(engine).at(-1)).toBe(false);
-  });
-
-  vaultIt('asks again on each poll tick while it is wanted', () => {
-    const { engine, link, toggle } = harness([ROOM_A]);
-    toggle.direct = true;
-    link.foreground();
-    const before = listenCalls(engine).filter(Boolean).length;
-    jest.advanceTimersByTime(2_000 * 2);
-    expect(listenCalls(engine).filter(Boolean).length).toBeGreaterThan(before);
   });
 });

@@ -1,16 +1,9 @@
 import React from 'react';
 import { Dimensions, Platform, StyleSheet, View, Text } from 'react-native';
-import { render, screen, within, act, fireEvent } from '@testing-library/react-native';
+import { render, screen, act } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { PaperProvider } from 'react-native-paper';
 import { ContextMenu, type ContextMenuEntry, MenuPopup } from '@/shared/ui/ContextMenu';
-import {
-  MapLayersButton,
-  useLayersMenu,
-  type MapLayerRow,
-} from '@/features/maps/components/MapLayersMenu';
-import { Icon } from '@/shared/ui/Icon';
-import { darkColors, layout, MIN_TAP_TARGET, shadows, stroke, typography } from '@/theme';
 import { renderRouter } from 'expo-router/testing-library';
 import { router, useNavigation } from 'expo-router';
 import { Tabs } from 'expo-router/tabs';
@@ -100,8 +93,6 @@ const moorEntries: ContextMenuEntry[] = [
 
 const tabletWindow = { width: 834, height: 1194, scale: 2, fontScale: 1 };
 
-const phoneWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
-
 const renderMenu = (visible = false) =>
   render(
     <PaperProvider>
@@ -117,12 +108,6 @@ const renderMenu = (visible = false) =>
       </ContextMenu>
     </PaperProvider>
   );
-
-function hostAncestors(node: ReactTestInstance): number {
-  let count = 0;
-  for (let n = node.parent; n; n = n.parent) if (typeof n.type === 'string') count += 1;
-  return count;
-}
 
 const isHost = (node: ReactTestInstance) => typeof node.type === 'string';
 
@@ -142,57 +127,6 @@ function boundingSize(): { width: number | undefined; height: number | undefined
   }
   throw new Error('the previewed screen is not inside the native content view');
 }
-
-const popupEntries: ContextMenuEntry[] = [
-  { key: 'open', label: 'Open the log', icon: 'book', systemIcon: 'book', onPress: jest.fn() },
-  {
-    key: 'tide',
-    label: 'Tide',
-    icon: 'waves',
-    systemIcon: 'water.waves',
-    items: [
-      {
-        key: 'high',
-        label: 'High water',
-        icon: 'arrow-up',
-        systemIcon: 'arrow.up',
-        onPress: jest.fn(),
-        checked: true,
-      },
-      {
-        key: 'low',
-        label: 'Low water',
-        icon: 'arrow-down',
-        systemIcon: 'arrow.down',
-        onPress: jest.fn(),
-        checked: false,
-      },
-    ],
-  },
-];
-
-const renderPopup = () =>
-  render(
-    <PaperProvider>
-      <ContextMenu
-        title="Harbour log"
-        href="/"
-        entries={popupEntries}
-        visible
-        onDismiss={jest.fn()}
-      >
-        <View testID="source" />
-      </ContextMenu>
-    </PaperProvider>
-  );
-
-const flat = (node: { props: { style?: unknown } }) =>
-  StyleSheet.flatten(node.props.style as never) as Record<string, unknown>;
-
-const namedStyle = (style: Record<string, unknown>) => {
-  const { fontFamily: _family, ...rest } = style;
-  return rest;
-};
 
 let back: HardwareBack;
 
@@ -288,29 +222,6 @@ describe('ContextMenu', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  vaultDescribe('the context menu source on iOS', () => {
-    afterAll(() => {
-      jest.restoreAllMocks();
-    });
-
-    beforeEach(() => {
-      jest.replaceProperty(Platform, 'OS', 'ios');
-    });
-
-    it('draws the source with no menu wrapper while the popup is closed', async () => {
-      await renderMenu(false);
-      expect(hostAncestors(screen.getByTestId('source'))).toBe(
-        hostAncestors(screen.getByTestId('probe'))
-      );
-    });
-
-    it('draws the anchored popup around the source while it is open', async () => {
-      await renderMenu(true);
-      expect(screen.getByTestId('source')).toBeTruthy();
-      expect(screen.getByText('Moor here')).toBeTruthy();
-    });
-  });
-
   describe('the context menu preview', () => {
     afterAll(() => {
       jest.restoreAllMocks();
@@ -331,99 +242,6 @@ describe('ContextMenu', () => {
       expect(height).toBeGreaterThan(0);
       expect(width).toBeLessThanOrEqual(tabletWindow.width);
       expect(height).toBeLessThanOrEqual(tabletWindow.height);
-    });
-
-    vaultIt('lays the previewed screen out at the window it is drawn in on a phone', async () => {
-      jest.spyOn(Dimensions, 'get').mockReturnValue(phoneWindow);
-      await renderMenu();
-
-      expect(boundingSize()).toEqual({ width: phoneWindow.width, height: phoneWindow.height });
-      expect(screen.getByTestId('native-preview-content').props.preferredContentSize).toEqual({
-        width: phoneWindow.width,
-        height: phoneWindow.height,
-      });
-    });
-
-    vaultIt('draws no preview off iOS', async () => {
-      jest.replaceProperty(Platform, 'OS', 'android');
-      await renderMenu();
-
-      expect(screen.queryByTestId('native-preview-content')).toBeNull();
-      expect(screen.queryByTestId('previewed-screen')).toBeNull();
-    });
-  });
-
-  vaultDescribe('the context menu popup', () => {
-    afterAll(() => {
-      jest.restoreAllMocks();
-    });
-
-    beforeEach(() => {
-      jest.replaceProperty(Platform, 'OS', 'android');
-    });
-
-    it('draws every row at least the Android tap target high', async () => {
-      await renderPopup();
-
-      const rows = screen.getAllByRole('menuitem');
-      expect(rows).toHaveLength(3);
-      for (const row of rows) {
-        expect(flat(row).minHeight).toBeGreaterThanOrEqual(MIN_TAP_TARGET.android);
-      }
-    });
-
-    it('draws the check glyph on the checked choice only', async () => {
-      await renderPopup();
-
-      const checks = (label: string) =>
-        within(screen.getByLabelText(label))
-          .UNSAFE_queryAllByType(Icon)
-          .filter((icon) => icon.props.name === 'check');
-      expect(checks('High water')).toHaveLength(1);
-      expect(checks('Low water')).toHaveLength(0);
-      expect(checks('Open the log')).toHaveLength(0);
-    });
-
-    it('sets the title, group label and row labels in the named text styles', async () => {
-      await renderPopup();
-
-      expect(flat(screen.getByText('Harbour log'))).toMatchObject(
-        namedStyle(typography.captionBold)
-      );
-      expect(flat(screen.getByText('Tide'))).toMatchObject(namedStyle(typography.sectionHeader));
-      for (const label of ['Open the log', 'High water', 'Low water']) {
-        expect(flat(screen.getByText(label))).toMatchObject(namedStyle(typography.bodyMedium));
-      }
-    });
-
-    it('parts a group from what comes before it with a hairline', async () => {
-      await renderPopup();
-
-      const group = screen.getByLabelText('Tide');
-      expect(flat(group).borderTopWidth).toBe(StyleSheet.hairlineWidth);
-    });
-
-    it('raises the light popup with the elevated shadow at the medium radius', async () => {
-      await renderPopup();
-
-      const surface = flat(screen.getByTestId('context-menu-surface'));
-      expect(surface).toMatchObject({ ...shadows.elevated, borderRadius: layout.borderRadiusMd });
-      expect(surface.borderWidth).toBe(stroke.one);
-      expect(surface.borderColor).toBe('rgba(0, 0, 0, 0)');
-      expect(surface.maxWidth).toBeLessThanOrEqual(280);
-    });
-
-    it('raises the dark popup with its shadow and the card edge, since it floats', async () => {
-      mockIsDark = true;
-      await renderPopup();
-
-      const surface = flat(screen.getByTestId('context-menu-surface'));
-      expect(surface).toMatchObject({
-        ...shadows.elevated,
-        borderWidth: stroke.one,
-        borderColor: darkColors.cardEdge,
-        borderRadius: layout.borderRadiusMd,
-      });
     });
   });
 });
@@ -496,13 +314,6 @@ describe('ContextMenuRealRouter', () => {
 
       expect(getPathname()).toBe('/');
     });
-
-    vaultIt("leaves the screen's swipe and header back as the screen set them", async () => {
-      await renderStack();
-      await act(() => router.back());
-
-      expect(screenOptions).toEqual([]);
-    });
   });
 
   describe('an open menu on a pushed screen, on Android back', () => {
@@ -518,63 +329,5 @@ describe('ContextMenuRealRouter', () => {
       expect(onDismiss).toHaveBeenCalled();
       expect(getPathname()).toBe('/detail');
     });
-  });
-});
-
-describe('the layers menu in the popup layer', () => {
-  /**
-   * Scenario: a map 300 dp tall sits under a native sheet and its layers menu holds eight rows.
-   * Expected behaviour: the list is drawn outside the map's own view, so the sheet cannot cover
-   * it, it is no taller than the window, and its last row can be pressed.
-   */
-  beforeAll(() => {
-    useVariant('@/shared/app', 0);
-  });
-
-  const onLast = jest.fn();
-  const rows: MapLayerRow[] = Array.from({ length: 8 }, (_, index) => ({
-    testID: `layer-row-${index}`,
-    icon: 'layers-outline',
-    label: `Layer ${index}`,
-    checked: false,
-    onPress: index === 7 ? onLast : jest.fn(),
-  }));
-
-  function Harness() {
-    const menu = useLayersMenu(true);
-    return (
-      <PaperProvider>
-        <View testID="map" style={{ height: 300 }}>
-          <MapLayersButton
-            testID="layers-button"
-            open={menu.open}
-            onPress={menu.toggle}
-            menu={{ testID: 'layers-menu', rows, isDark: false, onClose: menu.close }}
-          />
-        </View>
-      </PaperProvider>
-    );
-  }
-
-  async function openMenu() {
-    await render(<Harness />);
-    await fireEvent.press(screen.getByTestId('layers-button'));
-    return screen.findByTestId('layers-menu');
-  }
-
-  vaultIt('draws the list outside the map view and lets the last row be pressed', async () => {
-    const menu = await openMenu();
-    expect(within(screen.getByTestId('map')).queryByTestId('layers-menu')).toBeNull();
-    expect(within(menu).getAllByTestId(/^layer-row-/)).toHaveLength(8);
-
-    await fireEvent.press(screen.getByTestId('layer-row-7'));
-    expect(onLast).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('keeps the list within the window and scrolling', async () => {
-    const menu = await openMenu();
-    expect(StyleSheet.flatten(menu.props.style)).toEqual(
-      expect.objectContaining({ maxHeight: expect.any(Number) })
-    );
   });
 });

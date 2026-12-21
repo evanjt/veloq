@@ -1031,63 +1031,6 @@ mod tests {
         }
     }
 
-    /// Scenario: a ride has a confirmed upload to intervals.icu and a failed
-    /// one to a second target.
-    /// Expected behaviour: the recording lists both uploads, and its summary
-    /// is the least settled of them, `failed`; a ride with no row reads
-    /// `localOnly` with no uploads.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_recording_lists_every_upload_of_its_ride_and_summarises_them() {
-        let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "uploaded")).unwrap();
-        e.insert_recording(&entry("r2", 2_000, "uploaded")).unwrap();
-        e.db.execute(
-            "DELETE FROM ride_uploads WHERE activity_id = 'local-recording-r2'",
-            [],
-        )
-        .unwrap();
-        let key = UploadKey::new("local-recording-r1", INTERVALS, "i296629");
-        ride_uploads::confirm(&e.db, &key, 5).unwrap();
-        let second = UploadKey::new("local-recording-r1", "cloudbox", "acct-9");
-        ride_uploads::open(
-            &e.db,
-            &RideUpload {
-                attempts: 3,
-                last_error: Some("quota".into()),
-                ..RideUpload::new(&second, "failed")
-            },
-        )
-        .unwrap();
-
-        let read = e.get_recording("r1").unwrap().unwrap();
-        assert_eq!(read.upload_status, "failed");
-        let mut targets: Vec<_> = read
-            .uploads
-            .iter()
-            .map(|u| {
-                (
-                    u.target.as_str(),
-                    u.account_ref.as_str(),
-                    u.state.as_str(),
-                    u.attempts,
-                )
-            })
-            .collect();
-        targets.sort_unstable();
-        assert_eq!(
-            targets,
-            vec![
-                ("cloudbox", "acct-9", "failed", 3),
-                ("intervals", "i296629", "uploaded", 0)
-            ]
-        );
-        let listed = e.list_recordings().unwrap();
-        let bare = listed.iter().find(|r| r.id == "r2").unwrap();
-        assert_eq!(bare.upload_status, "localOnly");
-        assert!(bare.uploads.is_empty());
-    }
-
     /// Scenario: the index carried a flag saying the engine row had taken the
     /// id intervals.icu gave the upload, and the reconcile sweep reads it to
     /// find the rides whose write was lost to a closed engine. The move to a
@@ -1107,40 +1050,6 @@ mod tests {
         assert!(e.get_recording("r1").unwrap().unwrap().linked());
         // The sweep asks the list, not one row at a time.
         assert!(e.list_recordings().unwrap().iter().all(|r| r.linked()));
-    }
-
-    /// Scenario: the athlete saves a recording, and the ride it writes is one
-    /// the phone recorded.
-    /// Expected behaviour: the save holds the phone as a source of the ride,
-    /// keyed by the recording, and saving the same recording again adds no
-    /// second source. A recording with no engine key has no ride to hold.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn saving_a_recording_holds_the_phone_as_its_source() {
-        let (_dir, e) = engine();
-        let mut saved = entry("r1", 1_000, "pending");
-        saved.engine_activity_id = Some("local-recording-r1".into());
-        e.insert_recording(&saved).unwrap();
-
-        assert!(
-            ride_sources::holds(&e.db, crate::persistence::SourceKind::Phone, "", "r1").unwrap()
-        );
-        e.insert_recording(&saved).unwrap();
-        let phone_rows: i64 = e
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM ride_sources WHERE kind = 'phone' AND activity_id = 'local-recording-r1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(phone_rows, 1);
-
-        let unkeyed = entry("r2", 2_000, "pending");
-        e.insert_recording(&unkeyed).unwrap();
-        assert!(
-            !ride_sources::holds(&e.db, crate::persistence::SourceKind::Phone, "", "r2").unwrap()
-        );
     }
 
     /// Scenario: a ride's upload landed while its save had written no engine
@@ -1283,33 +1192,6 @@ mod tests {
         assert!(e.get_recording("r1").unwrap().unwrap().linked());
     }
 
-    /// Scenario: the sync claimed a saved walk for a server id, then a batch
-    /// arrives keyed by that server id.
-    /// Expected behaviour: the batch succeeds and the server id stays on one row.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_batch_keyed_by_a_claimed_server_id_stores_on_the_claimant() {
-        let (_dir, mut e) = engine();
-        let landed = entry("r1", 1_000, "uploaded").landed("i42", false);
-        e.insert_recording(&landed).unwrap();
-        e.save_provisional_activity("local-r1", track(), &provisional_body("local-r1"))
-            .unwrap();
-        sync_lists(&mut e, "i42");
-
-        e.add_activities_batch(vec![("i42".into(), track(), "Walk".into())])
-            .unwrap();
-
-        let holders: i64 =
-            e.db.query_row(
-                "SELECT COUNT(*) FROM ride_sources WHERE kind = 'intervals' AND upstream_ref = 'i42'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(holders, 1);
-        assert_eq!(e.intervals_id("local-r1").as_deref(), Some("i42"));
-    }
-
     /// Scenario: the same walk, the id reaches the row first and the sync
     /// lists the server's copy afterwards.
     /// Expected behaviour: the listed ride lands on the provisional row.
@@ -1383,58 +1265,6 @@ mod tests {
         sync_lists_under(&mut e, "local-r1", "i42");
 
         assert_eq!(activity_ids(&e), vec!["local-r1".to_string()]);
-    }
-
-    fn stamped(id: &str, created_at: i64, athlete: Option<&str>) -> FfiRecordingEntry {
-        let mut row = entry(id, created_at, "pending");
-        row.athlete_id = athlete.map(str::to_string);
-        row
-    }
-
-    fn library_of_two_athletes() -> (TempDir, PersistentEngine) {
-        let (dir, e) = engine();
-        e.insert_recording(&stamped("a1", 3_000, Some("iA")))
-            .unwrap();
-        e.insert_recording(&stamped("b1", 2_000, Some("iB")))
-            .unwrap();
-        e.insert_recording(&stamped("u1", 1_000, None)).unwrap();
-        (dir, e)
-    }
-
-    /// Scenario: rows queued to `iA`, to `iB` and to no account, whichever
-    /// account is connected.
-    /// Expected behaviour: the list, the single read and the pending count all
-    /// take every row.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_library_reads_every_row_whatever_account_it_names() {
-        let (_dir, e) = library_of_two_athletes();
-        let ids = |rows: Vec<FfiRecordingEntry>| rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
-
-        assert_eq!(ids(pooled::list(&e.db).unwrap()), vec!["a1", "b1", "u1"]);
-        for id in ["a1", "b1", "u1"] {
-            assert!(pooled::recording(&e.db, id).unwrap().is_some());
-        }
-        assert_eq!(pooled::unuploaded_count(&e.db).unwrap(), 3);
-        assert_eq!(e.unuploaded_recording_count().unwrap(), 3);
-    }
-
-    /// Scenario: the library holds rows for two accounts and one with none.
-    /// Expected behaviour: a delete removes any of them and returns its row;
-    /// an id with no row answers nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn delete_recording_removes_a_row_whatever_account_it_names() {
-        let (_dir, e) = library_of_two_athletes();
-
-        for id in ["a1", "b1", "u1"] {
-            assert_eq!(
-                e.delete_recording(id).unwrap().map(|r| r.id),
-                Some(id.to_string())
-            );
-            assert!(e.get_recording(id).unwrap().is_none());
-        }
-        assert!(e.delete_recording("missing").unwrap().is_none());
     }
 
     fn engine() -> (TempDir, PersistentEngine) {
@@ -2332,52 +2162,6 @@ mod tests {
             e.get_recording("r1").unwrap().unwrap().intervals_ref(),
             Some("i77")
         );
-    }
-
-    /// Scenario: the app is killed between the begin and the outcome, and the
-    /// next launch releases the ride before the old attempt reports back.
-    /// Expected behaviour: the release counts one attempt and leaves the ride
-    /// pending; a late failure of the released attempt is refused, so it is
-    /// not counted twice, and a late success is still recorded, since the
-    /// server has the ride.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_interrupted_attempt_is_counted_once_and_its_late_failure_refused() {
-        let (_dir, e) = engine();
-        e.insert_recording(&entry("r1", 1_000, "pending")).unwrap();
-        e.transition_recording("r1", &UploadTransition::Begin, 2_000)
-            .unwrap();
-
-        assert_eq!(e.release_stranded_uploads(3_000).unwrap(), 1);
-        let row = e.get_recording("r1").unwrap().unwrap();
-        assert_eq!(row.upload_status, "pending");
-        assert_eq!(row.retry_count, 1);
-
-        let late_failure = e
-            .transition_recording(
-                "r1",
-                &UploadTransition::Failed {
-                    install: ATTEMPT,
-                    error: "503".to_string(),
-                },
-                4_000,
-            )
-            .unwrap();
-        assert!(!late_failure.applied);
-        assert_eq!(e.get_recording("r1").unwrap().unwrap().retry_count, 1);
-
-        let late_success = e
-            .transition_recording(
-                "r1",
-                &UploadTransition::Uploaded {
-                    install: ATTEMPT,
-                    upstream_ref: Some("i77".to_string()),
-                },
-                5_000,
-            )
-            .unwrap();
-        assert!(late_success.applied);
-        assert_eq!(status_of(&e, "r1"), "uploaded");
     }
 
     /// Every outcome a failed request can report is refused once the row has

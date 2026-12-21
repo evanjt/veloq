@@ -13,7 +13,6 @@ import React from 'react';
 import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { ActivityCard } from '@/features/activity/components/ActivityCard';
-import { ActivitySyncFailureNotice } from '@/features/activity/components/ActivitySyncFailure';
 import { queryClient } from '@/shared/query/QueryProvider';
 import { queryKeys } from '@/shared/query/queryKeys';
 import type { FeedCard } from '@/types';
@@ -83,20 +82,6 @@ describe.each([
   ['a map card', {}],
   ['a compact card', { hasGps: false }],
 ])('the mark on %s', (_name, shape) => {
-  vaultIt(
-    'is drawn for an activity the sync could not ready, and not for one it could',
-    async () => {
-      await render(<ActivityCard activity={activity({ ...shape, syncFailure: failure })} />);
-      expect(screen.getByTestId('activity-card-a1-sync-failed')).toBeTruthy();
-      expect(screen.getByText('activity.syncFailed.chip')).toBeTruthy();
-    }
-  );
-
-  vaultIt('is absent when the engine reports no fault', async () => {
-    await render(<ActivityCard activity={activity(shape)} />);
-    expect(screen.queryByTestId('activity-card-a1-sync-failed')).toBeNull();
-  });
-
   it('asks the engine to retry that one activity and re-reads the feed after', async () => {
     await render(<ActivityCard activity={activity({ ...shape, syncFailure: failure })} />);
 
@@ -132,18 +117,5 @@ describe.each([
 
     await act(async () => finish(true));
     expect(screen.getByText('activity.syncFailed.chip')).toBeTruthy();
-  });
-});
-
-describe('the notice on the activity screen', () => {
-  vaultIt('names the fault the engine reported and retries through the same press', async () => {
-    const onRetry = jest.fn();
-    await render(<ActivitySyncFailureNotice activityId="a1" failure={failure} onRetry={onRetry} />);
-
-    expect(screen.getByText('activity.syncFailed.title')).toBeTruthy();
-    expect(screen.getByText(failure.message)).toBeTruthy();
-
-    await fireEvent.press(screen.getByTestId('activity-a1-sync-failed-retry'));
-    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

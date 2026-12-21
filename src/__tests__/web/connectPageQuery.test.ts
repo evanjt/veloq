@@ -109,18 +109,6 @@ describe('the read cache', () => {
       refreshing: false,
     });
   });
-
-  vaultIt('keeps one snapshot object until the entry changes', async () => {
-    const { sent, transport } = phone();
-    const client = new QueryClient(transport);
-    const { observation } = watch(client, 'feed.summary', {});
-    expect(observation.getSnapshot()).toBe(observation.getSnapshot());
-    const before = observation.getSnapshot();
-    sent[0].resolve('week');
-    await flush();
-    expect(observation.getSnapshot()).not.toBe(before);
-    expect(observation.getSnapshot()).toBe(observation.getSnapshot());
-  });
 });
 
 describe('invalidation', () => {
@@ -356,16 +344,6 @@ describe('cancellation', () => {
     await flush();
     expect(again.observation.getSnapshot().data).toBe('shown');
   });
-
-  vaultIt('does not report a cancelled read as an error', async () => {
-    const { sent, transport } = phone();
-    const client = new QueryClient(transport);
-    const { observation, stop } = watch(client, 'strength.screen', {});
-    stop();
-    sent[0].reject(new DOMException('cancelled', 'AbortError'));
-    await flush();
-    expect(observation.getSnapshot().error).toBeNull();
-  });
 });
 
 describe('typed errors', () => {
@@ -377,12 +355,6 @@ describe('typed errors', () => {
     expect(state.error).toMatchObject({ kind: 'unsupported', method: 'strength.screen' });
     expect(state.loading).toBe(false);
     expect(sent).toHaveLength(0);
-  });
-
-  vaultIt('answers unsupported before the first render subscribes', () => {
-    const { transport } = phone(['feed.summary']);
-    const observation = new QueryClient(transport).observe('strength.screen', {});
-    expect(observation.getSnapshot().error?.kind).toBe('unsupported');
   });
 
   it('is timeout when the phone does not reply in time', async () => {

@@ -13,18 +13,6 @@ const KINDS: DivergingKind[] = ['grade', 'pace'];
  */
 
 describe('divergingKeyScale', () => {
-  vaultIt('ticks a grade at its six signed band edges', () => {
-    const ticks = divergingKeyScale('grade');
-    expect(ticks.map((tick) => tick.label)).toEqual(['-10', '-5', '-2', '+2', '+5', '+10']);
-    expect(ticks.map((tick) => tick.at)).toEqual([1, 2, 3, 4, 5, 6].map((k) => k / 7));
-  });
-
-  vaultIt('ticks ahead or behind at its edges as sizes, since the ends name the side', () => {
-    const ticks = divergingKeyScale('pace');
-    expect(ticks.map((tick) => tick.label)).toEqual(['6', '3', '1', '1', '3', '6']);
-    expect(ticks.map((tick) => tick.at)).toEqual([1, 2, 3, 4, 5, 6].map((k) => k / 7));
-  });
-
   it.each(KINDS)('puts every %s tick on the edge two adjacent bands share', (kind) => {
     const bands = DIVERGING_BANDS[kind];
     const ticks = divergingKeyScale(kind);

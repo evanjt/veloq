@@ -886,12 +886,10 @@ module.exports = [
     // expo-modules-core is imported by its own name until those imports move to
     // `expo`, which re-exports the same helpers. Delete this block with that move.
     files: [
-      'src/__tests__/app/screenHeaders.vault.test.tsx',
       'src/__tests__/shared/debug/forcedRenderCrash.test.tsx',
       'src/__tests__/shared/ui/switchRow.test.tsx',
       'src/__tests__/native/replaceFile.test.ts',
       'src/__tests__/native/watchLink.test.ts',
-      'src/__tests__/theme/typography.vault.test.tsx',
       'src/__tests__/features/recording/lib/headlessNotificationActions.test.ts',
       'src/__tests__/features/settings/lib/importResume.test.ts',
       'src/features/health/lib/appleHealthNative.ts',

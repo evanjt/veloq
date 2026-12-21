@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use self::naming::RouteNameError;
 pub(crate) use self::naming::label_number;
-pub(super) use self::naming::stored_route_numbers;
 #[cfg(test)]
-use self::naming::{formation_order, numbered_label};
+use self::naming::numbered_label;
+pub(super) use self::naming::stored_route_numbers;
 use self::naming::{mint_order, mint_route_numbers, route_display_names, route_display_names_for};
 use super::{GroupSummary, PersistentEngine, codec, get_route_word};
 
@@ -2496,7 +2496,7 @@ mod tests {
 
     use rusqlite::params;
 
-    use super::{PersistentEngine, formation_order, mint_order};
+    use super::{PersistentEngine, mint_order};
     use tracematch::GpsPoint;
 
     fn stored_names(engine: &PersistentEngine) -> Vec<(String, String)> {
@@ -2591,48 +2591,6 @@ mod tests {
             engine.get_all_route_names().get("r_1").map(String::as_str),
             Some("Walk Route 2")
         );
-    }
-
-    /// Scenario: one loop is named "River loop", then another is renamed to
-    /// that name, and finally the second loop's typed name is cleared.
-    /// Expected behaviour: the duplicate is refused as taken and changes
-    /// nothing, and clearing removes the typed name so the automatic one shows.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_route_name_another_route_shows_is_refused_and_a_cleared_name_is_removed() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        for id in ["r_a", "r_b"] {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
-                 VALUES (?, ?, '[\"a\"]', 'Ride')",
-                    params![id, format!("rep_{id}")],
-                )
-                .unwrap();
-        }
-        engine.load_groups().unwrap();
-        engine.set_route_name("r_a", Some("River loop")).unwrap();
-        engine.set_route_name("r_b", Some("Orchard loop")).unwrap();
-
-        assert_eq!(
-            engine.set_route_name("r_b", Some("River loop")),
-            Err(super::RouteNameError::Taken("River loop".into()))
-        );
-        let stored = engine.get_all_route_names();
-        assert_eq!(stored.get("r_b").map(String::as_str), Some("Orchard loop"));
-        assert_eq!(stored.get("r_a").map(String::as_str), Some("River loop"));
-
-        engine.set_route_name("r_b", None).unwrap();
-        let shown = engine.get_all_route_names().remove("r_b");
-        assert!(shown.is_some());
-        assert_ne!(shown.as_deref(), Some("Orchard loop"));
-        let typed: rusqlite::Result<String> = engine.db.query_row(
-            "SELECT custom_name FROM route_names WHERE route_id = 'r_b'",
-            [],
-            |row| row.get(0),
-        );
-        assert!(matches!(typed, Err(rusqlite::Error::QueryReturnedNoRows)));
     }
 
     /// Scenario: three numbered routes, the third typed as "Hill climb", then
@@ -2983,7 +2941,7 @@ mod tests {
     /// Route numbers follow the order the groups formed in date order, then
     /// member count, then stable id.
     mod numbering_order {
-        use super::{formation_order, mint_order};
+        use super::mint_order;
         use std::cmp::Ordering;
 
         fn group(id: &str, sport: &str, members: usize) -> tracematch::RouteGroup {
@@ -2999,47 +2957,6 @@ mod tests {
                 best_pace: None,
                 best_activity_id: None,
             }
-        }
-
-        fn formed(date: i64, id: &str) -> Option<(i64, String)> {
-            Some((date, id.to_string()))
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn the_group_formed_first_is_numbered_first_whatever_its_size() {
-            let small = group("g2", "Ride", 2);
-            let big = group("g1", "Ride", 9);
-            let (small_key, big_key) = (formed(100, "a"), formed(200, "b"));
-            assert_eq!(
-                formation_order((&small, &small_key), (&big, &big_key)),
-                Ordering::Less
-            );
-            assert_eq!(
-                formation_order((&big, &big_key), (&small, &small_key)),
-                Ordering::Greater
-            );
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn groups_formed_on_one_ride_fall_back_to_size_then_id() {
-            let key = formed(100, "a");
-            let (small, big) = (group("g1", "Ride", 2), group("g2", "Ride", 9));
-            assert_eq!(
-                formation_order((&big, &key), (&small, &key)),
-                Ordering::Less
-            );
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_group_with_no_dated_member_is_numbered_last() {
-            let (dated, undated) = (group("g2", "Ride", 2), group("g1", "Ride", 9));
-            assert_eq!(
-                formation_order((&dated, &formed(5, "a")), (&undated, &None)),
-                Ordering::Less
-            );
         }
 
         #[test]

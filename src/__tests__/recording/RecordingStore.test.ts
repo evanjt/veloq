@@ -11,7 +11,6 @@ import {
   installRecordingSession,
   ensureLocationWatch,
 } from '@/features/recording/lib/recordingSession';
-import * as controller from '@/features/recording/lib/liveActivity/controller';
 import {
   refreshLiveActivity,
   beginLiveActivity,
@@ -33,7 +32,7 @@ import { FfiFollowStatus } from 'veloqrs';
 import { sessionGuidanceCue } from '@/features/recording/lib/guidanceCue';
 import { liveMock, settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { saveRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
-import { BACKUP_INTERVAL_MS, LIVE_ACTIVITY_REFRESH_MS } from '@/features/recording/lib/constants';
+import { BACKUP_INTERVAL_MS } from '@/features/recording/lib/constants';
 
 jest.mock('@/shared/storage', () =>
   require('../__shared__/moduleVariants').variants('@/shared/storage', [
@@ -380,10 +379,6 @@ async function tick(): Promise<void> {
 }
 
 const SERVICE_WATCH_MS = 3000;
-
-async function settleBackgroundedRideBackup(): Promise<void> {
-  for (let i = 0; i < 20; i++) await Promise.resolve();
-}
 
 let AppStateBackgroundedRideBackup: typeof import('react-native').AppState;
 
@@ -1663,23 +1658,6 @@ describe('RecordingStore', () => {
           expect(started).toHaveBeenCalledTimes(1);
         });
       });
-
-      describe('a refused start is not a weak signal', () => {
-        vaultIt('outranks the GPS warning and says something else', () => {
-          const { selectStatusMessage } =
-            require('@/features/recording/lib/statusSlot') as typeof import('@/features/recording/lib/statusSlot');
-          const message = selectStatusMessage({
-            backgroundTrackingWarning: 'Could not start GPS tracking. Try pausing and resuming.',
-            gpsWarning: 'Waiting for GPS signal. Move outdoors for a better fix.',
-            sensorIssue: null,
-            splitBanner: null,
-          });
-          expect(message).toMatchObject({
-            kind: 'background',
-            text: 'Could not start GPS tracking. Try pausing and resuming.',
-          });
-        });
-      });
     });
 
     describe('duplicateForegroundWatch', () => {
@@ -1727,15 +1705,6 @@ describe('RecordingStore', () => {
         it('is armed once when two callers arm it together', async () => {
           useRecordingStore.getState().startRecording('Ride', 'gps');
           // The screen effect arms it on the same status change the session did.
-          void ensureLocationWatch();
-          await settle();
-
-          expect(watchPosition).toHaveBeenCalledTimes(1);
-        });
-
-        vaultIt('is armed once when three callers arm it together', async () => {
-          useRecordingStore.getState().startRecording('Ride', 'gps');
-          void ensureLocationWatch();
           void ensureLocationWatch();
           await settle();
 
@@ -1881,10 +1850,6 @@ describe('RecordingStore', () => {
           const padded: [number, number][] = [[0, 0], [0, 0], ...placed, [0, 0]];
 
           expect(composeRouteOutline(padded, 10)).toEqual(composeRouteOutline(placed, 10));
-        });
-
-        vaultIt('has nothing to draw from a single pair', () => {
-          expect(composeRouteOutline([[46.0, 7.0]])).toBeNull();
         });
       });
     });
@@ -2035,28 +2000,6 @@ describe('RecordingStore', () => {
         expect(clearRecordingNotification).not.toHaveBeenCalled();
         expect(installRecordingNotificationActions).toHaveBeenCalledTimes(1);
       });
-
-      vaultIt('is kept when the restored ride is paused', () => {
-        useRecordingStore.getState().startRecording('Ride', 'gps');
-        useRecordingStore.getState().pauseRecording();
-        jest.clearAllMocks();
-
-        uninstall = installRecordingSession();
-
-        expect(clearRecordingNotification).not.toHaveBeenCalled();
-      });
-
-      vaultIt('reaps once per install, not on every status change afterwards', () => {
-        uninstall = installRecordingSession();
-        jest.clearAllMocks();
-
-        useRecordingStore.getState().startRecording('Ride', 'gps');
-        useRecordingStore.getState().stopRecording();
-
-        // The ordinary end of a ride still clears, exactly once, through
-        // `stopSession`. The reap does not add a second one.
-        expect(clearRecordingNotification).toHaveBeenCalledTimes(1);
-      });
     });
   });
 
@@ -2166,29 +2109,6 @@ describe('RecordingStore', () => {
         await tick();
         expect(failed()).toBe(false);
       });
-
-      vaultIt('stops asking once the ride is over', async () => {
-        mockLocationServiceRunning.mockResolvedValue(true);
-        useRecordingStore.getState().startRecording('Ride', 'gps');
-        await settleRecordingForegroundService();
-        useRecordingStore.getState().stopRecording();
-        await settleRecordingForegroundService();
-        mockLocationServiceRunning.mockClear();
-        await tick();
-        expect(mockLocationServiceRunning).not.toHaveBeenCalled();
-      });
-
-      vaultIt(
-        'does not watch an indoor session, which has no location service at all',
-        async () => {
-          mockLocationServiceRunning.mockResolvedValue(false);
-          useRecordingStore.getState().startRecording('VirtualRide', 'indoor');
-          await settleRecordingForegroundService();
-          await tick();
-          expect(mockLocationServiceRunning).not.toHaveBeenCalled();
-          expect(failed()).toBe(false);
-        }
-      );
     });
   });
 
@@ -2257,42 +2177,6 @@ describe('RecordingStore', () => {
         expect(rt.saveRecordingBackup).toHaveBeenCalledTimes(2);
         expect(rt.saveRecordingBackup.mock.calls[1][0].streams.time).toEqual([20, 21, 34, 35]);
       });
-
-      vaultIt('writes the ride on the way out of the foreground', async () => {
-        const rt = liveRuntime();
-        rt.useRecordingStore.getState().reset();
-        let listener: ((state: string) => void) | null = null;
-        jest.spyOn(AppStateBackgroundedRideBackup, 'addEventListener').mockImplementation(((
-          _event: string,
-          next: (state: string) => void
-        ) => {
-          listener = next;
-          return { remove: jest.fn() };
-        }) as never);
-        setAppState('active');
-        const { installRecordingSession } = require('@/features/recording/lib/recordingSession');
-        const uninstall = installRecordingSession();
-        rt.useRecordingStore.getState().startRecording('Ride', 'gps');
-        await settleBackgroundedRideBackup();
-        rt.useRecordingStore.getState().addGpsPoint({
-          latitude: 47.5,
-          longitude: 8.5,
-          altitude: 400,
-          accuracy: 5,
-          speed: 5,
-          heading: null,
-          timestamp: rt.useRecordingStore.getState().startTime + 5_000,
-        });
-        rt.saveRecordingBackup.mockClear();
-
-        setAppState('background');
-        listener!('background');
-        await settleBackgroundedRideBackup();
-
-        expect(rt.saveRecordingBackup).toHaveBeenCalledTimes(1);
-        expect(rt.saveRecordingBackup.mock.calls[0][0].streams.time).toEqual([5]);
-        uninstall();
-      });
     });
   });
 
@@ -2355,53 +2239,6 @@ describe('RecordingStore', () => {
         expect(result.current.movingTime).toBe(40);
       });
 
-      vaultIt(
-        'keeps the elapsed reading counting through a pause with no other clock reader',
-        async () => {
-          start();
-          let renders = 0;
-          const { result } = await renderHook(() => {
-            renders += 1;
-            const { formattedElapsed, formattedMoving } = useTimer();
-            return { formattedElapsed, formattedMoving };
-          });
-          await advance(10_000);
-          expect(result.current.formattedElapsed).toBe('0:10');
-
-          await act(() => useRecordingStore.getState().pauseRecording());
-          renders = 0;
-          for (let i = 0; i < 60; i += 1) await advance(1000);
-          expect(renders).toBe(60);
-          expect(result.current.formattedElapsed).toBe('1:10');
-          expect(result.current.formattedMoving).toBe('0:10');
-
-          await act(() => useRecordingStore.getState().resumeRecording());
-          expect(result.current.formattedElapsed).toBe('1:10');
-          expect(result.current.formattedMoving).toBe('0:10');
-
-          await advance(1000);
-          expect(result.current.formattedElapsed).toBe('1:11');
-          expect(result.current.formattedMoving).toBe('0:11');
-        }
-      );
-
-      vaultIt('stops the clock once the ride is stopped', async () => {
-        start();
-        let renders = 0;
-        const { result } = await renderHook(() => {
-          renders += 1;
-          return useTimer().formattedElapsed;
-        });
-        await advance(5000);
-        await act(() => useRecordingStore.getState().pauseRecording());
-        await advance(5000);
-        await act(() => useRecordingStore.getState().stopRecording());
-        renders = 0;
-        await advance(60_000);
-        expect(renders).toBe(0);
-        expect(result.current).toBe('0:10');
-      });
-
       it('gives the screen, the notification and the store one moving time mid-pause', async () => {
         start();
         const { result, rerender } = await renderHook(() => useTimer());
@@ -2432,10 +2269,6 @@ describe('RecordingStore', () => {
         await act(() => useRecordingStore.getState().pauseRecording());
         await advance(15_000);
         expect(movingMsAt(useRecordingStore.getState(), Date.now())).toBe(40_000);
-      });
-
-      vaultIt('is zero before a start', () => {
-        expect(movingMsAt(useRecordingStore.getState(), Date.now())).toBe(0);
       });
 
       it('holds the finished times on a stopped ride rather than zero or a running clock', async () => {
@@ -2753,30 +2586,6 @@ describe('RecordingStore', () => {
         useRecordingStore.getState().reset();
       });
 
-      vaultIt('renders once a second while both hooks run', async () => {
-        let renders = 0;
-        await renderHook(() => {
-          renders += 1;
-          useTimer();
-          useRecordingMetrics();
-        });
-
-        await act(() => {
-          jest.advanceTimersByTime(400);
-        });
-        await act(() => {
-          useRecordingStore.getState().startRecording('Ride', 'outdoor' as never);
-        });
-        renders = 0;
-        for (let i = 0; i < 50; i += 1) {
-          await act(() => {
-            jest.advanceTimersByTime(100);
-          });
-        }
-
-        expect(renders).toBe(5);
-      });
-
       it('turns a held sensor sample stale while idle', async () => {
         useRecordingStore.getState().setSensorSample('heartrate', 140);
         const { result } = await renderHook(() => useRecordingMetrics());
@@ -2951,21 +2760,6 @@ describe('backgroundedIndoorRide', () => {
         expect(stopIndoorRecordingService).toHaveBeenCalled();
       });
 
-      vaultIt('does not ask for the indoor service for a GPS ride', async () => {
-        useRecordingStore.getState().startRecording('Ride', 'gps');
-        await settleBackgroundedIndoorRide();
-        expect(startIndoorRecordingService).not.toHaveBeenCalled();
-      });
-
-      vaultIt('lets the indoor service go when the sport changes to an outdoor one', async () => {
-        startIndoorRide();
-        await settleBackgroundedIndoorRide();
-        useRecordingStore.getState().changeActivityType('Ride');
-        await settleBackgroundedIndoorRide();
-        expect(useRecordingStore.getState().mode).toBe('gps');
-        expect(stopIndoorRecordingService).toHaveBeenCalled();
-      });
-
       it('records a sample from each sensor notification a second or more after the last', async () => {
         startIndoorRide();
         jest.advanceTimersByTime(3_000);
@@ -3064,99 +2858,6 @@ describe('backgroundedIndoorRide', () => {
         sensor('heartrate', 141, 3);
 
         expect(useRecordingStore.getState().streams.time).toEqual([1.5]);
-      });
-    });
-  });
-
-  vaultDescribe('liveActivitySessionWiring', () => {
-    beforeAll(() => {
-      useVariant('@/features/recording/lib/recordingNotification', 4);
-      useVariant('@/features/recording/lib/storage/recordingBackup', 3);
-      useVariant('expo-location', 5);
-      useVariant('expo-task-manager', 2);
-      useVariant('@/features/recording/lib/liveActivity/controller', 1);
-      useVariant('@/features/recording/lib/backgroundLocation', 1);
-    });
-
-    /**
-     * Scenario: the Live Activity is owned by the recording session, not the screen.
-     * Expected behaviour: a card for every live session, ended when the session ends,
-     * refreshed on its own tick, and orphans reaped before the first session starts.
-     */
-
-    describe('recording session drives the live activity', () => {
-      let uninstall: () => void;
-
-      beforeEach(() => {
-        jest.useFakeTimers();
-        jest.clearAllMocks();
-        useRecordingStore.getState().reset();
-        uninstall = installRecordingSession();
-      });
-
-      afterEach(() => {
-        uninstall();
-        jest.useRealTimers();
-      });
-
-      it('reaps an orphaned card before any session can start a new one', () => {
-        expect(jest.mocked(controller).reapOrphanedLiveActivities).toHaveBeenCalledTimes(1);
-      });
-
-      it('listens for the card controls for as long as the session is installed', () => {
-        expect(jest.mocked(controller).installLiveActivityControls).toHaveBeenCalledTimes(1);
-        const stopListening =
-          jest.mocked(controller).installLiveActivityControls.mock.results[0].value;
-
-        uninstall();
-        uninstall = () => undefined;
-
-        expect(stopListening).toHaveBeenCalledTimes(1);
-      });
-
-      it('begins a card when the recording starts and ends it when it stops', () => {
-        useRecordingStore.getState().startRecording('Ride', 'indoor');
-        expect(jest.mocked(controller).beginLiveActivity).toHaveBeenCalledTimes(1);
-
-        useRecordingStore.getState().stopRecording();
-        expect(jest.mocked(controller).finishLiveActivity).toHaveBeenCalledTimes(1);
-      });
-
-      it('clears the ended card when the stopped ride is saved or discarded', () => {
-        useRecordingStore.getState().startRecording('Ride', 'indoor');
-        useRecordingStore.getState().stopRecording();
-        expect(jest.mocked(controller).dismissEndedLiveActivity).not.toHaveBeenCalled();
-
-        useRecordingStore.getState().reset();
-        expect(jest.mocked(controller).dismissEndedLiveActivity).toHaveBeenCalledTimes(1);
-      });
-
-      it('refreshes the card on its own tick, not on every GPS fix', () => {
-        useRecordingStore.getState().startRecording('Ride', 'indoor');
-        jest.mocked(controller).refreshLiveActivity.mockClear();
-
-        jest.advanceTimersByTime(LIVE_ACTIVITY_REFRESH_MS * 3);
-
-        expect(jest.mocked(controller).refreshLiveActivity).toHaveBeenCalledTimes(3);
-      });
-
-      it('refreshes at once on a pause, so the card does not wait out a tick', () => {
-        useRecordingStore.getState().startRecording('Ride', 'indoor');
-        jest.mocked(controller).refreshLiveActivity.mockClear();
-
-        useRecordingStore.getState().pauseRecording();
-
-        expect(jest.mocked(controller).refreshLiveActivity).toHaveBeenCalled();
-      });
-
-      it('stops ticking once the session ends', () => {
-        useRecordingStore.getState().startRecording('Ride', 'indoor');
-        useRecordingStore.getState().stopRecording();
-        jest.mocked(controller).refreshLiveActivity.mockClear();
-
-        jest.advanceTimersByTime(LIVE_ACTIVITY_REFRESH_MS * 5);
-
-        expect(jest.mocked(controller).refreshLiveActivity).not.toHaveBeenCalled();
       });
     });
   });

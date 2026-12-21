@@ -9,7 +9,6 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { forgetImportFolder } from '@/shared/native/importFolder';
 import { debug } from '@/shared/debug/debug';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
-import { clearTerrainPreviews } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { clearCrashLog } from '@/shared/debug/crashLog';
 import {
   forgetDemoLibraryMirror,
@@ -22,7 +21,7 @@ import { clearImageDiskCache } from '@/shared/native/imageDiskCache';
 import { deleteCachedAthleteFiles } from './cacheFiles';
 import { LEGACY_LIBRARY_KEYS } from './migrateSettingsToSqlite';
 import { removeSetting } from './settingsStorage';
-import { forgetInsightFingerprint } from '@/features/insights/lib/insightFingerprint';
+import { lifecycle, settleAll, type WipeContext } from '@/shared/app/lifecycleSteps';
 
 const log = debug.create('GpsStorage');
 
@@ -176,12 +175,8 @@ export async function wipeLibrary(): Promise<void> {
   // wipe the athlete has just accepted.
   const engine = getEngine();
   const dbPath = getRouteDbPath();
-  // Before the wipe names nothing, so the library the athlete signs in to next
-  // cannot be read as the one an older build's ownerless data was left beside.
-  const { settleOwnerlessAdoptions } =
-    require('@/features/recording') as typeof import('@/features/recording');
   try {
-    await settleOwnerlessAdoptions();
+    await lifecycle.wipe.beforeEngine.run();
   } catch (error) {
     log.warn('The wipe could not settle the ownerless adoptions:', error);
     throw error;
@@ -195,24 +190,6 @@ export async function wipeLibrary(): Promise<void> {
     }
   }
 
-  const { settingsWipeSteps, dismissSettingsNotifications, settingsAfterEngineSteps } =
-    require('@/features/settings/lib/forgetLocalState') as typeof import('@/features/settings/lib/forgetLocalState');
-  const { clearPendingApiKey } = require('@/features/auth/lib/pendingSignIn');
-  const { releasePushRegistration, useAuthStore } = require('@/shared/app/AuthStore');
-  const { resetWidgetSnapshot } = require('@/features/home/lib/widgetBridge');
-  const { forgetMapCameraState } = require('@/features/maps/lib/storage/mapCameraState');
-  const { forgetKnownSensors } = require('@/features/sensors/store');
-  const { disconnectAllSensors } = require('@/features/sensors/lib/sensorManager');
-  const { forgetCameraOverrides } = require('@/features/maps/lib/storage/terrainCameraOverrides');
-  const { forgetTrackFetchDismissal } = require('@/features/routes/lib/trackFetchNotice');
-  const { clearTaskRuns } = require('@/features/insights/lib/taskRunLog');
-  const { cancelQueuedActivityPushes } = require('@/features/insights/lib/activityPushJobs');
-  const { useUploadPermissionStore } =
-    require('@/features/recording') as typeof import('@/features/recording');
-  const { appleHealthAnchorStore } = require('@/features/health/lib/appleHealthAnchor');
-  const { appleWellnessStore } = require('@/features/health/lib/appleHealthWellnessState');
-  const { forgetHealthConnectSyncState } = require('@/features/health/lib/healthConnectSyncState');
-
   const platformRecords = [platformRecordUri(), platformRecordUri(true)];
   // Where the database is now, and Documents, where every build before the App
   // Group move kept it and so wrote its rollback and quarantined copies.
@@ -221,80 +198,34 @@ export async function wipeLibrary(): Promise<void> {
   // The library is gone by now, so a step that fails is logged and the rest
   // still run: a rejection here would report a wipe that already happened as
   // failed and skip the steps after it.
-  await settleWipeSteps([
+  const context: WipeContext = {
+    dbPath,
+    snapshotBeside: [...snapshotBeside].filter((path): path is string => !!path),
+  };
+  await settleAll([
     () => clearBoundsCache(),
     () => FileSystem.deleteAsync(ROUTE_NAMES_FILE, { idempotent: true }),
     ...platformRecords.map(
       (uri) => () => (uri ? FileSystem.deleteAsync(uri, { idempotent: true }) : undefined)
     ),
     () => deleteRecordTemporaries(),
-    ...settingsWipeSteps([...snapshotBeside].filter((path): path is string => !!path)),
-    () => clearTerrainPreviews(),
     () => clearBasemapTiles(),
-    () => forgetCameraOverrides(),
-    () => forgetMapCameraState(),
-    () =>
-      Promise.resolve()
-        .then(() => disconnectAllSensors())
-        .catch(() => {})
-        .then(() => forgetKnownSensors()),
-    () => forgetTrackFetchDismissal(),
-    () => clearTaskRuns(),
     () => clearCrashLog(),
     ...LEGACY_LIBRARY_KEYS.map((key) => () => removeSetting(key)),
     () => forgetDemoLibraryMirror(),
     () => forgetStoredActivityCount(),
     () => forgetLibraryIdMirror(),
-    () => forgetInsightFingerprint(),
     () => deleteCachedAthleteFiles(),
-    () => clearPendingApiKey(),
-    () => appleHealthAnchorStore.clear(),
-    () => appleWellnessStore.clear(),
-    () => forgetHealthConnectSyncState(),
-    () => releasePushRegistration(),
-  ]);
-  const { useInsightsStore } = require('@/features/insights/store');
-  const { useUnitPreference } = require('@/shared/app/UnitPreferenceStore');
-  // One at a time and in this order, each still run when the one before fails.
-  for (const step of [
-    // Once the token is released, so no push for this athlete lands after it.
-    async () => {
-      await cancelQueuedActivityPushes();
-    },
-    () => clearImageDiskCache(),
-    () => dismissSettingsNotifications(),
-    // After the engine wipe, so no refresh can write the previous library back
-    // once the snapshot is gone.
-    () => resetWidgetSnapshot(),
-    // After the engine wipe, whose re-opened handle the backup carrier's settings go through.
-    ...settingsAfterEngineSteps(),
-    // The engine's wipe keeps its settings, so the folder the last athlete imported from stays.
-    () => forgetImportFolder(),
     () => {
-      useUploadPermissionStore.getState().reset();
-      // The launch's Clear & Sync wipes for an athlete already signed in, and
-      // no sign-in follows to answer the scope, so the store is loaded with no
-      // answer and the screens ask for it rather than wait for ever.
-      if (useAuthStore.getState().authMethod) useUploadPermissionStore.setState({ isLoaded: true });
+      // Required here: the store reaches this module through the storage barrel.
+      const { releasePushRegistration } =
+        require('@/shared/app/AuthStore') as typeof import('@/shared/app/AuthStore');
+      return releasePushRegistration();
     },
-    () => useInsightsStore.getState().reset(),
-    // The demo profile carries neither preference, so nothing would replace
-    // the previous athlete's.
-    () => useUnitPreference.getState().reset(),
-  ]) {
-    await settleWipeSteps([step]);
-  }
-}
-
-/**
- * Run the cleanup steps that follow the engine wipe side by side, logging each
- * one that throws or rejects rather than failing the wipe.
- */
-async function settleWipeSteps(steps: (() => unknown)[]): Promise<void> {
-  const results = await Promise.allSettled(steps.map((step) => Promise.resolve().then(step)));
-  for (const result of results) {
-    if (result.status === 'rejected') log.warn('A wipe cleanup step failed:', result.reason);
-  }
+    ...lifecycle.wipe.parallel.thunks(context),
+  ]);
+  // One at a time and in this order, each still run when the one before fails.
+  await lifecycle.wipe.afterwards.settleInOrder();
 }
 
 /**
@@ -339,3 +270,18 @@ export async function clearAccountData(queryClient: {
 export async function clearDemoData(queryClient: { clear: () => void }): Promise<void> {
   await clearAccountData(queryClient);
 }
+
+const { afterwards } = lifecycle.wipe;
+afterwards.register('shared-image-disk-cache', () => clearImageDiskCache(), 20);
+// The engine's wipe keeps its settings, so the folder the last athlete imported from stays.
+afterwards.register('shared-import-folder', () => forgetImportFolder(), 60);
+// The demo profile carries neither preference, so nothing would replace the previous athlete's.
+afterwards.register(
+  'shared-unit-preference',
+  () => {
+    const { useUnitPreference } =
+      require('@/shared/app/UnitPreferenceStore') as typeof import('@/shared/app/UnitPreferenceStore');
+    useUnitPreference.getState().reset();
+  },
+  90
+);

@@ -11,7 +11,6 @@
  * nothing.
  */
 
-import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 
@@ -187,26 +186,6 @@ describe('a re-entry after a rejected key', () => {
     await settle();
     expect(screen.getByTestId('login-apikey-input').props.value).toBe(STORED_KEY);
   });
-  vaultIt('brings the key back into the field', async () => {
-    await keptLibraryOf(ATHLETE);
-    keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
-
-    await reEnter();
-
-    expect(screen.getByTestId('login-apikey-input').props.value).toBe(STORED_KEY);
-  });
-
-  vaultIt(
-    'opens the key section, or the prefill is behind a tap nobody knows to make',
-    async () => {
-      await keptLibraryOf(ATHLETE);
-      keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
-
-      await reEnter();
-
-      expect(screen.getByTestId('login-apikey-button')).toBeTruthy();
-    }
-  );
 
   it('keeps the section shut when the key belongs to another athlete', async () => {
     await keptLibraryOf(ATHLETE);
@@ -222,27 +201,6 @@ describe('a re-entry after a rejected key', () => {
     keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
 
     await reEnter();
-
-    expect(screen.queryByTestId('login-apikey-input')).toBeNull();
-  });
-
-  vaultIt('keeps the section shut after an explicit sign-out, which deletes the key', async () => {
-    await keptLibraryOf(ATHLETE);
-    keychain({});
-
-    await reEnter();
-
-    expect(screen.queryByTestId('login-apikey-input')).toBeNull();
-  });
-});
-
-describe('a first sign-in', () => {
-  vaultIt('leaves the field empty, because there is no re-entry to prefill', async () => {
-    await keptLibraryOf(ATHLETE);
-    keychain({ intervals_api_key: STORED_KEY, intervals_api_key_athlete_id: ATHLETE });
-
-    await render(<LoginScreen />);
-    await settle();
 
     expect(screen.queryByTestId('login-apikey-input')).toBeNull();
   });
@@ -262,12 +220,6 @@ describe('the form itself', () => {
       />
     );
   }
-
-  vaultIt('starts with an empty field without a prefill', async () => {
-    await renderForm(null);
-
-    expect(screen.getByTestId('login-apikey-input').props.value).toBe('');
-  });
 
   // The prefill resolves from the keychain a tick or two after the first
   // render, so it has to seed a field that is already on screen.

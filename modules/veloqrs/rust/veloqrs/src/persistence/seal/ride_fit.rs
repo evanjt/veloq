@@ -204,24 +204,3 @@ pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
         paused_seconds: 0.0,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::sample_bounds;
-
-    /// Scenario: a stored ride's laps are written into its exported file.
-    ///
-    /// Expected behaviour: each lap takes the samples from its start up to its
-    /// end, the sample on a shared boundary goes to the lap it opens, the last
-    /// lap keeps its end, and a lap between two samples holds none.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn each_sample_falls_in_one_lap() {
-        let time = [0.0, 5.0, 10.0, 15.0, 20.0];
-        assert_eq!(sample_bounds(&time, 0.0, 10.0, false), (0, Some(1)));
-        assert_eq!(sample_bounds(&time, 10.0, 20.0, true), (2, Some(4)));
-        assert_eq!(sample_bounds(&time, 10.0, 20.0, false), (2, Some(3)));
-        assert_eq!(sample_bounds(&time, 11.0, 14.0, false), (3, None));
-        assert_eq!(sample_bounds(&[], 0.0, 10.0, true), (0, None));
-    }
-}

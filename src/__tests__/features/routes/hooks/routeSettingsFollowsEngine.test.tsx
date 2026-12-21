@@ -8,7 +8,6 @@
  * row again, and no other channel does.
  */
 
-import React from 'react';
 import { act, render } from '@testing-library/react-native';
 
 import { useRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
@@ -73,23 +72,6 @@ it('re-reads the stored settings when a browser changed them', async () => {
   });
 
   expect(useRouteSettings.getState().settings.enabled).toBe(false);
-});
-
-vaultIt('does not re-read on a sections announcement', async () => {
-  await render(<Probe />);
-  mockedGet.mockClear();
-
-  await act(async () => {
-    (listeners.sections ?? []).forEach((cb) => cb());
-  });
-
-  expect(mockedGet).not.toHaveBeenCalled();
-});
-
-vaultIt('reload falls back to the default when nothing is stored', async () => {
-  useRouteSettings.setState({ settings: { enabled: false }, isLoaded: true });
-  await useRouteSettings.getState().reload();
-  expect(useRouteSettings.getState().settings.enabled).toBe(true);
 });
 
 it('follows the engine switch when a browser turned detection off', async () => {

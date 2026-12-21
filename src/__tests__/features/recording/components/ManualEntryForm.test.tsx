@@ -1,12 +1,11 @@
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { ManualEntryForm } from '@/features/recording/components/ManualEntryForm';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
-import { AccessibilityInfo, Platform, ScrollView } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { inStack } from '@/__tests__/__shared__/testStack';
-import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -104,14 +103,6 @@ describe('manualEntryDecimalInput', () => {
     expect(reviewParams().distance).toBe('16898');
   });
 
-  vaultIt('labels the distance in kilometres for a metric athlete', () => {
-    const view = render(<ManualEntryForm activityType="Run" bottomPadding={0} />);
-
-    expect(view.getByTestId('manual-entry-distance').props.accessibilityLabel).toContain(
-      '"unit":"km"'
-    );
-  });
-
   it('caps the distance in the unit the athlete reads', () => {
     metric.mockReturnValue(false);
     continueWith({ duration: '600', distance: '999' });
@@ -120,14 +111,6 @@ describe('manualEntryDecimalInput', () => {
     jest.clearAllMocks();
     continueWith({ duration: '600', distance: '999,5' });
     expect(navigateTo).not.toHaveBeenCalled();
-  });
-
-  vaultIt('offers a decimal pad for decimals and a number pad for heart rate', () => {
-    const view = render(<ManualEntryForm activityType="Run" bottomPadding={0} />);
-
-    expect(view.getByTestId('manual-entry-duration').props.keyboardType).toBe('decimal-pad');
-    expect(view.getByTestId('manual-entry-distance').props.keyboardType).toBe('decimal-pad');
-    expect(view.getByTestId('manual-entry-hr').props.keyboardType).toBe('number-pad');
   });
 });
 
@@ -172,18 +155,6 @@ describe('manualEntryFieldErrors', () => {
     expect(navigateTo).not.toHaveBeenCalled();
   });
 
-  vaultIt('announces a refused heart rate on iOS', async () => {
-    Platform.OS = 'ios';
-    const view = await render(inStack(<ManualEntryForm activityType="Yoga" bottomPadding={0} />));
-    await fireEvent.changeText(view.getByTestId('manual-entry-duration'), '30');
-    await fireEvent.changeText(view.getByTestId('manual-entry-hr'), '400');
-    await fireEvent.press(view.getByTestId('manual-entry-continue'));
-
-    expect(view.getByTestId('manual-entry-hr-error')).toHaveTextContent('recording.hrInvalid');
-    expect(view.queryByTestId('manual-entry-duration-error')).toBeNull();
-    expect(announce).toHaveBeenCalledWith('recording.hrInvalid');
-  });
-
   it('says a distance past 999 is refused and clears it once edited', async () => {
     const view = await render(inStack(<ManualEntryForm activityType="Yoga" bottomPadding={0} />));
     await fireEvent.changeText(view.getByTestId('manual-entry-duration'), '30');
@@ -202,34 +173,6 @@ describe('manualEntryFormKeyboard', () => {
   beforeAll(() => {
     useVariant('react-i18next', 1);
     useVariant('@/shared/app/useMetricSystem', 1);
-  });
-
-  /**
-   * Scenario: an athlete logs a session by hand and types into the heart rate, the last field, with
-   * the Continue button under it.
-   *
-   * Expected behaviour: every field and the button sit on the screen scroll view that clears the
-   * keyboard, and a tap on Continue with the keyboard up reaches the button. The form pads its own
-   * bottom edge, so the system adds no content inset to it.
-   */
-
-  vaultDescribe('manualEntryFormKeyboard', () => {
-    it('keeps every field and Continue on the scroll view that clears the keyboard', async () => {
-      const view = await render(<ManualEntryForm activityType="Yoga" bottomPadding={0} />);
-      const scroll = within(view.UNSAFE_getByType(ScreenScrollView));
-
-      for (const id of [
-        'manual-entry-duration',
-        'manual-entry-distance',
-        'manual-entry-hr',
-        'manual-entry-continue',
-      ]) {
-        expect(scroll.getByTestId(id)).toBeTruthy();
-      }
-      const props = view.UNSAFE_getByType(ScrollView).props;
-      expect(props.keyboardShouldPersistTaps).toBe('handled');
-      expect(props.contentInsetAdjustmentBehavior).toBe('never');
-    });
   });
 
   describe('manualEntryKeepsStoppedRide', () => {

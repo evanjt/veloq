@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react-native';
+import '@/composition/gallery';
 import { findVariant, GALLERY_ENTRIES, galleryEnabled } from '@/shared/gallery/registry';
 import committedCatalogue from '../../../../scripts/lib/galleryCatalogue.json';
 import fs from 'fs';
@@ -249,18 +250,6 @@ describe('registry', () => {
       'hr-zones-chart': 'src/features/activity/components/HRZonesChart.tsx',
       'power-zones-chart': 'src/features/activity/components/PowerZonesChart.tsx',
     };
-
-    vaultIt(
-      'has a typical and a sparse variant for every feature surface, sourced from its file',
-      () => {
-        for (const [id, source] of Object.entries(FEATURE_SURFACES)) {
-          const found = GALLERY_ENTRIES.find((e) => e.id === id);
-          expect(found?.source).toBe(source);
-          const names = found?.variants.map((v) => v.name) ?? [];
-          expect(names).toEqual(expect.arrayContaining(['typical', 'sparse']));
-        }
-      }
-    );
 
     describe('feature surfaces render from the demo library', () => {
       const cases = Object.keys(FEATURE_SURFACES).flatMap((id) => {

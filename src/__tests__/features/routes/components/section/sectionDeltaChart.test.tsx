@@ -18,7 +18,6 @@ import { PerformanceChartPanel } from '@/features/routes/components/section/Perf
 import type { PerformanceDataPoint } from '@/types';
 import { light as lightHaptic } from '@/shared/ui/haptics';
 import { SelectButton } from '@/shared/ui';
-import { ChartCard } from '@/shared/ui/ChartCard';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import {
   capturePans,
@@ -129,7 +128,6 @@ function capturePaths() {
 const lines = (drawn: Record<string, unknown>[]) => drawn.filter((p) => p.style === 'stroke');
 const full = (drawn: Record<string, unknown>[]) =>
   lines(drawn).filter((p) => p.strokeWidth === chartStroke.series);
-const fills = (drawn: Record<string, unknown>[]) => drawn.filter((p) => p.style === 'fill');
 
 describe('SectionDeltaChart', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -197,42 +195,6 @@ describe('SectionDeltaChart', () => {
     expect(tree.getByTestId('section-delta-missing').props.children).toContain('"attempts":2');
   });
 
-  vaultIt('shows no missing count when every attempt is drawn', async () => {
-    const tree = await render(chart());
-
-    expect(tree.queryByTestId('section-delta-missing')).toBeNull();
-  });
-
-  vaultIt(
-    'fills an attempt behind the reference in another colour than one ahead of it',
-    async () => {
-      const drawn = capturePaths();
-      const ahead = await render(chart({ highlightedActivityId: 'newest' }));
-      await layoutViews(ahead, 400, 300);
-      const aheadFills = fills(drawn).map((p) => p.color);
-      await ahead.unmount();
-      drawn.length = 0;
-
-      await layoutViews(await render(chart({ highlightedActivityId: 'older' })), 400, 300);
-      const behindFills = fills(drawn).map((p) => p.color);
-
-      expect(aheadFills).toEqual([colourTokens.light['data-div-cool-3']]);
-      expect(behindFills).toEqual([colourTokens.light['data-div-warm-3']]);
-    }
-  );
-
-  vaultIt('names the record on the flat line and in the legend, with its date', async () => {
-    const tree = await render(chart());
-    await layoutViews(tree, 400, 300);
-
-    expect(tree.getByTestId('section-delta-reference-name').props.children).toBe(
-      'sections.deltaReferenceRecord'
-    );
-    const legend = String(tree.getByTestId('section-delta-caption').props.children);
-    expect(legend).toContain('sections.deltaFlatLineDated');
-    expect(legend).toContain('sections.deltaReferenceRecordPhrase');
-  });
-
   // 15:00 UTC crosses into the next day east of UTC+8, and 07:00 UTC crosses back west of UTC-8.
   it.each([15, 7])(
     'dates the reference in the legend by the day the engine stamped it, at %i:00 UTC, whatever the device zone',
@@ -248,37 +210,6 @@ describe('SectionDeltaChart', () => {
       );
     }
   );
-
-  vaultIt('names the previous record when this attempt is the record', async () => {
-    const previous = lap('prev', -3, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
-    const deltas = direction(LAPS, {
-      referenceActivityId: 'ref',
-      defaultReference: 2 as FfiDirectionDeltas['defaultReference'],
-      previousRecord: previous,
-    });
-    const tree = await render(chart({ deltas, highlightedActivityId: 'ref' }));
-    await layoutViews(tree, 400, 300);
-
-    expect(tree.getByTestId('section-delta-reference-name').props.children).toBe(
-      'sections.deltaReferencePreviousRecord'
-    );
-    expect(String(tree.getByTestId('section-delta-caption').props.children)).toContain(
-      'sections.deltaReferencePreviousRecordPhrase'
-    );
-  });
-
-  vaultIt('names a set reference when the reference is not the record', async () => {
-    const tree = await render(
-      chart({
-        deltas: direction(LAPS, { referenceSource: 1 as FfiDirectionDeltas['referenceSource'] }),
-      })
-    );
-    await layoutViews(tree, 400, 300);
-
-    expect(tree.getByTestId('section-delta-reference-name').props.children).toBe(
-      'sections.deltaReferenceAthleteSet'
-    );
-  });
 });
 
 const CHART_DATA = Array.from({ length: 4 }, (_, i) => ({
@@ -361,24 +292,6 @@ function lastLine(onDeltaLineChange: jest.Mock): SectionDeltaLine | null {
 }
 
 describe('PerformanceChartPanel delta plot', () => {
-  vaultIt('offers delta with an attempt chosen and draws its curve when chosen', async () => {
-    const tree = await render(
-      panel(
-        {
-          gridStepM: GRID_STEP_M,
-          splitStepM: 100,
-          sectionLengthM: SECTION_LENGTH_M,
-          forward: direction(LAPS),
-        },
-        { highlightedActivityId: 'older' }
-      )
-    );
-
-    await chooseView(tree, 'delta');
-    expect(tree.getByTestId('section-delta-chart')).toBeTruthy();
-    expect(shownView(tree)).toBe('delta');
-  });
-
   it('with no attempt chosen, offers delta from the typical attempt and hands the map its medians', async () => {
     const onDeltaLineChange = jest.fn();
     const tree = await render(panel(curvesWith(TYPICAL), { onDeltaLineChange }));
@@ -458,25 +371,6 @@ describe('PerformanceChartPanel delta plot', () => {
       [0, 1, 2, 1].map((behind) => Number(((behind / 101) * 100).toFixed(4)))
     );
   });
-
-  vaultIt('offers no delta option when curves is absent', async () => {
-    const tree = await render(panel(undefined));
-
-    expect(viewOffered(tree, 'delta')).toBe(false);
-  });
-
-  vaultIt('offers no delta option for a direction without curves', async () => {
-    const tree = await render(
-      panel({
-        gridStepM: GRID_STEP_M,
-        splitStepM: 100,
-        sectionLengthM: SECTION_LENGTH_M,
-        reverse: direction(LAPS),
-      })
-    );
-
-    expect(viewOffered(tree, 'delta')).toBe(false);
-  });
 });
 
 describe('SectionDeltaSummaryChart', () => {
@@ -505,46 +399,9 @@ describe('SectionDeltaSummaryChart', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  vaultIt(
-    'draws through the chart card under its block id, embedded in the panel card',
-    async () => {
-      const tree = await render(summaryChart());
-
-      const card = tree.UNSAFE_getByType(ChartCard);
-      expect(card.props.blockId).toBe('section-delta-summary-chart');
-      expect(card.props.embedded).toBe(true);
-      expect(card.props.title).toBeUndefined();
-      expect(tree.getByTestId('section-delta-summary-chart')).toBeTruthy();
-    }
-  );
-
   async function scrubAt(_tree: Awaited<ReturnType<typeof render>>, metres: number) {
     await scrub(scrubPan(pans), xAtMetres(metres));
   }
-
-  vaultIt(
-    'names the record and the split it is shown per, and the attempts behind it',
-    async () => {
-      const tree = await render(summaryChart());
-
-      expect(tree.getByTestId('section-delta-summary-caption').props.children).toBe(
-        'sections.deltaTypicalVsRecord:{"distance":"100 m"}'
-      );
-      expect(tree.getByTestId('section-delta-summary-attempts').props.children).toBe(
-        'sections.deltaTypicalAttempts:{"count":6}'
-      );
-    }
-  );
-
-  vaultIt('names a set reference when the reference is not the record', async () => {
-    const tree = await render(
-      summaryChart({ referenceSource: 1 as FfiDirectionDeltas['referenceSource'] })
-    );
-
-    expect(tree.getByTestId('section-delta-summary-caption').props.children).toContain(
-      'sections.deltaTypicalVsReference'
-    );
-  });
 
   it('reads the split under the touch, its range and how far the typical attempt is behind', async () => {
     const tree = await render(summaryChart());

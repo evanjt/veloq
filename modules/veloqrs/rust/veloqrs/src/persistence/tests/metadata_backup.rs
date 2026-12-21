@@ -411,7 +411,7 @@ fn handset(engine: &PersistentEngine) {
 fn library(server: &MockServer, dir: &Path) -> PathBuf {
     let path = dir.join("library.db");
     assert!(
-        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
             path.to_string_lossy().into_owned()
         )
     );
@@ -509,7 +509,7 @@ fn back_up(dir: &Path) -> PathBuf {
 fn restore(archive: &Path, server: &MockServer, dir: &Path) -> PathBuf {
     let path = dir.join("restored.db");
     assert!(
-        crate::persistence::persistent_engine_ffi::persistent_engine_init(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
             path.to_string_lossy().into_owned()
         )
     );

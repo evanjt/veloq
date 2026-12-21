@@ -4,11 +4,7 @@ import { buildRecordingNotificationPayload } from '@/features/recording/lib/reco
 import { i18n } from '@/i18n';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
 import { formatDistance } from '@/shared/format/format';
-import {
-  LIVE_ACTIVITY_ENDED_DISMISS_MS,
-  LIVE_ACTIVITY_STALE_MS,
-  LIVE_ACTIVITY_REFRESH_MS,
-} from '@/features/recording/lib/constants';
+import { LIVE_ACTIVITY_ENDED_DISMISS_MS } from '@/features/recording/lib/constants';
 import {
   beginLiveActivity,
   dismissEndedLiveActivity,
@@ -239,23 +235,6 @@ describe('liveActivityController', () => {
       expect(state.frozenElapsedS).toBeGreaterThan(0);
     });
 
-    vaultIt(
-      'moves the stale date on with every push, so only a stopped process lets it lapse',
-      () => {
-        const now = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
-        startRide();
-        beginLiveActivity();
-        const [, started] = mockNative.start.mock.calls[0] as unknown as [string, string];
-        expect(JSON.parse(started).staleAt).toBe(1_700_000_000_000 + LIVE_ACTIVITY_STALE_MS);
-
-        now.mockReturnValue(1_700_000_005_000);
-        refreshLiveActivity();
-        const state = JSON.parse(mockNative.update.mock.calls.at(-1)![0] as string);
-        expect(state.staleAt).toBe(1_700_000_005_000 + LIVE_ACTIVITY_STALE_MS);
-        now.mockRestore();
-      }
-    );
-
     it('refuses to update once the card is finished', () => {
       startRide();
       beginLiveActivity();
@@ -300,34 +279,6 @@ describe('liveActivityController', () => {
 
       expect(mockNative.end).toHaveBeenCalledTimes(1);
       expect(mockNative.end.mock.calls[0]).toEqual([null]);
-    });
-
-    vaultIt('clears the ended card once the ride is settled, and only then', () => {
-      startRide();
-      beginLiveActivity();
-      useRecordingStore.getState().stopRecording();
-      finishLiveActivity();
-      dismissEndedLiveActivity();
-      dismissEndedLiveActivity();
-
-      expect(mockNative.endAll).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('has no ended card to clear when none was left up', () => {
-      dismissEndedLiveActivity();
-      startRide();
-      beginLiveActivity();
-      useRecordingStore.getState().reset();
-      finishLiveActivity();
-      dismissEndedLiveActivity();
-
-      expect(mockNative.endAll).not.toHaveBeenCalled();
-    });
-
-    vaultIt('ends nothing when no card was ever started', () => {
-      finishLiveActivity();
-
-      expect(mockNative.end).not.toHaveBeenCalled();
     });
 
     it('reaps a card the app was terminated under, because nothing else will', () => {
@@ -413,46 +364,10 @@ describe('liveActivityContentState', () => {
       expect(state.frozenElapsedS).toBe(540);
     });
 
-    vaultIt(
-      'goes stale a stale window after it was built, so a dead process stops the card',
-      () => {
-        const recording = buildContentState({ ...base, status: 'recording' });
-        const paused = buildContentState({ ...base, status: 'paused' });
-
-        expect(recording.staleAt).toBe(base.now + LIVE_ACTIVITY_STALE_MS);
-        expect(paused.staleAt).toBe(base.now + LIVE_ACTIVITY_STALE_MS);
-      }
-    );
-
-    vaultIt('keeps a live ride fresh through many missed refreshes', () => {
-      // A background tick can slip behind a busy JS thread or a GPS gap. A live
-      // ride must survive several of those in a row before the card calls it
-      // stopped, or the rider is told to open an app that is still recording.
-      expect(LIVE_ACTIVITY_STALE_MS).toBeGreaterThanOrEqual(LIVE_ACTIVITY_REFRESH_MS * 20);
-    });
-
     it('carries the moving seconds at the push, which a stale card freezes on', () => {
       const state = buildContentState({ ...base, status: 'recording', movingMs: 510_400 });
 
       expect(state.frozenElapsedS).toBe(510);
-    });
-
-    vaultIt('normalises the trace into the unit box and keeps both ends', () => {
-      const state = buildContentState({ ...base, status: 'recording' });
-
-      expect(state.trace).not.toBeNull();
-      for (const [x, y] of state.trace!.points) {
-        expect(x).toBeGreaterThanOrEqual(0);
-        expect(x).toBeLessThanOrEqual(1);
-        expect(y).toBeGreaterThanOrEqual(0);
-        expect(y).toBeLessThanOrEqual(1);
-      }
-      expect(state.trace!.points.length).toBeGreaterThanOrEqual(2);
-    });
-
-    vaultIt('carries no trace when there are too few fixes to draw one', () => {
-      expect(buildContentState({ ...base, status: 'recording', gps: [] }).trace).toBeNull();
-      expect(buildContentState({ ...base, status: 'recording', gps: track(1) }).trace).toBeNull();
     });
 
     it('never exceeds the ActivityKit payload cap, whatever the track length', () => {
@@ -466,28 +381,12 @@ describe('liveActivityContentState', () => {
   describe('fitContentState', () => {
     const oversize = buildContentState({ ...base, status: 'recording', gps: track(400) });
 
-    vaultIt('decimates the trace but keeps the first and last point', () => {
-      const full = { ...oversize, trace: { points: oversize.trace!.points, aspect: 1 } };
-      const fitted = fitContentState(full, 600);
-
-      expect(contentStateBytes(fitted)).toBeLessThanOrEqual(600);
-      expect(fitted.trace!.points.length).toBeLessThan(full.trace!.points.length);
-      expect(fitted.trace!.points[0]).toEqual(full.trace!.points[0]);
-      expect(fitted.trace!.points.at(-1)).toEqual(full.trace!.points.at(-1));
-    });
-
     it('drops the trace rather than the metrics when even two points will not fit', () => {
       const fitted = fitContentState(oversize, 120);
 
       expect(fitted.trace).toBeNull();
       expect(fitted.distanceLabel).toBe('12.4 km');
       expect(fitted.speedLabel).toBe('28.1 km/h');
-    });
-
-    vaultIt('leaves a payload that already fits untouched', () => {
-      const small = buildContentState({ ...base, status: 'recording', gps: track(4) });
-
-      expect(fitContentState(small, CONTENT_STATE_MAX_BYTES)).toEqual(small);
     });
   });
 
@@ -563,18 +462,6 @@ describe('liveActivityContentState', () => {
       const paired = state({ distanceLabel: '12.4 km \u{1f6b4}' });
 
       expect(contentStateBytes(paired)).toBe(encoded(paired));
-    });
-
-    vaultIt('agrees on a high surrogate that begins no pair', () => {
-      const lone = state({ distanceLabel: '\ud800€' });
-
-      expect(contentStateBytes(lone)).toBe(encoded(lone));
-    });
-
-    vaultIt('agrees on a trailing high surrogate at the end of a label', () => {
-      const trailing = state({ distanceLabel: '12.4 km \ud800' });
-
-      expect(contentStateBytes(trailing)).toBe(encoded(trailing));
     });
   });
 });

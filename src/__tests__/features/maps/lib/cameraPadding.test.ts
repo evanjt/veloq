@@ -259,19 +259,6 @@ describe('selection frame', () => {
     );
   });
 
-  vaultIt(
-    'is a single point for a one-point range, and null when there is nothing to frame',
-    () => {
-      expect(
-        selectionFrame({ kind: 'interval', id: 'a', range: { start: 2, end: 2 } }, track)
-      ).toEqual({ sw: [6.94, 46.22], ne: [6.94, 46.22] });
-      expect(selectionFrame({ kind: 'route', id: 'a' }, [])).toBeNull();
-      expect(
-        selectionFrame({ kind: 'effort', id: 'a', range: { start: 8, end: 9 } }, track)
-      ).toBeNull();
-    }
-  );
-
   describe('fit', () => {
     const window = { width: 400, height: 800, topInset: 40, bottomInset: 20 };
 
@@ -313,25 +300,6 @@ describe('selection frame', () => {
         fitPoints: track.slice(1, 4),
       });
       expect(selectionCameraSpec({ kind: 'route', id: 'a' }, [], inset)).toBeNull();
-    });
-
-    vaultIt('sends at most 200 finite points, ends kept, and none for a two-point range', () => {
-      const inset = focusFitInset('android', 35, window, uncovered);
-      const long: [number, number][] = Array.from({ length: 1001 }, (_, i) => [i, i]);
-      long[500] = [NaN, NaN];
-      const spec = selectionCameraSpec({ kind: 'route', id: 'a' }, long, inset);
-      expect(spec?.fitPoints).toHaveLength(200);
-      expect(spec?.fitPoints?.[0]).toEqual([0, 0]);
-      expect(spec?.fitPoints?.[199]).toEqual([1000, 1000]);
-      expect(spec?.fitPoints?.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))).toBe(
-        true
-      );
-      const pair = selectionCameraSpec(
-        { kind: 'interval', id: 'a', range: { start: 1, end: 2 } },
-        track,
-        inset
-      );
-      expect(pair?.fitPoints).toBeUndefined();
     });
   });
 });

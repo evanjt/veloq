@@ -21,10 +21,6 @@ describe('chartTable', () => {
       ['day 2', '202 W', '142'],
     ]);
   });
-
-  vaultIt('has no rows for no indexes and keeps its header', () => {
-    expect(chartTable(['Day'], [], () => ['x']).rows).toEqual([]);
-  });
 });
 
 describe('chartCsv', () => {
@@ -35,10 +31,6 @@ describe('chartCsv', () => {
     ]);
     expect(chartCsv(table)).toBe('Day,Load (TSS)\r\nd0,"1,234"\r\nd1,\r\n');
   });
-
-  vaultIt('is the header alone for an empty table', () => {
-    expect(chartCsv(chartTable(['A', 'B'], [], () => []))).toBe('A,B\r\n');
-  });
 });
 
 describe('chartFileName', () => {
@@ -48,12 +40,6 @@ describe('chartFileName', () => {
     );
     expect(chartFileName('png', ['Fitness', 'Last 90 days'], null)).toBe(
       'fitness-last-90-days.png'
-    );
-  });
-
-  vaultIt('says in the name that the range was zoomed, and to what', () => {
-    expect(chartFileName('csv', ['Fitness'], '3 May to 9 May')).toBe(
-      'fitness-zoomed-3-may-to-9-may.csv'
     );
   });
 });

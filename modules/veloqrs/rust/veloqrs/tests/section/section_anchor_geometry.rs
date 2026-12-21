@@ -108,44 +108,6 @@ fn trim_and_expand_keep_the_anchor_matching_the_polyline() {
     assert_anchor_matches_geometry(&mut engine, &db, &section_id);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn expand_rejects_a_range_outside_the_track() {
-    let tmp = TempDir::new().expect("temp dir");
-    let path = tmp.path().join("anchor_bounds.db");
-    let path_str = path.to_str().unwrap().to_string();
-
-    let mut engine = PersistentEngine::new(&path_str).expect("engine");
-    let track = straight_track(200);
-    engine
-        .add_activity(ACTIVITY_ID.to_string(), track.clone(), "Ride".to_string())
-        .expect("add activity");
-
-    let polyline = track[10..=60].to_vec();
-    let section_id = engine
-        .create_section(CreateSectionParams {
-            sport_type: "Ride".to_string(),
-            distance_meters: calculate_route_distance(&polyline),
-            polyline,
-            name: Some("Anchor".to_string()),
-            source_activity_id: Some(ACTIVITY_ID.to_string()),
-            start_index: Some(10),
-            end_index: Some(60),
-        })
-        .expect("create section");
-
-    assert!(
-        engine
-            .expand_section_bounds(&section_id, ACTIVITY_ID, 0, 200)
-            .is_err()
-    );
-    assert!(
-        engine
-            .expand_section_bounds(&section_id, "missing-activity", 0, 50)
-            .is_err()
-    );
-}
-
 const OTHER_ACTIVITY_ID: &str = "act-other";
 
 fn stored_reference(
@@ -274,30 +236,6 @@ fn expand_onto_another_ride_moves_the_reference_triple() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn reset_bounds_puts_the_reference_triple_back() {
-    let (tmp, id, mut engine, track, _) = cut_section("reset_triple");
-    engine.trim_section(&id, 10, 60).expect("trim");
-    engine
-        .expand_section_bounds(&id, OTHER_ACTIVITY_ID, 80, 440)
-        .expect("expand");
-    engine.reset_section_bounds(&id).expect("reset");
-
-    let db = Connection::open(tmp.path().join("reset_triple.db")).expect("raw open");
-    assert_eq!(
-        stored_reference(&db, &id),
-        (
-            Some(ACTIVITY_ID.to_string()),
-            Some(100),
-            Some(201),
-            "exact".to_string()
-        )
-    );
-    let line = line_with_blob_cleared(engine, &tmp, "reset_triple", &id);
-    assert_same_line(&track[100..=200], &line);
-}
-
-#[test]
 fn set_then_reset_reference_keeps_the_line_rebuildable() {
     let (tmp, id, mut engine, track, _) = cut_section("reference_triple");
     engine
@@ -319,26 +257,6 @@ fn set_then_reset_reference_keeps_the_line_rebuildable() {
     );
     let line = line_with_blob_cleared(engine, &tmp, "reference_triple", &id);
     assert_same_line(&track[100..=200], &line);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn trim_of_a_line_with_no_triple_leaves_no_triple() {
-    let (tmp, id, mut engine, _, _) = cut_section("no_triple");
-    let db = Connection::open(tmp.path().join("no_triple.db")).expect("raw open");
-    db.execute(
-        "UPDATE sections SET rep_start_index = NULL, rep_end_index = NULL,
-                geometry_source = 'consensus' WHERE id = ?",
-        params![id],
-    )
-    .expect("drop the triple");
-    engine.trim_section(&id, 10, 60).expect("trim");
-
-    assert_eq!(
-        stored_reference(&db, &id).1..=stored_reference(&db, &id).2,
-        None..=None
-    );
-    assert_eq!(stored_reference(&db, &id).3, "consensus");
 }
 
 #[test]

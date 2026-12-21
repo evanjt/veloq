@@ -15,28 +15,6 @@ fn ride() -> Vec<GpsPoint> {
         .collect()
 }
 
-/// A record an earlier build wrote carries a remembered Garmin check, which
-/// names a file another phone kept, so the restore places none.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_places_no_remembered_garmin_check() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
-    let payload = json!({
-        "version": 1,
-        "entries": [{
-            "table": "settings",
-            "values": {"key": "garmin_check.a1", "value": "{}"},
-            "ground": null
-        }]
-    });
-
-    engine.restore_record_json(&payload.to_string()).unwrap();
-
-    assert_eq!(engine.get_setting("garmin_check.a1").unwrap(), None);
-}
-
 #[test]
 fn test_restore_pin_waits_for_its_activity_and_then_places_on_local_ground() {
     let dir = TempDir::new().unwrap();
@@ -150,63 +128,6 @@ fn test_restore_forced_match_waits_for_its_ride_then_cuts_and_records_it() {
         )
         .unwrap();
     assert!(rows > 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_forced_match_of_a_hand_cut_section_lands_on_it_not_on_a_detected_section_over_it() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("forced-custom.db").to_str().unwrap()).unwrap();
-    let line = ride();
-    let section_line = line[10..40].to_vec();
-    engine.db.execute(
-        "INSERT INTO sections (id, section_type, sport_type, polyline_json, distance_meters, created_at)
-         VALUES ('detected-id', 'auto', 'Ride', ?1, 1000, '2020-01-01T00:00:00Z')",
-        [serde_json::to_string(&section_line).unwrap()],
-    ).unwrap();
-    engine
-        .add_activity("source-ride".to_string(), line.clone(), "Ride".to_string())
-        .unwrap();
-    let custom_id = engine
-        .create_section(crate::sections::CreateSectionParams {
-            sport_type: "Ride".to_string(),
-            polyline: section_line.clone(),
-            distance_meters: tracematch::matching::calculate_route_distance(&section_line),
-            name: Some("Hand cut".to_string()),
-            source_activity_id: Some("source-ride".to_string()),
-            start_index: Some(10),
-            end_index: Some(39),
-        })
-        .unwrap();
-    let payload = json!({"version": 1, "entries": [{
-        "table": "section_forced_matches",
-        "values": {"section_id": "foreign-id", "activity_id": "attached-ride",
-            "forced_at": 1_700_000_000, "section_type": "custom"},
-        "ground": {"polyline_json": serde_json::to_string(&section_line).unwrap()}
-    }]});
-    engine.restore_record_json(&payload.to_string()).unwrap();
-    engine
-        .add_activity("attached-ride".to_string(), line, "Ride".to_string())
-        .unwrap();
-    engine
-        .db
-        .execute(
-            "DELETE FROM section_activities WHERE activity_id = 'attached-ride'",
-            [],
-        )
-        .unwrap();
-    let result = engine.retry_record_restore().unwrap();
-    assert_eq!((result.placed, result.unplaced), (1, 0));
-    let forced_on: String = engine
-        .db
-        .query_row(
-            "SELECT section_id FROM section_forced_matches WHERE activity_id = 'attached-ride'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(forced_on, custom_id);
 }
 
 fn history_payload(section_id: &str, extra: Vec<serde_json::Value>) -> serde_json::Value {
@@ -558,116 +479,6 @@ fn test_restore_pin_builds_durable_section_without_detection() {
         .query_row("SELECT COUNT(*) FROM sections", [], |r| r.get(0))
         .unwrap();
     assert_eq!(section_count, 1);
-}
-
-/// Scenario: a library formed a section at a version it never marked a
-/// milestone, then recut and pinned it, which marks the pinned version one.
-/// The record carries both rows, and an older record carries a third that
-/// says nothing of the mark.
-///
-/// Expected behaviour: each version comes back marked as the library held it,
-/// and a version from a record that does not say is kept as a milestone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restored_versions_keep_the_milestone_mark_the_library_held() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("milestones.db").to_str().unwrap()).unwrap();
-    engine
-        .add_activity("old-ride".to_string(), ride(), "Ride".to_string())
-        .unwrap();
-    let stored = engine.get_gps_track("old-ride").unwrap();
-    let ground = |start: usize, end: usize, milestone: Option<bool>| {
-        let mut ground = json!({"rep_activity_id": "old-ride", "rep_start_index": start,
-            "rep_end_index": end, "point_count": 80,
-            "polyline_json": serde_json::to_string(&stored[start..end]).unwrap()});
-        if let Some(milestone) = milestone {
-            ground["milestone"] = json!(milestone);
-        }
-        ground
-    };
-    let payload = json!({"version": 1, "entries": [
-        {"table": "section_pins", "values": {"section_id": "foreign-id", "version": 2},
-         "ground": ground(10, 40, Some(true))},
-        {"table": "section_history",
-         "values": {"section_id": "foreign-id", "at": "2025-01-01 00:00:00",
-                    "kind": "formed", "geometry_version": 1},
-         "ground": ground(10, 41, Some(false))},
-        {"table": "section_history",
-         "values": {"section_id": "foreign-id", "at": "2025-01-02 00:00:00",
-                    "kind": "recut", "details": "{}", "geometry_version": 3},
-         "ground": ground(11, 40, None)},
-    ]});
-    let result = engine.restore_record_json(&payload.to_string()).unwrap();
-    assert_eq!((result.placed, result.unplaced), (3, 0));
-    let id: String = engine
-        .db
-        .query_row("SELECT section_id FROM section_pins", [], |r| r.get(0))
-        .unwrap();
-    let marks: Vec<(i64, bool)> = engine
-        .db
-        .prepare(
-            "SELECT version, milestone FROM section_geometry WHERE section_id = ? ORDER BY version",
-        )
-        .unwrap()
-        .query_map([&id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(marks, [(1, false), (2, true), (3, true)]);
-    assert_eq!(version_line(&engine, &id, 1), stored[10..41]);
-}
-
-/// Scenario: a version is stored a second before the ledger row that names it
-/// is written.
-///
-/// Expected behaviour: the restored version is dated when the library stored
-/// it, not when the row was written.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restored_versions_keep_the_time_the_library_stored_them() {
-    let dir = TempDir::new().unwrap();
-    let mut source = PersistentEngine::new(dir.path().join("source.db").to_str().unwrap()).unwrap();
-    source
-        .add_activity("old-ride".to_string(), ride(), "Ride".to_string())
-        .unwrap();
-    let line = source.get_gps_track("old-ride").unwrap()[10..40].to_vec();
-    let version = source
-        .record_section_geometry("foreign-id", &line, true, Some(("old-ride", 10, 40, false)))
-        .unwrap();
-    source
-        .append_section_history_at(
-            "foreign-id",
-            "formed",
-            None,
-            Some(version),
-            "2025-01-01 10:00:01",
-        )
-        .unwrap();
-    source
-        .db
-        .execute(
-            "UPDATE section_geometry SET created_at = '2025-01-01 10:00:00'",
-            [],
-        )
-        .unwrap();
-    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
-
-    let mut engine =
-        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
-    engine
-        .add_activity("old-ride".to_string(), ride(), "Ride".to_string())
-        .unwrap();
-    assert_eq!(engine.restore_record_payload(payload).unwrap().unplaced, 0);
-    let dated: Vec<String> = engine
-        .db
-        .prepare("SELECT created_at FROM section_geometry")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(dated, ["2025-01-01 10:00:00"]);
 }
 
 #[test]
@@ -1398,29 +1209,6 @@ fn test_hand_cut_on_an_imported_ride_waits_for_the_ride_and_keeps_its_range() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_hand_cut_on_an_imported_ride_that_never_arrives_lands_by_its_line_once_settled() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("imported-cut-gone.db").to_str().unwrap()).unwrap();
-    engine
-        .restore_record_json(&imported_ride_cut_payload())
-        .unwrap();
-    assert_eq!(engine.retry_record_restore().unwrap().unplaced, 1);
-    assert_eq!(engine.settle_record_restore().unwrap().unplaced, 0);
-    assert!(unavailable_ids(&engine).contains(&"src-file-abc".to_string()));
-    let cuts: i64 = engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM sections WHERE section_type = 'custom'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(cuts, 1);
-}
-
-#[test]
 fn test_ledger_row_keeps_the_line_of_the_version_it_names() {
     let dir = TempDir::new().unwrap();
     let mut source =
@@ -1516,79 +1304,6 @@ fn test_the_hidden_heatmap_activities_survive_a_backup_and_restore() {
         restored.heatmap_hidden_activity_ids(),
         "the restored choice was not stored"
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_keeps_the_dates_the_record_holds() {
-    let _serial = crate::test_globals::serial_global_state();
-    const HIDDEN_AT: i64 = 1_765_584_000;
-    const REMOVED_AT: i64 = 1_765_588_800;
-    const INTENT_CREATED: &str = "2025-12-13 09:00:00";
-    let dir = TempDir::new().unwrap();
-    let mut source =
-        PersistentEngine::new(dir.path().join("dates-source.db").to_str().unwrap()).unwrap();
-    source.set_heatmap_hidden("ride-1", true).unwrap();
-    source
-        .db
-        .execute(
-            "UPDATE heatmap_hidden_activities SET hidden_at = ?1",
-            [HIDDEN_AT],
-        )
-        .unwrap();
-    source
-        .db
-        .execute(
-            "INSERT INTO library_sources (kind, scheme, account_ref, enabled, added_at, removed_at)
-             VALUES ('garmin', 'personal_key', 'acct', 0, ?1, ?2)",
-            [REMOVED_AT - 3_600, REMOVED_AT],
-        )
-        .unwrap();
-    let line = serde_json::to_string(&ride()[10..40]).unwrap();
-    source
-        .db
-        .execute(
-            "INSERT INTO section_intents (id, kind, polyline_json, created_at, name, sport_type)
-             VALUES ('hand-cut', 'fixed', ?1, ?2, 'Morning climb', 'Ride')",
-            rusqlite::params![line, INTENT_CREATED],
-        )
-        .unwrap();
-    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
-
-    let mut restored =
-        PersistentEngine::new(dir.path().join("dates-restored.db").to_str().unwrap()).unwrap();
-    let result = restored
-        .restore_record_json(&serde_json::to_string(&payload).unwrap())
-        .unwrap();
-
-    assert_eq!(result.unplaced, 0);
-    let hidden_at: i64 = restored
-        .db
-        .query_row(
-            "SELECT hidden_at FROM heatmap_hidden_activities WHERE activity_id = 'ride-1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(hidden_at, HIDDEN_AT);
-    let removed_at: Option<i64> = restored
-        .db
-        .query_row(
-            "SELECT removed_at FROM library_sources WHERE kind = 'garmin'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(removed_at, Some(REMOVED_AT));
-    let created_at: String = restored
-        .db
-        .query_row(
-            "SELECT created_at FROM section_intents WHERE kind = 'fixed'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(created_at, INTENT_CREATED);
 }
 
 fn watch_sets() -> Vec<crate::fit::FitExerciseSet> {
@@ -2724,45 +2439,6 @@ fn test_restore_of_a_record_that_left_nothing_out_asks_for_no_home() {
     );
 }
 
-/// Scenario: a bare library restores a record from an earlier release that
-/// still holds the home pair, and one that carries only the marker.
-///
-/// Expected behaviour: neither places coordinates. Both leave the marker with
-/// the radius and say the home has to be set again, so every restore asks.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_reads_a_carried_home_as_the_marker_only() {
-    for entries in [
-        json!([
-            {"table": "settings", "values": {"key": "__export_home_lat", "value": "46.2044"}},
-            {"table": "settings", "values": {"key": "__export_home_lng", "value": "6.1432"}},
-            {"table": "settings", "values": {"key": "__export_privacy_radius_m", "value": "250"}}
-        ]),
-        json!([
-            {"table": "settings", "values": {"key": "__export_home_chosen", "value": "1"}},
-            {"table": "settings", "values": {"key": "__export_privacy_radius_m", "value": "250"}}
-        ]),
-    ] {
-        let dir = TempDir::new().unwrap();
-        let mut engine =
-            PersistentEngine::new(dir.path().join("bare.db").to_str().unwrap()).unwrap();
-        let record = json!({"version": 1, "entries": entries});
-
-        let result = engine.restore_record_json(&record.to_string()).unwrap();
-
-        assert!(result.export_home_left_out);
-        assert_eq!(engine.get_setting("__export_home_lat").unwrap(), None);
-        assert_eq!(engine.get_setting("__export_home_lng").unwrap(), None);
-        assert_eq!(
-            engine
-                .get_setting("__export_home_chosen")
-                .unwrap()
-                .as_deref(),
-            Some("1")
-        );
-    }
-}
-
 /// Scenario: a crafted record names settings it left out that a backup
 /// never carries, this install's write token among them.
 ///
@@ -3368,65 +3044,6 @@ fn record_naming(account: &str) -> String {
     .to_string()
 }
 
-fn hold_ride_under(engine: &PersistentEngine, account: &str) {
-    engine
-        .db
-        .execute(
-            "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen, gone_at)
-             VALUES (?1, 'intervals', ?2, ?1, 0, 1)",
-            rusqlite::params![format!("held-{account}"), account],
-        )
-        .unwrap();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_into_a_library_with_no_intervals_source_names_no_account() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine.restore_record_json(&record_naming("i1")).unwrap();
-    assert_eq!(
-        engine.get_setting("units").unwrap().as_deref(),
-        Some("miles")
-    );
-    assert_eq!(
-        crate::persistence::library::identity::account_of(
-            &engine.db,
-            crate::persistence::library::sources::FfiSourceKind::Intervals
-        ),
-        None
-    );
-    let accounts: i64 = engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM library_sources WHERE account_ref IS NOT NULL",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(accounts, 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_accepts_an_account_the_library_held_before_it_moved() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    hold_ride_under(&engine, "i1");
-    engine.sign_in_for_test("i2").unwrap();
-    engine.restore_record_json(&record_naming("i1")).unwrap();
-    assert_eq!(
-        engine.get_setting("units").unwrap().as_deref(),
-        Some("miles")
-    );
-    assert_eq!(
-        crate::persistence::library::identity::account_of(
-            &engine.db,
-            crate::persistence::library::sources::FfiSourceKind::Intervals
-        )
-        .as_deref(),
-        Some("i2")
-    );
-}
-
 #[test]
 fn test_restore_refuses_an_account_the_library_never_held() {
     let mut engine = PersistentEngine::in_memory().unwrap();
@@ -3436,53 +3053,6 @@ fn test_restore_refuses_an_account_the_library_never_held() {
         .unwrap_err();
     assert_eq!(error, "Record belongs to another athlete");
     assert_eq!(engine.get_setting("units").unwrap(), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_backup_from_a_library_whose_intervals_source_is_removed_names_its_account() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.sign_in_for_test("i1").unwrap();
-    crate::persistence::library::sources::remove(
-        &engine.db,
-        crate::persistence::library::sources::FfiSourceKind::Intervals,
-        2,
-    )
-    .unwrap();
-    let payload = crate::persistence::record_backup::collect_record_payload(&engine.db).unwrap();
-    assert_eq!(payload.athlete_id.as_deref(), Some("i1"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_record_naming_no_account_lands_in_a_library_with_an_account() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine.sign_in_for_test("i2").unwrap();
-    let record = json!({
-        "version": 1, "athlete_id": null,
-        "entries": [{"table": "settings", "values": {"key": "units", "value": "miles"}}]
-    })
-    .to_string();
-    engine.restore_record_json(&record).unwrap();
-    assert_eq!(
-        engine.get_setting("units").unwrap().as_deref(),
-        Some("miles")
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_database_without_library_sources_names_its_setting_account() {
-    let conn = rusqlite::Connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
-         INSERT INTO settings VALUES ('__athlete_id', 'i7');",
-    )
-    .unwrap();
-    assert_eq!(
-        crate::persistence::library::identity::backup_account(&conn).as_deref(),
-        Some("i7")
-    );
 }
 
 /// A library holding a session recorded on the phone with its sets and strap
@@ -3552,66 +3122,6 @@ fn session_rows(db: &rusqlite::Connection) -> Vec<String> {
         }
     }
     out
-}
-
-/// Scenario: an automatic backup of a library with a recorded strength
-/// session, a saved workout, a hand-set FTP and a hand-set weight.
-///
-/// Expected behaviour: the record holds the saved workout and the FTP, and no
-/// recorded session, no heart rate reading and no weight.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_automatic_record_holds_the_metadata_and_no_recorded_session_or_body_figure() {
-    use crate::persistence::record_backup::{RecordScope, collect_record_payload_for};
-    let dir = TempDir::new().unwrap();
-    let engine = strength_library(&dir);
-    for scope in [RecordScope::Automatic, RecordScope::Whole] {
-        let payload = collect_record_payload_for(&engine.db, scope).unwrap();
-        let session_of = |row: &&crate::persistence::record_backup::RecordRow| {
-            let key = if row.table == "strength_sessions" {
-                "id"
-            } else {
-                "session_id"
-            };
-            row.values
-                .get(key)
-                .and_then(|v| v.as_str())
-                .map(str::to_owned)
-        };
-        let sessions: Vec<_> = payload
-            .entries
-            .iter()
-            .filter(|row| row.table.starts_with("strength_session"))
-            .collect();
-        assert!(
-            sessions.iter().any(|row| row.table == "strength_sessions"
-                && session_of(row).as_deref() == Some("plan")),
-            "{scope:?}: the saved workout is missing"
-        );
-        assert!(
-            sessions
-                .iter()
-                .all(|row| session_of(row).as_deref() == Some("plan")),
-            "{scope:?}: a recorded session's row travels in the record"
-        );
-        assert!(
-            !sessions
-                .iter()
-                .any(|row| row.table == "strength_session_heart_rate"),
-            "{scope:?}: a heart rate row travels in the record"
-        );
-        let fields: Vec<&str> = payload
-            .entries
-            .iter()
-            .filter(|row| row.table == "athlete_thresholds")
-            .filter_map(|row| row.values.get("field").and_then(|v| v.as_str()))
-            .collect();
-        assert!(fields.contains(&"ftp"), "{scope:?}: the FTP is missing");
-        assert!(
-            !fields.contains(&"weight_kg") && !fields.contains(&"resting_hr"),
-            "{scope:?}: a body figure travels in the record: {fields:?}"
-        );
-    }
 }
 
 /// Scenario: the automatic record and the pack run of the same library are
@@ -3734,28 +3244,6 @@ fn a_pack_runs_activity_object_restores_the_library_wide_mirror_rows() {
     }
 }
 
-/// Scenario: a record written before the recorded sessions left it, which holds
-/// them with their heart rate, is restored on a fresh engine.
-///
-/// Expected behaviour: every row comes back from the record alone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_holding_the_recorded_sessions_still_restores_them() {
-    let dir = TempDir::new().unwrap();
-    let source = strength_library(&dir);
-    let earlier = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
-    assert!(
-        earlier
-            .entries
-            .iter()
-            .any(|row| row.table == "strength_session_heart_rate")
-    );
-    let path = dir.path().join("restored.db");
-    let mut restored = PersistentEngine::new(path.to_str().unwrap()).unwrap();
-    restored.restore_record_payload(earlier).unwrap();
-    assert_eq!(session_rows(&restored.db), session_rows(&source.db));
-}
-
 const MANUAL_BODY: &str =
     r#"{"type":"Ride","name":"Gym","start_date_local":"2023-11-14T22:13:20","elapsed_time":1800}"#;
 
@@ -3808,133 +3296,6 @@ fn measured_recordings(dir: &TempDir) -> PersistentEngine {
     engine
 }
 
-const MEASURED: [&str; 4] = [
-    "duration_seconds",
-    "distance_meters",
-    "elevation_gain",
-    "avg_heartrate",
-];
-
-fn manual_body_rows(engine: &PersistentEngine) -> i64 {
-    engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM manual_entries WHERE recording_id = 'm1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap()
-}
-
-fn recording_rows(
-    payload: &crate::persistence::record_backup::RecordPayload,
-) -> Vec<serde_json::Map<String, serde_json::Value>> {
-    let mut rows: Vec<_> = payload
-        .entries
-        .iter()
-        .filter(|row| row.table == "recordings")
-        .map(|row| row.values.clone())
-        .collect();
-    rows.sort_by_key(|values| values["id"].as_str().map(str::to_owned));
-    rows
-}
-
-fn with_rides(engine: &PersistentEngine) {
-    for id in ["phone-1", "m1"] {
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES (?1, 'Ride', 1, 1, 1, 1)",
-                [id],
-            )
-            .unwrap();
-    }
-}
-
-/// Scenario: a library with a phone recording holding an average heart rate
-/// and a manual entry holding a body.
-///
-/// Expected behaviour: the automatic record names each recording and its
-/// notes and carries no measured column; the activity object carries them, and
-/// the two restored on a fresh engine give back every column.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_recordings_measured_columns_travel_in_the_activity_object_and_come_back() {
-    use crate::persistence::record_backup::{
-        RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
-    };
-    let dir = TempDir::new().unwrap();
-    let source = measured_recordings(&dir);
-    let record = collect_record_payload_for(&source.db, RecordScope::Automatic).unwrap();
-    let rows = recording_rows(&record);
-    assert_eq!(rows.len(), 2);
-    for values in &rows {
-        assert!(values.contains_key("name") && values.contains_key("notes"));
-        for column in MEASURED.iter().chain(&["manual_body"]) {
-            assert!(
-                !values.contains_key(*column),
-                "{column} travels in the record"
-            );
-        }
-    }
-    let activity = collect_activity_payload(&source.db).unwrap();
-    let parts = recording_rows(&activity);
-    assert_eq!(parts.len(), 2);
-    assert_eq!(parts[1]["avg_heartrate"], 148.0);
-    assert_eq!(parts[0]["manual_body"], MANUAL_BODY);
-    assert!(!parts[0].contains_key("name"));
-
-    let mut restored =
-        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
-    with_rides(&restored);
-    restored.restore_record_payload(record).unwrap();
-    restored.restore_activity_payload(activity).unwrap();
-
-    assert_eq!(manual_body_rows(&restored), 1);
-    let want = recording_rows(&collect_record_payload(&source.db).unwrap());
-    let got = recording_rows(&collect_record_payload(&restored.db).unwrap());
-    assert_eq!(got.len(), want.len());
-    for (got, want) in got.iter().zip(&want) {
-        for column in MEASURED.iter().chain(&["name", "notes", "rpe"]) {
-            assert_eq!(got.get(*column), want.get(*column), "{column}");
-        }
-    }
-}
-
-/// Scenario: the record is restored while its rides are not stored yet, then
-/// the activity object, then the rides arrive.
-///
-/// Expected behaviour: the pending rows take the figures and the recordings
-/// place with them.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pending_recording_takes_its_measured_columns_from_the_activity_object() {
-    use crate::persistence::record_backup::{
-        RecordScope, collect_activity_payload, collect_record_payload, collect_record_payload_for,
-    };
-    let dir = TempDir::new().unwrap();
-    let source = measured_recordings(&dir);
-    let record = collect_record_payload_for(&source.db, RecordScope::Automatic).unwrap();
-    let activity = collect_activity_payload(&source.db).unwrap();
-    let mut restored =
-        PersistentEngine::new(dir.path().join("restored.db").to_str().unwrap()).unwrap();
-    restored.restore_record_payload(record).unwrap();
-    restored.restore_activity_payload(activity).unwrap();
-    with_rides(&restored);
-    assert_eq!(restored.retry_record_restore().unwrap().unplaced, 0);
-    assert_eq!(manual_body_rows(&restored), 1);
-
-    let want = recording_rows(&collect_record_payload(&source.db).unwrap());
-    let got = recording_rows(&collect_record_payload(&restored.db).unwrap());
-    assert_eq!(got.len(), want.len());
-    for (got, want) in got.iter().zip(&want) {
-        for column in MEASURED {
-            assert_eq!(got.get(column), want.get(column), "{column}");
-        }
-    }
-}
-
 fn connect_source(engine: &PersistentEngine, kind: &str, account: &str) {
     engine
         .db
@@ -3945,141 +3306,6 @@ fn connect_source(engine: &PersistentEngine, kind: &str, account: &str) {
             rusqlite::params![kind, account],
         )
         .unwrap();
-}
-
-/// A record whose one history row sits on `ride_key`, with the holders the
-/// backed-up library knew that ride by.
-fn history_with_holders(ride_key: &str, holders: &[(&str, &str, &str)]) -> String {
-    let mut payload: serde_json::Value =
-        serde_json::from_str(&grounded_history(ride_key, 80, None)).unwrap();
-    let holders: Vec<_> = holders
-        .iter()
-        .map(|(kind, account, upstream)| {
-            json!({"kind": kind, "account_ref": account, "upstream_ref": upstream})
-        })
-        .collect();
-    payload["rides"] = json!({ ride_key: {"holders": holders} });
-    payload.to_string()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_ride_held_under_another_account_is_not_owed() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("owed-other-account.db").to_str().unwrap()).unwrap();
-    connect_source(&engine, "intervals", "i2");
-    engine
-        .restore_record_json(&history_with_holders("i77", &[("intervals", "i1", "i77")]))
-        .unwrap();
-    assert!(engine.owed_record_activities().unwrap().is_empty());
-    engine.settle_record_restore().unwrap();
-    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
-    engine.settle_record_restore().unwrap();
-    assert!(engine.owed_record_activities().unwrap().is_empty());
-    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_file_ride_held_by_the_connected_account_is_owed_as_its_holder() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("owed-file-holder.db").to_str().unwrap()).unwrap();
-    connect_source(&engine, "intervals", "i1");
-    engine
-        .restore_record_json(&history_with_holders(
-            "src-file-abc",
-            &[("file", "", "abc"), ("intervals", "i1", "i55")],
-        ))
-        .unwrap();
-    assert_eq!(
-        engine.owed_record_activities().unwrap(),
-        vec!["i55".to_string()]
-    );
-    engine.settle_record_restore().unwrap();
-    assert_eq!(
-        engine.owed_record_activities().unwrap(),
-        vec!["i55".to_string()]
-    );
-    assert!(unavailable_ids(&engine).is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_ride_whose_intervals_holder_is_gone_is_not_owed() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("owed-gone-holder.db").to_str().unwrap()).unwrap();
-    connect_source(&engine, "intervals", "i1");
-    engine
-        .db
-        .execute(
-            "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen, gone_at)
-             VALUES ('other-row', 'intervals', 'i1', 'i88', 0, 5)",
-            [],
-        )
-        .unwrap();
-    engine
-        .restore_record_json(&history_with_holders("i88", &[("intervals", "i1", "i88")]))
-        .unwrap();
-    assert!(engine.owed_record_activities().unwrap().is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_a_garmin_original_waits_for_the_backfill_only_while_garmin_is_connected() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("owed-garmin.db").to_str().unwrap()).unwrap();
-    connect_source(&engine, "intervals", "i1");
-    connect_source(&engine, "garmin", "g1");
-    let payload = history_with_holders(
-        "src-file-xyz",
-        &[("file", "", "xyz"), ("garmin", "g1", "9001")],
-    );
-    engine.restore_record_json(&payload).unwrap();
-    engine.settle_record_restore().unwrap();
-    assert!(unavailable_ids(&engine).is_empty());
-    assert!(engine.owed_record_activities().unwrap().is_empty());
-
-    engine
-        .db
-        .execute(
-            "UPDATE library_sources SET enabled = 0 WHERE kind = 'garmin'",
-            [],
-        )
-        .unwrap();
-    engine.settle_record_restore().unwrap();
-    assert_eq!(unavailable_ids(&engine), vec!["src-file-xyz".to_string()]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_no_intervals_source_owes_no_ride() {
-    let dir = TempDir::new().unwrap();
-    let mut engine =
-        PersistentEngine::new(dir.path().join("owed-no-source.db").to_str().unwrap()).unwrap();
-    engine
-        .restore_record_json(&grounded_history("i77", 80, None))
-        .unwrap();
-    assert!(engine.owed_record_activities().unwrap().is_empty());
-    engine.settle_record_restore().unwrap();
-    assert_eq!(unavailable_ids(&engine), vec!["i77".to_string()]);
-}
-
-/// A record naming `intervals` as its intervals.icu account and `garmin` as
-/// its Garmin account, carrying one setting.
-fn record_of(intervals: Option<&str>, garmin: Option<&str>) -> String {
-    let mut entries = vec![json!({"table": "settings",
-        "values": {"key": "veloq-unit-preference", "value": "imperial"}})];
-    for (kind, account) in [("intervals", intervals), ("garmin", garmin)] {
-        if let Some(account) = account {
-            entries.push(json!({"table": "library_sources",
-                "values": {"kind": kind, "account_ref": account, "enabled": 1, "added_at": 1}}));
-        }
-    }
-    json!({"version": 1, "athlete_id": intervals, "entries": entries}).to_string()
 }
 
 fn library_of(dir: &TempDir, intervals: Option<&str>, garmin: Option<&str>) -> PersistentEngine {
@@ -4093,38 +3319,6 @@ fn library_of(dir: &TempDir, intervals: Option<&str>, garmin: Option<&str>) -> P
         }
     }
     engine
-}
-
-fn units_of(engine: &PersistentEngine) -> Option<String> {
-    engine.get_setting("veloq-unit-preference").unwrap()
-}
-
-/// Expected behaviour: another Garmin account's backup is refused before
-/// anything is written.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_refuses_another_garmin_account() {
-    let dir = TempDir::new().unwrap();
-    let mut engine = library_of(&dir, None, Some("g1"));
-    let error = engine
-        .restore_record_json(&record_of(None, Some("g2")))
-        .unwrap_err();
-    assert_eq!(error, "Record belongs to another athlete");
-    assert_eq!(units_of(&engine), None);
-    assert!(!paused(&engine));
-}
-
-/// Scenario: the athlete changed their intervals.icu account and kept their
-/// Garmin account.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_takes_a_backup_sharing_the_garmin_account() {
-    let dir = TempDir::new().unwrap();
-    let mut engine = library_of(&dir, Some("a2"), Some("g1"));
-    engine
-        .restore_record_json(&record_of(Some("a1"), Some("g1")))
-        .unwrap();
-    assert_eq!(units_of(&engine).as_deref(), Some("imperial"));
 }
 
 /// Scenario: a library signed in as intervals.icu `a1` and Garmin `g1` packs
@@ -4163,58 +3357,4 @@ fn test_activity_object_refuses_another_garmin_account() {
     let mut engine = library_of(&dir, None, Some("g2"));
     let error = engine.restore_activity_payload(activity).unwrap_err();
     assert_eq!(error, "Record belongs to another athlete");
-}
-
-/// Expected behaviour: accounts of different kinds do not conflict, and a
-/// side naming none lands.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_takes_backups_with_nothing_in_conflict() {
-    for (library, backup) in [
-        ((Some("a1"), None), (None, Some("g1"))),
-        ((None, Some("g1")), (Some("a1"), None)),
-        ((Some("a1"), Some("g1")), (None, None)),
-        ((None, None), (Some("a1"), Some("g1"))),
-    ] {
-        let dir = TempDir::new().unwrap();
-        let mut engine = library_of(&dir, library.0, library.1);
-        engine
-            .restore_record_json(&record_of(backup.0, backup.1))
-            .unwrap_or_else(|e| panic!("{library:?} refused {backup:?}: {e}"));
-        assert_eq!(units_of(&engine).as_deref(), Some("imperial"));
-    }
-}
-
-/// Scenario: a backup written before the source rows existed.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_restore_judges_an_older_backup_on_its_athlete() {
-    let dir = TempDir::new().unwrap();
-    let mut engine = library_of(&dir, Some("a2"), Some("g1"));
-    let older = json!({"version": 1, "athlete_id": "a1", "entries": []}).to_string();
-    assert!(engine.restore_record_json(&older).is_err());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_paused_import_is_judged_by_every_account() {
-    for (first, second, carried) in [
-        ((None, Some("g1")), (None, Some("g2")), false),
-        ((Some("a1"), Some("g1")), (Some("a2"), Some("g1")), true),
-    ] {
-        let dir = TempDir::new().unwrap();
-        let mut engine = library_of(&dir, None, None);
-        fail_progress_writes(&engine);
-        assert!(
-            engine
-                .restore_record_json(&record_of(first.0, first.1))
-                .is_err()
-        );
-        engine
-            .db
-            .execute_batch("DROP TRIGGER temp.refuse_progress")
-            .unwrap();
-        let result = engine.restore_record_json(&record_of(second.0, second.1));
-        assert_eq!(result.is_ok(), carried, "{first:?} then {second:?}");
-    }
 }

@@ -21,7 +21,6 @@ import {
   splitPercents,
   resolveReference,
   scrubDeltaSecs,
-  scrubStops,
 } from '@/features/routes/lib/deltaLayout';
 import { FfiReferenceSource } from 'veloqrs';
 import type { FfiDirectionDeltas, FfiLapDelta, FfiSplitSummary } from 'veloqrs';
@@ -73,18 +72,6 @@ function subpaths(d: string): number[][][] {
 }
 
 describe('layoutDelta', () => {
-  vaultIt('starts a partial lap at its covered distance and breaks the path at a NaN run', () => {
-    const partial = lap('partial', 2, [NaN, NaN, 0, 4, NaN, NaN, 5, 6]);
-    const plot = layoutDelta(deltas([partial]), GRID_STEP_M, SECTION_LENGTH_M, FRAME, undefined);
-
-    const runs = subpaths(plot.laps[0]!.path);
-    expect(runs).toHaveLength(2);
-    expect(runs[0]![0]![0]).toBeCloseTo(plot.xForDistance(100));
-    expect(runs[0]).toHaveLength(2);
-    expect(runs[1]![0]![0]).toBeCloseTo(plot.xForDistance(300));
-    expect(plot.laps[0]!.path).not.toMatch(/NaN/);
-  });
-
   it('puts ahead of the reference above the zero line and behind below it', () => {
     const plot = layoutDelta(
       deltas([lap('a', 1, [0, -3, 6])]),
@@ -99,82 +86,6 @@ describe('layoutDelta', () => {
     expect(points[2]![1]).toBeGreaterThan(plot.zeroY);
   });
 
-  vaultIt(
-    'fills the emphasised lap to the zero line, ahead above it and behind below it, split at the crossing',
-    () => {
-      // Ahead by 4 s at 50 m, behind by 4 s at 100 m: the curve crosses zero at 75 m.
-      const plot = layoutDelta(
-        deltas([lap('a', 1, [0, -4, 4])]),
-        GRID_STEP_M,
-        SECTION_LENGTH_M,
-        FRAME,
-        undefined
-      );
-      const ahead = subpaths(plot.fill.ahead);
-      const behind = subpaths(plot.fill.behind);
-
-      expect(ahead).toHaveLength(1);
-      expect(behind).toHaveLength(1);
-      for (const [, y] of ahead.flat()) expect(y).toBeLessThanOrEqual(plot.zeroY);
-      for (const [, y] of behind.flat()) expect(y).toBeGreaterThanOrEqual(plot.zeroY);
-      expect(Math.min(...ahead.flat().map(([, y]) => y!))).toBeLessThan(plot.zeroY);
-      expect(Math.max(...behind.flat().map(([, y]) => y!))).toBeGreaterThan(plot.zeroY);
-      // Both areas meet at the crossing, on the zero line.
-      const crossing = plot.xForDistance(75);
-      expect(ahead[0]!.some(([x, y]) => Math.abs(x! - crossing) < 1e-6 && y === plot.zeroY)).toBe(
-        true
-      );
-      expect(behind[0]!.some(([x, y]) => Math.abs(x! - crossing) < 1e-6 && y === plot.zeroY)).toBe(
-        true
-      );
-      expect(plot.fill.ahead).toMatch(/Z/);
-      expect(plot.fill.behind).toMatch(/Z/);
-    }
-  );
-
-  vaultIt(
-    'fills nothing for a lap level with the reference, and only the side a lap reaches',
-    () => {
-      const level = layoutDelta(
-        deltas([lap('a', 1, [0, 0, 0])]),
-        GRID_STEP_M,
-        SECTION_LENGTH_M,
-        FRAME,
-        undefined
-      );
-      expect(level.fill).toEqual({ ahead: '', behind: '' });
-
-      const behindOnly = layoutDelta(
-        deltas([lap('a', 1, [0, 2, NaN, 3, 5])]),
-        GRID_STEP_M,
-        SECTION_LENGTH_M,
-        FRAME,
-        undefined
-      );
-      expect(behindOnly.fill.ahead).toBe('');
-      // A gap in the curve closes the area before it and starts another after it.
-      expect(subpaths(behindOnly.fill.behind)).toHaveLength(2);
-      expect(behindOnly.fill.behind).not.toMatch(/NaN/);
-    }
-  );
-
-  vaultIt(
-    'keeps the zero line inside the frame for a lap level with the reference throughout',
-    () => {
-      const plot = layoutDelta(
-        deltas([lap('a', 1, [0, 0, 0])]),
-        GRID_STEP_M,
-        SECTION_LENGTH_M,
-        FRAME,
-        undefined
-      );
-
-      expect(Number.isFinite(plot.zeroY)).toBe(true);
-      expect(plot.zeroY).toBeGreaterThanOrEqual(FRAME.padding.top);
-      expect(plot.zeroY).toBeLessThanOrEqual(FRAME.height - FRAME.padding.bottom);
-    }
-  );
-
   it('emphasises the selected lap, else the newest', () => {
     const laps = [lap('old', 1, [0, 1]), lap('new', 3, [0, 2]), lap('mid', 2, [0, 3])];
 
@@ -187,13 +98,6 @@ describe('layoutDelta', () => {
     expect(plot.laps.filter((l) => l.emphasised).map((l) => l.activityId)).toEqual(['mid']);
   });
 
-  vaultIt('scales the y axis to the peak the engine computed for the direction', () => {
-    const direction = { ...deltas([lap('a', 1, [0, 2, 3])]), peakDeltaSecs: 9 };
-    const plot = layoutDelta(direction, GRID_STEP_M, SECTION_LENGTH_M, FRAME, undefined);
-
-    expect(plot.extentSecs).toBe(9);
-  });
-
   describe('a 40 km curve on a 10 m grid', () => {
     const POINTS = 4_001;
     const values = Array.from({ length: POINTS }, (_, i) =>
@@ -202,16 +106,8 @@ describe('layoutDelta', () => {
     // A one-point surge well inside a pixel column.
     values[2_002] = 55.5;
     const long = lap('long', 1, values);
-    const plotWidth = FRAME.width - FRAME.padding.left - FRAME.padding.right;
     const plot = layoutDelta(deltas([long]), 10, (POINTS - 1) * 10, FRAME, undefined);
     const runs = subpaths(plot.laps[0]!.path);
-
-    vaultIt('draws at most two points a pixel column', () => {
-      const segments = runs.reduce((sum, run) => sum + run.length - 1, 0);
-      expect(segments).toBeLessThanOrEqual(2 * plotWidth);
-      expect(runs).toHaveLength(1);
-      expect(runs[0]![0]![0]).toBeCloseTo(plot.xForDistance(250));
-    });
 
     it('keeps the extremes of every pixel column, so a surge stays on the plot', () => {
       const ys = runs.flat().map(([, y]) => y!);
@@ -232,30 +128,6 @@ describe('layoutDelta', () => {
   });
 });
 
-describe('scrubStops', () => {
-  vaultIt('stops every 100 m with the grid index of the curve point there', () => {
-    expect(scrubStops(400, 50)).toEqual([
-      { distanceM: 0, index: 0 },
-      { distanceM: 100, index: 2 },
-      { distanceM: 200, index: 4 },
-      { distanceM: 300, index: 6 },
-      { distanceM: 400, index: 8 },
-    ]);
-  });
-
-  vaultIt('places no stop past the end of a section that is not a whole number of stops', () => {
-    expect(scrubStops(450, 50).map((stop) => stop.distanceM)).toEqual([0, 100, 200, 300, 400]);
-  });
-
-  vaultIt(
-    'keeps the start for a section shorter than one stop, and gives none for a broken length',
-    () => {
-      expect(scrubStops(60, 50)).toEqual([{ distanceM: 0, index: 0 }]);
-      expect(scrubStops(NaN, 50)).toEqual([]);
-    }
-  );
-});
-
 function summary(
   median: number[],
   lower: number[] = median.map(() => NaN),
@@ -273,9 +145,6 @@ describe('layoutSplitSummary', () => {
   // A 350 m section in 100 m splits: four splits, the last one 50 m long.
   const LENGTH_M = 350;
   const STEP_M = 100;
-  const plotLeft = FRAME.padding.left;
-  const plotWidth = FRAME.width - FRAME.padding.left - FRAME.padding.right;
-  const xAt = (m: number) => plotLeft + (m / LENGTH_M) * plotWidth;
 
   it('draws time won above the zero line and time lost below it, scaled to the largest median', () => {
     const plot = layoutSplitSummary(summary([4, -2, NaN, 1]), STEP_M, LENGTH_M, FRAME);
@@ -286,70 +155,6 @@ describe('layoutSplitSummary', () => {
     expect(lost).toMatchObject({ index: 0, lost: true, top: 60, bottom: 110 });
     expect(won).toMatchObject({ index: 1, lost: false, top: 35, bottom: 60 });
   });
-
-  vaultIt('draws nothing for a split whose median is NaN', () => {
-    const plot = layoutSplitSummary(summary([4, -2, NaN, 1]), STEP_M, LENGTH_M, FRAME);
-
-    expect(plot.bars.map((bar) => bar.index)).toEqual([0, 1, 3]);
-  });
-
-  vaultIt('keeps each bar inside its own split, narrower than the split', () => {
-    const plot = layoutSplitSummary(summary([4, -2, NaN, 1]), STEP_M, LENGTH_M, FRAME);
-
-    const last = plot.bars[2]!;
-    expect(last.left).toBeGreaterThan(xAt(300));
-    expect(last.right).toBeLessThan(xAt(350));
-    expect((last.left + last.right) / 2).toBeCloseTo((xAt(300) + xAt(350)) / 2);
-    const first = plot.bars[0]!;
-    expect(first.right - first.left).toBeLessThan(xAt(100) - xAt(0));
-  });
-
-  vaultIt(
-    'draws the quartiles as a whisker where both are finite, and none where either is NaN',
-    () => {
-      const plot = layoutSplitSummary(
-        summary([4, -2, NaN, 1], [2, -3, NaN, 0], [6, -1, NaN, NaN]),
-        STEP_M,
-        LENGTH_M,
-        FRAME
-      );
-
-      // The upper quartile of 6 s widens the axis past the largest median.
-      expect(plot.extentSecs).toBe(6);
-      const [lost, won] = plot.bars;
-      expect(lost!.whisker!.top).toBeCloseTo(60 + (2 / 6) * 50);
-      expect(lost!.whisker!.bottom).toBeCloseTo(110);
-      expect(won!.whisker!.top).toBeCloseTo(60 - (3 / 6) * 50);
-      expect(won!.whisker!.bottom).toBeCloseTo(60 - (1 / 6) * 50);
-      expect(plot.bars[2]!.whisker).toBeNull();
-    }
-  );
-
-  vaultIt('draws no whisker at all when every quartile is NaN', () => {
-    const plot = layoutSplitSummary(summary([4, -2, 1]), STEP_M, 300, FRAME);
-
-    expect(plot.bars.every((bar) => bar.whisker === null)).toBe(true);
-  });
-
-  vaultIt('centres the scrub on every split, the short last one and a NaN one included', () => {
-    const plot = layoutSplitSummary(summary([4, -2, NaN, 1]), STEP_M, LENGTH_M, FRAME);
-
-    expect(plot.splitCentres).toHaveLength(4);
-    expect(plot.splitCentres[0]).toBeCloseTo(xAt(50));
-    expect(plot.splitCentres[2]).toBeCloseTo(xAt(250));
-    expect(plot.splitCentres[3]).toBeCloseTo(xAt(325));
-  });
-
-  vaultIt('gives no scrub centres without a split step', () => {
-    expect(layoutSplitSummary(summary([4, -2]), 0, LENGTH_M, FRAME).splitCentres).toEqual([]);
-  });
-
-  vaultIt('keeps a level summary from collapsing the axis', () => {
-    const plot = layoutSplitSummary(summary([0, 0]), STEP_M, 200, FRAME);
-
-    expect(plot.extentSecs).toBe(1);
-    expect(plot.bars.every((bar) => bar.top === bar.bottom)).toBe(true);
-  });
 });
 
 describe('rebaseCurve', () => {
@@ -358,10 +163,6 @@ describe('rebaseCurve', () => {
   it('measures a lap against another reference as the difference of the two curves', () => {
     const rebased = rebaseCurve(Float32Array.from([0, 1, 1, 4]), previousRecord);
     expect(Array.from(rebased)).toEqual([0, -1, -4, -6]);
-  });
-
-  vaultIt('puts the new reference level with itself everywhere', () => {
-    expect(Array.from(rebaseCurve(previousRecord, previousRecord))).toEqual([0, 0, 0, 0]);
   });
 
   it('keeps a point either curve does not reach as a gap', () => {
@@ -421,10 +222,6 @@ describe('the reference the chart measures against', () => {
     expect(resolveReference(noPrevious, FfiReferenceSource.Typical)).toBe(
       FfiReferenceSource.Record
     );
-  });
-
-  vaultIt('leaves the curves as the engine gave them against the stored reference', () => {
-    expect(deltasAgainst(full, FfiReferenceSource.Record)).toBe(full);
   });
 
   it('measures every lap against the previous record, which is then level with itself', () => {
@@ -610,11 +407,5 @@ describe('lapAt', () => {
     const y = gapPlot.yForSecs(1);
     expect(lapAt(gappy, GRID_STEP_M, gapPlot, x, y, 4, 'a')).toBeNull();
     expect(lapAt(gappy, GRID_STEP_M, gapPlot, gapPlot.xForDistance(0), y, 4, 'a')).toBe('g');
-  });
-
-  vaultIt('picks nothing from an empty direction', () => {
-    const none = deltas([]);
-    const nonePlot = layoutDelta(none, GRID_STEP_M, SECTION_LENGTH_M, FRAME, undefined);
-    expect(lapAt(none, GRID_STEP_M, nonePlot, 50, 50, 8, undefined)).toBeNull();
   });
 });

@@ -8,8 +8,6 @@
  * mid-sync.
  */
 
-import type { SyncProgress } from '@/features/routes/hooks/useRouteSyncProgress';
-
 /**
  * Whether the GPS sync has stopped for good since the reset that set the
  * latch. `activityCount` is the library's, null until the engine answers, and
@@ -19,7 +17,7 @@ import type { SyncProgress } from '@/features/routes/hooks/useRouteSyncProgress'
  * nothing about the new state.
  */
 export function syncSettledForExpansion(
-  progress: Pick<SyncProgress, 'status' | 'generation'>,
+  progress: { status: string; generation?: number | undefined },
   activityCount: number | null,
   lockGeneration: number
 ): boolean {

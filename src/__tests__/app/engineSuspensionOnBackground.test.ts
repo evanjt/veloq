@@ -12,7 +12,7 @@
  */
 import { AppState, Platform } from 'react-native';
 
-import { handleAppBackground } from '@/shared/app/appBackground';
+import { handleAppBackground } from '@/composition/appBackground';
 import { withEngineForWake } from '@/shared/native/engineSuspension';
 
 const mockCalls: string[] = [];

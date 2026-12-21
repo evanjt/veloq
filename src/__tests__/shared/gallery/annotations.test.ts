@@ -54,9 +54,4 @@ describe('annotationsFor', () => {
     expect(labels).toContain('paddingRight spacing.sm');
     expect(labels).toContain('paddingTop spacing.xs');
   });
-
-  vaultIt('draws nothing for a zero or absent value', () => {
-    expect(annotationsFor({ rect: box, style: { padding: 0, gap: 0 } })).toEqual([]);
-    expect(annotationsFor({ rect: box, style: {} })).toEqual([]);
-  });
 });

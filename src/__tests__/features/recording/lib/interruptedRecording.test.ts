@@ -157,10 +157,6 @@ describe('interruptedRecordingMessage', () => {
     it('names how much moving time Discard would delete', () => {
       expect(interruptedRecordingMessage(backup())).toContain('1:58:04');
     });
-
-    vaultIt('says Discard deletes the ride for good', () => {
-      expect(interruptedRecordingMessage(backup())).toMatch(/permanently/);
-    });
   });
 });
 

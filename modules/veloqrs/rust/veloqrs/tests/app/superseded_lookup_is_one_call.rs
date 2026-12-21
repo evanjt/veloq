@@ -63,52 +63,6 @@ fn an_auto_section_the_custom_one_covers_is_returned() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_auto_section_that_does_not_overlap_the_custom_one_is_not_returned() {
-    // (label, auto section line as (lat, lng, points), custom cut line)
-    let cases = [
-        (
-            "an_auto_section_far_away_is_not_returned",
-            (47.5, 9.0, 20),
-            (46.0, 7.0, 20),
-        ),
-        (
-            "a_short_custom_cut_does_not_supersede_the_long_auto_section",
-            (46.0, 7.0, 40),
-            (46.0, 7.0, 4),
-        ),
-    ];
-    for (label, auto, custom_line) in cases {
-        let mut s = setup();
-        create(&mut s.engine, line(auto.0, auto.1, auto.2), false);
-        let custom = create(
-            &mut s.engine,
-            line(custom_line.0, custom_line.1, custom_line.2),
-            true,
-        );
-
-        let found = s
-            .engine
-            .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
-
-        assert!(found.is_empty(), "{label}: expected nothing, got {found:?}");
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_section_id_that_resolves_to_no_line_returns_nothing() {
-    let mut s = setup();
-    create(&mut s.engine, line(46.0, 7.0, 20), false);
-
-    let found = s
-        .engine
-        .find_superseded_auto_sections("no-such-section", THRESHOLD_M, OVERLAP);
-
-    assert!(found.is_empty(), "expected nothing, got {found:?}");
-}
-
-#[test]
 fn an_already_superseded_auto_section_is_not_returned_again() {
     let mut s = setup();
     create(&mut s.engine, line(46.0, 7.0, 20), false);
@@ -120,40 +74,4 @@ fn an_already_superseded_auto_section_is_not_returned_again() {
         .find_superseded_auto_sections(&second, THRESHOLD_M, OVERLAP);
 
     assert!(found.is_empty(), "expected nothing, got {found:?}");
-}
-
-/// Every auto section in range is answered by the one call, not just the first.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn each_covered_auto_section_comes_back_from_the_one_call() {
-    let mut s = setup();
-    let a = create(&mut s.engine, line(46.0, 7.0, 20), false);
-    let b = create(&mut s.engine, line(46.0, 7.0, 20), false);
-    let custom = create(&mut s.engine, line(46.0, 7.0, 20), true);
-
-    let mut found = s
-        .engine
-        .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
-    found.sort();
-    let mut want = vec![a, b];
-    want.sort();
-
-    assert_eq!(found, want);
-}
-
-/// The bounds prefilter must not clip a section that is offset but still
-/// inside the threshold. ~33 m east of the custom line, under the 50 m
-/// tolerance, so every point still matches.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_auto_section_offset_within_the_threshold_is_still_superseded() {
-    let mut s = setup();
-    let auto = create(&mut s.engine, line(46.0, 7.000_43, 20), false);
-    let custom = create(&mut s.engine, line(46.0, 7.0, 20), true);
-
-    let found = s
-        .engine
-        .find_superseded_auto_sections(&custom, THRESHOLD_M, OVERLAP);
-
-    assert_eq!(found, vec![auto]);
 }

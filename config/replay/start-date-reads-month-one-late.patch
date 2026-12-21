@@ -1,0 +1,15 @@
+# bug: a zoneless start date is stamped one month late
+# catches: npx jest --config config/jest.config.js src/__tests__/shared/time
+
+diff --git a/src/shared/time/startDate.ts b/src/shared/time/startDate.ts
+--- a/src/shared/time/startDate.ts
++++ b/src/shared/time/startDate.ts
+@@ -18,7 +18,7 @@
+   const [, year, month, day, hour, minute, second] = m;
+   const ms = Date.UTC(
+     Number(year),
+-    Number(month) - 1,
++    Number(month),
+     Number(day),
+     Number(hour),
+     Number(minute),

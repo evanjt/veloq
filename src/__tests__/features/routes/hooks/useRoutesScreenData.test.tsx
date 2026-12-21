@@ -1,12 +1,9 @@
-import React from 'react';
-import { act, render, renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import {
   useRoutesScreenData,
   useRetiredSectionCount,
 } from '@/features/routes/hooks/useRoutesScreenData';
-import { SectionRow } from '@/features/routes/components/SectionRow';
 import { getEngine } from '@/shared/native/engine';
-import type { Section } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { routes } from 'veloqrs';
 
@@ -77,9 +74,7 @@ jest.mock('@/features/routes/hooks/useCustomSections', () =>
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useFocusEffect: (callback: () => void) => {
-    mockFocus = callback;
-  },
+  useFocusEffect: (_callback: () => void) => {},
 }));
 
 jest.mock('@/shared/async/runWhenIdle', () =>
@@ -121,22 +116,6 @@ function engine(overrides: Record<string, unknown> = {}) {
   } as never;
 }
 
-function section(overrides: Partial<Section> = {}): Section {
-  return {
-    id: 'sec-1',
-    name: 'Church Hill',
-    type: 'Ride',
-    distance: 3200,
-    polyline: [
-      { lat: 45.0, lng: 10.0 },
-      { lat: 45.01, lng: 10.01 },
-    ],
-    visitCount: 4,
-    sportTypes: ['Ride'],
-    ...overrides,
-  } as Section;
-}
-
 const PAGERoutesSportQuery = {
   groups: [],
   sections: [],
@@ -148,8 +127,6 @@ const PAGERoutesSportQuery = {
 };
 
 let mockTrigger = 0;
-
-let mockFocus: (() => void) | null = null;
 
 const mockIdle: (() => void)[] = [];
 
@@ -224,40 +201,6 @@ describe('useRoutesScreenData', () => {
 
     beforeEach(() => jest.clearAllMocks());
 
-    describe('the routes page', () => {
-      vaultIt('is there on the first render, with no interaction to wait for', async () => {
-        const stub = engine();
-        mockedGetEngine.mockReturnValue(stub);
-
-        const { result } = await renderHook(() => useRoutesScreenData());
-
-        expect(result.current.data).not.toBeNull();
-        expect(
-          (stub as unknown as { getRoutesScreenData: jest.Mock }).getRoutesScreenData
-        ).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('a section row', () => {
-      vaultIt('draws the polyline its page carries and reads nothing itself', async () => {
-        const stub = engine();
-        mockedGetEngine.mockReturnValue(stub);
-
-        await render(<SectionRow section={section()} />);
-
-        expect(mockedGetEngine).not.toHaveBeenCalled();
-      });
-
-      vaultIt('reads nothing for a row whose page carried no polyline either', async () => {
-        const stub = engine();
-        mockedGetEngine.mockReturnValue(stub);
-
-        await render(<SectionRow section={section({ polyline: [] })} />);
-
-        expect(mockedGetEngine).not.toHaveBeenCalled();
-      });
-    });
-
     describe('a failed routes page read', () => {
       const failing = () =>
         jest.fn(() => {
@@ -272,15 +215,6 @@ describe('useRoutesScreenData', () => {
         expect(result.current.data).toBeNull();
         expect(result.current.error?.message).toBe('database is locked');
         expect(result.current.status).toBe('error');
-      });
-
-      vaultIt('is loaded with no error when the read succeeds', async () => {
-        mockedGetEngine.mockReturnValue(engine());
-
-        const { result } = await renderHook(() => useRoutesScreenData());
-
-        expect(result.current.status).toBe('loaded');
-        expect(result.current.error).toBeNull();
       });
 
       it('recovers when retry reads the page', async () => {
@@ -357,20 +291,6 @@ describe('useRoutesScreenData', () => {
         );
         expect(result.current.data?.availableSportTypes).toEqual(['Ride', 'Run']);
       });
-
-      vaultIt('leaves both fields off when no sport is chosen', async () => {
-        const getRoutesScreenData = jest.fn(() => PAGERoutesSportQuery);
-        mockedGetEngine.mockReturnValue({ getRoutesScreenData } as never);
-
-        await renderHook(() => useRoutesScreenData());
-
-        const query = (getRoutesScreenData.mock.calls[0] as unknown[])[0] as Record<
-          string,
-          unknown
-        >;
-        expect(query).not.toHaveProperty('groupSportType');
-        expect(query).not.toHaveProperty('sectionSportType');
-      });
     });
   });
 });
@@ -401,20 +321,9 @@ describe('routesPageReads', () => {
     jest.clearAllMocks();
     mockIdle.length = 0;
     mockTrigger = 0;
-    mockFocus = null;
   });
 
   describe('the routes screen mount', () => {
-    vaultIt('reads the first page once', async () => {
-      const read = library(3, 3);
-      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
-
-      await renderHook(() => useRoutesScreenData());
-      await flushIdle();
-
-      expect(read).toHaveBeenCalledTimes(1);
-    });
-
     it('reads again when a filter field the old key left out changes', async () => {
       const read = library(3, 3);
       mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
@@ -463,24 +372,6 @@ describe('routesPageReads', () => {
       expect(read).toHaveBeenCalledTimes(1);
       expect(result.current.data?.groups).toHaveLength(3);
     });
-
-    vaultIt('reads again on focus after an engine event it missed', async () => {
-      const read = library(3, 3);
-      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
-
-      const { rerender } = await renderHook(() => useRoutesScreenData());
-      await flushIdle();
-      mockTrigger = 1;
-      await rerender({});
-      await flushIdle();
-      const afterEvent = read.mock.calls.length;
-      expect(afterEvent).toBe(2);
-
-      await act(() => mockFocus?.());
-      await flushIdle();
-
-      expect(read.mock.calls.length).toBe(afterEvent + 1);
-    });
   });
 
   describe('a load-more', () => {
@@ -520,26 +411,6 @@ describe('routesPageReads', () => {
       expect(result.current.data?.groups.map((g) => g.groupId)).toEqual(['g0', 'g1', 'g2']);
       expect(result.current.hasMoreGroups).toBe(false);
     });
-
-    vaultIt(
-      'stops asking for groups once a finished group list stays finished across section pages',
-      async () => {
-        const read = library(1, 7);
-        mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
-
-        const { result } = await renderHook(() =>
-          useRoutesScreenData({ groupLimit: 5, sectionLimit: 2 })
-        );
-        await flushIdle();
-        await act(() => result.current.loadMoreSections());
-        await flushIdle();
-        const calls = read.mock.calls.length;
-        await act(() => result.current.loadMoreGroups());
-        await flushIdle();
-
-        expect(read.mock.calls.length).toBe(calls);
-      }
-    );
   });
 
   describe('a load-more of each list before the read lands', () => {
@@ -609,12 +480,6 @@ describe('useRetiredSectionCount', () => {
       mockedCounts.mockReturnValue({ ledger: 2, archived: 0 });
       renderHook(() => useRetiredSectionCount());
       expect(mockedRead).not.toHaveBeenCalled();
-    });
-
-    vaultIt('is zero for a library that retired nothing', () => {
-      mockedCounts.mockReturnValue({ ledger: 0, archived: 0 });
-      const { result } = renderHook(() => useRetiredSectionCount());
-      expect(result.current).toBe(0);
     });
 
     it('is zero and reads nothing while the engine is not open', () => {

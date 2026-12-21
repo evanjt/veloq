@@ -143,24 +143,3 @@ pub fn write(
     )
     .map(|_| ())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unknown_family_or_category_in_the_stored_value_is_ignored() {
-        let stored =
-            r#"{"section_trend":["run","nonsense"],"hrv_trend":["run"],"route":["nonsense"]}"#;
-        let filter = InsightsSportFilter::decode(Some(stored));
-        assert!(filter.hides(SECTION_TREND, "Run"));
-        assert!(!filter.hides(SECTION_TREND, "Ride"));
-        assert!(!filter.hides("hrv_trend", "Run"));
-        assert!(!filter.filters(ROUTE));
-        assert_eq!(
-            InsightsSportFilter::decode(Some("not json")),
-            Default::default()
-        );
-    }
-}

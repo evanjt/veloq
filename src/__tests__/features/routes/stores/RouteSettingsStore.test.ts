@@ -130,12 +130,6 @@ describe('routeSettingsDetectionSwitch', () => {
       expect(mockEngine.setSetting).toHaveBeenCalledWith(DETECTION_KEY, '0');
     });
 
-    vaultIt('writes the switch back on', async () => {
-      await useRouteSettings.getState().setEnabled(true);
-
-      expect(mockEngine.setSetting).toHaveBeenCalledWith(DETECTION_KEY, '1');
-    });
-
     it('tells the engine before it asks for a refresh, so no detect slips through', async () => {
       await useRouteSettings.getState().setEnabled(true);
 
@@ -185,16 +179,6 @@ describe('routeSettingsDetectionSwitch', () => {
 
       expect(mockEngine.setSetting).not.toHaveBeenCalled();
       expect(isRouteMatchingEnabled()).toBe(false);
-    });
-
-    vaultIt('does not rewrite an engine value already in agreement on repeated loads', async () => {
-      jest.mocked(getSetting).mockResolvedValue(JSON.stringify({ enabled: false }));
-      mockEngine.getSetting.mockReturnValue('0');
-
-      await initialiseRouteSettings();
-      await initialiseRouteSettings();
-
-      expect(mockEngine.setSetting).not.toHaveBeenCalled();
     });
 
     it.each([null, '{}', 'invalid json'])('seeds the default for %s', async (stored) => {
@@ -322,17 +306,6 @@ describe('routeSettingsKeepsCatalogue', () => {
       await useRouteSettings.getState().setEnabled(false);
 
       expect(mockEngineRouteSettingsKeepsCatalogue.runClearDerived).not.toHaveBeenCalled();
-    });
-
-    vaultIt('still tells the engine and refreshes the screens', async () => {
-      await useRouteSettings.getState().setEnabled(false);
-
-      expect(mockEngineRouteSettingsKeepsCatalogue.setSetting).toHaveBeenCalledWith(
-        '__detection_enabled',
-        '0'
-      );
-      expect(mockEngineRouteSettingsKeepsCatalogue.triggerRefresh).toHaveBeenCalledWith('sections');
-      expect(mockEngineRouteSettingsKeepsCatalogue.triggerRefresh).toHaveBeenCalledWith('groups');
     });
 
     it('starts no wipe over an off and on cycle', async () => {

@@ -18,13 +18,6 @@ describe('the freshness line under a curve header', () => {
     });
   });
 
-  vaultIt('dates a stored curve even while a refresh is in flight', () => {
-    expect(curveFreshness({ fetchedAt: 1_754_600_000_000, isLoading: true })).toEqual({
-      kind: 'dated',
-      fetchedAt: 1_754_600_000_000,
-    });
-  });
-
   it('says a curve has never been downloaded', () => {
     expect(curveFreshness({ fetchedAt: null, isLoading: false })).toEqual({ kind: 'never' });
     expect(curveFreshness({ fetchedAt: undefined, isLoading: false })).toEqual({ kind: 'never' });

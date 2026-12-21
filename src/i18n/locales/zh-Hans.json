@@ -5906,7 +5906,9 @@
         "planNotDone": "计划中没有已完成的内容，因此不能作为完成的训练。",
         "activityFile": "此文件是已记录的活动，不是训练。请将其作为活动导入。",
         "unmatchedNames": "没有匹配的动作：{{names}}。请在手机上导入此文件并进行选择。"
-      }
+      },
+      "wellnessDays": "健康数据天数：{{count}}",
+      "wellnessDaysAdded": "已添加的健康数据天数：{{count}}"
     },
     "export": {
       "title": "导出资料库",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "没有添加任何内容",
     "resultFeed": "在动态中查看",
     "copyFailures": "复制失败信息",
-    "noReason": "未记录原因"
+    "noReason": "未记录原因",
+    "wellnessDays_one": "{{count}} 天的健康数据",
+    "wellnessDays_other": "{{count}} 天的健康数据",
+    "resultWellnessDays_one": "已添加 {{count}} 天的健康数据",
+    "resultWellnessDays_other": "已添加 {{count}} 天的健康数据"
   },
   "filesSource": {
     "authLabel": "仅文件",

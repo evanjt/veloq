@@ -10,9 +10,10 @@
 import { BACKUP_INTERVAL_MS } from '@/features/recording/lib/constants';
 
 const mockSave = jest.fn<Promise<boolean>, [unknown]>();
+const mockBuild = jest.fn<{ startTime: number } | null, []>();
 
 jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
-  buildRecordingBackup: () => ({ startTime: 1 }),
+  buildRecordingBackup: () => mockBuild(),
   saveRecordingBackup: (backup: unknown) => mockSave(backup),
 }));
 
@@ -28,9 +29,19 @@ function loadRideBackup(): typeof import('@/features/recording/lib/rideBackup') 
 
 beforeEach(() => {
   mockSave.mockReset();
+  mockBuild.mockReset();
+  mockBuild.mockReturnValue({ startTime: 1 });
 });
 
 describe('ride backup throttle', () => {
+  it('writes nothing and reports no write when there is no ride to back up', async () => {
+    const { writeRideBackup } = loadRideBackup();
+    mockBuild.mockReturnValueOnce(null);
+
+    expect(await writeRideBackup(T0)).toBe(false);
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
   it('lets the next batch retry a write that failed', async () => {
     const { writeRideBackup, writeRideBackupIfDue } = loadRideBackup();
     mockSave.mockResolvedValueOnce(false).mockResolvedValueOnce(true);

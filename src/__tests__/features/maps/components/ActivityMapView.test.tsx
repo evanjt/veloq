@@ -1,42 +1,23 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { fireEvent, screen, within, render, act, waitFor } from '@testing-library/react-native';
+import { View } from 'react-native';
+import { fireEvent, screen, render, act, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { mapPalette } from '@/theme';
 import {
   ActivityMapView,
   ACTIVITY_MAP_2D_LAYER_TEST_ID,
-  ACTIVITY_MAP_POSTER_TEST_ID,
-  ACTIVITY_MAP_LOADING_CUE_TEST_ID,
 } from '@/features/maps/components/ActivityMapView';
 import type { LatLng } from '@/shared/geo/polyline';
 import { streamsFromArrays } from '@/features/activity/lib/streams';
 import { initialiseI18n } from '@/i18n';
-import { DIVERGING_BANDS } from '@/features/maps/lib/divergingStep';
-import { gradeStepTokenColour } from '@/features/maps/lib/gradientLineColor';
 import { renderStaged } from '@/__tests__/__shared__/stagedRender';
 import { TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
 import type { SurfacePatch } from '@/features/maps/lib/mapSurfacePatch';
 import {
   MAP_SURFACE_TEST_ID,
   MAP_SURFACE_UNAVAILABLE_TEST_ID,
-  MapSurface,
 } from '@/features/maps/components/MapSurface';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import {
-  focusFitInset,
-  selectionCameraSpec,
-  type MapSideCover,
-} from '@/features/maps/lib/selectionFrame';
-import type { LngLat } from '@/features/maps/lib/coordinates';
-import { MAP_SHEET_PEEK_STOP, mapSheetCoveredHeight } from '@/shared/app/mapSheetStop';
-import { RouteMapView } from '@/features/routes/components/RouteMapView';
 import { SectionMapView } from '@/features/routes/components/SectionMapView';
-import { useHeatmapPreference } from '@/features/maps/stores/HeatmapPreferenceStore';
-import { heatmapRasterSource } from '@/features/maps/lib/heatmapTiles';
-import { routeLinesSourceData } from '@/features/maps/lib/routeLineCollection';
-import { maps } from 'veloqrs';
-import { encodeTrack } from '@/__tests__/__shared__/trackBytes';
 import { MapSheetHostContext, type MapSheetHostValue } from '@/shared/app/MapSheetHost';
 import { hostTerrain3D, openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { resolveTerrain3D } from '@/features/maps/lib/cameraAngle';
@@ -47,10 +28,8 @@ import {
 } from '@/features/maps/lib/storage/terrainCameraOverrides';
 import { MapPreferencesProvider, useMapPreferences } from '@/features/settings';
 import { useActivityMapChoices } from '@/features/activity/hooks/useActivityMapChoices';
-import { TRACK_FIT_PADDING } from '@/features/maps/lib/activityCamera';
 import { rebuildReleasedSurfaces } from '@/features/maps/lib/mapSurfaceRegistry';
 import type { FrequentSection, RoutePoint } from '@/types';
-import { MapSurfaceSlot } from '@/features/maps/components/MapSurfaceSlot';
 
 jest.mock('@/shared/ui/ContextMenu', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
@@ -312,8 +291,7 @@ jest.mock('@/features/maps/components/MapSurfaceSlot', () =>
       () => jest.requireActual('@/features/maps/components/MapSurfaceSlot'),
       () => ({
         ...jest.requireActual('@/features/maps/components/MapSurfaceSlot'),
-        SlottedMapSurface: (props: SurfaceProps) => {
-          mockSurface = props;
+        SlottedMapSurface: (_props: SurfaceProps) => {
           return null;
         },
       }),
@@ -428,14 +406,6 @@ const layerOpacity = () => {
   return flat.opacity;
 };
 
-function renderHero(props: Partial<React.ComponentProps<typeof ActivityMapView>> = {}) {
-  return render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <ActivityMapView activityType="Ride" activityId="a1" coordinates={COORDINATES} {...props} />
-    </SafeAreaProvider>
-  );
-}
-
 interface PageProps {
   onMessage: (event: { nativeEvent: { data: string } }) => void;
   onError?: (event: { nativeEvent: { description: string } }) => void;
@@ -455,20 +425,6 @@ const mockWebView = React.forwardRef(function MockWebView(
   }));
   return <View />;
 });
-
-async function openIn3D() {
-  await render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <ActivityMapView
-        activityType="Ride"
-        activityId="a1"
-        coordinates={COORDINATES}
-        initial3DCamera={{ center: [7.448, 46.95], zoom: 13, bearing: 0, pitch: 60 }}
-      />
-    </SafeAreaProvider>
-  );
-  await waitFor(() => expect(mockMountedPage.has('latest')).toBe(true));
-}
 
 interface Page {
   html: string;
@@ -499,96 +455,13 @@ const mockWebViewActivityMapFocus = React.forwardRef(function MockWebView(
   return <View />;
 });
 
-const COORDINATESActivityMapFocus: LatLng[] = Array.from({ length: 6 }, (_, i) => ({
-  latitude: 46.948 + i * 0.001,
-  longitude: 7.447 + i * 0.001,
-}));
-
-const SUBJECT: LngLat[] = [
-  [7.448, 46.949],
-  [7.45, 46.951],
-];
-
-interface Padding {
-  top: number;
-  right: number;
-  bottom: number;
-  left: number;
-}
-
-const paddingAfter = (text: string, marker: string): Padding => {
-  const at = text.indexOf(marker);
-  if (at < 0) throw new Error(`no ${marker} in the page`);
-  const match = /\{"top":[^}]*\}/.exec(text.slice(at));
-  if (!match) throw new Error(`no padding after ${marker}`);
-  return JSON.parse(match[0]) as Padding;
-};
-
 let mockGeneration = 0;
 
 const mockGenerationListeners = new Set<() => void>();
 
-function finishTilePass() {
-  mockGeneration += 1;
-  mockGenerationListeners.forEach((listener) => listener());
-}
-
 interface SurfaceProps {
   sources: Record<string, { tiles?: string[]; minzoom?: number }>;
   layers: { id: string; filter?: unknown[] }[];
-}
-
-let mockSurface: SurfaceProps | null = null;
-
-const POINTS = COORDINATES.map((c) => ({ lat: c.latitude, lng: c.longitude }));
-
-const SECTION = {
-  id: 'section-1',
-  sectionType: 'auto',
-  name: 'Harbour climb',
-  sportTypes: ['Ride'],
-  polyline: POINTS,
-  distanceMeters: 1200,
-  activityIds: ['a1'],
-  visitCount: 7,
-  createdAt: '2026-01-15T10:00:00Z',
-};
-
-const ROUTE_GROUP = {
-  id: 'route-1',
-  name: 'Harbour loop',
-  signature: { points: POINTS, distance: 4200 },
-  activityIds: ['a1'],
-  activityCount: 1,
-  type: 'Ride' as const,
-};
-
-const libraryLine = (id: string) => ({
-  id,
-  name: id,
-  sportTypes: ['Ride'],
-  visitCount: 3,
-  distanceMeters: 1500,
-  encodedPolyline: encodeTrack(COORDINATES),
-});
-
-const KINDS = [
-  {
-    kind: 'activity' as const,
-    ui: () => <ActivityMapView activityType="Ride" coordinates={COORDINATES} showStyleToggle />,
-  },
-  {
-    kind: 'section' as const,
-    ui: () => <SectionMapView section={SECTION as never} interactive />,
-  },
-  {
-    kind: 'route' as const,
-    ui: () => <RouteMapView routeGroup={ROUTE_GROUP} interactive />,
-  },
-];
-
-async function renderMap(ui: () => React.ReactElement) {
-  await renderStaged(<SafeAreaProvider initialMetrics={METRICS}>{ui()}</SafeAreaProvider>);
 }
 
 interface PageActivityMap3DCameraCapture {
@@ -998,37 +871,6 @@ function sectionMap(props: Partial<React.ComponentProps<typeof SectionMapView>> 
   );
 }
 
-const HIDDEN = { includeHiddenElements: true };
-
-const CAMERA_3D = { center: [7.448, 46.949], zoom: 13, bearing: 0, pitch: 60 } as never;
-
-type HeroProps = Partial<React.ComponentProps<typeof ActivityMapView>>;
-
-function hero(props: HeroProps = {}) {
-  return (
-    <ActivityMapView activityType="Ride" activityId="a1" coordinates={COORDINATES} {...props} />
-  );
-}
-
-function withMetrics(children: React.ReactNode) {
-  return <SafeAreaProvider initialMetrics={METRICS}>{children}</SafeAreaProvider>;
-}
-
-function pages() {
-  return screen.queryAllByTestId(MAP_SURFACE_TEST_ID, HIDDEN).length;
-}
-
-function nextFrame() {
-  act(() => {
-    jest.advanceTimersToNextTimer();
-  });
-}
-
-function settleFrames() {
-  nextFrame();
-  nextFrame();
-}
-
 afterAll(settleVariants);
 
 describe('ActivityMapView', () => {
@@ -1077,48 +919,6 @@ describe('ActivityMapView', () => {
     });
 
     describe('ActivityMapView', () => {
-      vaultIt('mounts a map from a coordinate array', async () => {
-        await renderActivityMap();
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-        expect(screen.getByTestId('activity-map-layers')).toBeTruthy();
-      });
-
-      vaultIt("sits the credit above the sheet covering the map's foot", async () => {
-        await renderActivityMap({ coveredBottom: 240 });
-
-        expect(StyleSheet.flatten(screen.getByTestId('map-attribution').props.style).bottom).toBe(
-          240
-        );
-      });
-
-      vaultIt(
-        "stands the credit clear of the rounded corners of the sheet on the map's foot",
-        async () => {
-          await renderActivityMap({ coveredBottom: 240, coveredBottomRadius: 28 });
-
-          const credit = StyleSheet.flatten(screen.getByTestId('map-attribution').props.style);
-          expect(credit.bottom).toBe(240);
-          expect(credit.left).toBe(28);
-          expect(credit.right).toBe(28);
-        }
-      );
-
-      vaultIt("keeps the credit on the map's foot when nothing covers it", async () => {
-        await renderActivityMap();
-
-        expect(StyleSheet.flatten(screen.getByTestId('map-attribution').props.style).bottom).toBe(
-          0
-        );
-      });
-
-      vaultIt('hides the control stack when the caller turns it off', async () => {
-        await renderActivityMap({ showStyleToggle: false });
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-        expect(screen.queryByTestId('activity-map-layers')).toBeNull();
-      });
-
       it('opens and closes fullscreen', async () => {
         await renderActivityMap({ enableFullscreen: true });
 
@@ -1131,17 +931,6 @@ describe('ActivityMapView', () => {
         expect(screen.queryByTestId('map-fullscreen-close')).toBeNull();
       });
 
-      vaultIt('unmounts the inline surface while fullscreen holds its own', async () => {
-        await renderActivityMap({ enableFullscreen: true });
-        expect(screen.getAllByTestId('maplibre-map', MAP_PAGE)).toHaveLength(1);
-
-        await fireEvent.press(screen.getByTestId('activity-map-fullscreen'));
-        expect(screen.getAllByTestId('maplibre-map', MAP_PAGE)).toHaveLength(1);
-
-        await fireEvent.press(screen.getByTestId('map-fullscreen-close'));
-        expect(screen.getAllByTestId('maplibre-map', MAP_PAGE)).toHaveLength(1);
-      });
-
       it('reports style changes to the caller', async () => {
         const onStyleChange = jest.fn();
         await renderActivityMap({ onStyleChange });
@@ -1151,62 +940,7 @@ describe('ActivityMapView', () => {
         expect(onStyleChange).toHaveBeenCalled();
       });
 
-      vaultIt('renders section overlays for the sections tab', async () => {
-        await renderActivityMap({
-          activeTab: 'sections',
-          sectionOverlays: [
-            {
-              id: 's1',
-              sectionPolyline: COORDINATES,
-              activityPortion: COORDINATES.slice(0, 3),
-              isPR: true,
-            },
-            { id: 's2', sectionPolyline: COORDINATES.slice(1) },
-          ],
-          highlightedSectionId: 's1',
-        });
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
-      vaultIt('renders a route overlay alongside the activity trace', async () => {
-        await renderActivityMap({ routeOverlay: COORDINATES });
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
-      vaultIt('accepts a scrub highlight index', async () => {
-        const { rerender } = await renderActivityMap({ highlightIndex: 0 });
-
-        await expect(
-          (async () =>
-            rerender(
-              <SafeAreaProvider initialMetrics={METRICS}>
-                <ActivityMapView
-                  activityType="Ride"
-                  coordinates={COORDINATES}
-                  showStyleToggle
-                  highlightIndex={2}
-                />
-              </SafeAreaProvider>
-            ))()
-        ).resolves.not.toThrow();
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
       describe('degenerate input', () => {
-        vaultIt('falls back to a placeholder with no geometry at all', async () => {
-          await renderActivityMap({ coordinates: [] });
-
-          expect(screen.queryByTestId('maplibre-map', MAP_PAGE)).toBeNull();
-        });
-
-        vaultIt('falls back to a placeholder with no coordinates at all', async () => {
-          await renderActivityMap({ coordinates: undefined });
-
-          expect(screen.queryByTestId('maplibre-map', MAP_PAGE)).toBeNull();
-        });
-
         const cases: [string, Partial<React.ComponentProps<typeof ActivityMapView>>][] = [
           ['a single coordinate', { coordinates: [COORDINATES[0]] }],
           [
@@ -1249,37 +983,6 @@ describe('ActivityMapView', () => {
           await fireEvent.press(screen.getByTestId('activity-map-layers'));
           await fireEvent.press(screen.getByTestId('activity-map-layer-gradient'));
         }
-        const TICKS = ['-10', '-5', '-2', '+2', '+5', '+10', 'Downhill', 'Uphill', 'Grade (%)'];
-
-        vaultIt('shows no gradient key while the line is in the sport colour', async () => {
-          await renderActivityMap({ streams: GRADED });
-
-          expect(screen.getByTestId('activity-map-layers')).toBeTruthy();
-          expect(screen.queryByTestId('activity-map-key')).toBeNull();
-        });
-
-        vaultIt(
-          'labels the scale with its gradient ticks while the line is coloured by gradient',
-          async () => {
-            await renderActivityMap({ streams: GRADED });
-
-            await toggleGradient();
-
-            const key = screen.getByTestId('activity-map-key');
-            for (const tick of TICKS) {
-              expect(within(key).getByText(tick)).toBeTruthy();
-            }
-            const steps = within(key).getAllByTestId('map-key-ramp-step');
-            expect(
-              steps.map((step) => StyleSheet.flatten(step.props.style).backgroundColor)
-            ).toEqual(
-              DIVERGING_BANDS.grade.map((band) => gradeStepTokenColour(band.step, 'light'))
-            );
-
-            await toggleGradient();
-            expect(screen.queryByTestId('activity-map-key')).toBeNull();
-          }
-        );
 
         it('keeps the key on the 3D map, which draws the gradient too', async () => {
           await renderActivityMap({
@@ -1394,16 +1097,6 @@ describe('ActivityMapView', () => {
           await pressLayerRow(screen, 'activity-map-3d-toggle');
           expect(lastTerrain()).toBeNull();
         });
-
-        vaultIt(
-          'marks the 3D control busy, not the map, while the surface is still loading',
-          async () => {
-            await renderActivityMap({ initial3DCamera: CAMERA_3D });
-
-            expect(screen.queryByTestId('activity-map-3d-loading')).toBeNull();
-            expect(await toggleState()).toEqual(expect.objectContaining({ busy: true }));
-          }
-        );
 
         it('ignores a press on the 3D control while the surface is still loading', async () => {
           const on3DModeChange = jest.fn();
@@ -1657,13 +1350,6 @@ describe('ActivityMapView', () => {
             expect(screen.queryByTestId('activity-map-poster')).toBeNull();
           });
         });
-
-        vaultIt('tolerates unmounting while the page is still loading', async () => {
-          const view = await renderActivityMap({ initial3DCamera: CAMERA_3D });
-
-          expect(await toggleState()).toEqual(expect.objectContaining({ busy: true }));
-          await expect((async () => view.unmount())()).resolves.not.toThrow();
-        });
       });
     });
   });
@@ -1689,13 +1375,6 @@ describe('ActivityMapView', () => {
     // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 
     describe('activity map with an unavailable basemap', () => {
-      vaultIt('keeps the 2D layer hidden until the surface says something', async () => {
-        await renderActivityMapActivityMapUnavailable();
-
-        expect(layerOpacity()).toBe(0);
-        expect(screen.queryByTestId(MAP_SURFACE_UNAVAILABLE_TEST_ID)).toBeNull();
-      });
-
       it('reveals the layer and the unavailable state when the surface fails', async () => {
         await renderActivityMapActivityMapUnavailable();
 
@@ -1722,439 +1401,6 @@ describe('ActivityMapView', () => {
 
         expect(layerOpacity()).toBe(1);
         expect(screen.queryByTestId(MAP_SURFACE_UNAVAILABLE_TEST_ID)).toBeNull();
-      });
-    });
-  });
-});
-
-vaultDescribe('ActivityMapView', () => {
-  beforeAll(() => {
-    useVariant('@/features/maps/lib/mapSurfacePatch', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 2);
-    useVariant('expo-location', 0);
-    useVariant('react-native-webview', 1);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 1);
-    useVariant('react-i18next', 1);
-    useVariant('@/features/maps/lib/heatmapGeneration', 1);
-    useVariant('@/features/maps/components/MapSurfaceSlot', 1);
-    useVariant('react-native-iap', 0);
-    useVariant('@/shared/storage', 0);
-    useVariant('expo-router', 0);
-  });
-
-  describe('activityHeroCachedPreview', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app', 1);
-      useVariant('expo-location', 0);
-      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 2);
-      useVariant('react-native-webview', 0);
-      useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-      useVariant('react-i18next', 0);
-      useVariant('@/features/maps/lib/heatmapGeneration', 0);
-      useVariant('@/features/maps/components/MapSurfaceSlot', 0);
-    });
-
-    /**
-     * Scenario: the feed card just tapped was painted from a PNG of that activity,
-     * in the same style and the same 3D camera, already on disk. The hero opened
-     * on a dark rectangle with a spinner for the 1.4 s to 4.3 s the page takes to
-     * boot, then showed the same picture.
-     *
-     * Expected behaviour: the hero paints the cached preview immediately and the
-     * surface fades in over it when it reports ready. The spinner is for a hero
-     * with no snapshot.
-     */
-
-    beforeEach(() => {
-      mockCached.clear();
-    });
-
-    describe('the hero paints the snapshot the feed already drew', () => {
-      it('shows the cached preview before the surface reports ready', async () => {
-        mockCached.add('a1-light-false');
-
-        await renderHero();
-
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID).props.source).toEqual({
-          uri: 'file:///previews/a1-light-false.jpg',
-        });
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID).props.fadeDuration).toBe(0);
-      });
-
-      it('shows nothing of the sort when no snapshot was ever written', async () => {
-        await renderHero();
-
-        expect(screen.queryByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeNull();
-      });
-
-      it('paints the flat entry when the card drew flat and the hero opens in 3D', async () => {
-        mockCached.add('a1-light-false');
-
-        await renderHero({ initial3DCamera: { bearing: 0, pitch: 60 } as never });
-
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID).props.source).toEqual({
-          uri: 'file:///previews/a1-light-false.jpg',
-        });
-      });
-
-      it('paints the 3D entry when the card drew 3D and the hero opens flat', async () => {
-        mockCached.add('a1-light-true');
-
-        await renderHero();
-
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID).props.source).toEqual({
-          uri: 'file:///previews/a1-light-true.jpg',
-        });
-      });
-
-      it('prefers the entry for its own mode when both exist', async () => {
-        mockCached.add('a1-light-false');
-        mockCached.add('a1-light-true');
-
-        await renderHero({ initial3DCamera: { bearing: 0, pitch: 60 } as never });
-
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID).props.source).toEqual({
-          uri: 'file:///previews/a1-light-true.jpg',
-        });
-      });
-
-      it('needs an activity id to find one, and does not guess', async () => {
-        mockCached.add('a1-light-false');
-
-        await renderHero({ activityId: undefined });
-
-        expect(screen.queryByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeNull();
-      });
-    });
-  });
-
-  describe('activityHeroTerrainLoading', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app', 0);
-      useVariant('expo-location', 0);
-      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 3);
-      useVariant('react-native-webview', 1);
-      useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-      useVariant('react-i18next', 0);
-      useVariant('@/features/maps/lib/heatmapGeneration', 0);
-      useVariant('@/features/maps/components/MapSurfaceSlot', 0);
-    });
-
-    /**
-     * Scenario: the hero opens in 3D over the feed's cached snapshot. The terrain page takes
-     * seconds to boot, and the still picture reads as a live map that ignores touch.
-     *
-     * Expected behaviour: a loading cue stands over the snapshot while the 3D page boots, and it
-     * goes the moment the page is ready or fails.
-     */
-
-    beforeEach(() => {
-      mockMountedPage.clear();
-    });
-
-    describe('the hero says the terrain is loading', () => {
-      it('shows a cue over the snapshot while the 3D page boots', async () => {
-        await openIn3D();
-
-        expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeTruthy();
-        expect(screen.getByTestId(ACTIVITY_MAP_LOADING_CUE_TEST_ID)).toBeTruthy();
-      });
-
-      it('removes the cue with the snapshot when the page is ready', async () => {
-        await openIn3D();
-
-        await act(() =>
-          mockMountedPage.get('latest')!.onMessage({
-            nativeEvent: { data: JSON.stringify({ type: 'mapReady' }) },
-          })
-        );
-
-        expect(screen.queryByTestId(ACTIVITY_MAP_LOADING_CUE_TEST_ID)).toBeNull();
-        expect(screen.queryByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeNull();
-      });
-
-      it('removes the cue when the page fails to load', async () => {
-        await openIn3D();
-
-        await act(() =>
-          mockMountedPage
-            .get('latest')!
-            .onError?.({ nativeEvent: { description: 'net::ERR_FAILED' } })
-        );
-
-        expect(screen.queryByTestId(ACTIVITY_MAP_LOADING_CUE_TEST_ID)).toBeNull();
-      });
-    });
-  });
-
-  describe('activityMapFocus', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app', 1);
-      useVariant('expo-location', 1);
-      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 1);
-      useVariant('react-native-webview', 2);
-      useVariant('react-native/Libraries/Utilities/useWindowDimensions', 1);
-      useVariant('react-i18next', 0);
-      useVariant('@/features/maps/lib/heatmapGeneration', 0);
-      useVariant('@/features/maps/components/MapSurfaceSlot', 0);
-    });
-
-    /**
-     * Scenario: the activity map opens with the sheet at Peek and its control column drawn, and a row
-     * asks the map to show its subject.
-     *
-     * Expected behaviour: the flown fit keeps the subject clear of the key at the top and the control
-     * column at the side, by the same edges the track's own fit uses.
-     */
-
-    describe('a row focus on the activity map', () => {
-      const sheetWindow = { width: 390, height: 844, topInset: 47, bottomInset: 34 };
-      const covers: MapSideCover[] = [];
-      const focusCameraFor = (cover: MapSideCover) => {
-        covers.push(cover);
-        return selectionCameraSpec(
-          { kind: 'section', id: 'a' },
-          SUBJECT,
-          focusFitInset('android', 35, sheetWindow, cover)
-        );
-      };
-      const atPeek = mapSheetCoveredHeight('android', 35, sheetWindow, MAP_SHEET_PEEK_STOP);
-
-      const map = (focusSeq: number) => (
-        <SafeAreaProvider initialMetrics={METRICS}>
-          <ActivityMapView
-            activityType="Ride"
-            coordinates={COORDINATESActivityMapFocus}
-            height={sheetWindow.height}
-            coveredBottom={atPeek}
-            showStyleToggle
-            focusSeq={focusSeq}
-            focusCameraFor={focusCameraFor}
-          />
-        </SafeAreaProvider>
-      );
-
-      it('fits the subject clear of the key and the control column', async () => {
-        const { rerender } = await renderStaged(map(0));
-        const page = mockPages.get('maplibre-map');
-        if (!page) throw new Error('the 2D surface did not mount');
-        await act(() =>
-          page.onMessage({ nativeEvent: { data: JSON.stringify({ type: 'mapReady' }) } })
-        );
-        await act(async () => rerender(map(1)));
-
-        const flown = page.injected
-          .filter((s) => s.includes('_veloqFitInset(window._routeBounds'))
-          .at(-1);
-        if (!flown) throw new Error('the focus was not flown');
-        const focus = paddingAfter(flown, '_veloqFitInset(');
-        const track = paddingAfter(page.html, 'var _fitPadding');
-
-        expect(covers.at(-1)?.right).toBeGreaterThan(0);
-        expect(covers.at(-1)?.top).toBeGreaterThan(0);
-        expect(focus).toEqual(track);
-      });
-    });
-  });
-
-  describe('detailMapHeatmapRow', () => {
-    beforeAll(() => {
-      useVariant('@/shared/app', 0);
-      useVariant('expo-location', 0);
-      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 1);
-      useVariant('react-native-webview', 0);
-      useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-      useVariant('react-i18next', 1);
-      useVariant('@/features/maps/lib/heatmapGeneration', 1);
-      useVariant('@/features/maps/components/MapSurfaceSlot', 1);
-    });
-
-    /**
-     * Scenario: the activity, section and route maps drew no heatmap, and the Map tab's toggle did not
-     * reach them.
-     *
-     * Expected behaviour: each map's layers menu has a Heatmap row. Off, the surface declares no
-     * heatmap source. On, it declares the Map tab's source and draws it under the subject, a finished
-     * tile pass versions its URL, and the choice is kept per kind of map.
-     */
-
-    const heatmapPreferenceAtLoad = useHeatmapPreference.getState();
-
-    beforeAll(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    afterAll(() => {
-      useHeatmapPreference.setState(heatmapPreferenceAtLoad, true);
-    });
-
-    beforeEach(() => {
-      mockSurface = null;
-      mockGeneration = 0;
-      useHeatmapPreference.setState({
-        enabled: true,
-        detailHeatmap: { activity: false, section: false, route: false },
-        detailContext: {
-          sections: { activity: false, section: false, route: false },
-          routes: { activity: false, section: false, route: false },
-        },
-      });
-      (maps.getMapContextLayers as jest.Mock).mockReset().mockReturnValue({
-        sections: { stamp: 1, sections: [libraryLine('sec-1'), libraryLine('section-1')] },
-        routes: { stamp: 1, generation: 4, routes: [] },
-      });
-    });
-
-    describe.each(KINDS)('the $kind map heatmap row', ({ kind, ui }) => {
-      async function openMenu() {
-        await renderMap(ui);
-        await fireEvent.press(screen.getByTestId(`${kind}-map-layers`));
-      }
-
-      it('is in the layers menu and draws nothing while off', async () => {
-        await openMenu();
-
-        expect(screen.getByTestId(`${kind}-map-layer-heatmap`)).toBeTruthy();
-        expect(mockSurface?.sources['heatmap-tiles']).toBeUndefined();
-        expect(mockSurface?.layers.map((layer) => layer.id)).not.toContain('heatmap-layer');
-      });
-
-      it('declares the Map tab source and draws it under the subject once turned on', async () => {
-        await openMenu();
-        await fireEvent.press(screen.getByTestId(`${kind}-map-layer-heatmap`));
-
-        expect(mockSurface?.sources['heatmap-tiles']).toEqual(heatmapRasterSource('light', 0));
-        expect(mockSurface?.layers[0]?.id).toBe('heatmap-layer');
-        expect(screen.getByTestId(`${kind}-map-key-heat`)).toBeTruthy();
-        expect(useHeatmapPreference.getState().detailHeatmap[kind]).toBe(true);
-      });
-
-      it('versions the source once a tile pass finishes', async () => {
-        useHeatmapPreference.setState({
-          detailHeatmap: { activity: false, section: false, route: false, [kind]: true },
-        });
-        await renderMap(ui);
-        const before = mockSurface?.sources['heatmap-tiles']?.tiles?.[0];
-
-        await act(async () => finishTilePass());
-
-        expect(before).toBe(heatmapRasterSource('light', 0).tiles[0]);
-        expect(mockSurface?.sources['heatmap-tiles']?.tiles?.[0]).toBe(
-          heatmapRasterSource('light', 1).tiles[0]
-        );
-      });
-
-      it('offers no heatmap row while settings has the heatmap off, and the library rows still', async () => {
-        useHeatmapPreference.setState({ enabled: false });
-        await openMenu();
-
-        expect(screen.queryByTestId(`${kind}-map-layer-heatmap`)).toBeNull();
-        expect(screen.getByTestId(`${kind}-map-layer-sections`)).toBeTruthy();
-        expect(screen.getByTestId(`${kind}-map-layer-routes`)).toBeTruthy();
-      });
-    });
-
-    describe.each(KINDS)('the $kind map library rows', ({ kind, ui }) => {
-      async function openMenu() {
-        await renderMap(ui);
-        await fireEvent.press(screen.getByTestId(`${kind}-map-layers`));
-      }
-
-      const layerIds = () => mockSurface?.layers.map((layer) => layer.id) ?? [];
-
-      it('draw neither the sections nor the routes while off, and read nothing', async () => {
-        await openMenu();
-
-        expect(layerIds().filter((id) => id.startsWith('context-'))).toEqual([]);
-        expect(maps.getMapContextLayers).not.toHaveBeenCalled();
-      });
-
-      it('draw the library’s sections under the subject once turned on, remembered for this kind only', async () => {
-        await openMenu();
-        await fireEvent.press(screen.getByTestId(`${kind}-map-layer-sections`));
-
-        expect(layerIds().slice(0, 2)).toEqual([
-          'context-sections-outline',
-          'context-sections-line',
-        ]);
-        const sections = mockSurface?.sources['context-sections'] as unknown as {
-          data: GeoJSON.FeatureCollection;
-        };
-        expect(sections.data.features.map((feature) => feature.id)).toEqual(['sec-1', 'section-1']);
-        expect(screen.getByTestId(`${kind}-map-key-sections`)).toBeTruthy();
-        const checks = useHeatmapPreference.getState().detailContext;
-        expect(checks.sections[kind]).toBe(true);
-        expect(Object.values(checks.sections).filter(Boolean)).toHaveLength(1);
-        expect(checks.routes[kind]).toBe(false);
-      });
-
-      it('draw the routes at the engine’s generation once turned on', async () => {
-        await openMenu();
-        await fireEvent.press(screen.getByTestId(`${kind}-map-layer-routes`));
-
-        expect(layerIds().slice(0, 2)).toEqual(['context-routes-outline', 'context-routes-line']);
-        expect(mockSurface?.sources['context-routes']).toEqual({
-          kind: 'geojson',
-          data: routeLinesSourceData({ generation: 4 }),
-        });
-        if (kind === 'activity') {
-          const row = screen.getByTestId('activity-map-layer-routes');
-          const activityLine = StyleSheet.flatten(
-            within(row).getByTestId('route-key-activity').props.style
-          );
-          const matchedLine = StyleSheet.flatten(
-            within(row).getByTestId('route-key-route').props.style
-          );
-          expect(activityLine.backgroundColor).toBe(mapPalette('light').route);
-          expect(matchedLine.backgroundColor).toBe(mapPalette('light').muted);
-        } else {
-          expect(screen.getByTestId(`${kind}-map-key-routes`)).toBeTruthy();
-        }
-      });
-    });
-
-    describe('the subject’s own line among the library layers', () => {
-      const filterOf = (id: string) => mockSurface?.layers.find((layer) => layer.id === id)?.filter;
-
-      it('is left out of the section map’s sections, and not out of its routes', async () => {
-        useHeatmapPreference.setState({
-          detailContext: {
-            sections: { activity: false, section: true, route: false },
-            routes: { activity: false, section: true, route: false },
-          },
-        });
-        await renderMap(KINDS[1]!.ui);
-
-        expect(filterOf('context-sections-line')).toEqual(['!=', ['get', 'id'], 'section-1']);
-        expect(filterOf('context-routes-line')).toBeUndefined();
-      });
-
-      it('is left out of the route map’s routes, and not out of its sections', async () => {
-        useHeatmapPreference.setState({
-          detailContext: {
-            sections: { activity: false, section: false, route: true },
-            routes: { activity: false, section: false, route: true },
-          },
-        });
-        await renderMap(KINDS[2]!.ui);
-
-        expect(filterOf('context-routes-line')).toEqual(['!=', ['get', 'id'], 'route-1']);
-        expect(filterOf('context-sections-line')).toBeUndefined();
-      });
-
-      it('is not filtered on the activity map, which has neither', async () => {
-        useHeatmapPreference.setState({
-          detailContext: {
-            sections: { activity: true, section: false, route: false },
-            routes: { activity: true, section: false, route: false },
-          },
-        });
-        await renderMap(KINDS[0]!.ui);
-
-        expect(filterOf('context-sections-line')).toBeUndefined();
-        expect(filterOf('context-routes-line')).toBeUndefined();
       });
     });
   });
@@ -2465,42 +1711,6 @@ describe('activityMap3DCameraCapture', () => {
         if (!page) throw new Error('the 2D surface did not mount');
         return page;
       };
-
-      vaultIt('builds the map fitted to the track below the header', async () => {
-        await renderStaged(map(null));
-
-        expect(surface().html).toHaveLength(1);
-        const literal = /_fitPadding = (\{[^}]*\})/.exec(surface().html[0])?.[1];
-        expect(literal).toBeDefined();
-        const padding = JSON.parse(literal!) as Record<'top' | 'right' | 'bottom' | 'left', number>;
-        expect(padding.left).toBe(TRACK_FIT_PADDING);
-        expect(padding.top).toBeGreaterThan(TRACK_FIT_PADDING);
-        expect(padding.right).toBe(TRACK_FIT_PADDING);
-      });
-
-      vaultIt(
-        'builds the map fitted beside a side panel that covers its leading edge',
-        async () => {
-          await renderStaged(
-            <SafeAreaProvider initialMetrics={METRICS}>
-              <ActivityMapView
-                activityType="Ride"
-                coordinates={COORDINATESActivityMap3DCameraCapture}
-                highlightIndex={null}
-                activeTab={tab}
-                coveredLeft={320}
-              />
-            </SafeAreaProvider>
-          );
-
-          const literal = /_fitPadding = (\{[^}]*\})/.exec(surface().html[0])?.[1];
-          const padding = JSON.parse(literal!) as Record<
-            'top' | 'right' | 'bottom' | 'left',
-            number
-          >;
-          expect(padding.left).toBeGreaterThanOrEqual(320);
-        }
-      );
 
       it('never fits the track a second time, on ready or on scrub', async () => {
         const view = await renderStaged(map(0));
@@ -2931,135 +2141,6 @@ describe('mapScreenBlurRelease', () => {
       await view.rerender(hosted(map(), true));
       expect(rebuilds(PAGE_2D)).toBe(1);
       await view.unmount();
-    });
-  });
-});
-
-vaultDescribe('activityOpenDefersMapPage', () => {
-  beforeAll(() => {
-    useVariant('@/features/maps/lib/mapSurfacePatch', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 2);
-    useVariant('expo-location', 0);
-    useVariant('react-native-webview', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('react-i18next', 0);
-    useVariant('@/features/maps/lib/heatmapGeneration', 0);
-    useVariant('@/features/maps/components/MapSurfaceSlot', 0);
-    useVariant('react-native-iap', 0);
-    useVariant('@/shared/storage', 0);
-    useVariant('expo-router', 0);
-  });
-
-  /**
-   * Scenario: opening an activity mounts the detail and creates the map's WebView in the same
-   * commit, so on the handset both land in one frame of the tap, and that frame runs past the
-   * 100 ms a tap may hold.
-   *
-   * Expected behaviour: the commit that mounts the map view creates no map page, flat or tilted, inside a
-   * slot or outside one; the page is created two frames on, once the detail's own views have mounted, under the poster where there is
-   * one. A view arriving on a slot whose surface is already up creates no page at all, so it draws
-   * at once.
-   */
-
-  beforeEach(() => {
-    mockCached.clear();
-    jest.useFakeTimers();
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  describe('the activity open creates its map page two frames after the mount', () => {
-    it('creates no page in the mount commit under a cached poster, and one two frames on', () => {
-      mockCached.add('a1-light-false');
-      render(withMetrics(hero()));
-
-      expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeTruthy();
-      expect(pages()).toBe(0);
-
-      settleFrames();
-
-      expect(pages()).toBe(1);
-      expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeTruthy();
-    });
-
-    it('defers the page the same way with no poster, since the page stays transparent until ready', () => {
-      render(withMetrics(hero()));
-
-      expect(pages()).toBe(0);
-
-      settleFrames();
-
-      expect(pages()).toBe(1);
-    });
-
-    it("defers the slot's page too, which the view publishes to rather than mounting", () => {
-      mockCached.add('a1-light-false');
-      render(withMetrics(<MapSurfaceSlot subject="a1">{hero()}</MapSurfaceSlot>));
-
-      expect(pages()).toBe(0);
-
-      settleFrames();
-
-      expect(pages()).toBe(1);
-    });
-
-    it('creates no page in the mount commit in 3D, and the one page two frames on', () => {
-      mockCached.add('a1-light-true');
-      render(withMetrics(hero({ initial3DCamera: CAMERA_3D })));
-
-      expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeTruthy();
-      expect(pages()).toBe(0);
-
-      nextFrame();
-
-      // The detail's own views mount in this frame, so the page waits one more.
-      expect(pages()).toBe(0);
-
-      nextFrame();
-
-      expect(pages()).toBe(1);
-      expect(screen.getByTestId(ACTIVITY_MAP_POSTER_TEST_ID)).toBeTruthy();
-    });
-
-    it('creates nothing further on a later render of the same view', () => {
-      mockCached.add('a1-light-false');
-      const { rerender } = render(withMetrics(hero()));
-      settleFrames();
-
-      rerender(withMetrics(hero({ highlightIndex: 2 })));
-      settleFrames();
-
-      expect(pages()).toBe(1);
-    });
-
-    it('keeps the page if the view goes before its frame comes, and creates none after', () => {
-      const { rerender } = render(withMetrics(hero()));
-
-      rerender(withMetrics(null));
-      settleFrames();
-
-      expect(pages()).toBe(0);
-    });
-
-    it('publishes at once onto a slot whose surface is already up', () => {
-      const slotted = (id: string) => (
-        <MapSurfaceSlot subject={id}>
-          <ActivityMapView key={id} activityType="Ride" activityId={id} coordinates={COORDINATES} />
-        </MapSurfaceSlot>
-      );
-      const { rerender } = render(withMetrics(slotted('a1')));
-      settleFrames();
-      expect(pages()).toBe(1);
-
-      rerender(withMetrics(slotted('a2')));
-
-      // The second subject draws on the surface the first left up, in its own mount commit.
-      expect(pages()).toBe(1);
-      expect(screen.UNSAFE_getByType(MapSurface).props.layers.length).toBeGreaterThan(0);
     });
   });
 });

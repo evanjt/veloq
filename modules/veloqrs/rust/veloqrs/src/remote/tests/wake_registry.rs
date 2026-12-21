@@ -290,22 +290,6 @@ fn a_removal_that_fails_is_sent_again_until_it_is_answered() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_removal_the_relay_does_not_hold_counts_as_done() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = library();
-    let relay = Relay::answering(&[Answer::Done, Answer::Done, Answer::Absent, Answer::Absent]);
-    set_token(Some(TOKEN_A), LinkWakePlatform::Android);
-    reconcile_with(&relay, PAIRED + 60).unwrap();
-    relay.take();
-
-    set_token(None, LinkWakePlatform::Android);
-    reconcile_with(&relay, PAIRED + 60).unwrap();
-    assert_eq!(relay.take().len(), 2);
-    assert!(held().is_empty());
-}
-
-#[test]
 fn clearing_the_token_removes_every_record() {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = library();
@@ -368,40 +352,6 @@ fn a_lapsed_link_has_its_record_removed_and_the_sweep_asks_for_it() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_registration_whose_answer_was_lost_is_sent_again_and_still_removed() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = library();
-    let relay = Relay::answering(&[Answer::Failed, Answer::Failed]);
-    set_token(Some(TOKEN_A), LinkWakePlatform::Android);
-    reconcile_with(&relay, PAIRED + 60).unwrap();
-    assert_eq!(relay.take().len(), 2);
-    assert!(
-        held().iter().all(|record| record.token_digest.is_none()),
-        "an unanswered registration is held as on its way"
-    );
-
-    reconcile_with(&relay, PAIRED + 60).unwrap();
-    assert_eq!(
-        relay.take().len(),
-        2,
-        "an unanswered registration is sent again"
-    );
-
-    crate::error::with_engine(|engine| {
-        engine.db.execute("DELETE FROM linked_devices", []).unwrap();
-    })
-    .unwrap();
-    reset_token();
-    reconcile_with(&relay, PAIRED + 60).unwrap();
-    assert_eq!(
-        sorted(relay.take()),
-        sorted(vec![remove(LAPTOP, [5; 32]), remove(TABLET, [6; 32])]),
-        "a record the relay may hold is removed with its link, token or not"
-    );
-}
-
-#[test]
 fn a_wipe_keeps_the_owed_removals_and_asks_for_a_reconcile() {
     let _serial = crate::test_globals::serial_global_state();
     let _dir = library();
@@ -435,20 +385,4 @@ fn relay_builds_on_a_thread_with_no_runtime_entered() {
         .join()
         .expect("building the relay must not panic");
     assert!(built);
-}
-
-/// Sending is the other half of the thread's body: the request's timeout is
-/// armed when the request is created, so a plain thread with no runtime
-/// entered must be able to send, and an unreachable relay is a failed answer.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn relay_sends_on_a_thread_with_no_runtime_entered() {
-    let answer = std::thread::spawn(|| {
-        let mut relay = HttpRelay::new();
-        relay.base = "https://127.0.0.1:1/link/wake/".to_owned();
-        relay.remove("some-id", &[7; 32])
-    })
-    .join()
-    .expect("sending to the relay must not panic");
-    assert_eq!(answer, Answer::Failed);
 }

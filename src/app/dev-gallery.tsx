@@ -5,6 +5,7 @@ import { Row, ScreenScrollView, SectionTitle, Txt } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
+import '@/composition/gallery';
 import { GALLERY_ENTRIES, findVariant, galleryEnabled } from '@/shared/gallery';
 import { AnnotationOverlay } from '@/shared/gallery/AnnotationOverlay';
 import { annotationsFor, type Annotation } from '@/shared/gallery/annotations';

@@ -8,10 +8,12 @@
  */
 
 import type { RoutePath } from './navigation';
-import type { PrimarySport } from '@/features/fitness/stores';
 import { PERIOD_DAYS, SPAN_PERIODS } from '@/shared/app/period';
 import type { TimeRange } from '@/shared/app/timeRange';
 import { parseDay } from '@/shared/time/localDay';
+
+/** The sports the fitness tab can open on. */
+export type PrimarySport = 'Cycling' | 'Running' | 'Swimming';
 
 /** The charts on the fitness tab a link can open. */
 export const FITNESS_CHARTS = [

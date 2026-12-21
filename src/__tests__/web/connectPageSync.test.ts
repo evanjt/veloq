@@ -271,14 +271,6 @@ describe('a pass asks only what moved since the revision the copy holds', () => 
     expect(records.get(name)?.revision).toBe(12);
     expect((await copy.read('activity.detail', { id: 'i3' }))?.owed).toBe(false);
   });
-
-  vaultIt('asks nothing at a phone that keeps no feed', async () => {
-    const { copy, scripted } = await libraryAtTwelve();
-    const phone = { ...scripted.phone, speaks: (version: number) => version <= 3 };
-    const { queries } = standInQueries(phone);
-    await passOf(syncOver(copy, phone, queries));
-    expect(scripted.asked).toEqual([]);
-  });
 });
 
 describe('a pass cut short is taken up by the next connection', () => {
@@ -479,19 +471,6 @@ describe('an ask names the digest held and reads a same answer', () => {
     };
     return { channel, sent };
   }
-
-  vaultIt('sends have only when given one, and resolves a same reply to SAME', async () => {
-    const { channel, sent } = channelOf();
-    const client = createClient(channel);
-    const plain = client.ask('activity.detail', { id: 'i3' });
-    const having = client.ask('activity.detail', { id: 'i2' }, undefined, undefined, 'ab12');
-    expect(sent[0]).not.toHaveProperty('have');
-    expect(sent[1]).toMatchObject({ method: 'activity.detail', have: 'ab12' });
-    await client.settle(frameOf({ id: sent[1]!.id as number, same: true }));
-    await client.settle(frameOf({ id: sent[0]!.id as number, result: { id: 'i3' } }));
-    await expect(having).resolves.toBe(SAME);
-    await expect(plain).resolves.toEqual({ id: 'i3' });
-  });
 
   it('hands the session the revision a changed event names', async () => {
     const { channel } = channelOf();

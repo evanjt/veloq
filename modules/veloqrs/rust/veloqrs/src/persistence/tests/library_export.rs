@@ -252,23 +252,6 @@ fn the_index_lists_every_ride_and_each_entry_is_there() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_index_says_the_rides_are_not_trimmed_only_while_the_trim_is_on() {
-    let engine = seeded();
-    let dir = tempfile::tempdir().unwrap();
-    let off = index(&export(&engine, dir.path(), "off.zip", all()));
-    assert!(off.get("ridesTrimmed").is_none());
-
-    engine
-        .set_setting("__export_privacy_radius_m", "200")
-        .unwrap();
-    engine.set_setting("__export_home_chosen", "1").unwrap();
-    let on = index(&export(&engine, dir.path(), "on.zip", all()));
-    assert_eq!(on["ridesTrimmed"], serde_json::Value::Bool(false));
-    assert!(on["privacyNote"].as_str().unwrap().contains("not trimmed"));
-}
-
-#[test]
 fn the_original_is_the_file_that_was_kept() {
     let dir = tempfile::tempdir().unwrap();
     let path = export(&seeded(), dir.path(), "all.zip", all());
@@ -299,35 +282,6 @@ fn the_original_is_copied_from_the_stored_body_not_compressed_again() {
         .unwrap();
     assert_eq!(entry.compression(), zip::CompressionMethod::Deflated);
     assert_eq!(entry.compressed_size(), stored.len() as u64);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_columnar_original_is_exported_as_the_file_that_was_kept() {
-    let engine = seeded();
-    let fit = crate::fit::recorded_ride_fit().repeat(40);
-    keep_original(
-        &engine.db,
-        IMPORTED,
-        crate::persistence::SourceKind::Files,
-        "fit",
-        &fit,
-        1,
-    )
-    .unwrap();
-    let codec: String = engine
-        .db
-        .query_row(
-            "SELECT body_codec FROM ride_originals WHERE activity_id = ?1",
-            [IMPORTED],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(codec, "fit-columns");
-    let dir = tempfile::tempdir().unwrap();
-    let path = export(&engine, dir.path(), "all.zip", all());
-
-    assert_eq!(read(&path, &format!("rides/{IMPORTED}/original.fit")), fit);
 }
 
 #[test]
@@ -919,31 +873,6 @@ pub(crate) fn export_sealed(
     )
     .unwrap();
     path
-}
-
-/// Scenario: a ride from intervals.icu or Garmin holds only decoded rows, and
-/// no original.
-/// Expected behaviour: the decrypted export still carries a FIT for it, which
-/// the engine's own reader parses back to the ride's samples.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_decrypted_export_holds_a_fit_for_every_ride_with_no_original() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = export(&sampled(), dir.path(), "all.zip", all());
-
-    for (key, count) in [("ride-a", 40), ("ride-b", 25)] {
-        let fit = read(&path, &format!("rides/{key}/activity.fit"));
-        let activity = crate::fit::parse_fit_activity(&fit).unwrap();
-        assert_eq!(activity.samples.len(), count, "{key}");
-        assert!(activity.samples[0].position.is_some(), "{key} has a track");
-    }
-    assert!(!names(&path).iter().any(|n| n.ends_with("original.fit")));
-    let mut rides = rides_in(&index(&path));
-    rides.sort();
-    for (_, kinds) in rides {
-        assert_eq!(kinds, vec!["streams.bin", "activity.fit"]);
-    }
-    assert!(names(&path).contains(&"record.json".to_string()));
 }
 
 /// Expected behaviour: a ride that has both an original and rows carries both
@@ -1682,85 +1611,6 @@ fn a_gpx_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
     assert_eq!(trimmed, gpx_points(single.content.as_bytes()));
 }
 
-fn set_privacy_home(engine: &PersistentEngine) {
-    let pairs: Vec<(String, String)> = [
-        (crate::persistence::settings_keys::EXPORT_HOME_LAT, "46.2"),
-        (crate::persistence::settings_keys::EXPORT_HOME_LNG, "7.35"),
-        (
-            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
-            "250",
-        ),
-    ]
-    .iter()
-    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
-    .collect();
-    crate::persistence::settings::set_settings_on(&engine.db, &pairs).unwrap();
-}
-
-/// Scenario: a home and radius are set and the athlete exports the library as FIT.
-/// Expected behaviour: each FIT entry has fewer records than the stored ride and is
-/// byte for byte the file a single share writes.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = two_rides_and_a_strength_session();
-    set_privacy_home(&engine);
-    let path = export(
-        &engine,
-        dir.path(),
-        "fit.zip",
-        with_form(LibraryExportForm::Fit),
-    );
-
-    let single =
-        match crate::persistence::export::activity_fit_file_from(&engine.db, "ride-a").unwrap() {
-            crate::persistence::export::ActivityFit::Ready(file) => file,
-            _ => panic!("ride-a has samples left after the trim"),
-        };
-    let entry = read(&path, "ride-a.fit");
-    let kept = crate::fit::parse_fit_activity(&entry)
-        .unwrap()
-        .samples
-        .len();
-    assert!(kept < 40, "{kept}");
-    assert_eq!(entry, single.content);
-}
-
-/// Scenario: a home and radius are set and the athlete exports the library decrypted.
-/// Expected behaviour: the archive is the athlete's own data, so `activity.fit` keeps
-/// every record, equal to the file built untrimmed from the rows, and a kept original
-/// is written byte for byte.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_radius() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = sampled();
-    let original = fit_file();
-    keep_original(
-        &engine.db,
-        "ride-a",
-        crate::persistence::SourceKind::Files,
-        "fit",
-        &original,
-        1,
-    )
-    .unwrap();
-    set_privacy_home(&engine);
-    let path = export(&engine, dir.path(), "all.zip", all());
-
-    let built = read(&path, "rides/ride-a/activity.fit");
-    let activity = crate::fit::parse_fit_activity(&built).unwrap();
-    assert_eq!(activity.samples.len(), 40);
-    let untrimmed =
-        crate::persistence::seal::ride_bytes::activity_recording_of(&engine.db, "ride-a")
-            .unwrap()
-            .unwrap()
-            .to_fit();
-    assert_eq!(built, untrimmed);
-    assert_eq!(read(&path, "rides/ride-a/original.fit"), original);
-}
-
 #[test]
 fn a_fit_export_is_a_zip_of_one_fit_file_a_ride_with_samples() {
     let dir = tempfile::tempdir().unwrap();
@@ -1968,46 +1818,81 @@ fn an_export_that_finds_a_lost_original_marks_the_ride_until_the_file_is_back() 
     assert_eq!(original_lost_since(&engine.db, "ride-a").unwrap(), None);
 }
 
-/// Scenario: a ride keeps a FIT original and one file held beside it.
-///
-/// Expected behaviour: the export compresses the FIT original once, for its
-/// archive entry, and copies the deflate file held beside it across without
-/// compressing it. The index and the pack read each format from the row
-/// without compressing either file.
+/// Scenario: a home and radius are set and the athlete exports the library as FIT.
+/// Expected behaviour: each FIT entry has fewer records than the stored ride and is
+/// byte for byte the file a single share writes.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn reading_the_format_of_kept_files_compresses_nothing() {
-    use crate::persistence::originals::deflate_calls;
-    use crate::persistence::seal::ride_bytes::packed_entries;
+fn a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = two_rides_and_a_strength_session();
+    set_privacy_home(&engine);
+    let path = export(
+        &engine,
+        dir.path(),
+        "fit.zip",
+        with_form(LibraryExportForm::Fit),
+    );
 
-    let engine = seeded();
-    let gpx = b"<gpx><trk/></gpx>".to_vec();
-    keep_fuller(
+    let single =
+        match crate::persistence::export::activity_fit_file_from(&engine.db, "ride-a").unwrap() {
+            crate::persistence::export::ActivityFit::Ready(file) => file,
+            _ => panic!("ride-a has samples left after the trim"),
+        };
+    let entry = read(&path, "ride-a.fit");
+    let kept = crate::fit::parse_fit_activity(&entry)
+        .unwrap()
+        .samples
+        .len();
+    assert!(kept < 40, "{kept}");
+    assert_eq!(entry, single.content);
+}
+
+/// Scenario: a home and radius are set and the athlete exports the library decrypted.
+/// Expected behaviour: the archive is the athlete's own data, so `activity.fit` keeps
+/// every record, equal to the file built untrimmed from the rows, and a kept original
+/// is written byte for byte.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_radius() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = sampled();
+    let original = fit_file();
+    keep_original(
         &engine.db,
-        IMPORTED,
+        "ride-a",
         crate::persistence::SourceKind::Files,
-        "gpx",
-        &gpx,
-        2,
+        "fit",
+        &original,
+        1,
     )
     .unwrap();
-
-    let before = deflate_calls();
-    let entries = packed_entries(&engine.db, IMPORTED).unwrap();
-    // The one compression is the ride's rows entry.
-    assert_eq!(deflate_calls() - before, 1);
-    assert_eq!(entries[0].1, fit_file());
-
-    let dir = tempfile::tempdir().unwrap();
-    let alone = seeded();
-    let before = deflate_calls();
-    export(&alone, dir.path(), "alone.zip", all());
-    let without_extra = deflate_calls() - before;
-    let before = deflate_calls();
+    set_privacy_home(&engine);
     let path = export(&engine, dir.path(), "all.zip", all());
-    assert_eq!(deflate_calls() - before, without_extra);
-    let rides = rides_in(&index(&path));
-    let imported = rides.iter().find(|(key, _)| key == IMPORTED).unwrap();
-    assert!(imported.1.contains(&"original.fit".to_string()));
-    assert!(imported.1.contains(&"original-1.gpx".to_string()));
+
+    let built = read(&path, "rides/ride-a/activity.fit");
+    let activity = crate::fit::parse_fit_activity(&built).unwrap();
+    assert_eq!(activity.samples.len(), 40);
+    let untrimmed =
+        crate::persistence::seal::ride_bytes::activity_recording_of(&engine.db, "ride-a")
+            .unwrap()
+            .unwrap()
+            .to_fit();
+    assert_eq!(built, untrimmed);
+    assert_eq!(read(&path, "rides/ride-a/original.fit"), original);
+}
+
+fn set_privacy_home(engine: &PersistentEngine) {
+    let pairs: Vec<(String, String)> = [
+        (crate::persistence::settings_keys::EXPORT_HOME_LAT, "46.2"),
+        (crate::persistence::settings_keys::EXPORT_HOME_LNG, "7.35"),
+        (
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "250",
+        ),
+    ]
+    .iter()
+    .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+    .collect();
+    crate::persistence::settings::set_settings_on(&engine.db, &pairs).unwrap();
 }

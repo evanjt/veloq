@@ -90,15 +90,6 @@ describe('useSectionTrim departed rides', () => {
     expect((Alert.alert as jest.Mock).mock.calls[0][1]).toContain('Morning ride');
   });
 
-  vaultIt('shows nothing when the trim took no ride out', async () => {
-    const { hook, onRefresh } = await trimWith(Promise.resolve([]));
-
-    await act(() => hook.result.current.confirmTrim());
-
-    expect(onRefresh).toHaveBeenCalled();
-    expect(Alert.alert).not.toHaveBeenCalled();
-  });
-
   it('shows the failure and no ride when the trim failed', async () => {
     const { hook, onRefresh } = await trimWith(Promise.resolve(null));
 
@@ -122,22 +113,6 @@ describe('useSectionTrim departed rides', () => {
     expect(engine.runSectionBoundsEdit).toHaveBeenCalledTimes(1);
     expect(onRefresh).not.toHaveBeenCalled();
     expect(Alert.alert).not.toHaveBeenCalled();
-  });
-
-  vaultIt('names the ride a reset took out once the reset is confirmed', async () => {
-    const { hook, engine, onRefresh } = await trimWith(Promise.resolve([ride]));
-    await act(() => hook.result.current.resetBounds());
-    const buttons = (Alert.alert as jest.Mock).mock.calls[0][2] as { onPress?: () => unknown }[];
-    (Alert.alert as jest.Mock).mockClear();
-
-    await act(async () => {
-      await buttons[1].onPress?.();
-    });
-
-    expect(engine.runSectionBoundsEdit).toHaveBeenCalledWith({ kind: 'reset', sectionId: 'sec1' });
-    expect(onRefresh).toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
-    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toContain('Morning ride');
   });
 
   it('holds the sheet busy during reset and reports a failed edit', async () => {

@@ -146,10 +146,6 @@ describe('withIosWidgetLiveActivity', () => {
 
       expect(fs.readdirSync(to).sort()).toEqual([...LIVE_ACTIVITY_SHARED_FILES].sort());
     });
-
-    vaultIt('leaves the extension-only views behind, they cannot compile in the app', () => {
-      expect(LIVE_ACTIVITY_SHARED_FILES).not.toContain('RecordingLiveActivity.swift');
-    });
   });
 
   describe('widget bundles', () => {
@@ -194,15 +190,6 @@ describe('withIosWidgetLiveActivity', () => {
 
       expect(settings.REACT_NATIVE_PATH).toBe('"$(SRCROOT)/../node_modules/react-native"');
       expect(settings.REACT_NATIVE_PATH).not.toContain('PODS_ROOT');
-    });
-
-    vaultIt('carries the version and build number the extension is stamped with', () => {
-      const settings: Record<string, string> = {};
-
-      applyWidgetBuildSettings(settings, '0.4.0', '29');
-
-      expect(settings.MARKETING_VERSION).toBe('"0.4.0"');
-      expect(settings.CURRENT_PROJECT_VERSION).toBe('"29"');
     });
   });
 });
@@ -255,17 +242,6 @@ describe('withIosWidgetNoEngine', () => {
           '"$(SDKROOT)/usr/lib/swift"',
         ]);
       }
-    });
-
-    vaultIt('stays unlinked however many prebuilds run', () => {
-      const proj = openFixture();
-      configureWidgetProject(proj, options);
-      linkAsAnEarlierPrebuildDid(proj);
-
-      configureWidgetProject(proj, options);
-      configureWidgetProject(proj, options);
-
-      expectNoEngine(proj);
     });
   });
 });

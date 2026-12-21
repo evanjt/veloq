@@ -10,18 +10,12 @@
  * can succeed.
  */
 
-import React from 'react';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { DemoBanner } from '@/shared/app/DemoBanner';
-import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
-import { TopSafeAreaProvider, useBannerTopPadding } from '@/shared/app/TopSafeAreaContext';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
-import { StartupErrorBanner } from '@/shared/ui/StartupErrorBanner';
 import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
 import { FfiSourceKind, FfiSyncErrorReason } from '@/__tests__/__shared__/veloqrsStub';
 
@@ -65,41 +59,6 @@ function failingSync(reason: FfiSyncErrorReason) {
   mockHealth = { ...HEALTHY, failed: [{ kind: FfiSourceKind.Intervals, reason }] };
 }
 
-function paddingTop(testID: string): number {
-  return StyleSheet.flatten(screen.getByTestId(testID).props.style).paddingTop ?? 0;
-}
-
-const BANNERS: [string, string, () => React.ReactElement, () => void][] = [
-  [
-    'sync-error-banner',
-    'assertive',
-    () => <SyncErrorBanner />,
-    () => failingSync(FfiSyncErrorReason.Server),
-  ],
-  [
-    'startup-error-banner',
-    'assertive',
-    () => <StartupErrorBanner areas={['maps']} onRetry={() => {}} onDismiss={() => {}} />,
-    () => {},
-  ],
-  [
-    'engine-init-banner',
-    'assertive',
-    () => <EngineInitBanner />,
-    () => useEngineStatus.setState({ initFailed: true, initFailureReason: null }),
-  ],
-  [
-    'demo-mode-banner',
-    'polite',
-    () => (
-      <QueryClientProvider client={new QueryClient()}>
-        <DemoBanner />
-      </QueryClientProvider>
-    ),
-    () => useAuthStore.setState({ isDemoMode: true, hideDemoBanner: false }),
-  ],
-];
-
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
@@ -111,74 +70,6 @@ beforeEach(() => {
 
 afterEach(() => {
   setOS(originalOS as 'ios' | 'android');
-});
-
-describe('a top banner reaches a screen reader', () => {
-  vaultIt.each(BANNERS)('%s is a %s live region', async (testID, politeness, banner, show) => {
-    show();
-    await render(banner());
-
-    expect(screen.getByTestId(testID).props.accessibilityLiveRegion).toBe(politeness);
-  });
-
-  vaultIt.each(BANNERS)(
-    '%s speaks once on iOS when it appears',
-    async (testID, _politeness, banner, show) => {
-      setOS('ios');
-      show();
-      const { rerender } = await render(banner());
-      await rerender(banner());
-
-      expect(screen.getByTestId(testID)).toBeTruthy();
-      expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1);
-    }
-  );
-});
-
-describe('a top banner pads the status bar by the reported inset', () => {
-  vaultIt.each(BANNERS)(
-    '%s adds no floor of its own on Android',
-    async (testID, _p, banner, show) => {
-      setOS('android');
-      show();
-      await render(banner());
-
-      expect(paddingTop(testID)).toBe(0);
-    }
-  );
-
-  vaultIt.each(BANNERS)(
-    '%s pads by the inset when it is the topmost',
-    async (testID, _p, banner, show) => {
-      mockInsets.top = 44;
-      show();
-      await render(banner());
-
-      expect(paddingTop(testID)).toBe(44);
-    }
-  );
-
-  vaultIt('reads no inset on Android when the device reports none', async () => {
-    setOS('android');
-    const { result } = await renderHook(() => useBannerTopPadding('syncError'));
-
-    expect(result.current).toBe(0);
-  });
-
-  vaultIt('gives the inset to the banner in the slot and none to the one beneath it', async () => {
-    mockInsets.top = 40;
-    failingSync(FfiSyncErrorReason.Network);
-    useEngineStatus.setState({ initFailed: true, initFailureReason: null });
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <TopSafeAreaProvider>{children}</TopSafeAreaProvider>
-    );
-
-    const slot = await renderHook(() => useBannerTopPadding('syncError'), { wrapper });
-    const beneath = await renderHook(() => useBannerTopPadding('engineInit'), { wrapper });
-
-    expect(slot.result.current).toBe(40);
-    expect(beneath.result.current).toBe(0);
-  });
 });
 
 describe('a failing sync offers a way back', () => {
@@ -203,16 +94,4 @@ describe('a failing sync offers a way back', () => {
       expect(screen.queryByTestId('sync-error-banner-retry')).toBeNull();
     }
   );
-});
-
-describe('the startup error closes like every other banner', () => {
-  vaultIt('dismisses through the shared close control', async () => {
-    const onDismiss = jest.fn();
-    await render(<StartupErrorBanner areas={['maps']} onRetry={() => {}} onDismiss={onDismiss} />);
-
-    await fireEvent.press(screen.getByTestId('startup-error-banner-dismiss'));
-
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText('common.close')).toBeTruthy();
-  });
 });

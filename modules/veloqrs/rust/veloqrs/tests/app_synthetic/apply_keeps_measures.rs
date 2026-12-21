@@ -33,8 +33,8 @@ struct Applied {
     engine: PersistentEngine,
     raw: Connection,
     sections: Vec<FrequentSection>,
-    tracks: BTreeMap<String, Vec<tracematch::GpsPoint>>,
-    sport: BTreeMap<String, String>,
+    _tracks: BTreeMap<String, Vec<tracematch::GpsPoint>>,
+    _sport: BTreeMap<String, String>,
     _dir: TempDir,
 }
 
@@ -76,8 +76,8 @@ fn applied_corpus() -> Applied {
         engine,
         raw,
         sections,
-        tracks,
-        sport,
+        _tracks: tracks,
+        _sport: sport,
         _dir: dir,
     }
 }
@@ -169,81 +169,6 @@ fn is_remeasured(m: &Measured) -> bool {
         && m.2 != Some(SENTINEL_LAP_TIME)
         && m.3 != Some(SENTINEL_LAP_PACE)
         && m.4 != Some(SENTINEL_PROJECTED_M)
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_apply_over_unchanged_ground_keeps_every_measure() {
-    let mut a = applied_corpus();
-    a.engine.backfill_section_coverage();
-    stamp_every_row(&a.raw);
-    let before = measured(&a.raw);
-    assert!(!before.is_empty());
-
-    a.engine
-        .apply_sections(a.sections.clone())
-        .expect("second apply");
-
-    let after = measured(&a.raw);
-    assert_eq!(after.len(), before.len());
-    let lost = after.values().filter(|m| !is_stamped(m)).count();
-    assert_eq!(
-        lost,
-        0,
-        "an unchanged apply took a measure again on {lost} of {} rows",
-        after.len()
-    );
-    assert_eq!(
-        a.engine.backfill_section_coverage(),
-        0,
-        "the coverage backfill found rows to measure after an unchanged apply"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_replaced_track_clears_only_its_own_rows() {
-    let mut a = applied_corpus();
-    a.engine.backfill_section_coverage();
-    stamp_every_row(&a.raw);
-    let victim = measured(&a.raw)
-        .keys()
-        .next()
-        .map(|k| k.1.clone())
-        .expect("a junction row");
-
-    // The same points again is a re-sync and moves nothing.
-    a.engine
-        .add_activity(
-            victim.clone(),
-            a.tracks[&victim].clone(),
-            a.sport[&victim].clone(),
-        )
-        .expect("verbatim re-add");
-    assert!(
-        measured(&a.raw).values().all(is_stamped),
-        "a verbatim re-sync cleared measures"
-    );
-
-    let mut moved = a.tracks[&victim].clone();
-    moved[0].latitude += 0.0005;
-    a.engine
-        .add_activity(victim.clone(), moved, a.sport[&victim].clone())
-        .expect("replace track");
-    a.engine
-        .apply_sections(a.sections.clone())
-        .expect("second apply");
-
-    for ((_, activity, _), m) in measured(&a.raw) {
-        if activity == victim {
-            assert!(
-                is_remeasured(&m),
-                "{activity}: a replaced track kept its measure {m:?}"
-            );
-        } else {
-            assert!(is_stamped(&m), "{activity}: an untouched row lost {m:?}");
-        }
-    }
 }
 
 #[test]

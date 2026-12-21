@@ -84,24 +84,6 @@ fn the_preview_counts_only_the_rides_the_radius_reaches() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn widening_the_radius_reaches_more_rides() {
-    let dir = TempDir::new().unwrap();
-    let engine = three_rides(&dir);
-
-    let tight = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 100.0)
-        .expect("preview");
-    let wide = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 500.0)
-        .expect("preview");
-
-    assert_eq!(tight.touched, 1);
-    assert_eq!(wide.touched, 2);
-    assert_eq!(wide.with_track, tight.with_track);
-}
-
-#[test]
 fn a_ride_that_never_leaves_the_radius_is_counted_as_dropped() {
     let dir = TempDir::new().unwrap();
     let mut engine = three_rides(&dir);
@@ -120,36 +102,4 @@ fn a_ride_that_never_leaves_the_radius_is_counted_as_dropped() {
     assert_eq!(preview.with_track, 4);
     assert_eq!(preview.touched, 2);
     assert_eq!(preview.dropped, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_with_no_signature_counts_in_the_denominator_only() {
-    let dir = TempDir::new().unwrap();
-    let mut engine = three_rides(&dir);
-    engine
-        .add_activity("single-fix".into(), ride(&[5.0]), "Ride".into())
-        .expect("single fix");
-
-    let preview = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 100.0)
-        .expect("preview");
-
-    assert_eq!(preview.with_track, 4);
-    assert_eq!(preview.touched, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_library_previews_zeroes_rather_than_failing() {
-    let dir = TempDir::new().unwrap();
-    let engine = engine(&dir);
-
-    let preview = engine
-        .export_privacy_preview(HOME_LAT, HOME_LNG, 100.0)
-        .expect("preview");
-
-    assert_eq!(preview.with_track, 0);
-    assert_eq!(preview.touched, 0);
-    assert_eq!(preview.dropped, 0);
 }

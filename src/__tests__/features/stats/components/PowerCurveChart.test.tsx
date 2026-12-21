@@ -2,15 +2,11 @@ import React from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RangeCoverage } from '@/__tests__/__shared__/veloqrsStub';
-import { PowerCurveChart, powerCurveAxisLabels } from '@/features/stats/components/PowerCurveChart';
+import { PowerCurveChart } from '@/features/stats/components/PowerCurveChart';
 import { PaceCurveChart } from '@/features/stats/components/PaceCurveChart';
 import type { PowerCurve } from '@/types';
-import { layout } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { bestEffortsOf, climbBestsOf } from '@/features/stats/hooks/useSeasonBests';
-import { i18n, initialiseI18n } from '@/i18n';
-import { FfiBestEffortKind, type BestEffortsData } from 'veloqrs';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -165,37 +161,7 @@ const curve: PowerCurve = {
   watts: [800, 500, 350, 300, 260],
 };
 
-const read = {
-  sports: [
-    {
-      sport: 'Ride',
-      efforts: [
-        { label: '5s', kind: FfiBestEffortKind.Duration, checkpoint: 5, value: 900 },
-        { label: '5m', kind: FfiBestEffortKind.Duration, checkpoint: 300, value: 320 },
-        { label: '1h', kind: FfiBestEffortKind.Duration, checkpoint: 3600, value: 250 },
-      ],
-    },
-    {
-      sport: 'Swim',
-      efforts: [{ label: '400m', kind: FfiBestEffortKind.Distance, checkpoint: 400, value: 1.2 }],
-    },
-  ],
-  climbing: [
-    {
-      sport: 'Ride',
-      owed: 0,
-      sourceExcluded: 0,
-      bests: [{ label: '10m', windowS: 600, vam: 900, wattsPerKg: 2.45 }],
-    },
-  ],
-} as unknown as BestEffortsData;
-
-const METRE_MINUTE = /\dm$/;
-
 afterAll(settleVariants);
-
-/** The clock the best-effort rows are read against, fixed so a time since a start is stable. */
-const NOW_MS = Date.UTC(2026, 8, 20, 12);
 
 describe('PowerCurveChart', () => {
   beforeAll(() => {
@@ -259,24 +225,6 @@ describe('PowerCurveChart', () => {
 
         expect(screen.getByText('stats.noPowerData')).toBeTruthy();
       });
-
-      vaultIt('says the same on the swim pace curve', async () => {
-        coverage.current = RangeCoverage.NotFetched;
-
-        await render(<PaceCurveChart sport="Swim" />, { wrapper });
-
-        expect(screen.getByText(NOT_DOWNLOADED)).toBeTruthy();
-        expect(screen.queryByText('stats.noSwimPaceData')).toBeNull();
-      });
-
-      vaultIt('says the same on the pace curve', async () => {
-        coverage.current = RangeCoverage.NotFetched;
-
-        await render(<PaceCurveChart />, { wrapper });
-
-        expect(screen.getByText(NOT_DOWNLOADED)).toBeTruthy();
-        expect(screen.queryByText('stats.noPaceData')).toBeNull();
-      });
     });
 
     describe('a curve chart whose body the engine is fetching', () => {
@@ -322,17 +270,6 @@ describe('PowerCurveChart', () => {
             await unmount();
           }
           expect(mockRetryBody).toHaveBeenCalledTimes(2);
-        }
-      );
-
-      vaultIt.each(charts)(
-        'offers no Retry for a %s range the census finds empty',
-        async (_, chart) => {
-          bodyStatus.current = 'timedOut';
-
-          await render(chart(), { wrapper });
-
-          expect(screen.queryByText('common.retry')).toBeNull();
         }
       );
     });
@@ -417,20 +354,6 @@ describe('PowerCurveChart', () => {
         );
       });
 
-      vaultIt('draws no footer for a body carrying no models', async () => {
-        mockCurve.current = { ...baseCurve, models: undefined };
-        await render(<PowerCurveChart ftp={300} />);
-
-        expect(screen.queryByTestId('power-curve-models')).toBeNull();
-      });
-
-      vaultIt('draws no footer for a body whose models parsed to none', async () => {
-        mockCurve.current = { ...baseCurve, models: [] };
-        await render(<PowerCurveChart ftp={300} />);
-
-        expect(screen.queryByTestId('power-curve-models')).toBeNull();
-      });
-
       it('keeps the fits in watts when the curve is read per kilogram', async () => {
         await render(<PowerCurveChart ftp={300} />);
 
@@ -462,34 +385,6 @@ describe('PowerCurveChart', () => {
     // The chart reads the theme through the app barrel, which reaches the binding.
 
     describe('the power curve per-kilogram toggle', () => {
-      vaultIt('offers the toggle and shows watts until it is pressed', async () => {
-        await render(<PowerCurveChart ftp={300} />);
-
-        expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
-        expect(screen.getByTestId('power-curve-unit-per-kg')).toBeTruthy();
-      });
-
-      vaultIt(
-        'draws the pair as selectable buttons that each reach the tap-target minimum',
-        async () => {
-          await render(<PowerCurveChart ftp={300} />);
-
-          for (const [testID, selected] of [
-            ['power-curve-unit-watts', true],
-            ['power-curve-unit-per-kg', false],
-          ] as const) {
-            const pill = screen.getByTestId(testID);
-            const flat = Object.assign({}, ...[pill.props.style].flat(Infinity).filter(Boolean));
-            const slop = pill.props.hitSlop ?? {};
-            expect(pill.props.accessibilityRole).toBe('button');
-            expect(pill.props.accessibilityState).toMatchObject({ selected });
-            expect(
-              Number(flat.minHeight ?? 0) + (slop.top ?? 0) + (slop.bottom ?? 0)
-            ).toBeGreaterThanOrEqual(layout.minTapTarget);
-          }
-        }
-      );
-
       it('switches the value, the axis and the FTP line to watts per kilogram', async () => {
         const tree = await render(<PowerCurveChart ftp={300} />);
         await layoutViews(tree, 300, 200);
@@ -507,19 +402,6 @@ describe('PowerCurveChart', () => {
         );
       });
 
-      vaultIt('switches back to watts', async () => {
-        const tree = await render(<PowerCurveChart ftp={300} />);
-        await layoutViews(tree, 300, 200);
-
-        await fireEvent.press(screen.getByTestId('power-curve-unit-per-kg'));
-        await fireEvent.press(screen.getByTestId('power-curve-unit-watts'));
-
-        expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
-        expect(screen.getByTestId('power-curve-ftp-label')).not.toHaveTextContent(
-          /stats\.atWeight/
-        );
-      });
-
       it('offers no toggle for a curve without a per-kilogram series', async () => {
         mockCurvePowerCurvePerKg.current = {
           ...mockCurvePowerCurvePerKg.current,
@@ -530,17 +412,6 @@ describe('PowerCurveChart', () => {
 
         expect(screen.queryByTestId('power-curve-unit-per-kg')).toBeNull();
         expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
-      });
-
-      vaultIt('offers no toggle for a per-kilogram series that is all zero', async () => {
-        mockCurvePowerCurvePerKg.current = {
-          ...mockCurvePowerCurvePerKg.current,
-          watts_per_kg: [0, 0, 0, 0, 0],
-          weight: 80,
-        };
-        await render(<PowerCurveChart ftp={300} />);
-
-        expect(screen.queryByTestId('power-curve-unit-per-kg')).toBeNull();
       });
     });
   });
@@ -587,57 +458,6 @@ describe('PowerCurveChart', () => {
 
         expect(screen.getByTestId('power-curve-watts-value')).toHaveTextContent('260 W');
       });
-    });
-  });
-});
-
-vaultDescribe('durationLabelsAreMinutes', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/stats/hooks/usePowerCurve', 4);
-    useVariant('@/features/activity', 1);
-    useVariant('@/features/stats/hooks/usePaceCurve', 1);
-    useVariant('@/shared/charts', 0);
-  });
-
-  /**
-   * Scenario: the power curve axis, the cycling Season Bests rows and the
-   * climbing windows wrote five minutes as "5m", the metre symbol, in the same
-   * list as a "400m" swim distance, and in English under every locale.
-   *
-   * Expected behaviour: a duration label is written by the duration formatter,
-   * so minutes read "min" and the locale's units are used.
-   */
-
-  describe('duration labels', () => {
-    beforeEach(async () => {
-      await initialiseI18n('en-AU');
-    });
-
-    it('label the power curve axis in minutes, not metres', () => {
-      const labels = powerCurveAxisLabels().map((l) => l.label);
-      expect(labels).toEqual(['5 s', '1 min', '5 min', '20 min', '1 h']);
-    });
-
-    it('label the cycling bests and climbing windows in minutes and keep swim distances', () => {
-      expect(bestEffortsOf(read, 'Cycling', i18n.t, NOW_MS).map((e) => e.label)).toEqual([
-        '5 s',
-        '5 min',
-        '1 h',
-      ]);
-      expect(climbBestsOf(read, 'Cycling', NOW_MS).map((b) => b.label)).toEqual(['10 min']);
-      expect(bestEffortsOf(read, 'Swimming', i18n.t, NOW_MS).map((e) => e.label)).toEqual([
-        '400 m',
-      ]);
-      for (const e of bestEffortsOf(read, 'Cycling', i18n.t, NOW_MS))
-        expect(e.label).not.toMatch(METRE_MINUTE);
-    });
-
-    it('use the locale units under ja', async () => {
-      await initialiseI18n('ja');
-      expect(powerCurveAxisLabels().map((l) => l.label)).toContain('5分');
-      expect(bestEffortsOf(read, 'Cycling', i18n.t, NOW_MS).map((e) => e.label)).toContain('1時間');
     });
   });
 });

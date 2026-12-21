@@ -1,3 +1,6 @@
+import type { SmoothingSheetInput } from '@/features/fitness/lib/smoothingSheet';
+import type { SmoothingWindow } from '@/shared/math/smoothing';
+
 export {
   ClimbingBestRows,
   ClimbingStatusNote,
@@ -52,3 +55,10 @@ export { FitnessHeaderMenu } from './components/FitnessHeaderMenu';
 export { useBestEffortsVisit, useBestEffortsVisits } from './hooks/useBestEffortsVisit';
 export { useCalendarDayPanel } from './hooks/useCalendarDayPanel';
 export type { CalendarPanelCell } from './hooks/useCalendarDayPanel';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
+  }
+}

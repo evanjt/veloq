@@ -1,11 +1,12 @@
 import { create } from 'zustand';
+import type { PrimarySport } from '@/shared/app/fitnessEntry';
 import { getSetting, setSetting } from '@/shared/storage';
 import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import type { SportFamily } from '@/shared/activity/sportCategories';
 
 const SPORT_PREFERENCE_KEY = 'veloq-primary-sport';
 
-export type PrimarySport = 'Cycling' | 'Running' | 'Swimming';
+export type { PrimarySport };
 
 /** The family each preference draws its mark in. */
 export const PRIMARY_SPORT_FAMILY: Record<PrimarySport, SportFamily> = {

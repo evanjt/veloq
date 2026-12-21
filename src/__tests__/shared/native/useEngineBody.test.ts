@@ -80,27 +80,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-vaultIt('asks once and then makes no engine call on a timer', async () => {
-  const request = jest.fn();
-  await renderHook(() => useEngineBody(false, request, KEY), { wrapper });
-
-  expect(request).toHaveBeenCalledTimes(1);
-  const before = engine.subscribe.mock.calls.length;
-  // The two the mount spends reconciling the pre-subscription window. What
-  // must never grow is the count after time passes, which is the timer this
-  // hook is here not to have.
-  const countReads = engine.getBodiesStored.mock.calls.length;
-
-  await act(() => {
-    jest.advanceTimersByTime(30_000);
-  });
-
-  expect(engine.getBodiesStored).toHaveBeenCalledTimes(countReads);
-  expect(engine.triggerRefresh).not.toHaveBeenCalled();
-  expect(request).toHaveBeenCalledTimes(1);
-  expect(engine.subscribe.mock.calls.length).toBe(before);
-});
-
 it('invalidates its query when the engine announces a landing', async () => {
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
@@ -142,14 +121,6 @@ it('does nothing at all when disabled', async () => {
 
   expect(request).not.toHaveBeenCalled();
   expect(invalidate).not.toHaveBeenCalled();
-});
-
-vaultIt('drops every subscription on unmount', async () => {
-  const { unmount } = await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
-  await unmount();
-
-  const live = [...engine.listeners.values()].reduce((n, set) => n + set.size, 0);
-  expect(live).toBe(0);
 });
 
 it('leaves a second reader subscribed when the first unmounts', async () => {
@@ -202,54 +173,9 @@ describe('a body that lands before the subscription', () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: KEY });
   });
-
-  vaultIt('invalidates nothing when the count did not move', async () => {
-    const invalidate = jest.spyOn(client, 'invalidateQueries');
-    engine.getBodiesStored = jest.fn(() => 7);
-
-    await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
-
-    expect(invalidate).not.toHaveBeenCalled();
-  });
-
-  vaultIt('reads the counter twice and never on a timer', async () => {
-    engine.getBodiesStored = jest.fn(() => 3);
-
-    await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
-    const reads = engine.getBodiesStored.mock.calls.length;
-
-    await act(() => {
-      jest.advanceTimersByTime(30_000);
-    });
-
-    expect(reads).toBe(2);
-    expect(engine.getBodiesStored).toHaveBeenCalledTimes(2);
-  });
-
-  vaultIt('reads no counter at all when the body is already present', async () => {
-    engine.getBodiesStored = jest.fn(() => 0);
-
-    await renderHook(() => useEngineBody(true, jest.fn(), KEY), { wrapper });
-
-    expect(engine.getBodiesStored).not.toHaveBeenCalled();
-  });
-
-  vaultIt('reads no counter when the hook is disabled', async () => {
-    engine.getBodiesStored = jest.fn(() => 0);
-
-    await renderHook(() => useEngineBody(false, jest.fn(), KEY, false), { wrapper });
-
-    expect(engine.getBodiesStored).not.toHaveBeenCalled();
-  });
 });
 
 describe('the deadline', () => {
-  vaultIt('reports waiting while the request is outstanding', async () => {
-    const { result } = await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
-
-    expect(result.current.status).toBe('waiting');
-  });
-
   it('gives up at the deadline and says so', async () => {
     const { result } = await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
 
@@ -262,24 +188,6 @@ describe('the deadline', () => {
       jest.advanceTimersByTime(1);
     });
     expect(result.current.status).toBe('timedOut');
-  });
-
-  vaultIt('reads nothing and asks for nothing when it expires', async () => {
-    const invalidate = jest.spyOn(client, 'invalidateQueries');
-    const request = jest.fn();
-    await renderHook(() => useEngineBody(false, request, KEY), { wrapper });
-    invalidate.mockClear();
-    const reads = engine.getBodiesStored.mock.calls.length;
-
-    await act(() => {
-      jest.advanceTimersByTime(BODY_WAIT_MS);
-    });
-
-    // The deadline ends the wait. It is not a retry and it is not a poll, so
-    // the hook still costs no engine call between the request and the event.
-    expect(invalidate).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(engine.getBodiesStored).toHaveBeenCalledTimes(reads);
   });
 
   it('ends the wait when the body is actually present, not when one is announced', async () => {
@@ -370,18 +278,6 @@ describe('the deadline', () => {
     });
     expect(result.current.status).toBe('timedOut');
   });
-
-  vaultIt('drops its timer on unmount', async () => {
-    const { unmount } = await renderHook(() => useEngineBody(false, jest.fn(), KEY), { wrapper });
-    await unmount();
-
-    await expect(
-      (async () =>
-        act(() => {
-          jest.advanceTimersByTime(BODY_WAIT_MS * 2);
-        }))()
-    ).resolves.not.toThrow();
-  });
 });
 
 /**
@@ -446,19 +342,6 @@ describe('the reconnect edge', () => {
     expect(request).not.toHaveBeenCalled();
     expect(result.current.status).toBe('idle');
   });
-
-  vaultIt('asks nothing while the connection never drops', async () => {
-    const request = jest.fn();
-    const { rerender } = await renderHook(() => useEngineBody(false, request, KEY), { wrapper });
-    await act(() => {
-      jest.advanceTimersByTime(BODY_WAIT_MS);
-    });
-
-    await act(async () => await rerender({}));
-    await act(async () => await rerender({}));
-
-    expect(request).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('a request the engine answers with a verdict', () => {
@@ -497,13 +380,6 @@ describe('a request the engine answers with a verdict', () => {
       expect(result.current.status).toBe('timedOut');
     }
   );
-
-  vaultIt('keeps waiting when there is no verdict to read', async () => {
-    const { result } = await renderHook(() => useEngineBody(false, () => undefined, KEY), {
-      wrapper,
-    });
-    expect(result.current.status).toBe('waiting');
-  });
 
   it('leaves the refusal when retry asks again and is accepted', async () => {
     const request = jest

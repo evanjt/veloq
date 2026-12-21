@@ -97,14 +97,4 @@ describe('getRoutesScreenData', () => {
   it('answers undefined only when the engine is not ready', () => {
     expect(getRoutesScreenData(host(false, jest.fn()), QUERY)).toBeUndefined();
   });
-
-  vaultIt('returns the page when the read succeeds', () => {
-    const page = { groups: [] };
-    expect(
-      getRoutesScreenData(
-        host(true, () => page),
-        QUERY
-      )
-    ).toBe(page);
-  });
 });

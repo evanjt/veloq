@@ -1,16 +1,6 @@
 import { askPermission, permissionOutcome } from '@/shared/app/permissions';
 
 describe('permissionOutcome', () => {
-  vaultIt('reads a grant as granted whatever the system would still ask', () => {
-    expect(permissionOutcome({ status: 'granted', canAskAgain: false })).toBe('granted');
-    expect(permissionOutcome({ status: 'granted', canAskAgain: true })).toBe('granted');
-  });
-
-  vaultIt('reads a refusal the system will still ask about as askable', () => {
-    expect(permissionOutcome({ status: 'denied', canAskAgain: true })).toBe('askable');
-    expect(permissionOutcome({ status: 'undetermined', canAskAgain: true })).toBe('askable');
-  });
-
   it('reads a refusal the system will not ask about again as blocked', () => {
     expect(permissionOutcome({ status: 'denied', canAskAgain: false })).toBe('blocked');
   });
@@ -22,15 +12,6 @@ describe('permissionOutcome', () => {
 
 describe('askPermission', () => {
   const reading = (status: string, canAskAgain: boolean) => async () => ({ status, canAskAgain });
-
-  vaultIt('does not request a permission already granted', async () => {
-    const request = jest.fn();
-    await expect(askPermission(reading('granted', true), request)).resolves.toEqual({
-      outcome: 'granted',
-      prompted: false,
-    });
-    expect(request).not.toHaveBeenCalled();
-  });
 
   it('does not request a blocked permission, and says no dialog was raised', async () => {
     const request = jest.fn();

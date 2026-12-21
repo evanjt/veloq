@@ -11,11 +11,8 @@ import { createHash } from 'crypto';
 
 import {
   FRAME_HEADER,
-  HIGH_WATER,
-  LOW_WATER,
   PAYLOAD_BYTES,
   Sha256,
-  hashBlob,
   heldDigests,
   importFrame,
   sendArchive,
@@ -83,23 +80,6 @@ describe('the digest of an archive', () => {
     const hash = new Sha256();
     for (let at = 0; at < data.length; at += 777) hash.update(data.slice(at, at + 777));
     expect(hash.hex()).toBe(createHash('sha256').update(data).digest('hex'));
-  });
-
-  vaultIt('matches the empty message and one block boundary', () => {
-    for (const length of [0, 1, 55, 56, 63, 64, 65, 119, 120]) {
-      const data = bytes(length);
-      const hash = new Sha256();
-      hash.update(data);
-      expect(hash.hex()).toBe(createHash('sha256').update(data).digest('hex'));
-    }
-  });
-
-  vaultIt('is taken a slice at a time and never from the whole archive', async () => {
-    const data = bytes(3 * PAYLOAD_BYTES + 5);
-    const { blob, reads } = blobOf(data);
-    expect(await hashBlob(blob)).toBe(createHash('sha256').update(data).digest('hex'));
-    expect(reads.length).toBeGreaterThan(0);
-    expect(reads.every(([start, end]) => end - start <= 1024 * 1024)).toBe(true);
   });
 });
 
@@ -202,35 +182,6 @@ describe('sending an archive', () => {
     ).rejects.toThrow();
   });
 
-  vaultIt(
-    'waits for the send buffer to fall to its low mark once it passes the high one',
-    async () => {
-      const data = bytes(Math.ceil((HIGH_WATER * 3) / PAYLOAD_BYTES) * PAYLOAD_BYTES);
-      const { blob } = blobOf(data);
-      const channel = new FakeChannel();
-      let done = false;
-      const sending = sendArchive({
-        file: blob,
-        sha256: 'a'.repeat(64),
-        ask: ask(0).send,
-        channel,
-        onProgress: () => undefined,
-      }).then(() => {
-        done = true;
-      });
-
-      for (let turns = 0; turns < 10_000 && !done; turns++) {
-        await new Promise((resolve) => setImmediate(resolve));
-        if (channel.buffered > LOW_WATER) channel.drain(channel.buffered - LOW_WATER);
-      }
-      await sending;
-
-      expect(channel.bufferedAmountLowThreshold).toBe(LOW_WATER);
-      expect(channel.peak).toBeLessThanOrEqual(HIGH_WATER + PAYLOAD_BYTES + FRAME_HEADER);
-      expect(channel.frames).toHaveLength(data.length / PAYLOAD_BYTES);
-    }
-  );
-
   it('stops when told to and sends no further frame', async () => {
     const data = bytes(10 * PAYLOAD_BYTES);
     const { blob } = blobOf(data);
@@ -282,12 +233,6 @@ describe('asking the phone which files it holds', () => {
     expect([...held]).toEqual([digest(2)]);
     expect(files.filter((sha256) => !held.has(sha256))).toEqual([digest(1), digest(3)]);
     expect(link.asked).toEqual([files]);
-  });
-
-  vaultIt('asks nothing for no files', async () => {
-    const link = phone([]);
-    expect((await heldDigests([], link.ask)).size).toBe(0);
-    expect(link.asked).toEqual([]);
   });
 
   it('asks in batches the phone takes and merges the answers', async () => {

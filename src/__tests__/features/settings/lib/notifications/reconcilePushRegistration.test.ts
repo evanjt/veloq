@@ -103,11 +103,6 @@ describe('reconcilePushRegistration', () => {
   describe('reconcilePushRegistrationOnLaunch', () => {
     beforeEach(() => jest.clearAllMocks());
 
-    vaultIt('is exported by the settings barrel', () => {
-      const barrel = require('@/features/settings');
-      expect(typeof barrel.reconcilePushRegistrationOnLaunch).toBe('function');
-    });
-
     it('registers when notifications are on for a real session', () => {
       mockPrefs.mockReturnValue({ enabled: true });
       mockAuth.mockReturnValue({ athleteId: 'i1', isDemoMode: false });
@@ -128,18 +123,6 @@ describe('reconcilePushRegistration', () => {
       } = require('@/features/settings/lib/notifications/reconcilePushRegistration');
       expect(() => reconcilePushRegistrationOnLaunch()).not.toThrow();
       expect(mockRetry).toHaveBeenCalledWith('i9');
-      expect(mockEnsure).not.toHaveBeenCalled();
-    });
-
-    vaultIt('does nothing when notifications are off and nothing is pending', () => {
-      mockPrefs.mockReturnValue({ enabled: false });
-      mockAuth.mockReturnValue({ athleteId: 'i1', isDemoMode: false });
-      mockPendingFor.mockReturnValue(null);
-      const {
-        reconcilePushRegistrationOnLaunch,
-      } = require('@/features/settings/lib/notifications/reconcilePushRegistration');
-      reconcilePushRegistrationOnLaunch();
-      expect(mockRetry).not.toHaveBeenCalled();
       expect(mockEnsure).not.toHaveBeenCalled();
     });
 

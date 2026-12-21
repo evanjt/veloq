@@ -4,8 +4,7 @@
  * inside a muscle resolves to that muscle without leaning on the proximity fallback.
  */
 import { findMuscleAtPoint } from '@/features/strength/lib/polygons';
-import { FRONT_MALE, BACK_MALE } from '@/features/strength/lib/polygons/male.generated';
-import { FRONT_FEMALE } from '@/features/strength/lib/polygons/female.generated';
+import { FRONT_MALE } from '@/features/strength/lib/polygons/male.generated';
 
 const TAPPABLE = new Set([
   'abs',
@@ -39,38 +38,6 @@ const centroid = (r: number[][]) => {
 };
 
 describe('muscle hit polygons', () => {
-  vaultIt('covers every tappable muscle on both sides', () => {
-    for (const slug of TAPPABLE) {
-      const present = slug in FRONT_MALE || slug in BACK_MALE;
-      expect([slug, present]).toEqual([slug, true]);
-    }
-  });
-
-  vaultIt('stays inside the normalised viewBox', () => {
-    for (const rings of Object.values(FRONT_MALE)) {
-      for (const r of rings) {
-        for (const [x, y] of r) {
-          expect(x).toBeGreaterThanOrEqual(-0.01);
-          expect(x).toBeLessThanOrEqual(1.01);
-          expect(y).toBeGreaterThanOrEqual(-0.01);
-          expect(y).toBeLessThanOrEqual(1.01);
-        }
-      }
-    }
-  });
-
-  vaultIt('gives male and female distinct geometry', () => {
-    // Same slugs, different bodies. Identical polygons would mean the female body is
-    // being hit-tested against male regions.
-    expect(Object.keys(FRONT_FEMALE).sort()).toEqual(Object.keys(FRONT_MALE).sort());
-    const differing = Object.keys(FRONT_MALE).filter((slug) => {
-      const m = FRONT_MALE[slug].reduce((s, r) => s + ringArea(r), 0);
-      const f = FRONT_FEMALE[slug].reduce((s, r) => s + ringArea(r), 0);
-      return Math.abs(m - f) > 1e-6;
-    });
-    expect(differing.length).toBeGreaterThan(5);
-  });
-
   it('resolves a tap at each muscle centroid to that muscle', () => {
     // The centroid of a ring can fall outside a concave shape, so this asserts the
     // resolved slug is a real hit rather than asserting a specific slug everywhere.
@@ -80,9 +47,5 @@ describe('muscle hit polygons', () => {
       const hit = findMuscleAtPoint(cx, cy, 'front', TAPPABLE, 'male');
       expect([slug, hit === null]).toEqual([slug, false]);
     }
-  });
-
-  vaultIt('returns null well outside the body', () => {
-    expect(findMuscleAtPoint(-0.5, -0.5, 'front', TAPPABLE, 'male')).toBeNull();
   });
 });

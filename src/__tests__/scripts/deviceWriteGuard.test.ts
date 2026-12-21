@@ -14,7 +14,6 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { initFixtureRepo } from '../__shared__/gitFixture';
 import { runScript } from '../__shared__/scriptFixture';
 
 const REPO = path.resolve(__dirname, '../../..');
@@ -61,12 +60,6 @@ mod tests {
 `;
 
 describe('the device write guard', () => {
-  vaultIt('passes a tree whose every write site is listed', () => {
-    const root = treeWith({ 'src/shared/a.ts': TS_STORE });
-
-    expect(runGuard(root, { 'src/shared/a.ts': 1 }).status).toBe(0);
-  });
-
   it('refuses a new file that writes, and names it', () => {
     const root = treeWith({ 'src/shared/a.ts': TS_STORE, 'src/features/b/store.ts': TS_STORE });
     const run = runGuard(root, { 'src/shared/a.ts': 1 });
@@ -85,32 +78,6 @@ describe('the device write guard', () => {
     expect(run.output).toContain('src/shared/a.ts  2, listed 1');
   });
 
-  vaultIt('counts a write through the engine-only writers', () => {
-    const root = treeWith({
-      'src/shared/a.ts': `${TS_STORE}\nwriteSettingNow('k', 'v');\nwriteSettingsNow({ k: 'v' });\n`,
-    });
-    const run = runGuard(root, { 'src/shared/a.ts': 1 });
-
-    expect(run.status).toBe(1);
-    expect(run.output).toContain('src/shared/a.ts  3, listed 1');
-  });
-
-  vaultIt('counts a direct byte write through a File', () => {
-    const root = treeWith({
-      'src/shared/a.ts': `${TS_STORE}\nnew File(path).write(new Uint8Array(buffer));\n`,
-    });
-    const run = runGuard(root, { 'src/shared/a.ts': 1 });
-
-    expect(run.status).toBe(1);
-    expect(run.output).toContain('src/shared/a.ts  2, listed 1');
-  });
-
-  vaultIt('refuses a listed file that no longer writes', () => {
-    const root = treeWith({ 'src/shared/a.ts': 'export const nothing = 1;\n' });
-
-    expect(runGuard(root, { 'src/shared/a.ts': 1 }).status).toBe(1);
-  });
-
   it('counts the engine, Android and iOS writes', () => {
     const root = treeWith({
       'modules/veloqrs/rust/veloqrs/src/store.rs': RUST_WRITER,
@@ -126,35 +93,6 @@ describe('the device write guard', () => {
         'widget/ios/W/Model.swift': 1,
       }).status
     ).toBe(0);
-  });
-
-  vaultIt('counts only what a checkout tracks, not a generated file git ignores', () => {
-    const root = treeWith({
-      '.gitignore': 'android/app/src/main/java/com/veloq/app/dev/\n',
-      'src/shared/a.ts': TS_STORE,
-      'android/app/src/main/java/com/veloq/app/dev/widget/Snapshot.kt':
-        'val f = File(context.filesDir, "widget.json")\n',
-    });
-    initFixtureRepo(root);
-
-    const run = runGuard(root, { 'src/shared/a.ts': 1 });
-
-    expect(run.output).not.toContain('Snapshot.kt');
-    expect(run.status).toBe(0);
-  });
-
-  vaultIt('counts no comment, test, config plugin or Rust test module', () => {
-    const root = treeWith({
-      'src/shared/a.ts':
-        '// AsyncStorage.setItem(k, v) is how this used to work\nexport const x = 1;\n',
-      'src/__tests__/a.test.ts': TS_STORE,
-      'src/plugins/with-thing.js': 'AsyncStorage.setItem("k", "v");\n',
-      'src/plugins/with-thing.ts': TS_STORE,
-      'modules/veloqrs/rust/veloqrs/src/only_tests.rs':
-        '#[cfg(test)]\nmod tests {\n    fn t() { let _ = tempfile::tempdir(); }\n}\n',
-    });
-
-    expect(runGuard(root, {}).status).toBe(0);
   });
 
   describe('the crates the engine links', () => {

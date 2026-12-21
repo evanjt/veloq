@@ -35,7 +35,7 @@ import { FfiCallKind, validateCredentials } from 'veloqrs';
 
 import { AuthGate } from '@/app/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { handleAppBackground } from '@/shared/app/appBackground';
+import { handleAppBackground } from '@/composition/appBackground';
 import * as storage from '@/shared/storage';
 import { rememberStoredActivityCount } from '@/shared/storage';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
@@ -119,7 +119,7 @@ jest.mock('@/features/routes/hooks/useRouteReoptimisation', () => ({
 jest.mock('@/features/routes/hooks/useRouteSettingsFollowsEngine', () => ({
   useRouteSettingsFollowsEngine: () => undefined,
 }));
-jest.mock('@/shared/app/appBackground', () => ({ handleAppBackground: jest.fn() }));
+jest.mock('@/composition/appBackground', () => ({ handleAppBackground: jest.fn() }));
 jest.mock('@/features/settings/lib/autobackup', () => ({
   onAppForeground: jest.fn(),
   initWebdavConfig: jest.fn(async () => undefined),

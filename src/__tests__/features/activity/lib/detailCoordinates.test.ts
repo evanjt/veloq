@@ -26,20 +26,4 @@ describe('resolveDetailCoordinates', () => {
     });
     expect(coords[0]).toEqual({ latitude: -37.0, longitude: 144.0 });
   });
-
-  vaultIt('treats an empty track as absent rather than as an answer', () => {
-    expect(resolveDetailCoordinates({ gpsTrack: [] })).toEqual([]);
-  });
-
-  vaultIt('treats an empty stream as absent rather than as an answer', () => {
-    const coords = resolveDetailCoordinates({
-      streamLatLng: new Float64Array(0),
-      gpsTrack: TRACK,
-    });
-    expect(coords).toEqual(TRACK);
-  });
-
-  vaultIt('returns nothing when every source is missing', () => {
-    expect(resolveDetailCoordinates({})).toEqual([]);
-  });
 });

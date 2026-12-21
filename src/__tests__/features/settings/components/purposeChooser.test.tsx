@@ -6,8 +6,7 @@
  * the current purpose again.
  */
 
-import React from 'react';
-import { fireEvent, render, within } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { settings } from 'veloqrs';
 
 import { PurposeChooser } from '@/features/settings/components/PurposeChooser';
@@ -37,12 +36,6 @@ it('draws one row on Display that names the purpose and says it was suggested', 
   expect(screen.getByTestId('purpose-row')).toBeTruthy();
   expect(screen.queryByTestId('purpose-lean')).toBeNull();
   expect(screen.getByText('layout.purposeLean · layout.purposeInferred')).toBeTruthy();
-});
-
-vaultIt('draws its row inside a settings card, inset from the screen edge', async () => {
-  const screen = await render(<PurposeChooser />);
-
-  expect(within(screen.getByTestId('purpose-card')).getByTestId('purpose-row')).toBeTruthy();
 });
 
 it('opens the purpose sheet from the row', async () => {

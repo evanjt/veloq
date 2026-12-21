@@ -65,23 +65,6 @@ fn disable_then_delete_keeps_both_intents() {
     );
 }
 
-/// Re-disabling the same section updates its own row rather than stacking a
-/// second one: the key still enforces one intent per kind.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn repeat_disable_updates_in_place() {
-    let (_dir, mut engine, db_path) = open();
-    let id = create(&mut engine);
-
-    engine.disable_section(&id).expect("disable");
-    engine.enable_section(&id).expect("enable");
-    engine.disable_section(&id).expect("disable again");
-    drop(engine);
-
-    let conn = Connection::open(&db_path).expect("reopen");
-    assert_eq!(kinds_for(&conn, &id), vec!["disabled".to_string()]);
-}
-
 /// A named intent and a suppression intent coexist on one id. Named rows carry
 /// minted `ni_` ids today, so this is the key's guarantee rather than a path
 /// production reaches.

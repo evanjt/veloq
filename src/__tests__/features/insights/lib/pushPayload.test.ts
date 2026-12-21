@@ -10,8 +10,6 @@ import { waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import { redirectSystemPath } from '@/app/+native-intent';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useDebugStore } from '@/features/settings';
-import { fitnessEntryFromParams, fitnessPlaceOf } from '@/shared/app/fitnessEntry';
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import {
@@ -22,7 +20,6 @@ import {
   __resetHandledResponseIds,
 } from '@/features/settings/lib/notifications/notificationService';
 import { armSystemRecordingPath } from '@/features/recording/lib/armCountdown';
-import { SCREEN_HEADERS } from '@/shared/app/screenHeaders';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('expo-notifications', () =>
@@ -144,21 +141,6 @@ describe('pushPayload', () => {
       expect(result.sourceShape).toBe('dataString');
     });
 
-    vaultIt('falls through garbage JSON in dataString to the flat shape', () => {
-      const result = extractPushPayload({ data: { dataString: '{not json', ...WORKER_PAYLOAD } });
-      expect(result.eventType).toBe('ACTIVITY_UPLOADED');
-      expect(result.sourceShape).toBe('flat');
-    });
-
-    vaultIt('tolerates a null activity_id (non-activity events)', () => {
-      const result = extractPushPayload({
-        data: { event_type: 'WELLNESS_UPDATED', athlete_id: 'i1', activity_id: null },
-      });
-      expect(result.eventType).toBe('WELLNESS_UPDATED');
-      expect(result.activityId).toBeUndefined();
-      expect(result.sourceShape).toBe('flat');
-    });
-
     it('stringifies a numeric activity_id', () => {
       const result = extractPushPayload({
         data: { event_type: 'ACTIVITY_UPLOADED', activity_id: 123 },
@@ -173,14 +155,6 @@ describe('pushPayload', () => {
       expect(result.eventType).toBeUndefined();
       expect(result.sourceShape).toBe('none');
       expect(result.rawKeys).toEqual(['notification']);
-    });
-
-    vaultIt('never throws on undefined, null, or primitive input', () => {
-      for (const input of [undefined, null, 42, 'string', []]) {
-        const result = extractPushPayload(input);
-        expect(result.sourceShape).toBe('none');
-        expect(result.eventType).toBeUndefined();
-      }
     });
   });
 
@@ -206,18 +180,6 @@ describe('pushPayload', () => {
         const { wake } = extractPushPayload({ data: { ...WAKE, kind } });
         expect(wake).toEqual({ id: 'wake-id-1', kind: 'quiet' });
       }
-    });
-
-    vaultIt('carries no wake when the id is missing or the event is another', () => {
-      expect(
-        extractPushPayload({ data: { event_type: 'LINK_WAKE', kind: 'visible' } }).wake
-      ).toBeUndefined();
-      expect(
-        extractPushPayload({ data: { event_type: 'LINK_WAKE', wake: '' } }).wake
-      ).toBeUndefined();
-      expect(
-        extractPushPayload({ data: { event_type: 'WELLNESS_UPDATED', wake: 'x' } }).wake
-      ).toBeUndefined();
     });
 
     it('is read from a notification response the same way, for the tap', () => {
@@ -298,238 +260,6 @@ describe('activityLinkAthlete', () => {
       expect(openableSystemPath('veloq://activity/i999', ATHLETE)).toBe('veloq://activity/i999');
       expect(openableSystemPath('veloq://activity/i999', null)).toBe('veloq://activity/i999');
     });
-
-    vaultIt(
-      'sends a link from the retired summary route to the activity, under the same check',
-      () => {
-        expect(openableSystemPath(`veloq://summary/i999?athlete=${ATHLETE}`, ATHLETE)).toBe(
-          '/activity/i999'
-        );
-        expect(openableSystemPath('veloq://summary/i999?athlete=i777', ATHLETE)).toBeNull();
-        expect(openableSystemPath('veloq://summary/i999', ATHLETE)).toBeNull();
-      }
-    );
-
-    vaultIt('reads an athlete id the poster encoded', () => {
-      expect(openableSystemPath('veloq://activity/i999?athlete=i%31%32', 'i12')).toBe(
-        'veloq://activity/i999?athlete=i%31%32'
-      );
-    });
-
-    vaultIt.each([
-      ['veloq://training', '/fitness?tab=calendar'],
-      ['veloq:///training/', '/fitness?tab=calendar'],
-      ['veloq://training?chart=week', '/fitness?chart=week&tab=calendar'],
-      ['veloq://training?chart=hrv#top', '/fitness?chart=hrv&tab=calendar'],
-      ['/training?chart=weight', '/fitness?chart=weight&tab=calendar'],
-      ['exp://192.0.2.1:8081/--/training?chart=rhr', '/fitness?chart=rhr&tab=calendar'],
-    ])('sends %s from the retired health tab to fitness, query and all', (link, opened) => {
-      expect(openableSystemPath(link, ATHLETE)).toBe(opened);
-      expect(openableSystemPath(link, null)).toBe(opened);
-    });
-
-    vaultIt('lands a bare retired health link on the calendar place', () => {
-      const opened = openableSystemPath('veloq://training', ATHLETE) ?? '';
-      const entry = fitnessEntryFromParams(
-        Object.fromEntries(new URLSearchParams(opened.split('?')[1] ?? ''))
-      );
-
-      expect(opened.split('?')[0]).toBe('/fitness');
-      expect(fitnessPlaceOf(entry)).toBe('calendar');
-    });
-
-    vaultIt('lands a retired health link to a wellness chart on the place that draws it', () => {
-      const opened = openableSystemPath('veloq://training?chart=hrv', ATHLETE) ?? '';
-      const entry = fitnessEntryFromParams(
-        Object.fromEntries(new URLSearchParams(opened.split('?')[1] ?? ''))
-      );
-
-      expect(entry.chart).toBe('hrv');
-      expect(fitnessPlaceOf(entry)).toBe('fitness');
-    });
-
-    vaultIt('keeps a place the retired link already named', () => {
-      expect(openableSystemPath('veloq://training?tab=trends', ATHLETE)).toBe(
-        '/fitness?tab=trends'
-      );
-    });
-
-    vaultIt('opens nothing below the retired health tab', () => {
-      expect(openableSystemPath('veloq://training/extra', ATHLETE)).toBeNull();
-    });
-
-    /** Every link a widget, a notification, the app or a test flow opens from outside. */
-    const PUBLISHED = [
-      'veloq://',
-      'veloq:///',
-      'veloq://fitness',
-      'veloq://insights',
-      'veloq://insights?tab=strength&period=1m',
-      'veloq://insights?tab=sections',
-      'veloq://map',
-      'veloq://map?activity=demo-test-0',
-      'veloq://map?section=s_47075_-6084',
-      'veloq://activity/demo-test-0',
-      'veloq://activity/demo-test-0?tab=sections',
-      'veloq://record',
-      'veloq://recording/Ride?from=quickstart',
-      'veloq://recordings',
-      'veloq://recordings/r1',
-      'veloq://route/r1',
-      'veloq://routes',
-      'veloq://section/s1',
-      'veloq://section/history/s1',
-      'veloq://section/laps/s1',
-      'veloq://oauth/callback?code=c1&state=s1',
-      'veloq://settings',
-      'veloq:///settings',
-      'veloq://account',
-      'veloq://about',
-      'veloq://display-settings',
-      'veloq://cache-settings',
-      'veloq://summary-card-settings',
-      'veloq://notification-settings',
-      'veloq://backup-settings',
-      '/section/s1',
-      'exp://192.0.2.1:8081/--/activity/demo-test-0',
-    ];
-
-    vaultIt.each(PUBLISHED)('passes %s through untouched, signed in or not', (link) => {
-      expect(openableSystemPath(link, ATHLETE)).toBe(link);
-      expect(openableSystemPath(link, null)).toBe(link);
-    });
-
-    vaultIt.each([
-      'veloq://sheets/param-editor',
-      'veloq://sheets/smoothing?x=1',
-      'veloq:///sheets/insight',
-      '/sheets/stat-detail',
-      'veloq://recording/review',
-      'veloq://recording/review?from=quickstart',
-      'veloq://login',
-      'veloq://debug',
-      'veloq://debug/expire-session',
-      'veloq://detection-preview',
-      'veloq://route-grouping-preview',
-      'veloq://no-such-screen',
-      'veloq://settings/extra',
-      'veloq://activity',
-      'veloq://activity/a1/extra',
-      'exp://192.0.2.1:8081/--/sheets/param-editor',
-    ])('opens nothing from %s', (link) => {
-      expect(openableSystemPath(link, ATHLETE)).toBeNull();
-      expect(openableSystemPath(link, null)).toBeNull();
-    });
-
-    vaultIt.each(['veloq://debug', 'veloq://detection-preview', 'veloq://route-grouping-preview'])(
-      'opens the developer screen %s only for a developer',
-      (link) => {
-        expect(openableSystemPath(link, ATHLETE, false)).toBeNull();
-        expect(openableSystemPath(link, ATHLETE, true)).toBe(link);
-        expect(openableSystemPath(link, null, true)).toBe(link);
-      }
-    );
-
-    vaultIt('opens the linked-devices invitation link for every athlete', () => {
-      const link = 'veloq://linked-devices?code=%7B%22k%22%3A1%7D';
-      expect(openableSystemPath(link, ATHLETE, false)).toBe(link);
-      expect(openableSystemPath(link, null, false)).toBe(link);
-    });
-
-    vaultIt('opens the dev gallery capture link only for a developer', () => {
-      const link = 'veloq://dev-gallery?capture=1';
-      expect(openableSystemPath(link, ATHLETE, false)).toBeNull();
-      expect(openableSystemPath(link, ATHLETE, true)).toBe(link);
-    });
-
-    /**
-     * Every route a screen header names, other than the sheets and the tab
-     * groups, and the class it has as a link: an entry a link opens, a
-     * developer screen, or reached only from inside the app. A route added to
-     * SCREEN_HEADERS has to be placed here, so the allow list cannot miss it.
-     */
-    const ROUTE_LINK_CLASS: Record<string, 'entry' | 'developer' | 'in-app'> = {
-      login: 'in-app',
-      'oauth/callback': 'entry',
-      'recording/[type]': 'entry',
-      routes: 'entry',
-      'activity/[id]': 'entry',
-      'exercise/[category]': 'in-app',
-      'route/[id]': 'entry',
-      'section/[id]': 'entry',
-      'activity/zones/[id]': 'in-app',
-      'section/laps/[id]': 'entry',
-      'section/history/[id]': 'entry',
-      about: 'entry',
-      account: 'entry',
-      'athlete-thresholds': 'in-app',
-      'background-jobs': 'in-app',
-      'backup-destinations': 'in-app',
-      'backup-export': 'in-app',
-      'backup-history': 'in-app',
-      'backup-restore': 'in-app',
-      'backup-settings': 'entry',
-      'best-efforts': 'in-app',
-      'cache-settings': 'entry',
-      debug: 'developer',
-      'dev-gallery': 'developer',
-      'detection-preview': 'developer',
-      'detection-settings': 'in-app',
-      'display-settings': 'entry',
-      experimental: 'in-app',
-      sources: 'in-app',
-      'source/[kind]': 'in-app',
-      'strength-equipment': 'in-app',
-      'garmin-connector': 'in-app',
-      'import-collection': 'in-app',
-      licenses: 'in-app',
-      'linked-devices': 'entry',
-      'linked-devices/[id]': 'in-app',
-      'map-settings': 'in-app',
-      'map-overrides': 'in-app',
-      'named-corridors': 'in-app',
-      'notification-settings': 'entry',
-      record: 'entry',
-      'recovery-key': 'in-app',
-      'recording-data-fields': 'entry',
-      'recording-settings': 'in-app',
-      'route-grouping-preview': 'developer',
-      'recording/review': 'in-app',
-      'recordings/[id]': 'entry',
-      'recordings/index': 'entry',
-      'sensor-settings': 'in-app',
-      'summary-card-settings': 'entry',
-    };
-
-    vaultIt('classes every route the screen headers name', () => {
-      const routes = Object.keys(SCREEN_HEADERS).filter(
-        (name) => !name.startsWith('sheets/') && !/^\(.*\)$/.test(name)
-      );
-      expect(routes.filter((name) => !(name in ROUTE_LINK_CLASS))).toEqual([]);
-      expect(Object.keys(ROUTE_LINK_CLASS).filter((name) => !routes.includes(name))).toEqual([]);
-    });
-
-    vaultIt.each(Object.entries(ROUTE_LINK_CLASS))(
-      'opens the route %s as a link when it is classed %s',
-      (name, linkClass) => {
-        const link = `veloq://${name.replace(/\[[^\]]+\]/g, 'x1').replace(/\/index$/, '')}`;
-        if (linkClass === 'entry') {
-          expect(openableSystemPath(link, ATHLETE)).toBe(link);
-          expect(openableSystemPath(link, null)).toBe(link);
-        } else if (linkClass === 'developer') {
-          expect(openableSystemPath(link, ATHLETE, false)).toBeNull();
-          expect(openableSystemPath(link, ATHLETE, true)).toBe(link);
-        } else {
-          expect(openableSystemPath(link, ATHLETE, false)).toBeNull();
-          expect(openableSystemPath(link, ATHLETE, true)).toBeNull();
-        }
-      }
-    );
-
-    vaultIt('refuses a sheet and the recording review to a developer too', () => {
-      expect(openableSystemPath('veloq://sheets/param-editor', ATHLETE, true)).toBeNull();
-      expect(openableSystemPath('veloq://recording/review', ATHLETE, true)).toBeNull();
-    });
   });
 
   describe('redirectSystemPath', () => {
@@ -574,33 +304,6 @@ describe('activityLinkAthlete', () => {
       const link = `veloq://activity/i999?athlete=${ATHLETE}`;
       await expect(redirectSystemPath({ path: link, initial: true })).resolves.toBeNull();
       await expect(redirectSystemPath({ path: link, initial: false })).resolves.toBeNull();
-    });
-
-    vaultIt('leaves every other published deep link alone', async () => {
-      signIn(null);
-      await expect(
-        redirectSystemPath({ path: 'veloq://activity/demo-test-0', initial: true })
-      ).resolves.toBe('veloq://activity/demo-test-0');
-    });
-
-    vaultIt('opens nothing from a link to a sheet, cold or warm', async () => {
-      signIn(ATHLETE);
-      const link = 'veloq://sheets/param-editor';
-      await expect(redirectSystemPath({ path: link, initial: true })).resolves.toBeNull();
-      await expect(redirectSystemPath({ path: link, initial: false })).resolves.toBeNull();
-    });
-
-    vaultIt('opens the developer screen once the athlete unlocked it', async () => {
-      signIn(ATHLETE);
-      useDebugStore.setState({ unlocked: false });
-      await expect(
-        redirectSystemPath({ path: 'veloq://debug', initial: false })
-      ).resolves.toBeNull();
-      useDebugStore.setState({ unlocked: true });
-      await expect(redirectSystemPath({ path: 'veloq://debug', initial: false })).resolves.toBe(
-        'veloq://debug'
-      );
-      useDebugStore.setState({ unlocked: false });
     });
   });
 
@@ -676,15 +379,6 @@ describe('pushTapRouting', () => {
         path: '/insights',
         mode: 'navigate',
       });
-    });
-
-    vaultIt('finds a wrapped route with no id', () => {
-      expect(tapTargetFromPushData({ dataString: JSON.stringify({ route: '/insights' }) })).toEqual(
-        {
-          path: '/insights',
-          mode: 'navigate',
-        }
-      );
     });
 
     /// The push arrives under the server's id, and a ride an uploaded
@@ -808,21 +502,6 @@ describe('pushTapRouting', () => {
       expect(router.navigate).not.toHaveBeenCalled();
     });
 
-    vaultIt('opens nothing while signed out from an entry that names no athlete', () => {
-      signIn(null);
-      const { athlete_id: _athlete, ...unnamed } = TAP;
-      routeFromNotificationData(unnamed);
-      routeFromNotificationData({ route: '/insights' });
-      expect(router.push).not.toHaveBeenCalled();
-      expect(router.navigate).not.toHaveBeenCalled();
-      expect(router.replace).not.toHaveBeenCalled();
-    });
-
-    vaultIt.each(SHAPES)('navigates on the %s shape', (_name, data) => {
-      routeFromNotificationData(data);
-      expect(router.push).toHaveBeenCalledWith('/activity/i999');
-    });
-
     it('pushes over the stack it finds rather than replacing it', () => {
       routeFromNotificationData({ ...TAP });
       expect(router.replace).not.toHaveBeenCalled();
@@ -845,15 +524,6 @@ describe('pushTapRouting', () => {
 
     const response = (identifier: string, data: unknown, date = 0) => ({
       notification: { date, request: { identifier, content: { data } } },
-    });
-
-    vaultIt('agree on a wrapped payload, whichever one sees it first', async () => {
-      (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue(
-        response('n1', { dataString: JSON.stringify(TAP) })
-      );
-      await handleInitialNotificationResponse();
-
-      expect(router.push).toHaveBeenCalledWith('/activity/i999');
     });
 
     it('pushes a cold-start tap over the tab group the root layout seats', async () => {

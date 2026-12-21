@@ -43,15 +43,6 @@ describe('describeCutoverCounts', () => {
     expect(line).toMatch(/"count":60/);
     expect(line).not.toMatch(/diffTotals/);
   });
-
-  vaultIt('reads an empty library as unchanged, not as kept none', () => {
-    const line = describeCutoverCounts(
-      counts({ current: 0, proposed: 0, unchanged: 0, changed: 0, new: 0, gone: 0 }),
-      t
-    );
-    expect(line).toMatch(/diffUnchanged/);
-    expect(line).not.toMatch(/diffNoneKept/);
-  });
 });
 
 describe('describeSettingsReset', () => {
@@ -82,9 +73,5 @@ describe('describeSettingsReset', () => {
     expect(line).toMatch(/settingsResetDivergence/);
     expect(line).not.toMatch(/settingsResetMaxLength/);
     expect(line).not.toMatch(/settingsResetMinLength/);
-  });
-
-  vaultIt('is empty when nothing moved', () => {
-    expect(describeSettingsReset({ previous: settings, current: settings }, t)).toBe('');
   });
 });

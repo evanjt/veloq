@@ -8,6 +8,7 @@
 //! wellness days whose HRV gains its method, and the first write after
 //! the upgrade is marked under the revision the next read settles.
 
+use super::change_ledger::cache_tables;
 use super::migration_support;
 
 use migration_support::*;
@@ -36,7 +37,7 @@ fn open(path: &Path) -> PersistentEngine {
 
 fn counts(conn: &Connection) -> Vec<(String, i64)> {
     let mut tables = tables_at(conn);
-    tables.retain(|t| !t.starts_with("link_"));
+    tables.retain(|t| !t.starts_with("link_") && !cache_tables().contains(&t.as_str()));
     tables.sort();
     tables
         .into_iter()

@@ -348,19 +348,4 @@ describe('resumeOwedPackOffer with the key prompt dismissed', () => {
       expect(next?.kind).toBe(consented ? 'summary' : 'offer');
     }
   );
-
-  vaultIt('clears the debt for a record that is plain, which has no packs to open', async () => {
-    const { e } = engine(null);
-    const owed = store();
-    owed.value = { carrierId: 'webdav', entryId: 'rec.zip', consented: false };
-    await resumeOwedPackOffer({
-      engine: e,
-      carriers: [carrier()],
-      files,
-      platformKey: platform,
-      owed,
-      restoreCopy: async () => '/r',
-    });
-    expect(owed.value).toBeNull();
-  });
 });

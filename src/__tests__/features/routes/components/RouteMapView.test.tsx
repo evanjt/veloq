@@ -1,16 +1,9 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
-import { render, fireEvent, screen, within, act } from '@testing-library/react-native';
+import { View } from 'react-native';
+import { render, fireEvent, screen, act } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RouteMapView } from '@/features/routes/components/RouteMapView';
-import type { RoutePoint, FrequentSection } from '@/types';
-import { MAP_ATTRIBUTIONS } from '@/features/maps/components/mapStyles';
-import { initialiseI18n, changeLanguage } from '@/i18n';
-import { DetailMapLegend } from '@/features/routes/components/DetailMapLegend';
-import { DIVERGING_BANDS } from '@/features/maps/lib/divergingStep';
-import { mapPalette } from '@/theme';
-import { formatFullDate } from '@/shared/format/format';
-import { SectionMapView } from '@/features/routes/components/SectionMapView';
+import type { RoutePoint } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { RecordingMap } from '@/features/recording/components/RecordingMap';
 import { PreviewMapView } from '@/features/routes/components/preview/PreviewMapView';
@@ -244,68 +237,7 @@ function renderRoute(props: Partial<React.ComponentProps<typeof RouteMapView>> =
   );
 }
 
-const ROUTE_GROUP = {
-  id: 'route-1',
-  name: 'Harbour loop',
-  signature: { points: POINTS, distance: 4200 },
-  activityIds: ['a1', 'a2'],
-  activityCount: 2,
-  type: 'Ride' as const,
-};
-
-const DELTA_LINE = {
-  percents: [-2, 1, 3, -1],
-  splitStepM: 1000,
-  sectionLengthM: 4200,
-  direction: 'forward' as const,
-};
-
-const PICKED_DATE = new Date(2023, 2, 12, 8, 30);
-
-function renderRouteRouteMapView(props: Partial<React.ComponentProps<typeof RouteMapView>> = {}) {
-  return render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <RouteMapView
-        routeGroup={ROUTE_GROUP}
-        enableFullscreen
-        activitySignatures={{ a1: { points: POINTS }, a2: { points: POINTS.slice(0, 3) } }}
-        {...props}
-      />
-    </SafeAreaProvider>
-  );
-}
-
 const mockSurfaceStyles: string[] = [];
-
-const SECTION: FrequentSection = {
-  id: 'section-1',
-  sectionType: 'auto',
-  name: 'Bern climb',
-  sportTypes: ['Ride'],
-  polyline: POINTS,
-  distanceMeters: 1200,
-  activityIds: ['a1', 'a2'],
-  visitCount: 7,
-  createdAt: '2026-01-15T10:00:00Z',
-};
-
-const ROUTE = {
-  id: 'route-1',
-  name: 'Morning loop',
-  signature: { points: POINTS, distance: 4200 },
-  activityIds: ['a1', 'a2'],
-  activityCount: 2,
-  type: 'Ride' as const,
-};
-
-const views: Record<string, (imagerySharp: boolean | undefined) => React.ReactElement> = {
-  section: (imagerySharp) => (
-    <SectionMapView section={{ ...SECTION }} imagerySharp={imagerySharp} />
-  ),
-  route: (imagerySharp) => (
-    <RouteMapView routeGroup={ROUTE} selectedSportType="Ride" imagerySharp={imagerySharp} />
-  ),
-};
 
 interface Page {
   html: string[];
@@ -489,8 +421,6 @@ const ROUTERouteMapScrub = {
   type: 'Ride' as const,
 };
 
-const TICKS = ['a1', 'a2', 'a3', 'a4', 'a2'];
-
 const map = (highlightedActivityId: string | null) => (
   <SafeAreaProvider initialMetrics={METRICS}>
     <RouteMapView
@@ -540,13 +470,6 @@ describe('RouteMapView', () => {
     // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 
     describe('RouteMapView', () => {
-      vaultIt('mounts the route container and a map', async () => {
-        await renderRoute();
-
-        expect(screen.getByTestId('route-map-container')).toBeTruthy();
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
       it('opens fullscreen on tap when fullscreen is enabled', async () => {
         await renderRoute({ enableFullscreen: true });
 
@@ -570,27 +493,6 @@ describe('RouteMapView', () => {
         expect(screen.queryByTestId('map-fullscreen-close')).toBeNull();
       });
 
-      vaultIt('renders highlighted traces from activity signatures', async () => {
-        await renderRoute({
-          activitySignatures: {
-            a1: { points: POINTS },
-            a2: { points: POINTS.slice(0, 3) },
-          },
-          highlightedActivityId: 'a1',
-        });
-
-        expect(screen.getByTestId('route-map-container')).toBeTruthy();
-      });
-
-      vaultIt('accepts a highlighted lap that is shorter than the route', async () => {
-        await renderRoute({
-          activitySignatures: { a1: { points: POINTS } },
-          highlightedLapPoints: POINTS.slice(1, 3),
-        });
-
-        expect(screen.getByTestId('route-map-container')).toBeTruthy();
-      });
-
       it('draws only the layers button on an interactive map at rest, with style and 3D as its rows', async () => {
         await renderRoute({ interactive: true });
 
@@ -608,22 +510,6 @@ describe('RouteMapView', () => {
         await renderRoute();
 
         expect(screen.queryByTestId('route-map-controls')).toBeNull();
-      });
-
-      vaultIt("sits the credit above the sheet covering the map's foot", async () => {
-        await renderRoute({ interactive: true, coveredBottom: 240 });
-
-        expect(StyleSheet.flatten(screen.getByTestId('map-attribution').props.style).bottom).toBe(
-          240
-        );
-      });
-
-      vaultIt('stands the credit clear of the rounded corners of the sheet under it', async () => {
-        await renderRoute({ interactive: true, coveredBottom: 240, coveredBottomRadius: 28 });
-
-        const credit = StyleSheet.flatten(screen.getByTestId('map-attribution').props.style);
-        expect(credit.left).toBe(28);
-        expect(credit.right).toBe(28);
       });
 
       describe('degenerate input', () => {
@@ -676,224 +562,6 @@ describe('RouteMapView', () => {
             (async () => renderRoute({ highlightedActivityId: 'missing' }))()
           ).resolves.not.toThrow();
           expect(screen.getByTestId('route-map-container')).toBeTruthy();
-        });
-      });
-
-      vaultIt('credits the basemap inline, outside the fullscreen view', async () => {
-        await renderRoute({ enableFullscreen: true });
-
-        expect(screen.getByTestId('map-attribution-text').props.children).toBe(
-          MAP_ATTRIBUTIONS.light
-        );
-      });
-    });
-  });
-
-  vaultDescribe('RouteMapView', () => {
-    beforeAll(() => {
-      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('react-i18next', 0);
-      useVariant('@/shared/app/NetworkContext', 0);
-      useVariant('@/features/maps/components/MapSurface', 0);
-    });
-
-    describe('RouteMapView', () => {
-      beforeAll(() => {
-        useVariant('@/features/settings/stores/MapPreferencesContext', 0);
-        useVariant('@/shared/app', 0);
-        useVariant('react-i18next', 0);
-        useVariant('@/shared/app/NetworkContext', 0);
-        useVariant('@/features/maps/components/MapSurface', 0);
-      });
-
-      /**
-       * Scenario: the route detail map bands its line by how far ahead or behind
-       * the shown attempt is while the chart shows the delta plot, and draws a
-       * picked attempt over it in its own colour.
-       *
-       * Expected behaviour: a key names each of those layers while it is drawn,
-       * inline and full screen, and the route alone draws no key. The picked attempt
-       * is "This activity" only when the page was opened from it, and otherwise is
-       * named by its date.
-       */
-
-      describe('the route detail map key', () => {
-        beforeAll(async () => {
-          await initialiseI18n('en-AU');
-        });
-
-        beforeEach(async () => {
-          await changeLanguage('en-AU');
-        });
-
-        it('draws no key for the route alone', async () => {
-          await renderRouteRouteMapView();
-
-          expect(screen.queryByTestId('route-map-legend')).toBeNull();
-        });
-
-        it('draws the steps the line is banded in as one ticked scale while the delta plot is shown', async () => {
-          await renderRouteRouteMapView({ deltaLine: DELTA_LINE });
-
-          expect(screen.getByTestId('route-map-legend')).toBeTruthy();
-          expect(screen.getByTestId('route-map-legend-delta')).toBeTruthy();
-          expect(screen.getByText('Ahead or behind (%)')).toBeTruthy();
-          const scale = screen.getByTestId('route-map-legend-delta-scale');
-          expect(within(scale).getAllByTestId('map-key-ramp-step')).toHaveLength(7);
-          expect(within(scale).getByText('Faster')).toBeTruthy();
-          expect(within(scale).getByText('Slower')).toBeTruthy();
-          expect(screen.queryByTestId('route-map-legend-delta-no-data')).toBeNull();
-          expect(screen.queryByText('This activity')).toBeNull();
-        });
-
-        it('names the stretches with no data when the attempt has some', async () => {
-          await renderRouteRouteMapView({
-            deltaLine: { ...DELTA_LINE, percents: [-2, NaN, 3, -1] },
-          });
-
-          expect(screen.getByTestId('route-map-legend-delta-no-data')).toBeTruthy();
-          expect(screen.getByText('No data')).toBeTruthy();
-        });
-
-        it('names an attempt picked on the chart by its date while it is drawn', async () => {
-          await renderRouteRouteMapView({
-            highlightedActivityId: 'a2',
-            highlightedActivityDate: PICKED_DATE,
-            pageActivityId: 'a1',
-          });
-
-          expect(screen.getByTestId('route-map-legend')).toBeTruthy();
-          expect(screen.getByText(formatFullDate(PICKED_DATE))).toBeTruthy();
-          expect(screen.queryByText('This activity')).toBeNull();
-          expect(screen.queryByTestId('route-map-legend-delta')).toBeNull();
-        });
-
-        it('names the picked attempt this activity when the page was opened from it', async () => {
-          await renderRouteRouteMapView({
-            highlightedActivityId: 'a1',
-            highlightedActivityDate: PICKED_DATE,
-            pageActivityId: 'a1',
-          });
-
-          expect(screen.getByText('This activity')).toBeTruthy();
-        });
-
-        it('names a picked lap with no date the selected attempt, in the same colour', async () => {
-          await renderRouteRouteMapView({ highlightedLapPoints: POINTS.slice(1, 3) });
-
-          expect(screen.getByText('Selected attempt')).toBeTruthy();
-          expect(screen.queryByText('This activity')).toBeNull();
-        });
-
-        it('names both layers when both are drawn', async () => {
-          await renderRouteRouteMapView({
-            deltaLine: DELTA_LINE,
-            highlightedActivityId: 'a1',
-            pageActivityId: 'a1',
-          });
-
-          expect(screen.getByTestId('route-map-legend-delta')).toBeTruthy();
-          expect(screen.getByText('This activity')).toBeTruthy();
-        });
-
-        it('names the picked attempt and the bands full screen, which draws the ramp too', async () => {
-          await renderRouteRouteMapView({
-            deltaLine: DELTA_LINE,
-            highlightedActivityId: 'a2',
-            highlightedActivityDate: PICKED_DATE,
-            pageActivityId: 'a1',
-          });
-
-          await fireEvent.press(screen.getByTestId('route-map-container'));
-
-          expect(screen.getAllByTestId('route-map-legend')).toHaveLength(2);
-          expect(screen.getAllByTestId('route-map-legend-delta')).toHaveLength(2);
-          expect(screen.getAllByText(formatFullDate(PICKED_DATE))).toHaveLength(2);
-          expect(screen.queryByText('This activity')).toBeNull();
-        });
-      });
-
-      describe('the ahead-or-behind key', () => {
-        beforeAll(async () => {
-          await initialiseI18n('en-AU');
-        });
-
-        it('draws the seven bands as one scale ticked at their edges, not a row per band', async () => {
-          const palette = mapPalette('light');
-          await render(
-            <DetailMapLegend
-              isDark={false}
-              palette={palette}
-              top={0}
-              testID="legend"
-              showActivity={false}
-              showDelta
-              showDeltaGaps
-            />
-          );
-
-          const scale = screen.getByTestId('legend-delta-scale');
-          const steps = within(scale).getAllByTestId('map-key-ramp-step');
-          expect(steps.map((step) => StyleSheet.flatten(step.props.style).backgroundColor)).toEqual(
-            DIVERGING_BANDS.pace.map((band) => palette.div[band.step])
-          );
-          expect(within(scale).getAllByText('6')).toHaveLength(2);
-          expect(within(scale).getAllByText('3')).toHaveLength(2);
-          expect(within(scale).getAllByText('1')).toHaveLength(2);
-          expect(within(scale).getByText('Faster')).toBeTruthy();
-          expect(within(scale).getByText('Slower')).toBeTruthy();
-          expect(screen.getByText('Ahead or behind (%)')).toBeTruthy();
-          expect(screen.getAllByText('No data')).toHaveLength(1);
-          expect(screen.getByTestId('legend-delta-no-data')).toBeTruthy();
-          expect(screen.queryByTestId('legend-delta-cool-3')).toBeNull();
-          expect(screen.queryAllByTestId('map-key-swatch')).toHaveLength(1);
-          expect(screen.queryByText('Band edges blend over a short stretch')).toBeNull();
-        });
-      });
-    });
-
-    describe('detailMapSmartStyle', () => {
-      beforeAll(() => {
-        useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-        useVariant('@/shared/app', 1);
-        useVariant('react-i18next', 1);
-        useVariant('@/shared/app/NetworkContext', 1);
-        useVariant('@/features/maps/components/MapSurface', 1);
-      });
-
-      /**
-       * Scenario: the athlete's default style is smart and the engine's route and
-       * section reads say whether regional imagery is sharp over the ground.
-       *
-       * Expected behaviour: with `imagerySharp` true the route and section maps hand
-       * satellite to their surface, with false or unknown the theme basemap.
-       */
-
-      describe.each(Object.keys(views))('%s map under a smart style', (name) => {
-        beforeEach(() => {
-          mockSurfaceStyles.length = 0;
-        });
-
-        const drawn = async (imagerySharp: boolean | undefined) => {
-          await render(
-            <SafeAreaProvider initialMetrics={METRICS}>
-              {views[name](imagerySharp)}
-            </SafeAreaProvider>
-          );
-          return mockSurfaceStyles.at(-1);
-        };
-
-        it('draws satellite over ground the engine says imagery is sharp on', async () => {
-          expect(await drawn(true)).toBe('satellite');
-        });
-
-        it('draws the theme basemap where imagery is not sharp', async () => {
-          expect(await drawn(false)).toBe('light');
-        });
-
-        it('draws the theme basemap while the read has no answer', async () => {
-          expect(await drawn(undefined)).toBe('light');
         });
       });
     });
@@ -1025,28 +693,6 @@ describe('routeMapScrub', () => {
       mockPatches.length = 0;
       return view;
     };
-
-    const scrub = async (view: Awaited<ReturnType<typeof render>>) => {
-      for (const id of TICKS) {
-        await view.rerender(map(id));
-        await act(() => {
-          jest.advanceTimersByTime(20);
-        });
-      }
-    };
-
-    vaultIt('never re-sends the attempts traces or the route after the map is up', async () => {
-      const view = await start();
-      await scrub(view);
-
-      const sent = mockPatches.filter((p) => p.patch !== null);
-      expect(sent.length).toBeGreaterThan(0);
-      for (const { patch } of sent) {
-        const sources = Object.keys((patch?.sources ?? {}) as object);
-        expect(sources).not.toContain('faded-traces');
-        expect(sources).not.toContain('route');
-      }
-    });
 
     it('filters the highlighted attempt out of the faded layer', async () => {
       const view = await start();

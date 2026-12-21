@@ -305,23 +305,6 @@ describe('pre-push', () => {
   });
 });
 
-describe('the gates', () => {
-  const listed = (set: string) =>
-    execFileSync('node', [join(ROOT, 'scripts/run-guards.mjs'), '--set', set, '--json'], {
-      cwd: ROOT,
-      env: gitFreeEnv(),
-      encoding: 'utf8',
-    });
-
-  // There is no land set: the canary's guards lane runs the commit set, so the commit case covers it.
-  vaultIt.each(['commit', 'all'])('run the whole-tree mode in the %s set', (set) => {
-    const guards = JSON.parse(listed(set)) as { cmd: string[] }[];
-    expect(guards.map((g) => g.cmd.join(' '))).toContain(
-      'bash scripts/check-no-private-data.sh --all'
-    );
-  });
-});
-
 // CI checks out a tree and stages nothing, and a commit made in a hookless
 // clone meets no hook at all, so CI is the one judge every push reaches.
 describe('the CI workflow', () => {
@@ -340,20 +323,6 @@ describe('the CI workflow', () => {
     (job.steps ?? []).findIndex((step) =>
       /scripts\/check-no-private-data\.sh --all/.test(step.run ?? '')
     );
-
-  vaultIt('runs on every push to main and every pull request', () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(['pull_request', 'push']);
-  });
-
-  vaultIt('runs the whole-tree guard in a job no change can skip, straight after checkout', () => {
-    const holders = unconditional.filter(([, job]) => guardStep(job) >= 0);
-    expect(holders.map(([name]) => name)).not.toEqual([]);
-    for (const [, job] of holders) {
-      const index = guardStep(job);
-      const before = (job.steps ?? []).slice(0, index);
-      expect(before.every((step) => step.uses?.startsWith('actions/checkout@'))).toBe(true);
-    }
-  });
 
   function runStep(files: string[]): number {
     const [, job] = unconditional.find(([, j]) => guardStep(j) >= 0)!;

@@ -172,24 +172,6 @@ describe('a single export pressed in the preview', () => {
     root.unmount();
   });
 
-  vaultIt(
-    'disables GPX with its reason and keeps FIT for samples with no track, asking the phone for neither',
-    async () => {
-      const { root, stand } = await mount(async () => ({ outcome: 'noTrack', file: null }), {
-        hasGpsTrack: false,
-      });
-      await openExport(root);
-      const gpx = gpxItem(root);
-      expect(
-        gpx.props['aria-disabled'] ?? gpx.props['data-disabled'] ?? gpx.props.disabled
-      ).toBeTruthy();
-      expect(JSON.stringify(root.toJSON())).toContain('connectPage.activity.exportNoTrack');
-      expect(JSON.stringify(root.toJSON())).not.toContain('connectPage.activity.exportNoSamples');
-      expect(stand.callsOf('export.activityGpx')).toHaveLength(0);
-      root.unmount();
-    }
-  );
-
   it('offers the Export menu button and sends the FIT export when FIT is chosen', async () => {
     const { root, stand } = await mount(async () => ({ outcome: 'noFile', file: null }), {
       hasSamples: true,

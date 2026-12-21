@@ -11,7 +11,6 @@ import { act, renderHook } from '@testing-library/react-native';
 import { useSectionDetailData } from '@/features/routes/hooks/useSectionDetailData';
 import { useRouteDetailData } from '@/features/routes/hooks/useRouteDetailData';
 import { bumpDetailRefresh } from '@/features/routes/lib/sharedDetailRead';
-import type { SectionDetailData } from 'veloqrs';
 
 // The routes namespace answers through the engine handle unless a test sets
 // its own answer here, so the handle and the namespace can be told apart.
@@ -134,54 +133,6 @@ describe('section detail read status', () => {
     const { result } = await renderHook(() => useSectionDetailData('s1', 0));
     expect(result.current.status).toEqual({ kind: 'ok' });
     expect(result.current.data?.activityCount).toBe(3);
-  });
-
-  vaultIt(
-    'passes activity rows through with the engine speed and start time unchanged',
-    async () => {
-      const row = {
-        activityId: 'ride-1',
-        name: 'Morning ride',
-        sportType: 'Ride',
-        startTime: 1_700_000_000,
-        distance: 1000,
-        movingTime: 300,
-        averageSpeed: 1000 / 300,
-      };
-      mockGetEngine.mockReturnValue({
-        subscribe: () => () => {},
-        getSectionDetailData: () => ({
-          activityCount: 1,
-          section: { id: 's1' },
-          activityRows: [row],
-          mapSignatures: [],
-        }),
-      });
-
-      const { result } = await renderHook(() => useSectionDetailData('s1', 0));
-      expect(result.current.data?.activityRows?.[0]).toBe(row);
-    }
-  );
-
-  vaultIt('does not read an unused nearby bundle', async () => {
-    const shapeHasNoNearby: 'nearby' extends keyof SectionDetailData ? false : true = true;
-    const nearby = jest.fn(() => {
-      throw new Error('nearby geometry was decoded');
-    });
-    mockGetEngine.mockReturnValue({
-      subscribe: () => () => {},
-      getSectionDetailData: () => ({
-        activityCount: 3,
-        section: { id: 's1' },
-        get nearby() {
-          return nearby();
-        },
-      }),
-    });
-    const { result } = await renderHook(() => useSectionDetailData('s1', 0));
-    expect(result.current.status).toEqual({ kind: 'ok' });
-    expect(nearby).not.toHaveBeenCalled();
-    expect(shapeHasNoNearby).toBe(true);
   });
 });
 

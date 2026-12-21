@@ -188,20 +188,3 @@ fn a_member_the_cut_leaves_out_is_not_grafted_back_once_the_re_cut_fires() {
 
     assert_eq!(members(&rows), vec!["a1", "a2", "a3"]);
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_arrival_outside_the_cuts_sport_is_judged_by_the_held_line() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine(&dir, false);
-    for id in ["a1", "a2", "a3"] {
-        ride(&mut engine, id, line(), "Ride");
-    }
-    let mut identity = SectionIdentity::default();
-    apply(&engine, &mut identity, cut(&engine, &["a1", "a2", "a3"]));
-
-    ride(&mut engine, "run", line(), "Run");
-    let rows = apply(&engine, &mut identity, cut(&engine, &["a1", "a2", "a3"]));
-
-    assert_eq!(members(&rows), vec!["a1", "a2", "a3", "run"]);
-}

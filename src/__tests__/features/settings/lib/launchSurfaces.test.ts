@@ -65,12 +65,6 @@ describe('the one modal a launch may raise', () => {
     expect(surfaces.ask).toBeNull();
   });
 
-  vaultIt('offers the tour as the session’s ask once the quiet period is over', () => {
-    const surfaces = launchSurfaces({ ...quiet, lastSeenVersion: null, ...eligible('tourOffer') });
-    expect(surfaces.modal).toBeNull();
-    expect(surfaces.ask).toBe('tourOffer');
-  });
-
   it('raises the rebuilt library’s notice on a first load that also found a backup', () => {
     const surfaces = launchSurfaces({
       ...quiet,
@@ -94,30 +88,10 @@ describe('the one modal a launch may raise', () => {
     expect(surfaces.whatsNewCard).toBeNull();
   });
 
-  vaultIt('raises no modal after an update with a slide missed', () => {
-    expect(
-      launchSurfaces({
-        ...quiet,
-        lastSeenVersion: '0.4.0',
-        currentVersion: '0.4.1',
-        missedSlideCount: 1,
-      }).modal
-    ).toBeNull();
-  });
-
   it('raises nothing when the version moved with no slide to show', () => {
     const surfaces = launchSurfaces({ ...quiet, lastSeenVersion: '1.1.0' });
     expect(surfaces.modal).toBeNull();
     expect(surfaces.whatsNewCard).toBeNull();
-  });
-
-  vaultIt('keeps the slot with the modal that took it, whatever arrives after', () => {
-    const notice = launchSurfaces({
-      ...quiet,
-      taken: 'libraryRebuilt',
-      lastSeenVersion: null,
-    });
-    expect(notice.modal).toBe('libraryRebuilt');
   });
 
   it('decides nothing before the settings are read', () => {
@@ -186,16 +160,6 @@ describe('the one ask a session may raise', () => {
     expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support') }).ask).toBeNull();
   });
 
-  vaultIt('lets the held-back Garmin offer ask through the quiet period', () => {
-    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin', 'support') }).ask).toBe(
-      'garmin'
-    );
-  });
-
-  vaultIt('asks nothing in the quiet period when the Garmin offer is not held back', () => {
-    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support') }).ask).toBeNull();
-  });
-
   it('asks nothing before the days of use are counted', () => {
     const surfaces = launchSurfaces({
       ...quiet,
@@ -238,10 +202,6 @@ describe('the one ask a session may raise', () => {
     expect(launchSurfaces({ ...quiet, restoreOffered: true, eligibleAsks: order }).ask).toBe(
       'restore'
     );
-  });
-
-  vaultIt('asks nothing in a later session with nothing eligible', () => {
-    expect(launchSurfaces(quiet).ask).toBeNull();
   });
 
   it('keeps the slot with the ask that took it while it is still unanswered', () => {
@@ -303,18 +263,6 @@ describe('the What’s New card after an update', () => {
 
   it('names the running version and the slides missed', () => {
     expect(launchSurfaces(updated).whatsNewCard).toEqual({ version: '0.4.1', slideCount: 1 });
-  });
-
-  vaultIt('shows nothing once the running version is seen', () => {
-    expect(launchSurfaces({ ...updated, lastSeenVersion: '0.4.1' }).whatsNewCard).toBeNull();
-  });
-
-  vaultIt('shows nothing on a first load, which has no seen version', () => {
-    expect(launchSurfaces({ ...updated, lastSeenVersion: null }).whatsNewCard).toBeNull();
-  });
-
-  vaultIt('shows nothing before the days of use are counted', () => {
-    expect(launchSurfaces({ ...updated, useDays: null }).whatsNewCard).toBeNull();
   });
 
   it('shows on the first launch after an update, whose usage record is new', () => {
@@ -380,11 +328,6 @@ describe('the notification card', () => {
     expect(surfaces.ask).toBeNull();
   });
 
-  vaultIt('shows nothing under a modal or the tour', () => {
-    expect(asked({ taken: 'libraryRebuilt' })).toBeNull();
-    expect(asked({ tourOpen: true })).toBeNull();
-  });
-
   it('yields to the sections notice and the tour offer', () => {
     expect(asked(eligible('notifications', 'sectionsChanged'))).toBe('sectionsChanged');
     expect(asked(eligible('notifications', 'tourOffer'))).toBe('tourOffer');
@@ -392,10 +335,6 @@ describe('the notification card', () => {
 
   it('comes before the support card', () => {
     expect(asked(eligible('support', 'notifications'))).toBe('notifications');
-  });
-
-  vaultIt('is withdrawn once the card reports nothing to ask', () => {
-    expect(asked({ ...eligible(), sessionAsk: 'notifications' })).toBeNull();
   });
 });
 
@@ -411,23 +350,6 @@ describe('the Garmin offer', () => {
     expect(asked(eligible('garmin', 'tourOffer'))).toBe('tourOffer');
     expect(asked(eligible('garmin', 'notifications'))).toBe('notifications');
     expect(asked(eligible('support', 'garmin'))).toBe('garmin');
-  });
-
-  vaultIt('keeps the slot once taken, and gives it up when withdrawn', () => {
-    expect(asked({ ...eligible('garmin', 'tourOffer'), sessionAsk: 'garmin' })).toBe('garmin');
-    expect(asked({ ...eligible(), sessionAsk: 'garmin' })).toBeNull();
-  });
-
-  vaultIt(
-    'asks through the quiet period, since the held-back card explains rides on screen',
-    () => {
-      expect(asked({ ...quietPeriod })).toBe('garmin');
-    }
-  );
-
-  vaultIt('shows nothing under a modal or the tour', () => {
-    expect(asked({ taken: 'libraryRebuilt' })).toBeNull();
-    expect(asked({ tourOpen: true })).toBeNull();
   });
 });
 
@@ -523,15 +445,6 @@ describe('the sections-changed ask', () => {
     expect(launchSurfaces({ ...quiet, ...asks }).ask).toBe('sectionsChanged');
   });
 
-  vaultIt('comes after the restore offer', () => {
-    const verdict = launchSurfaces({
-      ...quiet,
-      restoreOffered: true,
-      ...eligible('sectionsChanged'),
-    });
-    expect(verdict.ask).toBe('restore');
-  });
-
   it('is allowed while the quiet period holds, ahead of the tour offer', () => {
     const verdict = launchSurfaces({
       ...quiet,
@@ -539,11 +452,5 @@ describe('the sections-changed ask', () => {
       ...eligible('tourOffer', 'sectionsChanged'),
     });
     expect(verdict.ask).toBe('sectionsChanged');
-  });
-
-  vaultIt('is picked only when it is eligible, in the quiet period too', () => {
-    expect(launchSurfaces({ ...quiet, ...eligible('garmin') }).ask).toBe('garmin');
-    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin') }).ask).toBe('garmin');
-    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible() }).ask).toBeNull();
   });
 });

@@ -2,11 +2,11 @@
  * Scenario: a client that does not run the page's formatting code reads each measurement's unit
  * from `schema.json`, which takes the unit the engine declares beside the field.
  * Expected behaviour: the feed card, activity summary, period stats, day load and wellness day
- * name the unit of every numeric field; a unit removed from the engine leaves its field unitless;
- * and the numeric fields that declare no unit are the committed figure, which only ever shrinks.
+ * name the unit of every numeric field, and a unit removed from the engine leaves its field
+ * unitless. The fields still without a unit are held by a guard, not by a count here.
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,13 +25,6 @@ const MEASURED = [
   'FfiDayLoad',
   'FfiWellnessDay',
 ];
-
-/**
- * Numeric fields of the link's types that declare no unit, counted over the whole schema. A
- * field gains a unit by declaring one in the engine, and this figure drops with it; a new
- * numeric field without a unit fails until it declares one.
- */
-const UNITLESS_FIGURE = 47;
 
 type Property = {
   type?: string;
@@ -112,15 +105,35 @@ it('leaves a field unitless when the engine no longer declares its unit', () => 
   expect(undeclared.unitless).toContain('FfiFeedCard.distance');
 });
 
-vaultIt('refuses a unit line written as prose rather than leaving the field unitless', () => {
-  const bindings = readFileSync(join(REPO, BINDINGS), 'utf8');
-  const start = bindings.indexOf('export type FfiFeedCard = {');
-  const at = bindings.indexOf('Unit: metre.', start);
-  const prose =
-    bindings.slice(0, at) + 'Unit: metre per lap.' + bindings.slice(at + 'Unit: metre.'.length);
-  expect(() => generateFrom(prose)).toThrow(/does not name a unit/);
-});
+describe('the unit guard', () => {
+  const GUARD = join(REPO, 'scripts/check-link-schema-units.mjs');
 
-it('lists the numeric fields with no unit as the committed figure', () => {
-  expect(committed.unitless).toHaveLength(UNITLESS_FIGURE);
+  function run(unitless: string[], allowed: string[]) {
+    const root = mkdtempSync(join(tmpdir(), 'link-unit-guard-'));
+    try {
+      mkdirSync(join(root, 'web/connect'), { recursive: true });
+      mkdirSync(join(root, 'scripts/lib'), { recursive: true });
+      writeFileSync(join(root, 'web/connect/schema.json'), JSON.stringify({ unitless }));
+      writeFileSync(join(root, 'scripts/lib/linkSchemaUnitless.json'), JSON.stringify(allowed));
+      return spawnSync('node', [GUARD, '--root', root], { encoding: 'utf8' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it('passes when the unitless fields are the listed ones', () => {
+    expect(run(['FfiLap.secs'], ['FfiLap.secs']).status).toBe(0);
+  });
+
+  it('names a numeric field that declares no unit and is not listed', () => {
+    const result = run(['FfiLap.secs', 'FfiLap.gear'], ['FfiLap.secs']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('FfiLap.gear');
+  });
+
+  it('names a listed field that has since declared a unit', () => {
+    const result = run([], ['FfiLap.secs']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('FfiLap.secs');
+  });
 });

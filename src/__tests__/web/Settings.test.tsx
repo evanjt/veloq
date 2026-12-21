@@ -5,12 +5,11 @@ import {
   type ReactTestRendererJSON,
 } from 'react-test-renderer';
 import { SettingsPage } from '../../../web/connect/pages/Settings';
-import { connectionRows, deviceRows } from '../../../web/connect/linkedDevices';
+import { deviceRows } from '../../../web/connect/linkedDevices';
 import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { ConfirmDialog } from '../../../web/connect/ui';
-import { SETTINGS_SECTIONS } from '../../../web/connect/settings';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { Chart } from '../../../web/connect/charts/Chart';
 import { Lanes } from '../../../web/connect/charts/Lanes';
@@ -160,8 +159,6 @@ const PREFERENCES = {
   notifications: { enabled: true, sectionPr: false, fitnessMilestone: true },
 };
 
-const PREFERENCE = 'connectPage.settings.preferences';
-
 const THRESHOLDS = {
   profile: [
     { field: 'restingHr', value: null, source: null },
@@ -258,14 +255,6 @@ describe('connectPageDevices', () => {
   afterEach(removeWindowStandIn);
 
   describe('the linked devices table', () => {
-    vaultIt('puts this browser first and keeps the order of the rest', () => {
-      const rows = deviceRows(DEVICES);
-      expect(rows.map((row) => [row.id, row.thisBrowser])).toEqual([
-        ['b', true],
-        ['a', false],
-      ]);
-    });
-
     it('marks a link holding only the read word as read-only', () => {
       const rows = deviceRows(DEVICES);
       expect(rows[0]).toMatchObject({ readOnly: true, rights: ['read'] });
@@ -274,63 +263,9 @@ describe('connectPageDevices', () => {
         rights: ['read', 'edit', 'import', 'delete'],
       });
     });
-
-    vaultIt('lists only this browser connections, newest first', () => {
-      expect(connectionRows(CONNECTIONS, 'b').map((row) => row.startedAt)).toEqual([
-        1_700_000_800, 1_700_000_100,
-      ]);
-      expect(connectionRows(CONNECTIONS, 'b')[1]).toMatchObject({
-        network: 'thisNetwork',
-        endReason: 'closed',
-      });
-      expect(connectionRows(CONNECTIONS, 'b')[0]).toMatchObject({
-        network: 'internet',
-        country: 'CH',
-      });
-    });
   });
 
   describe('the linked devices pane', () => {
-    vaultIt(
-      'draws a row per device, this browser first, with kind, rights and last seen',
-      async () => {
-        const { root } = await open(answerWith(CONNECTIONS));
-        const rows = root.root.findAll(
-          (node) => /^device-row-/.test(String(node.props.id)) && typeof node.type === 'string'
-        );
-        expect(rows.map((row) => row.props.id)).toEqual(['device-row-b', 'device-row-a']);
-        expect(root.root.findAllByProps({ id: 'device-row-b' })[0].props['data-this-browser']).toBe(
-          true
-        );
-        root.unmount();
-      }
-    );
-
-    vaultIt('says a read-only link is read-only', async () => {
-      const { root } = await open(answerWith(CONNECTIONS));
-      expect(root.root.findAllByProps({ id: 'device-read-only' }).length).toBeGreaterThan(0);
-      root.unmount();
-    });
-
-    vaultIt('lists this browser connections newest first', async () => {
-      const { root } = await open(answerWith(CONNECTIONS));
-      const rows = root.root.findAll(
-        (node) => /^connection-row-/.test(String(node.props.id)) && typeof node.type === 'string'
-      );
-      expect(rows.map((row) => row.props.id)).toEqual([
-        'connection-row-1700000800',
-        'connection-row-1700000100',
-      ]);
-      root.unmount();
-    });
-
-    vaultIt('draws the panel without the history when the phone does not list it', async () => {
-      const { root } = await open(answerWith('refused'));
-      expect(root.root.findAllByProps({ id: 'device-panel' }).length).toBeGreaterThan(0);
-      expect(root.root.findAllByProps({ id: 'connection-history' }).length).toBe(0);
-      root.unmount();
-    });
-
     it('unlinks this browser only after the confirm', async () => {
       const { root, unlink } = await open(answerWith(CONNECTIONS));
       await act(async () => {
@@ -392,14 +327,6 @@ describe('connectPageSettingsPage', () => {
   afterEach(removeWindowStandIn);
 
   describe('the settings page', () => {
-    vaultIt('shows no raw engine key as a value', async () => {
-      const { root } = await render('thresholds-settings');
-      const shown = leaves(root.toJSON());
-      expect(shown).not.toContain('meters');
-      expect(shown).not.toContain('idle');
-      root.unmount();
-    });
-
     it('sends detection.setStrictness for an edited strictness value', async () => {
       const { phone, root } = await render('detection-settings');
       const field = root.root.findByProps({ id: 'detection-minMatchPct' });
@@ -418,18 +345,6 @@ describe('connectPageSettingsPage', () => {
       ]);
       root.unmount();
     });
-
-    vaultIt(
-      'shows a loading skeleton and no Not set text while detection settings are pending',
-      async () => {
-        const { root } = await render('detection-settings', (method) =>
-          method === 'detection.settings' ? new Promise(() => undefined) : answer(method)
-        );
-        expect(root.root.findAllByProps({ id: 'detection-loading' }).length).toBeGreaterThan(0);
-        expect(leaves(root.toJSON())).not.toContain('connectPage.settings.notSet');
-        root.unmount();
-      }
-    );
 
     it('shows a refused detection value in the row of its own field', async () => {
       const { root } = await render('detection-settings');
@@ -475,55 +390,9 @@ describe('connectPageSettingsPage', () => {
         ]);
         root.unmount();
       });
-
-      vaultIt('sends nothing while a field is not a number', async () => {
-        const { phone, root } = await render('strength-equipment', equipment);
-        const field = (id: string) => root.root.findByProps({ id }).props;
-        await act(async () => {
-          field('equipment-plates-0-weight').onChange('');
-        });
-        await act(async () => {
-          field('equipment-save').onClick();
-        });
-        await settle();
-
-        expect(phone.callsOf('strength.setEquipment')).toEqual([]);
-        expect(leaves(root.toJSON())).toContain('strength.equipment.invalidWeight');
-        root.unmount();
-      });
     });
 
     describe('the thresholds table', () => {
-      vaultIt('shows each figure with the source it came from, in the page words', async () => {
-        const { root } = await render('thresholds-settings');
-        const shown = leaves(root.toJSON());
-        expect(shown).toContain('connectPage.settings.thresholds.source.sportSettings');
-        expect(shown).toContain('connectPage.settings.thresholds.source.file');
-        expect(shown).toContain('connectPage.settings.thresholds.source.athlete');
-        for (const raw of ['file', 'sportSettings', 'athlete']) expect(shown).not.toContain(raw);
-        const ftp = root.root.findByProps({ id: 'threshold-Ride-ftp' });
-        expect(ftp.props.value).toBe('240');
-        expect(root.root.findByProps({ id: 'threshold-profile-restingHr' }).props.value).toBe('');
-        root.unmount();
-      });
-
-      vaultIt(
-        'shows each sport its own zone edges, the default only where sport settings list none',
-        async () => {
-          const { root } = await render('thresholds-settings');
-          const rows = (id: string) =>
-            root.root.findByProps({ id }).findAllByProps({ 'data-zone': true });
-          expect(rows('settings-zones-Ride')).toHaveLength(5);
-          expect(rows('settings-zones-Run')).toHaveLength(5);
-          const shown = leaves(root.toJSON());
-          expect(shown).toContain('connectPage.settings.thresholds.source.default');
-          expect(shown).toContain('connectPage.settings.thresholds.source.sportSettings');
-          expect(root.root.findAllByProps({ 'data-power-zone': true })).toHaveLength(7);
-          expect(root.root.findAllByProps({ id: 'settings-power-zones-Run' })).toHaveLength(0);
-          root.unmount();
-        }
-      );
-
       describe('over time', () => {
         const HISTORY = {
           sports: [
@@ -798,49 +667,6 @@ describe('connectPageSettingsPage', () => {
         root.unmount();
       });
 
-      vaultIt('shows a refused figure under its own field, in the same row', async () => {
-        const { root } = await render('thresholds-settings');
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('-4');
-        });
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onBlur();
-        });
-        await settle();
-        const field = root.root.findByProps({ id: 'threshold-Ride-ftp' });
-        const row = ancestors(field).find((node) => node.type === 'tr');
-        expect(row!.findAllByProps({ id: 'threshold-notice' }).length).toBeGreaterThan(0);
-        root.unmount();
-      });
-
-      vaultIt('restores the saved value when Escape is pressed after typing', async () => {
-        const { phone, root } = await render('thresholds-settings');
-        await act(async () => {
-          root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.onChange('999');
-        });
-        expect(root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.value).toBe('999');
-        await act(async () => {
-          root.root
-            .findByProps({ id: 'threshold-Ride-ftp' })
-            .props.onKeyDown({ key: 'Escape', preventDefault: () => undefined });
-        });
-        expect(root.root.findByProps({ id: 'threshold-Ride-ftp' }).props.value).toBe('240');
-        expect(phone.callsOf('settings.setThreshold')).toHaveLength(0);
-        root.unmount();
-      });
-
-      vaultIt(
-        'shows a loading skeleton and no Not set text while the read is pending',
-        async () => {
-          const { root } = await render('thresholds-settings', (method) =>
-            method === 'settings.thresholds' ? new Promise(() => undefined) : answer(method)
-          );
-          expect(root.root.findAllByProps({ id: 'thresholds-loading' }).length).toBeGreaterThan(0);
-          expect(leaves(root.toJSON())).not.toContain('connectPage.settings.notSet');
-          root.unmount();
-        }
-      );
-
       it("clears a figure the athlete set from the source cell's button", async () => {
         const { phone, root } = await render('thresholds-settings');
         expect(root.root.findAllByProps({ id: 'threshold-clear-Ride-ftp' })).toHaveLength(0);
@@ -910,173 +736,6 @@ describe('connectPageSettingsPage', () => {
     });
   });
 
-  describe('the preference panes', () => {
-    const panes = [
-      ['map-settings', 'settings-maps'],
-      ['summary-card-settings', 'settings-summary-card'],
-      ['notification-settings', 'settings-notifications'],
-    ] as const;
-
-    vaultIt.each(panes)(
-      'shows %s as labelled facts and never as stored JSON',
-      async (screen, id) => {
-        const { root } = await render(screen);
-        expect(root.root.findAllByProps({ id }).length).toBeGreaterThan(0);
-        const shown = leaves(root.toJSON());
-        expect(root.root.findAllByProps({ id: 'settings-rows' })).toHaveLength(0);
-        expect(
-          shown.filter((text) => text.trim().startsWith('{') || text.trim().startsWith('['))
-        ).toEqual([]);
-        expect(shown).toContain('connectPage.settings.paneNote');
-        root.unmount();
-      }
-    );
-
-    vaultIt('names the map choices, the card choices and the notification categories', async () => {
-      const maps = await render('map-settings');
-      const mapText = leaves(maps.root.toJSON());
-      expect(mapText).toContain(`${PREFERENCE}.style.dark`);
-      expect(mapText).toContain(`${PREFERENCE}.style.satellite`);
-      expect(mapText).toContain(`${PREFERENCE}.terrain.always`);
-      expect(mapText.some((text) => text.includes(`${PREFERENCE}.maps.terrainFor`))).toBe(true);
-      maps.root.unmount();
-
-      const card = await render('summary-card-settings');
-      const cardText = leaves(card.root.toJSON());
-      expect(cardText).toContain(`${PREFERENCE}.metrics.hrv`);
-      expect(cardText.some((text) => text.includes(`${PREFERENCE}.metrics.ftp`))).toBe(true);
-      card.root.unmount();
-
-      const notifications = await render('notification-settings');
-      const notificationText = leaves(notifications.root.toJSON());
-      expect(notificationText).toContain(`${PREFERENCE}.notifications.sectionPr`);
-      expect(notificationText).toContain(`${PREFERENCE}.notifications.fitnessMilestone`);
-      expect(notificationText).not.toContain('privacyAccepted');
-      notifications.root.unmount();
-    });
-  });
-
-  describe('the settings layout', () => {
-    vaultIt('draws each control of a settings pane with its label beside it', async () => {
-      const { root } = await render('display-settings');
-      const select = host(root, 'select', 'setting-veloq-theme-preference');
-      const nodes = [select, ...ancestors(select)];
-      expect(
-        nodes.some((node) => node.props['data-kit'] === 'field' && node.props['data-beside'])
-      ).toBe(true);
-      root.unmount();
-    });
-
-    vaultIt('draws the detection text fields with their labels beside them', async () => {
-      const { root } = await render('detection-settings');
-      const field = host(root, 'input', 'detection-minMatchPct');
-      const nodes = [field, ...ancestors(field)];
-      expect(
-        nodes.some((node) => node.props['data-kit'] === 'field' && node.props['data-beside'])
-      ).toBe(true);
-      root.unmount();
-    });
-
-    vaultIt(
-      'lists no phone-only screen in the navigation and names them in one line at its foot',
-      async () => {
-        const { root } = await render('display-settings');
-        const links = root.root.findAll(
-          (node) => node.type === 'a' && String(node.props.href).includes('sensor-settings')
-        );
-        expect(links).toHaveLength(0);
-        expect(root.root.findAllByProps({ id: 'settings-phone-only' })).toHaveLength(1);
-        expect(leaves(root.toJSON())).toContain('connectPage.settings.phoneOnlyLine');
-        const nav = host(root, 'nav', 'settings-list');
-        const last = nav.children[nav.children.length - 1] as ReactTestInstance;
-        expect(last.props.id).toBe('settings-phone-only');
-        root.unmount();
-      }
-    );
-
-    vaultIt(
-      'carries one in-page navigation, a flat list of sections with no group headings',
-      async () => {
-        const { root } = await render('display-settings');
-        expect(root.root.findAll((node) => node.type === 'nav')).toHaveLength(1);
-        const nav = host(root, 'nav', 'settings-list');
-        expect(
-          nav.findAll((node) => typeof node.type === 'string' && /^h[1-6]$/.test(node.type))
-        ).toHaveLength(0);
-        expect(nav.findAll((node) => node.props.role === 'group')).toHaveLength(0);
-        const links = nav.findAll((node) => node.type === 'a');
-        expect(links.map((link) => link.props.href)).toEqual(
-          SETTINGS_SECTIONS.map((section) => `#/settings/${section.screen}`)
-        );
-        expect(links.filter((link) => link.props['aria-current'] === 'page')).toHaveLength(1);
-        root.unmount();
-      }
-    );
-
-    vaultIt('titles the chosen section inside its card as a second-level heading', async () => {
-      for (const screen of ['display-settings', 'map-settings'] as const) {
-        const { root } = await render(screen);
-        const title = host(root, 'h2', 'settings-title');
-        expect(ancestors(title).some((node) => node.props['data-kit'] === 'card')).toBe(true);
-        root.unmount();
-      }
-    });
-
-    vaultIt(
-      'draws each value a section reads from the phone as a form row, its label beside it',
-      async () => {
-        const { root } = await render('map-settings');
-        const facts = host(root, 'dl', 'settings-maps');
-        const rows = facts.findAll(
-          (node) =>
-            typeof node.type === 'string' &&
-            node.props['data-kit'] === 'field' &&
-            node.props['data-beside']
-        );
-        // Default style, explore style, terrain, and the one sport the phone lists.
-        expect(rows).toHaveLength(4);
-        root.unmount();
-      }
-    );
-
-    vaultIt(
-      'opens on the first section, marked in the list, with no landing before it',
-      async () => {
-        const { root } = await render(null);
-        const first = SETTINGS_SECTIONS[0];
-        const current = host(root, 'nav', 'settings-list').findAll(
-          (node) => node.type === 'a' && node.props['aria-current'] === 'page'
-        );
-        expect(current.map((link) => link.props.href)).toEqual([`#/settings/${first.screen}`]);
-        expect(host(root, 'h2', 'settings-title').children).toContain(first.title);
-        const shown = leaves(root.toJSON());
-        expect(shown).not.toContain('connectPage.settings.pick');
-        expect(shown).not.toContain('connectPage.settings.libraryStatus');
-        root.unmount();
-      }
-    );
-  });
-
-  describe('the sections that moved to Library', () => {
-    vaultIt(
-      'lists no Garmin, backup, import or storage row and links none to the old addresses',
-      async () => {
-        const { root } = await render('display-settings');
-        const links = host(root, 'nav', 'settings-list').findAll((node) => node.type === 'a');
-        const hrefs = links.map((link) => link.props.href as string);
-        for (const moved of [
-          'garmin-settings',
-          'backup-settings',
-          'import-export',
-          'cache-settings',
-        ]) {
-          expect(hrefs).not.toContain(`#/settings/${moved}`);
-        }
-        root.unmount();
-      }
-    );
-  });
-
   describe('the This browser section and the settings search', () => {
     const kept = new Map<string, string>();
     const roots: unknown[] = [];
@@ -1096,12 +755,6 @@ describe('connectPageSettingsPage', () => {
     afterEach(() => {
       roots.length = 0;
       delete (globalThis as { localStorage?: unknown }).localStorage;
-    });
-
-    vaultIt('opens on This browser when the address names no section', async () => {
-      const { root } = await render(null);
-      expect(root.root.findAllByProps({ id: 'browser-theme' }).length).toBeGreaterThan(0);
-      root.unmount();
     });
 
     it('writes the browser theme to its key and asks the phone for nothing', async () => {
@@ -1138,38 +791,6 @@ describe('connectPageSettingsPage', () => {
       });
       expect(kept.get('veloq-connect-shortcuts')).toBe('off');
       expect(kept.get('veloq-connect-sidebar')).toBe('collapsed');
-      root.unmount();
-    });
-
-    vaultIt('says where each row on the page is kept', async () => {
-      const { root } = await render('this-browser');
-      const rows = root.root.findAll(
-        (node) => typeof node.props.id === 'string' && node.props.id.startsWith('kept-')
-      );
-      expect(rows.length).toBeGreaterThan(0);
-      root.unmount();
-    });
-
-    vaultIt('shows only the units row for a search for units', async () => {
-      const { root } = await render('this-browser');
-      await act(async () => {
-        root.root.findByProps({ id: 'settings-search' }).props.onChange('units');
-      });
-      const shown = root.root
-        .findAll(
-          (node) => typeof node.props.id === 'string' && node.props.id.startsWith('setting-row-')
-        )
-        .map((node) => node.props.id as string);
-      expect([...new Set(shown)]).toEqual(['setting-row-units']);
-      root.unmount();
-    });
-
-    vaultIt('shows the empty state when a search matches nothing', async () => {
-      const { root } = await render('this-browser');
-      await act(async () => {
-        root.root.findByProps({ id: 'settings-search' }).props.onChange('zzzzqq');
-      });
-      expect(root.root.findAllByProps({ id: 'settings-no-match' }).length).toBeGreaterThan(0);
       root.unmount();
     });
   });

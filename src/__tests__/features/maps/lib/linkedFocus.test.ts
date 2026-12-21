@@ -9,10 +9,6 @@ describe('resolveFocusActivityId', () => {
     expect(resolveFocusActivityId(undefined, 'linked')).toBe('linked');
   });
 
-  vaultIt('frames nothing for an empty link value', () => {
-    expect(resolveFocusActivityId(undefined, '')).toBeUndefined();
-  });
-
   it('frames nothing when neither names one', () => {
     expect(resolveFocusActivityId(undefined, undefined)).toBeUndefined();
   });

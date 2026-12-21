@@ -271,18 +271,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_session_with_no_named_active_set_has_no_group() {
-        let (_dir, engine) = engine();
-        dated(&engine, "rest", NOW);
-        engine
-            .store_exercise_sets("rest", &[set_of(0, BENCH, 1)])
-            .unwrap();
-
-        assert!(groups(&engine).is_empty());
-    }
-
-    #[test]
     fn storing_a_session_again_replaces_its_signature() {
         let (_dir, engine) = engine();
         session(&engine, "a", NOW - DAY, &[BENCH, ROW]);

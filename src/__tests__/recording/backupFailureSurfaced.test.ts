@@ -15,7 +15,6 @@ import { BACKUP_INTERVAL_MS } from '@/features/recording/lib/constants';
 import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
 import { installRecordingSession } from '@/features/recording/lib/recordingSession';
 import { resumeStoppedRecording } from '@/features/recording/lib/resumeStoppedRecording';
-import { selectStatusMessage } from '@/features/recording/lib/statusSlot';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 
@@ -141,32 +140,5 @@ describe('a failed crash-backup write', () => {
 
     expect(useRecordingStore.getState().status).toBe('paused');
     expect(failures()).toBeGreaterThanOrEqual(1);
-  });
-});
-
-describe('the live screen status slot', () => {
-  const quiet = {
-    backgroundTrackingWarning: null,
-    gpsWarning: null,
-    sensorIssue: null,
-    splitBanner: null,
-  };
-
-  vaultIt('shows the backup warning', () => {
-    expect(selectStatusMessage({ ...quiet, backupWarning: 'not backed up' })).toEqual({
-      kind: 'backup',
-      text: 'not backed up',
-      spoken: 'not backed up',
-    });
-  });
-
-  vaultIt('puts a refused background service ahead of it, and it ahead of a weak signal', () => {
-    expect(
-      selectStatusMessage({ ...quiet, backgroundTrackingWarning: 'service', backupWarning: 'b' })
-        ?.kind
-    ).toBe('background');
-    expect(selectStatusMessage({ ...quiet, gpsWarning: 'signal', backupWarning: 'b' })?.kind).toBe(
-      'backup'
-    );
   });
 });

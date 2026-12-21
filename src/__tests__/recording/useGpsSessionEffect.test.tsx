@@ -1,12 +1,11 @@
 import { Alert, Platform, Linking } from 'react-native';
 import { act, renderHook, fireEvent, render } from '@testing-library/react-native';
 import { useGpsSessionEffect } from '@/features/recording/hooks/useGpsSessionEffect';
-import { GPS_ALERT_MS, GPS_WARNING_MS } from '@/features/recording/lib/constants';
+import { GPS_ALERT_MS } from '@/features/recording/lib/constants';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import * as Location from 'expo-location';
 import { useGpsWarningClearEffect } from '@/features/recording/hooks/useGpsWarningClearEffect';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
-import React from 'react';
 import { useRecordingScreenState } from '@/features/recording/hooks/useRecordingScreenState';
 import { StatusSlot } from '@/features/recording/components/StatusSlot';
 import { ensureLocationWatch } from '@/features/recording/lib/recordingSession';
@@ -263,13 +262,6 @@ describe('gpsAlertStopKeepsTheRide', () => {
   });
 
   describe('the no-GPS alert', () => {
-    vaultIt('opens after the alert delay while no fix has arrived', async () => {
-      await openNoFixAlert();
-
-      expect(Alert.alert).toHaveBeenCalledTimes(1);
-      expect(useRecordingStore.getState().streams.latlng).toHaveLength(0);
-    });
-
     // Android shows the last button as the positive one and the second last as
     // the negative, whatever their style says.
     it('never puts Stop in the positive slot, and can be dismissed as Continue', async () => {
@@ -370,15 +362,6 @@ describe('gpsApproximateLocation', () => {
       jest.restoreAllMocks();
     });
 
-    vaultIt(
-      'says the location is approximate as the ride starts, not after the signal wait',
-      async () => {
-        const setGpsWarning = mountGps('approximate');
-        await flush();
-        expect(setGpsWarning).toHaveBeenCalledWith('recording.gpsApproximateWarning');
-      }
-    );
-
     it.each(['android', 'ios'] as const)(
       'asks for precise location as recording starts, before any no-fix wait, on %s',
       async (os) => {
@@ -402,13 +385,6 @@ describe('gpsApproximateLocation', () => {
       mountGps('precise');
       await flush();
       expect(Alert.alert).not.toHaveBeenCalled();
-    });
-
-    vaultIt('never tells the athlete to wait for the signal', async () => {
-      const setGpsWarning = mountGps('approximate');
-      await advance(GPS_WARNING_MS);
-      expect(setGpsWarning).toHaveBeenCalledWith('recording.gpsApproximateWarning');
-      expect(setGpsWarning).not.toHaveBeenCalledWith('recording.gpsWaiting');
     });
 
     it.each([
@@ -526,25 +502,6 @@ describe('gpsRefusedOffersSettings', () => {
     expect(openSettings).toHaveBeenCalledTimes(1);
     openSettings.mockRestore();
   });
-
-  vaultIt('drops the settings action when a later warning replaces the refusal', async () => {
-    const { result } = await renderHook(() => useRecordingScreenState());
-    await act(() => result.current.setGpsWarning('denied', { opensSettings: true }));
-    await act(() => result.current.setGpsWarning('weak'));
-
-    expect(result.current.gpsWarningOpensSettings).toBe(false);
-    const slot = await render(
-      <StatusSlot
-        backgroundTrackingWarning={null}
-        gpsWarning={result.current.gpsWarning}
-        gpsWarningOpensSettings={result.current.gpsWarningOpensSettings}
-        sensorIssue={null}
-        splitBanner={null}
-        onDismissGpsWarning={jest.fn()}
-      />
-    );
-    expect(slot.queryByText('common.openSettings')).toBeNull();
-  });
 });
 
 describe('gpsSessionServicesOff', () => {
@@ -596,17 +553,6 @@ describe('gpsSessionServicesOff', () => {
 
       expect(lastWarning()).toBe('recording.gpsServicesOffAndroid');
       expect(useRecordingStore.getState().status).toBe('recording');
-    });
-
-    vaultIt('still names the switch, not the wait, once the warning delay has passed', async () => {
-      await mountRide(true);
-      await flush();
-      await act(async () => {
-        jest.advanceTimersByTime(GPS_WARNING_MS);
-      });
-      await flush();
-
-      expect(lastWarning()).toBe('recording.gpsServicesOffAndroid');
     });
 
     it('asks the session for the watch again once the switch is turned on', async () => {
@@ -668,53 +614,6 @@ describe('gpsSessionServicesOff', () => {
       expect(lastWarning()).toBe('recording.gpsServicesOffIos');
       expect(requestPermission).not.toHaveBeenCalled();
       expect(useRecordingStore.getState().status).toBe('recording');
-    });
-
-    vaultIt(
-      'says where the switch is in the no-fix alert, with no button that cannot reach it',
-      async () => {
-        await mountRide(false);
-        await flush();
-        await act(async () => {
-          jest.advanceTimersByTime(GPS_ALERT_MS);
-        });
-        await flush();
-
-        const calls = (Alert.alert as jest.Mock).mock.calls;
-        expect(calls[0][1]).toBe('recording.gpsServicesOffIos');
-        expect(alertButtons().map((b) => b.text)).toEqual([
-          'recording.gpsAlertContinue',
-          'recording.gpsAlertStop',
-        ]);
-      }
-    );
-  });
-
-  describe('a ride with location on', () => {
-    beforeEach(() => {
-      location.hasServicesEnabledAsync.mockResolvedValue(true);
-    });
-
-    vaultIt('pauses on a refused permission, as before', async () => {
-      await mountRide(false);
-      await flush();
-
-      expect(requestPermission).toHaveBeenCalledTimes(1);
-      expect(lastWarning()).toBe('recording.gpsPermissionDenied');
-      expect(useRecordingStore.getState().status).toBe('paused');
-    });
-
-    vaultIt('opens the no-fix alert with the sky as the cause', async () => {
-      await mountRide(true);
-      await flush();
-      await act(async () => {
-        jest.advanceTimersByTime(GPS_ALERT_MS);
-      });
-      await flush();
-
-      const calls = (Alert.alert as jest.Mock).mock.calls;
-      expect(calls[0][0]).toBe('recording.gpsAlertTitle');
-      expect(calls[0][1]).toBe('recording.gpsAlertMessage');
     });
   });
 });

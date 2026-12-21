@@ -53,38 +53,6 @@ fn every_pair_in_a_batch_is_stored() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pair_that_is_already_stored_is_skipped() {
-    let dir = TempDir::new().unwrap();
-    let (_path, engine) = open(&dir);
-    engine.set_setting("theme", "dark").expect("seed");
-
-    let written = engine
-        .set_settings(&pairs(&[("theme", "dark"), ("units", "metric")]))
-        .expect("batch");
-
-    assert_eq!(written, 1, "the unchanged pair was rewritten");
-    assert_eq!(
-        engine.get_setting("units").unwrap().as_deref(),
-        Some("metric")
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_batch_that_changes_nothing_writes_nothing() {
-    let dir = TempDir::new().unwrap();
-    let (_path, engine) = open(&dir);
-    engine.set_setting("theme", "dark").expect("seed");
-
-    assert_eq!(
-        engine.set_settings(&pairs(&[("theme", "dark")])).unwrap(),
-        0
-    );
-    assert_eq!(engine.set_settings(&[]).unwrap(), 0);
-}
-
-#[test]
 fn the_last_value_for_a_repeated_key_is_the_one_stored() {
     let dir = TempDir::new().unwrap();
     let (_path, engine) = open(&dir);

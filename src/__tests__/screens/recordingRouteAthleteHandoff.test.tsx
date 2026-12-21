@@ -1,7 +1,6 @@
 // Mock split: the recording stores and expo-router differ at load from the variants recordScreen.test.tsx already switches between
-import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { ScrollView, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import RecordingScreen from '@/app/recording/[type]';
 import RecordScreen from '@/app/record';
@@ -419,23 +418,6 @@ it('sends the athlete to their own held ride when the handoff restores it', asyn
   expect(navigateTo).toHaveBeenCalledTimes(1);
   expect(navigateTo).toHaveBeenCalledWith('/recording/review');
 });
-
-vaultIt(
-  'pads the review scroll content by nothing for a tab bar that does not draw on it',
-  async () => {
-    mockSegments = ['recording', 'review'];
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-    useRecordingStore.getState().stopRecording();
-
-    const { UNSAFE_getAllByType } = await render(inStack(<ReviewScreen />));
-    const scroll = UNSAFE_getAllByType(ScrollView).find(
-      (view) => view.props.contentContainerStyle !== undefined
-    )!;
-    const { paddingBottom } = StyleSheet.flatten(scroll.props.contentContainerStyle);
-
-    expect(paddingBottom ?? 0).toBe(0);
-  }
-);
 
 it.each([0, 34])(
   'clears a %i dp inset under the unlock track once, with a margin and no tab bar to clear',

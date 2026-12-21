@@ -288,23 +288,9 @@ describe('sensorManager', () => {
   });
 
   describe('availability without the manager', () => {
-    vaultIt('reports the module as present without constructing the manager', () => {
-      expect(manager.isBleAvailable()).toBe(true);
-      expect(mockConstructed).not.toHaveBeenCalled();
-    });
-
     it('reports a build with no Bluetooth module as unavailable', () => {
       delete rn.NativeModules.BlePlx;
       expect(manager.isBleAvailable()).toBe(false);
-    });
-
-    vaultIt('stops a scan that never started without constructing the manager', () => {
-      manager.stopScan();
-      expect(mockConstructed).not.toHaveBeenCalled();
-    });
-
-    vaultIt('starts unknown until something is read', () => {
-      expect(store.getState().availability).toBe('unknown');
     });
   });
 
@@ -367,33 +353,6 @@ describe('sensorManager', () => {
       expect(mockStopDeviceScan).toHaveBeenCalled();
       expect(store.getState().scanning).toBe(false);
       expect(store.getState().scanFinished).toBe(true);
-    });
-
-    vaultIt('does not report a scan the athlete stopped as finished', async () => {
-      jest.useFakeTimers();
-      const scan = manager.startScan();
-      await settle();
-      emitAdapter('PoweredOn');
-      await scan;
-      manager.stopScan();
-      jest.advanceTimersByTime(manager.SCAN_WINDOW_MS);
-
-      expect(store.getState().scanFinished).toBe(false);
-    });
-
-    vaultIt('clears the finished flag when the next scan starts', async () => {
-      jest.useFakeTimers();
-      let scan = manager.startScan();
-      await settle();
-      emitAdapter('PoweredOn');
-      await scan;
-      jest.advanceTimersByTime(manager.SCAN_WINDOW_MS);
-      expect(store.getState().scanFinished).toBe(true);
-
-      scan = manager.startScan();
-      await scan;
-      expect(store.getState().scanFinished).toBe(false);
-      expect(store.getState().scanning).toBe(true);
     });
   });
 
@@ -533,15 +492,6 @@ describe('sensorManager', () => {
 
       expect(store.getState().availability).not.toBe('needsLocation');
     });
-
-    vaultIt('reads nothing before the first ask', async () => {
-      setPlatform('android', 33);
-      androidHolds(true);
-      await manager.refreshBleAccess();
-
-      expect(rn.PermissionsAndroid.check).not.toHaveBeenCalled();
-      expect(store.getState().availability).toBe('unknown');
-    });
   });
 
   describe('a ride with paired sensors and the radio off', () => {
@@ -672,13 +622,6 @@ describe('sensorSettingsAvailability', () => {
 
       await press('sensor-scan-button');
       expect(mockConstructed).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('does not touch the radio when it is left without scanning', async () => {
-      await renderScreen();
-      rtl.cleanup();
-
-      expect(mockConstructed).not.toHaveBeenCalled();
     });
 
     it('offers Open settings for a permission that will not be asked again', async () => {

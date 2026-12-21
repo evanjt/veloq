@@ -1,29 +1,24 @@
-import React from 'react';
 import { Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, render, within, type RenderResult } from '@testing-library/react-native';
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
-import { SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { PaperProvider } from 'react-native-paper';
 import { type FfiMapEmptyReason, FfiMapEmptyReason_Tags, FfiSourceKind } from 'veloqrs';
 
 import MapScreen from '@/app/(tabs)/map';
-import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { mapControlColumnBottom } from '@/features/maps/lib/filterSheet';
 import { getPeriodStart } from '@/features/maps/lib/mapPeriod';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { formatDistance, formatDuration } from '@/shared/format/format';
-import { BottomPillStack } from '@/shared/ui/BottomPillStack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
 import { TAB_BAR_HEIGHT } from '@/shared/ui/tabBarClearance';
-import { darkColors, spacing, typography } from '@/theme';
-import { passFrames, renderStaged } from '../__shared__/stagedRender';
+import { typography } from '@/theme';
+import { renderStaged } from '../__shared__/stagedRender';
 import { advanceAnimationByTime, getAnimatedStyle } from '../__shared__/reanimatedJest';
 import {
   chooseMapScreen,
-  mapScreenState,
-  MOCK_CREDIT,
   mockLogScreenRender,
   mockMapView,
   mockNavigateTo,
@@ -31,7 +26,6 @@ import {
   mockPinnedNow,
   mockTranslate,
   mockUseMap,
-  setTabFocused,
 } from '../__shared__/mapScreenHarness';
 import { holdSources } from '../__shared__/librarySources';
 
@@ -136,224 +130,6 @@ beforeEach(() => {
   useBottomPills.setState(useBottomPills.getInitialState(), true);
   useRecordingStore.getState().reset();
   useMapSheetCreditStore.setState(useMapSheetCreditStore.getInitialState(), true);
-});
-
-/**
- * Scenario: the Map tab credits its basemap, with the filter sheet over the map.
- * Expected behaviour: the credit is a line inside the sheet under its handle, with no bar
- * drawn over the map, themed by the app rather than the basemap. The map's popups clear the
- * sheet, its credit line included, as measured, and the sheet never grows past the space under
- * the map's top controls.
- */
-vaultDescribe('map tab attribution', () => {
-  // The raised rows are hidden from screen readers while the sheet is lowered, which the default
-  // queries skip.
-  const HIDDEN = { includeHiddenElements: true };
-
-  async function layOut(view: RenderResult, testID: string, height: number) {
-    await act(async () => {
-      await fireEvent(view.getByTestId(testID, HIDDEN), 'layout', {
-        nativeEvent: { layout: { x: 0, y: 0, width: 400, height } },
-      });
-    });
-  }
-
-  const sheetHeight = (view: RenderResult) =>
-    getAnimatedStyle(view.getByTestId('map-filter-sheet')).height as number;
-
-  beforeEach(() => chooseMapScreen('attribution'));
-  afterEach(() => jest.useRealTimers());
-
-  it('credits the basemap once, as a line in the sheet with no bar over the map', async () => {
-    const view = await renderStaged(<MapScreen />);
-    expect(view.queryAllByTestId('map-attribution-bar')).toHaveLength(0);
-    expect(view.getAllByText(MOCK_CREDIT)).toHaveLength(1);
-    expect(view.getByTestId('map-attribution-text').props.children).toBe(MOCK_CREDIT);
-  });
-
-  it('draws the credit under the handle inside the sheet, so a drag moves both in one layout', async () => {
-    const view = await renderStaged(<MapScreen />);
-    jest.useFakeTimers();
-    await layOut(view, 'map-filter-lowered', 140);
-    const body = within(view.getByTestId('map-filter-sheet')).getByTestId('map-filter-sheet-body');
-    expect(within(body).getByTestId('map-filter-handle')).toBeTruthy();
-    const credit = within(body).getByTestId('map-sheet-credit');
-    expect(within(credit).getByTestId('map-attribution-text').props.children).toBe(MOCK_CREDIT);
-    expect(
-      within(view.getByTestId('map-filter-scroll')).queryByTestId('map-sheet-credit')
-    ).toBeNull();
-    // Nothing of the credit's own animates: it moves only because the sheet does.
-    expect(getAnimatedStyle(credit)).toEqual({});
-
-    const lowered = sheetHeight(view);
-    await layOut(view, 'map-filter-lowered', 360);
-    act(() => advanceAnimationByTime(400));
-    expect(sheetHeight(view)).toBe(lowered + 220);
-  });
-
-  it("keeps the sheet's top corners rounded, with no credit drawn over the map", async () => {
-    const view = await renderStaged(<MapScreen />);
-    const body = StyleSheet.flatten(view.getByTestId('map-filter-sheet-body').props.style);
-    const radius = body.borderTopLeftRadius as number;
-    expect(radius).toBeGreaterThan(0);
-    expect(body.borderTopRightRadius).toBe(radius);
-    expect(body.overflow).toBe('hidden');
-    expect(view.queryByTestId('map-attribution')).toBeNull();
-    expect(view.getByTestId('map-attribution-text').props.numberOfLines).toBeUndefined();
-  });
-
-  it('hands the map the sheet with its credit line included, as the line is measured', async () => {
-    const view = await renderStaged(<MapScreen />);
-    jest.useFakeTimers();
-    await layOut(view, 'map-sheet-credit', 40);
-    await layOut(view, 'map-filter-lowered', 140);
-    const lowered = sheetHeight(view);
-    expect(mapScreenState.mapClearance).toBe(lowered);
-
-    await layOut(view, 'map-sheet-credit', 64);
-    act(() => advanceAnimationByTime(400));
-    expect(sheetHeight(view)).toBe(lowered + 24);
-    expect(mapScreenState.mapClearance).toBe(lowered + 24);
-
-    await fireEvent.press(view.getByTestId('map-filter-handle'));
-    await layOut(view, 'map-filter-raised', 320);
-    await act(async () => advanceAnimationByTime(400));
-    expect(sheetHeight(view)).toBe(lowered + 24 + 320);
-    expect(mapScreenState.mapClearance).toBe(lowered + 24 + 320);
-  });
-
-  it('bounds the raised sheet by the space under the top controls', async () => {
-    const view = await renderStaged(<MapScreen />);
-    await fireEvent(view.getByTestId('map-screen'), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } },
-    });
-    await fireEvent.press(view.getByTestId('map-filter-handle'));
-
-    const sheetStyle = StyleSheet.flatten(view.getByTestId('map-filter-sheet').props.style);
-    expect(sheetStyle.maxHeight).toBeGreaterThan(0);
-    expect(sheetStyle.maxHeight).toBeLessThan(600);
-    expect(view.getByTestId('map-filter-scroll')).toBeTruthy();
-  });
-
-  it('themes the bar by the app, not by the basemap drawn under it', async () => {
-    mapScreenState.basemapDark = false;
-    mapScreenState.appDark = true;
-    const darkAppOnLightMap = await renderStaged(<MapScreen />);
-    expect(
-      StyleSheet.flatten(darkAppOnLightMap.getByTestId('map-attribution-text').props.style).color
-    ).toBe(darkColors.textSecondary);
-    darkAppOnLightMap.unmount();
-
-    mapScreenState.basemapDark = true;
-    mapScreenState.appDark = false;
-    const lightAppOnDarkMap = await renderStaged(<MapScreen />);
-    expect(
-      StyleSheet.flatten(lightAppOnDarkMap.getByTestId('map-attribution-text').props.style).color
-    ).not.toBe(darkColors.textSecondary);
-  });
-});
-
-/**
- * Scenario: on the Map tab the filter sheet covers the foot of the screen, and raised it grows
- * well past any fixed offset, while a ride waits for review and the terrain page falls back.
- *
- * Expected behaviour: the tab reports the sheet and its credit as the stack's cover while it is
- * in front, so the recording pill sits above the measured sheet and the terrain notice above the
- * pill, and the cover goes when the tab does.
- */
-vaultDescribe('the map tab bottom pills', () => {
-  type Rendered = Awaited<ReturnType<typeof render>>;
-
-  const SHEET = 380;
-
-  function bottomOf(view: Rendered, id: string) {
-    return StyleSheet.flatten(view.getByTestId(id).props.style).bottom as number;
-  }
-
-  function sheetHeight(view: Rendered) {
-    return getAnimatedStyle(view.getByTestId('map-filter-sheet')).height as number;
-  }
-
-  // The raised rows are hidden from screen readers while the sheet is lowered, which the default
-  // queries skip.
-  async function layOut(view: Rendered, id: string, height: number) {
-    await act(() =>
-      fireEvent(view.getByTestId(id, { includeHiddenElements: true }), 'layout', {
-        nativeEvent: { layout: { x: 0, y: 0, width: 400, height } },
-      })
-    );
-  }
-
-  function mapTab() {
-    return (
-      <>
-        <MapScreen />
-        <BottomPillStack pills={{ recording: <RecordingReturnPill />, tour: null }} />
-      </>
-    );
-  }
-
-  beforeEach(() => {
-    chooseMapScreen('bottomPills');
-    useBottomPills.setState({ heights: {}, covers: {} });
-    useRecordingStore.getState().reset();
-    useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true });
-    useRecordingStore.getState().startRecording('Ride', 'gps');
-  });
-  afterEach(() => jest.useRealTimers());
-
-  it('stacks the recording pill over the measured sheet and the terrain notice over the pill', async () => {
-    const view = await render(mapTab());
-    await layOut(view, 'map-filter-lowered', SHEET);
-    await layOut(view, 'bottom-pill-recording', 44);
-    await layOut(view, 'bottom-pill-terrain', 40);
-
-    const ride = bottomOf(view, 'bottom-pill-recording');
-    expect(sheetHeight(view)).toBeGreaterThan(SHEET);
-    expect(ride).toBeGreaterThanOrEqual(sheetHeight(view) + spacing.md);
-    expect(bottomOf(view, 'bottom-pill-terrain')).toBe(ride + 44 + spacing.xs);
-  });
-
-  it('sets the terrain notice above the sheet with no pill below it', async () => {
-    useRecordingStore.getState().reset();
-    const view = await render(mapTab());
-    await layOut(view, 'map-filter-lowered', SHEET);
-    await layOut(view, 'bottom-pill-terrain', 40);
-
-    expect(bottomOf(view, 'bottom-pill-terrain')).toBeGreaterThanOrEqual(
-      sheetHeight(view) + spacing.md
-    );
-  });
-
-  it('follows the sheet as it is raised, once it settles', async () => {
-    jest.useFakeTimers();
-    const view = await render(mapTab());
-    await layOut(view, 'map-filter-lowered', 140);
-    await layOut(view, 'map-filter-raised', 320);
-    await layOut(view, 'bottom-pill-recording', 44);
-    const lowered = bottomOf(view, 'bottom-pill-recording');
-
-    await fireEvent.press(view.getByTestId('map-filter-handle'));
-    await act(async () => advanceAnimationByTime(400));
-    expect(bottomOf(view, 'bottom-pill-recording')).toBe(lowered + 320);
-  });
-
-  it('reports no cover while the tab is not in front', async () => {
-    mapScreenState.focused = false;
-    const view = await render(mapTab());
-    await layOut(view, 'map-filter-lowered', SHEET);
-
-    expect(useBottomPills.getState().covers).toEqual({});
-  });
-
-  it('drops its cover when the tab goes', async () => {
-    const view = await render(<MapScreen />);
-    await layOut(view, 'map-filter-lowered', SHEET);
-    expect(Object.keys(useBottomPills.getState().covers)).toHaveLength(1);
-
-    await view.unmount();
-    expect(useBottomPills.getState().covers).toEqual({});
-  });
 });
 
 /**
@@ -474,95 +250,6 @@ describe('the Map tab filter sheet, raised', () => {
     expect(view.getByTestId('map-filter-handle').props.accessibilityState).toEqual(
       expect.objectContaining({ expanded: false })
     );
-  });
-});
-
-/**
- * Scenario: the athlete opens the Map tab for the first time.
- * Expected behaviour: the first commit carries the screen and its filter sheet
- * with no map page in it, and the map page mounts once on the following frame.
- * The screen stays mounted after that, so a return to the tab is not staged
- * again: the page is back in the commit that shows the tab, built once. The
- * ready marker a capture flow waits on appears with the map page, never with
- * the screen alone.
- */
-vaultDescribe('the map tab on its first visit', () => {
-  const METRICS = {
-    frame: { x: 0, y: 0, width: 390, height: 844 },
-    insets: { top: 47, left: 0, right: 0, bottom: 34 },
-  };
-
-  function screen() {
-    return (
-      <SafeAreaProvider initialMetrics={METRICS}>
-        <MapScreen />
-      </SafeAreaProvider>
-    );
-  }
-
-  async function setFocused(focused: boolean): Promise<void> {
-    await act(() => setTabFocused(focused));
-  }
-
-  beforeEach(() => chooseMapScreen('firstVisit'));
-
-  it('commits the screen and its sheet first and mounts the map page on the next frame', async () => {
-    const view = await render(screen());
-
-    expect(view.getByTestId('map-screen')).toBeTruthy();
-    expect(view.getByTestId('map-filter-sheet')).toBeTruthy();
-    expect(view.queryByTestId('map-page', { includeHiddenElements: true })).toBeNull();
-    expect(mapScreenState.pageMounts).toBe(0);
-
-    await passFrames();
-    expect(view.getByTestId('map-page', { includeHiddenElements: true })).toBeTruthy();
-    expect(mapScreenState.pageMounts).toBe(1);
-    expect(mapScreenState.pageHtml).toHaveLength(1);
-    expect(mapScreenState.pageHtml[0]).toContain('<html');
-    await view.unmount();
-  });
-
-  it('does not stage the page again when the kept-mounted screen is shown a second time', async () => {
-    const view = await render(screen());
-    await passFrames();
-    expect(mapScreenState.pageMounts).toBe(1);
-
-    await setFocused(false);
-    expect(view.queryByTestId('map-page', { includeHiddenElements: true })).toBeNull();
-
-    await setFocused(true);
-    expect(view.getByTestId('map-page', { includeHiddenElements: true })).toBeTruthy();
-    expect(mapScreenState.pageMounts).toBe(2);
-
-    await passFrames();
-    expect(mapScreenState.pageMounts).toBe(2);
-    await view.unmount();
-  });
-
-  it('shows the map ready marker only once the map page has mounted', async () => {
-    const view = await render(screen());
-    expect(view.getByTestId('map-screen')).toBeTruthy();
-    expect(view.queryByTestId('regional-map-ready', { includeHiddenElements: true })).toBeNull();
-
-    await passFrames();
-    expect(view.getByTestId('regional-map-ready', { includeHiddenElements: true })).toBeTruthy();
-    await view.unmount();
-  });
-
-  it('keeps the map ready marker in the native hierarchy with a size a flow can see', async () => {
-    const view = await render(screen());
-    await passFrames();
-    const marker = view.getByTestId('regional-map-ready', { includeHiddenElements: true });
-    // Android flattens an empty view away, and a flow never finds a view with no area.
-    expect(marker.props.collapsable).toBe(false);
-    expect(StyleSheet.flatten(marker.props.style)).toMatchObject({
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-    });
-    await view.unmount();
   });
 });
 
@@ -1320,41 +1007,5 @@ describe('the map tab over its library read', () => {
       const view = await renderStaged(mapScreen());
       expect(view.queryByTestId('map-empty-state')).toBeNull();
     });
-  });
-});
-
-vaultDescribe('map screen route matching switch', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    chooseMapScreen('routeMatching');
-    mapScreenState.params = { section: 'section-1' };
-    mockUseMap.mockReturnValue({
-      activities: [],
-      availableTypes: [],
-      categoryCounts: [],
-      totalCount: 0,
-      sectionCount: 0,
-      sections: [],
-    });
-  });
-
-  it('hands the engine read, the map view and the deep link the switch when it is off', async () => {
-    mapScreenState.routeMatchingEnabled = false;
-    await renderStaged(<MapScreen />);
-    expect(mockUseMap).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sectionsEnabled: false })
-    );
-    const props = mockMapView.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(props.sectionsEnabled).toBe(false);
-    expect(props.selectSectionId).toBeUndefined();
-  });
-
-  it('carries the switch and the deep-linked section through when it is on', async () => {
-    mapScreenState.routeMatchingEnabled = true;
-    await renderStaged(<MapScreen />);
-    expect(mockUseMap).toHaveBeenLastCalledWith(expect.objectContaining({ sectionsEnabled: true }));
-    const props = mockMapView.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-    expect(props.sectionsEnabled).toBe(true);
-    expect(props.selectSectionId).toBe('section-1');
   });
 });

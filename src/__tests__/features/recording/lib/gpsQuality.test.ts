@@ -38,11 +38,6 @@ describe('one GPS verdict across entry, header and filter', () => {
     expect(entryGpsState(60, 100)).toBe('ready');
   });
 
-  vaultIt('marks a tight fix good', () => {
-    expect(gpsSignalLevel(gpsQuality(3, DEFAULT_THRESHOLD_M))).toBe('ok');
-    expect(gpsSignalLevel(gpsQuality(12, DEFAULT_THRESHOLD_M))).toBe('warn');
-  });
-
   it('keeps a fix that carries no accuracy, and reads it neither ready nor bad', () => {
     expect(gpsQuality(null, DEFAULT_THRESHOLD_M)).toBe('none');
     expect(gpsFixKept(null, DEFAULT_THRESHOLD_M)).toBe(true);

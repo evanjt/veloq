@@ -42,8 +42,6 @@ mod elevation_resume_ladder;
 
 mod elevation_state;
 
-mod encounters;
-
 mod every_table_declares_an_owner;
 
 mod export_privacy_preview;
@@ -94,8 +92,6 @@ mod route_name_sport_prefix;
 
 mod routes_screen_empty_reason;
 
-mod routes_screen_query;
-
 mod set_route_representative;
 
 mod stale_pr_candidates;
@@ -117,8 +113,6 @@ mod transport_pool_sharing;
 mod visit_count_invariant;
 
 mod basemap_cold_miss;
-
-mod basemap_composite;
 
 mod basemap_geo_answer;
 

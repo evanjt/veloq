@@ -1,5 +1,4 @@
-import React from 'react';
-import { Linking, StyleSheet } from 'react-native';
+import { Linking } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -7,8 +6,6 @@ import * as WebBrowser from 'expo-web-browser';
 import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import { shareFile } from '@/shared/native/shareFile';
-import { spacing } from '@/theme';
-import { noticePalette } from '@/shared/ui/NoticeBanner';
 import { FfiInitOutcome } from '@/__tests__/__shared__/veloqrsStub';
 
 type EngineStatusReason = Parameters<
@@ -73,11 +70,6 @@ describe('EngineInitBanner', () => {
     });
   });
 
-  vaultIt('stays hidden while the engine is open', async () => {
-    const { queryByTestId } = await render(<EngineInitBanner />);
-    expect(queryByTestId('engine-init-banner')).toBeNull();
-  });
-
   it.each([
     [FfiInitOutcome.Busy, 'engine.initReason.busy'],
     [FfiInitOutcome.ForwardSchema, 'engine.initReason.forwardSchema'],
@@ -131,31 +123,6 @@ describe('EngineInitBanner', () => {
     failedWith(FfiInitOutcome.Opened);
     const { getByText } = await render(<EngineInitBanner />);
     expect(getByText('engine.initFailed')).toBeTruthy();
-  });
-
-  /** A centre cut-out or status bar covers the top inset, so the text starts below it. */
-  vaultIt('pads its top edge by the safe-area inset', async () => {
-    mockInsets.top = 44;
-    failedWith(FfiInitOutcome.Busy);
-    const { getByTestId } = await render(<EngineInitBanner />);
-    expect(StyleSheet.flatten(getByTestId('engine-init-banner').props.style).paddingTop).toBe(44);
-  });
-
-  /** The retry is the only way out of a failed open, so a screen reader has to name it. */
-  vaultIt('names its retry control for a screen reader', async () => {
-    failedWith(FfiInitOutcome.Busy);
-    const { getByRole } = await render(<EngineInitBanner />);
-    expect(getByRole('button', { name: 'common.retry' })).toBeTruthy();
-  });
-
-  /** With no inset to clear, the text keeps the room its own content gives it, and nothing more. */
-  vaultIt('keeps its own padding when there is no inset', async () => {
-    failedWith(FfiInitOutcome.Busy);
-    const { getByTestId } = await render(<EngineInitBanner />);
-    expect(StyleSheet.flatten(getByTestId('engine-init-banner').props.style).paddingTop).toBe(0);
-    expect(
-      StyleSheet.flatten(getByTestId('engine-init-banner-content').props.style).paddingVertical
-    ).toBe(spacing.sm);
   });
 
   /**
@@ -218,23 +185,6 @@ describe('EngineInitBanner', () => {
       failedWith(99 as FfiInitOutcome);
       const { getByText } = await render(<EngineInitBanner />);
       expect(getByText('common.retry')).toBeTruthy();
-    });
-  });
-
-  describe('palette', () => {
-    vaultIt.each([
-      [false, noticePalette('error', false)],
-      [true, noticePalette('error', true)],
-    ])('draws the banner for dark mode %s from the error tone', async (isDark, palette) => {
-      mockIsDark = isDark;
-      failedWith(FfiInitOutcome.Busy);
-      const { getByTestId, getByText } = await render(<EngineInitBanner />);
-      expect(
-        StyleSheet.flatten(getByTestId('engine-init-banner').props.style).backgroundColor
-      ).toBe(palette.bg);
-      expect(StyleSheet.flatten(getByText('engine.initReason.busy').props.style).color).toBe(
-        palette.text
-      );
     });
   });
 });

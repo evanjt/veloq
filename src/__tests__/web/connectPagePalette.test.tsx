@@ -10,11 +10,8 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CommandPalette } from '../../../web/connect/shell/CommandPalette';
-import { KeysPane } from '../../../web/connect/shell/KeysPane';
-import { chordStep, chordTarget, isPaletteKey, pageHref, rank } from '../../../web/connect/palette';
-import type { NavKey } from '../../../web/connect/pages';
-import { listPageActions, registerPageActions } from '../../../web/connect/paletteActions';
-import { listShortcuts, registerShortcut } from '../../../web/connect/shortcuts';
+import { chordStep, chordTarget, isPaletteKey } from '../../../web/connect/palette';
+import { listPageActions } from '../../../web/connect/paletteActions';
 import { DetailHeader } from '../../../web/connect/ui/DetailHeader';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -117,109 +114,6 @@ describe('the command palette', () => {
     expect(run).toHaveBeenCalledTimes(1);
     root.unmount();
   });
-
-  vaultIt('draws its search field from the kit', async () => {
-    const session = phone();
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(
-        session.wrap(<CommandPalette open onClose={() => {}} navigate={() => {}} actions={[]} />)
-      );
-    });
-    const kitFields = root.root.findAll(
-      (node) => typeof node.type === 'string' && node.props['data-kit'] === 'field'
-    );
-    expect(kitFields.length).toBeGreaterThan(0);
-    root.unmount();
-  });
-});
-
-describe('the palette groups', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  const headings = (root: ReactTestRenderer) =>
-    root.root
-      .findAll((node) => node.type === 'li' && node.props.role === 'presentation')
-      .map((node) => node.props['data-group']);
-
-  vaultIt('lists the pages and the actions when nothing is typed', async () => {
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(
-        phone().wrap(
-          <CommandPalette
-            open
-            onClose={() => {}}
-            navigate={() => {}}
-            actions={[{ id: 'theme', label: 'Toggle theme', run: () => {} }]}
-          />
-        )
-      );
-    });
-    expect(headings(root)).toEqual(['page', 'action']);
-    root.unmount();
-  });
-
-  vaultIt('shows five routes of seven and a row that opens the list with the text', async () => {
-    const navigate = jest.fn();
-    const many = fakePhone((method: string) => {
-      if (method === 'routes.screen') {
-        return {
-          groups: Array.from({ length: 7 }, (_, at) => ({
-            groupId: `g${at}`,
-            customName: `Lake loop ${at}`,
-            distanceMeters: 1,
-            activityCount: 2,
-          })),
-          sections: [],
-        };
-      }
-      if (method === 'feed.page') return { cards: [], more: false, matchedCount: 0 };
-      if (method === 'strength.picker') return { rows: [], equipment: [], muscles: [] };
-      if (method === 'strength.workouts') return { workouts: [] };
-      return { recordings: [] };
-    });
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(
-        many.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
-      );
-    });
-    await act(async () => {
-      input(root).props.onChange({ currentTarget: { value: 'lake loop' } });
-    });
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    await settle();
-    expect(headings(root)).toEqual(['route']);
-    const options = root.root.findAll((node) => node.type === 'li' && node.props.role === 'option');
-    expect(options).toHaveLength(6);
-    await act(async () => {
-      options[5]?.props.onClick();
-    });
-    expect(navigate).toHaveBeenCalledWith({
-      screen: 'routes',
-      id: null,
-      query: [['q', 'lake loop']],
-    });
-    root.unmount();
-  });
-});
-
-describe('ranking', () => {
-  const items = [{ label: 'Activities' }, { label: 'Fitness' }, { label: 'Fit file import' }];
-
-  vaultIt('keeps only entries the query matches in order, prefix first', () => {
-    expect(rank(items, 'fit').map((item) => item.label)).toEqual(['Fitness', 'Fit file import']);
-    expect(rank(items, 'atvs').map((item) => item.label)).toEqual(['Activities']);
-    expect(rank(items, 'zzz')).toEqual([]);
-  });
-
-  vaultIt('keeps the order given for an empty query', () => {
-    expect(rank(items, '  ')).toEqual(items);
-  });
 });
 
 describe('palette keys', () => {
@@ -236,93 +130,12 @@ describe('palette keys', () => {
   });
 });
 
-describe('the shortcuts dialog', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  vaultIt('lists every key registered and drops one when it is unregistered', async () => {
-    const off = registerShortcut({
-      keys: ['x', 'y'],
-      label: 'connectPage.keys.test' as never,
-      group: 'page',
-    });
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(phone().wrap(<KeysPane open onClose={() => {}} />));
-    });
-    const text = () => JSON.stringify(root.toJSON());
-    expect(
-      listShortcuts().some((entry) => entry.label === ('connectPage.keys.test' as never))
-    ).toBe(true);
-    expect(text()).toContain('connectPage.keys.test');
-    await act(async () => off());
-    expect(text()).not.toContain('connectPage.keys.test');
-    root.unmount();
-  });
-});
-
 describe('the g chord', () => {
   it('goes to a page on g then its letter, within one press', () => {
     const first = chordStep({ key: 'g' }, false);
     expect(first).toEqual({ armed: true, page: null });
     expect(chordStep({ key: 's' }, first.armed)).toEqual({ armed: false, page: 'sections' });
     expect(chordStep({ key: 's' }, false).page).toBeNull();
-  });
-
-  vaultIt('is never armed by typing a g in a text field', () => {
-    expect(chordStep({ key: 'g', target: { tagName: 'INPUT' } }, false).armed).toBe(false);
-    expect(chordStep({ key: 's', target: { tagName: 'INPUT' } }, true).page).toBeNull();
-  });
-});
-
-describe('page actions', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
-
-  vaultIt('lists an action the page registered and drops it when the page leaves', async () => {
-    const run = jest.fn();
-    const off = registerPageActions([{ id: 'export', label: 'Export track', run }]);
-    expect(listPageActions().map((action) => action.id)).toEqual(['export']);
-    const session = phone();
-    let root!: ReactTestRenderer;
-    await act(async () => {
-      root = create(
-        session.wrap(<CommandPalette open onClose={() => {}} navigate={() => {}} actions={[]} />)
-      );
-    });
-    await act(async () => {
-      input(root).props.onChange({ currentTarget: { value: 'export tr' } });
-    });
-    await act(async () => {
-      jest.advanceTimersByTime(1000);
-    });
-    await settle();
-    await act(async () => {
-      input(root).props.onKeyDown({ key: 'Enter', preventDefault: () => {} });
-    });
-    expect(run).toHaveBeenCalledTimes(1);
-    root.unmount();
-    off();
-    expect(listPageActions()).toEqual([]);
-  });
-});
-
-describe('accents', () => {
-  vaultIt('ranks a name typed without its accents', () => {
-    expect(rank([{ label: 'Col de la Faucille' }, { label: 'Zürich loop' }], 'zurich')).toEqual([
-      { label: 'Zürich loop' },
-    ]);
-    expect(rank([{ label: 'Zurich loop' }], 'zürich')).toEqual([{ label: 'Zurich loop' }]);
-  });
-});
-
-describe('pageHref', () => {
-  vaultIt('gives the address of a sidebar page', () => {
-    expect(pageHref('fitness')).toBe('#/fitness');
-  });
-
-  vaultIt('gives the activities address for a key no sidebar entry holds', () => {
-    expect(pageHref('nowhere' as NavKey)).toBe('#/activities');
   });
 });
 

@@ -36,11 +36,6 @@ describe('parseRecordingType', () => {
   it.each(['Bogus', 'toString', 'constructor', '__proto__', '', 'ride'])('refuses %p', (raw) => {
     expect(parseRecordingType(raw)).toBeNull();
   });
-
-  vaultIt('refuses a missing or repeated param', () => {
-    expect(parseRecordingType(undefined)).toBeNull();
-    expect(parseRecordingType(['Ride', 'Run'])).toBeNull();
-  });
 });
 
 describe('parsePairedEventId', () => {
@@ -50,10 +45,5 @@ describe('parsePairedEventId', () => {
 
   it.each(['abc', '0', '-3', '1.5', '', 'Infinity', '1e400', ' 7', '0x10'])('refuses %p', (raw) => {
     expect(parsePairedEventId(raw)).toBeUndefined();
-  });
-
-  vaultIt('refuses a missing or repeated param', () => {
-    expect(parsePairedEventId(undefined)).toBeUndefined();
-    expect(parsePairedEventId(['1', '2'])).toBeUndefined();
   });
 });

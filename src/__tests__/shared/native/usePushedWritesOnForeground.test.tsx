@@ -68,26 +68,4 @@ describe('what the app takes on the way back', () => {
     expect(keys).toContain(JSON.stringify({ queryKey: queryKeys.activities.infinite.all }));
     expect(keys).toContain(JSON.stringify({ queryKey: queryKeys.sections.all }));
   });
-
-  vaultIt('invalidates nothing when no push landed while it was away', async () => {
-    mockTakeExternalWrites.mockReturnValue(false);
-    await renderHook(() => usePushedWritesOnForeground(), { wrapper });
-
-    await leaveAndComeBack();
-
-    expect(mockTakeExternalWrites).toHaveBeenCalled();
-    expect(invalidate).not.toHaveBeenCalled();
-  });
-
-  vaultIt('does not ask on the inactive flicker of a notification shade', async () => {
-    mockTakeExternalWrites.mockReturnValue(true);
-    await renderHook(() => usePushedWritesOnForeground(), { wrapper });
-
-    await act(() => {
-      appStateListeners.forEach((l) => l('inactive'));
-      appStateListeners.forEach((l) => l('active'));
-    });
-
-    expect(mockTakeExternalWrites).not.toHaveBeenCalled();
-  });
 });

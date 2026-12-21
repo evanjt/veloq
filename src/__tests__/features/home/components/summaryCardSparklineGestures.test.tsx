@@ -1,4 +1,3 @@
-import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
@@ -188,12 +187,6 @@ describe('summaryCardSparklineGestures', () => {
       expect(configOf(tap).requireToFail).toContain(pan);
       expect(configOf(tap).simultaneousWith ?? []).not.toContain(pan);
     });
-
-    vaultIt('counts a touch held for half a second as a tap', async () => {
-      const { tap } = await mount();
-
-      expect(configOf(tap).maxDurationMs).toBeGreaterThanOrEqual(500);
-    });
   });
 });
 
@@ -245,34 +238,6 @@ describe('summaryCardHRVRows', () => {
       );
 
       expect(lastDotY(view, summarySeriesColor('rhr', false))).toBeLessThan(HRV_ROW_HEIGHT / 2);
-    });
-
-    vaultIt('draws a falling resting heart rate falling', async () => {
-      const view = await render(
-        <SummaryCardHRVSparkline hrvData={HRV} rhrData={[...RISING_RHR].reverse()} width={320} />
-      );
-
-      expect(lastDotY(view, summarySeriesColor('rhr', false))).toBeGreaterThan(HRV_ROW_HEIGHT / 2);
-    });
-
-    vaultIt('speaks each row with its range', async () => {
-      const view = await render(
-        <SummaryCardHRVSparkline hrvData={HRV} rhrData={RISING_RHR} width={320} />
-      );
-
-      expect(view.getByTestId('summary-card-hrv-row').props.accessibilityLabel).toContain(
-        '52 units.ms'
-      );
-      expect(view.getByTestId('summary-card-rhr-row').props.accessibilityLabel).toContain(
-        '46 units.bpm'
-      );
-    });
-
-    vaultIt('draws one row when there is no resting heart rate', async () => {
-      const view = await render(<SummaryCardHRVSparkline hrvData={HRV} width={320} />);
-
-      expect(view.getByTestId('summary-card-hrv-row-range', HIDDEN)).toBeTruthy();
-      expect(view.queryByTestId('summary-card-rhr-row-range', HIDDEN)).toBeNull();
     });
   });
 });

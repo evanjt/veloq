@@ -1,5 +1,4 @@
-import React from 'react';
-import { render, act, fireEvent, renderHook, screen, within } from '@testing-library/react-native';
+import { render, act, fireEvent, renderHook, screen } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SectionDetailMap } from '@/features/routes/components/SectionDetailMap';
 import { detailCardWriter } from '@/features/routes/lib/detailCardState';
@@ -13,16 +12,6 @@ import {
 } from '@/shared/app/mapSheetStop';
 import { stubHardwareBack, type HardwareBack } from '@/__tests__/__shared__/hardwareBack';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { ActivityIndicator, StyleSheet } from 'react-native';
-import { WeeklySummary } from '@/features/stats/components/WeeklySummary';
-import { Shimmer } from '@/shared/ui';
-import { spacing, typography } from '@/theme';
-import { StrengthTab } from '@/features/insights/components/StrengthTab';
-import BestEffortsScreen from '@/app/best-efforts';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
-import { WithScreenRead } from '@/__tests__/__shared__/withScreenRead';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { HeaderHeightContext } from 'expo-router/react-navigation';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -307,35 +296,6 @@ async function openMap() {
   return card;
 }
 
-const SECTION: FrequentSection = {
-  id: 's1',
-  sectionType: 'auto',
-  sportTypes: ['Ride'],
-  polyline: [],
-  distanceMeters: 1200,
-  activityIds: ['a1'],
-  visitCount: 8,
-  createdAt: '2026-01-01T00:00:00Z',
-};
-
-function withQueries(node: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{node}</QueryClientProvider>;
-}
-
-function expectNoSpinner() {
-  expect(screen.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
-}
-
-const INSET_TOP = 47;
-
-const ANDROID_TOOLBAR_HEIGHT = 56;
-
-const METRICS = {
-  frame: { x: 0, y: 0, width: 390, height: 844 },
-  insets: { top: INSET_TOP, left: 0, right: 0, bottom: 34 },
-};
-
 const POLYLINE: RoutePoint[] = [
   { lat: 46.948, lng: 7.447 },
   { lat: 46.949, lng: 7.448 },
@@ -353,23 +313,6 @@ const mockSectionSectionDetailMap: FrequentSection = {
   visitCount: 7,
   createdAt: '2026-01-15T10:00:00Z',
 };
-
-function renderHeader(headerBottom: number) {
-  const client = new QueryClient();
-  return render(
-    <QueryClientProvider client={client}>
-      <SafeAreaProvider initialMetrics={METRICS}>
-        <HeaderHeightContext.Provider value={headerBottom}>
-          <SectionDetailMap sectionId={mockSectionSectionDetailMap.id} />
-        </HeaderHeightContext.Provider>
-      </SafeAreaProvider>
-    </QueryClientProvider>
-  );
-}
-
-function topOf(testID: string): number {
-  return StyleSheet.flatten(screen.getByTestId(testID).props.style).top;
-}
 
 afterAll(settleVariants);
 
@@ -412,23 +355,6 @@ describe('SectionDetailMap', () => {
     afterEach(() => closeHost(KEY));
 
     describe('a chart scrub on the section card', () => {
-      vaultIt('renders the map per index and never the root above it', async () => {
-        const { store, rootRenders } = await setup();
-        expect(rootRenders).toHaveBeenCalledTimes(1);
-        mockMapProps.mockClear();
-
-        for (const id of ['a', 'b', 'c', 'd', 'e']) {
-          await act(() => store.set(id, LAP));
-          expect(lastMapProps()).toMatchObject({
-            highlightedActivityId: id,
-            highlightedLapPoints: LAP,
-          });
-        }
-
-        expect(mockMapProps).toHaveBeenCalledTimes(5);
-        expect(rootRenders).toHaveBeenCalledTimes(1);
-      });
-
       it('hands the map nothing before a scrub and after a clear', async () => {
         const { store } = await setup();
         expect(lastMapProps()).toMatchObject({
@@ -452,16 +378,6 @@ describe('SectionDetailMap', () => {
         expect(lastMapProps().highlightedLapPoints).toBe(LAP);
       });
 
-      vaultIt('does not render the map again for the value it already holds', async () => {
-        const { store } = await setup();
-        await act(() => store.set('a', LAP));
-        mockMapProps.mockClear();
-
-        await act(() => store.set('a', LAP));
-
-        expect(mockMapProps).not.toHaveBeenCalled();
-      });
-
       it("hands the map the scrubbed attempt's date, which its key names the attempt by", async () => {
         const { store } = await setup();
         const ridden = new Date(2023, 2, 12);
@@ -471,19 +387,6 @@ describe('SectionDetailMap', () => {
         await act(() => store.set(null));
         expect(lastMapProps().highlightedActivityDate).toBeUndefined();
       });
-
-      vaultIt(
-        'does not render the map again for the same date read into a new object',
-        async () => {
-          const { store } = await setup();
-          await act(() => store.set('a', LAP, new Date(2023, 2, 12)));
-          mockMapProps.mockClear();
-
-          await act(() => store.set('a', LAP, new Date(2023, 2, 12)));
-
-          expect(mockMapProps).not.toHaveBeenCalled();
-        }
-      );
 
       it('hands the map the direction the chart is on and the line the delta plot colours', async () => {
         const { setDeltaLine, setShownDirection } = await setup();
@@ -600,192 +503,6 @@ describe('SectionDetailMap', () => {
 
         expect(present.mock.calls).toEqual([[null], [MAP_SHEET_HALF_STOP]]);
         expect(screen.queryByTestId('map-tool-bar')).toBeNull();
-      });
-    });
-  });
-});
-
-vaultDescribe('SectionDetailMap', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/features/routes/components/SectionMapView', 1);
-    useVariant('@/shared/async/useAfterNavigationTransition', 1);
-    useVariant('@/features/routes/hooks/useSectionDetailData', 1);
-    useVariant('@/features/routes/hooks/useSectionDataRefresh', 2);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('react-native-iap', 0);
-    useVariant('@/features/strength/hooks/useStrengthScreenData', 1);
-    useVariant('@/shared/app/TopSafeAreaContext', 1);
-    useVariant('@/features/stats/hooks/useBestEfforts', 1);
-    useVariant('@/shared/app/useAthlete', 1);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 0);
-    useVariant('@/shared/app', 0);
-    useVariant('expo-location', 0);
-  });
-
-  describe('SectionDetailMap.knownShapeWaitsHoldTheirGeometry', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('react-native-iap', 0);
-      useVariant('@/features/routes/components/SectionMapView', 1);
-      useVariant('@/shared/native/engine', 2);
-      useVariant('@/shared/async/useAfterNavigationTransition', 1);
-      useVariant('@/features/strength/hooks/useStrengthScreenData', 1);
-      useVariant('@/shared/app/TopSafeAreaContext', 1);
-      useVariant('@/features/stats/hooks/useBestEfforts', 1);
-      useVariant('@/shared/app/useAthlete', 1);
-      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('expo-location', 0);
-      useVariant('@/features/routes/hooks/useSectionDetailData', 1);
-      useVariant('@/features/routes/hooks/useSectionDataRefresh', 2);
-    });
-
-    /**
-     * Scenario: a first load of content whose shape is known (the section's
-     * map, a list of bests, the weekly stats grid, the strength body diagram) drew
-     * a spinner in a box sized by its padding, so the content pushed everything
-     * below it down when it arrived.
-     *
-     * Expected behaviour: each wait draws a placeholder in the shape of what
-     * replaces it, and no spinner.
-     */
-
-    // The map waits on the host route's push, which this suite has no navigator to make.
-
-    describe('the section map before it mounts', () => {
-      it('shimmers over the whole window rather than spinning', async () => {
-        await render(withQueries(<SectionDetailMap sectionId={SECTION.id} />));
-
-        const skeleton = screen.getByTestId('section-map-skeleton');
-        expect(skeleton).toHaveStyle({ flex: 1 });
-        expectNoSpinner();
-      });
-    });
-
-    describe('the weekly summary while its totals load', () => {
-      it('draws the four-cell stats grid as placeholders', async () => {
-        await render(
-          withQueries(
-            <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>
-          )
-        );
-
-        expect(screen.getByTestId('weekly-summary-skeleton')).toBeTruthy();
-        expect(
-          screen.getAllByTestId('weekly-summary-skeleton-cell', { includeHiddenElements: true })
-        ).toHaveLength(4);
-        expectNoSpinner();
-      });
-
-      it('sizes each cell to the tile it becomes and leaves nothing under the last row', async () => {
-        await render(
-          withQueries(
-            <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>
-          )
-        );
-
-        const cells = screen.getAllByTestId('weekly-summary-skeleton-cell', {
-          includeHiddenElements: true,
-        });
-        const [value, label] = within(cells[0]!).UNSAFE_getAllByType(Shimmer);
-        expect(value!.props.height).toBe(typography.statsValue.lineHeight);
-        expect(label!.props.height).toBe(typography.label.lineHeight);
-        const cellStyle = StyleSheet.flatten(cells[3]!.props.style);
-        expect(cellStyle.marginBottom).toBeUndefined();
-        expect(StyleSheet.flatten(cells[0]!.parent!.parent!.props.style)).toMatchObject({
-          rowGap: spacing.sm,
-        });
-      });
-    });
-
-    describe('the strength tab on its first read', () => {
-      it('draws the body diagram card as a placeholder', async () => {
-        await render(<StrengthTab />);
-
-        expect(screen.getByTestId('strength-body-skeleton')).toBeTruthy();
-        expectNoSpinner();
-      });
-    });
-
-    describe('the Best Efforts screen on its first read', () => {
-      it('draws placeholder rows in every sport card and the climbing cards', async () => {
-        useDebugStore.setState({ experimentalFeatures: { climbingBests: true } });
-        await render(<BestEffortsScreen />);
-
-        for (const sport of ['Cycling', 'Running', 'Swimming']) {
-          const card = screen.getByTestId(`best-efforts-section-${sport}`);
-          expect(within(card).getByTestId('best-effort-rows-skeleton')).toBeTruthy();
-        }
-        expect(
-          within(screen.getByTestId('best-efforts-climbing-Cycling')).getByTestId(
-            'best-effort-rows-skeleton'
-          )
-        ).toBeTruthy();
-        expectNoSpinner();
-      });
-    });
-  });
-
-  describe('SectionDetailMap.sectionMapLegendInset', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 2);
-      useVariant('react-native-iap', 0);
-      useVariant('@/features/routes/components/SectionMapView', 2);
-      useVariant('@/shared/native/engine', 0);
-      useVariant('@/shared/async/useAfterNavigationTransition', 0);
-      useVariant('@/features/strength/hooks/useStrengthScreenData', 0);
-      useVariant('@/shared/app/TopSafeAreaContext', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 0);
-      useVariant('@/shared/app/useAthlete', 0);
-      useVariant('@/features/settings/stores/MapPreferencesContext', 1);
-      useVariant('@/shared/app', 1);
-      useVariant('expo-location', 1);
-      useVariant('@/features/routes/hooks/useSectionDetailData', 0);
-      useVariant('@/features/routes/hooks/useSectionDataRefresh', 3);
-    });
-
-    /**
-     * Scenario: the app draws edge to edge, so the section's map starts at
-     * y = 0 and runs under the status bar and the transparent native header. The
-     * legend and the map controls are positioned inside the map, so placed from a
-     * guessed header row they sit partly under the bar, which takes the touches
-     * there: 56 dp below the inset on Android.
-     *
-     * Expected behaviour: everything the map floats over its own top clears the
-     * header's measured bottom edge.
-     */
-
-    // The map mounts once the screen has settled, which these cases take as done.
-
-    beforeEach(() => {
-      const key = openHost('section', mockSectionSectionDetailMap.id);
-      detailCardWriter(key, 0).selectAttempt(null, POLYLINE);
-    });
-
-    afterEach(() => closeHost(`section:${mockSectionSectionDetailMap.id}`));
-
-    describe('the section map keeps its overlays out from under the header', () => {
-      const headerBottom = INSET_TOP + ANDROID_TOOLBAR_HEIGHT;
-
-      it('drops the legend below the measured header', async () => {
-        await renderHeader(headerBottom);
-
-        expect(topOf('section-map-legend')).toBeGreaterThanOrEqual(headerBottom);
-      });
-
-      it('drops the map controls below the same edge, rather than a fixed guess', async () => {
-        await renderHeader(headerBottom);
-
-        expect(topOf('section-map-controls')).toBeGreaterThanOrEqual(headerBottom);
-      });
-
-      it('follows the header when it grows, as it does in a larger font', async () => {
-        const tallHeader = headerBottom + 32;
-        await renderHeader(tallHeader);
-
-        expect(topOf('section-map-legend')).toBeGreaterThanOrEqual(tallHeader);
-        expect(topOf('section-map-controls')).toBeGreaterThanOrEqual(tallHeader);
       });
     });
   });

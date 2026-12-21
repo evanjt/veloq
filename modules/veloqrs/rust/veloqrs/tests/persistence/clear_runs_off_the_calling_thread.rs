@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 use tracematch::GpsPoint;
-use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
+use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work;
 use veloqrs::persistence::{
     clear_all_background, clear_derived_background, with_persistent_engine,
 };
@@ -38,7 +38,7 @@ fn track(base: f64) -> Vec<GpsPoint> {
 fn seeded_engine() -> TempDir {
     let tmp = TempDir::new().expect("tempdir");
     let path = tmp.path().join("routes.db");
-    assert!(persistent_engine_init(
+    assert!(persistent_engine_init_without_owed_work(
         path.to_str().expect("utf-8").to_string()
     ));
     with_persistent_engine(|engine| {

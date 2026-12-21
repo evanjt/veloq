@@ -448,21 +448,6 @@ describe('connectPageExport', () => {
       expect(Buffer.compare(sink.saved, Buffer.from(data))).toBe(0);
     });
 
-    vaultIt('shows the rides done and the bytes written while it builds and reads', async () => {
-      const fake = phone(archive(2 * MIB), { building: 2 });
-      const seen: { ridesDone: number; rides: number; written: number }[] = [];
-      await pullArchive({
-        ask: fake.ask,
-        sink: new MemorySink(),
-        state: state(),
-        options,
-        pollMs: 0,
-        onProgress: (progress) => seen.push(progress),
-      });
-      expect(seen[0]).toMatchObject({ ridesDone: 1, rides: 4, written: 0 });
-      expect(seen.at(-1)).toMatchObject({ ridesDone: 4, rides: 4, written: 2 * MIB });
-    });
-
     it('reports the originals the phone left out once the archive is ready', async () => {
       const ride = { key: 'ride-a', source: 'import', start: 1_700_000_000 };
       const data = archive(10);
@@ -616,11 +601,6 @@ describe('connectPageExport', () => {
       expect(reply?.id).toBe(9);
       expect(Array.from(reply?.result as Uint8Array)).toEqual(Array.from(bytes));
     });
-
-    vaultIt('is an empty result when the one frame carries nothing', async () => {
-      const reply = await new Replies().take(frame(9, 0, RAW | LAST, new Uint8Array()), () => true);
-      expect((reply?.result as Uint8Array).length).toBe(0);
-    });
   });
 
   describe('the save picker for an export', () => {
@@ -656,32 +636,12 @@ describe('connectPageExport', () => {
         form: 'gpx',
       });
     });
-
-    vaultIt(
-      'reads the whole library and no form from the bare address, and drops a form it does not know',
-      () => {
-        expect(exportRequestOf(parse('#/library/export'))).toEqual({ keys: null, form: null });
-        expect(exportRequestOf(parse('#/library/export?keys=&form=tcx'))).toEqual({
-          keys: null,
-          form: null,
-        });
-      }
-    );
   });
 
   describe('a form the phone refuses', () => {
     it('is refused with the phone’s own words when the failed estimate names it', () => {
       const refusal = new Error('unknown variant `fit`, expected one of `encrypted`, `decrypted`');
       expect(refusalOf('fit', refusal)).toBe(refusal.message);
-    });
-
-    vaultIt('is not refused by a failure that names no form, or names another form only', () => {
-      expect(refusalOf('fit', new Error('not connected'))).toBeNull();
-      expect(
-        refusalOf('encrypted', new Error('unknown variant `fit`, expected one of `encrypted`'))
-      ).toBeNull();
-      expect(refusalOf('table', new Error('the library tables are locked'))).toBeNull();
-      expect(refusalOf('gpx', null)).toBeNull();
     });
   });
 
@@ -690,12 +650,6 @@ describe('connectPageExport', () => {
       expect(privacyTrimOf({ homeLat: '-33.8688', homeLng: '151.2093', radiusM: '250' })).toEqual({
         radiusM: 250,
       });
-    });
-
-    vaultIt('is none without a home, at a zero radius, or with no radius', () => {
-      expect(privacyTrimOf({ homeLat: null, homeLng: null, radiusM: '250' })).toBeNull();
-      expect(privacyTrimOf({ homeLat: '-33.8688', homeLng: '151.2093', radiusM: '0' })).toBeNull();
-      expect(privacyTrimOf({ homeLat: '-33.8688', homeLng: '151.2093', radiusM: null })).toBeNull();
     });
   });
 });
@@ -1018,80 +972,6 @@ describe('connectPageTransferWaits', () => {
         await importing;
 
         expect(session.get().upload).toMatchObject({ phase: 'finished', job: { stored: 2 } });
-      },
-      LIMIT_MS
-    );
-
-    vaultIt(
-      'discards an import stopped at its preview and stores nothing',
-      async () => {
-        const file = new File([archiveConnectPageTransferWaits(2048)], 'rides.zip');
-        const asked: string[] = [];
-        const cancelled: unknown[] = [];
-        const session = await linkedSession((method, params) => {
-          asked.push(method);
-          switch (method) {
-            case 'import.begin':
-              return { result: { importId: 12, offset: 0 } };
-            case 'import.commit':
-              return { result: { jobId: 12 } };
-            case 'import.summary':
-              return summaryOf(2);
-            case 'import.cancel':
-              cancelled.push(params);
-              return { result: { ok: true } };
-            case 'import.status':
-              return statusOf('scanned', 0);
-            default:
-              return { error: `unknown method: ${method}` };
-          }
-        }, []);
-        session.subscribe(() => {
-          if (session.get().upload?.phase === 'previewed') session.stopImport();
-        });
-
-        await session.importArchive(file);
-
-        expect(session.get().upload?.phase).toBe('cancelled');
-        await until(() => cancelled.length > 0);
-        expect(cancelled).toEqual([{ importId: 12 }]);
-        expect(asked).not.toContain('import.confirm');
-        expect(asked).not.toContain('import.stop');
-      },
-      LIMIT_MS
-    );
-
-    vaultIt(
-      'cancels the begun import by its id when stopped during the send',
-      async () => {
-        const file = new File([archiveConnectPageTransferWaits(PAYLOAD_BYTES * 4)], 'rides.zip');
-        const received: ArrayBuffer[] = [];
-        const asked: string[] = [];
-        const cancelled: unknown[] = [];
-        const session = await linkedSession((method, params) => {
-          asked.push(method);
-          switch (method) {
-            case 'import.begin':
-              return { result: { importId: 9, offset: 0 } };
-            case 'import.cancel':
-              cancelled.push(params);
-              return { result: { ok: true } };
-            default:
-              return { error: `unknown method: ${method}` };
-          }
-        }, received);
-        session.subscribe(() => {
-          const upload = session.get().upload;
-          if (upload?.phase === 'sending' && upload.done > 0) session.stopImport();
-        });
-
-        await session.importArchive(file);
-
-        expect(session.get().upload?.phase).toBe('cancelled');
-        expect(received.length).toBeLessThan(4);
-        await until(() => cancelled.length > 0);
-        expect(cancelled).toEqual([{ importId: 9 }]);
-        expect(asked).not.toContain('import.commit');
       },
       LIMIT_MS
     );

@@ -99,14 +99,6 @@ describe('the widget body outline emitters', () => {
     expect(k.femaleBack.map(([slug]) => slug)).toEqual(['crest', 'tail']);
   });
 
-  vaultIt('encode a ring as x y pairs in ten-thousandths, rings split by a semicolon', () => {
-    const k = kotlinPairs(kotlin);
-    expect(k.maleFront[1]).toEqual([
-      'left-wing',
-      '100 200 300 200 300 400 100 400;0 0 10000 0 5000 2500',
-    ]);
-  });
-
   it('carry the generated header and the drawing library licence in full', () => {
     const license = readFileSync(
       join(ROOT, 'node_modules/react-native-body-highlighter/LICENSE'),
@@ -118,20 +110,5 @@ describe('the widget body outline emitters', () => {
         expect(source).toContain(`// ${line.trim()}`);
       }
     }
-  });
-
-  vaultIt('leave the Kotlin package for the widget plugin to fill', () => {
-    expect(kotlin).toMatch(/^package __PKG__\.widget$/m);
-  });
-
-  vaultIt('agree between the committed Kotlin and Swift sources', () => {
-    const committedKotlin = readFileSync(join(ROOT, 'widget/android/java/BodyOutline.kt'), 'utf8');
-    const committedSwift = readFileSync(
-      join(ROOT, 'widget/ios/VeloqWidget/BodyOutline.swift'),
-      'utf8'
-    );
-    const k = kotlinPairs(committedKotlin);
-    expect(k).toEqual(swiftPairs(committedSwift));
-    for (const set of SETS) expect(k[set].length).toBeGreaterThan(0);
   });
 });

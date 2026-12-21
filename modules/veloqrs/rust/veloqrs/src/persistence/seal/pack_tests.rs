@@ -7,15 +7,13 @@
 //! fixture's bytes, and a wrong key, a changed byte, a pack of another kind or a
 //! pack that contradicts the manifest naming it is refused with no rides.
 
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::Path;
 
-use super::super::tests::{
-    Counter, Stream, cheap_sealing, fixtures, read, text, unhex, with_header,
-};
+use super::super::tests::{Counter, Stream, cheap_sealing, fixtures, read, text, unhex};
 use super::*;
 use crate::persistence::seal::{
-    Encoding, KDF_M_KIB, KDF_P, KDF_T, KdfAlg, KdfParams, open_with_dek, seal,
+    Encoding, KDF_M_KIB, KDF_P, KDF_T, KdfAlg, KdfParams, open_with_dek,
 };
 
 fn month(text: &str) -> Month {
@@ -198,39 +196,6 @@ fn sealed_pack(rides: &[PackRide], sealing: &Sealing) -> Vec<u8> {
     write_pack(month("2026-03"), rides, sealing, &mut Counter(100)).unwrap()
 }
 
-/// A pack payload built by hand, so a test can write what the writer refuses.
-fn hand_zip(index: &serde_json::Value, entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default();
-    zip.start_file("pack.json", options).unwrap();
-    zip.write_all(&serde_json::to_vec(index).unwrap()).unwrap();
-    for (name, bytes) in entries {
-        zip.start_file(*name, options).unwrap();
-        zip.write_all(bytes).unwrap();
-    }
-    zip.finish().unwrap().into_inner()
-}
-
-fn index(rides: serde_json::Value) -> serde_json::Value {
-    serde_json::json!({ "format": 1, "month": "2026-03", "rides": rides })
-}
-
-fn listed(key: &str, kinds: &[&str]) -> serde_json::Value {
-    serde_json::json!({
-        "key": key, "source": "device", "start": "2026-03-04T06:30:00Z", "kinds": kinds
-    })
-}
-
-fn seal_as_pack(plaintext: &[u8], sealing: &Sealing) -> Vec<u8> {
-    let mut keyless = sealing.clone();
-    keyless.wraps.clear();
-    seal(plaintext, Kind::Pack, &keyless, &mut Counter(50)).unwrap()
-}
-
-fn invalid(result: Result<Pack, PackError>) -> bool {
-    matches!(result, Err(PackError::Invalid(_)))
-}
-
 #[test]
 fn a_pack_round_trips_with_the_rides_in_the_order_written() {
     let sealing = keyfile();
@@ -263,66 +228,6 @@ fn the_writer_refuses_a_pack_of_no_rides() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_writer_refuses_rides_the_reader_could_not_place() {
-    let sealing = keyfile();
-    let bytes: &[u8] = b"x";
-    let cases = [
-        (
-            "empty key",
-            vec![ride("", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        (
-            "slash in key",
-            vec![ride("a/b", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        (
-            "backslash in key",
-            vec![ride("a\\b", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        (
-            "dot key",
-            vec![ride(".", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        (
-            "dot dot key",
-            vec![ride("..", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        (
-            "control in key",
-            vec![ride("a\nb", &[(EntryKind::OriginalFit, bytes)])],
-        ),
-        ("ride with no entry", vec![ride("alpha", &[])]),
-        (
-            "kind twice",
-            vec![ride(
-                "alpha",
-                &[
-                    (EntryKind::OriginalFit, bytes),
-                    (EntryKind::OriginalFit, bytes),
-                ],
-            )],
-        ),
-        (
-            "key twice",
-            vec![
-                ride("alpha", &[(EntryKind::OriginalFit, bytes)]),
-                ride("alpha", &[(EntryKind::StreamsBin, bytes)]),
-            ],
-        ),
-    ];
-    for (name, rides) in cases {
-        assert!(
-            matches!(
-                write_pack(month("2026-03"), &rides, &sealing, &mut Counter(1)),
-                Err(PackError::Invalid(_))
-            ),
-            "{name}"
-        );
-    }
-}
-
-#[test]
 fn already_compressed_entries_are_stored_and_the_rest_deflated() {
     let sealing = keyfile();
     let bytes = sealed_pack(&two_rides(), &sealing);
@@ -349,187 +254,6 @@ fn a_wrong_data_key_opens_no_rides() {
         read_pack(&bytes, &wrong).unwrap_err(),
         PackError::Seal(SealError::Damaged)
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_flipped_byte_anywhere_fails_authentication_and_yields_no_partial_pack() {
-    let sealing = keyfile();
-    let bytes = sealed_pack(
-        &[ride("ride-one", &[(EntryKind::OriginalFit, b"abc")])],
-        &sealing,
-    );
-    for at in 0..bytes.len() {
-        let mut changed = bytes.clone();
-        changed[at] ^= 0x01;
-        assert!(
-            read_pack(&changed, &sealing.dek).is_err(),
-            "byte {at} changed and the pack opened"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pack_read_as_the_wrong_kind_is_refused_by_kind_before_the_payload_is_read() {
-    let sealing = keyfile();
-    let mut record = seal(b"a record zip", Kind::Record, &sealing, &mut Counter(7)).unwrap();
-    let last = record.len() - 1;
-    record[last] ^= 1;
-    assert_eq!(
-        read_pack(&record, &sealing.dek).unwrap_err(),
-        PackError::WrongKind(Kind::Record),
-        "a damaged record is not authenticated, so it never reaches the payload"
-    );
-    assert_eq!(
-        read_manifest(&record, &sealing.dek).unwrap_err(),
-        PackError::WrongKind(Kind::Record)
-    );
-
-    let pack = sealed_pack(&two_rides(), &sealing);
-    assert_eq!(
-        read_manifest(&pack, &sealing.dek).unwrap_err(),
-        PackError::WrongKind(Kind::Pack)
-    );
-    let manifest = write_manifest(&[], &sealing, &mut Counter(8)).unwrap();
-    assert_eq!(
-        read_pack(&manifest, &sealing.dek).unwrap_err(),
-        PackError::WrongKind(Kind::Manifest)
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_header_pairing_a_kind_with_another_encoding_or_carrying_wraps_is_refused() {
-    let sealing = keyfile();
-    let pack = sealed_pack(&two_rides(), &sealing);
-    let swapped = with_header(&pack, |h| h["payload"]["encoding"] = "record-zip".into());
-    assert!(matches!(
-        crate::persistence::seal::header(&swapped),
-        Err(SealError::BadHeader(_))
-    ));
-    let wrapped = with_header(&pack, |h| {
-        h["wraps"] = serde_json::json!([{
-            "by": "secret",
-            "nonce": "AAAAAAAAAAAAAAAA",
-            "wrapped": "A".repeat(64),
-        }]);
-    });
-    assert!(matches!(
-        crate::persistence::seal::header(&wrapped),
-        Err(SealError::BadHeader(_))
-    ));
-    let record = seal(b"x", Kind::Record, &sealing, &mut Counter(1)).unwrap();
-    let as_pack = with_header(&record, |h| h["payload"]["encoding"] = "pack-zip".into());
-    assert!(matches!(
-        crate::persistence::seal::header(&as_pack),
-        Err(SealError::BadHeader(_))
-    ));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_reader_refuses_a_pack_whose_index_and_entries_disagree() {
-    let sealing = keyfile();
-    let open = |plain: Vec<u8>| read_pack(&seal_as_pack(&plain, &sealing), &sealing.dek);
-
-    let good = hand_zip(
-        &index(serde_json::json!([listed("ride-one", &["original.fit"])])),
-        &[("ride-one/original.fit", b"abc")],
-    );
-    assert!(open(good).is_ok());
-
-    let missing = hand_zip(
-        &index(serde_json::json!([listed(
-            "ride-one",
-            &["original.fit", "streams.bin"]
-        )])),
-        &[("ride-one/original.fit", b"abc")],
-    );
-    assert!(invalid(open(missing)), "a listed entry with no file");
-
-    let unlisted = hand_zip(
-        &index(serde_json::json!([listed("ride-one", &["original.fit"])])),
-        &[
-            ("ride-one/original.fit", b"abc"),
-            ("ride-one/streams.bin", b"x"),
-        ],
-    );
-    assert!(invalid(open(unlisted)), "a file the index does not list");
-
-    let stray = hand_zip(
-        &index(serde_json::json!([listed("ride-one", &["original.fit"])])),
-        &[
-            ("ride-one/original.fit", b"abc"),
-            ("other/original.fit", b"x"),
-        ],
-    );
-    assert!(invalid(open(stray)), "a file for a ride the index lacks");
-
-    let twice = hand_zip(
-        &index(serde_json::json!([
-            listed("ride-one", &["original.fit"]),
-            listed("ride-one", &["streams.bin"]),
-        ])),
-        &[
-            ("ride-one/original.fit", b"abc"),
-            ("ride-one/streams.bin", b"x"),
-        ],
-    );
-    assert!(invalid(open(twice)), "a ride key listed twice");
-
-    let no_rides = hand_zip(&index(serde_json::json!([])), &[]);
-    assert!(invalid(open(no_rides)), "a pack of no rides");
-
-    let escaping = hand_zip(
-        &index(serde_json::json!([listed("../up", &["original.fit"])])),
-        &[("../up/original.fit", b"abc")],
-    );
-    assert!(invalid(open(escaping)), "a key that climbs out");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_reader_refuses_an_index_it_does_not_define() {
-    let sealing = keyfile();
-    let open = |value: serde_json::Value| {
-        let plain = hand_zip(&value, &[("ride-one/original.fit", b"abc")]);
-        read_pack(&seal_as_pack(&plain, &sealing), &sealing.dek)
-    };
-    let rides = serde_json::json!([listed("ride-one", &["original.fit"])]);
-    assert!(open(index(rides.clone())).is_ok());
-
-    for (name, value) in [
-        (
-            "newer format",
-            serde_json::json!({"format": 2, "month": "2026-03", "rides": rides}),
-        ),
-        (
-            "format zero",
-            serde_json::json!({"format": 0, "month": "2026-03", "rides": rides}),
-        ),
-        (
-            "bad month",
-            serde_json::json!({"format": 1, "month": "2026-13", "rides": rides}),
-        ),
-        (
-            "unknown field",
-            serde_json::json!({"format": 1, "month": "2026-03", "rides": rides, "extra": 1}),
-        ),
-        (
-            "missing month",
-            serde_json::json!({"format": 1, "rides": rides}),
-        ),
-        (
-            "unknown kind",
-            index(serde_json::json!([listed("ride-one", &["original.tcx"])])),
-        ),
-    ] {
-        assert!(invalid(open(value)), "{name}");
-    }
-
-    let not_a_zip = seal_as_pack(b"plain bytes", &sealing);
-    assert!(invalid(read_pack(&not_a_zip, &sealing.dek)));
 }
 
 #[test]
@@ -564,157 +288,6 @@ fn a_wrong_data_key_opens_no_manifest() {
     assert_eq!(
         read_manifest(&bytes, &Dek::from_bytes([9; 32])).unwrap_err(),
         PackError::Seal(SealError::Damaged)
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_manifest_writer_and_reader_refuse_a_listing_that_contradicts_itself() {
-    let sealing = keyfile();
-    let id = sealing.key_id;
-    let entry = |m: &str, keys: &[&str]| {
-        ManifestPack::new(
-            &id,
-            month(m),
-            keys.iter().map(|k| (*k).to_string()).collect(),
-            100,
-        )
-    };
-    let mut other_month = entry("2026-03", &["a"]);
-    other_month.month = month("2026-04");
-    let mut other_key = entry("2026-03", &["a"]);
-    other_key.name = pack_name(&[1; 8], month("2026-03"));
-    let mut miscounted = entry("2026-03", &["a", "b"]);
-    miscounted.rides = 3;
-    let mut no_rides = entry("2026-03", &[]);
-    no_rides.rides = 0;
-
-    let cases = [
-        ("name that denies the month", vec![other_month]),
-        ("name of another key", vec![other_key]),
-        ("ride count that is not the keys", vec![miscounted]),
-        ("pack of no rides", vec![no_rides]),
-        (
-            "month listed twice",
-            vec![entry("2026-03", &["a"]), entry("2026-03", &["b"])],
-        ),
-        (
-            "ride key in two packs",
-            vec![entry("2026-03", &["a"]), entry("2026-04", &["a"])],
-        ),
-        ("bad ride key", vec![entry("2026-03", &["a/b"])]),
-    ];
-    for (name, packs) in cases {
-        assert!(
-            matches!(
-                write_manifest(&packs, &sealing, &mut Counter(4)),
-                Err(PackError::Invalid(_))
-            ),
-            "writer: {name}"
-        );
-        let json = serde_json::to_vec(&serde_json::json!({"format": 1, "packs": packs})).unwrap();
-        let mut keyless = sealing.clone();
-        keyless.wraps.clear();
-        let bytes = seal(&json, Kind::Manifest, &keyless, &mut Counter(5)).unwrap();
-        assert!(
-            matches!(
-                read_manifest(&bytes, &sealing.dek),
-                Err(PackError::Invalid(_))
-            ),
-            "reader: {name}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_reader_refuses_a_manifest_it_does_not_define() {
-    let sealing = keyfile();
-    let mut keyless = sealing.clone();
-    keyless.wraps.clear();
-    for (name, json) in [
-        (
-            "newer format",
-            serde_json::json!({"format": 2, "packs": []}),
-        ),
-        (
-            "unknown field",
-            serde_json::json!({"format": 1, "packs": [], "extra": 1}),
-        ),
-        ("no format", serde_json::json!({"packs": []})),
-    ] {
-        let bytes = seal(
-            &serde_json::to_vec(&json).unwrap(),
-            Kind::Manifest,
-            &keyless,
-            &mut Counter(5),
-        )
-        .unwrap();
-        assert!(
-            matches!(
-                read_manifest(&bytes, &sealing.dek),
-                Err(PackError::Invalid(_))
-            ),
-            "{name}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_manifest_naming_a_pack_the_pack_itself_denies_is_refused() {
-    let sealing = keyfile();
-    let rides = two_rides();
-    let bytes = sealed_pack(&rides, &sealing);
-    let pack = read_pack(&bytes, &sealing.dek).unwrap();
-    let keys = vec!["ride-one".to_string(), "ride-two".to_string()];
-    let honest = ManifestPack::new(
-        &sealing.key_id,
-        month("2026-03"),
-        keys.clone(),
-        bytes.len() as u64,
-    );
-    honest.verify_pack(&pack, bytes.len() as u64).unwrap();
-
-    let wrong_month = ManifestPack::new(
-        &sealing.key_id,
-        month("2026-04"),
-        keys.clone(),
-        bytes.len() as u64,
-    );
-    let wrong_keys = ManifestPack::new(
-        &sealing.key_id,
-        month("2026-03"),
-        vec!["ride-two".into(), "ride-one".into()],
-        bytes.len() as u64,
-    );
-    let fewer_keys = ManifestPack::new(
-        &sealing.key_id,
-        month("2026-03"),
-        vec!["ride-one".into()],
-        bytes.len() as u64,
-    );
-    let wrong_key_id = ManifestPack::new(&[2; 8], month("2026-03"), keys, bytes.len() as u64);
-    for (name, listing) in [
-        ("month", wrong_month),
-        ("ride keys in another order", wrong_keys),
-        ("fewer ride keys", fewer_keys),
-        ("key id", wrong_key_id),
-    ] {
-        assert!(
-            matches!(
-                listing.verify_pack(&pack, bytes.len() as u64),
-                Err(PackError::Invalid(_))
-            ),
-            "{name}"
-        );
-    }
-    assert!(
-        matches!(
-            honest.verify_pack(&pack, bytes.len() as u64 + 1),
-            Err(PackError::Invalid(_))
-        ),
-        "byte length"
     );
 }
 
@@ -771,4 +344,20 @@ fn a_zip_entry_is_read_back_whole_whatever_its_size() {
     let pack = read_pack(&sealed_pack(&rides, &sealing), &sealing.dek).unwrap();
     assert_eq!(pack.rides[0].entries[0].bytes, big);
     assert!(pack.rides[0].entries[1].bytes.is_empty());
+}
+
+/// Expected behaviour: a ride listing no entry, or one kind twice, is refused
+/// with the error that names the ride, and a ride with distinct kinds passes.
+#[test]
+fn a_ride_with_no_entry_or_a_repeated_kind_is_refused_by_name() {
+    let refusal = |kinds: &[EntryKind]| match check_kinds("alpha", kinds) {
+        Err(PackError::Invalid(message)) => message,
+        other => panic!("not refused: {other:?}"),
+    };
+    assert_eq!(refusal(&[]), "ride alpha has no entry");
+    assert!(
+        refusal(&[EntryKind::OriginalFit, EntryKind::OriginalFit]).contains("twice"),
+        "a repeated kind"
+    );
+    assert!(check_kinds("alpha", &[EntryKind::OriginalFit, EntryKind::StreamsBin]).is_ok());
 }

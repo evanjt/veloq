@@ -94,6 +94,13 @@ it('keeps a failed-write ride from a different athlete and reopens it for its ow
   expect(mockRestoreBackup).toHaveBeenCalledWith(expect.objectContaining({ athleteId: 'i1' }));
 });
 
+it('does not keep in memory a ride whose backup was written', async () => {
+  useRecordingStore.getState().startRecording('Ride', 'gps');
+  expect(await resumeHeldRecordingForAthlete('i2')).toBeNull();
+  expect(await resumeHeldRecordingForAthlete('i1')).toBeNull();
+  expect(mockRestoreBackup).not.toHaveBeenCalled();
+});
+
 it('opens a stopped backup for its athlete after relaunch', async () => {
   mockLoadBackup.mockResolvedValueOnce({ athleteId: 'i1', status: 'stopped' } as never);
   expect(await resumeHeldRecordingForAthlete('i1')).toBe('/recording/review');

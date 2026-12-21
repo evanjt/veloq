@@ -1,3 +1,5 @@
+import type { Insight } from '@/features/insights/types';
+
 export { InsightsPanel } from './components/InsightsPanel';
 export { InsightListCard } from './components/InsightListCard';
 export { InsightDetailSheet } from './components/InsightDetailSheet';
@@ -23,3 +25,10 @@ export { buildInsightsParams } from './lib/insightsParams';
 export { readTaskRuns, clearTaskRuns, type TaskRunEntry } from './lib/taskRunLog';
 export { registerBackgroundNotificationTask } from './backgroundInsightTask';
 export { useReopenInsightOnFocus } from './lib/reopenInsight';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/insight': { input: Insight; result: never };
+  }
+}

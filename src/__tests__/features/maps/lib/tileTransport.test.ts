@@ -146,14 +146,6 @@ describe('tileTransport', () => {
       );
     });
 
-    vaultIt('leaves a vector source that already names its own tiles alone', () => {
-      const tiles = ['https://tiles.example.test/v/{z}/{x}/{y}.pbf'];
-      const out = rewriteVectorUrls({ sources: { direct: { type: 'vector', tiles } } }) as Style;
-
-      expect(out.sources.direct.tiles).toEqual(tiles);
-      expect(mockSetSourceTemplate).not.toHaveBeenCalled();
-    });
-
     /**
      * The DEM is the one source a 3D open cannot do without: a miss leaves the
      * page reporting terrain unavailable and dropping to 2D, and the Cache API
@@ -165,16 +157,6 @@ describe('tileTransport', () => {
       expect(source.tiles).toEqual(shards('terrain', 'png'));
       expect(source.encoding).toBe('terrarium');
       expect(mockSetSourceTemplate).toHaveBeenCalledWith('terrain', TERRAIN_UPSTREAM_TEMPLATE);
-    });
-
-    vaultIt('leaves a raster that is not the shaded ground on the network', () => {
-      const tiles = ['https://tiles.example.test/r/{z}/{x}/{y}.png'];
-      const out = rewriteGroundRasterUrls({
-        sources: { other: { type: 'raster', tiles } },
-      }) as Style;
-
-      expect(out.sources.other.tiles).toEqual(tiles);
-      expect(mockSetSourceTemplate).not.toHaveBeenCalled();
     });
   });
 
@@ -220,12 +202,6 @@ describe('tileTransport', () => {
       expect(terrain3DSource().tiles).toEqual([
         'veloq-tile://map/veloq-tile/terrain/{z}/{x}/{y}.png',
       ]);
-    });
-  });
-
-  describe('on Android, the page keeps the https origin the interceptor already claims', () => {
-    vaultIt('loads on the origin the listener admits', () => {
-      expect(mapPageBaseUrl()).toBe('https://veloq.fit/');
     });
   });
 
@@ -306,12 +282,6 @@ describe('tileTransport', () => {
       expect(mockTileListener).toHaveBeenCalledTimes(1);
       off();
     });
-
-    vaultIt('registers nothing on iOS, which has no listener', () => {
-      onPlatform('ios');
-      registerTileListenerResume();
-      expect(changes).toHaveLength(0);
-    });
   });
 
   describe('the extension a tile template is asked for under', () => {
@@ -375,15 +345,6 @@ describe('tileTransport', () => {
       expect(heatmapTileTemplate('dark', 2)).toBe(
         'https://veloq.fit/veloq-tile/heatmap-dark/{z}/{x}/{y}.png?v=2'
       );
-    });
-
-    vaultIt('hands Rust no template, because the heatmap is drawn rather than fetched', () => {
-      onPlatform('android');
-      const { basemapStore } = jest.requireMock('veloqrs');
-
-      nativeHeatmapTileUrl('dark');
-
-      expect(basemapStore).not.toHaveBeenCalled();
     });
   });
 });

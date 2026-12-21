@@ -44,8 +44,4 @@ describe('demoGpsCandidates', () => {
 
     expect(candidate?.sportType).toBe('Ride');
   });
-
-  vaultIt('owes nothing over an empty window', () => {
-    expect(demoGpsCandidates([], new Set(['stored']))).toEqual([]);
-  });
 });

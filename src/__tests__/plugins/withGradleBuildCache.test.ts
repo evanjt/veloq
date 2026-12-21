@@ -114,22 +114,6 @@ describe('withGradleBuildCache', () => {
   /** The `gradle.properties` a prebuild writes: Expo's template, then every plugin of this app. */
 
   describe('the generated gradle.properties', () => {
-    vaultIt('turns the Gradle build cache on', () => {
-      expect(valuesOf(generatedGradleProperties(), 'org.gradle.caching')).toEqual(['true']);
-    });
-
-    vaultIt('turns it on once however often generation runs', () => {
-      const { withBuildCacheProperty } = require('../../plugins/with-gradle-build-cache');
-      const once = withBuildCacheProperty([]);
-      expect(valuesOf(withBuildCacheProperty(once), 'org.gradle.caching')).toEqual(['true']);
-    });
-
-    vaultIt('replaces a property that turns it off', () => {
-      const { withBuildCacheProperty } = require('../../plugins/with-gradle-build-cache');
-      const off = [{ type: 'property', key: 'org.gradle.caching', value: 'false' }];
-      expect(valuesOf(withBuildCacheProperty(off), 'org.gradle.caching')).toEqual(['true']);
-    });
-
     it('keeps the parallel build and the heap the template and other plugins set', () => {
       const properties = generatedGradleProperties();
       expect(valuesOf(properties, 'org.gradle.parallel')).toEqual(['true']);

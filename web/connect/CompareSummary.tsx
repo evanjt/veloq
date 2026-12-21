@@ -40,7 +40,7 @@ export function CompareSummary(props: {
             <a href={`#/activity/${encodeURIComponent(card.id)}`}>{card.name}</a>
             {rows.map((row) =>
               row.cells[at]?.text ? (
-                <span key={row.label} data-figure={row.label}>
+                <span key={row.label}>
                   {' · '}
                   {row.cells[at]?.text}
                 </span>

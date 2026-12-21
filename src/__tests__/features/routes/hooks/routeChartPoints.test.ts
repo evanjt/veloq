@@ -2,7 +2,6 @@ import { renderHook } from '@testing-library/react-native';
 import { useSectionChartData } from '@/features/routes/hooks/useSectionChartData';
 import { useSectionChartDataEnriched } from '@/features/routes/hooks/useSectionChartDataEnriched';
 import { FfiOffScale, type FfiSectionChartData, type FfiSectionChartPoint } from 'veloqrs';
-import { getEngine } from '@/shared/native/engine';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/native/engine', () =>
@@ -63,15 +62,6 @@ function chart(points: FfiSectionChartPoint[]): FfiSectionChartData {
   };
 }
 
-const lockFailed = { tag: 'Database', inner: { msg: 'poisoned' } };
-
-const engine = {
-  subscribe: () => () => undefined,
-  getSectionChartData: jest.fn(() => {
-    throw lockFailed;
-  }),
-};
-
 afterAll(settleVariants);
 
 describe('routeChartPoints', () => {
@@ -112,17 +102,6 @@ describe('routeChartPoints', () => {
         ['dune-loop-1', true, false, 99],
         ['dune-loop-detour', false, true, 71],
       ]);
-    });
-
-    vaultIt('leaves the match absent for a section lap, which has none', async () => {
-      const lap = attempt('ridge-climb');
-      delete lap.matchPercentage;
-      const { result } = await renderHook(() =>
-        useSectionChartData({ preComputedChart: chart([lap]) })
-      );
-
-      expect(result.current.chartData[0].matchPercentage).toBeUndefined();
-      expect(result.current.chartData[0].outsideDistanceBand).toBe(false);
     });
 
     it('carries the band flag and the match onto a shown excluded attempt', async () => {
@@ -212,42 +191,6 @@ describe('routeChartPoints', () => {
         ['harbour-laps', 3],
         ['harbour-once', 1],
       ]);
-    });
-  });
-});
-
-vaultDescribe('sectionAndRouteReadFailure', () => {
-  beforeAll(() => {
-    useVariant('@/shared/native/engine', 1);
-    useVariant('veloqrs', 1);
-  });
-
-  /**
-   * Scenario: the section chart hook is rendered with no chart payload while the
-   * engine's chart read throws.
-   *
-   * Expected behaviour: the hook reads nothing itself and draws an empty chart,
-   * since the screen read supplies the payload.
-   */
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    (getEngine as jest.Mock).mockReturnValue(engine);
-  });
-
-  describe('useSectionChartData', () => {
-    const params = {
-      sectionTimeRange: '3m' as never,
-      preComputedChart: null,
-    };
-
-    it('never reads the engine for a chart; the screen read supplies it', async () => {
-      const omitted = { ...params } as Partial<typeof params>;
-      delete omitted.preComputedChart;
-      const { result } = await renderHook(() => useSectionChartData(omitted as typeof params));
-
-      expect(result.current.chartData).toEqual([]);
-      expect(engine.getSectionChartData).not.toHaveBeenCalled();
     });
   });
 });

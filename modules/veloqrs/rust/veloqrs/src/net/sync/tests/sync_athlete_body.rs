@@ -61,19 +61,6 @@ fn an_html_athlete_body_keeps_the_stored_profile_and_sport_settings() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_object_athlete_body_keeps_the_stored_profile_and_sport_settings() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _engine = crate::test_globals::init_global_engine("sync_athlete_empty.db");
-    seed_stored_profile();
-    let mut source = RecordingSource::new();
-    source.athlete_body = "{}".into();
-    source.sport_settings_body = r#"[{"types": ["Ride"], "ftp": 999}]"#.into();
-
-    assert_refused_and_kept(&source);
-}
-
-#[test]
 fn an_athlete_body_naming_another_athlete_keeps_the_stored_profile() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine = crate::test_globals::init_global_engine("sync_athlete_other.db");
@@ -94,32 +81,4 @@ fn a_sport_settings_answer_that_is_not_a_list_keeps_the_stored_settings_and_prof
     source.sport_settings_body = "<html>Maintenance</html>".into();
 
     assert_refused_and_kept(&source);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_valid_answer_after_a_refused_one_stores_the_profile_and_settings() {
-    let _serial = crate::test_globals::serial_global_state();
-    let _engine = crate::test_globals::init_global_engine("sync_athlete_recovers.db");
-    seed_stored_profile();
-    let mut refused = RecordingSource::new();
-    refused.athlete_body = "<html>Maintenance</html>".into();
-    assert!(sync_once(&refused).is_err());
-
-    let mut source = RecordingSource::new();
-    source.athlete_body = json!({
-        "id": "i1",
-        "name": "Bea",
-        "sportSettings": [{"types": ["Run"], "ftp": 260}]
-    })
-    .to_string();
-    sync_once(&source).expect("a valid athlete body stores");
-
-    let (profile, settings) = stored();
-    let profile: serde_json::Value =
-        serde_json::from_str(&profile.expect("profile")).expect("json");
-    assert_eq!(profile["name"], "Bea");
-    let settings: serde_json::Value =
-        serde_json::from_str(&settings.expect("settings")).expect("json");
-    assert_eq!(settings, json!([{"types": ["Run"], "ftp": 260}]));
 }

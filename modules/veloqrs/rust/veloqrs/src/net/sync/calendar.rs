@@ -8,12 +8,6 @@ use super::*;
 /// test that proves it moves.
 pub(super) static METRICS_WRITES_FAILED: AtomicU64 = AtomicU64::new(0);
 
-/// The count of page metrics writes that failed this session.
-#[cfg(test)]
-pub(crate) fn metrics_writes_failed() -> u64 {
-    METRICS_WRITES_FAILED.load(Ordering::Relaxed)
-}
-
 /// Record a page whose metrics write failed while its bodies landed.
 pub(super) fn metrics_write_failed(e: &rusqlite::Error) {
     let total = METRICS_WRITES_FAILED.fetch_add(1, Ordering::Relaxed) + 1;

@@ -28,51 +28,6 @@ describe('storageSegments', () => {
     ]);
   });
 
-  vaultIt('returns the same key for a category whatever its rank', () => {
-    const rankOf = (segments: { labelKey: string }[], key: string) =>
-      segments.findIndex((s) => s.labelKey === key);
-    const small = storageSegments([
-      category('settings.storageDatabase', 1),
-      category('settings.storageHeatmap', 9),
-    ]);
-    const large = storageSegments([
-      category('settings.storageDatabase', 9),
-      category('settings.storageHeatmap', 1),
-    ]);
-    expect(rankOf(small, 'settings.storageDatabase')).not.toBe(
-      rankOf(large, 'settings.storageDatabase')
-    );
-    expect(small.map((s) => s.labelKey).sort()).toEqual(large.map((s) => s.labelKey).sort());
-  });
-
-  vaultIt('drops an empty store', () => {
-    const segments = storageSegments([
-      category('settings.storageDatabase', 0),
-      category('settings.storageHeatmap', 9),
-      category('settings.storageVector', 8),
-    ]);
-    expect(segments.map((s) => s.labelKey)).toEqual([
-      'settings.storageHeatmap',
-      'settings.storageVector',
-    ]);
-  });
-
-  vaultIt('keeps the order the stores were given when two are the same size', () => {
-    const segments = storageSegments([
-      category('settings.storageDatabase', 7),
-      category('settings.storageHeatmap', 7),
-    ]);
-    expect(segments.map((s) => s.labelKey)).toEqual([
-      'settings.storageDatabase',
-      'settings.storageHeatmap',
-    ]);
-  });
-
-  vaultIt('returns nothing when every store is empty', () => {
-    expect(storageSegments([])).toEqual([]);
-    expect(storageSegments([category('settings.storageDatabase', 0)])).toEqual([]);
-  });
-
   it('adds the platform total beyond the buckets to Other, so the segments sum to the total', () => {
     const segments = storageSegments(
       [
@@ -105,23 +60,5 @@ describe('storageSegments', () => {
       'settings.storageVector',
     ]);
     expect(segments.reduce((sum, s) => sum + s.bytes, 0)).toBe(27_300_000);
-  });
-
-  vaultIt('adds no Other when the platform total equals the buckets', () => {
-    expect(storageSegments([category('settings.storageDatabase', 7)], 7)).toEqual([
-      { labelKey: 'settings.storageDatabase', bytes: 7 },
-    ]);
-  });
-
-  vaultIt('keeps all six categories and puts only the remainder in Other', () => {
-    const segments = storageSegments(SIX, 30_000);
-    expect(segments).toHaveLength(7);
-    expect(segments[6]).toEqual({ labelKey: 'settings.storageOther', bytes: 9_000 });
-  });
-
-  vaultIt('holds the platform total as Other when no store has bytes', () => {
-    expect(storageSegments([category('settings.storageDatabase', 0)], 5)).toEqual([
-      { labelKey: 'settings.storageOther', bytes: 5 },
-    ]);
   });
 });

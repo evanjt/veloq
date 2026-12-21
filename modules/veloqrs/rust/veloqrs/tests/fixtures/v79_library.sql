@@ -1,9 +1,7 @@
 -- The library a 0.4.0 install leaves on disk, at user_version 79.
 -- Written by `examples/released_library.rs` on an engine whose migrations,
 -- schema hooks, stored encodings and write paths are the 0.4.0 tag's, then
--- `sqlite3 .dump` with the user_version the dump leaves out appended. The one
--- later write, the pass count on a retirement event, is taken back out of
--- history row 4, since 0.4.0 did not record it.
+-- `sqlite3 .dump` with the user_version the dump leaves out appended.
 -- Never regenerate it from a later build: it stands for what 0.4.0 wrote.
 PRAGMA foreign_keys=OFF;
 BEGIN TRANSACTION;
@@ -14,12 +12,12 @@ CREATE TABLE schema_info (
 INSERT INTO schema_info VALUES('named_backfill_done','1');
 INSERT INTO schema_info VALUES('legacy_suppression_backfill_done','1');
 INSERT INTO schema_info VALUES('orphan_superseded_repair_done','1');
-INSERT INTO schema_info VALUES('section_geometry_baseline_v1','2026-11-03 07:15:53');
+INSERT INTO schema_info VALUES('section_geometry_baseline_v1','2026-12-21 02:25:46');
 INSERT INTO schema_info VALUES('content_ids_v1','1');
 INSERT INTO schema_info VALUES('indicator_version','7');
 INSERT INTO schema_info VALUES('pass_rule_version','4');
 INSERT INTO schema_info VALUES('schema_version','79');
-INSERT INTO schema_info VALUES('last_migration','2026-11-03 07:15:53');
+INSERT INTO schema_info VALUES('last_migration','2026-12-21 02:25:47');
 INSERT INTO schema_info VALUES('groups_match_rule','MatchConfig { perfect_threshold: 15.0, zero_threshold: 100.0, min_match_percentage: 55.0, min_route_distance: 500.0, max_distance_diff_ratio: 0.25, endpoint_threshold: 250.0, resample_count: 50, resample_spacing_meters: 50.0, min_resample_points: 20, max_resample_points: 200, simplification_tolerance: 0.0001, max_simplified_points: 100 }');
 INSERT INTO schema_info VALUES('match_pct_backfilled_v1','1');
 CREATE TABLE activities (
@@ -35,10 +33,10 @@ CREATE TABLE activities (
     distance_meters REAL,
     duration_secs INTEGER
 , intervals_id TEXT);
-INSERT INTO activities VALUES('lib-ride-1','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1793690153,1761000000,'Morning loop',1200.0,240,'lib-ride-1');
-INSERT INTO activities VALUES('lib-ride-2','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1793690153,1761086400,'Lunch loop',1200.0,240,'lib-ride-2');
-INSERT INTO activities VALUES('lib-ride-3','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1793690153,1761172800,'Evening loop',1200.0,240,'lib-ride-3');
-INSERT INTO activities VALUES('lib-run-1','Run',46.25,46.25157999999999703,7.400000000000000355,7.407900000000000596,1793690153,1761259200,'Lakeside run',1200.0,240,'lib-run-1');
+INSERT INTO activities VALUES('lib-ride-1','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1797819946,1761000000,'Morning loop',1200.0,240,'lib-ride-1');
+INSERT INTO activities VALUES('lib-ride-2','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1797819946,1761086400,'Lunch loop',1200.0,240,'lib-ride-2');
+INSERT INTO activities VALUES('lib-ride-3','Ride',46.20000000000000284,46.20238000000000511,7.349999999999999645,7.361899999999999444,1797819946,1761172800,'Evening loop',1200.0,240,'lib-ride-3');
+INSERT INTO activities VALUES('lib-run-1','Run',46.25,46.25157999999999703,7.400000000000000355,7.407900000000000596,1797819946,1761259200,'Lakeside run',1200.0,240,'lib-run-1');
 CREATE TABLE signatures (
     activity_id TEXT PRIMARY KEY,
     points BLOB NOT NULL,
@@ -75,10 +73,12 @@ CREATE TABLE route_groups (
     bounds_max_lng REAL
 , activity_count INTEGER, activity_ids_blob BLOB, representative_chosen INTEGER NOT NULL DEFAULT 0);
 INSERT INTO route_groups VALUES('lib-route-1','lib-ride-1','["lib-ride-1","lib-ride-2","lib-ride-3"]','Ride',46.20000000000000284,46.20239999999999725,7.349999999999999645,7.361900000000000332,3,NULL,0);
+INSERT INTO route_groups VALUES('lib-route-2','lib-run-1','["lib-run-1"]','Run',46.25,46.25157999999999703,7.400000000000000355,7.407899999999999708,1,NULL,1);
 CREATE TABLE route_names (
     route_id TEXT PRIMARY KEY,
     custom_name TEXT NOT NULL
 );
+INSERT INTO route_names VALUES('lib-route-2','Lakeside loop');
 INSERT INTO route_names VALUES('lib-route-1','Vineyard loop');
 CREATE TABLE activity_matches (
     route_id TEXT NOT NULL,
@@ -90,6 +90,7 @@ CREATE TABLE activity_matches (
 INSERT INTO activity_matches VALUES('lib-route-1','lib-ride-1',100.0,'same',0);
 INSERT INTO activity_matches VALUES('lib-route-1','lib-ride-2',97.5,'same',0);
 INSERT INTO activity_matches VALUES('lib-route-1','lib-ride-3',96.0,'same',0);
+INSERT INTO activity_matches VALUES('lib-route-2','lib-run-1',100.0,'same',0);
 CREATE TABLE activity_metrics (
     activity_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -112,6 +113,10 @@ CREATE TABLE time_streams (
     point_count INTEGER NOT NULL,
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
 );
+INSERT INTO time_streams VALUES('lib-ride-1',X'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
+INSERT INTO time_streams VALUES('lib-ride-2',X'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
+INSERT INTO time_streams VALUES('lib-ride-3',X'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
+INSERT INTO time_streams VALUES('lib-run-1',X'c15100000050000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f',80);
 CREATE TABLE overlap_cache (
     activity_a TEXT NOT NULL,
     activity_b TEXT NOT NULL,
@@ -120,20 +125,26 @@ CREATE TABLE overlap_cache (
     computed_at INTEGER NOT NULL,
     PRIMARY KEY (activity_a, activity_b)
 );
+INSERT INTO overlap_cache VALUES('lib-ride-1','lib-ride-2',1,X'0102030405',1761001100);
+INSERT INTO overlap_cache VALUES('lib-ride-1','lib-run-1',0,NULL,1761001200);
 CREATE TABLE athlete_profile (
     id TEXT PRIMARY KEY DEFAULT 'current',
     data TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+INSERT INTO athlete_profile VALUES('current','{"weight":70.5,"max_hr":182,"birth_year":null}',1761000200);
 CREATE TABLE sport_settings (
     id TEXT PRIMARY KEY DEFAULT 'current',
     data TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+INSERT INTO sport_settings VALUES('current','{"Ride":{"ftp":250,"max_hr":182}}',1761000000);
 CREATE TABLE processed_activities (
     activity_id TEXT PRIMARY KEY,
     processed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+INSERT INTO processed_activities VALUES('lib-ride-1','2025-10-21 06:10:00');
+INSERT INTO processed_activities VALUES('lib-run-1','2025-10-24 06:10:00');
 CREATE TABLE activity_heatmap (
     date TEXT PRIMARY KEY,
     intensity INTEGER NOT NULL,
@@ -156,20 +167,25 @@ CREATE TABLE exercise_sets (
     start_time INTEGER,
     PRIMARY KEY (activity_id, set_order)
 );
+INSERT INTO exercise_sets VALUES('lib-run-1',0,2,15,1,12,40.0,NULL,1761259300);
+INSERT INTO exercise_sets VALUES('lib-run-1',1,2,15,0,NULL,NULL,60.0,1761259400);
 CREATE TABLE fit_file_status (
     activity_id TEXT PRIMARY KEY,
     processed_at INTEGER NOT NULL,
     has_sets INTEGER NOT NULL DEFAULT 0
 , outcome TEXT NOT NULL DEFAULT 'parsed');
+INSERT INTO fit_file_status VALUES('lib-run-1',1761259500,1,'parsed');
+INSERT INTO fit_file_status VALUES('lib-ride-3',1761172900,0,'parsed');
 CREATE TABLE settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
 );
-INSERT INTO settings VALUES('__activity_body_fields','id,name,type,start_date_local,moving_time,elapsed_time,distance,total_elevation_gain,average_speed,max_speed,average_heartrate,max_heartrate,icu_average_watts,icu_pm_p_max,average_cadence,calories,icu_training_load,icu_intensity,decoupling,has_weather,average_weather_temp,icu_ftp,stream_types,skyline_chart_bytes,description,source,external_id,_note,icu_pm_ftp_watts,icu_zone_times,icu_hr_zone_times,icu_power_zones,icu_hr_zones,icu_rolling_ftp,icu_rolling_ftp_delta',1793690153);
-INSERT INTO settings VALUES('__detector_cutover','unified-1',1793690153);
-INSERT INTO settings VALUES('unit_system','metric',1793690153);
-INSERT INTO settings VALUES('__athlete_id','demo',1793690153);
+INSERT INTO settings VALUES('__activity_body_fields','id,name,type,start_date_local,moving_time,elapsed_time,distance,total_elevation_gain,average_speed,max_speed,average_heartrate,max_heartrate,icu_average_watts,icu_pm_p_max,average_cadence,calories,icu_training_load,icu_intensity,decoupling,has_weather,average_weather_temp,icu_ftp,stream_types,skyline_chart_bytes,description,source,external_id,_note,icu_pm_ftp_watts,icu_zone_times,icu_hr_zone_times,icu_power_zones,icu_hr_zones,icu_rolling_ftp,icu_rolling_ftp_delta',1797819946);
+INSERT INTO settings VALUES('__curve_removed_at:','1797819946',1797819946);
+INSERT INTO settings VALUES('__detector_cutover','unified-1',1797819946);
+INSERT INTO settings VALUES('unit_system','metric',1797819946);
+INSERT INTO settings VALUES('__athlete_id','demo',1797819946);
 CREATE TABLE activity_indicators (
     activity_id TEXT NOT NULL,
     indicator_type TEXT NOT NULL CHECK(indicator_type IN (
@@ -207,6 +223,8 @@ CREATE TABLE wellness (
     -- Cache bookkeeping
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
 , raw TEXT);
+INSERT INTO wellness VALUES('2025-10-21',42.5,48.0,1.199999999999999956,61.0,48.0,70.5,27000,82.0,2,3,2,4,4,1761000100,NULL);
+INSERT INTO wellness VALUES('2025-10-22',42.89999999999999858,46.5,0.9000000000000000222,63.0,47.0,70.40000000000000569,28200,85.0,1,2,2,4,5,1761086500,NULL);
 CREATE TABLE activity_bodies (
     activity_id TEXT PRIMARY KEY,
     -- Start time as epoch seconds, so range queries do not parse JSON.
@@ -214,6 +232,10 @@ CREATE TABLE activity_bodies (
     raw TEXT NOT NULL,
     updated_at INTEGER DEFAULT (strftime('%s', 'now'))
 , intervals_id TEXT);
+INSERT INTO activity_bodies VALUES('lib-ride-1',1761000000,'{"id":"lib-ride-1","type":"Ride","name":"Morning loop","icu_rolling_ftp":251.5,"icu_rolling_ftp_delta":1.5}',1797819946,NULL);
+INSERT INTO activity_bodies VALUES('lib-ride-2',1761086400,'{"id":"lib-ride-2","type":"Ride","icu_rolling_ftp":248.0,"icu_rolling_ftp_delta":-3.5}',1797819946,NULL);
+INSERT INTO activity_bodies VALUES('lib-ride-3',1761172800,'{"id":"lib-ride-3"}',1797819946,NULL);
+INSERT INTO activity_bodies VALUES('lib-run-1',1761259200,'{"id":"lib-run-1"}',1797819946,NULL);
 CREATE TABLE curve_bodies (
     -- 'power' or 'pace'
     kind TEXT NOT NULL,
@@ -225,11 +247,15 @@ CREATE TABLE curve_bodies (
     updated_at INTEGER DEFAULT (strftime('%s', 'now')),
     PRIMARY KEY (kind, sport, days, gap)
 );
+INSERT INTO curve_bodies VALUES('power','Ride',42,0,'{"values":[420,380,310]}',1761000400);
+INSERT INTO curve_bodies VALUES('pace','Run',42,1,'[]',NULL);
 CREATE TABLE interval_bodies (
     activity_id TEXT PRIMARY KEY,
     raw TEXT NOT NULL,
     updated_at INTEGER DEFAULT (strftime('%s', 'now'))
 );
+INSERT INTO interval_bodies VALUES('lib-ride-1','[{"type":"WORK","start":0,"end":60}]',1761000700);
+INSERT INTO interval_bodies VALUES('lib-ride-2','[]',NULL);
 CREATE TABLE calendar_event_bodies (
     event_id TEXT PRIMARY KEY,
     -- Event day as epoch seconds, so range queries do not parse JSON.
@@ -237,6 +263,8 @@ CREATE TABLE calendar_event_bodies (
     raw TEXT NOT NULL,
     updated_at INTEGER DEFAULT (strftime('%s', 'now'))
 );
+INSERT INTO calendar_event_bodies VALUES('lib-event-1',1761350400,'{"id":"lib-event-1","name":"Hill repeats"}',1761000300);
+INSERT INTO calendar_event_bodies VALUES('lib-event-2',0,'{}',NULL);
 CREATE TABLE stream_bodies (
     activity_id TEXT NOT NULL,
     -- The requested series, comma-joined and sorted. A latlng-only preview and
@@ -246,12 +274,15 @@ CREATE TABLE stream_bodies (
     updated_at INTEGER DEFAULT (strftime('%s', 'now')),
     PRIMARY KEY (activity_id, types)
 );
+INSERT INTO stream_bodies VALUES('lib-ride-1','heartrate,latlng','{"heartrate":[120,121]}',1761001500);
+INSERT INTO stream_bodies VALUES('lib-run-1','latlng','{}',NULL);
 CREATE TABLE identity_state (
     key TEXT PRIMARY KEY,
     blob BLOB NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-INSERT INTO identity_state VALUES('section_identity',X'05c7581f0000edd97b5054d71d07702ddae0f8cac35633065fcd243491ccee1250a90d04e8200d4e8805934ea8eb61efd9ddb37befb9cb39675796a821f1915a99c686d8a8618c49817df05a4511f3d00d60135c494c256d4c6c46da8cd8a8ad6dcc34d2d1767617167f9d93fed3e95fddfbd7e5eefddc7dcc395feef7dcad41bb970bcc3027fcb966176248e35b5f75a61c5408e7baeac16617c39cbb1936db4924f7bc35b675306c710b33b2318c354c4524f762666c3ba06166c366cd2ddc48355b555d679109a35b28fe1a2735d8cc90207a24f7745c1d16ba56c9854eb1d9ae3352a3533317d8c507269ff5790827952a7ec6cfcd86e866dcec77e9aa5725149f9db07c935f458208b78223794577361f9a3a333da0ead4367a28cdce420bfa1a0258c59ee83bd248ded3e7621f07425fc5a9377408eb86533aba01bc2081fe49bfb47541e84b3bbf6710c02b32d85a71c77508df2eebdf7205c0af243050b6305c08e127db5baba6df0c6b63eedfbe63e01fc3ea7608bfec79bee2bb004e92bc63f0576d737e032099798d15fd00c054096c79841dbf13c2fb0ce52604e03419fc62691582b0d0b6346d2380b74a60eb9e1b697e08d7ec9d9bba07c05912d896dfdbff1708ab07af7fd105e01c19fc7c9b271bc2faa9e73e3d0de05d12d8fec2a38b364018ff10378dd5da0512d89133ebbd3e08dff1361f9a0ae0dd3238f4f15353211c0a6ddb772f80e912183d691584d1b15408e06209dc6fc4a77703e8f8f6bc473d6b0134c8e099fb9f1e82303a70d603f8a0041ea8fdeb6298008e1fd67dab6417804b25b033bdeb2398000ea5e7ab2587005c2e83a7d66f8609e0d878ed93451f0098278107abf30d30011cbb0d47a75f06b050020f2db8e5f730011c9db67dd7a600b84206df19d80613c031b077d367f7005822815d7a7d164c00c7f087d6f7f3012c95c0c3b39ff8034c00e737a615bfbe06c032193c36efe730019c77152c6eaa01f00909ecb67e960313c0995d3373c74b005648e0911981f330019ca5a1bf3dd509e05a19ecd2eb61023863bf0e808a04bebe262b17268073cbbceec72e016897c037268f5c8409e07ca5fce5efa702a8ca605b78174c00e791ba8de97703e892c037cbb716c204709eee4577e4012864f0fa23576002382f8f14dcf80980d512f856d36d0de74002a8a9c67bfee40570bd041e2df95d314c0075917dcae04e00e3ff20e13dc0d1ab0d5fc2045097efbd746c3f809b25ef78aca1f2559800eaea0fdf0fbe07e04f25305c98be1226805a35edc0cecf01ac93c18b97476002a8db0b763ef34d007748e0dbf59dcd3001d4a69a6a7511802f4a60cff7bcab6002a8c7f63ff9782e80bb64f08f0ffd1326807ae6c243f94f02d82081bddb27b5ac8503e0eafc8519eb00dc27817da6138fc304d066ac9e34a71ec04619fc78470a4c002dbd6e382504a05f028f3f5b1e8209a0e5f7f6fff92480ad12f8ebfbe656c004d02a465acf5c003024831f0ca5c204d0d6199f3f3e19c0831218bf53b8f90e59fb859d851602d82d81ef2e54114c00ad251a3a00be2983fda6e93001b4e3bf5dbaf5c7008625b0dff5f7233001b473d3e7567900ec93c01373deb2de0bbfe348c18d8a17007c5706c39b6e87094067d50c15b50378520223f615476102d007f6f7994e00784a024fde3ac3011380aeb8e04b1b067050060f0fce8609402df37f362505c08f2470c0bcbb172600ddb05abd3a1fc0b331d812ad5ec26cd1dd54a404ad847161e618d38941860561583123110e26aa1baff5b9305508b5d5fa74a6108ad4897e055b08271edcd3142b74131b99be8e8f77b9677d0c23d54c9423c82d74b371c9b2ccec65066356a66999c91cef7b3e8e2dd1e6f6e984d9affda7f31a29d27038c05d3a13655e176e5c45149cac8a709024ab6262ad205915e3eb21c9aa98582c4a56c5c4ec4856c5d1d991ac8a634ba9c9aa98981dc9aa383a3b9255716c7624ab62627624abe2e8ecf8ffa98add0c471f13622a90201efcb045100f11de62655f277c6515a2361c6e418913787d502595198c2838c338be6b1adfcd0c8d9d5daab3e82fcbebb704c70e152be3279a825c20268aa982ab67f93155627ba5ed0ae102510b5e8905663c92b721be8a1b50088b57cb468e342cbfa6f17f70cdccffea9ac1582b2f8895f2affb6aed633f4f194316cc6b83169d5a8982a90547722f9d8c6e0321bd9263167f2a1abf5a1bf260866cf8472e869192786cdbead2091585987222bc3b9ab805a938dc467839c7ac105b09c54a4f800b54495422bc0916c494118b3dfa74f8b9f6c433ad2244e8caf0f8df253ae72bc31dc8632b6248c1a598593015e10e0d558303ad5c30446c764131e7e126a78a380f37135e42aca2a79121ea0cfb3c9871a2d38901b74b41022b0f8b70c0c2707cf7cc774c06537686d19861c82c332cc93166e564653e605a667a3033cb949d7dbfc190633034db18f2605edb185de678717c647dcdc00cc446ae9b6618fd1aa1d1c591aa09cd88e96eaad4fe0b','2026-11-03 07:15:53');
+INSERT INTO identity_state VALUES('lib-identity-extra',X'00ff10','2025-10-21 06:00:00');
+INSERT INTO identity_state VALUES('section_identity',X'05c7581f0000edd97b5054d71d07702ddae2f84a1b5bcd187c2593d04432bb2b20521b08d0411a9c500b269d50d7c3deb3bb67f7de739773ceae2c5143e223b5328d09b155cb58d302fbe0b58a22e6a11bc026b892984ada98d88cb419b1515bdb9869a4a3edec2e2cfe3a27fda7d3bfbaf7afcbddfbb9fb9873bedcefb9db83762f1798614ef8732d2ec490c6b7bfec4c39ac10ce75d583cd2e863977336cb69348de456b6ceb64d8e216666463186b988a48dee565b1ed9086990d9b35b77023d56c55759d45268d6da1f86b9cd462334382e891bcb3717554e85a15173ac566bbce48ad4ecd5c60171f9c7adee7219c54a9f8193f371ba29b71abdfa5ab5e95507c7ed2ca2d7e150922dc0a8ee417dfd57264faecf480aa53dbd8a1343b0b2dea6f0c60157ba2ef4823f94f5f887d1c087d95675ed521ac1f49e9ec01f09204faa7fcd4d60da12fede2be2100afc9605be59d37217ca37c60db35003f97c040f9e27011841fee6cab9e793bac8bb97ffb8e817f8ca83b21fcacf7f9ca6f023845f28ec15fb5cffb0d8064f60d56fc1d005325b0f55176f22e081f30549810803364f0d39c6a0461912d276d3380774860dbbe5b697e08d7ed9f9fba0fc03912d85ed037f017086b866e7eda0de03c19fc6487271bc286e9173e3a0be0dd12d8f1e2634b364118ff10b78dd5ba4512d8993be7ed7e08dff4b61c990ee0bd3238fcc153d3211c0eed38703f80e912183d690d84d1b15404e052093c68c467f702e8f8c682c73ceb0134c8e0b9079f1e86303a70360298298187eafeba142680e3bbf55f2fdd03608e0476a577bf0f13c0a1f47ebefc08802b65f0ccc6ad30011c9b6f7cb8e45d00f325f0704d8101268063afe1f8ccab001649e091455ff93d4c004797edc08d6900ae92c1370777c004700ceedff2f17d00964a60b7de900513c031f29ef59d0200cb24f0e8dc27fe0013c0f9a51925afac03b05c064f2cf8094c00e7dd854b9b6b017c42027bac1fe7c2047066d7cedef533002b25f0d8acc0459800ceb2d0df9eea0270bd0c76eb0d30019cb15f074045025f5997950713c0b96d41cff7ae006897c057a78e5e8609e0fc45c5cfbf9d0aa02a83ede13d30019cc7ea37a7df0ba04b025fabd85e0413c079b60fdd990fa090c19b8f5e8309e0bc3a5a78eb8700d648e0ebcd5f6dbc0012404d35def7272f801b25f078e9ef4a6002a84becd386760318ff0709ef018e5f6ffc0c2680ba72ff95130701dc2a79c7138d552fc30450d7bef74ef06d007f2481e1a2f4d53001d4ea1987767f0260bd0c5ebe3a0a1340dd59b8fb992f03b84b02df68e86a8109a036d7d6a84b007c49027bbfe55d0313403d71f0c9c7f300dc23837f7cf89f3001d473971e2e7812c04609ecdb39a5753d1c00d7172eced800e00109ec379d7a1c2680366bed94790d0036c9e007bb52600268e9f523292100fd1278f2d98a104c00ada06fe0cfa7016c93c05f3f30bf1226805639da76ee128021197c7738152680b6c1f8fcc9a9001e96c0f89dc2ed77c8da0b76165a0c608f04beb558453001b4d668e800f89a0c0e9866c204d04efe3667fb0f000c4be080ebefc76002681766ceaff600d82f81a7e6bd6ebd1f7ec7d1c25b952f02f8960c86b77c0d26009d533b5cdc01e069098cd8571d8709401f3ad86f3a05e019093c7dc72c074c00baea922f6d04c021193c3a34172600b52cfcf1b41400df97c041f3de3e980074d35af5fa4200cfc7606bb47a09b34577539112b412c68599634c270719168461c58c443898a86ebccee7c25421d456e7d39942285227fb156c219c78706f73acd04d6e62fa063ed1e59ef5318c5433518e21b7d0cdc6e52b96e71857acc8ccce316599e37dcfc7b125dadc3e9a34f797ffe9bc268a341c0e7097ce44b9d7859bd6100527ab221c24c9aa98582b4856c5f87a48b22a26168b925531313b9255716c7624abe2f8526ab22a266647b22a8ecd8e64551c9f1dc9aa98981dc9aa38363bfe7faa620fc3d1c784980a2488073f6211c44384b74439d0055f5983a80d875b51e204de1054495506230ace304eec9a26769785c6cf2ed359f497e50ddb82e3874a9489134d412e10132554c13573fc982ab1bdb20e857081a805afc602331ec9df145fc50d2884c5ab6513471a965fd3f83fb8e6b2ffea9ac1582b2f8c95f22ffa6a1de33f4f394316cceb82169d5a8982a90547f2ae9c8e6e8321bd8a63167f2a1abf5a3bf260866cf8fb2e869192786cdbe6d2091545987222bcbb9ab905a938dc4e7805c7ac085b09c54a6f800b54455422bc0916c494118b3dfa74f8b98ec433ad6244e8eaf0c4dfa53ae7abc39dc8632b6648c16598593015e14e0dd580036d5c30446c764131e7e166a78a380fb7105e4aaca2b78921ea0cfb3c9871a2d3c901b74b41022b8f8870c0c2707cf7dc3d2683293bc368ca3019cb0da65c53566e66f64339a6accc6cd3b2cc150f1a0cb906438b8d210fe6754dd1658e972646d6170ccc406ce4ba6986d1af111a5d1ca99ed48298eea64addbf00','2026-12-21 02:25:47');
 CREATE TABLE IF NOT EXISTS "section_activities" (
     section_id TEXT NOT NULL,
     activity_id TEXT NOT NULL,
@@ -267,10 +298,10 @@ CREATE TABLE IF NOT EXISTS "section_activities" (
     FOREIGN KEY (section_id) REFERENCES sections(id) ON DELETE CASCADE,
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
 );
-INSERT INTO section_activities VALUES('auto_1793690153292__00000','lib-ride-1','same',20,80,470.0,61.0,7.704918032786885363,0,NULL,1.0,NULL,0,0,0,NULL);
-INSERT INTO section_activities VALUES('auto_1793690153292__00000','lib-ride-2','same',20,80,470.0,58.5,8.034188034188034066,0,NULL,1.0,NULL,0,0,0,NULL);
-INSERT INTO section_activities VALUES('auto_1793690153292__00000','lib-ride-3','same',20,80,470.0,63.20000000000000284,7.436708860759493334,0,NULL,1.0,NULL,0,0,0,NULL);
-INSERT INTO section_activities VALUES('custom_1793690153295__00000','lib-run-1','same',10,60,390.0,95.0,4.099999999999999644,0,NULL,1.0,NULL,0,0,0,NULL);
+INSERT INTO section_activities VALUES('auto_1797819946825__00000','lib-ride-1','same',20,80,470.0,61.0,7.704918032786885363,0,NULL,1.0,NULL,0,0,0,NULL);
+INSERT INTO section_activities VALUES('auto_1797819946825__00000','lib-ride-2','same',20,80,470.0,58.5,8.034188034188034066,0,NULL,1.0,NULL,0,0,0,NULL);
+INSERT INTO section_activities VALUES('auto_1797819946825__00000','lib-ride-3','same',20,80,470.0,63.20000000000000284,7.436708860759493334,0,NULL,1.0,NULL,0,0,0,NULL);
+INSERT INTO section_activities VALUES('custom_1797819946830__00000','lib-run-1','same',10,60,390.0,95.0,4.099999999999999644,0,NULL,1.0,NULL,0,0,0,NULL);
 CREATE TABLE section_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     section_id TEXT NOT NULL,
@@ -279,12 +310,12 @@ CREATE TABLE section_history (
     details TEXT,
     geometry_version INTEGER
 );
-INSERT INTO section_history VALUES(1,'auto_1793690153292__00000','2026-11-03 07:15:53','superseded','{"overlap_fraction":1.0,"superseded_by":"custom_1793690153293__00000"}',NULL);
-INSERT INTO section_history VALUES(2,'custom_1793690153293__00000','2026-11-03 07:15:53','superseded','{"overlap_fraction":1.0,"supersedes":"auto_1793690153292__00000"}',NULL);
-INSERT INTO section_history VALUES(3,'custom_1793690153293__00000','2026-11-03 07:15:53','archived','{"created_at":"2026-11-03T07:15:53.293892797+00:00","distance_meters":470.0,"name":"Old drag","sport_type":"Ride","visit_count":3}',1);
-INSERT INTO section_history VALUES(4,'custom_1793690153293__00000','2026-11-03 07:15:53','superseded','{"distance_meters":470.0,"name":"Old drag","overlap_fraction":null,"superseded_by":"auto_1793690153292__00000"}',NULL);
-INSERT INTO section_history VALUES(5,'auto_1793690153292__00000','2026-11-03 07:15:53','superseded','{"overlap_fraction":null,"supersedes":"custom_1793690153293__00000"}',NULL);
-INSERT INTO section_history VALUES(6,'auto_1793690153292__00000','2026-11-03 07:15:53','renamed','{"from":"Section 1","to":"Vineyard climb"}',NULL);
+INSERT INTO section_history VALUES(1,'auto_1797819946825__00000','2026-12-21 02:25:46','superseded','{"overlap_fraction":1.0,"superseded_by":"custom_1797819946827__00000"}',NULL);
+INSERT INTO section_history VALUES(2,'custom_1797819946827__00000','2026-12-21 02:25:46','superseded','{"overlap_fraction":1.0,"supersedes":"auto_1797819946825__00000"}',NULL);
+INSERT INTO section_history VALUES(3,'custom_1797819946827__00000','2026-12-21 02:25:46','archived','{"created_at":"2026-12-21T02:25:46.827733739+00:00","distance_meters":470.0,"name":"Old drag","sport_type":"Ride","visit_count":3}',1);
+INSERT INTO section_history VALUES(4,'custom_1797819946827__00000','2026-12-21 02:25:46','superseded','{"distance_meters":470.0,"name":"Old drag","overlap_fraction":null,"superseded_by":"auto_1797819946825__00000"}',NULL);
+INSERT INTO section_history VALUES(5,'auto_1797819946825__00000','2026-12-21 02:25:46','superseded','{"overlap_fraction":null,"supersedes":"custom_1797819946827__00000"}',NULL);
+INSERT INTO section_history VALUES(6,'auto_1797819946825__00000','2026-12-21 02:25:46','renamed','{"from":"Section 1","to":"Vineyard climb"}',NULL);
 CREATE TABLE section_geometry (
     section_id TEXT NOT NULL,
     version INTEGER NOT NULL,
@@ -298,14 +329,15 @@ CREATE TABLE section_geometry (
     source TEXT CHECK(source IS NULL OR source IN ('exact', 'consensus', 'orphaned')), point_count INTEGER,
     PRIMARY KEY (section_id, version)
 );
-INSERT INTO section_geometry VALUES('custom_1793690153293__00000',1,'2026-11-03 07:15:53',1,X'3c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',1,'lib-ride-1',20,81,'orphaned',NULL);
-INSERT INTO section_geometry VALUES('auto_1793690153292__00000',1,'2026-11-03 07:15:53',1,X'3c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',1,NULL,NULL,NULL,'consensus',NULL);
+INSERT INTO section_geometry VALUES('custom_1797819946827__00000',1,'2026-12-21 02:25:46',1,X'3c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',1,'lib-ride-1',20,81,'orphaned',NULL);
+INSERT INTO section_geometry VALUES('auto_1797819946825__00000',1,'2026-12-21 02:25:46',1,X'3c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',1,NULL,NULL,NULL,'consensus',NULL);
 CREATE TABLE section_pins (
     section_id TEXT PRIMARY KEY,
     version INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
-INSERT INTO section_pins VALUES('auto_1793690153292__00000',1,'2026-11-03 07:15:53');
+INSERT INTO section_pins VALUES('auto_1797819946825__00000',1,'2026-12-21 02:25:46');
+INSERT INTO section_pins VALUES('custom_1794381811072__00001',2,'2025-10-22 06:00:00');
 CREATE TABLE evidence_cache (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     config_digest TEXT NOT NULL,
@@ -313,6 +345,7 @@ CREATE TABLE evidence_cache (
     cache BLOB NOT NULL,
     updated_at INTEGER NOT NULL
 , dirty_clusters INTEGER);
+INSERT INTO evidence_cache VALUES(1,'digest-a',X'0102',X'0a0b0c',1761000500,NULL);
 CREATE TABLE activity_streams (
     activity_id TEXT NOT NULL,
     kind TEXT NOT NULL,
@@ -321,6 +354,10 @@ CREATE TABLE activity_streams (
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),
     PRIMARY KEY (activity_id, kind)
 );
+INSERT INTO activity_streams VALUES('lib-ride-1','heartrate',X'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1797819946);
+INSERT INTO activity_streams VALUES('lib-ride-2','heartrate',X'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1797819946);
+INSERT INTO activity_streams VALUES('lib-ride-3','heartrate',X'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1797819946);
+INSERT INTO activity_streams VALUES('lib-run-1','heartrate',X'c154000000500101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',80,1797819946);
 CREATE TABLE recordings (
     id TEXT PRIMARY KEY,
     fit_path TEXT NOT NULL,
@@ -341,6 +378,8 @@ CREATE TABLE recordings (
     intervals_activity_id TEXT,
     engine_activity_id TEXT
 , engine_reconciled INTEGER NOT NULL DEFAULT 0, athlete_id TEXT, kind TEXT NOT NULL DEFAULT 'fit', notes TEXT, rpe INTEGER, rpe_sent INTEGER NOT NULL DEFAULT 0, upload_in_doubt INTEGER NOT NULL DEFAULT 0);
+INSERT INTO recordings VALUES('lib-rec-pending','recordings/lib-rec-pending.fit','recordings/lib-rec-pending.streams','Ride','Garage session',1761350400,1800,14200.5,120.0,138.0,NULL,1761352300,'pending',2,1761352400,'timeout',NULL,NULL,0,'demo','fit','Felt flat',6,0,0);
+INSERT INTO recordings VALUES('lib-rec-uploaded','recordings/lib-rec-uploaded.fit',NULL,'Run','Harbour jog',1761436800,2400,6100.0,NULL,151.0,NULL,1761439300,'uploaded',0,1761439400,NULL,'i900001','lib-run-1',1,'demo','fit',NULL,NULL,0,0);
 CREATE TABLE job_attempts (
     -- `kind` plus its ordered discriminants, joined by colons, which is the
     -- vocabulary `spawn_once` already writes at seven call sites. A key over an
@@ -375,11 +414,15 @@ CREATE TABLE job_attempts (
     -- deadline nobody needs is a column that lies.
     lease_gen INTEGER NOT NULL DEFAULT 0
 );
+INSERT INTO job_attempts VALUES('detection:auto',2,1761000800000,'disk full','busy',3);
+INSERT INTO job_attempts VALUES('elevation:backfill',0,NULL,NULL,NULL,0);
 CREATE TABLE activity_stream_backfill (
     activity_id TEXT PRIMARY KEY,
     attempts INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
 , withheld INTEGER NOT NULL DEFAULT 0, settled_version TEXT);
+INSERT INTO activity_stream_backfill VALUES('lib-ride-3',2,1761000500,1,'stream-1');
+INSERT INTO activity_stream_backfill VALUES('lib-run-1',0,1761000600,0,NULL);
 CREATE TABLE eftp_changes (
     activity_id TEXT PRIMARY KEY,
     date INTEGER NOT NULL,
@@ -387,6 +430,8 @@ CREATE TABLE eftp_changes (
     delta REAL NOT NULL,
     activity_name TEXT NOT NULL
 );
+INSERT INTO eftp_changes VALUES('lib-ride-1',1761000000,251.5,1.5,'Morning loop');
+INSERT INTO eftp_changes VALUES('lib-ride-2',1761086400,248.0,-3.5,'');
 CREATE TABLE activity_census (
     athlete_id TEXT NOT NULL,
     intervals_id TEXT NOT NULL,
@@ -396,6 +441,10 @@ CREATE TABLE activity_census (
     census_at TEXT NOT NULL DEFAULT (datetime('now')), fetched_sync_date TEXT, has_latlng INTEGER NOT NULL DEFAULT 0, track_refusal TEXT, track_refused_sync_date TEXT, track_fetch_failures INTEGER NOT NULL DEFAULT 0, track_failed_sync_date TEXT, has_series INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (athlete_id, intervals_id)
 );
+INSERT INTO activity_census VALUES('demo','lib-ride-1','2025-10-21T06:00:00','2025-10-21T00:00:00Z','2025-10-21T00:10:00Z','2026-12-21 02:25:46','2025-10-21T00:10:00Z',1,NULL,NULL,0,NULL,1);
+INSERT INTO activity_census VALUES('demo','lib-ride-2','2025-10-22T06:00:00','2025-10-22T00:00:00Z','2025-10-22T00:10:00Z','2026-12-21 02:25:46','2025-10-22T00:10:00Z',1,NULL,NULL,0,NULL,1);
+INSERT INTO activity_census VALUES('demo','lib-ride-3','2025-10-23T06:00:00','2025-10-23T00:00:00Z','2025-10-23T00:10:00Z','2026-12-21 02:25:46','2025-10-23T00:10:00Z',1,NULL,NULL,0,NULL,1);
+INSERT INTO activity_census VALUES('demo','lib-run-1','2025-10-24T06:00:00','2025-10-24T00:00:00Z','2025-10-24T00:10:00Z','2026-12-21 02:25:46','2025-10-24T00:10:00Z',1,NULL,NULL,0,NULL,1);
 CREATE TABLE IF NOT EXISTS "pace_history" (
     date INTEGER NOT NULL,
     sport_type TEXT NOT NULL,
@@ -405,6 +454,8 @@ CREATE TABLE IF NOT EXISTS "pace_history" (
     window_days INTEGER,
     PRIMARY KEY (date, sport_type, window_days)
 );
+INSERT INTO pace_history VALUES(1761000000,'Run',3.850000000000000088,12500.0,0.969999999999999974,42);
+INSERT INTO pace_history VALUES(1761086400,'Run',3.899999999999999912,NULL,NULL,NULL);
 CREATE TABLE push_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts INTEGER NOT NULL,
@@ -412,24 +463,29 @@ CREATE TABLE push_runs (
     outcome TEXT NOT NULL,
     detail TEXT
 , posted_title TEXT, posted_body TEXT);
+INSERT INTO push_runs VALUES(1,1761001300,'lib-ride-1','posted','ok','New best','Your fastest lap yet');
+INSERT INTO push_runs VALUES(2,1761001400,'lib-run-1','skipped',NULL,NULL,NULL);
 CREATE TABLE route_numbers (
     route_id TEXT PRIMARY KEY NOT NULL,
     number INTEGER NOT NULL UNIQUE CHECK (number > 0)
 );
+INSERT INTO route_numbers VALUES('lib-route-2',2);
 INSERT INTO route_numbers VALUES('lib-route-1',1);
 CREATE TABLE section_numbers (
     section_id TEXT PRIMARY KEY NOT NULL,
     number INTEGER NOT NULL UNIQUE CHECK (number > 0)
 );
-INSERT INTO section_numbers VALUES('auto_1793690153292__00000',1);
-INSERT INTO section_numbers VALUES('custom_1793690153293__00000',2);
-INSERT INTO section_numbers VALUES('custom_1793690153295__00000',3);
+INSERT INTO section_numbers VALUES('auto_1797819946825__00000',1);
+INSERT INTO section_numbers VALUES('custom_1797819946827__00000',2);
+INSERT INTO section_numbers VALUES('custom_1797819946830__00000',3);
 CREATE TABLE section_forced_matches (
     section_id TEXT NOT NULL,
     activity_id TEXT NOT NULL,
     forced_at INTEGER NOT NULL,
     PRIMARY KEY (section_id, activity_id)
 );
+INSERT INTO section_forced_matches VALUES('lib-forced-section','lib-ride-2',1761100000);
+INSERT INTO section_forced_matches VALUES('lib-forced-section','lib-ride-3',0);
 CREATE TABLE section_rank_inputs (
     section_id TEXT NOT NULL,
     sport_type TEXT NOT NULL,
@@ -445,8 +501,8 @@ CREATE TABLE section_rank_inputs (
     trend INTEGER NOT NULL,
     PRIMARY KEY (section_id, sport_type)
 ) WITHOUT ROWID;
-INSERT INTO section_rank_inputs VALUES('auto_1793690153292__00000','Ride',3,1761172800,0.4819672131147541006,-0.03606557377049184749,1,0.3992911138638188807,58.5,1761086400.0,61.0,0);
-INSERT INTO section_rank_inputs VALUES('custom_1793690153295__00000','Run',1,1761259200,0.5,NULL,NULL,0.0,95.0,1761259200.0,95.0,0);
+INSERT INTO section_rank_inputs VALUES('auto_1797819946825__00000','Ride',3,1761172800,0.4819672131147541006,-0.03606557377049184749,1,0.3992911138638188807,58.5,1761086400.0,61.0,0);
+INSERT INTO section_rank_inputs VALUES('custom_1797819946830__00000','Run',1,1761259200,0.5,NULL,NULL,0.0,95.0,1761259200.0,95.0,0);
 CREATE TABLE section_rank_dirty (
     section_id TEXT PRIMARY KEY
 ) WITHOUT ROWID;
@@ -469,6 +525,18 @@ CREATE TABLE activity_climb_bests (
     PRIMARY KEY (activity_id, window_s),
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
 ) WITHOUT ROWID;
+INSERT INTO activity_climb_bests VALUES('lib-ride-1',15,0,15,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-1',30,0,30,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-1',60,0,60,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-2',15,0,15,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-2',30,0,30,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-2',60,0,60,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-3',15,0,15,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-3',30,0,30,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-ride-3',60,0,60,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-run-1',15,0,15,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-run-1',30,0,30,1800.0);
+INSERT INTO activity_climb_bests VALUES('lib-run-1',60,0,60,1800.0);
 CREATE TABLE IF NOT EXISTS "section_intents" (
     id TEXT NOT NULL,
     kind TEXT NOT NULL CHECK(kind IN ('disabled', 'deleted', 'named', 'fixed', 'lift')),
@@ -479,7 +547,9 @@ CREATE TABLE IF NOT EXISTS "section_intents" (
     polyline_blob BLOB,
     PRIMARY KEY (id, kind)
 );
-INSERT INTO section_intents VALUES('ni_1793690153320_auto_1793690153292__00000','named',NULL,'2026-11-03 07:15:53','Vineyard climb','Ride',X'c0f80000003c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a');
+INSERT INTO section_intents VALUES('ni_1797819946852_auto_1797819946825__00000','named',NULL,'2026-12-21 02:25:46','Vineyard climb','Ride',X'c0f80000003c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a');
+INSERT INTO section_intents VALUES('lib-intent-1','named',NULL,'2025-10-21 06:00:00','Quarry road','Ride',X'c0200000000601c0ed932cc0c39307b06d28c8010a28c8010a28c8010a28c8010a28c8010a');
+INSERT INTO section_intents VALUES('lib-intent-2','disabled',NULL,'2025-10-22 06:00:00',NULL,NULL,X'c020000000060180a6962ca0b68d07c86528c8010a28c8010a28c8010a28c8010a28c8010a');
 CREATE TABLE job_runs (
     -- detection, elevationBackfill, streamBackfill or cutover.
     job TEXT NOT NULL PRIMARY KEY,
@@ -498,12 +568,16 @@ CREATE TABLE job_runs (
     retired INTEGER NOT NULL DEFAULT 0,
     failed INTEGER NOT NULL DEFAULT 0
 );
+INSERT INTO job_runs VALUES('detection',1761000900000,'complete',40,5,2,1,0);
+INSERT INTO job_runs VALUES('streamBackfill',1761001000000,'partial',0,0,0,0,3);
 CREATE TABLE activity_new_ground (
     activity_id TEXT NOT NULL PRIMARY KEY,
     tiles INTEGER NOT NULL,
     new_tiles INTEGER NOT NULL,
     FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
 ) WITHOUT ROWID;
+INSERT INTO activity_new_ground VALUES('lib-ride-1',120,14);
+INSERT INTO activity_new_ground VALUES('lib-run-1',80,0);
 CREATE TABLE section_list_counts (
     section_type TEXT NOT NULL,
     user_defined INTEGER NOT NULL,
@@ -517,6 +591,7 @@ CREATE TABLE route_group_sizes (
     activity_count INTEGER NOT NULL PRIMARY KEY,
     n INTEGER NOT NULL
 ) WITHOUT ROWID;
+INSERT INTO route_group_sizes VALUES(1,1);
 INSERT INTO route_group_sizes VALUES(3,1);
 CREATE TABLE swim_lengths (
     activity_id TEXT NOT NULL,
@@ -530,24 +605,34 @@ CREATE TABLE swim_lengths (
     avg_speed REAL,
     PRIMARY KEY (activity_id, length_index)
 );
+INSERT INTO swim_lengths VALUES('lib-swim-1',0,1761436800,32.5,31.0,0,2,18,0.7700000000000000177);
+INSERT INTO swim_lengths VALUES('lib-swim-1',1,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
 CREATE TABLE pool_swims (
     activity_id TEXT PRIMARY KEY,
     pool_length_m REAL
 );
+INSERT INTO pool_swims VALUES('lib-swim-1',25.0);
+INSERT INTO pool_swims VALUES('lib-swim-2',NULL);
 CREATE TABLE activity_sync_failures (
     activity_id TEXT PRIMARY KEY,
     message TEXT NOT NULL,
     failed_at INTEGER NOT NULL
 );
+INSERT INTO activity_sync_failures VALUES('lib-ride-3','timeout while fetching the streams',1761001000);
+INSERT INTO activity_sync_failures VALUES('lib-fail-2','',0);
 CREATE TABLE activity_held_back (
     activity_id TEXT PRIMARY KEY,
     source TEXT,
     external_id TEXT
 );
+INSERT INTO activity_held_back VALUES('lib-held-1','device','ext-4401');
+INSERT INTO activity_held_back VALUES('lib-held-2',NULL,NULL);
 CREATE TABLE garmin_link_unresolved (
     activity_id TEXT PRIMARY KEY,
     candidates INTEGER NOT NULL
 );
+INSERT INTO garmin_link_unresolved VALUES('lib-ride-1',2);
+INSERT INTO garmin_link_unresolved VALUES('lib-ride-2',0);
 CREATE TABLE IF NOT EXISTS "sections" (
                  id TEXT PRIMARY KEY,
                  section_type TEXT NOT NULL CHECK(section_type IN ('auto', 'custom')),
@@ -597,9 +682,10 @@ CREATE TABLE IF NOT EXISTS "sections" (
                  rank_score REAL,
                  sport_rank_score REAL
              , "original_polyline_blob" BLOB);
-INSERT INTO sections VALUES('auto_1793690153292__00000','auto',NULL,'Ride',NULL,470.0,NULL,0.9000000000000000222,3,NULL,NULL,NULL,1,0,NULL,NULL,NULL,NULL,'2026-11-03T07:15:53.292435266+00:00',NULL,46.2004000000000019,46.20157999999999988,7.351999999999999424,7.357899999999999885,NULL,0,NULL,NULL,X'c0f80000003c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',NULL,3,NULL,NULL,'consensus',NULL,NULL,3,'Ride',NULL,NULL,NULL,NULL,0,NULL,NULL,NULL);
-INSERT INTO sections VALUES('custom_1793690153295__00000','custom','Lake sprint','Run',NULL,390.0,'lib-run-1',NULL,NULL,NULL,NULL,NULL,1,1,NULL,'lib-run-1',10,60,'2026-11-03T07:15:53.295497793+00:00',NULL,46.25019999999999954,46.25117999999999797,7.40100000000000069,7.405899999999999928,NULL,0,NULL,NULL,X'c0d00000003201b0e38d2cd0b88707c45e28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',NULL,1,10,61,'exact',NULL,NULL,1,'Run',NULL,NULL,NULL,NULL,0,NULL,NULL,NULL);
+INSERT INTO sections VALUES('auto_1797819946825__00000','auto',NULL,'Ride',NULL,470.0,NULL,0.9000000000000000222,3,NULL,NULL,NULL,1,0,NULL,NULL,NULL,NULL,'2026-12-21T02:25:46.825462349+00:00',NULL,46.2004000000000019,46.20157999999999988,7.351999999999999424,7.357899999999999885,NULL,0,NULL,NULL,X'c0f80000003c01a0d9872c80bb8107d84f28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',NULL,3,NULL,NULL,'consensus',NULL,NULL,3,'Ride',NULL,NULL,NULL,NULL,0,NULL,NULL,NULL);
+INSERT INTO sections VALUES('custom_1797819946830__00000','custom','Lake sprint','Run',NULL,390.0,'lib-run-1',NULL,NULL,NULL,NULL,NULL,1,1,NULL,'lib-run-1',10,60,'2026-12-21T02:25:46.830252401+00:00',NULL,46.25019999999999954,46.25117999999999797,7.40100000000000069,7.405899999999999928,NULL,0,NULL,NULL,X'c0d00000003201b0e38d2cd0b88707c45e28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a28c8010a',NULL,1,10,61,'exact',NULL,NULL,1,'Run',NULL,NULL,NULL,NULL,0,NULL,NULL,NULL);
 INSERT INTO sqlite_sequence VALUES('section_history',6);
+INSERT INTO sqlite_sequence VALUES('push_runs',2);
 CREATE TRIGGER section_activities_visit_count_ai
              AFTER INSERT ON section_activities WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') BEGIN
                  UPDATE sections SET visit_count = (SELECT COUNT(*) FROM section_activities sa
@@ -845,30 +931,5 @@ CREATE INDEX idx_sections_list_signature
     ON sections((disabled != 0 OR superseded_by IS NOT NULL), COALESCE(rank_score, -1.0) DESC, id);
 CREATE INDEX idx_route_groups_activity_count
     ON route_groups(activity_count DESC);
-INSERT INTO activity_bodies VALUES('lib-ride-1',1761000000,'{"id":"lib-ride-1"}',1795187346,NULL);
-INSERT INTO activity_bodies VALUES('lib-ride-2',1761086400,'{"id":"lib-ride-2"}',1795187346,NULL);
-INSERT INTO activity_bodies VALUES('lib-ride-3',1761172800,'{"id":"lib-ride-3"}',1795187346,NULL);
-INSERT INTO activity_bodies VALUES('lib-run-1',1761259200,'{"id":"lib-run-1"}',1795187346,NULL);
-INSERT INTO activity_census VALUES('demo','lib-ride-1','2025-10-21T06:00:00','2025-10-21T00:00:00Z','2025-10-21T00:10:00Z','2026-11-20 15:09:06','2025-10-21T00:10:00Z',1,NULL,NULL,0,NULL,1);
-INSERT INTO activity_census VALUES('demo','lib-ride-2','2025-10-22T06:00:00','2025-10-22T00:00:00Z','2025-10-22T00:10:00Z','2026-11-20 15:09:06','2025-10-22T00:10:00Z',1,NULL,NULL,0,NULL,1);
-INSERT INTO activity_census VALUES('demo','lib-ride-3','2025-10-23T06:00:00','2025-10-23T00:00:00Z','2025-10-23T00:10:00Z','2026-11-20 15:09:06','2025-10-23T00:10:00Z',1,NULL,NULL,0,NULL,1);
-INSERT INTO activity_census VALUES('demo','lib-run-1','2025-10-24T06:00:00','2025-10-24T00:00:00Z','2025-10-24T00:10:00Z','2026-11-20 15:09:06','2025-10-24T00:10:00Z',1,NULL,NULL,0,NULL,1);
-INSERT INTO activity_streams VALUES('lib-ride-1','heartrate',x'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1795187346);
-INSERT INTO activity_streams VALUES('lib-ride-2','heartrate',x'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1795187346);
-INSERT INTO activity_streams VALUES('lib-ride-3','heartrate',x'c17c000000780101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d0202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',120,1795187346);
-INSERT INTO activity_streams VALUES('lib-run-1','heartrate',x'c154000000500101f0010202020202020202020202020202020202020202020202020202020202020202020202020202024d020202020202020202020202020202020202020202020202020202020202020202020202020202',80,1795187346);
-INSERT INTO time_streams VALUES('lib-ride-1',x'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
-INSERT INTO time_streams VALUES('lib-ride-2',x'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
-INSERT INTO time_streams VALUES('lib-ride-3',x'c17900000078000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f7071727374757677',120);
-INSERT INTO time_streams VALUES('lib-run-1',x'c15100000050000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f',80);
-INSERT INTO recordings (id, fit_path, streams_path, activity_type, name, start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, paired_event_id, created_at, upload_status, retry_count, last_attempt_at, last_error, intervals_activity_id, engine_activity_id, engine_reconciled, athlete_id, kind, notes, rpe, rpe_sent, upload_in_doubt) VALUES('lib-rec-pending','recordings/lib-rec-pending.fit','recordings/lib-rec-pending.streams','Ride','Garage session',1761350400,1800,14200.5,120.0,138.0,NULL,1761352300,'pending',2,1761352400,'timeout',NULL,NULL,0,'demo','fit','Felt flat',6,0,0);
-INSERT INTO recordings (id, fit_path, streams_path, activity_type, name, start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, paired_event_id, created_at, upload_status, retry_count, last_attempt_at, last_error, intervals_activity_id, engine_activity_id, engine_reconciled, athlete_id, kind, notes, rpe, rpe_sent, upload_in_doubt) VALUES('lib-rec-uploaded','recordings/lib-rec-uploaded.fit',NULL,'Run','Harbour jog',1761436800,2400,6100.0,NULL,151.0,NULL,1761439300,'uploaded',0,1761439400,NULL,'i900001','lib-run-1',1,'demo','fit',NULL,NULL,0,0);
-INSERT INTO section_forced_matches VALUES('lib-forced-section','lib-ride-2',1761100000);
-INSERT INTO activity_held_back VALUES('lib-held-1','device','ext-4401');
-INSERT INTO sport_settings VALUES('current','{"Ride":{"ftp":250,"max_hr":182}}',1761000000);
-INSERT INTO wellness (date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score, soreness, fatigue, stress, mood, motivation, updated_at) VALUES('2025-10-21',42.5,48.0,1.2,61.0,48.0,70.5,27000,82.0,2,3,2,4,4,1761000100);
-INSERT INTO wellness (date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs, sleep_score, soreness, fatigue, stress, mood, motivation, updated_at) VALUES('2025-10-22',42.9,46.5,0.9,63.0,47.0,70.4,28200,85.0,1,2,2,4,5,1761086500);
-INSERT INTO exercise_sets VALUES('lib-run-1',0,2,15,1,12,40.0,NULL,1761259300);
-INSERT INTO exercise_sets VALUES('lib-run-1',1,2,15,0,NULL,NULL,60.0,1761259400);
 COMMIT;
 PRAGMA user_version=79;

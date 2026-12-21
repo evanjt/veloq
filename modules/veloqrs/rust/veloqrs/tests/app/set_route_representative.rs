@@ -404,31 +404,3 @@ fn test_representative_recreates_missing_match_rows() {
         .unwrap();
     assert_eq!(rows as usize, group.activity_ids.len());
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_missing_route_row_does_not_publish_representative() {
-    let (mut engine, dir) = setup_engine(5);
-    let group = engine.get_groups()[0].clone();
-    let chosen = group
-        .activity_ids
-        .iter()
-        .find(|id| **id != group.representative_id)
-        .unwrap()
-        .clone();
-    let conn = rusqlite::Connection::open(dir.path().join("test.db")).unwrap();
-    conn.execute("DELETE FROM route_groups WHERE id = ?", [&group.group_id])
-        .unwrap();
-
-    assert!(
-        engine
-            .set_route_representative(&group.group_id, &chosen)
-            .is_err()
-    );
-    let after = engine
-        .get_groups()
-        .iter()
-        .find(|item| item.group_id == group.group_id)
-        .unwrap();
-    assert_eq!(after.representative_id, group.representative_id);
-}

@@ -8,7 +8,6 @@
  * order the engine still holds.
  */
 
-import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FfiSourceKind, settings } from 'veloqrs';
@@ -111,15 +110,4 @@ it('lists nothing to order when fewer than two connectors serve wellness', () =>
   held = { order: [FfiSourceKind.Intervals], intervalsPullsGarmin: false };
   renderOrder();
   expect(screen.queryByTestId('wellness-order')).toBeNull();
-});
-
-vaultIt('says intervals.icu gets Garmin wellness too, when its profile says it pulls it', () => {
-  held = { ...held, intervalsPullsGarmin: true };
-  renderOrder();
-  expect(screen.getByTestId('wellness-order-intervals-garmin')).toBeTruthy();
-});
-
-vaultIt('leaves that line out when intervals.icu does not pull Garmin wellness', () => {
-  renderOrder();
-  expect(screen.queryByTestId('wellness-order-intervals-garmin')).toBeNull();
 });

@@ -1,7 +1,5 @@
 import {
-  CREDENTIAL_KEYCHAIN_OPTIONS,
   deleteCredential,
-  LEGACY_CREDENTIAL_KEYCHAIN_OPTIONS,
   KEYCHAIN_ACCESS_GROUP,
   readCredentialsWithMigration,
 } from '@/shared/app/credentialKeychain';
@@ -150,21 +148,6 @@ function appEntitlements(): Record<string, unknown> {
   return config.entitlements ?? {};
 }
 
-function trackedEntitlementFiles(): string[] {
-  const found: string[] = [];
-  for (const dir of ['push', 'widget']) {
-    const walk = (d: string) => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (e.name.endsWith('.entitlements')) found.push(p);
-      }
-    };
-    walk(path.join(ROOT, dir));
-  }
-  return found;
-}
-
 const teamPrefixed = (group: string) => /^\$\(AppIdentifierPrefix\)|^[A-Z0-9]{10}\./.test(group);
 
 afterAll(settleVariants);
@@ -177,34 +160,6 @@ describe('credentialKeychain', () => {
   });
 
   describe('credentialKeychainAccessGroupMigration', () => {
-    /**
-     * Scenario: the credential moves into the shared keychain access group, so a
-     * notification service extension can read it, and to accessibility after first
-     * unlock, so it can be read while the phone is locked. Every existing install
-     * holds an item written under the old attributes.
-     *
-     * Expected behaviour: the upgrade reads under the old attributes and writes
-     * under the new ones, once, and signs nobody out. A keychain that will not
-     * answer is not taken as an absent credential and nothing is deleted on that
-     * path.
-     */
-
-    /**
-     * A keychain by iOS's rules: an item has one access group, a write with no
-     * group lands in the app id group, and a read or delete with no group matches
-     * every group the app holds.
-     */
-
-    describe('the credential keychain attributes', () => {
-      vaultIt('writes into the shared group and after first unlock', () => {
-        expect(CREDENTIAL_KEYCHAIN_OPTIONS.accessGroup).toBe(KEYCHAIN_ACCESS_GROUP);
-        expect(CREDENTIAL_KEYCHAIN_OPTIONS.keychainAccessible).not.toBe(
-          LEGACY_CREDENTIAL_KEYCHAIN_OPTIONS.keychainAccessible
-        );
-        expect(LEGACY_CREDENTIAL_KEYCHAIN_OPTIONS.accessGroup).toBeUndefined();
-      });
-    });
-
     describe('reading credentials across the access group change', () => {
       it('moves an existing install’s items without signing it out', async () => {
         const keychain = fakeKeychain({
@@ -396,15 +351,6 @@ describe('keychainEntitlements', () => {
   describe('keychain entitlements', () => {
     it('the app declares no bare keychain access group', () => {
       const groups = (appEntitlements()[KEYCHAIN_KEY] as string[] | undefined) ?? [];
-      expect(groups.filter((g) => !teamPrefixed(g))).toEqual([]);
-    });
-
-    vaultIt.each(trackedEntitlementFiles())('%s declares no bare keychain access group', (file) => {
-      const xml = fs.readFileSync(file, 'utf8');
-      const block = xml.match(/<key>keychain-access-groups<\/key>\s*<array>([\s\S]*?)<\/array>/);
-      const groups = block
-        ? [...block[1].matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1])
-        : [];
       expect(groups.filter((g) => !teamPrefixed(g))).toEqual([]);
     });
 

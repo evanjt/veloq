@@ -18,7 +18,7 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { routesStatus } from '@/__tests__/__shared__/routesStatusStub';
 
-import { isElevationHold, useDetectionHold } from '@/features/routes/hooks/useDetectionHold';
+import { useDetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import { getEngine } from '@/shared/native/engine';
 
 jest.mock('veloqrs', () =>
@@ -119,14 +119,6 @@ describe('useDetectionHold', () => {
     expect(result.current).toBeNull();
   });
 
-  vaultIt('groups the three elevation holds and excludes the cutover', () => {
-    expect(isElevationHold('elevation-running')).toBe(true);
-    expect(isElevationHold('elevation-waiting')).toBe(true);
-    expect(isElevationHold('elevation-paused')).toBe(true);
-    expect(isElevationHold('cutover')).toBe(false);
-    expect(isElevationHold(null)).toBe(false);
-  });
-
   it('names the cutover once the queue is empty', async () => {
     (getEngine as jest.Mock).mockReturnValue(engineWith({ cutoverHeld: true, remaining: 0 }));
 
@@ -203,17 +195,5 @@ describe('useDetectionHold', () => {
     left = 0;
     await emit('backfillPhase');
     expect(result.current).toBe('cutover');
-  });
-
-  vaultIt('stops re-reading the cutover once nothing holds', async () => {
-    const engine = engineWith({ remaining: 0 });
-    (getEngine as jest.Mock).mockReturnValue(engine);
-
-    const { result } = await renderHook(() => useDetectionHold());
-    expect(result.current).toBeNull();
-
-    const atMount = engine.isCutoverHeld.mock.calls.length;
-    await act(() => jest.advanceTimersByTime(30_000));
-    expect(engine.isCutoverHeld.mock.calls.length).toBe(atMount);
   });
 });

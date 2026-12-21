@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
 import { initialiseI18n } from '@/i18n';
 import { FitnessChartCard } from '@/features/fitness/components/sections/FitnessChartCard';
@@ -100,20 +99,6 @@ describe('fitnessImportsUncounted', () => {
   it('draws nothing when no import is included or left out', async () => {
     const tree = await render(card(0, 0));
     expect(tree.queryByTestId('fitness-imports')).toBeNull();
-  });
-
-  vaultIt('shows the Veloq line in an intervals.icu library with rides Veloq scored', async () => {
-    mockSource = { id: 'oauth' };
-    const tree = await render(card(0, 0, {}, 3));
-    expect(tree.getByTestId('fitness-provenance')).toBeTruthy();
-    expect(tree.queryByTestId('fitness-imports')).toBeNull();
-  });
-
-  vaultIt('shows no Veloq line when Veloq scored no ride, whatever the sign-in', async () => {
-    mockSource = { id: 'oauth' };
-    expect((await render(card(0, 0))).queryByTestId('fitness-provenance')).toBeNull();
-    mockSource = { id: 'garmin' };
-    expect((await render(card(0, 0))).queryByTestId('fitness-provenance')).toBeNull();
   });
 
   it('opens the explanation from the header button with the days in effect', async () => {

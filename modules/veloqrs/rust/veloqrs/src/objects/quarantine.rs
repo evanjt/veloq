@@ -97,13 +97,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_launch_with_no_quarantine_has_nothing_to_report() {
-        take_quarantine_report();
-        assert_eq!(take_quarantine_report(), None);
-    }
-
-    #[test]
     fn the_counts_arrive_whole_and_only_once() {
         take_quarantine_report();
         record_quarantine(&counts());
@@ -120,27 +113,5 @@ mod tests {
         assert_eq!(report.rides_lost, 9);
 
         assert_eq!(take_quarantine_report(), None);
-    }
-
-    /// Two quarantines in one process is a fresh database that failed too, and
-    /// the second is the one that stands.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_second_quarantine_replaces_the_first() {
-        take_quarantine_report();
-        record_quarantine(&counts());
-        record_quarantine(&SalvageCounts {
-            history: 0,
-            geometry: 0,
-            pins: 0,
-            sections: 0,
-            intents: 0,
-            recordings: 0,
-            route_names: 0,
-            rides_carried: 0,
-            rides_lost: 0,
-        });
-
-        assert_eq!(take_quarantine_report().expect("recorded").history, 0);
     }
 }

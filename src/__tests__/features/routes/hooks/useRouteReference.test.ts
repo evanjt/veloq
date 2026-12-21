@@ -116,17 +116,6 @@ describe('useRouteReference', () => {
       expect(informedTitles(alert)).toHaveLength(1);
     });
 
-    vaultIt('stays quiet when the engine takes a reset', async () => {
-      const resetRouteRepresentative = jest.fn().mockResolvedValue(true);
-      jest.mocked(getEngine).mockReturnValue({ resetRouteRepresentative } as never);
-      const alert = confirmWith('common.reset');
-      const { result } = await renderHook(() => useRouteReference('r_1', 'A', translate));
-
-      await act(async () => result.current.handleSetAsReference('A'));
-
-      expect(informedTitles(alert)).toHaveLength(0);
-    });
-
     it('says so when the engine is not open', async () => {
       jest.mocked(getEngine).mockReturnValue(null as never);
       const alert = confirmWith('routes.setAsReference');

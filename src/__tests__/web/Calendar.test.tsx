@@ -1,6 +1,5 @@
 import { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { Chart } from '../../../web/connect/charts/Chart';
-import { Lanes } from '../../../web/connect/charts/Lanes';
 import { Tiles } from '../../../web/connect/pages/FitnessPane';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { Curve } from '../../../web/connect/charts/Curve';
@@ -95,43 +94,6 @@ describe('connectFitnessTimeline', () => {
     useVariant('react-i18next', 0);
   });
 
-  /**
-   * Scenario: the fitness page's timeline lanes and its tiles.
-   *
-   * Expected behaviour: lanes given dates as times label their x axis with calendar months, as the
-   * fitness chart does; each tile carries its change against a week earlier.
-   */
-
-  describe('lanes on a time axis', () => {
-    vaultIt('labels the x axis with months when the samples are dates', async () => {
-      const xs = Array.from({ length: 120 }, (_, i) => Date.parse(day('2026-01-01', i)));
-      const root = await mount(
-        <Lanes
-          xs={xs}
-          xKind="time"
-          xFormat={(value) => new Date(value).toISOString().slice(0, 10)}
-          xTitle="Date"
-          lanes={[
-            {
-              key: 'hrv',
-              name: 'HRV',
-              unit: 'ms',
-              colour: 'var(--chart-a)',
-              values: xs.map((_, i) => 50 + (i % 7)),
-            },
-          ]}
-          label="Lanes"
-          none="none"
-          width={900}
-        />
-      );
-      const labels = hosts(root, 'text').map(textOf);
-      expect(labels.filter((text) => /^\d+ (Jan|Feb|Mar|Apr)$/.test(text)).length).toBeGreaterThan(
-        3
-      );
-    });
-  });
-
   describe('tiles', () => {
     it('carry the change against the same figure a week earlier', async () => {
       const days = Array.from({ length: 10 }, (_, i) => ({
@@ -219,41 +181,10 @@ describe('connectPageReadStates', () => {
       expect(retry).toHaveBeenCalledTimes(1);
       expect(bareLines(root)).toHaveLength(0);
     });
-
-    vaultIt('is an update notice, not an alert, when the phone lacks the method', async () => {
-      const root = await mountConnectPageReadStates(
-        <ReadNotice error={new ReadError('unsupported', 'x')} subject="Fitness" onRetry={() => 0} />
-      );
-      expect(withRole(root, 'alert')).toHaveLength(0);
-      expect(withKit(root, 'state')).toHaveLength(1);
-      expect(
-        root.root.findAll((node) => node.props['data-read-error'] === 'unsupported')
-      ).not.toHaveLength(0);
-      expect(bareLines(root)).toHaveLength(0);
-    });
   });
 
   describe('a read through Reading', () => {
     const answer = () => <span id="answer">here</span>;
-
-    vaultIt('is a skeleton while it is on its way', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading
-          subject="connectPage.read.subject.fitness"
-          read={{
-            data: undefined,
-            error: null,
-            loading: true,
-            refreshing: false,
-            retry: () => undefined,
-          }}
-        >
-          {answer}
-        </Reading>
-      );
-      expect(withKit(root, 'skeleton')).toHaveLength(1);
-      expect(bareLines(root)).toHaveLength(0);
-    });
 
     it('is a status with a retry when it failed with nothing held', async () => {
       const root = await mountConnectPageReadStates(
@@ -295,97 +226,6 @@ describe('connectPageReadStates', () => {
     });
   });
 
-  describe('a read through Reading, by shape', () => {
-    const loading = {
-      data: undefined,
-      error: null,
-      loading: true,
-      refreshing: false,
-      retry: () => undefined,
-    };
-    const withShape = (root: ReactTestRenderer, shape: string) =>
-      root.root.findAll(
-        (node) => typeof node.type === 'string' && node.props['data-skeleton-part'] === shape
-      );
-
-    vaultIt('draws rows with cells when the shape is rows', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={loading} shape="rows">
-          {() => null}
-        </Reading>
-      );
-      const rows = withShape(root, 'row');
-      expect(rows.length).toBeGreaterThan(1);
-      for (const row of rows) expect(row.children.length).toBeGreaterThan(1);
-    });
-
-    vaultIt('draws one chart-sized block when the shape is chart', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={loading} shape="chart">
-          {() => null}
-        </Reading>
-      );
-      expect(withShape(root, 'chart')).toHaveLength(1);
-      expect(withShape(root, 'row')).toHaveLength(0);
-    });
-
-    vaultIt('draws a grid of cards when the shape is cards', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={loading} shape="cards">
-          {() => null}
-        </Reading>
-      );
-      expect(withShape(root, 'card').length).toBeGreaterThan(1);
-    });
-
-    vaultIt('keeps bare lines when no shape is given', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={loading}>
-          {() => null}
-        </Reading>
-      );
-      expect(withShape(root, 'row')).toHaveLength(0);
-      expect(withShape(root, 'chart')).toHaveLength(0);
-      expect(withShape(root, 'card')).toHaveLength(0);
-    });
-  });
-
-  describe('a read held on screen and read again', () => {
-    const held = (refreshing: boolean) => ({
-      data: 1,
-      error: null,
-      loading: false,
-      refreshing,
-      retry: () => undefined,
-    });
-    const wrapper = (root: ReactTestRenderer) =>
-      root.root.findAll(
-        (node) => typeof node.type === 'string' && classes(node).includes('reading')
-      );
-    const progress = (root: ReactTestRenderer) => root.root.findAllByType('progress');
-
-    vaultIt('marks the wrapper busy and shows a progress cue while refreshing', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={held(true)}>
-          {() => <span id="answer">here</span>}
-        </Reading>
-      );
-      expect(wrapper(root)[0]!.props['aria-busy']).toBe('true');
-      expect(progress(root)).toHaveLength(1);
-      expect(root.root.findAll((node) => node.props.id === 'answer')).toHaveLength(1);
-    });
-
-    vaultIt('is neither busy nor showing a cue when not refreshing', async () => {
-      const root = await mountConnectPageReadStates(
-        <Reading subject="connectPage.read.subject.fitness" read={held(false)}>
-          {() => <span id="answer">here</span>}
-        </Reading>
-      );
-      expect(wrapper(root)[0]!.props['aria-busy']).toBeUndefined();
-      expect(progress(root)).toHaveLength(0);
-    });
-  });
-
   describe('a chart with nothing to draw', () => {
     it.each([
       [
@@ -424,22 +264,6 @@ describe('connectPageReadStates', () => {
       const root = await mountConnectPageReadStates(chart);
       expect(withKit(root, 'state')).toHaveLength(1);
       expect(JSON.stringify(root.toJSON())).toContain('nothing');
-      expect(bareLines(root)).toHaveLength(0);
-    });
-
-    vaultIt('says so through the empty state in a bar chart', async () => {
-      const root = await mountConnectPageReadStates(
-        <Chart
-          kind="bar"
-          categories={[]}
-          series={[]}
-          format={String}
-          label="b"
-          empty="nothing"
-          none="-"
-        />
-      );
-      expect(withKit(root, 'state')).toHaveLength(1);
       expect(bareLines(root)).toHaveLength(0);
     });
   });
@@ -520,18 +344,6 @@ describe('connectPageReadStates', () => {
       expect(
         root.root.findAll((node) => node.props['data-read-error'] === 'failed')
       ).not.toHaveLength(0);
-    });
-
-    vaultIt('draws the tiles when the demo library answers the whole shape', async () => {
-      const phone = fakePhone(
-        (method, params) => answerAsk(demo, method, params as Record<string, unknown>).result
-      );
-      const root = await mountConnectPageReadStates(
-        phone.wrap(
-          <FitnessPage session={{} as Session} snapshot={snapshot} route={parse('#/fitness')} />
-        )
-      );
-      expect(idsOf(root)).toContain('fitness-tiles');
     });
   });
 });

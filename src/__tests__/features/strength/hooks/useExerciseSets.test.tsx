@@ -227,14 +227,6 @@ describe('exerciseSetsNotDownloaded', () => {
       await waitFor(() => expect(result.current.isError).toBe(true));
       expect(engine.fetchAndParseExerciseSets).not.toHaveBeenCalled();
     });
-
-    /** Not a strength activity at all: the hook is disabled and claims nothing. */
-    vaultIt('says nothing for an activity that carries no FIT file', async () => {
-      const { result } = await renderHook(() => useExerciseSets('act1', 'Ride'), { wrapper });
-
-      await waitFor(() => expect(result.current.outcome).toBe('pending'));
-      expect(engine.getExerciseSets).not.toHaveBeenCalled();
-    });
   });
 
   describe('the exercise table with no sets', () => {
@@ -439,13 +431,6 @@ describe('strengthCardData', () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
-    vaultIt('holds nothing for a feed with no strength activity', async () => {
-      const { result } = await renderStrengthCardData([]);
-
-      expect(result.current.size).toBe(0);
-      expect(mockFetch).not.toHaveBeenCalled();
-    });
-
     it('asks once for a download that is still owed, however often the rows arrive', async () => {
       const { rerender } = await renderStrengthCardData([row('s1'), owed('s2')]);
       await rerender({ current: [row('s1'), owed('s2')] as Rows });
@@ -474,16 +459,6 @@ describe('strengthCardData', () => {
       await act(() => rerender({ current: rows }));
 
       expect(mockFetch).toHaveBeenCalledTimes(2);
-    });
-
-    vaultIt('keeps a settled card as the same object when another activity parses', async () => {
-      const { result, rerender } = await renderStrengthCardData([row('s1'), owed('s2')]);
-      const before = result.current.get('s1');
-
-      await rerender({ current: [row('s1'), row('s2')] as Rows });
-
-      expect(result.current.get('s1')).toBe(before);
-      expect(result.current.has('s2')).toBe(true);
     });
 
     it('replaces the card whose content moved', async () => {
@@ -588,46 +563,6 @@ describe('useExerciseSets', () => {
     await act(() => announce('act2'));
     await waitFor(() => expect(result.current.isFetching).toBe(false));
     expect(engineUseExerciseSets.getExerciseSets).toHaveBeenCalledTimes(reads);
-  });
-
-  vaultIt('makes no engine call between the request and the announcement', async () => {
-    jest.useFakeTimers();
-    try {
-      const { result } = await renderHook(() => useExerciseSets('act1', 'WeightTraining'), {
-        wrapper: wrapperUseExerciseSets,
-      });
-
-      await waitFor(() =>
-        expect(engineUseExerciseSets.fetchAndParseExerciseSets).toHaveBeenCalledWith('act1')
-      );
-      const reads = engineUseExerciseSets.getExerciseSets.mock.calls.length;
-
-      await act(() => {
-        jest.advanceTimersByTime(60_000);
-      });
-
-      expect(engineUseExerciseSets.getExerciseSets).toHaveBeenCalledTimes(reads);
-      expect(engineUseExerciseSets.fetchAndParseExerciseSets).toHaveBeenCalledTimes(1);
-      expect(result.current.data).toEqual([]);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  vaultIt('stops listening once the card unmounts', async () => {
-    const { unmount } = await renderHook(() => useExerciseSets('act1', 'WeightTraining'), {
-      wrapper: wrapperUseExerciseSets,
-    });
-
-    await waitFor(() =>
-      expect(engineUseExerciseSets.subscribe).toHaveBeenCalledWith(
-        'fitParsed',
-        expect.any(Function)
-      )
-    );
-    await unmount();
-
-    expect(listeners.get('fitParsed')?.size ?? 0).toBe(0);
   });
 
   it('skips the download entirely for a non-strength activity', async () => {

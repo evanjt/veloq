@@ -1,3 +1,6 @@
+import type { SectionChooserInput } from '@/features/maps/lib/sectionChooserSheet';
+import type { UnderPointInput } from '@/features/maps/lib/underPointSheet';
+
 /**
  * What other features import from maps. A cross-feature import comes through
  * here, never a deep path, and `scripts/lint-feature-imports.mjs` holds the
@@ -206,3 +209,11 @@ export { cutLineByProgress } from './lib/lineProgressCut';
 export type { SectionChooserInput } from './lib/sectionChooserSheet';
 export type { UnderPointInput } from './lib/underPointSheet';
 export { useChooserEmphasis } from './lib/chooserEmphasis';
+
+/** The sheet routes this feature opens, merged into the shared contract map. */
+declare module '@/shared/app/sheetRequest' {
+  interface SheetContracts {
+    'sheets/section-chooser': { input: SectionChooserInput; result: string };
+    'sheets/under-point': { input: UnderPointInput; result: string };
+  }
+}

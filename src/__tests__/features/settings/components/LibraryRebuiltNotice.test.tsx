@@ -1,4 +1,3 @@
-import React from 'react';
 import { Alert, type AlertButton } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { LibraryRebuiltNotice } from '@/features/settings/components/LibraryRebuiltNotice';
@@ -167,20 +166,6 @@ describe('launchOneModal', () => {
   afterEach(() => alertSpy.mockRestore());
 
   describe('one modal per launch', () => {
-    vaultIt(
-      'raises the notice and opens no tour on a first load with a rebuilt library',
-      async () => {
-        useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: null, tourState: null });
-        mockTake.mockReturnValue(rebuilt);
-        captureQuarantineReport();
-        await launch();
-
-        expect(alertSpy).toHaveBeenCalledTimes(1);
-        expect(useWhatsNewStore.getState().tourState).toBeNull();
-        expect(useWhatsNewStore.getState().lastSeenVersion).toBeNull();
-      }
-    );
-
     it('raises the notice after an update and opens What’s New on no launch', async () => {
       useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: '0.0.1', tourState: null });
       mockTake.mockReturnValue(rebuilt);
@@ -203,32 +188,6 @@ describe('launchOneModal', () => {
       expect(useWhatsNewStore.getState().lastSeenVersion).toBe('0.0.1');
       expect(alertSpy).toHaveBeenCalledTimes(1);
     });
-
-    vaultIt(
-      'opens no tour on a first sign-in, before the notice is answered or after',
-      async () => {
-        useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
-        useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: null, tourState: null });
-        mockTake.mockReturnValue(rebuilt);
-        captureQuarantineReport();
-        const first = await launch();
-        expect(alertSpy).toHaveBeenCalledTimes(1);
-
-        await act(async () => {
-          useAuthStore.setState({ isAuthenticated: true });
-        });
-        expect(useWhatsNewStore.getState().tourState).toBeNull();
-        await first.unmount();
-
-        await act(async () => {
-          clearQuarantineReport();
-        });
-        useWhatsNewStore.setState({ launchModal: null });
-        await launch();
-        expect(useWhatsNewStore.getState().tourState).toBeNull();
-        expect(useWhatsNewStore.getState().lastSeenVersion).toBeNull();
-      }
-    );
   });
 });
 

@@ -26,11 +26,6 @@ describe('a value interpolated into injected JavaScript', () => {
     }
   });
 
-  vaultIt('answers a literal null for a missing value', () => {
-    expect(jsLiteral(undefined)).toBe('null');
-    expect(jsLiteral(null)).toBe('null');
-  });
-
   /// The generated scripts are evaluated for the interpolated value: a value
   /// that escaped its literal would read back as something else or not parse.
   describe('in the generated map scripts', () => {

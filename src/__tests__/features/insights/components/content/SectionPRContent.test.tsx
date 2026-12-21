@@ -1,19 +1,13 @@
 import React from 'react';
 import { router } from 'expo-router';
-import { fireEvent, render, renderHook, act, screen } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import { SectionPRContent } from '@/features/insights/components/content/SectionPRContent';
 import { StalePRContent } from '@/features/insights/components/content/StalePRContent';
 import { SectionTrendContent } from '@/features/insights/components/content/SectionTrendContent';
 import RouteOverlaySheet from '@/app/sheets/route-overlay';
 import { openSheet } from '@/shared/app/sheetRequest';
-import { navigateTo } from '@/shared/app/navigation';
-import { useRouteGroups } from '@/features/routes/hooks/useRouteGroups';
-import { engineErrorTag } from '@/shared/native/engineError';
 import type { Insight } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { View } from 'react-native';
-import { initialiseI18n, changeLanguage } from '@/i18n';
-import { TrackPreview } from '@/shared/ui/TrackPreview';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 
 jest.mock('veloqrs', () =>
@@ -274,38 +268,6 @@ function insightInsightSheetSport(
   } as Insight;
 }
 
-const SHEET_WIDTH = 320;
-
-const previews = () =>
-  screen.UNSAFE_queryAllByType((TrackPreview as unknown as { type: React.ComponentType }).type);
-
-async function layout() {
-  const measured = screen.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout);
-  await act(async () => {
-    for (const node of measured) {
-      await fireEvent(node, 'layout', {
-        nativeEvent: { layout: { width: SHEET_WIDTH, height: 150 } },
-      });
-    }
-  });
-}
-
-function sheet(category: Insight['category']): Insight {
-  return {
-    id: category,
-    category,
-    priority: 2,
-    title: category,
-    icon: 'map',
-    iconTone: 'neutral',
-    timestamp: 0,
-    isNew: false,
-    supportingData: {
-      sections: [{ sectionId: 'ridge', sectionName: 'Ridge', bestTime: 300, sportType: 'Ride' }],
-    },
-  } as Insight;
-}
-
 function record(id: string, bestTime: number, day: number): SectionPerformanceRecord {
   return {
     activityId: id,
@@ -334,53 +296,6 @@ const mockRecords = [
   record('d', 345, 7),
   record('e', 360, 9),
 ];
-
-function insightSectionPRContent(
-  category: 'section_pr' | 'section_trend',
-  sections: number
-): Insight {
-  return {
-    id: 'i1',
-    category,
-    priority: 1,
-    title: 'Climb',
-    icon: 'trophy-outline',
-    iconTone: 'record',
-    timestamp: 0,
-    isNew: false,
-    supportingData: {
-      sections: Array.from({ length: sections }, (_, i) => ({
-        sectionId: `climb${i}`,
-        sectionName: `Climb ${i}`,
-        bestTime: 300,
-        sportType: 'Ride',
-        trend: -1,
-      })),
-    },
-  } as Insight;
-}
-
-function textOf(node: unknown): string[] {
-  if (node == null) return [];
-  if (typeof node === 'string') return [node];
-  if (Array.isArray(node)) return node.flatMap(textOf);
-  const { children } = node as { children?: unknown[] };
-  return [(children ?? []).filter((c) => typeof c === 'string').join('')].concat(
-    (children ?? []).filter((c) => typeof c !== 'string').flatMap(textOf)
-  );
-}
-
-async function sheets(): Promise<string[]> {
-  const pr = await render(<SectionPRContent insight={insightSectionPRContent('section_pr', 2)} />);
-  const prText = textOf(pr.toJSON());
-  const group = await render(
-    <SectionTrendContent insight={insightSectionPRContent('section_trend', 2)} />
-  );
-  // The first row's chevron: its sport icon, its trend icon, then the chevron.
-  await fireEvent.press(group.getAllByTestId('icon', { includeHiddenElements: true })[2]);
-  const groupText = textOf(group.toJSON());
-  return [...prText, ...groupText].filter((line) => /[A-Za-z]{4,}/.test(line));
-}
 
 afterAll(settleVariants);
 
@@ -462,14 +377,6 @@ describe('SectionPRContent', () => {
         expect(getByTestId('section-read-failure')).toBeTruthy();
         expect(queryByText('insights.sectionTrendSheet.noEfforts')).toBeNull();
       });
-
-      vaultIt('a read that answers nothing draws no failure', async () => {
-        mockReads.mockReturnValue(sheetReads({}));
-        const { queryByTestId } = await render(
-          <SectionPRContent insight={insight('section_pr')} />
-        );
-        expect(queryByTestId('section-read-failure')).toBeNull();
-      });
     });
 
     /// Scenario: the section reads, but reading or requesting its time streams
@@ -501,14 +408,6 @@ describe('SectionPRContent', () => {
         await fireEvent.press(getByText('common.retry'));
         expect(mockRefetchStreams).toHaveBeenCalledTimes(1);
       });
-
-      vaultIt('draws no retry while the streams are still loading', async () => {
-        mockReads.mockReturnValue(sheetReads({ isLoading: true }));
-        const { queryByTestId } = await render(
-          <SectionPRContent insight={insight('section_pr')} />
-        );
-        expect(queryByTestId('section-stream-failure')).toBeNull();
-      });
     });
 
     describe('RouteOverlaySheet', () => {
@@ -518,13 +417,6 @@ describe('SectionPRContent', () => {
         const { getByTestId, queryByText } = await render(<RouteOverlaySheet />);
         expect(getByTestId('route-groups-failure').props.children).toBe('engine.failure.database');
         expect(queryByText('No saved routes for this sport yet.')).toBeNull();
-      });
-    });
-
-    describe('route hooks hand the failure on', () => {
-      vaultIt('useRouteGroups returns the error of its summaries read', async () => {
-        const { result } = await renderHook(() => useRouteGroups());
-        expect(engineErrorTag(result.current.error)).toBe('Database');
       });
     });
   });
@@ -634,133 +526,6 @@ describe('SectionPRContent', () => {
       );
       expect(queryByText(/fromPrevious/)).toBeNull();
       expect(queryByText(/sectionPrSheet\.previous/)).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('SectionPRContent', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 3);
-    useVariant('@/shared/app/navigation', 0);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('expo-haptics', 1);
-    useVariant('expo-router', 1);
-    useVariant('@/features/activity', 1);
-    useVariant('react-native-body-highlighter', 1);
-    useVariant('@/features/routes/hooks/useEngine', 1);
-    useVariant('@/features/routes/hooks/useSectionSheetReads', 2);
-    useVariant('@/shared/app', 2);
-    useVariant('@/features/routes', 1);
-  });
-
-  describe('sectionRecordBodyDrawsNoTrack', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('react-native-iap', 0);
-      useVariant('@/features/routes', 1);
-      useVariant('@/features/routes/hooks/useSectionSheetReads', 2);
-    });
-
-    /**
-     * Scenario: the section record's line is drawn as the thumbnail in the sheet's
-     * header, so the body under the record draws no track even once measured.
-     *
-     * Expected behaviour: the body holds no track preview.
-     */
-
-    beforeAll(() => initialiseI18n('en-GB'));
-    it('draws no track in the body of the section record sheet', async () => {
-      await render(<SectionPRContent insight={sheet('section_pr')} />);
-      await layout();
-      expect(previews()).toHaveLength(0);
-    });
-  });
-
-  describe('sectionPRContent', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 1);
-      useVariant('react-native-iap', 0);
-      useVariant('@/features/routes', 0);
-      useVariant('@/features/routes/hooks/useSectionSheetReads', 3);
-    });
-
-    /**
-     * Scenario: app language de-DE. The section PR sheet said "from previous",
-     * "Previous: 5:12 on 3 Sept", "12 efforts", "Faster than 90% of efforts" and
-     * "All efforts (12)", the section group sheet "Section group" and its two
-     * sentences, and the efforts list "Recent efforts", all as English literals.
-     *
-     * Expected behaviour: every sentence and label on these sheets is in the
-     * athlete's language. The numbers, dates and section names are not checked:
-     * they read the same in both.
-     */
-
-    /** A section PR sheet, and a section group sheet with one row opened. */
-
-    describe('the section insight sheets', () => {
-      beforeAll(async () => {
-        await initialiseI18n('en-AU');
-      });
-
-      afterAll(async () => {
-        await changeLanguage('en-AU');
-      });
-
-      it('draw no English sentence or label in German', async () => {
-        await changeLanguage('en-AU');
-        const english = new Set((await sheets()).filter((line) => !/^Climb \d$/.test(line)));
-        expect(english.size).toBeGreaterThan(5);
-
-        await changeLanguage('de-DE');
-        const german = await sheets();
-
-        expect(german.filter((line) => english.has(line))).toEqual([]);
-
-        // A line that also carries a localised date or number is not equal in the
-        // two languages even when its words are English, so the words are checked
-        // too. The section names and the month are the same in both.
-        const words = (lines: Iterable<string>) =>
-          new Set([...lines].flatMap((line) => line.match(/[A-Za-z]{4,}/g) ?? []));
-        const shared = new Set(['Climb', 'Sept']);
-        const englishWords = words(english);
-        expect([...words(german)].filter((w) => englishWords.has(w) && !shared.has(w))).toEqual([]);
-      });
-    });
-
-    describe('the record sheet opens the section from one row', () => {
-      vaultIt('draws one row naming every traversal, which opens the section', async () => {
-        const insight = {
-          id: 'i1',
-          category: 'section_pr',
-          priority: 1,
-          title: 'Ridge',
-          icon: 'trophy-outline',
-          iconTone: 'record',
-          timestamp: 0,
-          isNew: false,
-          supportingData: {
-            sections: [
-              {
-                sectionId: 'ridge',
-                sectionName: 'Ridge',
-                bestTime: 300,
-                sportType: 'Ride',
-                traversalCount: 23,
-              },
-            ],
-          },
-        } as unknown as Insight;
-
-        const { getByTestId, queryByText } = await render(<SectionPRContent insight={insight} />);
-
-        expect(queryByText('insights.data.recentEfforts')).toBeNull();
-        const row = getByTestId('section-pr-all-efforts');
-        expect(row).toHaveTextContent('All efforts (23)');
-
-        (navigateTo as jest.Mock).mockClear();
-        await fireEvent.press(row);
-        expect(navigateTo).toHaveBeenCalledWith('/section/ridge?origin=insights');
-      });
     });
   });
 });

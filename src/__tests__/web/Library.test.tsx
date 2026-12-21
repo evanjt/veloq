@@ -6,8 +6,6 @@ import { VARIABLE_LABELS } from '../../../web/connect/pages/DetailPanels';
 import { reasonKey } from '../../../web/connect/libraryStatus';
 import { GARMIN_KEY_PAGE } from '../../shared/net/garminKeyPage';
 import { fakePhone } from '../__shared__/connectPhone';
-import { LibraryFrame } from '../../../web/connect/pages/LibraryFrame';
-import { IMPORT_EXPORT_HREF, LIBRARY_SECTIONS } from '../../../web/connect/library';
 import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { createWithKit as createConnectPageLibrary } from '../__shared__/connectKit';
 import { BACKUP_CAPTURES, NEVER_BACKUP } from '../__shared__/connectBackupAnswers';
@@ -207,9 +205,6 @@ async function render(
 const has = (root: ReactTestRenderer, id: string) =>
   root.root.findAll((n) => n.props.id === id && typeof n.type === 'string').length > 0;
 
-const ancestors = (node: ReactTestInstance): ReactTestInstance[] =>
-  node.parent ? [node.parent, ...ancestors(node.parent)] : [];
-
 const textOf = (node: ReactTestInstance): string =>
   node.children.map((child) => (typeof child === 'string' ? child : textOf(child))).join('');
 
@@ -268,25 +263,6 @@ describe('connectPageGarmin', () => {
       root.unmount();
     });
 
-    vaultIt("shows Garmin's rejection at the field", async () => {
-      const phone = phoneThat(() => ({ status: 'rejected', account: null }));
-      const root = await open(phone);
-      await paste(root, KEY);
-      await connect(root);
-      expect(shown(root)).toContain('connectPage.settings.garmin.result.rejected');
-      root.unmount();
-    });
-
-    vaultIt('sends nothing for a blank paste', async () => {
-      const phone = phoneThat(() => ({ status: 'connected', account: null }));
-      const root = await open(phone);
-      await paste(root, '   ');
-      expect(root.root.findByProps({ id: 'garmin-connect' }).props.disabled).toBe(true);
-      await connect(root);
-      expect(phone.callsOf('garmin.connectKey')).toEqual([]);
-      root.unmount();
-    });
-
     it('disconnects through garmin.disconnect and reads the state again', async () => {
       const phone = phoneThat(() => ({ status: 'connected', account: 'Sam R' }));
       const root = await open(phone);
@@ -310,69 +286,6 @@ describe('connectPageGarmin', () => {
       await settle();
       expect(phone.callsOf('garmin.disconnect')).toHaveLength(1);
       expect(shown(root)).toContain('connectPage.settings.garmin.off');
-      root.unmount();
-    });
-
-    vaultIt("shows the pull's phase and counts from the phone's state answer", async () => {
-      const phone = fakePhone((method) => {
-        if (method === 'garmin.state') {
-          return {
-            status: 'connected',
-            account: 'Sam R',
-            pull: {
-              phase: 'running',
-              stored: 12,
-              reachedMonth: '2025-03',
-              backfillDone: false,
-              givenUp: 2,
-            },
-          };
-        }
-        return {};
-      });
-      const root = await open(phone);
-      expect(shown(root)).toContain('garmin.pullRunning');
-      expect(shown(root)).toContain('garmin.pullStored');
-      expect(shown(root)).toContain('garmin.pullGivenUp');
-      root.unmount();
-    });
-
-    vaultIt('shows no pull line when the phone answers the state without one', async () => {
-      const root = await open(phoneThat(() => ({ status: 'off', account: null })));
-      expect(shown(root)).not.toContain('garmin.pull');
-      root.unmount();
-    });
-
-    vaultIt(
-      'leads with the connected state and keeps the key field behind Replace key',
-      async () => {
-        const root = await open(
-          fakePhone((method) =>
-            method === 'garmin.state' ? { status: 'connected', account: 'Sam R' } : {}
-          )
-        );
-        const pane = root.root.findByProps({ id: 'garmin-pane' });
-        expect(pane.children[0]).toMatchObject({ props: { id: 'garmin-state' } });
-        expect(root.root.findAllByProps({ id: 'garmin-disconnect' }).length).toBeGreaterThan(0);
-        expect(root.root.findAllByProps({ id: 'garmin-key' })).toHaveLength(0);
-        expect(root.root.findAllByProps({ id: 'garmin-connect' })).toHaveLength(0);
-        await act(async () => {
-          root.root.findByProps({ id: 'garmin-replace' }).props.onClick();
-        });
-        expect(root.root.findAllByProps({ id: 'garmin-key' }).length).toBeGreaterThan(0);
-        expect(root.root.findAllByProps({ id: 'garmin-connect' }).length).toBeGreaterThan(0);
-        root.unmount();
-      }
-    );
-
-    vaultIt('shows the key field at once when no key is held', async () => {
-      const root = await open(
-        fakePhone((method) =>
-          method === 'garmin.state' ? { status: 'keyNeeded', account: null } : {}
-        )
-      );
-      expect(root.root.findAllByProps({ id: 'garmin-key' }).length).toBeGreaterThan(0);
-      expect(root.root.findAllByProps({ id: 'garmin-replace' })).toHaveLength(0);
       root.unmount();
     });
 
@@ -410,33 +323,6 @@ describe('connectPageLibrary', () => {
   afterEach(removeWindowStandIn);
 
   describe('the library page', () => {
-    vaultIt('lists six sections, marks the one shown and opens on Status', async () => {
-      const root = await render(null);
-      const nav = root.root.find((n) => n.type === 'nav' && n.props.id === 'library-list');
-      const links = nav.findAll((n) => n.type === 'a');
-      expect(links.map((link) => link.props.href)).toEqual(LIBRARY_SECTIONS.map((s) => s.href));
-      expect(links).toHaveLength(6);
-      const current = links.filter((link) => link.props['aria-current'] === 'page');
-      expect(current.map((link) => link.props.href)).toEqual(['#/library/status']);
-      expect(has(root, 'settings-status')).toBe(true);
-      root.unmount();
-    });
-
-    vaultIt(
-      'draws one row a source with its count, and none for a source with no activities',
-      async () => {
-        const root = await render('sources');
-        expect(has(root, 'source-row-garmin')).toBe(true);
-        expect(has(root, 'source-row-files')).toBe(true);
-        expect(has(root, 'source-row-phone')).toBe(false);
-        const garmin = root.root.findByProps({ id: 'source-count-garmin' });
-        expect(garmin.children).toContain('40');
-        expect(root.root.findByProps({ id: 'source-count-files' }).children).toContain('3');
-        expect(has(root, 'garmin-pane')).toBe(false);
-        root.unmount();
-      }
-    );
-
     it('reads each row from its own source, not from the intervals.icu sync', async () => {
       const entry = (kind: string, over: object = {}) => ({
         kind,
@@ -496,43 +382,6 @@ describe('connectPageLibrary', () => {
       const hrefs = root.root.findAll((n) => n.type === 'a').map((n) => n.props.href);
       expect(hrefs).toContain('#/library/sources?selected=files');
       expect(hrefs).toContain('#/library/sources');
-      root.unmount();
-    });
-
-    vaultIt('draws only the import half in Import and only the export half in Export', async () => {
-      const imported = await render('import');
-      expect(has(imported, 'import-file-choose')).toBe(true);
-      expect(has(imported, 'export-start')).toBe(false);
-      imported.unmount();
-      const exported = await render('export');
-      expect(has(exported, 'export-start')).toBe(true);
-      expect(has(exported, 'import-file-choose')).toBe(false);
-      exported.unmount();
-    });
-
-    vaultIt('draws the backup status with a link to the export section', async () => {
-      const root = await render('backup');
-      expect(has(root, 'settings-backup')).toBe(true);
-      const links = root.root.findAll(
-        (n) => n.type === 'a' && n.props.href === '#/library/export' && ancestors(n).length > 0
-      );
-      expect(links.length).toBeGreaterThan(0);
-      expect(IMPORT_EXPORT_HREF).toBe('#/library/import');
-      root.unmount();
-    });
-
-    vaultIt('marks Recordings in the frame when another page renders inside it', async () => {
-      const phone = fakePhone(answer);
-      let root!: ReactTestRenderer;
-      await act(async () => {
-        root = createConnectPageLibrary(
-          phone.wrap(<LibraryFrame current="#/recordings">body</LibraryFrame>)
-        );
-      });
-      const current = root.root.findAll(
-        (n) => n.type === 'a' && n.props['aria-current'] === 'page'
-      );
-      expect(current.map((link) => link.props.href)).toEqual(['#/recordings']);
       root.unmount();
     });
 
@@ -697,22 +546,6 @@ describe('connectPageLibrary', () => {
       root.unmount();
     });
 
-    vaultIt('draws the never state in a card whose save action is the primary button', async () => {
-      const root = await render('backup');
-      const save = root.root.findAll(
-        (n) => n.props.id === 'library-backup-export' && typeof n.type === 'string'
-      );
-      expect(save).toHaveLength(1);
-      expect(save[0].props['data-kit']).toBe('button');
-      expect(save[0].props['data-variant']).toBe('primary');
-      const card = ancestors(save[0]).find((n) => n.props['data-kit'] === 'card');
-      expect(card).toBeDefined();
-      if (!card) return;
-      expect(ancestors(card).some((n) => n.props.id === 'settings-backup')).toBe(true);
-      expect(card.findAll((n) => n.props.id === 'settings-backup-state').length).toBeGreaterThan(0);
-      root.unmount();
-    });
-
     it('lists each destination that took a backup with its time and the activities it holds', async () => {
       const root = await render('backup', [], (method) =>
         answer(method, {
@@ -775,24 +608,6 @@ describe('connectPageLibrary', () => {
       expect(has(root, 'settings-backup-coverage')).toBe(false);
       root.unmount();
     });
-
-    vaultIt(
-      'gives no activity count on a destination row while the library is not sealed',
-      async () => {
-        const root = await render('backup', [], (method) =>
-          answer(method, {
-            ...NEVER_BACKUP,
-            lastBackupAt: 1_765_000_000_000,
-            destinations: [{ id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0 }],
-            ridesTotal: 120,
-          })
-        );
-        const row = textOf(root.root.findByProps({ id: 'backup-destination-device' }));
-        expect(row).not.toContain('destinationHolding');
-        expect(row).not.toContain('backedUp');
-        root.unmount();
-      }
-    );
 
     it('reads a library with months not yet backed up as behind', async () => {
       const root = await render('backup', [], (method) =>

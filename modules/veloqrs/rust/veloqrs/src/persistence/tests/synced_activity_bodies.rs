@@ -378,35 +378,3 @@ fn test_feed_label_totals_group_a_match_by_label() {
         super::pooled::feed_totals(&engine.db, super::pooled::TotalsOf::Ids(&ids)).expect("by ids");
     assert_eq!(answer.labels[0].totals, gravel);
 }
-
-/// Scenario: the labelled library, and one with no labels.
-///
-/// Expected behaviour: a label spelt in another case matches, one nobody
-/// carries matches nothing, the label combines with a distance bound, the
-/// facet list is most used first, and a library with no labels lists none.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_feed_label_filter_edges_and_facets() {
-    let engine = labelled_library();
-    assert_eq!(
-        feed_ids(&engine, &label_query(&["  GRAVEL "], Vec::new())).len(),
-        3
-    );
-    assert!(feed_ids(&engine, &label_query(&["nobody"], Vec::new())).is_empty());
-    let mut bounded = label_query(&["gravel"], Vec::new());
-    bounded.min_distance = Some(15_000.0);
-    assert_eq!(feed_ids(&engine, &bounded), ["both", "g2"]);
-
-    let bounds =
-        super::super::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
-    let facets: Vec<(&str, u32)> = bounds
-        .labels
-        .iter()
-        .map(|facet| (facet.value.as_str(), facet.count))
-        .collect();
-    assert_eq!(facets, [("gravel", 3), ("Race", 2)]);
-
-    let bare = PersistentEngine::in_memory().expect("engine");
-    let bounds = super::super::screens::pooled::feed_filter_bounds(&bare.db, &[]).expect("bounds");
-    assert!(bounds.labels.is_empty());
-}

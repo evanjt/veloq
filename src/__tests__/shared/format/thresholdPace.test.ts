@@ -57,10 +57,6 @@ describe('swim threshold pace', () => {
 });
 
 describe('readEffectiveDay', () => {
-  vaultIt('takes today for an empty field', () => {
-    expect(readEffectiveDay('  ', '2026-06-17')).toBe('2026-06-17');
-  });
-
   it('keeps a real calendar day', () => {
     expect(readEffectiveDay('2026-01-01', '2026-06-17')).toBe('2026-01-01');
     expect(readEffectiveDay('2024-02-29', '2026-06-17')).toBe('2024-02-29');

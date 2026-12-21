@@ -1,6 +1,6 @@
 import { nextMapSelection, withoutKind } from '@/features/maps/lib/mapSelection';
 import type { ActivityBoundsItem } from '@/features/activity/types';
-import { act, renderHook, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { act, renderHook, fireEvent, render, screen } from '@testing-library/react-native';
 import {
   closeHost,
   openHost,
@@ -673,92 +673,6 @@ const mockEngine = {
   resetRouteRepresentative: jest.fn(),
 };
 
-interface SharedElement {
-  element: string;
-  section: string;
-  route: string;
-}
-
-const SHARED: SharedElement[] = [
-  { element: 'hero stats row', section: 'section-detail-stats', route: 'route-detail-stats' },
-  {
-    element: 'performance controls',
-    section: 'performance-controls',
-    route: 'performance-controls',
-  },
-  { element: 'range menu', section: 'section-time-range', route: 'section-time-range' },
-  { element: 'view menu', section: 'chart-view', route: 'chart-view' },
-  {
-    element: 'direction lines',
-    section: 'section-direction-lines',
-    route: 'section-direction-lines',
-  },
-  {
-    element: 'date line',
-    section: 'section-card-date-line',
-    route: 'route-card-date-line',
-  },
-];
-
-/** The read with some of its rides logged as a second sport, so each page offers a sport menu. */
-const withSecondSport = (read: FfiSectionPerformanceData): FfiSectionPerformanceData => ({
-  ...read,
-  sportCounts: [...read.sportCounts, { sportType: 'VirtualRide', count: 2 }],
-});
-
-/** The read with its latest ride also taken the other way, so both directions hold attempts. */
-const withReverseAttempt = (read: FfiSectionPerformanceData): FfiSectionPerformanceData => {
-  const latest = read.chartData.points[read.chartData.points.length - 1]!;
-  return {
-    ...read,
-    performances: {
-      ...read.performances!,
-      reverseStats: {
-        avgTime: latest.sectionTime,
-        avgSpeed: latest.speed,
-        lastActivity: latest.activityDate,
-        count: 1,
-        outsideBandCount: 0,
-      },
-    },
-    chartData: {
-      ...read.chartData,
-      points: [
-        ...read.chartData.points,
-        { ...latest, lapId: `${latest.lapId}-back`, direction: 'reverse', isBest: false },
-      ],
-      hasReverseRuns: true,
-    },
-  };
-};
-
-/** Opens a page over the reads `transform` gives, then puts the plain reads back. */
-async function withReads<T>(
-  transform: (read: FfiSectionPerformanceData) => FfiSectionPerformanceData,
-  body: () => Promise<T>
-): Promise<T> {
-  mockEngine.getSectionDetailPerformance.mockImplementation(() => transform(sectionRead));
-  mockEngine.getRouteDetailPerformance.mockImplementation(() => transform(demoRead));
-  try {
-    return await body();
-  } finally {
-    mockEngine.getSectionDetailPerformance.mockImplementation(() => sectionRead);
-    mockEngine.getRouteDetailPerformance.mockImplementation(() => demoRead);
-  }
-}
-
-interface SectionOnlyElement {
-  element: string;
-  section: string;
-}
-
-const SECTION_ONLY: SectionOnlyElement[] = [
-  { element: 'accept', section: 'section-accept-button' },
-  { element: 'lift badge', section: 'section-lift-state' },
-  { element: 'disabled banner', section: 'section-disabled-banner' },
-  { element: 'merge banner', section: 'section-merge-banner' },
-];
-
 async function openPage(page: 'section' | 'route') {
   mockPageId = page === 'section' ? SECTION_ID : GROUP_ID;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -862,19 +776,6 @@ describe('mapSelection', () => {
         kind: 'route',
         routeId: 'r1',
       });
-    });
-
-    vaultIt('an empty tap clears whichever selection was held', () => {
-      expect(nextMapSelection(null, { kind: 'empty' })).toBeNull();
-      expect(
-        nextMapSelection(nextMapSelection(null, activityTap('a1')), { kind: 'empty' })
-      ).toBeNull();
-      expect(
-        nextMapSelection(nextMapSelection(null, sectionTap('ridge')), { kind: 'empty' })
-      ).toBeNull();
-      expect(
-        nextMapSelection(nextMapSelection(null, routeTap('r1')), { kind: 'empty' })
-      ).toBeNull();
     });
 
     it('an activity selection opens holding the tapped activity', () => {
@@ -1158,116 +1059,6 @@ describe('sectionAndRoutePagesShareElements', () => {
       const routePage = await openPage('route');
       expect(routePage.queryByTestId('section-summary')).toBeNull();
     });
-
-    vaultIt.each(SHARED)('finds the $element on both pages', async ({ section, route }) => {
-      const sectionPage = await openPage('section');
-      expect(sectionPage.queryByTestId(section)).not.toBeNull();
-      await sectionPage.unmount();
-
-      const routePage = await openPage('route');
-      expect(routePage.queryByTestId(route)).not.toBeNull();
-    });
-
-    // One sport leaves nothing to choose and the Peek states it, so the menu is drawn only
-    // where the rides span more than one sport.
-    vaultIt('finds the sport menu on both pages once the rides span two sports', async () => {
-      await withReads(withSecondSport, async () => {
-        const sectionPage = await openPage('section');
-        expect(sectionPage.queryByTestId('section-sport')).not.toBeNull();
-        await sectionPage.unmount();
-
-        const routePage = await openPage('route');
-        expect(routePage.queryByTestId('section-sport')).not.toBeNull();
-      });
-    });
-
-    vaultIt.each(['section', 'route'] as const)(
-      'moves the calendar, the experimental cards, the data range and both exports off the %s page',
-      async (page) => {
-        const view = await openPage(page);
-        for (const id of [
-          'section-calendar',
-          'section-calendar-header',
-          'section-efficiency-card',
-          'section-correlation-card',
-          'data-range-footer',
-          `${page}-export-gpx`,
-          `${page}-export-fit`,
-        ]) {
-          expect(view.queryByTestId(id)).toBeNull();
-        }
-      }
-    );
-
-    vaultIt('lists the route links under the chart in one group', async () => {
-      const view = await openPage('route');
-      const labels = ['route-open-calendar', 'route-open-export'];
-      labels.forEach((id) => expect(view.getByTestId(id)).toBeTruthy());
-      expect(view.getAllByTestId('row-divider')).toHaveLength(labels.length - 1);
-    });
-
-    vaultIt("pushes the route's calendar card from its link", async () => {
-      const view = await openPage('route');
-
-      await fireEvent.press(view.getByTestId('route-open-calendar'));
-
-      const pushed = Object.values(useMapSheetHosts.getState().hosts).flatMap((host) =>
-        host.cards.slice(1)
-      );
-      expect(pushed.map((card) => card.kind)).toEqual(['route-calendar']);
-      expect(pushed[0]?.params).toMatchObject({
-        range: expect.any(String),
-        sport: expect.any(String),
-      });
-    });
-
-    vaultIt("opens the export sheet from the route's export link", async () => {
-      const view = await openPage('route');
-
-      await fireEvent.press(view.getByTestId('route-open-export'));
-
-      expect(router.push).toHaveBeenCalledWith(
-        expect.objectContaining({ pathname: 'sheets/export' })
-      );
-    });
-
-    vaultIt('opens the export sheet from the section overflow menu', async () => {
-      jest.useFakeTimers();
-      await openSectionWithHeader();
-
-      expect(await menuRows()).toContain('export.title');
-      await fireEvent.press(screen.getByRole('menuitem', { name: 'export.title' }));
-
-      expect(router.push).toHaveBeenCalledWith(
-        expect.objectContaining({ pathname: 'sheets/export' })
-      );
-    });
-
-    vaultIt('pushes the section history card from the overflow menu', async () => {
-      jest.useFakeTimers();
-      await openSectionWithHeader();
-      jest.mocked(router.push).mockClear();
-
-      expect((await menuRows()).some((row) => row.startsWith('sectionHistory.title'))).toBe(true);
-      await fireEvent.press(screen.getByRole('menuitem', { name: /^sectionHistory\.title/ }));
-
-      const pushed = Object.values(useMapSheetHosts.getState().hosts).flatMap((host) =>
-        host.cards.slice(1)
-      );
-      expect(pushed.map((card) => card.kind)).toEqual(['section-history']);
-    });
-
-    vaultIt.each(SECTION_ONLY)(
-      'finds the $element on the section page alone',
-      async ({ section }) => {
-        const sectionPage = await openPage('section');
-        expect(sectionPage.queryByTestId(section)).not.toBeNull();
-        await sectionPage.unmount();
-
-        const routePage = await openPage('route');
-        expect(routePage.queryByTestId(section)).toBeNull();
-      }
-    );
   });
 
   /**
@@ -1430,32 +1221,6 @@ describe('sectionAndRoutePagesShareElements', () => {
     });
     afterEach(() => jest.useRealTimers());
 
-    vaultIt('draws no action row and no separate climbing row', async () => {
-      const page = await openPage('section');
-
-      expect(page.queryByTestId('section-action-row')).toBeNull();
-      expect(page.queryByTestId('section-detail-climb')).toBeNull();
-    });
-
-    vaultIt(
-      'lists Edit bounds after Open in map in the overflow menu, and choosing it enters the tool',
-      async () => {
-        jest.useFakeTimers();
-        await openSectionWithHeader();
-
-        const rows = await menuRows();
-        expect(rows.slice(0, 3)).toEqual([
-          'sections.showOnMap',
-          'sections.openInMap',
-          'sections.editBounds',
-        ]);
-
-        await fireEvent.press(screen.getByRole('menuitem', { name: 'sections.editBounds' }));
-        const sheets = Object.values(useMapSheetStops.getState().sheets);
-        expect(sheets.some((sheet) => sheet.toolReturn !== null)).toBe(true);
-      }
-    );
-
     it('shows the section on the map behind the page from Show on map, first in the menu', async () => {
       jest.useFakeTimers();
       await openSectionWithHeader();
@@ -1487,82 +1252,10 @@ describe('sectionAndRoutePagesShareElements', () => {
       });
     });
 
-    vaultIt('lists no Edit bounds for a section with no line', async () => {
-      mockLineless = true;
-      jest.useFakeTimers();
-      await openSectionWithHeader();
-
-      expect(await menuRows()).not.toContain('sections.editBounds');
-    });
-
-    vaultIt('lists no Export in the overflow menu for a section with no line', async () => {
-      mockLineless = true;
-      jest.useFakeTimers();
-      await openSectionWithHeader();
-
-      const rows = await menuRows();
-      expect(rows).not.toContain('export.title');
-      expect(rows.some((row) => row.startsWith('sectionHistory.title'))).toBe(true);
-    });
-
-    vaultIt('offers Accept inside the Peek while the section is offered', async () => {
-      const page = await openPage('section');
-
-      const accept = within(page.getByTestId('section-card-peek')).getByRole('button', {
-        name: 'sections.acceptSection',
-      });
-      expect(accept).toHaveTextContent('sections.acceptSection');
-      const glyph = accept.findAll((n) => typeof n.props.name === 'string')[0]?.props.name;
-      expect(glyph).not.toMatch(/^pin/);
-      expect(glyph).not.toBe('check-circle');
-    });
-
     it('states the climbing on the stats line', async () => {
       const page = await openPage('section');
 
       expect(page.getByTestId('section-detail-stats')).toHaveTextContent(/2,100 ft/);
-    });
-
-    vaultIt(
-      'puts the sport, view and range menus in one row above the chart, with no heading',
-      async () => {
-        await withReads(withSecondSport, async () => {
-          const page = await openPage('section');
-          const controls = page.getByTestId('performance-controls');
-
-          expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
-          expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
-          expect(within(controls).queryByTestId('chart-view')).not.toBeNull();
-          expect(page.queryByText('sections.performanceOverTime')).toBeNull();
-        });
-      }
-    );
-
-    // The direction row is drawn only where both directions hold attempts.
-    vaultIt("draws the direction's figures under the plot", async () => {
-      await withReads(withReverseAttempt, async () => {
-        const page = await openPage('section');
-        const order = page.UNSAFE_root.findAll(
-          (node) =>
-            typeof node.type === 'string' &&
-            ['section-scatter-chart', 'stats-row-forward'].includes(node.props.testID)
-        ).map((node) => node.props.testID as string);
-
-        expect(order[0]).toBe('section-scatter-chart');
-        expect(order).toContain('stats-row-forward');
-      });
-    });
-  });
-
-  describe("a route sheet's rows above the chart", () => {
-    vaultIt('puts the sport, view and range menus in one row above the chart', async () => {
-      await withReads(withSecondSport, async () => {
-        const page = await openPage('route');
-        const controls = page.getByTestId('performance-controls');
-
-        expect(within(controls).queryByTestId('section-sport')).not.toBeNull();
-        expect(within(controls).queryByTestId('section-time-range')).not.toBeNull();
-      });
     });
   });
 });

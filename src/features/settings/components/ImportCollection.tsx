@@ -271,7 +271,7 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
             testID="import-collection-confirm"
             label={t('importCollection.importAction')}
             onPress={confirm}
-            disabled={preview.totals.new + preview.totals.enhances === 0}
+            disabled={preview.totals.new + preview.totals.enhances + preview.wellnessDays === 0}
           />
           <Button
             testID="import-collection-discard"
@@ -628,11 +628,16 @@ function ResultPanel({
             </Text>
           ) : null}
         </View>
-      ) : (
+      ) : result.wellnessDays === 0 ? (
         <Text testID="import-collection-summary" style={[styles.line, secondary]}>
           {t('importCollection.resultNothingAdded')}
         </Text>
-      )}
+      ) : null}
+      {result.wellnessDays > 0 ? (
+        <Text testID="import-collection-result-wellness" style={[styles.line, secondary]}>
+          {t('importCollection.resultWellnessDays', { count: result.wellnessDays })}
+        </Text>
+      ) : null}
       {result.stored > 0 ? (
         <NavRow
           testID="import-collection-result-feed"
@@ -766,6 +771,11 @@ function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
             </Text>
           ) : null}
         </View>
+      ) : null}
+      {preview.wellnessDays > 0 ? (
+        <Text testID="import-collection-wellness" style={[styles.line, secondary]}>
+          {t('importCollection.wellnessDays', { count: preview.wellnessDays })}
+        </Text>
       ) : null}
       {bars.map((bar) => {
         const total = periodTotal(bar.counts);

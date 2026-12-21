@@ -1,0 +1,13 @@
+# bug: an upgrade step that re-cuts section_rank_inputs deletes the stored rows
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --test migration migration_drop_rank_record_flag
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/migrations/m20261030_225057_drop_rank_record_flag.sql b/modules/veloqrs/rust/veloqrs/src/migrations/m20261030_225057_drop_rank_record_flag.sql
+index 2f409bc2d9..8ecabbcd3a 100644
+--- a/modules/veloqrs/rust/veloqrs/src/migrations/m20261030_225057_drop_rank_record_flag.sql
++++ b/modules/veloqrs/rust/veloqrs/src/migrations/m20261030_225057_drop_rank_record_flag.sql
+@@ -4,3 +4,5 @@
+ -- column in `section_rank_inputs` goes. Every other field of a stored row is
+ -- untouched.
+ ALTER TABLE section_rank_inputs DROP COLUMN latest_is_pr;
++
++DELETE FROM section_rank_inputs;

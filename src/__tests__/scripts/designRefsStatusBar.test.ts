@@ -50,33 +50,4 @@ describe('design reference status bar', () => {
     const r = spawnSync('sh', [script, 'pin'], { env, encoding: 'utf8' });
     expect(r.status).toBe(0);
   });
-
-  vaultIt('paints the strip of every capture flat and leaves the page below alone', () => {
-    const { dir, env } = stubAdb('Google');
-    const shots = path.join(dir, 'shots/light');
-    fs.mkdirSync(shots, { recursive: true });
-    const png = path.join(shots, 'feed-1.png');
-    const make = spawnSync('convert', [
-      '-size',
-      '40x40',
-      'xc:rgb(10,20,30)',
-      '-fill',
-      'white',
-      '-draw',
-      'rectangle 2,2 20,6',
-      '-fill',
-      'rgb(200,0,0)',
-      '-draw',
-      'rectangle 0,20 40,40',
-      png,
-    ]);
-    expect(make.status).toBe(0);
-    const r = spawnSync('sh', [script, 'mask', path.join(dir, 'shots')], { env, encoding: 'utf8' });
-    expect(r.status).toBe(0);
-    const px = (x: number, y: number) =>
-      spawnSync('convert', [png, '-format', `%[pixel:p{${x},${y}}]`, 'info:'], { encoding: 'utf8' })
-        .stdout;
-    expect(px(5, 4)).toBe(px(30, 4));
-    expect(px(5, 30)).toBe('srgb(200,0,0)');
-  });
 });

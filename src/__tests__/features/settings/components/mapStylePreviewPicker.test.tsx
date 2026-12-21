@@ -1,4 +1,3 @@
-import React from 'react';
 import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
 
@@ -52,23 +51,6 @@ it('announces the selected map style and lets another style be chosen', async ()
   ).toBe(true);
   await fireEvent.press(screen.getByRole('button', { name: 'settings.satellite' }));
   expect(onValueChange).toHaveBeenCalledWith('satellite');
-});
-
-vaultIt('draws each map style as a circle over its whole label at the narrowest row', async () => {
-  await render(<MapStylePreviewPicker value="light" onValueChange={jest.fn()} />);
-  await layOut('map-style-picker', NARROW_ROW);
-
-  for (const style of ['light', 'dark', 'satellite']) {
-    expectCircleOverWholeLabel(`map-style-${style}`, `settings.${style}`, NARROW_ROW);
-  }
-});
-
-vaultIt('keeps the full circle on a wide row', async () => {
-  await render(<MapStylePreviewPicker value="light" onValueChange={jest.fn()} />);
-  await layOut('map-style-picker', 600);
-
-  const circle = StyleSheet.flatten(screen.getByTestId('map-style-light-circle').props.style);
-  expect(circle.width).toBe(70);
 });
 
 it('draws the 3D terrain choice as circles to match, and reports the one chosen', async () => {

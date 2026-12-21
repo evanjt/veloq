@@ -69,6 +69,15 @@ pub(crate) struct FitnessDaysModel {
 }
 
 impl FitnessDaysModel {
+    /// The model of the fitness model events alone, with no athlete figure.
+    #[cfg(test)]
+    pub(crate) fn from_events(events: &str) -> Self {
+        Self {
+            events: events.to_string(),
+            athlete: Vec::new(),
+        }
+    }
+
     pub(crate) fn read(conn: &rusqlite::Connection) -> Self {
         let events = crate::persistence::settings::setting_from(
             conn,

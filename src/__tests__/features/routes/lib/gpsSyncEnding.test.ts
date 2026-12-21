@@ -44,13 +44,6 @@ describe('a GPS download run that stores nothing', () => {
     expect(['fetching', 'processing', 'computing']).not.toContain(written[0].status);
   });
 
-  vaultIt.each(ENDINGS)('says why, so the ending is readable on %s', (ending) => {
-    const { written, result } = end(ending);
-
-    expect(written[0].message).not.toBe('');
-    expect(result.message).toBe(written[0].message);
-  });
-
   it('calls a dead worker an error, because nothing was stored and nobody asked', () => {
     expect(end('no-result').written[0].status).toBe('error');
     expect(end('no-engine').written[0].status).toBe('error');

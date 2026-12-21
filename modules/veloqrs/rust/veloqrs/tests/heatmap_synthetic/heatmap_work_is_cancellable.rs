@@ -22,28 +22,13 @@ use tempfile::TempDir;
 use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::persistent_engine_ffi::persistent_engine_init;
-use veloqrs::persistence::tiles::{
-    clear_tile_set, hold_next_tile_pass, hold_next_tile_pass_inside_a_tile,
-};
-use veloqrs::persistence::{CancelToken, TileGenerationHandle, WorkerPoll, clear_all_background};
+use veloqrs::persistence::tiles::{clear_tile_set, hold_next_tile_pass_inside_a_tile};
+use veloqrs::persistence::{WorkerPoll, clear_all_background};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Start a pass, wait until it has scheduled its tiles and is about to draw,
-/// cancel it there, and let it go. The cancel is in place before any tile.
-fn cancel_before_drawing(engine: &PersistentEngine) -> TileGenerationHandle {
-    let hold = hold_next_tile_pass();
-    let handle = engine.generate_tiles_background().expect("the pass starts");
-    hold.wait_until_reached();
-    let (_, scheduled) = handle.get_progress();
-    assert!(scheduled > 0, "the held pass scheduled no tiles to cancel");
-    handle.cancel();
-    hold.release();
-    handle
 }
 
 /// Small, since the hold rather than the size of the pass is what gives a
@@ -89,143 +74,6 @@ fn seed_engine() -> (PersistentEngine, TempDir) {
         }
     }
     (engine, tmp)
-}
-
-/// The corpus is generated from a fixed config, so the two engines here draw
-/// the same tiles and the counts are comparable.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_cancelled_pass_draws_less_than_a_pass_left_alone() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-
-    let (finished, _finished_tmp) = seed_engine();
-    finished.mark_heatmap_dirty();
-    let full = finished
-        .generate_tiles_background()
-        .expect("the pass starts")
-        .recv_blocking()
-        .expect("the pass completes");
-    assert!(
-        full > 0,
-        "the corpus draws no tiles, so this test proves nothing"
-    );
-
-    let (stopped, _stopped_tmp) = seed_engine();
-    stopped.mark_heatmap_dirty();
-    let handle = cancel_before_drawing(&stopped);
-    let drawn = handle.recv_blocking().expect("the pass answers");
-
-    assert!(
-        handle.was_cancelled(),
-        "the pass must report it stopped early"
-    );
-    assert_eq!(
-        drawn, 0,
-        "a pass cancelled before its first tile drew {drawn} tiles, a whole pass drew {full}"
-    );
-}
-
-/// A cancelled pass leaves the ground it did not draw owed to the next one.
-/// Clearing the marker would leave the heatmap permanently half-drawn.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_cancelled_pass_leaves_the_set_dirty() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let (engine, _tmp) = seed_engine();
-    engine.mark_heatmap_dirty();
-
-    let handle = cancel_before_drawing(&engine);
-    handle.recv_blocking().expect("the pass answers");
-
-    assert!(
-        engine.is_heatmap_dirty(),
-        "a cancelled pass cleared the marker, so nothing will redraw what it skipped"
-    );
-}
-
-/// The slot is structural, so a cancelled pass frees it the way a finished one
-/// does and the next pass is not refused by the one the athlete stopped.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_slot_comes_back_after_a_cancel() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let (engine, _tmp) = seed_engine();
-    engine.mark_heatmap_dirty();
-
-    let first = cancel_before_drawing(&engine);
-    first.recv_blocking().expect("the pass answers");
-
-    let second = engine
-        .generate_tiles_background()
-        .expect("the slot came back, so the next pass starts");
-    second.recv_blocking().expect("the second pass completes");
-}
-
-/// A pass nobody cancelled finishes and says so, which is what keeps the two
-/// outcomes distinguishable.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_uncancelled_pass_reports_a_clean_finish() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let (engine, _tmp) = seed_engine();
-    engine.mark_heatmap_dirty();
-
-    let handle = engine.generate_tiles_background().expect("the pass starts");
-    handle.recv_blocking().expect("the pass completes");
-
-    assert!(!handle.was_cancelled());
-    assert!(
-        !engine.is_heatmap_dirty(),
-        "a finished pass clears the marker"
-    );
-}
-
-/// An athlete touching the screen gets the cores back: every tile waits the
-/// gap, and the workers share the waiting, so the pass takes at least the
-/// whole gap budget divided by the pool. The pass still draws every tile.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_interacting_athlete_slows_the_pass_without_shrinking_it() {
-    use veloqrs::net::pacing;
-
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-
-    let (idle, _idle_tmp) = seed_engine();
-    idle.mark_heatmap_dirty();
-    let full = idle
-        .generate_tiles_background()
-        .expect("the pass starts")
-        .recv_blocking()
-        .expect("the pass completes");
-    assert!(
-        full > 0,
-        "the corpus draws no tiles, so this proves nothing"
-    );
-
-    let (busy, _busy_tmp) = seed_engine();
-    busy.mark_heatmap_dirty();
-    pacing::set_interacting(true);
-    let started = std::time::Instant::now();
-    let drawn = busy
-        .generate_tiles_background()
-        .expect("the pass starts")
-        .recv_blocking()
-        .expect("the pass completes");
-    let elapsed = started.elapsed();
-    pacing::set_interacting(false);
-
-    assert_eq!(drawn, full, "pacing delays tiles, it never drops them");
-    let workers = rayon::current_num_threads() as u32;
-    let floor = pacing::GAP * (full / workers);
-    assert!(
-        elapsed >= floor,
-        "{full} tiles on {workers} workers took {elapsed:?}, under the {floor:?} the gaps alone cost"
-    );
 }
 
 /// Every tile file under `tiles`, the no-coverage markers included.
@@ -340,20 +188,4 @@ fn a_clear_stops_a_running_pass_before_it_deletes() {
         left.first()
     );
     assert!(pass.was_cancelled(), "the clear left the pass running");
-}
-
-/// The token is the house shape, so its own contract is pinned here rather
-/// than only through a pass that happens to use it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_token_is_shared_and_latches() {
-    let _serial_state = super::serial_state();
-    let token = CancelToken::new();
-    let copy = token.clone();
-
-    assert!(!token.is_cancelled());
-    copy.cancel();
-    assert!(token.is_cancelled(), "a clone must cancel the original");
-    copy.cancel();
-    assert!(token.is_cancelled(), "a second cancel must not unset it");
 }

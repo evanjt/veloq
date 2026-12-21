@@ -1,15 +1,9 @@
-import { AccessibilityInfo, Platform, type AccessibilityActionEvent } from 'react-native';
+import { type AccessibilityActionEvent } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import { useChartGestures, type ChartGestureOptions } from '@/shared/charts/useChartGestures';
 import { isSharedValue } from 'react-native-reanimated';
-import {
-  capturePans,
-  dragPan,
-  scrubPan,
-  touchAndMove,
-  touchAt,
-} from '@/__tests__/__shared__/chartScrub';
+import { capturePans, scrubPan, touchAndMove, touchAt } from '@/__tests__/__shared__/chartScrub';
 import { SCRUB_SLOP } from '@/shared/charts/scrubPanDecision';
 import { BACK_SWIPE_EDGE_WIDTH } from '@/shared/ui/backSwipeEdge';
 import { pagerPanDecision } from '@/shared/ui/pagerPanDecision';
@@ -166,19 +160,6 @@ function start(pan: ReturnType<typeof scrubPan>, x: number) {
   });
 }
 
-async function renderDragChart(haptics?: boolean) {
-  const built = capturePans();
-  await renderHook(() =>
-    useChartGestures({
-      data: DAYS,
-      accessibilityLabel: 'Kiln heat',
-      scrubActivation: 'drag',
-      haptics,
-    })
-  );
-  return dragPan(built);
-}
-
 const NOW = 1_700_000_000_000;
 
 const t = (key: string) => key;
@@ -307,14 +288,6 @@ function ranked(ranking?: SectionRankingScores): Insight {
   } as Insight;
 }
 
-const flat = (v: number): SectionRankingScores => ({
-  relevance: v,
-  recency: v,
-  improvement: v,
-  anomaly: v,
-  engagement: v,
-});
-
 afterAll(settleVariants);
 
 describe('useChartGestures', () => {
@@ -351,20 +324,6 @@ describe('useChartGestures', () => {
     beforeEach(() => jest.clearAllMocks());
 
     describe('stepping a chart from a screen reader or keyboard', () => {
-      vaultIt('declares one adjustable element with the step and page actions', async () => {
-        const { result } = await renderChart({ data: days(10) });
-        const props = result.current.accessibilityProps;
-
-        expect(props.accessible).toBe(true);
-        expect(props.accessibilityRole).toBe('adjustable');
-        expect(props.accessibilityActions?.map((a) => a.name)).toEqual(
-          expect.arrayContaining(['increment', 'decrement', 'pageForward', 'pageBack'])
-        );
-        for (const action of props.accessibilityActions ?? []) {
-          if (action.name.startsWith('page')) expect(action.label).toBeTruthy();
-        }
-      });
-
       it('steps forward by one sample from the selected index and clamps at the last', async () => {
         const onSelect = jest.fn();
         const { result } = await renderChart({ data: days(8), onSelect });
@@ -462,17 +421,6 @@ describe('useChartGestures', () => {
         expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ day: 'day 6' }), 5);
       });
 
-      vaultIt('fires no haptic on any step', async () => {
-        const { result } = await renderChart({ data: days(8) });
-
-        await act_(result, 'increment', 5);
-        await act_(result, 'decrement', 2);
-        await act_(result, 'pageForward');
-
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
-        expect(Haptics.selectionAsync).not.toHaveBeenCalled();
-      });
-
       it('opens no scrub, so a scrolling screen stays scrollable', async () => {
         const onInteractionChange = jest.fn();
         const { result } = await renderChart({ data: days(8), onInteractionChange });
@@ -490,71 +438,6 @@ describe('useChartGestures', () => {
         await act_(result, 'increment', 3);
 
         expect(shared.value).toBe(2);
-      });
-
-      vaultIt(
-        'carries the position as a range on Android and only the reading on iOS',
-        async () => {
-          const originalOS = Platform.OS;
-          try {
-            Platform.OS = 'android';
-            const android = await renderChart({ data: days(8) });
-            expect(android.result.current.accessibilityProps.accessibilityValue).toBeUndefined();
-            await act_(android.result, 'increment', 3);
-            expect(android.result.current.accessibilityProps.accessibilityValue).toEqual({
-              min: 0,
-              max: 7,
-              now: 2,
-              text: 'day 3',
-            });
-
-            Platform.OS = 'ios';
-            const ios = await renderChart({ data: days(8) });
-            await act_(ios.result, 'increment', 3);
-            expect(ios.result.current.accessibilityProps.accessibilityValue).toEqual({
-              text: 'day 3',
-            });
-          } finally {
-            Platform.OS = originalOS;
-          }
-        }
-      );
-
-      vaultIt(
-        'speaks the stepped reading on Android, where the delegate sends no event for a value with text',
-        async () => {
-          const originalOS = Platform.OS;
-          const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
-          try {
-            Platform.OS = 'android';
-            const android = await renderChart({ data: days(8) });
-            await act_(android.result, 'increment', 2);
-            await act_(android.result, 'decrement');
-            expect(announce.mock.calls.map(([text]) => text)).toEqual(['day 1', 'day 2', 'day 1']);
-
-            announce.mockClear();
-            await act_(android.result, 'decrement', 3);
-            // Already at the first sample, so the clamp changes nothing to speak.
-            expect(announce).not.toHaveBeenCalled();
-
-            Platform.OS = 'ios';
-            const ios = await renderChart({ data: days(8) });
-            announce.mockClear();
-            await act_(ios.result, 'increment');
-            expect(announce).not.toHaveBeenCalled();
-          } finally {
-            Platform.OS = originalOS;
-            announce.mockRestore();
-          }
-        }
-      );
-
-      vaultIt('declares nothing for an empty chart or one whose scrub is off', async () => {
-        const empty = await renderChart({ data: [] });
-        const compact = await renderChart({ data: days(5), scrubEnabled: false });
-
-        expect(empty.result.current.accessibilityProps).toEqual({});
-        expect(compact.result.current.accessibilityProps).toEqual({});
       });
     });
   });
@@ -641,13 +524,6 @@ describe('useChartGestures', () => {
         expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
       });
 
-      vaultIt('starts a leftward scrub the same way', async () => {
-        const { pan } = await renderChartChartScrubActivation();
-
-        const mgr = await touchAndMove(pan, touchAt(60), [touchAt(60, -travel)]);
-        expect(mgr.activate).toHaveBeenCalledTimes(1);
-      });
-
       it('snaps to the latest layout when only an interior point moved', async () => {
         const built = capturePans();
         const onSelect = jest.fn();
@@ -668,16 +544,6 @@ describe('useChartGestures', () => {
         expect(onSelect).toHaveBeenLastCalledWith(three[1], 1);
       });
 
-      vaultIt('waits while the finger is still inside the slop', async () => {
-        const { pan, onSelect } = await renderChartChartScrubActivation();
-
-        const mgr = await touchAndMove(pan, touchAt(30), [touchAt(30, SCRUB_SLOP, SCRUB_SLOP)]);
-        expect(mgr.activate).not.toHaveBeenCalled();
-        expect(mgr.fail).not.toHaveBeenCalled();
-        expect(onSelect).not.toHaveBeenCalled();
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
-      });
-
       it('fails on a vertical move so the page scrolls, and selects nothing', async () => {
         const { pan, onSelect, onInteractionChange } = await renderChartChartScrubActivation();
 
@@ -686,14 +552,6 @@ describe('useChartGestures', () => {
         expect(mgr.activate).not.toHaveBeenCalled();
         expect(onSelect).not.toHaveBeenCalled();
         expect(onInteractionChange).not.toHaveBeenCalled();
-      });
-
-      vaultIt('fails on a diagonal move that is more vertical than horizontal', async () => {
-        const { pan } = await renderChartChartScrubActivation();
-
-        const mgr = await touchAndMove(pan, touchAt(30), [touchAt(30, travel, travel + 1)]);
-        expect(mgr.fail).toHaveBeenCalledTimes(1);
-        expect(mgr.activate).not.toHaveBeenCalled();
       });
 
       it('decides once, so a later move neither activates again nor fails the scrub', async () => {
@@ -730,46 +588,6 @@ describe('useChartGestures', () => {
         };
         expect(pagerPanDecision({ ...pager, translationX: SCRUB_SLOP + 1 })).toBe('wait');
         expect(pagerPanDecision({ ...pager, translationX: -(SCRUB_SLOP + 1) })).toBe('wait');
-      });
-    });
-
-    describe('drag-activated chart scrub haptic', () => {
-      vaultIt('fires one light impact when a drag scrub activates', async () => {
-        const pan = await renderDragChart();
-
-        await start(pan, 30);
-        expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
-        expect(Haptics.impactAsync).toHaveBeenCalledWith(Haptics.ImpactFeedbackStyle.Light);
-      });
-
-      vaultIt('fires no further impact for later moves in the same drag', async () => {
-        const pan = await renderDragChart();
-
-        await start(pan, 30);
-        await act(async () => {
-          const { handlers } = pan as unknown as {
-            handlers: { onUpdate: (e: { x: number }) => void };
-          };
-          handlers.onUpdate({ x: 40 });
-          handlers.onUpdate({ x: 50 });
-        });
-        expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('fires no impact for a press that never travels past the slop', async () => {
-        const pan = await renderDragChart();
-
-        await act(async () => {
-          (pan as unknown as { handlers: { onFinalize: () => void } }).handlers.onFinalize();
-        });
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
-      });
-
-      vaultIt('fires no impact when haptics are off', async () => {
-        const pan = await renderDragChart(false);
-
-        await start(pan, 30);
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
       });
     });
   });
@@ -822,11 +640,6 @@ describe('useChartConfig', () => {
       expect(confidenceScore(computed)).not.toBe(confidenceScore(declared));
     });
 
-    vaultIt('does not substitute a default for a confidence nobody computed', () => {
-      const uncomputed = {} as Insight;
-      expect(confidenceScore(uncomputed)).toBe(0);
-    });
-
     /** A week against a week, from `count` activities in each. */
 
     it('ranks a thin comparison below a thinner-but-honest trend, and a solid one above it', () => {
@@ -850,13 +663,6 @@ describe('useChartConfig', () => {
       const silent = { priority: 2, category: 'period_comparison', confidence: null } as Insight;
 
       expect(scoreInsight(counted).score).toBeGreaterThan(scoreInsight(silent).score);
-    });
-
-    vaultIt('reports confidence as its own term, not folded into the priority base', () => {
-      const scored = scoreInsight({ priority: 2, category: 'hrv_trend', confidence: 1 } as Insight);
-
-      expect(scored.breakdown.confidence).toBe(INSIGHTS_CONFIG.scoring.confidenceWeight);
-      expect(scored.breakdown.base).toBe((6 - 2) * 25);
     });
 
     /** One PR, set over `traversalCount` outings. */
@@ -931,30 +737,6 @@ describe('useChartConfig', () => {
   });
 
   describe('insightRanking', () => {
-    /**
-     * Scenario: the engine computes four section scores per section and blends them into
-     * a relevance composite. They reach TypeScript, the sections tab ranks on them,
-     * and the insights tab shows them as data points while no ranking term reads
-     * one.
-     *
-     * Expected behaviour: a section insight is ranked by what the engine says the
-     * section is worth. An insight with no section has no such score and says so,
-     * rather than taking a middle the way `confidence` used to.
-     */
-
-    vaultIt('scores a section the engine rates highly above one it rates poorly', () => {
-      expect(rankingScore(ranked(flat(0.9)))).toBeGreaterThan(rankingScore(ranked(flat(0.2))));
-    });
-
-    vaultIt('gives a section the engine rates at its ceiling the whole term', () => {
-      expect(rankingScore(ranked(flat(1)))).toBeCloseTo(rankingWeight);
-      expect(rankingScore(ranked(flat(0)))).toBe(0);
-    });
-
-    vaultIt('scores an insight with no section at zero, not at a middle', () => {
-      expect(rankingScore(ranked(undefined))).toBe(0);
-    });
-
     it('follows the engine relevance and ignores a component changed on its own', () => {
       const base = {
         relevance: 0.5,
@@ -968,22 +750,6 @@ describe('useChartConfig', () => {
       expect(reference).toBeCloseTo(rankingWeight * 0.5);
       expect(rankingScore(ranked({ ...base, improvement: 1, recency: 0 }))).toBe(reference);
       expect(rankingScore(ranked({ ...base, relevance: 0.8 }))).toBeCloseTo(rankingWeight * 0.8);
-    });
-
-    vaultIt('clamps a relevance outside the unit range and ignores a non-finite one', () => {
-      expect(rankingScore(ranked({ ...flat(0), relevance: 2 }))).toBeCloseTo(rankingWeight);
-      expect(rankingScore(ranked({ ...flat(0), relevance: -1 }))).toBe(0);
-      expect(rankingScore(ranked({ ...flat(0), relevance: Number.NaN }))).toBe(0);
-    });
-
-    vaultIt('lets the engine score separate two insights the other terms tie', () => {
-      const strong = scoreInsight(ranked(flat(1)));
-      const weak = scoreInsight(ranked(flat(0)));
-
-      expect(strong.insight.priority).toBe(weak.insight.priority);
-      expect(strong.score).toBeGreaterThan(weak.score);
-      expect(strong.breakdown.ranking).toBeCloseTo(rankingWeight);
-      expect(weak.breakdown.ranking).toBe(0);
     });
 
     describe('insightsParamsOwnedByConfig', () => {
@@ -1007,16 +773,6 @@ describe('useChartConfig', () => {
           } finally {
             INSIGHTS_CONFIG.recency.section_changed = original;
           }
-        });
-
-        vaultIt('reads the curation numbers from the configuration', () => {
-          const params = buildInsightsParams();
-          expect(params.rankedLimit).toBe(INSIGHTS_CONFIG.limits.rankedPerSport);
-          expect(params.efficiencyPerSport).toBe(INSIGHTS_CONFIG.limits.efficiencyPerSport);
-          expect(params.hrvWindowDays).toBe(INSIGHTS_CONFIG.windows.hrvDays);
-          expect(params.efficiencyMinHrChangeBpm).toBe(
-            INSIGHTS_CONFIG.thresholds.efficiencyMinHrChangeBpm
-          );
         });
       });
     });

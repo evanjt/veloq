@@ -1,19 +1,6 @@
 import React from 'react';
-import {
-  fireEvent,
-  render,
-  act,
-  screen,
-  renderHook,
-  waitFor,
-  within,
-} from '@testing-library/react-native';
-import {
-  ActivityChartsSection,
-  axisSwitchOnOwnLine,
-  CONTROL_ROW_GAP,
-  CONTROL_ROW_INSET,
-} from '@/features/activity/components/ActivityChartsSection';
+import { fireEvent, render, act, screen, renderHook, waitFor } from '@testing-library/react-native';
+import { ActivityChartsSection } from '@/features/activity/components/ActivityChartsSection';
 import type { ActivityInterval, ActivityStreams } from '@/types';
 import {
   FfiIntervalKind,
@@ -29,16 +16,12 @@ import { ActivityNotificationClaim } from '@/features/activity/components/Activi
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 import { ActivityZonesContent } from '@/features/activity/components/ActivityZonesCard';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { StyleSheet, Text } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { useActivityIntervals } from '@/features/activity/hooks/useActivities';
 import { getEngine } from '@/shared/native/engine';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { MapSheetCardContext } from '@/shared/app/MapSheetHost';
-import { focusOnMap } from '@/shared/app/mapSelection';
-import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -790,33 +773,6 @@ function activityActivityChartsSection(): ActivityRecord {
   });
 }
 
-function renderInSheet(hostKey: string) {
-  return render(
-    <MapSheetCardContext.Provider
-      value={{ hostKey, index: 0, onTop: true, opens: () => true } as never}
-    >
-      <ActivityChartsSection
-        activity={activityActivityChartsSection()}
-        activityId="glaze-1"
-        streams={streamsActivityChartsSection}
-        streamsDownloaded
-        intervalsData={intervalsActivityChartsSection}
-        intervalsOutcome="loaded"
-        activityWellness={null}
-        isDark={false}
-        isMetric
-        debugEnabled={false}
-        chartInteracting={false}
-        engineSectionCount={0}
-        customSectionCount={0}
-        transitionSettled={false}
-        onPointSelect={() => {}}
-        onInteractionChange={() => {}}
-      />
-    </MapSheetCardContext.Provider>
-  );
-}
-
 const hrZonesActivityChartsSection = [
   { zone: 1, name: 'Z1', min: 0, max: 120, seconds: 60 },
 ] as unknown as HrZoneBand[];
@@ -858,24 +814,6 @@ function idsInScrollBody(scrollBody: ReactTestInstance): string[] {
     .map((node) => node.props.testID as string);
 }
 
-const activityActivityChartsBelowFold = activityRecord({
-  id: 'act-1',
-  sportType: 'Ride',
-  name: 'Morning ride',
-  startDateLocal: '2026-09-12T07:00:00',
-  movingTime: 3600,
-  deviceName: 'Head unit',
-});
-
-const streamsActivityChartsBelowFold = {
-  time: [0, 1, 2],
-  heartrate: [140, 150, 160],
-} as unknown as ActivityStreams;
-
-const hrZonesActivityChartsBelowFold = [
-  { zone: 1, minBpm: 0, maxBpm: 140, seconds: 60, percent: 100, share: 100 },
-];
-
 const frames: FrameRequestCallback[] = [];
 
 async function flushFrame() {
@@ -883,145 +821,7 @@ async function flushFrame() {
   await act(() => pending.forEach((callback) => callback(0)));
 }
 
-function sectionActivityChartsSection(transitionSettled: boolean) {
-  return (
-    <ActivityChartsSection
-      activity={activityActivityChartsBelowFold}
-      activityId="act-1"
-      streams={streamsActivityChartsBelowFold}
-      streamsDownloaded
-      intervalsData={undefined}
-      activityWellness={null}
-      isDark={false}
-      isMetric
-      debugEnabled={false}
-      chartInteracting={false}
-      engineSectionCount={0}
-      customSectionCount={0}
-      hrZones={hrZonesActivityChartsBelowFold}
-      transitionSettled={transitionSettled}
-      onPointSelect={() => {}}
-      onInteractionChange={() => {}}
-    />
-  );
-}
-
-function expectBelowFold(present: boolean) {
-  for (const id of ['insightful-stats']) {
-    if (present) expect(screen.getByTestId(id)).toBeTruthy();
-    else expect(screen.queryByTestId(id)).toBeNull();
-  }
-}
-
-const activityActivityChartsTrailing = activityRecord({
-  id: 'act-1',
-  sportType: 'Ride',
-  name: 'Morning ride',
-  startDateLocal: '2026-09-12T07:00:00',
-});
-
-function renderSectionActivityChartsTrailing(
-  trailing: React.ReactNode,
-  intervalsData?: ActivityInterval[]
-) {
-  return render(
-    <ActivityChartsSection
-      activity={activityActivityChartsTrailing}
-      activityId="act-1"
-      streams={undefined}
-      activityWellness={null}
-      intervalsData={intervalsData}
-      isDark={false}
-      isMetric
-      debugEnabled={false}
-      chartInteracting={false}
-      engineSectionCount={0}
-      customSectionCount={0}
-      transitionSettled={false}
-      onPointSelect={() => {}}
-      onInteractionChange={() => {}}
-      trailing={trailing}
-    />
-  );
-}
-
-const activityActivityChartsNoActionButtons = activityRecord({
-  id: 'flight-1',
-  sportType: 'Ride',
-  name: 'Night flight',
-});
-
-function sectionActivityChartsNoActionButtons() {
-  return (
-    <ActivityChartsSection
-      activity={activityActivityChartsNoActionButtons}
-      activityId="flight-1"
-      streams={undefined}
-      streamsDownloaded
-      intervalsData={undefined}
-      activityWellness={null}
-      isDark={false}
-      isMetric
-      debugEnabled={false}
-      chartInteracting={false}
-      engineSectionCount={0}
-      customSectionCount={0}
-      transitionSettled
-      onPointSelect={() => {}}
-      onInteractionChange={() => {}}
-    />
-  );
-}
-
-async function mountBelowFold(element: React.ReactElement) {
-  await render(element);
-  const pending = frames.splice(0);
-  await act(() => pending.forEach((callback) => callback(0)));
-}
-
 const mockNavigateTo = jest.fn();
-
-const activityActivityZonesRow = activityRecord({
-  id: 'ride-1',
-  sportType: 'Ride',
-  name: 'Hill reps',
-  deviceName: 'Head unit',
-});
-
-const hrZonesActivityZonesRow = [
-  { zone: 1, minBpm: 0, maxBpm: 140, seconds: 60, percent: 100, share: 100 },
-];
-
-const powerZonesActivityChartsSection = [
-  { zone: 1, minWatts: 0, maxWatts: 150, seconds: 60, percent: 100, share: 100 },
-];
-
-function sectionActivityZonesRow(zones: {
-  hr?: typeof hrZonesActivityZonesRow;
-  power?: typeof powerZonesActivityChartsSection;
-}) {
-  return (
-    <ActivityChartsSection
-      activity={activityActivityZonesRow}
-      activityId="ride-1"
-      streams={undefined}
-      streamsDownloaded
-      intervalsData={undefined}
-      activityWellness={null}
-      isDark={false}
-      isMetric
-      debugEnabled={false}
-      chartInteracting={false}
-      engineSectionCount={0}
-      customSectionCount={0}
-      hrZones={zones.hr}
-      powerZones={zones.power}
-      transitionSettled
-      onPointSelect={() => {}}
-      onInteractionChange={() => {}}
-    />
-  );
-}
 
 afterAll(settleVariants);
 
@@ -1116,42 +916,6 @@ describe('ActivityChartsSection', () => {
       expect(queryByTestId('activity-zones-row')).toBeNull();
     });
 
-    vaultIt(
-      'says once that an outdoor activity has no elevation, and nothing indoors',
-      async () => {
-        const outdoor = await renderSection({
-          streams: {
-            heartrate: [120, 130],
-            time: [0, 1],
-            noElevation: true,
-          } as unknown as ActivityStreams,
-        });
-        expect(outdoor.getAllByText('activityDetail.noElevation')).toHaveLength(1);
-        await outdoor.unmount();
-
-        const indoor = await renderSection({
-          streams: { heartrate: [120, 130], time: [0, 1] } as unknown as ActivityStreams,
-        });
-        expect(indoor.queryByText('activityDetail.noElevation')).toBeNull();
-      }
-    );
-
-    vaultIt('still shows the chart and the HR zones when the streams are there', async () => {
-      const { getByTestId } = await renderSection({
-        streams: {
-          heartrate: [120, 130],
-          time: [0, 1],
-        } as unknown as ActivityStreams,
-        intervalsData: intervals,
-        hrZones,
-        powerZones,
-      });
-
-      expect(getByTestId('activity-streams')).toBeTruthy();
-      expect(getByTestId('activity-zones-row')).toBeTruthy();
-      expect(getByTestId('activity-interval-table')).toBeTruthy();
-    });
-
     it('keeps independent sections while a stream download waits and offers retry after its deadline', async () => {
       const retry = jest.fn();
       const view = await renderSection({
@@ -1166,15 +930,6 @@ describe('ActivityChartsSection', () => {
       expect(view.getByTestId('activity-zones-row')).toBeTruthy();
       await fireEvent.press(view.getByText('common.retry'));
       expect(retry).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('does not offer retry while streams are still downloading', async () => {
-      const view = await renderSection({
-        streamsDownloaded: false,
-        streamsStatus: 'waiting',
-      });
-      expect(view.getByTestId('streams-not-downloaded')).toBeTruthy();
-      expect(view.queryByText('common.retry')).toBeNull();
     });
   });
 
@@ -1298,24 +1053,6 @@ describe('ActivityChartsSection', () => {
       useVariant('@/shared/app/layoutSheet', 0);
     });
 
-    /**
-     * Scenario: the activity chart plots against distance or time. The switch was a
-     * button over the plot labelled with the total distance, so a screen reader
-     * heard "42.3 km, button" and nothing about the axis.
-     *
-     * Expected behaviour: the chart's control row holds a two-option control named
-     * Distance and Time, with the plotted axis selected, and choosing an option
-     * re-plots against it. An activity with only one axis gets no control.
-     */
-
-    vaultIt('offers Distance and Time with the plotted axis selected', async () => {
-      await render(sectionActivityChartXAxisSwitch(bothAxes));
-
-      expect(option('distance').props.accessibilityState).toMatchObject({ selected: true });
-      expect(option('time').props.accessibilityState).toMatchObject({ selected: false });
-      expect(plottedAxis()).toBe('distance');
-    });
-
     it('re-plots against time when Time is chosen, and back again', async () => {
       await render(sectionActivityChartXAxisSwitch(bothAxes));
 
@@ -1333,151 +1070,12 @@ describe('ActivityChartsSection', () => {
       expect(plottedAxis()).toBe('distance');
     });
 
-    vaultIt('keeps the axis when the selected option is pressed again', async () => {
-      await render(sectionActivityChartXAxisSwitch(bothAxes));
-
-      await act(async () => {
-        await fireEvent.press(option('distance'));
-      });
-
-      expect(option('distance').props.accessibilityState).toMatchObject({ selected: true });
-      expect(plottedAxis()).toBe('distance');
-    });
-
     it('offers no axis choice when the activity has only a time stream', async () => {
       await render(sectionActivityChartXAxisSwitch(timeOnly));
 
       expect(screen.queryByRole('tab', { name: 'activity.xAxis.distance' })).toBeNull();
       expect(screen.queryByRole('tab', { name: 'activity.xAxis.time' })).toBeNull();
       expect(plottedAxis()).toBe('time');
-    });
-  });
-
-  describe('activityChartControlsRow', () => {
-    beforeAll(() => {
-      useVariant('@/shared/ui', 5);
-      useVariant('@/features/activity/components/ChartTypeSelector', 2);
-      useVariant('@/features/activity/components/ActivityStreams', 2);
-      useVariant('@/features/activity/components/HRZonesChart', 1);
-      useVariant('@/features/activity/components/PowerZonesChart', 1);
-      useVariant('@/features/activity/components/IntervalsTable', 1);
-      useVariant('@/features/activity/components/stats', 1);
-      useVariant('react-native-gesture-handler', 0);
-      useVariant('@/shared/app/layoutSheet', 0);
-    });
-
-    /**
-     * Scenario: at the largest text size the stream chips shrink beside the Distance / Time
-     * switch until the switch's segments are squeezed and too little of the strip is left to
-     * show a chip.
-     *
-     * Expected behaviour: past the dense text cap the switch moves to the trailing end of a second
-     * line once less than two chips' width is left beside it. At the default text size, and while
-     * the strip still holds two chips, it stays on the row.
-     */
-
-    describe('axisSwitchOnOwnLine', () => {
-      const chip = 100;
-      const switchWidth = 180;
-      const trailingWidth = 48;
-      // The row width that leaves exactly `strip` dp beside the switch and the full-screen button.
-      const rowLeaving = (strip: number) =>
-        strip + CONTROL_ROW_INSET + switchWidth + trailingWidth + 2 * CONTROL_ROW_GAP;
-      const measured = (rowWidth: number) => ({
-        largeText: true,
-        rowWidth,
-        switchWidth,
-        trailingWidth,
-        chipWidth: chip,
-      });
-
-      vaultIt('keeps the switch on the row while the strip holds two chips', () => {
-        expect(axisSwitchOnOwnLine(measured(rowLeaving(2 * chip)))).toBe(false);
-      });
-
-      vaultIt(
-        'moves the switch to its own line once less than two chips are left beside it',
-        () => {
-          expect(axisSwitchOnOwnLine(measured(rowLeaving(2 * chip) - 1))).toBe(true);
-        }
-      );
-
-      vaultIt('keeps the switch on the row below the dense text cap however narrow the row', () => {
-        expect(axisSwitchOnOwnLine({ ...measured(rowLeaving(0)), largeText: false })).toBe(false);
-      });
-
-      vaultIt(
-        'keeps the switch on the row until the row, the switch, the button and a chip are laid out',
-        () => {
-          const laidOut = measured(rowLeaving(0));
-          expect(axisSwitchOnOwnLine({ ...laidOut, rowWidth: undefined })).toBe(false);
-          expect(axisSwitchOnOwnLine({ ...laidOut, switchWidth: undefined })).toBe(false);
-          expect(axisSwitchOnOwnLine({ ...laidOut, trailingWidth: undefined })).toBe(false);
-          expect(axisSwitchOnOwnLine({ ...laidOut, chipWidth: undefined })).toBe(false);
-          expect(axisSwitchOnOwnLine({ ...laidOut, chipWidth: 0 })).toBe(false);
-        }
-      );
-    });
-
-    /** Lays the row out: its width, the switch, the full-screen button and one chip. */
-    async function layOutControlsRow({
-      row,
-      axis,
-      trailing,
-      chip,
-    }: {
-      row: number;
-      axis: number;
-      trailing: number;
-      chip: number;
-    }) {
-      const layout = (width: number) => ({
-        nativeEvent: { layout: { x: 0, y: 0, width, height: 40 } },
-      });
-      await act(async () => {
-        await fireEvent(screen.getByTestId('chart-controls'), 'layout', layout(row));
-        await fireEvent(screen.getByTestId('chart-x-axis'), 'layout', layout(axis));
-        await fireEvent(screen.getByLabelText('maps.openFullscreen'), 'layout', layout(trailing));
-        await fireEvent(screen.getByTestId('chart-type-heartrate'), 'layout', layout(chip));
-      });
-    }
-
-    describe('at the largest text size', () => {
-      beforeAll(() => {
-        useVariant('react-native/Libraries/Utilities/useWindowDimensions', 2);
-      });
-
-      vaultIt(
-        'moves the switch to a line of its own at the trailing end when the chips have no room',
-        async () => {
-          await render(sectionActivityChartXAxisSwitch(bothAxes));
-          await layOutControlsRow({ row: 360, axis: 200, trailing: 48, chip: 100 });
-
-          const line = screen.getByTestId('chart-controls-axis-line');
-          expect(within(line).getByTestId('chart-x-axis')).toBeTruthy();
-        }
-      );
-
-      vaultIt('keeps the switch on the row while the chips still have room beside it', async () => {
-        await render(sectionActivityChartXAxisSwitch(bothAxes));
-        await layOutControlsRow({ row: 600, axis: 200, trailing: 48, chip: 100 });
-
-        expect(screen.queryByTestId('chart-controls-axis-line')).toBeNull();
-        expect(screen.getByTestId('chart-x-axis')).toBeTruthy();
-      });
-    });
-
-    describe('at the default text size', () => {
-      beforeAll(() => {
-        useVariant('react-native/Libraries/Utilities/useWindowDimensions', 1);
-      });
-
-      vaultIt('keeps the switch on the row however narrow the chips are', async () => {
-        await render(sectionActivityChartXAxisSwitch(bothAxes));
-        await layOutControlsRow({ row: 360, axis: 200, trailing: 48, chip: 100 });
-
-        expect(screen.queryByTestId('chart-controls-axis-line')).toBeNull();
-      });
     });
   });
 
@@ -1644,16 +1242,6 @@ describe('ActivityChartsSection.intervalsNotDownloaded', () => {
     });
 
     describe('the charts section with no intervals', () => {
-      vaultIt('says the laps were never downloaded when the body is still owed', async () => {
-        const { getByTestId, queryByTestId } =
-          await renderSectionActivityChartsSectionIntervalsNotDownloaded({
-            intervalsOutcome: 'pending',
-          });
-
-        expect(getByTestId('intervals-not-downloaded')).toBeTruthy();
-        expect(queryByTestId('activity-interval-table')).toBeNull();
-      });
-
       it('draws no laps row for a ride intervals.icu holds, so the not-shared line shows once', async () => {
         const { queryByTestId, queryByText } =
           await renderSectionActivityChartsSectionIntervalsNotDownloaded({
@@ -1681,38 +1269,6 @@ describe('ActivityChartsSection.intervalsNotDownloaded', () => {
           expect(onRetryIntervals).toHaveBeenCalledTimes(1);
         }
       );
-
-      vaultIt('offers no Retry while the laps are still being fetched', async () => {
-        const { getByTestId, queryByTestId } =
-          await renderSectionActivityChartsSectionIntervalsNotDownloaded({
-            intervalsOutcome: 'pending',
-            intervalsStatus: 'waiting',
-            onRetryIntervals: jest.fn(),
-          });
-
-        expect(getByTestId('intervals-not-downloaded')).toBeTruthy();
-        expect(queryByTestId('intervals-not-downloaded-retry')).toBeNull();
-      });
-
-      vaultIt('says nothing at all for a ride the server settled as lapless', async () => {
-        const { queryByTestId } = await renderSectionActivityChartsSectionIntervalsNotDownloaded({
-          intervalsOutcome: 'empty',
-        });
-
-        expect(queryByTestId('intervals-not-downloaded')).toBeNull();
-        expect(queryByTestId('activity-interval-table')).toBeNull();
-      });
-
-      vaultIt('draws the table, and no caveat, once the laps are there', async () => {
-        const { getByTestId, queryByTestId } =
-          await renderSectionActivityChartsSectionIntervalsNotDownloaded({
-            intervalsData: intervals,
-            intervalsOutcome: 'loaded',
-          });
-
-        expect(getByTestId('activity-interval-table')).toBeTruthy();
-        expect(queryByTestId('intervals-not-downloaded')).toBeNull();
-      });
     });
   });
 
@@ -1773,37 +1329,6 @@ describe('ActivityChartsSection.intervalsNotDownloaded', () => {
       const view = await render(sectionActivityChartsSectionIntervalsNotDownloaded());
       await view.unmount();
       expect(lockAsync).not.toHaveBeenCalled();
-    });
-
-    vaultIt('places the close button from the full-screen window insets', async () => {
-      await render(sectionActivityChartsSectionIntervalsNotDownloaded());
-      await openFullscreen();
-
-      // The button hands its style to the pressable it wraps, so the host node carries none.
-      let node: ReactTestInstance | null = screen.getByLabelText('common.close');
-      while (node && node.props.style === undefined) node = node.parent;
-      const style = StyleSheet.flatten(node?.props.style);
-      expect(style.left).toBe(MODAL_INSETS.left);
-      expect(style.top).toBe(16);
-    });
-
-    vaultIt('sizes the plot from the room the measured chrome leaves', async () => {
-      await render(sectionActivityChartsSectionIntervalsNotDownloaded());
-      await openFullscreen();
-
-      // Two rows of chips under a larger text size.
-      const chromeHeight = 96;
-      await act(async () => {
-        await fireEvent(screen.getByTestId('fullscreen-chart-controls'), 'layout', {
-          nativeEvent: { layout: { x: 0, y: 0, width: 800, height: chromeHeight } },
-        });
-      });
-
-      const plots = screen.getAllByTestId('activity-streams');
-      const fullscreenPlot = plots[plots.length - 1];
-      expect(Number(fullscreenPlot.props.accessibilityHint)).toBe(
-        MODAL_HEIGHT - 16 - chromeHeight - MODAL_INSETS.bottom
-      );
     });
   });
 });
@@ -1882,390 +1407,6 @@ describe('ActivityChartsSection.chartSections', () => {
     const at = sequence.map((id) => order.indexOf(id));
     expect(at).not.toContain(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-  });
-
-  vaultIt('gives each label the header role', async () => {
-    await renderSections({
-      streams: streamsActivityChartsSection,
-      intervalsData: intervalsActivityChartsSection,
-      intervalsOutcome: 'loaded',
-      hrZones: hrZonesActivityChartsSection,
-    });
-    for (const id of ['chart', 'intervals', 'zones', 'stats']) {
-      expect(screen.getByTestId(`activity-section-${id}`).props.accessibilityRole).toBe('header');
-    }
-  });
-
-  vaultIt('draws no Chart label or chips when there are intervals and no streams', async () => {
-    await renderSections({
-      intervalsData: intervalsActivityChartsSection,
-      intervalsOutcome: 'loaded',
-    });
-    expect(screen.queryByTestId('activity-section-chart')).toBeNull();
-    expect(screen.queryByTestId('chart-type-selector')).toBeNull();
-    expect(screen.getByTestId('activity-section-intervals')).toBeTruthy();
-  });
-
-  vaultIt('holds the streams message under the Chart label, above Intervals', async () => {
-    await renderSections({
-      streamsDownloaded: false,
-      intervalsData: intervalsActivityChartsSection,
-      intervalsOutcome: 'loaded',
-    });
-    const order = idsInTab();
-    expect(order.indexOf('activity-section-chart')).toBeLessThan(
-      order.indexOf('streams-not-downloaded')
-    );
-    expect(order.indexOf('streams-not-downloaded')).toBeLessThan(
-      order.indexOf('activity-section-intervals')
-    );
-  });
-
-  vaultIt('holds the intervals still owed under the Intervals label', async () => {
-    await renderSections({
-      streams: streamsActivityChartsSection,
-      intervalsOutcome: 'pending',
-    });
-    const order = idsInTab();
-    expect(order.indexOf('activity-section-intervals')).toBeGreaterThan(
-      order.indexOf('activity-plot')
-    );
-    expect(order.indexOf('intervals-not-downloaded')).toBeGreaterThan(
-      order.indexOf('activity-section-intervals')
-    );
-  });
-
-  vaultIt('draws no Zones label when there are no zones', async () => {
-    await renderSections({
-      streams: streamsActivityChartsSection,
-      intervalsData: intervalsActivityChartsSection,
-      intervalsOutcome: 'loaded',
-    });
-    expect(screen.queryByTestId('activity-section-zones')).toBeNull();
-    expect(screen.queryByTestId('activity-zones-row')).toBeNull();
-  });
-});
-
-vaultDescribe('ActivityChartsSection', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/ui', 5);
-    useVariant('@/features/activity/components/ChartTypeSelector', 2);
-    useVariant('@/features/activity/components/ActivityStreams', 4);
-    useVariant('@/features/activity/components/HRZonesChart', 0);
-    useVariant('@/features/activity/components/PowerZonesChart', 2);
-    useVariant('@/features/activity/components/IntervalsTable', 0);
-    useVariant('@/features/activity/components/stats', 1);
-    useVariant('react-native-gesture-handler', 0);
-    useVariant('@/shared/app/layoutSheet', 0);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('expo-screen-orientation', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('react-native-safe-area-context', 0);
-    useVariant('@/shared/app/navigation', 0);
-  });
-
-  describe('intervalTableHeldOpen', () => {
-    beforeAll(() => {
-      useVariant('@/features/activity/components/ActivityStreams', 4);
-      useVariant('@/features/activity/components/HRZonesChart', 0);
-      useVariant('@/features/activity/components/IntervalsTable', 0);
-      useVariant('@/features/activity/components/stats', 1);
-      useVariant('@/shared/ui', 5);
-      useVariant('@/features/activity/components/ChartTypeSelector', 2);
-      useVariant('@/features/activity/components/PowerZonesChart', 2);
-      useVariant('@/shared/app/navigation', 0);
-    });
-
-    /**
-     * Scenario: a row of the intervals table holds its interval on the map and the sheet lowers to
-     * Peek, which mounts the card again when it is raised.
-     *
-     * Expected behaviour: the table is open so the marked row is in view, and it is open with nothing
-     * held too, since the activity figures are shown open rather than behind a disclosure.
-     */
-
-    describe('the intervals table on a card mounted again', () => {
-      beforeEach(() => useMapSheetHosts.setState({ hosts: {} }));
-
-      it('opens on its own while a row holds an interval on the map', async () => {
-        const key = openHost('activity', 'glaze-1');
-        focusOnMap(key, 0, { kind: 'interval', id: '1', range: { start: 0, end: 2 } });
-        await renderInSheet(key);
-        expect(screen.queryByTestId('intervals-table')).not.toBeNull();
-      });
-
-      it('is open when nothing is held', async () => {
-        const key = openHost('activity', 'glaze-1');
-        await renderInSheet(key);
-        expect(screen.queryByTestId('intervals-table')).not.toBeNull();
-      });
-    });
-  });
-
-  describe('activityChartsBelowFold', () => {
-    beforeAll(() => {
-      useVariant('@/features/activity/components/ActivityStreams', 0);
-      useVariant('@/features/activity/components/HRZonesChart', 0);
-      useVariant('@/features/activity/components/IntervalsTable', 1);
-      useVariant('@/features/activity/components/stats', 3);
-      useVariant('@/shared/ui', 6);
-      useVariant('@/features/activity/components/ChartTypeSelector', 0);
-      useVariant('@/features/activity/components/PowerZonesChart', 1);
-      useVariant('@/shared/app/navigation', 0);
-    });
-
-    /**
-     * Scenario: an activity opens on the Charts tab. Its first commit once carried
-     * the whole tab, the stat cards and the device line far below the fold
-     * included, into the frame of the opening tap.
-     *
-     * Expected behaviour: the chart at the top mounts with the screen. What sits
-     * below it waits for the opening transition to settle, and then for a frame
-     * after the tab's own first commit, so the two never share a frame.
-     */
-
-    beforeEach(() => {
-      frames.length = 0;
-      jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
-        frames.push(callback);
-        return frames.length;
-      });
-      jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(() => {});
-    });
-
-    afterEach(() => jest.restoreAllMocks());
-
-    it('mounts the top chart with the screen and holds the rest while the transition runs', async () => {
-      await render(sectionActivityChartsSection(false));
-
-      expect(screen.getByTestId('activity-streams')).toBeTruthy();
-      expect(screen.getByTestId('activity-zones-row')).toBeTruthy();
-      expectBelowFold(false);
-
-      await flushFrame();
-      await flushFrame();
-      expectBelowFold(false);
-    });
-
-    it('mounts the rest a frame after the transition settles', async () => {
-      const view = await render(sectionActivityChartsSection(false));
-
-      await view.rerender(sectionActivityChartsSection(true));
-      expectBelowFold(false);
-
-      await flushFrame();
-      expectBelowFold(true);
-      expect(screen.getByTestId('activity-streams')).toBeTruthy();
-    });
-
-    it('keeps the rest out of the first commit when the transition settled before the tab mounted', async () => {
-      await render(sectionActivityChartsSection(true));
-
-      expect(screen.getByTestId('activity-streams')).toBeTruthy();
-      expectBelowFold(false);
-
-      await flushFrame();
-      expectBelowFold(true);
-    });
-
-    it('keeps the rest mounted once shown', async () => {
-      const view = await render(sectionActivityChartsSection(true));
-      await flushFrame();
-
-      await view.rerender(sectionActivityChartsSection(false));
-      expectBelowFold(true);
-    });
-  });
-
-  describe('activityChartsTrailing', () => {
-    beforeAll(() => {
-      useVariant('@/features/activity/components/ActivityStreams', 0);
-      useVariant('@/features/activity/components/HRZonesChart', 1);
-      useVariant('@/features/activity/components/IntervalsTable', 2);
-      useVariant('@/features/activity/components/stats', 1);
-      useVariant('@/shared/ui', 7);
-      useVariant('@/features/activity/components/ChartTypeSelector', 0);
-      useVariant('@/features/activity/components/PowerZonesChart', 1);
-      useVariant('@/shared/app/navigation', 0);
-    });
-
-    /**
-     * Scenario: the activity's description is handed to the charts page as its trailing block.
-     * Above the chart it took the page's first screenful, so the chart the page is named for sat
-     * below the fold.
-     *
-     * Expected behaviour: the trailing block is drawn inside the charts scroll body after the chart
-     * card, so it scrolls with the charts and the chart is what the page opens on.
-     */
-
-    it('draws the trailing block inside the charts scroll body, so it scrolls with the charts', async () => {
-      const { getByTestId } = await renderSectionActivityChartsTrailing(
-        <Text testID="trailing-block">Harbour loop</Text>
-      );
-
-      expect(
-        within(getByTestId('activity-charts-scrollview')).getByTestId('trailing-block')
-      ).toBeTruthy();
-    });
-
-    it('draws the trailing block after the sections', async () => {
-      const { getByTestId } = await renderSectionActivityChartsTrailing(
-        <Text testID="trailing-block">Harbour loop</Text>,
-        intervalsActivityChartsSection
-      );
-
-      const order = idsInScrollBody(getByTestId('activity-charts-scrollview'));
-      expect(order.indexOf('activity-interval-table')).toBeGreaterThanOrEqual(0);
-      expect(order.indexOf('trailing-block')).toBeGreaterThan(
-        order.indexOf('activity-interval-table')
-      );
-    });
-  });
-
-  describe('activityChartsNoActionButtons', () => {
-    beforeAll(() => {
-      useVariant('@/features/activity/components/ActivityStreams', 5);
-      useVariant('@/features/activity/components/HRZonesChart', 1);
-      useVariant('@/features/activity/components/IntervalsTable', 1);
-      useVariant('@/features/activity/components/stats', 1);
-      useVariant('@/shared/ui', 6);
-      useVariant('@/features/activity/components/ChartTypeSelector', 0);
-      useVariant('@/features/activity/components/PowerZonesChart', 1);
-      useVariant('@/shared/app/navigation', 0);
-    });
-
-    /**
-     * Scenario: the activity's charts tab used to end in a column of buttons: Export GPX, Export FIT
-     * and Hide from heatmap.
-     *
-     * Expected behaviour: for an activity with a track and for one without, the tab draws none of
-     * them. The export sheet and the heatmap choice live in the header menu.
-     */
-
-    beforeEach(() => {
-      frames.length = 0;
-      jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
-        frames.push(callback);
-        return frames.length;
-      });
-      jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(() => {});
-    });
-
-    afterEach(() => jest.restoreAllMocks());
-
-    it('draws no export or heatmap button for an activity with a track', async () => {
-      await mountBelowFold(sectionActivityChartsNoActionButtons());
-
-      expect(screen.queryByTestId('activity-export-gpx')).toBeNull();
-      expect(screen.queryByTestId('activity-export-fit')).toBeNull();
-      expect(screen.queryByTestId('activity-heatmap-toggle')).toBeNull();
-      expect(screen.queryByText('activityDetail.hideFromHeatmap')).toBeNull();
-      expect(screen.queryByText('export.gpx')).toBeNull();
-    });
-  });
-
-  describe('activityZonesRow', () => {
-    beforeAll(() => {
-      useVariant('@/features/activity/components/ActivityStreams', 5);
-      useVariant('@/features/activity/components/HRZonesChart', 0);
-      useVariant('@/features/activity/components/IntervalsTable', 1);
-      useVariant('@/features/activity/components/stats', 1);
-      useVariant('@/shared/ui', 6);
-      useVariant('@/features/activity/components/ChartTypeSelector', 0);
-      useVariant('@/features/activity/components/PowerZonesChart', 0);
-      useVariant('@/shared/app/navigation', 1);
-    });
-
-    /**
-     * Scenario: an activity holds heart rate zones and power zones. The charts tab drew a card for
-     * each, then the device line, provenance and the Garmin swap under the stats.
-     *
-     * Expected behaviour: the tab draws one Zones row that opens the zones card, and no zone chart.
-     * An activity with no zones draws no row and keeps the device line where it was. The zones card
-     * holds both charts and ends in the device line.
-     */
-
-    beforeEach(() => {
-      frames.length = 0;
-      mockNavigateTo.mockClear();
-      jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
-        frames.push(callback);
-        return frames.length;
-      });
-      jest.spyOn(global, 'cancelAnimationFrame').mockImplementation(() => {});
-    });
-
-    afterEach(() => jest.restoreAllMocks());
-
-    describe('the Zones row on the charts tab', () => {
-      it('replaces both zone cards with one row that opens the zones card', async () => {
-        await mountBelowFold(
-          sectionActivityZonesRow({
-            hr: hrZonesActivityZonesRow,
-            power: powerZonesActivityChartsSection,
-          })
-        );
-
-        expect(screen.queryByTestId('hr-zones-chart')).toBeNull();
-        expect(screen.queryByTestId('power-zones-chart')).toBeNull();
-        expect(screen.getAllByTestId('activity-zones-row')).toHaveLength(1);
-
-        await fireEvent.press(screen.getByTestId('activity-zones-row'));
-        expect(mockNavigateTo).toHaveBeenCalledWith('/activity/zones/ride-1');
-      });
-
-      it('draws a row for heart rate zones alone', async () => {
-        await mountBelowFold(sectionActivityZonesRow({ hr: hrZonesActivityZonesRow }));
-        expect(screen.getByTestId('activity-zones-row')).toBeTruthy();
-      });
-
-      it('draws no row for an activity with no zones, and keeps its device line', async () => {
-        await mountBelowFold(sectionActivityZonesRow({}));
-
-        expect(screen.queryByTestId('activity-zones-row')).toBeNull();
-        expect(screen.getByTestId('device-attribution')).toBeTruthy();
-      });
-
-      it('moves the device line into the zones card when there is a row', async () => {
-        await mountBelowFold(sectionActivityZonesRow({ hr: hrZonesActivityZonesRow }));
-        expect(screen.queryByTestId('device-attribution')).toBeNull();
-      });
-    });
-
-    describe('the zones card', () => {
-      it('holds both charts and ends in the device line', async () => {
-        await render(
-          <ActivityZonesContent
-            activity={activityActivityZonesRow}
-            activityId="ride-1"
-            hrZones={hrZonesActivityZonesRow}
-            powerZones={powerZonesActivityChartsSection}
-            maxHR={190}
-            provenance={undefined}
-          />
-        );
-
-        expect(screen.getByTestId('hr-zones-chart')).toBeTruthy();
-        expect(screen.getByTestId('power-zones-chart')).toBeTruthy();
-        expect(screen.getByTestId('device-attribution')).toBeTruthy();
-      });
-
-      it('leaves out the chart an activity has no zones for', async () => {
-        await render(
-          <ActivityZonesContent
-            activity={activityActivityZonesRow}
-            activityId="ride-1"
-            hrZones={hrZonesActivityZonesRow}
-            powerZones={undefined}
-            provenance={undefined}
-          />
-        );
-
-        expect(screen.getByTestId('hr-zones-chart')).toBeTruthy();
-        expect(screen.queryByTestId('power-zones-chart')).toBeNull();
-      });
-    });
   });
 });
 

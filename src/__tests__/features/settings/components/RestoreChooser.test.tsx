@@ -1,6 +1,5 @@
-import React from 'react';
 import { Platform } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import { RestoreChooser } from '@/features/settings/components/RestoreChooser';
 import { BackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
@@ -11,7 +10,6 @@ import { inform } from '@/shared/ui/dialog';
 const mockSignIn = jest.fn<Promise<string | null>, []>();
 const mockList = jest.fn();
 const mockRestore = jest.fn();
-let mockFinishRestore: () => void = () => {};
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/ui/dialog', () => ({
@@ -94,12 +92,7 @@ describe('restore entry labels', () => {
     onPlatform('android');
     mockSignIn.mockResolvedValue('rider@example.org');
     mockList.mockResolvedValue([EVENING, DAWN]);
-    mockRestore.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          mockFinishRestore = () => resolve({ title: 'done', message: 'restored' });
-        })
-    );
+    mockRestore.mockImplementation(() => new Promise((_resolve) => {}));
   });
 
   async function listDrive() {
@@ -120,27 +113,6 @@ describe('restore entry labels', () => {
     expect(evening).toContain('2.5 MB');
     expect(screen.getByText(new RegExp(formatDateTime(DAWN.timestamp)))).toBeTruthy();
     expect(screen.getByText(new RegExp(formatDateTime(EVENING.timestamp)))).toBeTruthy();
-  });
-
-  vaultIt('marks only the entry being restored busy while the restore runs', async () => {
-    await listDrive();
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId(entryId(DAWN.id)));
-    });
-
-    expect(screen.getByTestId(entryId(DAWN.id)).props.accessibilityState).toMatchObject({
-      busy: true,
-    });
-    expect(screen.getByTestId(entryId(EVENING.id)).props.accessibilityState?.busy).toBeFalsy();
-    expect(screen.getByTestId(entryId(EVENING.id)).props.accessibilityState).toMatchObject({
-      disabled: true,
-    });
-
-    await act(async () => {
-      mockFinishRestore();
-    });
-    expect(screen.getByTestId(entryId(DAWN.id)).props.accessibilityState?.busy).toBeFalsy();
   });
 });
 
@@ -194,12 +166,6 @@ describe('restoring from Google Drive', () => {
     expect(mockList).not.toHaveBeenCalled();
     expect(screen.queryByTestId('restore-chooser-none')).toBeNull();
   });
-
-  vaultIt('offers no Google Drive choice on iOS', async () => {
-    onPlatform('ios');
-    await render(<RestoreChooser />);
-    expect(screen.queryByTestId('restore-chooser-google-drive')).toBeNull();
-  });
 });
 
 /**
@@ -237,16 +203,6 @@ describe('restoring from iCloud Drive', () => {
     expect(mockRestore.mock.calls[0][1].id).toBe(OLDER);
   });
 
-  vaultIt('says so when the folder holds no backup', async () => {
-    onPlatform('ios');
-    mockList.mockResolvedValue([]);
-
-    await render(<RestoreChooser />);
-    await fireEvent.press(screen.getByTestId('restore-chooser-icloud'));
-
-    await waitFor(() => expect(screen.getByTestId('restore-chooser-icloud-none')).toBeTruthy());
-  });
-
   it('tells an iPhone signed out of iCloud why nothing lists', async () => {
     onPlatform('ios');
     mockList.mockRejectedValue(
@@ -259,19 +215,5 @@ describe('restoring from iCloud Drive', () => {
     await waitFor(() => expect(inform).toHaveBeenCalledTimes(1));
     expect(jest.mocked(inform).mock.calls[0][0].message).toMatch(/iCloud/);
     expect(screen.queryByTestId('restore-chooser-icloud-none')).toBeNull();
-  });
-
-  vaultIt('names no device backup beside iCloud Drive on iPhone', async () => {
-    onPlatform('ios');
-    await render(<RestoreChooser />);
-
-    expect(screen.getByTestId('restore-chooser-icloud')).toBeTruthy();
-    expect(screen.queryByTestId('restore-chooser-device-backup')).toBeNull();
-  });
-
-  vaultIt('offers no iCloud choice on Android', async () => {
-    onPlatform('android');
-    await render(<RestoreChooser />);
-    expect(screen.queryByTestId('restore-chooser-icloud')).toBeNull();
   });
 });

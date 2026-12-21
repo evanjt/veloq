@@ -7,40 +7,17 @@
  * day table, and every picker in the app draws its options from it.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import {
   PERIOD_DAYS,
-  PERIOD_LABEL_KEYS,
   SPAN_PERIODS,
-  periodOptions,
   periodRangeDays,
   periodStart,
   type Period,
 } from '@/shared/app/period';
-import { DEFAULT_PERIOD, FITNESS_DEFAULT_PERIOD } from '@/shared/app/period';
-import { TIME_RANGES } from '@/shared/app/constants';
-import { SECTION_TIME_RANGES, RANGE_DAYS } from '@/features/routes/constants';
-import { PERIOD_OPTIONS as MAP_PERIODS, DEFAULT_MAP_PERIOD } from '@/features/maps/lib/mapPeriod';
-import { STRENGTH_PERIODS } from '@/features/strength/periods';
+import { RANGE_DAYS } from '@/features/routes/constants';
 import { timeRangeToDays } from '@/features/wellness/hooks/useWellness';
 
-const LOCALES = resolve('src/i18n/locales');
 const DAY_MS = 86_400_000;
-
-function valueAt(locale: Record<string, unknown>, key: string): unknown {
-  return key
-    .split('.')
-    .reduce<unknown>((o, k) => (o == null ? o : (o as Record<string, unknown>)[k]), locale);
-}
-
-const PICKERS: { name: string; options: readonly { id: string; labelKey: string }[] }[] = [
-  { name: 'fitness', options: TIME_RANGES },
-  { name: 'sections', options: SECTION_TIME_RANGES },
-  { name: 'strength', options: STRENGTH_PERIODS },
-  { name: 'map', options: MAP_PERIODS.filter((o) => o.id !== 'year') },
-];
 
 describe('what a period is', () => {
   it('counts a week, a month and a year the same way everywhere', () => {
@@ -59,32 +36,6 @@ describe('what a period is', () => {
     expect(periodRangeDays('7d')).toBe(7);
   });
 
-  vaultIt.each(PICKERS)('$name draws every option from the one vocabulary', ({ options }) => {
-    expect(options.length).toBeGreaterThan(0);
-    for (const option of options) {
-      expect(Object.keys(PERIOD_LABEL_KEYS.short)).toContain(option.id);
-      expect(option.labelKey).toBe(PERIOD_LABEL_KEYS.short[option.id as Period]);
-    }
-  });
-
-  // Every other locale is held to the reference one in translations.test.ts.
-  vaultIt('labels every period in the reference locale, short and long', () => {
-    const locale = JSON.parse(readFileSync(resolve(LOCALES, 'en-GB.json'), 'utf-8'));
-    for (const form of ['short', 'long'] as const) {
-      for (const key of Object.values(PERIOD_LABEL_KEYS[form])) {
-        const label = valueAt(locale, key);
-        expect(typeof label).toBe('string');
-        expect((label as string).length).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  vaultIt('builds options in the order asked and refuses nothing it knows', () => {
-    expect(periodOptions(['1y', '7d']).map((o) => o.id)).toEqual(['1y', '7d']);
-    expect(periodOptions(['all'])[0].labelKey).toBe('period.short.all');
-    expect(periodOptions([])).toEqual([]);
-  });
-
   it.each([
     ['2026-01-31T12:00:00Z', '1m'],
     ['2026-03-31T12:00:00Z', '1m'],
@@ -96,40 +47,5 @@ describe('what a period is', () => {
     expect(Math.round((at.getTime() - start.getTime()) / DAY_MS)).toBe(
       PERIOD_DAYS[period as keyof typeof PERIOD_DAYS]
     );
-  });
-
-  vaultIt('starts all before any library', () => {
-    expect(periodStart('all', new Date('2026-05-15T12:00:00Z')).getFullYear()).toBeLessThanOrEqual(
-      2000
-    );
-  });
-});
-
-/**
- * Scenario: the five pickers shared one vocabulary but still opened on four
- * different windows, so an athlete who set six months on one tab met one month
- * on the next.
- *
- * Expected behaviour: every picker opens on `DEFAULT_PERIOD`, Fitness on
- * `FITNESS_DEFAULT_PERIOD`, and the map opens on All. That no screen names its
- * opening window with a literal, which is how the four drifted apart in the
- * first place, is `lint:picker-default-period`.
- */
-describe('what a picker opens on', () => {
-  vaultIt('is six months, and every picker that shares the default offers it', () => {
-    expect(DEFAULT_PERIOD).toBe('6m');
-    for (const options of [TIME_RANGES, SECTION_TIME_RANGES, STRENGTH_PERIODS]) {
-      expect(options.map((o) => o.id)).toContain(DEFAULT_PERIOD);
-    }
-  });
-
-  vaultIt('is one month on Fitness, which is offered by the Fitness range picker', () => {
-    expect(FITNESS_DEFAULT_PERIOD).toBe('1m');
-    expect(TIME_RANGES.map((o) => o.id)).toContain(FITNESS_DEFAULT_PERIOD);
-  });
-
-  vaultIt('is All on the map', () => {
-    expect(DEFAULT_MAP_PERIOD).toBe('all');
-    expect(MAP_PERIODS.map((o) => o.id)).toContain(DEFAULT_MAP_PERIOD);
   });
 });

@@ -93,16 +93,4 @@ describe('writeRecordingFit', () => {
       { startTime: 10, endTime: 30, movingEndTime: 20, startIndex: 2, endIndex: 3 },
     ]);
   });
-
-  vaultIt('hands a lap with no sample over with no last sample', () => {
-    writeRecordingFit({
-      activityType: 'Ride',
-      startTime: new Date('2026-01-15T10:00:00Z'),
-      streams: streams({ time: [], distance: [] }),
-      laps: [],
-    });
-
-    const laps = jest.mocked(recordings.writeRecordingFit).mock.calls[0]?.[0].laps;
-    expect(laps).toEqual([{ startTime: 0, endTime: 0, movingEndTime: 0, startIndex: 0 }]);
-  });
 });

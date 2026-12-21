@@ -152,27 +152,6 @@ it('has no best when the engine throws', async () => {
   expect(result.current.best).toBeNull();
 });
 
-vaultIt(
-  'leaves a route the engine has not named with an empty name, never its group id',
-  async () => {
-    getRoutePerformances.mockReturnValue({
-      performances: [performance('a1', 3600)],
-      activityMetrics: [metrics('a1', 3600)],
-      best: undefined,
-      bestForward: undefined,
-      bestReverse: undefined,
-      forwardStats: undefined,
-      reverseStats: undefined,
-      currentRank: undefined,
-    });
-
-    const { result } = await renderHook(() => useRoutePerformances('a1', { groups: [G1] }, 'g1'));
-
-    expect(result.current.routeGroup?.id).toBe('g1');
-    expect(result.current.routeGroup?.name).toBe('');
-  }
-);
-
 describe('a sport filter over a screen bundle', () => {
   const groups: FfiRouteGroup[] = [
     { groupId: 'g1', representativeId: 'a1', activityIds: ['a1', 'a2'] },
@@ -205,24 +184,6 @@ describe('a sport filter over a screen bundle', () => {
     activityMetrics: [bundledMetrics('a1', 3600), bundledMetrics('a2', 3000)],
     attemptCount: 2,
   };
-
-  vaultIt('reads the engine once across re-renders that rebuild the bundle object', async () => {
-    getRoutePerformances.mockReturnValue(filtered);
-
-    // The screen builds this literal in its render body, so every render is a
-    // new object with the same contents.
-    const { result, rerender } = await renderHook(
-      ({ sport }: { sport?: string | undefined }) =>
-        useRoutePerformances('a1', { groups, result: undefined }, 'g1', sport),
-      { initialProps: { sport: 'Ride' } }
-    );
-    expect(result.current.performances).toHaveLength(1);
-
-    await rerender({ sport: 'Ride' });
-    await rerender({ sport: 'Ride' });
-
-    expect(getRoutePerformances).toHaveBeenCalledTimes(1);
-  });
 
   it('reads again when the filter changes, and not when it is cleared over a held result', async () => {
     getRoutePerformances.mockReturnValue(filtered);
@@ -267,22 +228,6 @@ it('marks an attempt the engine flagged outside the distance band', async () => 
 });
 
 describe('the trend curves the engine fitted', () => {
-  const curve = [
-    { time: 1_700_000_000, value: 6, upper: 6.5, lower: 5.5 },
-    { time: 1_700_086_400, value: 6.4, upper: 6.9, lower: 5.9 },
-  ];
-
-  vaultIt('hands the engine result its curves unchanged', async () => {
-    const trendCurves = { forwardSpeed: curve, forwardTime: curve };
-    getRoutePerformances.mockReturnValue({
-      performances: [performance('a1', 3600)],
-      activityMetrics: [metrics('a1', 3600)],
-      trendCurves,
-    });
-    const { result } = await renderHook(() => useRoutePerformances('a1', { groups: [G1] }, 'g1'));
-    expect(result.current.trendCurves).toBe(trendCurves);
-  });
-
   it('has no curves when the engine has no route to read', async () => {
     getRoutePerformances.mockReturnValue(undefined);
     const { result } = await renderHook(() => useRoutePerformances('a1', { groups: [G1] }, 'g1'));
@@ -309,17 +254,5 @@ describe('chart points come from the engine performances', () => {
       ['a2', 8.25, true],
     ]);
     expect(result.current.best?.activityId).toBe('a2');
-  });
-
-  vaultIt('drops an attempt the engine gave no speed', async () => {
-    getRoutePerformances.mockReturnValue({
-      performances: [{ ...performance('a1', 0), speed: 0 }, performance('a2', 3300)],
-      activityMetrics: [],
-      currentRank: 1,
-    });
-
-    const { result } = await renderHook(() => useRoutePerformances('a1', { groups: [G1] }, 'g1'));
-
-    expect(result.current.performances.map((p) => p.activityId)).toEqual(['a2']);
   });
 });

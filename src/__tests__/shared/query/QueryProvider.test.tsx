@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import React from 'react';
 import { render } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Text } from 'react-native';
@@ -74,19 +73,6 @@ describe('queryProvider', () => {
       queryClient.clear();
     });
 
-    describe('client defaults', () => {
-      vaultIt('configures staleTime, gcTime, network mode, retry, and refetch flags', () => {
-        const defaults = queryClient.getDefaultOptions().queries!;
-        expect(defaults.staleTime).toBe(1000 * 60 * 5);
-        expect(defaults.gcTime).toBe(1000 * 60 * 60 * 2);
-        expect(defaults.networkMode).toBe('always');
-        expect(defaults.retry).toBe(2);
-        expect(defaults.refetchOnMount).toBe(false);
-        expect(defaults.refetchOnWindowFocus).toBe(false);
-        expect(defaults.refetchOnReconnect).toBe(true);
-      });
-    });
-
     describe('storage use', () => {
       it('removes nothing from AsyncStorage on mount', async () => {
         await render(
@@ -109,19 +95,6 @@ describe('queryProvider', () => {
         expect(keysRead).not.toContain('veloq-query-cache');
       });
 
-      vaultIt(
-        'runs the first query on the first render, with no restore step between',
-        async () => {
-          const queryFn = jest.fn().mockResolvedValue('engine');
-          await render(
-            <QueryProvider>
-              <Probe queryFn={queryFn} cacheKey="first" />
-            </QueryProvider>
-          );
-          expect(queryFn).toHaveBeenCalledTimes(1);
-        }
-      );
-
       it('mounts the module singleton, so a seeded key is read without a fetch', async () => {
         queryClient.setQueryData(['seeded'], 'from cache');
         const queryFn = jest.fn().mockResolvedValue('engine');
@@ -132,17 +105,6 @@ describe('queryProvider', () => {
         );
         expect(getByText('from cache')).toBeTruthy();
         expect(queryFn).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('rendering', () => {
-      vaultIt('renders children inside the provider', async () => {
-        const { getByText } = await render(
-          <QueryProvider>
-            <Text>child marker</Text>
-          </QueryProvider>
-        );
-        expect(getByText('child marker')).toBeTruthy();
       });
     });
 

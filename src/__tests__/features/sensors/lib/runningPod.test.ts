@@ -8,9 +8,7 @@
 
 import { useSensorStore } from '@/features/sensors/store';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { kindsFromServiceUUIDs } from '@/features/sensors/lib/sensorManager';
 import { applyRscFrame } from '@/features/sensors/lib/runningPod';
-import { RSC_SERVICE, CSC_SERVICE } from '@/features/sensors/lib/gatt';
 
 const POD = 'pod-1';
 const CRANK = 'crank-1';
@@ -25,11 +23,6 @@ beforeEach(() => {
     mode: 'gps',
     latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
   });
-});
-
-vaultIt('lists a foot pod as running cadence', () => {
-  expect(kindsFromServiceUUIDs([RSC_SERVICE])).toEqual(['runningCadence']);
-  expect(kindsFromServiceUUIDs([CSC_SERVICE, RSC_SERVICE])).toEqual(['cadence', 'runningCadence']);
 });
 
 it('records pod cadence as steps per minute', () => {

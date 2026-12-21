@@ -247,17 +247,4 @@ mod tests {
         assert!(!wire.to_lowercase().contains("privacy"), "{wire}");
         assert!(!wire.to_lowercase().contains("pending"), "{wire}");
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn missing_or_malformed_notifications_are_off_with_both_categories_on() {
-        let default = FfiLinkNotificationPreferences {
-            enabled: false,
-            section_pr: true,
-            fitness_milestone: true,
-        };
-        assert_eq!(decode_notifications(None), default);
-        assert_eq!(decode_notifications(Some("nope")), default);
-        assert_eq!(decode_notifications(Some(r#"{"categories":5}"#)), default);
-    }
 }

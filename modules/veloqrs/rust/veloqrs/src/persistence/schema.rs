@@ -19,7 +19,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 189;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 191;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -217,6 +217,8 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261220_162948_climb_bests_family.sql"),
     include_str!("../migrations/m20261220_172853_lap_backfill_owed.sql"),
     include_str!("../migrations/m20261220_172854_rank_measure_orphans.sql"),
+    include_str!("../migrations/m20261221_021500_import_entry_listed_name.sql"),
+    include_str!("../migrations/m20261221_022244_import_wellness_days.sql"),
 ];
 
 const _: () = assert!(
@@ -245,6 +247,44 @@ const HEATMAP_TOTAL_VERSION: i32 = 137;
 /// device recorded. A library from before it holds tracks on the corrected
 /// series, each owed an ask for the recorded one.
 const RECORDED_ELEVATION_VERSION: i32 = 159;
+
+/// A hook the schema pass runs for a file stamped below `before`, once the
+/// migrations have run. It belongs to the step that reaches `before`: a file
+/// walked one migration at a time meets it there.
+pub struct VersionedHook {
+    pub name: &'static str,
+    pub before: i32,
+    pub run: fn(&Connection) -> SqlResult<()>,
+}
+
+/// The versioned hooks in the order the pass runs them.
+///
+/// The calendar rows are a cache of `activity_metrics`. Before their version
+/// they shaded a day by its longest session and held no total, and a file at
+/// 40 or 41 whose migrations had already run never had the rebuild migration
+/// 042 makes, so every older file is rebuilt.
+pub const VERSIONED_HOOKS: &[VersionedHook] = &[
+    VersionedHook {
+        name: "owe_recorded_elevation",
+        before: RECORDED_ELEVATION_VERSION,
+        run: PersistentEngine::owe_recorded_elevation_hook,
+    },
+    VersionedHook {
+        name: "rebuild_exercise_usage",
+        before: EXERCISE_USAGE_VERSION,
+        run: super::exercise_usage::rebuild,
+    },
+    VersionedHook {
+        name: "rebuild_strength_signature",
+        before: STRENGTH_SIGNATURE_VERSION,
+        run: super::strength_signature::rebuild,
+    },
+    VersionedHook {
+        name: "recompute_all_heatmap",
+        before: HEATMAP_TOTAL_VERSION,
+        run: recompute_all_heatmap,
+    },
+];
 
 /// Marks the refusal to open a database a later build wrote, so the init
 /// failover can tell it apart from corruption and leave the file alone.
@@ -338,6 +378,26 @@ impl PersistentEngine {
     #[doc(hidden)]
     pub fn migration_scripts() -> Vec<&'static str> {
         MIGRATION_SQL.to_vec()
+    }
+
+    /// Run the schema pass on any connection, an in-memory one included.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "synthetic"))]
+    pub fn run_schema_pass(conn: &mut Connection) -> SqlResult<()> {
+        Self::init_schema(conn)
+    }
+
+    /// Run the versioned hooks that belong to the step reaching `step`, on a
+    /// connection whose migrations `1..=step` have run, and name each one run.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "synthetic"))]
+    pub fn run_step_hooks(conn: &Connection, step: i32) -> SqlResult<Vec<&'static str>> {
+        let mut ran = Vec::new();
+        for hook in VERSIONED_HOOKS.iter().filter(|hook| hook.before == step) {
+            (hook.run)(conn)?;
+            ran.push(hook.name);
+        }
+        Ok(ran)
     }
 
     /// The tables each prefix of the migrations leaves behind, entry `n` for
@@ -517,7 +577,7 @@ impl PersistentEngine {
             current_version < Self::SCHEMA_VERSION || applied_migrations < known_migrations;
         #[cfg(any(test, feature = "synthetic"))]
         if migration_pending {
-            template::MIGRATION_PASSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            template::MIGRATION_PASSES.with(|passes| passes.set(passes.get() + 1));
         }
         let pre_upgrade_copy = if migration_pending {
             super::pre_upgrade_copy::take(conn, current_version)
@@ -590,9 +650,6 @@ impl PersistentEngine {
         Self::ensure_gps_track_elevation_state(conn)?;
         Self::ensure_gps_track_elevation_attempts(conn)?;
         Self::ensure_gps_track_elevation_source(conn)?;
-        if current_version < RECORDED_ELEVATION_VERSION {
-            Self::owe_recorded_elevation(conn)?;
-        }
         Self::ensure_section_elevation_columns(conn)?;
         Self::ensure_sections_polyline_nullable(conn)?;
         Self::ensure_section_geometry_baseline(conn, current_version);
@@ -615,19 +672,10 @@ impl PersistentEngine {
         // Idempotent: a file with no undated map or file list stored moves nothing.
         super::fitness::sport_settings::adopt_legacy_overrides(conn)?;
         super::fitness::sport_settings::adopt_file_thresholds(conn)?;
-        if current_version < EXERCISE_USAGE_VERSION {
-            super::exercise_usage::rebuild(conn)?;
-        }
-        if current_version < STRENGTH_SIGNATURE_VERSION {
-            super::strength_signature::rebuild(conn)?;
-        }
-
-        // The calendar rows are a cache of `activity_metrics`. Before this
-        // version they shaded a day by its longest session and held no total,
-        // and a file at 40 or 41 whose migrations had already run never had
-        // the rebuild migration 042 makes, so every older file is rebuilt.
-        if current_version < HEATMAP_TOTAL_VERSION {
-            recompute_all_heatmap(conn)?;
+        for hook in VERSIONED_HOOKS {
+            if current_version < hook.before {
+                (hook.run)(conn)?;
+            }
         }
 
         // A new file holds no activity body, so none was fetched with another
@@ -747,6 +795,16 @@ impl PersistentEngine {
             )?;
         }
         Ok(())
+    }
+
+    /// [`Self::owe_recorded_elevation`] on a file that holds the columns it
+    /// writes. A file migrated one step at a time reaches its version before
+    /// the pass has added them, so they are ensured first.
+    fn owe_recorded_elevation_hook(conn: &Connection) -> SqlResult<()> {
+        Self::ensure_gps_track_elevation_state(conn)?;
+        Self::ensure_gps_track_elevation_attempts(conn)?;
+        Self::ensure_gps_track_elevation_source(conn)?;
+        Self::owe_recorded_elevation(conn)
     }
 
     /// Let every track stored on the corrected series be asked for the recorded

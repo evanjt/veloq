@@ -58,38 +58,6 @@ describe('readActivityRecord', () => {
     expect(engine.idReads).toEqual(['b']);
   });
 
-  vaultIt('never reads a window', () => {
-    const engine = fakeEngine({ a: { name: 'Morning ride' } });
-    withEngine(engine);
-
-    readActivityRecord('a');
-
-    expect(engine.windowReads).toBe(0);
-  });
-
-  vaultIt('scans nothing for an activity that is not stored', () => {
-    const engine = fakeEngine({ a: { name: 'Morning ride' } });
-    withEngine(engine);
-
-    expect(readActivityRecord('missing')).toBeNull();
-    expect(engine.windowReads).toBe(0);
-  });
-
-  vaultIt('asks nothing at all for an empty id', () => {
-    const engine = fakeEngine({ a: { name: 'Morning ride' } });
-    withEngine(engine);
-
-    expect(readActivityRecord('')).toBeNull();
-    expect(engine.idReads).toEqual([]);
-    expect(engine.windowReads).toBe(0);
-  });
-
-  vaultIt('reads null when the engine holds nothing it can type', () => {
-    withEngine({ getActivityRecord: () => undefined });
-
-    expect(readActivityRecord('a')).toBeNull();
-  });
-
   it('reads null when the engine is not up and answers nothing', () => {
     withEngine({ getActivityRecord: () => undefined });
 

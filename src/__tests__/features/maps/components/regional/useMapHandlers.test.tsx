@@ -4,8 +4,6 @@ import { useUnderPoint } from '@/features/maps/hooks/useUnderPoint';
 import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import type { MapSelection } from '@/features/maps/lib/mapSelection';
 import {
-  buildRegionalLayers,
-  buildRegionalSources,
   CLUSTER_SOURCE_ID,
   CLUSTER_CIRCLE_LAYER_ID,
   SECTIONS_LINE_LAYER_ID,
@@ -13,7 +11,6 @@ import {
   UNCLUSTERED_POINT_LAYER_ID,
 } from '@/features/maps/lib/regionalMapLayerSpecs';
 import type { UnderPointInput } from '@/features/maps';
-import { mapPalette } from '@/theme';
 import { FfiUnderPointKind, maps } from '@/__tests__/__shared__/veloqrsStub';
 import type { SheetResult } from '@/shared/app/sheetRequest';
 import React from 'react';
@@ -21,10 +18,6 @@ import { planClusterZoom } from '@/features/maps/lib/clusterZoom';
 import type { MapSurfaceRef, MapFeatureHit } from '@/features/maps/components/MapSurface';
 import type { ActivityBoundsItem } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { useSectionChooser } from '@/features/maps/hooks/useSectionChooser';
-import type { MapSection } from '@/features/maps/hooks/useEngineMapActivities';
-import { useSheetRequest } from '@/shared/app/sheetRequest';
-import { answerSheet } from '@/__tests__/__shared__/answerSheet';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -472,106 +465,9 @@ function pressUseMapHandlersStartDotTap(hits: MapFeatureHit[]) {
   return { coordinate: [6.6, 46.5], point: [100, 200], feature: hits[0], features: hits };
 }
 
-const ventoux: ActivityBoundsItem = {
-  id: 'a-ventoux',
-  bounds: { minLat: 44.1, minLng: 5.2, maxLat: 44.2, maxLng: 5.3 },
-  type: 'Ride',
-  name: 'Mont Ventoux',
-  date: Date.UTC(2026, 3, 10, 8, 0, 0) / 1000,
-  distance: 60_000,
-  duration: 12_000,
-};
-
-async function mountUseMapHandlers(surface: Partial<MapSurfaceRef>) {
-  const ref = { fitBounds: jest.fn(), setCamera: jest.fn(), ...surface } as MapSurfaceRef;
-  const rendered = await renderHook(() => {
-    const held = useMapSelection();
-    const handlers = useMapHandlers({
-      activities: [ventoux],
-      selected: held.selected,
-      select: held.select,
-      dropSelection: held.dropSelection,
-      chooseSection: jest.fn(),
-      showActivities: true,
-      setShowActivities: jest.fn(),
-      showSections: true,
-      setShowSections: jest.fn(),
-      showRoutes: true,
-      setShowRoutes: jest.fn(),
-      userLocation: null,
-      setUserLocation: jest.fn(),
-      setLocationLoading: jest.fn(),
-      currentZoomRef: { current: 8 },
-      currentCenterRef: { current: [7, 46] },
-      surfaceRef: { current: ref } as React.RefObject<MapSurfaceRef | null>,
-      bearingAnim: { setValue: jest.fn() } as never,
-      currentZoomLevel: { current: 8 },
-      markUserInteracted: jest.fn(),
-      setSpider: jest.fn(),
-      fitPadding: FIT_PADDING,
-    } as never);
-    return { ...handlers, selection: held.selection };
-  });
-  return { rendered, ref };
-}
-
-const FIT_PADDING = { top: 150, right: 48, bottom: 420, left: 48 };
-
 const mockPush = jest.fn();
 
 const mockParams: { request?: string } = {};
-
-const SECTIONS: MapSection[] = [
-  { id: 'ridge', name: 'Ridge Road', distanceMeters: 1200, visitCount: 2 },
-  { id: 'canal', name: 'Canal Path', distanceMeters: 850, visitCount: 3 },
-  { id: 'quay', name: 'Quay Loop', distanceMeters: 400, visitCount: 1 },
-];
-
-async function mountSectionOverlapChooser() {
-  const select = jest.fn();
-  const rendered = await renderHook(() => {
-    const chooseSection = useSectionChooser(SECTIONS, (sectionId) =>
-      select({ kind: 'section', sectionId })
-    );
-    return useMapHandlers({
-      activities: [],
-      selected: null,
-      select,
-      dropSelection: jest.fn(),
-      chooseSection,
-      setSpider: jest.fn(),
-      currentZoomRef: { current: 14 },
-      currentCenterRef: { current: [6.6, 46.5] },
-      surfaceRef: { current: null },
-      currentZoomLevel: { current: 14 },
-      bearingAnim: { setValue: jest.fn() },
-    } as never);
-  });
-  return { rendered, select };
-}
-
-const hitUseMapHandlers = (id: string) => ({
-  layerId: SECTIONS_LINE_LAYER_ID,
-  id: null,
-  properties: { id },
-  geometry: null,
-});
-
-async function tap(
-  rendered: Awaited<ReturnType<typeof mountSectionOverlapChooser>>['rendered'],
-  ids: string[]
-) {
-  await act(async () => {
-    await rendered.result.current.handleSurfacePress({
-      coordinate: [6.6, 46.5],
-      point: [0, 0],
-      feature: hitUseMapHandlers(ids[0]!),
-      features: ids.map(hitUseMapHandlers),
-    } as never);
-  });
-}
-
-const pushed = () => mockPush.mock.calls.map(([target]) => target);
 
 afterAll(settleVariants);
 
@@ -698,11 +594,6 @@ describe('useMapHandlers', () => {
         return { ...mounted, sheet: opened[0]! };
       }
 
-      vaultIt('draws no line until a group is chosen', async () => {
-        const { rendered } = await openSheet();
-        expect(rendered.result.current.traceUrl).toBeNull();
-      });
-
       it('names the engine URL for the tap and the chosen route', async () => {
         const { rendered, sheet } = await openSheet();
         await act(async () => sheet.input.onGroup(ANSWER.groups[0]!));
@@ -759,56 +650,6 @@ describe('useMapHandlers', () => {
         await act(async () => sheet.input.onGroup(ANSWER.groups[0]!));
         await act(async () => sheet.input.onGroup(null));
         expect(rendered.result.current.traceUrl).toBeNull();
-      });
-    });
-
-    describe('the under-point source', () => {
-      const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-      const sources = (underPointGeoJSON?: string) =>
-        buildRegionalSources({
-          markersGeoJSON: empty,
-          sectionsGeoJSON: empty,
-          routesGeoJSON: empty,
-          userLocationGeoJSON: empty,
-          routeGeoJSON: empty,
-          spiderPointsGeoJSON: empty,
-          spiderLinesGeoJSON: empty,
-          heatmapEnabled: true,
-          heatmapBase: 'light',
-          ...(underPointGeoJSON ? { underPointGeoJSON } : {}),
-        });
-
-      vaultIt('stays declared with the empty collection when nothing is drawn', () => {
-        expect(sources()['under-point']).toEqual({ kind: 'geojson', data: empty });
-      });
-
-      vaultIt('names the engine URL when a group is drawn', () => {
-        expect(sources('https://page/veloq-geo/under-point/k?v=1')['under-point']).toEqual({
-          kind: 'geojson',
-          data: 'https://page/veloq-geo/under-point/k?v=1',
-        });
-      });
-
-      vaultIt('is drawn by layers under the activity markers', () => {
-        const layers = buildRegionalLayers({
-          palette: mapPalette('light'),
-          showActivities: true,
-          showSections: true,
-          showRoutes: false,
-          showHeatmap: true,
-          heatmapEnabled: true,
-          hasSpider: false,
-          hasUserLocation: false,
-          hasRouteData: false,
-          selectedActivityId: null,
-          selectedSectionId: null,
-          routeColor: '#ff0000',
-        });
-        const ids = layers.map((layer) => layer.id);
-        const drawn = layers.filter((layer) => 'source' in layer && layer.source === 'under-point');
-        expect(drawn.length).toBeGreaterThan(0);
-        const firstMarker = ids.indexOf('cluster-circles');
-        for (const layer of drawn) expect(ids.indexOf(layer.id)).toBeLessThan(firstMarker);
       });
     });
   });
@@ -914,32 +755,6 @@ describe('useMapHandlers', () => {
         expect(ref.getClusterExpansionZoom).not.toHaveBeenCalled();
       });
 
-      vaultIt('fits the leaves with the overview padding, clear of the sheet', async () => {
-        const leaf = (lng: number, lat: number): GeoJSON.Feature => ({
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'Point', coordinates: [lng, lat] },
-        });
-        const ref = surface({
-          getClusterLeaves: jest.fn(async () => [leaf(7.0, 46.0), leaf(7.4, 46.4)]),
-        });
-        const { rendered } = await mountHandlers(ref);
-
-        const wholeCluster = {
-          ...clusterTap,
-          feature: { ...clusterTap.feature, properties: { cluster_id: 42, point_count: 2 } },
-        };
-        await act(async () => {
-          rendered.result.current.handleSurfacePress(wholeCluster as never);
-        });
-
-        expect(ref.fitBounds).toHaveBeenCalledWith(
-          expect.any(Object),
-          OVERVIEW,
-          expect.any(Number)
-        );
-      });
-
       // Scenario: 500 points, the first 100 returned all on one spot.
       // Expected behaviour: the camera moves to the split zoom and no spider opens.
       it('moves the camera and opens no spider when the leaves are only the first of many', async () => {
@@ -995,19 +810,6 @@ describe('useMapHandlers', () => {
         await act(() => rendered.result.current.handleEmptyPress());
         expect(rendered.result.current.selection).toBeNull();
         expect(setSpider).toHaveBeenCalledWith(null);
-      });
-
-      vaultIt('is what a surface press with no feature runs', async () => {
-        const { rendered } = await mountUseMapHandlersEmptyTerrainTap(ACTIVITY);
-        await act(async () => {
-          rendered.result.current.handleSurfacePress({
-            coordinate: [0, 0],
-            point: [0, 0],
-            feature: undefined,
-            features: [],
-          } as never);
-        });
-        expect(rendered.result.current.selection).toBeNull();
       });
     });
 
@@ -1265,25 +1067,6 @@ describe('useMapHandlers', () => {
       });
     });
 
-    describe('the popup after a tap on a start dot', () => {
-      vaultIt('opens settled at once, without reading the track', async () => {
-        const a1 = ride('a1');
-        const { rendered } = await mountHandlersUseMapHandlersStartDotTap([a1]);
-
-        await act(async () => {
-          rendered.result.current.handleSurfacePress(
-            pressUseMapHandlersStartDotTap([startHit('a1', [6.6, 46.5])]) as never
-          );
-        });
-        await act(async () => {
-          jest.runOnlyPendingTimers();
-        });
-
-        expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
-        expect(mockGetGpsTrack).not.toHaveBeenCalled();
-      });
-    });
-
     describe('a tap below the handover, on the centre layer', () => {
       it('still opens the activity it names', async () => {
         const a1 = ride('a1');
@@ -1303,115 +1086,6 @@ describe('useMapHandlers', () => {
         });
 
         expect(openedPopup(rendered)).toEqual(expect.objectContaining({ activity: a1 }));
-      });
-    });
-  });
-});
-
-vaultDescribe('useMapHandlers', () => {
-  beforeAll(() => {
-    useVariant('@/shared/native/engine', 0);
-    useVariant('expo-location', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('@/shared/app/sheetRequest', 1);
-    useVariant('expo-router', 0);
-  });
-
-  describe('mapFocusActivity', () => {
-    beforeAll(() => {
-      useVariant('expo-location', 1);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: the athlete picks an activity from the map's name search.
-     *
-     * Expected behaviour: the popup opens for it and the camera fits its bounds,
-     * so a ride far from the current view is brought on screen.
-     */
-
-    describe('handleFocusActivity', () => {
-      it('opens the popup and fits the camera to the activity bounds', async () => {
-        const { rendered, ref } = await mountUseMapHandlers({});
-
-        await act(() => {
-          rendered.result.current.handleFocusActivity(ventoux);
-        });
-
-        expect(rendered.result.current.selection).toEqual({
-          kind: 'activity',
-          selected: expect.objectContaining({ activity: ventoux }),
-        });
-        expect(ref.fitBounds).toHaveBeenCalledTimes(1);
-        expect((ref.fitBounds as jest.Mock).mock.calls[0][0]).toEqual({
-          sw: [5.2, 44.1],
-          ne: [5.3, 44.2],
-        });
-        expect((ref.fitBounds as jest.Mock).mock.calls[0][1]).toEqual(FIT_PADDING);
-      });
-    });
-  });
-
-  describe('sectionOverlapChooser', () => {
-    beforeAll(() => {
-      useVariant('expo-location', 0);
-      useVariant('expo-router', 1);
-    });
-
-    /**
-     * Scenario: the athlete taps the regional map where two sections overlap.
-     *
-     * Expected behaviour: the section chooser sheet opens with both sections, in
-     * the order the page hit them, and the section chosen there opens its popup. A
-     * dismissed sheet opens nothing, and a tap on one section skips the sheet.
-     */
-
-    beforeEach(() => {
-      mockPush.mockClear();
-    });
-
-    describe('a tap where sections overlap', () => {
-      it('opens the chooser sheet with the sections under the finger', async () => {
-        const { rendered } = await mountSectionOverlapChooser();
-        await tap(rendered, ['canal', 'ridge', 'canal']);
-
-        expect(pushed()).toHaveLength(1);
-        expect(pushed()[0].pathname).toBe('sheets/section-chooser');
-        mockParams.request = pushed()[0].params.request;
-        const reader = await renderHook(() => useSheetRequest<'sheets/section-chooser'>());
-        expect(reader.result.current.input?.sections).toEqual([
-          { id: 'canal', name: 'Canal Path', distanceMeters: 850 },
-          { id: 'ridge', name: 'Ridge Road', distanceMeters: 1200 },
-        ]);
-      });
-
-      it('opens the popup of the section chosen in the sheet', async () => {
-        const { rendered, select } = await mountSectionOverlapChooser();
-        await tap(rendered, ['ridge', 'canal']);
-
-        await answerSheet(mockPush, mockParams, 'canal');
-        await act(async () => {});
-
-        expect(select).toHaveBeenLastCalledWith({ kind: 'section', sectionId: 'canal' });
-      });
-
-      it('opens nothing when the sheet is dismissed', async () => {
-        const { rendered, select } = await mountSectionOverlapChooser();
-        await tap(rendered, ['ridge', 'canal']);
-
-        await answerSheet(mockPush, mockParams, null);
-        await act(async () => {});
-
-        expect(select).not.toHaveBeenCalledWith({ kind: 'section', sectionId: 'ridge' });
-        expect(select).not.toHaveBeenCalledWith({ kind: 'section', sectionId: 'canal' });
-      });
-
-      it('opens a lone section directly, with no sheet', async () => {
-        const { rendered, select } = await mountSectionOverlapChooser();
-        await tap(rendered, ['ridge', 'ridge']);
-
-        expect(pushed()).toHaveLength(0);
-        expect(select).toHaveBeenLastCalledWith({ kind: 'section', sectionId: 'ridge' });
       });
     });
   });

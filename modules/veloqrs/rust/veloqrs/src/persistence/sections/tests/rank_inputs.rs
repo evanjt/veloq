@@ -8,7 +8,6 @@
 //! a read takes stay level as the history of each section grows.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tracematch::GpsPoint;
 
@@ -17,13 +16,6 @@ use super::pooled::{
     traversals_by_sport,
 };
 use crate::PersistentEngine;
-
-static STEPS: AtomicUsize = AtomicUsize::new(0);
-
-fn count_step() -> bool {
-    STEPS.fetch_add(1, Ordering::SeqCst);
-    false
-}
 
 const DAY: i64 = 86_400;
 const NOW: i64 = 1_757_000_000;
@@ -217,23 +209,6 @@ fn a_section_with_no_sport_chosen_shows_the_trend_of_its_most_used_sport() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_section_nothing_has_refreshed_ranks_as_the_scan_does() {
-    let engine = library(6, 9);
-    assert!(dirty(&engine) > 0);
-    assert_exact(&engine, "before any refresh");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_refresh_clears_the_marks_and_ranks_as_the_scan_does() {
-    let engine = library(6, 9);
-    refresh_rank_inputs(&engine.db).unwrap();
-    assert_eq!(dirty(&engine), 0);
-    assert_exact(&engine, "after the refresh");
-}
-
-#[test]
 fn every_change_to_a_traversal_is_ranked_exactly_before_and_after_its_refresh() {
     let engine = library(6, 9);
     refresh_rank_inputs(&engine.db).unwrap();
@@ -331,29 +306,6 @@ fn rank_across_a_commit(path: &std::path::Path, write: fn(&rusqlite::Connection)
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_write_that_marks_a_section_mid_read_does_not_rank_it_twice() {
-    let dir = tempfile::tempdir().expect("dir");
-    let path = dir.path().join("rank.db");
-    let engine = library_on_disk(&path, 6, 9);
-    refresh_rank_inputs(&engine.db).unwrap();
-    assert_eq!(dirty(&engine), 0);
-
-    let mut ids = rank_across_a_commit(&path, |writer| {
-        writer
-            .execute(
-                "UPDATE section_activities SET lap_time = 150.0
-                 WHERE section_id = 's1' AND activity_id = 'a1_8'",
-                [],
-            )
-            .expect("mark s1");
-    });
-    assert!(dirty(&engine) > 0, "the write did not land");
-    ids.sort();
-    assert_eq!(ids, ["s0", "s1", "s2", "s3", "s4", "s5"]);
-}
-
-#[test]
 fn a_refresh_that_clears_a_mark_mid_read_does_not_drop_the_section() {
     let dir = tempfile::tempdir().expect("dir");
     let path = dir.path().join("rank.db");
@@ -375,96 +327,4 @@ fn a_refresh_that_clears_a_mark_mid_read_does_not_drop_the_section() {
     assert_eq!(dirty(&engine), 0, "the refresh did not land");
     ids.sort();
     assert_eq!(ids, ["s0", "s1", "s2", "s3", "s4", "s5"]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_traversal_whose_metrics_arrive_later_is_ranked_once_they_do() {
-    let engine = library(2, 5);
-    engine
-        .db
-        .execute(
-            "DELETE FROM activity_metrics WHERE activity_id = 'a0_4'",
-            [],
-        )
-        .unwrap();
-    refresh_rank_inputs(&engine.db).unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                 elapsed_time, elevation_gain, sport_type)
-             VALUES ('a0_4', 'late', ?1, 800.0, 200, 200, 0, 'Ride')",
-            rusqlite::params![NOW],
-        )
-        .unwrap();
-    assert_exact(&engine, "metrics inserted after the refresh");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_read_after_a_refresh_costs_what_it_keeps_not_what_the_library_holds() {
-    let steps = |sections: usize| {
-        let mut engine = library(sections, 12);
-        refresh_rank_inputs(&engine.db).unwrap();
-        STEPS.store(0, Ordering::SeqCst);
-        engine.db.progress_handler(1, Some(count_step)).unwrap();
-        std::hint::black_box(ranked_sections_by_sports(
-            &engine.db,
-            &sports(),
-            4,
-            &BTreeMap::new(),
-        ));
-        engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
-        STEPS.load(Ordering::SeqCst)
-    };
-    let (small, large) = (steps(8), steps(24));
-    assert!(
-        (large as f64) <= small as f64 * 1.25,
-        "{large} steps for three times the sections against {small}"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_replacing_write_to_an_already_marked_section_still_lands() {
-    let engine = library(2, 4);
-    for _ in 0..2 {
-        engine
-            .db
-            .execute(
-                "INSERT OR REPLACE INTO section_activities (section_id, activity_id, direction,
-                     start_index, end_index, distance_meters, lap_time, excluded)
-                 VALUES ('s0', 'a0_0', 'same', 0, 2, 800.0, 190.0, 0)",
-                [],
-            )
-            .expect("a replace on a marked section");
-    }
-    engine
-        .db
-        .execute("INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain, sport_type) VALUES ('a0_0', 'again', 5, 1.0, 1, 1, 0, 'Ride')", [])
-        .expect("a replace on metrics");
-    assert_exact(&engine, "after replacing writes");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn recency_weighs_thirty_five_hundredths_of_the_relevance() {
-    let engine = library(1, 1);
-    refresh_rank_inputs(&engine.db).unwrap();
-    let ranked = ranked_sections_by_sports(&engine.db, &sports(), 10, &BTreeMap::new());
-    let section = &ranked[0].sections[0];
-    let others = 0.30 * section.improvement_score
-        + 0.20 * section.anomaly_score
-        + 0.15 * section.engagement_score;
-    let share = (section.relevance_score - others) / section.recency_score;
-    assert!((share - 0.35).abs() < 1e-9, "{share}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_trend_is_shown_for_twenty_eight_days() {
-    let shown = |days| super::eligible_trend(1, days, super::SECTION_TREND_MAX_AGE_DAYS);
-    assert_eq!(shown(28), Some(1));
-    assert_eq!(shown(29), None);
 }

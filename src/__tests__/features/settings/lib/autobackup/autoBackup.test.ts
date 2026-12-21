@@ -1650,6 +1650,17 @@ describe('autoBackupOwedCopy', () => {
       expect(remoteUpload).toHaveBeenCalledTimes(1);
     });
 
+    it('leaves the schedule due while the only copy owed waits on the radio', async () => {
+      mockCarriers[1] = { ...mockCarriers[1]!, isAvailable: async () => false };
+      radio(false);
+
+      const result = await performBackup(true);
+
+      expect(result.carriers.webdav).toEqual({ status: 'skipped', reason: 'no-radio' });
+      expect(owedCarriers()).toEqual(['webdav']);
+      expect(getLastBackupTimestamp()).toBeNull();
+    });
+
     it('is retried after a transient failure, and dropped after a permanent one', async () => {
       remoteUpload.mockRejectedValueOnce(
         new BackupTransferError('upload', 'transport', 'unreachable')

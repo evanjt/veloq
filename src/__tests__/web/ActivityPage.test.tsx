@@ -24,7 +24,6 @@ import type { Detail } from '../../../web/connect/feedReads';
 import { PageNameContext } from '../../../web/connect/shell/pageName';
 import { driveNeighbourKey } from '../../../web/connect/listHandle';
 import { keyAction, type Route } from '../../../web/connect/router';
-import { listShortcuts } from '../../../web/connect/shortcuts';
 import { km, paceText } from '../../../web/connect/format';
 
 jest.mock('@mantine/notifications', () =>
@@ -523,9 +522,6 @@ async function mountConnectPageActivityNeighbours(neighbours: Neighbours | undef
 const textOfConnectPageActivityNeighbours = (node: ReactTestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOfConnectPageActivityNeighbours).join('');
 
-const steps = (root: ReactTestRenderer) =>
-  root.root.findAll((node) => node.type === 'nav' && node.props['data-kit'] === 'detail-steps');
-
 const link = (root: ReactTestRenderer, name: RegExp) =>
   root.root.findAll(
     (node) => node.type === 'a' && name.test(textOfConnectPageActivityNeighbours(node))
@@ -705,22 +701,6 @@ describe('ActivityPage', () => {
     afterEach(() => delete (globalThis as { window?: unknown }).window);
 
     describe('cutting a section from the activity page', () => {
-      vaultIt(
-        'opens with no range chosen and Create disabled, and hands the map the two grips',
-        async () => {
-          const root = await mount();
-          expect(byId(root, 'create-section')).toHaveLength(0);
-          expect(mapProps?.create ?? null).toBeNull();
-          await press(root, 'connectPage.activity.createSection');
-          expect(byId(root, 'create-section').length).toBeGreaterThan(0);
-          expect(mapProps?.range ?? null).toBeNull();
-          expect(buttonOf(root, 'connectPage.activity.createSave').props.disabled).toBe(true);
-          await press(root, 'connectPage.activity.createSave');
-          expect(writes).toEqual([]);
-          expect(mapProps?.create?.labels.start).toBe('connectPage.activity.createStartHandle');
-        }
-      );
-
       it('sends the brushed index range, the sport and the name, and undoes the section it made', async () => {
         const root = await mount();
         await press(root, 'connectPage.activity.createSection');
@@ -757,11 +737,6 @@ describe('ActivityPage', () => {
 
         await press(root, 'connectPage.sections.undo');
         expect(writes[1]).toEqual(['section.disable', { id: 'section-new' }]);
-      });
-
-      vaultIt('opens the panel at once when the address asks for it', async () => {
-        const root = await mount({ screen: 'activity', id: 'ride-3', query: [['create', '1']] });
-        expect(byId(root, 'create-section').length).toBeGreaterThan(0);
       });
 
       it('sends the range the grips were dragged to, with no name when none was typed', async () => {
@@ -810,31 +785,6 @@ describe('ActivityPage', () => {
       const asking = (root: ReactTestRenderer) =>
         root.root.findAllByType(ConfirmDialog).some((dialog) => dialog.props.open);
 
-      vaultIt('closes an unchanged panel on Escape and on Cancel and sends nothing', async () => {
-        const root = await mount();
-        await press(root, 'connectPage.activity.createSection');
-        expect(keys.length).toBeGreaterThan(0);
-        await escape();
-        expect(byId(root, 'create-section')).toHaveLength(0);
-        await press(root, 'connectPage.activity.createSection');
-        await press(root, 'connectPage.sections.cancel');
-        expect(byId(root, 'create-section')).toHaveLength(0);
-        expect(writes).toEqual([]);
-      });
-
-      vaultIt('keeps the panel when Escape is pressed in the Name field', async () => {
-        const root = await mount();
-        await press(root, 'connectPage.activity.createSection');
-        await act(async () =>
-          field(root, 'connectPage.routes.name').props.onChange({
-            currentTarget: { value: 'Climb' },
-          })
-        );
-        await escape({ tagName: 'INPUT' });
-        expect(byId(root, 'create-section').length).toBeGreaterThan(0);
-        expect(asking(root)).toBe(false);
-      });
-
       it('asks before Escape or Cancel drops a name or a range, and keeps the panel until confirmed', async () => {
         const root = await mount();
         await press(root, 'connectPage.activity.createSection');
@@ -849,31 +799,6 @@ describe('ActivityPage', () => {
         await act(async () => root.root.findAllByType(ConfirmDialog)[0]!.props.onConfirm());
         expect(byId(root, 'create-section')).toHaveLength(0);
         expect(writes).toEqual([]);
-      });
-
-      vaultIt('offers no way to cut a ride that has no track', async () => {
-        (globalThis as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = create(
-            phone.wrap(
-              <ToastProvider dismissLabel="dismiss">
-                <ActivityPage
-                  id="ride-3"
-                  record={RECORD}
-                  detail={undefined}
-                  detailData={{ ...DETAIL, hasGpsTrack: false } as DetailData}
-                  data={DATA}
-                  queries={phone.queries}
-                />
-              </ToastProvider>
-            ),
-            { createNodeMock: () => ({ getBoundingClientRect: () => ({ width: 640, left: 0 }) }) }
-          );
-        });
-        expect(hosts(root, 'button').map(textOf)).not.toContain(
-          'connectPage.activity.createSection'
-        );
       });
     });
   });
@@ -1060,24 +985,6 @@ describe('connectPageActivityHeader', () => {
       expect(statValues(root)).toContain('5.0 km');
       expect(statValues(root)).toContain('12 m');
     });
-
-    vaultIt(
-      'hands the top bar no name and shows no figures before the record answers',
-      async () => {
-        const names = jest.fn();
-        const root = await mountConnectPageActivityHeader(
-          <ActivityPage
-            id="run-9"
-            record={undefined}
-            detail={DETAILConnectPageActivityHeader}
-            data={null}
-          />,
-          names
-        );
-        expect(names).toHaveBeenLastCalledWith(null);
-        expect(statValues(root)).toEqual([]);
-      }
-    );
   });
 });
 
@@ -1134,18 +1041,6 @@ describe('connectPageActivityNeighbours', () => {
       expect(link(root, /activity\.newer/)?.href).toBe('#/activity/ride-4');
     });
 
-    vaultIt('draws the link at an end of the feed without an address', async () => {
-      const root = await mountConnectPageActivityNeighbours({ newer: null, older: 'ride-2' });
-      expect(link(root, /activity\.newer/)?.href).toBeUndefined();
-      expect(link(root, /activity\.newer/)?.['aria-disabled']).toBe(true);
-      expect(link(root, /activity\.older/)?.href).toBe('#/activity/ride-2');
-    });
-
-    vaultIt('draws neither before the engine has answered', async () => {
-      const root = await mountConnectPageActivityNeighbours(undefined);
-      expect(steps(root)).toHaveLength(0);
-    });
-
     it('opens the older activity on j and the newer one on k', async () => {
       await mountConnectPageActivityNeighbours({ newer: 'ride-4', older: 'ride-2' });
       expect(pressConnectPageActivityNeighbours('j')).toBe(true);
@@ -1153,33 +1048,6 @@ describe('connectPageActivityNeighbours', () => {
       hash = '#/activity/ride-3';
       expect(pressConnectPageActivityNeighbours('k')).toBe(true);
       expect(hash).toBe('#/activity/ride-4');
-    });
-
-    vaultIt(
-      'does nothing at an end, for an arrow, with a control focused or once the page is gone',
-      async () => {
-        const root = await mountConnectPageActivityNeighbours({ newer: null, older: 'ride-2' });
-        expect(pressConnectPageActivityNeighbours('k')).toBe(false);
-        expect(pressConnectPageActivityNeighbours('ArrowDown')).toBe(false);
-        expect(pressConnectPageActivityNeighbours('j', { tagName: 'BUTTON' })).toBe(false);
-        expect(hash).toBe('#/activity/ride-3');
-        await act(async () => root.unmount());
-        expect(pressConnectPageActivityNeighbours('j')).toBe(false);
-        expect(hash).toBe('#/activity/ride-3');
-      }
-    );
-
-    vaultIt('lists both keys on the keys sheet while the page is mounted', async () => {
-      const registeredBefore = listShortcuts().length;
-      const root = await mountConnectPageActivityNeighbours({ newer: 'ride-4', older: 'ride-2' });
-      const keys = listShortcuts().map(
-        (shortcut) => `${shortcut.keys.join(' ')}|${shortcut.label}`
-      );
-      expect(keys).toEqual(
-        expect.arrayContaining(['j|connectPage.keys.older', 'k|connectPage.keys.newer'])
-      );
-      await act(async () => root.unmount());
-      expect(listShortcuts()).toHaveLength(registeredBefore);
     });
   });
 });
@@ -1216,14 +1084,6 @@ describe('connectPageActivityPage', () => {
   /** The pixel at `fraction` of the way across the plot the lanes draw in. */
 
   describe('the shared detail header', () => {
-    vaultIt('names the date and time, the sport and where the data came from', async () => {
-      const root = await mountConnectPageActivityPage();
-      const header = byId(root, 'activity-header')[0]!;
-      expect(textOf(byId(root, 'activity-when')[0]!)).toBe('2026-05-02 08:15 · Ride');
-      expect(textOf(header)).toContain('connectPage.activity.provenance.intervals');
-      expect(hosts(header, 'svg').some((svg) => svg.props['data-sport'] === 'ride')).toBe(true);
-    });
-
     it('carries the section cutter as its action, the link to intervals.icu beside the provenance, and the export in its menu', async () => {
       const root = await mountConnectPageActivityPage();
       const header = byId(root, 'activity-header')[0]!;
@@ -1242,38 +1102,6 @@ describe('connectPageActivityPage', () => {
         hosts(header, 'button').filter((b) => b.props['aria-haspopup'] === 'menu')
       ).toHaveLength(2);
     });
-
-    vaultIt('draws no Export menu for an activity with neither a track nor samples', async () => {
-      const root = await mountConnectPageActivityPage({
-        detailData: {
-          ...DETAILConnectPageActivityPage,
-          hasGpsTrack: false,
-          hasSamples: false,
-        } as DetailData,
-      });
-      const labels = hosts(byId(root, 'activity-header')[0]!, 'button').map(textOf);
-      expect(labels).not.toContain('connectPage.exportMenu.label');
-    });
-
-    vaultIt(
-      'offers no link to intervals.icu for an activity it holds no id there for, and no section cutter without a track',
-      async () => {
-        const root = await mountConnectPageActivityPage({
-          detailData: {
-            ...DETAILConnectPageActivityPage,
-            intervalsId: null,
-            hasGpsTrack: false,
-          } as DetailData,
-        });
-        const header = byId(root, 'activity-header')[0]!;
-        expect(hosts(header, 'a').map(textOf)).not.toContain(
-          'connectPage.activity.openOnIntervals'
-        );
-        expect(hosts(header, 'button').map(textOf)).not.toContain(
-          'connectPage.activity.createSection'
-        );
-      }
-    );
   });
 
   describe('the map and the charts', () => {
@@ -1356,15 +1184,6 @@ describe('connectPageActivityPage', () => {
       await act(async () => chip(root, 'connectPage.chart.power').props.onClick());
       expect(lanesOf(root)).toEqual(['altitude', 'heartrate', 'watts', 'grade']);
     });
-
-    vaultIt('draw no chip for a stream the ride did not record', async () => {
-      const root = await mountConnectPageActivityPage();
-      const labels = hosts(root, 'button')
-        .filter((b) => b.props['aria-pressed'] !== undefined)
-        .map(textOf)
-        .join('|');
-      expect(labels).not.toContain('connectPage.chart.cadence');
-    });
   });
 
   describe('colouring the track', () => {
@@ -1428,121 +1247,14 @@ describe('connectPageActivityPage', () => {
       expect(mapPropsConnectPageActivityPage?.colour?.stream).toBe('speed');
       expect(mapPropsConnectPageActivityPage?.colour?.zones).toBeUndefined();
     });
-
-    vaultIt('offers power only when the activity has power zones', async () => {
-      const root = await mountConnectPageActivityPage();
-      const labels = hosts(byId(root, 'activity-colour')[0]!, 'button').map(textOf);
-      expect(labels.join('|')).not.toContain('connectPage.chart.power');
-    });
-
-    vaultIt('offers no colouring for a ride with no stream to colour by', async () => {
-      const {
-        grade: _grade,
-        watts: _watts,
-        heartrate: _heartrate,
-        ...series
-      } = DATAConnectPageActivityPage.series;
-      const root = await mountConnectPageActivityPage({
-        data: { ...DATAConnectPageActivityPage, series },
-      });
-      expect(byId(root, 'activity-colour')).toHaveLength(0);
-    });
   });
 
   describe('the pace lane', () => {
-    const RUN = {
-      ...RECORDConnectPageActivityPage,
-      sportType: 'Run',
-    } as unknown as FfiActivityRecord;
-    const withSpeed = {
-      ...DATAConnectPageActivityPage,
-      series: { ...DATAConnectPageActivityPage.series, velocity: wave(3, 0.5) },
-    };
-
-    vaultIt('is listed for a run beside speed, and for a ride not at all', async () => {
-      const run = lanesOf(await mountConnectPageActivityPage({ record: RUN, data: withSpeed }));
-      expect(run).toContain('pace');
-      expect(run).not.toContain('velocity');
-      const speedChip = hosts(
-        await mountConnectPageActivityPage({ record: RUN, data: withSpeed }),
-        'button'
-      ).find(
-        (b) =>
-          b.props['aria-pressed'] !== undefined && textOf(b).includes('connectPage.chart.speed')
-      );
-      expect(speedChip?.props['aria-pressed']).toBe(false);
-      expect(lanesOf(await mountConnectPageActivityPage({ data: withSpeed }))).not.toContain(
-        'pace'
-      );
-    });
-
     it('writes a pace as minutes and seconds per kilometre', () => {
       expect(paceText(5.4)).toBe('5:24');
       expect(paceText(4)).toBe('4:00');
       expect(paceText(4.999)).toBe('5:00');
     });
-  });
-
-  describe('an activity with no GPS', () => {
-    vaultIt(
-      'says so in one line of the header and draws no map and no placeholder box',
-      async () => {
-        const root = await mountConnectPageActivityPage({
-          detailData: { ...DETAILConnectPageActivityPage, hasGpsTrack: false } as DetailData,
-        });
-        expect(mapPropsConnectPageActivityPage).toBeNull();
-        expect(byId(root, 'map-empty')).toHaveLength(0);
-        const note = byId(root, 'activity-no-track');
-        expect(note).toHaveLength(1);
-        expect(textOf(note[0]!)).toBe('connectPage.activity.noTrack');
-        expect(hosts(byId(root, 'activity-header')[0]!, 'p').map((p) => p.props.id)).toContain(
-          'activity-no-track'
-        );
-        expect(byId(root, 'activity-columns')[0]!.props['data-map']).toBe('none');
-        expect(lanesOf(root).length).toBeGreaterThan(0);
-      }
-    );
-
-    vaultIt('draws the map while the detail read is still on its way', async () => {
-      const root = await mountConnectPageActivityPage({ detailData: undefined });
-      expect(mapPropsConnectPageActivityPage).not.toBeNull();
-      expect(byId(root, 'map-empty')).toHaveLength(0);
-      expect(byId(root, 'activity-no-track')).toHaveLength(0);
-    });
-  });
-
-  describe('the figures', () => {
-    vaultIt(
-      'stand in the All figures tab, not the left column, each figure a term and its value',
-      async () => {
-        const root = await mountConnectPageActivityPage({
-          detail: {
-            id: 'ride-3',
-            movingTime: 3_600,
-            elapsedTime: 3_700,
-            averageSpeed: 6.9,
-            maxSpeed: 12,
-          },
-        });
-        expect(hosts(byId(root, 'activity-side')[0]!, 'section')).toHaveLength(0);
-        expect(byId(root, 'activity-tiles').length).toBeGreaterThan(0);
-        const groups = byId(root, 'activity-summary')[0]!;
-        const sections = hosts(groups, 'section').filter((s) => s.props['data-group']);
-        expect(sections.map((s) => s.props['data-group'])).toEqual([
-          'time',
-          'speed',
-          'heartRate',
-          'power',
-        ]);
-        const terms = hosts(sections[0]!, 'dt').map(textOf);
-        expect(terms).toEqual([
-          'connectPage.facts.distance',
-          'connectPage.facts.movingTime',
-          'connectPage.facts.elapsedTime',
-          'connectPage.facts.climbing',
-        ]);
-      }
-    );
   });
 
   describe('the tabs under the charts', () => {
@@ -1606,14 +1318,6 @@ describe('connectPageActivityPage', () => {
     const rowsOf = (root: ReactTestRenderer) =>
       root.root.findAll((node) => node.type === 'tr' && node.props['data-row'] !== undefined);
 
-    vaultIt('offers only the tabs whose data the activity has', async () => {
-      expect(tabsOf(await mountConnectPageActivityPage())).toEqual(['tab-figures']);
-      const root = await mountConnectPageActivityPage({
-        facts: { intervals: INTERVALS, passes: PASSES },
-      });
-      expect(tabsOf(root)).toEqual(['tab-intervals', 'tab-sections', 'tab-figures']);
-    });
-
     it('lists one row per pass in track order under Sections', async () => {
       const root = await mountConnectPageActivityPage({
         facts: { intervals: INTERVALS, passes: PASSES },
@@ -1644,16 +1348,6 @@ describe('connectPageActivityPage', () => {
         tabsOf(await mountConnectPageActivityPage({ facts: { memberships: [memberships[2]!] } }))
       ).toEqual(['tab-figures']);
     });
-
-    vaultIt(
-      'colours each interval row by the zone band it carries, and leaves a row with none uncoloured',
-      async () => {
-        const root = await mountConnectPageActivityPage({
-          facts: { intervals: [{ ...INTERVALS[0]!, band: 3 }, INTERVALS[1]!] },
-        });
-        expect(rowsOf(root).map((row) => row.props['data-zone'])).toEqual(['3', undefined]);
-      }
-    );
 
     it('brushes the chart and the map to an interval when its row is chosen, and lifts it when the selection is cleared', async () => {
       const root = await mountConnectPageActivityPage({

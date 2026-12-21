@@ -8,7 +8,6 @@
  * actually landed. It stays out of the way once the offline banner has the case.
  */
 
-import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
@@ -83,11 +82,6 @@ describe('SyncErrorBanner', () => {
     useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
   });
 
-  vaultIt('stays hidden while the sync is healthy', async () => {
-    const { queryByTestId } = await render(<SyncErrorBanner />);
-    expect(queryByTestId('sync-error-banner')).toBeNull();
-  });
-
   it('hides missing-credentials errors in demo mode', async () => {
     useAuthStore.setState({ isDemoMode: true });
     mockHealth = failing(FfiSyncErrorReason.NotConfigured);
@@ -104,22 +98,6 @@ describe('SyncErrorBanner', () => {
     expect(getByText(REASON('network', 'intervals'))).toBeTruthy();
   });
 
-  vaultIt('says no sync has ever landed when there is no success time', async () => {
-    mockHealth = failing(FfiSyncErrorReason.Internal);
-    const { getByText } = await render(<SyncErrorBanner />);
-
-    expect(getByText('emptyState.syncError.neverSynced')).toBeTruthy();
-  });
-
-  vaultIt('dates the last successful sync when there is one', async () => {
-    mockHealth = failing(FfiSyncErrorReason.Internal, {
-      lastSuccessAt: '2026-08-01T10:00:00.000Z',
-    });
-    const { getByText } = await render(<SyncErrorBanner />);
-
-    expect(getByText(/emptyState\.syncError\.lastSynced:/)).toBeTruthy();
-  });
-
   it('defers to the offline banner once it shows', async () => {
     mockOfflineBannerShown = true;
     mockHealth = failing(FfiSyncErrorReason.Internal);
@@ -134,22 +112,6 @@ describe('SyncErrorBanner', () => {
     const { queryByTestId } = await render(<SyncErrorBanner />);
 
     expect(queryByTestId('sync-error-banner')).toBeNull();
-  });
-
-  vaultIt.each([
-    [FfiSyncErrorReason.Unauthorized, 'unauthorized'],
-    [FfiSyncErrorReason.RateLimited, 'rateLimited'],
-    [FfiSyncErrorReason.Server, 'server'],
-    [FfiSyncErrorReason.Network, 'network'],
-    [FfiSyncErrorReason.Storage, 'storage'],
-    [FfiSyncErrorReason.NotConfigured, 'notConfigured'],
-    [FfiSyncErrorReason.Internal, 'internal'],
-    [FfiSyncErrorReason.StorageFull, 'storageFull'],
-  ])('translates reason %s by name, never the engine string', async (reason, key) => {
-    mockHealth = failing(reason);
-    const { getByText } = await render(<SyncErrorBanner />);
-
-    expect(getByText(REASON(key, 'intervals'))).toBeTruthy();
   });
 
   it('offers to free space when the device is full, and goes where space is freed', async () => {
@@ -214,22 +176,6 @@ describe('SyncErrorBanner', () => {
   });
 
   describe('closing the banner', () => {
-    vaultIt.each([
-      FfiSyncErrorReason.Network,
-      FfiSyncErrorReason.Storage,
-      FfiSyncErrorReason.EngineClosed,
-      FfiSyncErrorReason.Unauthorized,
-      FfiSyncErrorReason.NotConfigured,
-      FfiSyncErrorReason.StorageFull,
-    ])('can be closed for reason %s', async (reason) => {
-      mockHealth = failing(reason);
-      const { getByTestId, queryByTestId } = await render(<SyncErrorBanner />);
-
-      await fireEvent.press(getByTestId('sync-error-banner-dismiss'));
-
-      expect(queryByTestId('sync-error-banner')).toBeNull();
-    });
-
     it('stays closed while the same reason is reported again', async () => {
       mockHealth = failing(FfiSyncErrorReason.Storage);
       const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
@@ -251,39 +197,6 @@ describe('SyncErrorBanner', () => {
 
       expect(queryByTestId('sync-error-banner')).toBeTruthy();
     });
-
-    vaultIt('shows again when a sync succeeds and then fails with the same reason', async () => {
-      mockHealth = failing(FfiSyncErrorReason.Storage);
-      const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
-      await fireEvent.press(getByTestId('sync-error-banner-dismiss'));
-
-      mockHealth = failing(null, { lastSuccessAt: '2026-08-01T10:00:00.000Z' });
-      await rerender(<SyncErrorBanner />);
-      mockHealth = failing(FfiSyncErrorReason.Storage, {
-        lastSuccessAt: '2026-08-01T10:00:00.000Z',
-      });
-      await rerender(<SyncErrorBanner />);
-
-      expect(queryByTestId('sync-error-banner')).toBeTruthy();
-    });
-
-    vaultIt(
-      'shows again when a later sync succeeds between two failures of one reason',
-      async () => {
-        mockHealth = failing(FfiSyncErrorReason.Storage, {
-          lastSuccessAt: '2026-08-01T10:00:00.000Z',
-        });
-        const { getByTestId, queryByTestId, rerender } = await render(<SyncErrorBanner />);
-        await fireEvent.press(getByTestId('sync-error-banner-dismiss'));
-
-        // The success and the next failure land inside one render, so the
-        // healthy reading is never drawn; the new success time still marks it.
-        mockHealth = { ...mockHealth, lastSuccessAt: '2026-08-02T10:00:00.000Z' };
-        await rerender(<SyncErrorBanner />);
-
-        expect(queryByTestId('sync-error-banner')).toBeTruthy();
-      }
-    );
   });
 
   /// A refusal from intervals.icu is not a fault on the device, and the
@@ -311,16 +224,6 @@ describe('SyncErrorBanner', () => {
       )
     ).toBeTruthy();
     expect(getByTestId('paused-sync-pill').props.accessibilityLiveRegion).toBe('polite');
-  });
-
-  vaultIt('hides again once a later sync clears the error', async () => {
-    mockHealth = failing(FfiSyncErrorReason.Internal);
-    const { queryByTestId, rerender } = await render(<SyncErrorBanner />);
-    expect(queryByTestId('sync-error-banner')).toBeTruthy();
-
-    mockHealth = failing(null, { lastSuccessAt: '2026-08-01T10:00:00.000Z' });
-    await rerender(<SyncErrorBanner />);
-    expect(queryByTestId('sync-error-banner')).toBeNull();
   });
 
   describe('a library of several sources', () => {

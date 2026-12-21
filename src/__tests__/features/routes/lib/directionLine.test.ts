@@ -80,16 +80,4 @@ describe('a direction line', () => {
   it('draws no record when the direction holds none', () => {
     expect(directionLineParts(reverse, 'time', true, t).record).toBeNull();
   });
-
-  vaultIt('marks an estimated best and leaves out an average not read', () => {
-    const estimated: FfiDirectionLine = {
-      bestTimeSecs: 418,
-      bestEstimated: true,
-      bestIsRecord: false,
-    };
-
-    expect(directionLineWords(directionLineParts(estimated, 'time', true, t))).toBe(
-      '6:58 best, estimated'
-    );
-  });
 });

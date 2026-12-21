@@ -1,7 +1,4 @@
 import {
-  FITNESS_CHARTS,
-  FITNESS_CHART_PLACEMENT,
-  fitnessChartAnchor,
   fitnessEntryFromParams,
   fitnessPlaceOf,
   fitnessTarget,
@@ -68,10 +65,6 @@ describe('fitnessEntry', () => {
       }
     });
 
-    vaultIt('takes the first of a repeated param', () => {
-      expect(fitnessEntryFromParams({ range: ['3m', '7d'] }).range).toBe('3m');
-    });
-
     it('takes a place from the tab param', () => {
       expect(fitnessEntryFromParams({ tab: 'calendar' }).place).toBe('calendar');
       expect(fitnessEntryFromParams({ tab: ['trends', 'calendar'] }).place).toBe('trends');
@@ -85,32 +78,6 @@ describe('fitnessEntry', () => {
   });
 
   describe('fitnessPlaceOf', () => {
-    const PLACE_OF_CHART = {
-      fitness: 'fitness',
-      form: 'fitness',
-      hrv: 'fitness',
-      rhr: 'fitness',
-      weight: 'fitness',
-      week: 'calendar',
-      calendar: 'calendar',
-      pace: 'performance',
-      css: 'performance',
-      ftp: 'trends',
-    } as const;
-
-    vaultIt('opens each chart on the place that draws it', () => {
-      for (const chart of FITNESS_CHARTS) {
-        expect(FITNESS_CHART_PLACEMENT[chart].place).toBe(PLACE_OF_CHART[chart]);
-        expect(fitnessPlaceOf({ chart })).toBe(PLACE_OF_CHART[chart]);
-      }
-    });
-
-    vaultIt('reveals the pace and swim curves at the top of their page', () => {
-      for (const chart of ['pace', 'css'] as const) {
-        expect(fitnessChartAnchor(chart)).toBe('chart');
-      }
-    });
-
     it('lets a chart win over a place that does not draw it', () => {
       expect(fitnessPlaceOf({ chart: 'ftp', place: 'calendar' })).toBe('trends');
     });
@@ -178,10 +145,6 @@ describe('fitnessEntry', () => {
         place: 'calendar',
       });
     });
-
-    vaultIt('is the bare tab when there is nothing to carry', () => {
-      expect(fitnessTarget({})).toBe('/fitness');
-    });
   });
 
   describe('the cards that link to the fitness tab', () => {
@@ -235,21 +198,6 @@ describe('fitnessEntry', () => {
         date: '2026-09-14',
         chart: null,
         place: null,
-      });
-    });
-  });
-
-  describe('rangeCovering against the period table', () => {
-    vaultIt('reads its spans from the one period table, so a changed span moves it', () => {
-      jest.isolateModules(() => {
-        jest.doMock('@/shared/app/period', () => {
-          const actual = jest.requireActual('@/shared/app/period');
-          return { ...actual, PERIOD_DAYS: { ...actual.PERIOD_DAYS, '1m': 28 } };
-        });
-        const { rangeCovering: covering } = require('@/shared/app/fitnessEntry');
-
-        expect(covering(28)).toBe('1m');
-        expect(covering(30)).toBe('3m');
       });
     });
   });

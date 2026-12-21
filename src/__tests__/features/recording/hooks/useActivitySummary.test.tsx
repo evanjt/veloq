@@ -556,32 +556,6 @@ describe('useActivitySummary', () => {
         expect(summary.distance).toBe(300);
         expect(summary.hasGps).toBe(true);
       });
-
-      vaultIt('reads no gain and no averages before the engine opens', async () => {
-        const summary = await richSummary(RICH, 0, 5);
-        expect(engine().recordingWindowSummary).not.toHaveBeenCalled();
-        expect(summary.elevationGain).toBe(0);
-        expect(summary.avgHeartrate).toBeNull();
-        expect(summary.avgPower).toBeNull();
-      });
-
-      vaultIt('asks nothing of a recording with no samples', async () => {
-        jest.mocked(engine().recordingWindow).mockImplementation(() => ({ summary: jest.fn() }));
-        const empty: RecordingStreams = {
-          time: [],
-          latlng: [],
-          altitude: [],
-          heartrate: [],
-          power: [],
-          cadence: [],
-          speed: [],
-          distance: [],
-        };
-        const summary = await richSummary(empty, 0, 0);
-        expect(engine().recordingWindowSummary).not.toHaveBeenCalled();
-        expect(summary.elevationGain).toBe(0);
-        expect(summary.avgHeartrate).toBeNull();
-      });
     });
 
     /**

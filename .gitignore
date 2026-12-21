@@ -184,3 +184,8 @@ connect-page/
 # Patch files written at the root to prove a test fails before a fix; a working file, never tracked.
 /*.patch
 /*.diff
+
+# Mutation baseline: the scratch Rust copy and the raw results of a by-hand run
+/measure/mutation-baseline/scratch/
+/measure/mutation-baseline/out/
+/measure/mutation-baseline/.jest-result*.json

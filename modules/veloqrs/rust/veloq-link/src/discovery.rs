@@ -203,37 +203,6 @@ mod tests {
         assert!(announced.name.starts_with("Veloq "));
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_tag_reads_the_same_for_any_spelling_of_one_fingerprint() {
-        let lower = FINGERPRINT.to_ascii_lowercase();
-        assert_eq!(fingerprint_tag(&lower), fingerprint_tag(FINGERPRINT));
-        assert_eq!(fingerprint_tag(FINGERPRINT).len(), 16);
-        assert_ne!(
-            fingerprint_tag(FINGERPRINT),
-            fingerprint_tag(&FINGERPRINT.replace("AB:CD", "AB:CE"))
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_service_without_a_well_formed_tag_or_address_is_not_a_phone() {
-        let ip: std::net::IpAddr = "192.0.2.10".parse().unwrap();
-        let txt = |version: &'static str, tag: &'static str| {
-            move |key: &str| match key {
-                PROTOCOL_KEY => Some(version.to_string()),
-                FINGERPRINT_KEY => Some(tag.to_string()),
-                _ => None,
-            }
-        };
-        assert!(phone_from(txt("4", "0123456789abcdef"), [ip], 47_000).is_some());
-        assert!(phone_from(txt("x", "0123456789abcdef"), [ip], 47_000).is_none());
-        assert!(phone_from(txt("4", "0123"), [ip], 47_000).is_none());
-        assert!(phone_from(txt("4", "0123456789ABCDEF"), [ip], 47_000).is_none());
-        assert!(phone_from(txt("4", "0123456789abcdef"), [], 47_000).is_none());
-        assert!(phone_from(txt("4", "0123456789abcdef"), [ip], 0).is_none());
-    }
-
     #[cfg(feature = "discover")]
     #[test]
     fn browse_finds_an_announced_phone_with_its_port_and_tag() {

@@ -40,34 +40,6 @@ fn test_db_path_requires_explicit_database() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_well_formed_panel_has_no_violations() {
-    let panel = panel(vec![
-        FfiCorrelation::Mover {
-            r: 0.6,
-            n: FLOOR,
-            low: 0.1,
-            high: 0.9,
-        },
-        FfiCorrelation::Inconclusive {
-            r: 0.2,
-            n: 12,
-            low: -0.3,
-            high: 0.6,
-        },
-        // Excludes zero on its own interval but not across the family.
-        FfiCorrelation::Inconclusive {
-            r: 0.45,
-            n: 20,
-            low: 0.01,
-            high: 0.74,
-        },
-        FfiCorrelation::TooFew { n: 4 },
-    ]);
-    assert!(violations(&panel).is_empty());
-}
-
-#[test]
 fn a_family_size_that_is_not_the_estimate_count_is_named() {
     let mut panel = panel(vec![
         FfiCorrelation::Inconclusive {

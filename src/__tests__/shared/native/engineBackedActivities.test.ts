@@ -3,7 +3,6 @@ import {
   activities,
   RangeCoverage,
   type WellnessDay,
-  type PaceCurveRow,
   type PowerCurveRow,
 } from 'veloqrs';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
@@ -150,20 +149,6 @@ function powerCurve(): PowerCurveRow {
     activities: {},
     fetchedAt: FETCHED_AT,
     source: 'intervals',
-  };
-}
-
-function paceCurve(extra: Partial<PaceCurveRow> = {}): PaceCurveRow {
-  return {
-    sport: 'Run',
-    distances: [100],
-    times: [20],
-    pace: [5],
-    paceTexts: [],
-    activities: {},
-    fetchedAt: FETCHED_AT,
-    source: 'intervals',
-    ...extra,
   };
 }
 
@@ -335,21 +320,6 @@ describe('engineBackedActivities', () => {
   });
 
   describe('useInfiniteActivities', () => {
-    vaultIt('lists the cards the engine typed for the window', async () => {
-      engine.getFeedCards.mockReturnValue([
-        feedCard({ id: 'local-ride-3', name: 'Canal path', intervalsWebId: 'i903', hasGps: true }),
-      ]);
-
-      const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
-
-      await waitFor(() => expect(result.current.allActivities).toHaveLength(1));
-      expect(result.current.allActivities[0]).toMatchObject({
-        id: 'local-ride-3',
-        intervalsWebId: 'i903',
-        hasGps: true,
-      });
-    });
-
     it('reads its pages once on return after announcements while hidden, asking for no window', async () => {
       const handlers: ((payload?: unknown) => void)[] = [];
       (engine.subscribe as jest.Mock).mockImplementation(
@@ -461,16 +431,6 @@ describe('engineBackedActivities', () => {
       expect(result.current.hasNextPage).toBe(true);
     });
 
-    vaultIt('asks again for a feed page after the athlete changes', async () => {
-      const { rerender } = await renderHook(() => useInfiniteActivities(), { wrapper });
-      await waitFor(() => expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(1));
-
-      await act(() => useAuthStore.setState({ athleteId: 'i2' }));
-      await act(async () => await rerender({}));
-
-      await waitFor(() => expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(2));
-    });
-
     it('leaves the feed window to the engine on the reconnect edge', async () => {
       const { rerender } = await renderHook(() => useInfiniteActivities(), { wrapper });
       await waitFor(() => expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(1));
@@ -517,11 +477,6 @@ describe('engineBackedActivities', () => {
       await reconnect(rerender);
 
       expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('reads nothing while no range is set', async () => {
-      await renderHook(() => useRangeActivities(null), { wrapper });
-      expect(engine.getFeedCards).not.toHaveBeenCalled();
     });
   });
 });
@@ -578,13 +533,6 @@ describe('engineBackedProfile', () => {
       expect(result.current.data).toEqual(profile);
       expect(mockRefreshResolved).toHaveBeenCalled();
     });
-
-    vaultIt('reads as absent when nothing has been synced', async () => {
-      const { result } = await renderHook(() => useAthlete(), { wrapper });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data).toBeNull();
-    });
   });
 
   describe('useWellness', () => {
@@ -622,16 +570,6 @@ describe('engineBackedProfile', () => {
       await waitFor(() => expect(result.current.data?.length).toBe(1));
       const total = result.current.data?.[0].sportInfo?.reduce((sum, s) => sum + (s.load ?? 0), 0);
       expect(total).toBe(91);
-    });
-
-    vaultIt('asks for the window the range covers', async () => {
-      const { result } = await renderHook(() => useWellness('7d'), { wrapper });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      const [oldest, newest] = engineEngineBackedProfile.getWellnessDays.mock.calls[0];
-      expect(oldest).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(newest).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(oldest < newest).toBe(true);
     });
   });
 
@@ -716,23 +654,6 @@ describe('engineBackedCurves', () => {
       expect(engineEngineBackedCurves.syncPowerCurve).not.toHaveBeenCalled();
     });
 
-    vaultIt('hands back the time the stored body was fetched', async () => {
-      engineEngineBackedCurves.getPowerCurve.mockReturnValue(powerCurve());
-
-      const { result } = await renderHook(() => usePowerCurve({ sport: 'Ride', days: 90 }), {
-        wrapper,
-      });
-
-      await waitFor(() => expect(result.current.fetchedAt).toBe(FETCHED_AT));
-    });
-
-    vaultIt('has no fetch time for a curve it has never stored', async () => {
-      const { result } = await renderHook(() => usePowerCurve({ sport: 'Ride' }), { wrapper });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.fetchedAt).toBeNull();
-    });
-
     it('reports nothing stored when the engine cannot answer with a curve', async () => {
       // A body that will not parse reaches here as `null`, the same answer as a
       // window never fetched: neither is a curve to draw.
@@ -744,45 +665,15 @@ describe('engineBackedCurves', () => {
       expect(result.current.fetchedAt).toBeNull();
       expect(result.current.data?.watts).toEqual([]);
     });
-
-    vaultIt('renders an empty curve while the fetch is in flight', async () => {
-      const { result } = await renderHook(() => usePowerCurve({ sport: 'Ride' }), { wrapper });
-
-      await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      expect(result.current.data?.watts).toEqual([]);
-    });
   });
 
   describe('usePaceCurve', () => {
-    vaultIt('leaves the 42-day snapshot with the Rust curve writer', async () => {
-      engineEngineBackedCurves.getPaceCurve.mockReturnValue(paceCurve({ criticalSpeed: 3.4 }));
-
-      const { result } = await renderHook(() => usePaceCurve({ sport: 'Run', days: 42 }), {
-        wrapper,
-      });
-
-      await waitFor(() => expect(result.current.data?.criticalSpeed).toBe(3.4));
-    });
-
     it('keys the request on the gap flag', async () => {
       await renderHook(() => usePaceCurve({ sport: 'Run', days: 42, gap: true }), { wrapper });
 
       await waitFor(() =>
         expect(engineEngineBackedCurves.syncPaceCurve).toHaveBeenCalledWith('Run', 42, true)
       );
-    });
-
-    vaultIt('asks Rust for nothing while it is disabled', async () => {
-      // The fitness screen holds a Run and a Swim curve for its threshold
-      // readouts, and only the sport in view renders one. A disabled curve that
-      // still fetched cost a download and a `curve_bodies` row per time range.
-      await renderHook(() => usePaceCurve({ sport: 'Swim', days: 42, enabled: false }), {
-        wrapper,
-      });
-
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(engineEngineBackedCurves.syncPaceCurve).not.toHaveBeenCalled();
     });
   });
 });

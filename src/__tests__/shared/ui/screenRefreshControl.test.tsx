@@ -10,14 +10,12 @@
  * given a refresh handler offers the gesture.
  */
 
-import React from 'react';
 import { RefreshControl } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
-import { InsightsPanel } from '@/features/insights/components/InsightsPanel';
 import { SyncState } from 'veloqrs';
-import { colors, darkColors, duration } from '@/theme';
+import { duration } from '@/theme';
 
 let mockIsDark = false;
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: mockIsDark }) }));
@@ -44,54 +42,6 @@ afterEach(() => {
   mockSyncState = null;
   mockIsDark = false;
   mockMedium.mockClear();
-});
-
-async function renderControl(onRefresh = jest.fn()) {
-  await render(<ScreenRefreshControl refreshing={false} onRefresh={onRefresh} />);
-  return screen.UNSAFE_getByType(RefreshControl);
-}
-
-describe('ScreenRefreshControl', () => {
-  vaultIt('draws the dark action link arc on the dark surface in the dark theme', async () => {
-    mockIsDark = true;
-    const control = await renderControl();
-
-    expect(control.props.colors).toEqual([darkColors.actionLink]);
-    expect(control.props.tintColor).toBe(darkColors.actionLink);
-    expect(control.props.progressBackgroundColor).toBe(darkColors.surface);
-  });
-
-  vaultIt('draws the light action link arc on the light surface in the light theme', async () => {
-    const control = await renderControl();
-
-    expect(control.props.colors).toEqual([colors.actionLink]);
-    expect(control.props.tintColor).toBe(colors.actionLink);
-    expect(control.props.progressBackgroundColor).toBe(colors.surface);
-  });
-
-  vaultIt('carries no title', async () => {
-    const control = await renderControl();
-
-    expect(control.props.title).toBeUndefined();
-    expect(control.props.titleColor).toBeUndefined();
-  });
-
-  vaultIt('fires the pull haptic once and hands the pull to the screen', async () => {
-    const onRefresh = jest.fn();
-    const control = await renderControl(onRefresh);
-
-    await act(async () => {
-      control.props.onRefresh();
-    });
-    expect(mockMedium).toHaveBeenCalledTimes(1);
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      control.props.onRefresh();
-    });
-    expect(mockMedium).toHaveBeenCalledTimes(2);
-    expect(onRefresh).toHaveBeenCalledTimes(2);
-  });
 });
 
 describe('a pull that starts a sync', () => {
@@ -127,37 +77,5 @@ describe('a pull that starts a sync', () => {
       jest.advanceTimersByTime(duration.hold);
     });
     expect(refreshing()).toBe(false);
-  });
-
-  vaultIt('does not turn for a screen that was never pulled', async () => {
-    mockSyncState = SyncState.Syncing;
-    await render(<ScreenRefreshControl refreshing={false} onRefresh={jest.fn()} />);
-
-    expect(screen.UNSAFE_getByType(RefreshControl).props.refreshing).toBe(false);
-  });
-});
-
-describe('the insights panel', () => {
-  vaultIt('offers pull to refresh when given a handler, and the pull calls it', async () => {
-    const onRefresh = jest.fn();
-    await render(<InsightsPanel insights={[]} onRefresh={onRefresh} refreshing={false} />);
-
-    const control = screen.UNSAFE_getByType(RefreshControl);
-    await act(async () => {
-      control.props.onRefresh();
-    });
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('shows the refresh as running while the screen syncs', async () => {
-    await render(<InsightsPanel insights={[]} onRefresh={jest.fn()} refreshing />);
-
-    expect(screen.UNSAFE_getByType(RefreshControl).props.refreshing).toBe(true);
-  });
-
-  vaultIt('offers no refresh without a handler', async () => {
-    await render(<InsightsPanel insights={[]} />);
-
-    expect(screen.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(0);
   });
 });

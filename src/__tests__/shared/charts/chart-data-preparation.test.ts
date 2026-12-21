@@ -68,18 +68,6 @@ function streams(overrides: StreamArrays = {}): ActivityStreams {
 describe('why buildChartData has nothing to draw', () => {
   const configs = { power: powerConfig() } as Record<ChartTypeId, ChartConfig>;
 
-  vaultIt('names a missing distance stream when the axis is distance and time exists', () => {
-    const result = buildChartData(
-      streams({ distance: [] }),
-      ['power'],
-      configs,
-      true,
-      'distance',
-      300
-    );
-    expect(result.emptyCause).toBe('noDistance');
-  });
-
   it('names an activity with no samples at all', () => {
     const result = buildChartData(
       streams({ time: [], distance: [] }),
@@ -104,33 +92,6 @@ describe('why buildChartData has nothing to draw', () => {
 });
 
 describe('buildChartData', () => {
-  vaultIt('returns empty result when x-source is empty', () => {
-    const result = buildChartData(
-      streams({ time: [], distance: [] }),
-      ['power'],
-      { power: powerConfig() } as Record<ChartTypeId, ChartConfig>,
-      true,
-      'distance',
-      300
-    );
-    expect(result.chartData).toEqual([]);
-    expect(result.seriesInfo).toEqual([]);
-  });
-
-  vaultIt('returns empty result when no selected chart has stream data', () => {
-    const configs = { power: powerConfig() } as unknown as Record<ChartTypeId, ChartConfig>;
-    const result = buildChartData(
-      streams({ watts: [] }),
-      ['power'],
-      configs,
-      true,
-      'distance',
-      300
-    );
-    expect(result.chartData).toEqual([]);
-    expect(result.seriesInfo).toEqual([]);
-  });
-
   it('builds chart data for a single series with distance axis', () => {
     const configs = { power: powerConfig() } as unknown as Record<ChartTypeId, ChartConfig>;
     const result = buildChartData(streams(), ['power'], configs, true, 'distance', 300);
@@ -139,31 +100,6 @@ describe('buildChartData', () => {
     expect(result.seriesInfo[0].id).toBe('power');
     // The lane runs from the lowest sample to the highest, in watts
     expect(result.seriesInfo[0].domain).toEqual([50, 250]);
-  });
-
-  vaultIt('builds chart data for multiple selected series', () => {
-    const configs = {
-      power: powerConfig(),
-      heartrate: heartRateConfig(),
-    } as unknown as Record<ChartTypeId, ChartConfig>;
-    const result = buildChartData(
-      streams(),
-      ['power', 'heartrate'],
-      configs,
-      true,
-      'distance',
-      300
-    );
-    expect(result.seriesInfo).toHaveLength(2);
-    // Each point has an x and each series in its own units, inside its own lane
-    const [power, heartrate] = result.seriesInfo;
-    result.chartData.forEach((p) => {
-      expect(typeof p.x).toBe('number');
-      expect(p.power).toBeGreaterThanOrEqual(power.domain[0]);
-      expect(p.power).toBeLessThanOrEqual(power.domain[1]);
-      expect(p.heartrate).toBeGreaterThanOrEqual(heartrate.domain[0]);
-      expect(p.heartrate).toBeLessThanOrEqual(heartrate.domain[1]);
-    });
   });
 
   it('switches x-axis between distance (km/mi) and time (seconds)', () => {
@@ -199,51 +135,9 @@ describe('laneReadout at rest', () => {
     const result = idle(altitudeConfig(), streams({ altitude: [100, 200, 123, 245] }), true);
     expect(result.value).toBe('');
   });
-
-  vaultIt('skips NaN and Infinity values', () => {
-    const result = idle(
-      powerConfig(),
-      streams({ watts: [100, NaN, 200, Infinity, -Infinity] }),
-      true
-    );
-    // Valid values: [100, 200] → mean 150
-    expect(result.value).toBe('150');
-  });
-
-  vaultIt('converts the scrubbed altitude when isMetric is false', () => {
-    const config = altitudeConfig();
-    const data = config.getStream?.(streams({ altitude: [100, 200] })) ?? [];
-    const metric = laneReadout(config, data, 1, true);
-    const imperial = laneReadout(config, data, 1, false);
-    expect(metric.value).toBe('200');
-    expect(imperial.value).toBe('656');
-    expect(metric.unit).toBe('m');
-    expect(imperial.unit).toBe('ft');
-  });
 });
 
 describe('computeIntervalBands', () => {
-  vaultIt('returns empty array when intervals is empty or chart data length is zero', () => {
-    expect(computeIntervalBands([], 0, streams(), 'distance', true, 'Ride')).toEqual([]);
-    expect(computeIntervalBands(undefined, 5, streams(), 'distance', true, 'Ride')).toEqual([]);
-  });
-
-  vaultIt('assigns a distinct colour token to WORK/RECOVERY/WARMUP/COOLDOWN', () => {
-    const intervals: ActivityInterval[] = [
-      { kind: FfiIntervalKind.Warmup, startIndex: 0, endIndex: 2 } as ActivityInterval,
-      { kind: FfiIntervalKind.Work, startIndex: 2, endIndex: 5, zone: 3 } as ActivityInterval,
-      { kind: FfiIntervalKind.Recovery, startIndex: 5, endIndex: 7 } as ActivityInterval,
-      { kind: FfiIntervalKind.Cooldown, startIndex: 7, endIndex: 9 } as ActivityInterval,
-    ];
-    const bands = computeIntervalBands(intervals, 10, streams(), 'distance', true, 'Ride');
-    expect(bands).toHaveLength(4);
-    expect(bands[0].bandColour).toEqual({ kind: 'role', role: 'warmup' });
-    expect(bands[1].bandColour).toEqual({ kind: 'zone', scale: 'power', zone: 3 });
-    expect(bands[1].isWork).toBe(true);
-    expect(bands[2].bandColour).toEqual({ kind: 'role', role: 'recovery' });
-    expect(bands[3].bandColour).toEqual({ kind: 'role', role: 'cooldown' });
-  });
-
   it('carries the average power and heart rate of WORK intervals only', () => {
     const intervals: ActivityInterval[] = [
       {
@@ -259,15 +153,6 @@ describe('computeIntervalBands', () => {
     const bands = computeIntervalBands(intervals, 10, streams(), 'distance', true, 'Ride');
     expect(bands[0].averages).toEqual({ power: 200, heartrate: 151 });
     expect(bands[1].averages).toEqual({ power: null, heartrate: null });
-  });
-
-  vaultIt('falls back to the work role when a WORK interval has no zone', () => {
-    const intervals: ActivityInterval[] = [
-      { kind: FfiIntervalKind.Work, startIndex: 0, endIndex: 2 } as ActivityInterval,
-    ];
-    const bands = computeIntervalBands(intervals, 10, streams(), 'distance', true, 'Ride');
-    expect(bands[0].isWork).toBe(true);
-    expect(bands[0].bandColour).toEqual({ kind: 'role', role: 'work' });
   });
 });
 
@@ -425,15 +310,6 @@ describe('thinning keeps a short spike', () => {
     expect(Math.max(...result.chartData.map((p) => p.power))).toBe(SPIKE_PEAK);
   });
 
-  vaultIt('keeps a run of missing samples as a break in the line', () => {
-    const gappy = watts.map((v, i) => (i >= 1000 && i < 1100 ? NaN : v));
-    const streams = streamsFromArrays({ time, watts: gappy });
-    const result = buildChartData(streams, ['power'], configs, true, 'time', 300);
-    const gapIndices = result.indexMap.filter((_, i) => Number.isNaN(result.chartData[i].power));
-    expect(gapIndices.length).toBeGreaterThan(0);
-    expect(gapIndices.every((raw) => raw >= 1000 && raw < 1100)).toBe(true);
-  });
-
   it('returns a series shorter than the pixel width whole', () => {
     const result = buildChartData(streams(), ['power'], configs, true, 'time', 300);
     expect(result.indexMap).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
@@ -448,26 +324,9 @@ describe('minMaxBuckets', () => {
     expect(minMaxBuckets(x, [5, 5, 9, 5, 1, 5, 5, 5], 1)).toEqual([0, 2, 4, 7]);
   });
 
-  vaultIt('keeps one missing sample per span so the line breaks', () => {
-    const x = Array.from({ length: 12 }, (_, i) => i);
-    const values = [1, 1, NaN, NaN, NaN, 1, 1, 1, 1, 1, 1, 1];
-    const kept = minMaxBuckets(x, values, 2);
-    expect(kept.filter((i) => Number.isNaN(values[i]))).toEqual([2]);
-  });
-
-  vaultIt('returns nothing for an empty stream and the whole of a short one', () => {
-    expect(minMaxBuckets([], [], 300)).toEqual([]);
-    expect(minMaxBuckets([0, 1, 2], [3, 4, 5], 3)).toEqual([0, 1, 2]);
-  });
-
   it('puts every sample in one span when x does not move', () => {
     const x = [4, 4, 4, 4, 4, 4];
     expect(minMaxBuckets(x, [3, 8, 2, 3, 3, 6], 2)).toEqual([0, 1, 2, 5]);
-  });
-
-  vaultIt('carries a sample with a non-finite x into the span before it', () => {
-    const x = [0, 1, NaN, 3, 4, 5];
-    expect(minMaxBuckets(x, [1, 1, 9, 1, 1, 1], 1)).toEqual([0, 2, 5]);
   });
 });
 

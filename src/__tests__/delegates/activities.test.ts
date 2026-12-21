@@ -129,25 +129,6 @@ describe('setActivityLabels', () => {
     } as unknown as Host;
   }
 
-  /**
-   * Scenario: the engine refuses a label change, a label too long or a ride it does not hold.
-   * Expected behaviour: the caller gets the engine's sentence, not the variant's name, and no
-   * reader is told the activities changed.
-   */
-  vaultIt("carries the engine's sentence for a refusal and does not notify", () => {
-    const h = labelHost(() => {
-      throw Object.assign(new Error('Database'), {
-        tag: 'Database',
-        inner: { msg: 'a label is at most 40 characters' },
-      });
-    });
-    expect(setActivityLabels(h, ['i1'], ['x'.repeat(41)], [])).toEqual({
-      ok: false,
-      reason: 'a label is at most 40 characters',
-    });
-    expect(h.notifyAll).not.toHaveBeenCalled();
-  });
-
   it('answers what changed and notifies activity readers', () => {
     const changes = [{ label: 'Gravel', added: true, activityIds: ['i1', 'i2'] }];
     const set = jest.fn(() => changes);

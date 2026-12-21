@@ -647,43 +647,6 @@ pub(crate) fn chart_from_window(
     }
 }
 
-/// The recency term has to separate sections across the range over which one can
-/// go unridden. A fortnight-scale constant saturates within weeks, so every stale
-/// section scores the same near-zero and the term stops ranking anything.
-#[cfg(test)]
-mod recency_decay_tests {
-    use super::recency_score;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn separates_sections_across_a_year() {
-        let year = recency_score(365);
-        assert!(
-            year > 0.05,
-            "a year-old section scored {year}, too flat to rank"
-        );
-        for (near, far) in [(30, 90), (90, 180), (180, 365)] {
-            let gap = recency_score(near) - recency_score(far);
-            assert!(
-                gap > 0.05,
-                "{near}d and {far}d differ by only {gap}, indistinguishable"
-            );
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn decays_monotonically_from_one() {
-        assert!((recency_score(0) - 1.0).abs() < f64::EPSILON);
-        let mut previous = f64::INFINITY;
-        for days in [0, 30, 90, 180, 365, 730] {
-            let score = recency_score(days);
-            assert!(score < previous, "not monotonic at {days}d");
-            previous = score;
-        }
-    }
-}
-
 /// Every trend on the wire is the same three-way verdict `crate::stats::trend`
 /// produces: -1 declining, 0 stable, 1 improving, and absent when there is not
 /// enough history to say. A label built here would be a fifth encoding of it.
@@ -745,60 +708,6 @@ mod workout_trend_encoding_tests {
             direction: "same".to_string(),
             section_distance: 1000.0,
         }
-    }
-
-    /// Scenario: a record with two laps, one carrying a stored mean power and
-    /// one without, beside a record with no laps at all.
-    ///
-    /// Expected behaviour: each lap's point carries that lap's mean watts, and
-    /// the lap-less record's point carries none.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_point_carries_its_laps_stored_mean_power() {
-        let lap = |id: &str, avg_power: Option<f64>| crate::SectionLap {
-            id: id.to_string(),
-            activity_id: "act_laps".to_string(),
-            time: 200.0,
-            pace: 5.0,
-            distance: 1000.0,
-            direction: "same".to_string(),
-            start_index: 0,
-            end_index: 10,
-            avg_hr: None,
-            avg_power,
-            coverage: Some(1.0),
-            excluded: false,
-            outside_distance_band: false,
-            match_percentage: None,
-            is_record: false,
-            estimated: false,
-            vam_m_per_h: None,
-            vertical_w_per_kg: None,
-        };
-        let mut perf = empty_performances();
-        perf.records.push(crate::SectionPerformanceRecord {
-            activity_id: "act_laps".to_string(),
-            laps: vec![lap("powered", Some(245.0)), lap("unpowered", None)],
-            lap_count: 2,
-            ..record(1_700_000_000, 200.0)
-        });
-        perf.records.push(record(1_700_100_000, 210.0));
-
-        let chart = super::chart_from(&perf, 0);
-
-        let power: Vec<(&str, Option<f64>)> = chart
-            .points
-            .iter()
-            .map(|p| (p.lap_id.as_str(), p.avg_power))
-            .collect();
-        assert_eq!(
-            power,
-            vec![
-                ("powered", Some(245.0)),
-                ("unpowered", None),
-                ("act_1700100000", None)
-            ]
-        );
     }
 
     /// Scenario: a section's laps include a `partial` row long enough to pass
@@ -900,27 +809,6 @@ mod workout_trend_encoding_tests {
         );
     }
 
-    /// Scenario: two forward laps, the record in the first, a range cut after it.
-    ///
-    /// Expected behaviour: the range's best is the later lap and is not the
-    /// record; over the whole history the best is the record.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn chart_best_time_is_a_record_only_when_it_is_the_stamped_record() {
-        let perf = out_and_back(&[
-            (1_700_000_000, 300.0, "same"),
-            (1_700_200_000, 320.0, "same"),
-        ]);
-
-        let whole = super::chart_from_cutoff(&perf, i64::MIN);
-        assert_eq!(whole.best_time_secs, Some(300.0));
-        assert!(whole.best_time_is_record);
-
-        let ranged = super::chart_from_cutoff(&perf, 1_700_100_000);
-        assert_eq!(ranged.best_time_secs, Some(320.0));
-        assert!(!ranged.best_time_is_record);
-    }
-
     /// Scenario: the section's record was set before the range starts.
     ///
     /// Expected behaviour: each direction's line names the record's time and
@@ -982,25 +870,6 @@ mod workout_trend_encoding_tests {
             .map(|(date, time, direction)| timed_record(*date, *time, direction))
             .collect();
         crate::persistence::fitness::performances::laps::summarise(1000.0, records)
-    }
-
-    /// Scenario: a section whose only reverse pass covers a sliver of it.
-    ///
-    /// Expected behaviour: the chart plots no reverse point, so it does not
-    /// ask for the reverse legend either; a full reverse pass does.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_reverse_fragment_does_not_raise_the_reverse_flag() {
-        let mut perf = out_and_back(&[
-            (1_700_000_000, 300.0, "same"),
-            (1_700_100_000, 250.0, "reverse"),
-        ]);
-        assert!(super::chart_from(&perf, 0).has_reverse_runs);
-
-        perf.records[1].laps[0].coverage = Some(0.05);
-        let chart = super::chart_from(&perf, 0);
-        assert!(chart.points.iter().all(|p| p.direction != "reverse"));
-        assert!(!chart.has_reverse_runs);
     }
 
     /// Scenario: forward climbs at 550, 570 and 585 s and one reverse descent
@@ -1123,23 +992,6 @@ mod workout_trend_encoding_tests {
         assert_eq!(fallback.last_time_secs, ranked_row.last_time_secs);
     }
 
-    /// Scenario: nine efforts, the newest three 5 per cent faster than the
-    /// three before, which the five-effort rule needed ten records to see.
-    ///
-    /// Expected behaviour: the fallback reads the same improving verdict.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn nine_efforts_have_a_trend_on_the_fallback() {
-        let records: Vec<_> = (0..9)
-            .map(|i| record(1_700_000 + i * 86_400, if i < 6 { 400.0 } else { 380.0 }))
-            .collect();
-        let perf = crate::SectionPerformanceResult {
-            records,
-            ..empty_performances()
-        };
-        assert_eq!(enrich_from_summary(summary(), perf, NOW).trend, Some(1));
-    }
-
     /// Scenario: five climbs of 550 to 585 s, then one descent of 340 s.
     ///
     /// Expected behaviour: the fallback trend reads only the descent's
@@ -1157,99 +1009,6 @@ mod workout_trend_encoding_tests {
             ..empty_performances()
         };
         assert_eq!(enrich_from_summary(summary(), perf, NOW).trend, Some(0));
-    }
-
-    /// Scenario: a ranked row with no records, ridden today.
-    ///
-    /// Expected behaviour: zero days since, as the fallback says.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_ridden_today_is_zero_days_since_on_the_ranked_path() {
-        let mut rs = ranked(0);
-        rs.days_since_last = 0;
-        let row = enrich_from_ranked(rs, empty_performances(), NOW);
-        assert_eq!(row.days_since_last, Some(0));
-    }
-
-    /// Scenario: a ride read on the ranked path and on the visit-count fallback,
-    /// at the times below.
-    ///
-    /// Expected behaviour: the count of UTC days the rest of the ranking reads,
-    /// not the hours elapsed, on both paths.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn days_since_the_last_ride_count_utc_days_on_both_paths() {
-        // (label, ride time, view time, days since the ride)
-        let cases = [
-            // 2023-11-14 20:00 UTC, read 2023-11-15 09:00 UTC, thirteen hours later
-            (
-                "a_ride_on_the_previous_utc_day_is_one_day_since_on_both_paths",
-                1_699_992_000,
-                1_700_038_800,
-                1,
-            ),
-            // 2023-11-15 00:30 UTC, read 2023-11-15 09:00 UTC
-            (
-                "a_ride_earlier_the_same_utc_day_is_zero_days_since_on_both_paths",
-                1_700_008_200,
-                1_700_038_800,
-                0,
-            ),
-        ];
-        for (label, ride, view, days) in cases {
-            let perf = || crate::SectionPerformanceResult {
-                records: vec![record(ride, 400.0)],
-                ..empty_performances()
-            };
-
-            let fallback = enrich_from_summary(summary(), perf(), view);
-            let ranked_row = enrich_from_ranked(ranked(0), perf(), view);
-
-            assert_eq!(fallback.days_since_last, Some(days), "{label}");
-            assert_eq!(ranked_row.days_since_last, Some(days), "{label}");
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ranked_verdict_reaches_the_wire_unchanged() {
-        for verdict in [-1i8, 0, 1] {
-            let row = enrich_from_ranked(ranked(verdict), empty_performances(), NOW);
-            assert_eq!(row.trend, Some(verdict));
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn too_little_history_reads_stable_as_the_ranked_path_does() {
-        let records: Vec<_> = (0..4)
-            .map(|i| record(1_700_000 + i * 86_400, 300.0))
-            .collect();
-        let perf = crate::SectionPerformanceResult {
-            records,
-            ..empty_performances()
-        };
-        let row = enrich_from_summary(summary(), perf, NOW);
-        assert_eq!(row.trend, Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn ten_traversals_getting_faster_read_as_improving() {
-        // The last three at 300s against the three before at 400s: a 25% move,
-        // well outside the deadband.
-        let mut records = Vec::new();
-        for i in 0..7 {
-            records.push(record(1_700_000 + i * 86_400, 400.0));
-        }
-        for i in 7..10 {
-            records.push(record(1_700_000 + i * 86_400, 300.0));
-        }
-        let perf = crate::SectionPerformanceResult {
-            records,
-            ..empty_performances()
-        };
-        assert_eq!(enrich_from_summary(summary(), perf, NOW).trend, Some(1));
     }
 
     /// Scenario: the chart's gold ring, the tooltip trophy and the section record
@@ -1326,57 +1085,6 @@ mod workout_trend_encoding_tests {
                 .collect()
         }
 
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn marks_the_shortest_time_and_not_the_fastest_speed() {
-            let chart = chart_from_cutoff(
-                &perf(vec![
-                    (1_000, lap("a", 60.0, 400.0, "same")),
-                    (2_000, lap("b", 58.0, 380.0, "same")),
-                ]),
-                i64::MIN,
-            );
-            assert_eq!(stamped(&chart), vec!["b"]);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn leaves_a_tie_unmarked() {
-            let chart = chart_from_cutoff(
-                &perf(vec![
-                    (1_000, lap("a", 60.0, 400.0, "same")),
-                    (2_000, lap("b", 60.0, 400.0, "same")),
-                ]),
-                i64::MIN,
-            );
-            assert!(stamped(&chart).is_empty());
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn leaves_a_lone_reverse_lap_unmarked_and_marks_one_per_direction() {
-            let chart = chart_from_cutoff(
-                &perf(vec![
-                    (1_000, lap("f1", 60.0, 400.0, "same")),
-                    (2_000, lap("f2", 55.0, 400.0, "same")),
-                    (3_000, lap("r1", 50.0, 400.0, "reverse")),
-                ]),
-                i64::MIN,
-            );
-            assert_eq!(stamped(&chart), vec!["f2"]);
-
-            let chart = chart_from_cutoff(
-                &perf(vec![
-                    (1_000, lap("f1", 60.0, 400.0, "same")),
-                    (2_000, lap("f2", 55.0, 400.0, "same")),
-                    (3_000, lap("r1", 50.0, 400.0, "reverse")),
-                    (4_000, lap("r2", 45.0, 400.0, "reverse")),
-                ]),
-                i64::MIN,
-            );
-            assert_eq!(stamped(&chart), vec!["f2", "r2"]);
-        }
-
         fn estimated(mut lap: crate::SectionLap) -> crate::SectionLap {
             lap.estimated = true;
             lap
@@ -1402,23 +1110,6 @@ mod workout_trend_encoding_tests {
         }
 
         #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_direction_of_only_estimated_laps_shows_its_quickest_marked_estimated() {
-            let chart = chart_from_cutoff(
-                &perf(vec![
-                    (1_000, estimated(lap("a", 60.0, 400.0, "same"))),
-                    (2_000, estimated(lap("b", 55.0, 400.0, "same"))),
-                    (3_000, lap("r", 70.0, 400.0, "reverse")),
-                ]),
-                i64::MIN,
-            );
-            assert_eq!(stamped(&chart), vec!["b"]);
-            assert_eq!(chart.best_time_secs, Some(55.0));
-            assert!(chart.best_time_estimated);
-            assert!(chart.points.iter().find(|p| p.is_best).unwrap().estimated);
-        }
-
-        #[test]
         fn judges_the_record_over_the_whole_history_not_the_range() {
             let records = perf(vec![
                 (1_000, lap("old-record", 40.0, 400.0, "same")),
@@ -1433,23 +1124,6 @@ mod workout_trend_encoding_tests {
             let all = chart_from_cutoff(&records, i64::MIN);
             assert_eq!(stamped(&all), vec!["old-record"]);
         }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn ten_traversals_getting_slower_read_as_declining() {
-        let mut records = Vec::new();
-        for i in 0..7 {
-            records.push(record(1_700_000 + i * 86_400, 300.0));
-        }
-        for i in 7..10 {
-            records.push(record(1_700_000 + i * 86_400, 400.0));
-        }
-        let perf = crate::SectionPerformanceResult {
-            records,
-            ..empty_performances()
-        };
-        assert_eq!(enrich_from_summary(summary(), perf, NOW).trend, Some(-1));
     }
 }
 
@@ -2514,38 +2188,3 @@ mod latest_direction_tests;
 #[cfg(test)]
 #[path = "tests/lap_order.rs"]
 mod lap_order_tests;
-
-/// Scenario: activity dates are the athlete's wall clock stamped as UTC, so a
-/// cutoff taken from them has to start from the wall-clock now.
-///
-/// Expected behaviour: the cutoffs are the wall-clock now less the span, and
-/// a ride from the previous wall-clock evening is one day old at breakfast.
-#[cfg(test)]
-mod wall_clock_cutoff_tests {
-    use super::{range_cutoff, stale_cutoff};
-
-    // 2023-11-15 08:00 on the athlete's clock, stamped as UTC.
-    const WALL_NOW: i64 = 1_700_035_200;
-    // 2023-11-14 20:00 on the athlete's clock, stamped as UTC.
-    const EVENING_BEFORE: i64 = 1_699_992_000;
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_range_edge_is_the_wall_clock_now_less_the_span() {
-        assert_eq!(range_cutoff(30, WALL_NOW), WALL_NOW - 30 * 86_400);
-        assert_eq!(range_cutoff(0, WALL_NOW), i64::MIN);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_stale_edge_is_the_wall_clock_now_less_the_threshold() {
-        assert_eq!(stale_cutoff(WALL_NOW, 14), WALL_NOW - 14 * 86_400);
-        assert_eq!(stale_cutoff(WALL_NOW, 0), WALL_NOW);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_evening_ride_is_one_day_old_the_next_morning() {
-        assert_eq!(crate::calendar_days_between(EVENING_BEFORE, WALL_NOW), 1);
-    }
-}

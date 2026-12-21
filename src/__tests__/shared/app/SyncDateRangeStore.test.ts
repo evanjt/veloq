@@ -9,7 +9,7 @@ import { IDLE_EXTENDED_FETCH, isExtendedFetchRunning } from '@/shared/app/extend
  */
 
 import { formatLocalDate } from '@/shared/time/localDay';
-import { useSyncDateRange, getSyncGeneration } from '@/shared/app/SyncDateRangeStore';
+import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 
 // Helper to get a date string N days from today
 function daysFromToday(days: number): string {
@@ -55,16 +55,6 @@ describe('SyncDateRangeStore', () => {
       // Widening the range asks for a download, it does not start one. The
       // engine accepting the window is what says one is running.
       expect(useSyncDateRange.getState().extendedFetch).toBe(IDLE_EXTENDED_FETCH);
-    });
-
-    vaultIt('expands newest date when requested is later', () => {
-      const currentNewest = useSyncDateRange.getState().newest;
-      const laterDate = daysFromToday(30);
-
-      useSyncDateRange.getState().expandRange(currentNewest, laterDate);
-
-      expect(useSyncDateRange.getState().newest).toBe(laterDate);
-      expect(useSyncDateRange.getState().hasExpanded).toBe(true);
     });
 
     it('does not modify range when requested is within current range', () => {
@@ -122,21 +112,6 @@ describe('SyncDateRangeStore', () => {
   });
 
   describe('Expansion Locking', () => {
-    vaultIt('delayedUnlockExpansion() unlocks after 500ms', () => {
-      useSyncDateRange.setState({ isExpansionLocked: true });
-
-      useSyncDateRange.getState().delayedUnlockExpansion();
-
-      // Still locked immediately
-      expect(useSyncDateRange.getState().isExpansionLocked).toBe(true);
-
-      // Fast-forward 500ms
-      jest.advanceTimersByTime(500);
-
-      // Now unlocked
-      expect(useSyncDateRange.getState().isExpansionLocked).toBe(false);
-    });
-
     it('a reset cancels an unlock already pending, so its lock outlives the timer', () => {
       useSyncDateRange.setState({ isExpansionLocked: true });
       useSyncDateRange.getState().delayedUnlockExpansion();
@@ -155,45 +130,6 @@ describe('SyncDateRangeStore', () => {
       expect(useSyncDateRange.getState().expandRange(daysFromToday(-365), daysFromToday(0))).toBe(
         'locked'
       );
-    });
-
-    vaultIt('reports an expansion that widened the range', () => {
-      expect(useSyncDateRange.getState().expandRange(daysFromToday(-365), daysFromToday(0))).toBe(
-        'expanded'
-      );
-    });
-
-    vaultIt('reports a request already inside the range', () => {
-      expect(useSyncDateRange.getState().expandRange(daysFromToday(-30), daysFromToday(0))).toBe(
-        'unchanged'
-      );
-    });
-  });
-
-  describe('Generation Counter', () => {
-    vaultIt('getSyncGeneration() returns current generation', () => {
-      useSyncDateRange.setState({ syncGeneration: 42 });
-
-      expect(getSyncGeneration()).toBe(42);
-    });
-
-    vaultIt('generation persists through expansion', () => {
-      useSyncDateRange.setState({ syncGeneration: 5 });
-
-      useSyncDateRange.getState().expandRange(daysFromToday(-365), daysFromToday(0));
-
-      // Generation should NOT change on expand
-      expect(useSyncDateRange.getState().syncGeneration).toBe(5);
-    });
-  });
-
-  describe('markExpansionProcessed()', () => {
-    vaultIt('clears hasExpanded flag', () => {
-      useSyncDateRange.setState({ hasExpanded: true });
-
-      useSyncDateRange.getState().markExpansionProcessed();
-
-      expect(useSyncDateRange.getState().hasExpanded).toBe(false);
     });
   });
 

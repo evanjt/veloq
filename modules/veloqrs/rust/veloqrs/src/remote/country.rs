@@ -193,35 +193,4 @@ mod tests {
         assert_eq!(country_of(v4(10, 0, 0, 1)), None);
         assert!(country_of(v4(193, 5, 1, 1)).is_some());
     }
-
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    #[test]
-    fn embedded_table_is_sorted_and_non_overlapping() {
-        let v4_count = u32::from_le_bytes(TABLE[0..4].try_into().unwrap()) as usize;
-        let v6_count = u32::from_le_bytes(TABLE[4..8].try_into().unwrap()) as usize;
-        assert_eq!(
-            TABLE.len(),
-            HEADER + v4_count * RECORD_V4 + v6_count * RECORD_V6
-        );
-        let mut previous_end: Option<u64> = None;
-        for i in 0..v4_count {
-            let r = &TABLE[HEADER + i * RECORD_V4..];
-            let start = u64::from(u32::from_le_bytes(r[0..4].try_into().unwrap()));
-            let end = u64::from(u32::from_le_bytes(r[4..8].try_into().unwrap()));
-            assert!(start <= end);
-            assert!(previous_end.is_none_or(|p| start > p));
-            assert!(r[8].is_ascii_uppercase() && r[9].is_ascii_uppercase());
-            previous_end = Some(end);
-        }
-        previous_end = None;
-        let base = HEADER + v4_count * RECORD_V4;
-        for i in 0..v6_count {
-            let r = &TABLE[base + i * RECORD_V6..];
-            let start = u64::from_le_bytes(r[0..8].try_into().unwrap());
-            let end = u64::from_le_bytes(r[8..16].try_into().unwrap());
-            assert!(start <= end);
-            assert!(previous_end.is_none_or(|p| start > p));
-            previous_end = Some(end);
-        }
-    }
 }

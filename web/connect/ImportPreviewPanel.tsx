@@ -72,6 +72,11 @@ export function ImportPreviewPanel({ importId }: { importId: number }) {
           </li>
         ))}
       </ul>
+      {summary.wellnessDays > 0 ? (
+        <p id="import-wellness-days">
+          {t('connectPage.import.wellnessDays', { count: summary.wellnessDays })}
+        </p>
+      ) : null}
       {summary.possibleDuplicates > 0 ? (
         <p id="import-possible-duplicates" className="note">
           {t('connectPage.import.possibleDuplicates', { count: summary.possibleDuplicates })}

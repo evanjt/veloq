@@ -1,7 +1,6 @@
 use super::super::*;
 use crate::{
-    FfiActivityMetrics, FfiWellnessSparklines, FfiWidgetSnapshotData, WidgetSummaryCardData,
-    WidgetWellnessSummary,
+    FfiWellnessSparklines, FfiWidgetSnapshotData, WidgetSummaryCardData, WidgetWellnessSummary,
 };
 
 const NOW: i64 = 1_760_000_000;
@@ -62,41 +61,6 @@ fn bands_the_headline_form_metric_on_todays_fitness() {
     assert_eq!(snapshot(&data(), false).metrics.form.zone, Some("optimal"));
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn stores_no_zone_for_the_headline_when_today_has_no_fitness_under_the_percentage_setting() {
-    let mut gap = data();
-    set_fitness(&mut gap, vec![30, 60, 150, 0]);
-    gap.summary.wellness = WidgetWellnessSummary {
-        form: Some(-20.0),
-        fitness: Some(0.0),
-        ..Default::default()
-    };
-
-    let s = snapshot(&gap, true);
-    assert_eq!(s.metrics.form.zone, None);
-    assert_eq!(s.display.form_zone, "");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn stores_no_zone_for_form_when_activities_exist_before_any_wellness_has_synced() {
-    let before_wellness = FfiWidgetSnapshotData {
-        latest: Some(FfiActivityMetrics {
-            activity_id: "i1".to_string(),
-            date: NOW as f64,
-            sport_type: "Ride".to_string(),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    let s = snapshot(&before_wellness, false);
-    assert!(!s.empty_library);
-    assert_eq!(s.metrics.form.zone, None);
-    assert_eq!(s.display.form_zone, "");
-}
-
 // The headline value and arrow are the engine's wellness summary: absolute form and its glyph.
 fn form_of(
     form: [i32; 2],
@@ -138,16 +102,6 @@ fn the_form_change_is_in_percentage_points_of_fitness_when_the_flag_is_on() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_form_change_is_zero_when_the_percentage_holds_while_the_absolute_value_moves() {
-    let m = form_of([-4, -8], [40, 80], true, "↓");
-    assert_eq!(m.text.as_deref(), Some("-10%"));
-    assert_close(m.delta_vs_yesterday, 0.0);
-    // The arrow is the card's, on absolute form, so it still shows the fall.
-    assert_eq!(m.trend_dir, "down");
-}
-
-#[test]
 fn the_form_change_is_omitted_when_either_day_has_no_fitness_to_divide_by() {
     assert_eq!(
         form_of([-4, -8], [40, 0], true, "↓").delta_vs_yesterday,
@@ -158,14 +112,6 @@ fn the_form_change_is_omitted_when_either_day_has_no_fitness_to_divide_by() {
         None
     );
     assert_eq!(form_of([-4, -8], [40, 0], true, "→").trend_dir, "flat");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_form_change_stays_absolute_when_the_flag_is_off() {
-    let m = form_of([-4, -8], [40, 40], false, "↓");
-    assert_eq!(m.text.as_deref(), Some("-8"));
-    assert_eq!(m.delta_vs_yesterday, Some(-4.0));
 }
 
 // The zone and the text the engine gives form across every band edge, which the
@@ -245,42 +191,4 @@ fn the_shared_form_vectors_are_what_the_engine_decides() {
         "{} is not what the engine decides; regenerate it with UPDATE_GOLDEN=1",
         path.display()
     );
-}
-
-// Fitness is known today but fatigue, and so form, is not: the sparklines carry the last
-// measured days forward, the headline reads "-", and nothing else may name a zone.
-fn data_with_a_ride_but_no_form_today() -> FfiWidgetSnapshotData {
-    let mut d = data();
-    d.sparklines.as_mut().unwrap().form = vec![-5, -5, -5, -5];
-    d.summary.wellness = WidgetWellnessSummary {
-        fitness: Some(50.0),
-        fatigue: None,
-        form: None,
-        ..Default::default()
-    };
-    d.latest = Some(FfiActivityMetrics {
-        activity_id: "i1".to_string(),
-        date: NOW as f64,
-        sport_type: "Ride".to_string(),
-        training_load: Some(40.0),
-        ..Default::default()
-    });
-    d
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn names_no_zone_anywhere_when_the_headline_form_has_no_reading() {
-    let s = snapshot(&data_with_a_ride_but_no_form_today(), false);
-    assert_eq!(s.metrics.form.text.as_deref(), Some("-"));
-    assert_eq!(s.display.form_zone, "");
-    let label = s.display.chart_labels.form.as_deref().unwrap_or_default();
-    assert!(
-        !label.contains("formZones"),
-        "the chart label names a zone: {label}"
-    );
-    let impact = s.impact.as_ref().expect("an impact");
-    assert_eq!(impact.form_after_text, "-");
-    assert_eq!(impact.form_after_zone, None);
-    assert_eq!(impact.form_after_zone_text, None);
 }

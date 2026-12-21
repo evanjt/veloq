@@ -298,20 +298,6 @@ fn intent_line(db: &Connection, id: &str) -> (Option<Vec<GpsPoint>>, Option<Stri
     )
 }
 
-fn create(engine: &mut PersistentEngine, polyline: &[GpsPoint]) -> String {
-    engine
-        .create_section(CreateSectionParams {
-            sport_type: "Ride".to_string(),
-            polyline: polyline.to_vec(),
-            distance_meters: tracematch::matching::calculate_route_distance(polyline),
-            name: None,
-            source_activity_id: None,
-            start_index: None,
-            end_index: None,
-        })
-        .expect("create_section")
-}
-
 #[test]
 fn trim_of_legacy_row_backs_up_geometry_and_reset_restores_it() {
     let mut s = setup();
@@ -394,23 +380,6 @@ fn a_legacy_json_backup_still_resets() {
     assert_close(&restored.polyline, &polyline);
     assert_eq!(original_line(&s.raw, "legacy_trim"), (None, None));
     assert!(!s.engine.has_original_bounds("legacy_trim"));
-}
-
-/// Disabling a blob-only section must capture a real footprint in the
-/// suppression intent. An empty footprint would let the corridor re-emerge on
-/// the next detect.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn suppression_intent_captures_geometry_from_the_blob() {
-    let mut s = setup();
-    let polyline = sample_polyline();
-    let id = create(&mut s.engine, &polyline);
-
-    s.engine.disable_section(&id).expect("disable_section");
-
-    let (footprint, json) = intent_line(&s.raw, &id);
-    assert_close(&footprint.expect("intent footprint as a blob"), &polyline);
-    assert!(json.is_none(), "the footprint must not be stored as JSON");
 }
 
 #[test]

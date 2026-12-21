@@ -20,7 +20,7 @@ fn upgrading_the_released_library_clears_stored_climb_bests_and_keeps_the_rest()
         conn.execute_batch(release.library.expect("the release has a library"))
             .expect("replay fixture");
         conn.execute(
-            "INSERT INTO activity_climb_bests (activity_id, window_s, start_idx, end_idx, vam)
+            "INSERT OR REPLACE INTO activity_climb_bests (activity_id, window_s, start_idx, end_idx, vam)
              VALUES ('lib-ride-1', 15, 3, 18, 9936.0)",
             [],
         )

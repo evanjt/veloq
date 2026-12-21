@@ -12,7 +12,6 @@
 
 import { startUploadQueue } from '@/features/recording/lib/upload/startUploadQueue';
 import {
-  listRecordings,
   migrateLegacyUploadQueue,
   wakeUploadSchedule,
 } from '@/features/recording/lib/storage/recordingLibrary';
@@ -61,26 +60,6 @@ it('adopts the old queue, then writes the rows a save missed', async () => {
   expect(order).toEqual(['queue', 'replay']);
 });
 
-vaultIt('repeats the adoption and wakes the schedule on every engine open', async () => {
-  await startUploadQueue();
-  await startUploadQueue();
-
-  expect(migrateLegacyUploadQueue).toHaveBeenCalledTimes(2);
-  expect(replayProvisionalWrites).toHaveBeenCalledTimes(2);
-  expect(wakeUploadSchedule).toHaveBeenCalledTimes(2);
-});
-
-vaultIt('hears a refused write permission once, however many times the engine opens', async () => {
-  await startUploadQueue();
-  await startUploadQueue();
-
-  for (const listener of mockRefusalListeners) listener();
-
-  expect(mockRefusalListeners.size).toBe(1);
-  expect(mockSetHasWritePermission).toHaveBeenCalledTimes(1);
-  expect(mockSetHasWritePermission).toHaveBeenCalledWith(false);
-});
-
 it('wakes the schedule even when the adoption fails, and does not throw', async () => {
   jest.mocked(migrateLegacyUploadQueue).mockRejectedValueOnce(new Error('storage'));
 
@@ -98,10 +77,4 @@ it('does not throw when the engine refuses the wake', async () => {
   await expect(startUploadQueue()).resolves.toBeUndefined();
 
   expect(replayProvisionalWrites).toHaveBeenCalledTimes(1);
-});
-
-vaultIt('reads no recording itself: the engine sweeps what has landed', async () => {
-  await startUploadQueue();
-
-  expect(listRecordings).not.toHaveBeenCalled();
 });

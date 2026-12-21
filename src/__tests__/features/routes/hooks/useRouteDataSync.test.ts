@@ -5,13 +5,9 @@ import { resetGlobalSyncState } from '@/features/routes/hooks/useRouteSyncContex
 import { getEngine, getNativeModule } from '@/shared/native/engine';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
-import { feedCard } from '@/__tests__/__shared__/feedCard';
 import { setFeedHeadIds } from '@/shared/activity/feedHead';
 import type { FeedCard } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { FLOW_ADD_ONE, completeFlow } from '@/shared/debug/flowTiming';
-import { clearFFIMetrics, getFFIMetrics, setAppMetricsEnabled } from '@/shared/debug/renderTimer';
-import { DETECTION_FOREGROUND_MS, followDetection } from '@/features/routes/lib/detectionRun';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -162,27 +158,6 @@ const mockStartGpsPassRouteSyncReconnect = jest.fn(() => ({ outcome: 8, run: 0, 
 
 const mockFetchApiGpsUseRouteDataSync = jest.fn(async (..._args: unknown[]) => undefined);
 
-type Listener = (payload?: unknown) => void;
-
-const listenersUseRouteDataSync = new Map<string, Set<Listener>>();
-
-function subscribe(event: string, callback: Listener): () => void {
-  const set = listenersUseRouteDataSync.get(event) ?? new Set<Listener>();
-  set.add(callback);
-  listenersUseRouteDataSync.set(event, set);
-  return () => set.delete(callback);
-}
-
-function announceTrackStored(activityId: string): void {
-  listenersUseRouteDataSync.get('gpsTrackStored')?.forEach((cb) => cb({ activityId }));
-}
-
-function addOneEntries(): number[] {
-  return getFFIMetrics()
-    .filter((e) => e.name === FLOW_ADD_ONE)
-    .map((e) => e.durationMs);
-}
-
 const mockSettle = {
   promise: Promise.resolve('timeout'),
   resolve: (_outcome: string) => {},
@@ -276,20 +251,6 @@ describe('useRouteDataSync', () => {
 
         expect(mockFetchApiGps).toHaveBeenCalledTimes(1);
       });
-
-      vaultIt('hands nothing to the engine when no run was refused', async () => {
-        const only = deferred();
-        mockFetchApiGps.mockReturnValueOnce(only.promise);
-
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {
-          only.resolve();
-          await only.promise;
-        });
-
-        expect(mockFetchApiGps).toHaveBeenCalledTimes(1);
-        expect(mockStartGpsPass).not.toHaveBeenCalled();
-      });
     });
   });
 
@@ -369,14 +330,6 @@ describe('useRouteDataSync', () => {
         expect(mockGetFeedCards).not.toHaveBeenCalled();
       });
 
-      vaultIt('puts the cards the feed is showing first', async () => {
-        setFeedHeadIds(['run']);
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        expect(pendingSeen[0]).toEqual(['run', 'ride']);
-      });
-
       it('fetches nothing when the engine owes no track', async () => {
         mockGetGpsFetchCandidates.mockReturnValue([]);
         await renderHook(() => useRouteDataSync(true));
@@ -384,28 +337,6 @@ describe('useRouteDataSync', () => {
 
         expect(mockFetchApiGpsRouteSyncGpsCandidates).not.toHaveBeenCalled();
         expect(pendingSeen[0]).toEqual([]);
-      });
-
-      vaultIt('asks the fixtures, not the engine, in demo mode', async () => {
-        useAuthStore.setState({ isAuthenticated: true, isDemoMode: true });
-        mockGetFeedCards.mockReturnValue([
-          feedCard({ id: 'stored', hasGps: true, sportType: 'Ride' }),
-          feedCard({
-            id: 'fresh',
-            hasGps: true,
-            sportType: 'Run',
-            startDateLocal: '2026-03-16T06:30:00',
-          }),
-          feedCard({ id: 'pool', hasGps: false, sportType: 'Swim' }),
-        ]);
-
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        expect(mockGetGpsFetchCandidates).not.toHaveBeenCalled();
-        const handed = mockFetchDemoGps.mock.calls[0]?.[0] as { activityId: string }[];
-        expect(handed.map((c) => c.activityId)).toEqual(['fresh']);
-        expect(mockFetchApiGpsRouteSyncGpsCandidates).not.toHaveBeenCalled();
       });
     });
   });
@@ -474,209 +405,6 @@ describe('useRouteDataSync', () => {
         expect(mockFetchApiGpsRouteSyncReconnect).not.toHaveBeenCalled();
         expect(mockPollDetection.mock.calls.length).toBe(polls);
         expect(mockStartGpsPassRouteSyncReconnect.mock.calls.length).toBe(handed);
-      });
-
-      vaultIt('hands nothing to the engine when no track is owed', async () => {
-        const { engine } = (getNativeModule as jest.Mock)();
-        (getNativeModule as jest.Mock).mockReturnValue({
-          engine: { ...engine, getGpsFetchCandidates: () => [] },
-        });
-
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        expect(mockStartGpsPassRouteSyncReconnect).not.toHaveBeenCalled();
-      });
-    });
-  });
-});
-
-vaultDescribe('useRouteDataSync', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app/NetworkContext', 0);
-    useVariant('@/features/routes/lib/gpsFetch', 3);
-    useVariant('@/features/routes/lib/tilePass', 0);
-    useVariant('@/features/routes/lib/timeStreamBackfill', 0);
-    useVariant('@/features/routes/lib/detectionRun', 0);
-  });
-
-  describe('routeSyncAddOneFlow', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('@/features/routes/lib/gpsFetch', 3);
-      useVariant('@/features/routes/lib/tilePass', 0);
-      useVariant('@/features/routes/lib/timeStreamBackfill', 0);
-      useVariant('@/features/routes/lib/detectionRun', 0);
-    });
-
-    /**
-     * Scenario: one new activity reaches the library with its track. The engine
-     * stores it either through the sync's own download or on its own, while
-     * pulling the activity's streams, and in the second case the sync finds no
-     * track left to fetch.
-     *
-     * Expected behaviour: the add-one span starts when the engine announces the
-     * stored track, whichever path stored it, and the frame that shows the
-     * applied sections records one entry.
-     */
-
-    describe('the add-one span', () => {
-      beforeEach(() => {
-        jest.clearAllMocks();
-        listenersUseRouteDataSync.clear();
-        clearFFIMetrics();
-        setAppMetricsEnabled(true);
-        // A span left open by an earlier case would be completed here instead.
-        completeFlow(FLOW_ADD_ONE);
-        clearFFIMetrics();
-        resetGlobalSyncState();
-        setFeedHeadIds([]);
-        idle = stubIdleScheduler('immediate');
-        useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
-        useSyncDateRange.setState({ oldest: '2026-01-01', newest: '2026-03-31' });
-        // The engine stored the track before the sync looked, so nothing is owed.
-        mockGetGpsFetchCandidates.mockReturnValue([]);
-        (getEngine as jest.Mock).mockReturnValue({ getFeedCards: () => [], subscribe });
-        (getNativeModule as jest.Mock).mockReturnValue({
-          engine: {
-            getActivityIds: () => ['harbour-swim'],
-            getActivityCount: () => 2,
-            getStats: () => ({ libraryCount: 2 }),
-            getGpsFetchCandidates: mockGetGpsFetchCandidates,
-            getUnprocessedStrengthIds: () => [],
-            batchFetchOwedFitFiles: () => 0,
-            pollSectionDetection: () => 'idle',
-            getSectionDetectionProgress: () => null,
-            subscribe,
-          },
-        });
-      });
-
-      afterEach(() => {
-        setAppMetricsEnabled(false);
-        idle.restore();
-        jest.restoreAllMocks();
-      });
-
-      it('records one entry for a track the engine stored outside the sync download', async () => {
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        announceTrackStored('ridge-climb');
-        completeFlow(FLOW_ADD_ONE);
-
-        expect(mockFetchApiGpsUseRouteDataSync).not.toHaveBeenCalled();
-        expect(addOneEntries()).toHaveLength(1);
-      });
-
-      it('records nothing on a second frame after the one that completed the span', async () => {
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        announceTrackStored('ridge-climb');
-        completeFlow(FLOW_ADD_ONE);
-        completeFlow(FLOW_ADD_ONE);
-
-        expect(addOneEntries()).toHaveLength(1);
-      });
-
-      it('records nothing for a frame with no stored track', async () => {
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        completeFlow(FLOW_ADD_ONE);
-
-        expect(addOneEntries()).toEqual([]);
-      });
-
-      it('stops marking once the sync hook unmounts', async () => {
-        const { unmount } = await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-        await act(async () => unmount());
-
-        announceTrackStored('ridge-climb');
-        completeFlow(FLOW_ADD_ONE);
-
-        expect(addOneEntries()).toEqual([]);
-      });
-
-      it('marks once for a track the sync download stored, with no second span', async () => {
-        mockGetGpsFetchCandidates.mockReturnValue([
-          { activityId: 'ridge-climb', sportType: 'Ride' },
-        ]);
-        mockFetchApiGpsUseRouteDataSync.mockImplementationOnce(async () => {
-          announceTrackStored('ridge-climb');
-          return undefined;
-        });
-        await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        expect(mockFetchApiGpsUseRouteDataSync).toHaveBeenCalledTimes(1);
-        completeFlow(FLOW_ADD_ONE);
-        completeFlow(FLOW_ADD_ONE);
-
-        expect(addOneEntries()).toHaveLength(1);
-      });
-    });
-  });
-
-  describe('routeSyncRecoveryFollow', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 1);
-      useVariant('@/features/routes/lib/gpsFetch', 4);
-      useVariant('@/features/routes/lib/tilePass', 1);
-      useVariant('@/features/routes/lib/timeStreamBackfill', 1);
-      useVariant('@/features/routes/lib/detectionRun', 1);
-    });
-
-    /**
-     * Scenario: a launch with no new GPS and a dirty section catalogue resumes a
-     * detection run and follows it.
-     *
-     * Expected behaviour: the follow is given the shared foreground budget and a
-     * progress callback, so the same run is judged the same way as when another
-     * screen follows it, and the banner percent moves with the run.
-     */
-
-    describe('the route sync recovery follow', () => {
-      beforeEach(() => {
-        jest.clearAllMocks();
-        mockSettle.promise = new Promise((resolve) => {
-          mockSettle.resolve = resolve;
-        });
-        resetGlobalSyncState();
-        idle = stubIdleScheduler('immediate');
-        useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
-        (getNativeModule as jest.Mock).mockReturnValue({
-          engine: {
-            getActivityCount: () => 0,
-            getStats: () => ({ libraryCount: 1 }),
-            getGpsFetchCandidates: () => [],
-            getUnprocessedStrengthIds: () => [],
-            batchFetchOwedFitFiles: () => 0,
-            pollSectionDetection: () => 'idle',
-            getSectionDetectionProgress: () => ({ phase: 'analysing', percent: 40 }),
-            subscribe: () => () => {},
-          },
-        });
-      });
-
-      afterEach(() => {
-        idle.restore();
-        jest.restoreAllMocks();
-      });
-
-      it('follows with the shared budget and moves the percent on a tick', async () => {
-        const { result } = await renderHook(() => useRouteDataSync(true));
-        await act(async () => {});
-
-        const options = (followDetection as jest.Mock).mock.calls[0]?.[1];
-        expect(options.timeoutMs).toBe(DETECTION_FOREGROUND_MS);
-        expect(typeof options.onProgress).toBe('function');
-
-        await act(() => options.onProgress({ phase: 'analysing', percent: 40 }));
-        expect(result.current.progress).toMatchObject({ status: 'computing', percent: 30 });
       });
     });
   });

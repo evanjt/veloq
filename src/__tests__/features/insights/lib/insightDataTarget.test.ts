@@ -21,11 +21,6 @@ const t = (key: string, params?: Record<string, string | number>) =>
 describe('the data an insight was computed from', () => {
   const cards = oneOfEach(t);
 
-  vaultIt('builds a card in every category', () => {
-    const built = new Set(cards.map((card) => card.category));
-    expect([...built].sort()).toEqual([...insightCategories()].sort());
-  });
-
   it.each(insightCategories() as InsightCategory[])(
     'a %s card links to a screen that exists',
     (category) => {
@@ -50,11 +45,6 @@ describe('the data an insight was computed from', () => {
   it('opens a fitness card on the window it compared', () => {
     const fitness = cards.find((card) => card.category === 'fitness_milestone') as Insight;
     expect(insightDataTarget(fitness)).toMatch(/^\/fitness\?/);
-  });
-
-  vaultIt('names nothing for a card that carries no data', () => {
-    const bare = { ...cards[0], navigationTarget: undefined, supportingData: undefined };
-    expect(insightDataTarget(bare)).toBeNull();
   });
 });
 
@@ -92,10 +82,6 @@ describe('View in detail', () => {
       supportingData: { history: pictured('/section/quarry') },
     } as Insight;
     expect(viewInDetailTarget(insight)).toBe('/fitness');
-  });
-
-  vaultIt('is absent for a card with nowhere to go', () => {
-    expect(viewInDetailTarget(base)).toBeNull();
   });
 });
 

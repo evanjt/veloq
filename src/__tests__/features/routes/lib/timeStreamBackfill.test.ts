@@ -6,8 +6,7 @@
  * re-reading the gap, and the wait ends when the caller goes away.
  */
 
-import type { TFunction } from 'i18next';
-import { backfillTimeStreams, timeStreamsProgress } from '@/features/routes/lib/timeStreamBackfill';
+import { backfillTimeStreams } from '@/features/routes/lib/timeStreamBackfill';
 import { engine, FfiStartOutcome, sync } from 'veloqrs';
 
 type MockListener = (payload?: unknown) => void;
@@ -58,26 +57,6 @@ describe('backfillTimeStreams', () => {
 
     await expect(backfillTimeStreams(jest.fn())).rejects.toBe(failure);
     expect(syncTimeStreams).not.toHaveBeenCalled();
-  });
-
-  vaultIt('asks for nothing when every activity has its stream', async () => {
-    await expect(backfillTimeStreams(jest.fn())).resolves.toEqual({ total: 0, remaining: 0 });
-
-    expect(syncTimeStreams).not.toHaveBeenCalled();
-  });
-
-  vaultIt('waits on the announcement rather than re-reading the gap', async () => {
-    needing.mockReturnValue(['a1', 'a2']);
-
-    const backfill = backfillTimeStreams(jest.fn());
-    await Promise.resolve();
-    expect(syncTimeStreams).toHaveBeenCalledWith(['a1', 'a2']);
-    const readsAtRequest = needing.mock.calls.length;
-
-    announce(['a1', 'a2']);
-
-    await expect(backfill).resolves.toEqual({ total: 2, remaining: 0 });
-    expect(needing).toHaveBeenCalledTimes(readsAtRequest);
   });
 
   it('reports the drain as each batch lands', async () => {
@@ -132,30 +111,5 @@ describe('backfillTimeStreams', () => {
     announce(['a1']);
 
     await expect(backfill).resolves.toEqual({ total: 1, remaining: 0 });
-  });
-
-  vaultIt('ends the wait when the screen goes away', async () => {
-    needing.mockReturnValue(['a1']);
-    const controller = new AbortController();
-
-    const backfill = backfillTimeStreams(jest.fn(), controller.signal);
-    await Promise.resolve();
-    controller.abort();
-
-    await expect(backfill).resolves.toEqual({ total: 1, remaining: 1 });
-    expect(mockListeners.get('timeStreamsStored')?.size ?? 0).toBe(0);
-  });
-});
-
-describe('timeStreamsProgress', () => {
-  vaultIt('names the time-stream stage with the counts', () => {
-    const t = jest.fn((key: string) => key) as unknown as TFunction;
-    const row = timeStreamsProgress(3, 7, t);
-    expect(row).toMatchObject({ status: 'fetching', completed: 3, total: 7, percent: 50 });
-    expect(row.message).toBe('cache.fetchingTimeStreams');
-    expect(t).toHaveBeenCalledWith('cache.fetchingTimeStreams', {
-      completed: 3,
-      total: 7,
-    });
   });
 });

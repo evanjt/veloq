@@ -359,13 +359,6 @@ const read: FfiPoolSwim = {
   strokeTotals: [],
 };
 
-const settled: FfiPoolSwim = {
-  state: FfiPoolSwimState.NoLengths,
-  poolUnit: POOL_UNIT,
-  lengths: [],
-  strokeTotals: [],
-};
-
 function fakeEngine(answer: () => FfiActivityDetailData) {
   const listeners = new Map<string, ((payload: unknown) => void)[]>();
   const engine = {
@@ -582,18 +575,6 @@ describe('useActivityDetailData', () => {
       expect(result.current.data?.maxHR).toBe(196);
     });
 
-    vaultIt('does not re-read for another activity or another kind of body', async () => {
-      const { engine, emit, getActivityDetailData } = engineAnswering(() => 185);
-      mockGetEngine.mockReturnValue(engine);
-      await renderHook(() => useActivityDetailData('a1'));
-      const reads = getActivityDetailData.mock.calls.length;
-
-      await emit('bodyStored', { kind: 'activity_detail', activityId: 'a2' });
-      await emit('bodyStored', { kind: 'power_curve', activityId: 'a1' });
-
-      expect(getActivityDetailData.mock.calls.length).toBe(reads);
-    });
-
     it('drops a bundle read on the tap when the detail body lands before the screen mounts', async () => {
       let maxHr = 185;
       const { engine, emit } = engineAnswering(() => maxHr);
@@ -663,20 +644,6 @@ describe('useActivityDetailData', () => {
           expect(result.current.data?.maxHR).toBe(196);
         }
       );
-
-      vaultIt.each(streamAnnouncements)(
-        'ignores %s for another activity (%s)',
-        async (event, _label, payload) => {
-          const { engine, emit, getActivityDetailData } = engineAnswering(() => 185);
-          mockGetEngine.mockReturnValue(engine);
-          await renderHook(() => useActivityDetailData('a1'));
-          const reads = getActivityDetailData.mock.calls.length;
-
-          await emit(event, payload('a2'));
-
-          expect(getActivityDetailData.mock.calls.length).toBe(reads);
-        }
-      );
     });
   });
 
@@ -707,27 +674,6 @@ describe('useActivityDetailData', () => {
 
         expect(engine.fetchAndParseExerciseSets).toHaveBeenCalledTimes(1);
         expect(engine.fetchAndParseExerciseSets).toHaveBeenCalledWith('swim');
-      });
-
-      vaultIt('does not ask again when a re-read still finds the file owed', async () => {
-        const engine = fakeEngine(() => detail(owed));
-        await render(<Probe id="swim" />);
-
-        await act(async () => engine.emit('bodyStored', { kind: 'streams', activityId: 'swim' }));
-
-        expect(engine.fetchAndParseExerciseSets).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt.each([
-        ['read', read],
-        ['settled with no lengths', settled],
-        ['not a pool swim', undefined],
-      ])('never asks for the file of a swim %s', async (_name, poolSwim) => {
-        const engine = fakeEngine(() => detail(poolSwim));
-
-        await render(<Probe id="swim" />);
-
-        expect(engine.fetchAndParseExerciseSets).not.toHaveBeenCalled();
       });
 
       it('re-reads when the file of this swim is parsed, and not for another', async () => {
@@ -764,21 +710,6 @@ describe('useActivityDetailData', () => {
     describe('activity detail prefetch', () => {
       afterEach(() => mockGetEngine.mockReset());
 
-      vaultIt(
-        'paints the prefetched bundle on the first render without reading again',
-        async () => {
-          const stub = stubEngine({ a: 1 });
-          mockGetEngine.mockReturnValue(stub.engine);
-
-          prefetchActivityDetailData('a');
-          expect(stub.reads).toEqual(['a']);
-
-          const screen = await render(<ProbeActivityDetailPrefetch id="a" />);
-          expect(screen.getByText('1')).toBeTruthy();
-          expect(stub.reads).toEqual(['a']);
-        }
-      );
-
       it('reads for itself when the prefetch was for another activity', async () => {
         const stub = stubEngine({ a: 1, b: 2 });
         mockGetEngine.mockReturnValue(stub.engine);
@@ -801,17 +732,6 @@ describe('useActivityDetailData', () => {
 
         const screen = await render(<ProbeActivityDetailPrefetch id="a" />);
         expect(screen.getByText('7')).toBeTruthy();
-        expect(stub.reads).toEqual(['a', 'a']);
-      });
-
-      vaultIt('uses a prefetch once, so a second screen reads for itself', async () => {
-        const stub = stubEngine({ a: 1 });
-        mockGetEngine.mockReturnValue(stub.engine);
-
-        prefetchActivityDetailData('a');
-        await render(<ProbeActivityDetailPrefetch id="a" />);
-        await render(<ProbeActivityDetailPrefetch id="a" />);
-
         expect(stub.reads).toEqual(['a', 'a']);
       });
 

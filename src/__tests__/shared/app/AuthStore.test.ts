@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 import { Alert } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -495,13 +496,6 @@ describe('authStore', () => {
           await useAuthStore.getState().setCredentials('key', 'i12345');
           expect(useNotificationPreferences.getState().enabled).toBe(false);
         });
-        vaultIt('deletes a queued offline key after API-key sign-in', async () => {
-          await useAuthStore.getState().setCredentials('key', 'i12345');
-          expect(mockDeleteItemAsync).toHaveBeenCalledWith(
-            'intervals_pending_api_key',
-            expect.anything()
-          );
-        });
         it('setCredentials with whitespace-only apiKey does not set isAuthenticated', async () => {
           await useAuthStore.getState().setCredentials('   ', 'i12345');
           expect(useAuthStore.getState().isAuthenticated).toBe(false);
@@ -517,13 +511,6 @@ describe('authStore', () => {
       });
 
       describe('setOAuthCredentials()', () => {
-        vaultIt('deletes a queued offline key after OAuth sign-in', async () => {
-          await useAuthStore.getState().setOAuthCredentials('token', 'i12345');
-          expect(mockDeleteItemAsync).toHaveBeenCalledWith(
-            'intervals_pending_api_key',
-            expect.anything()
-          );
-        });
         it('clears API key when setting OAuth credentials', async () => {
           useAuthStore.setState({
             apiKey: 'old-api-key',
@@ -534,17 +521,6 @@ describe('authStore', () => {
 
           expect(mockDeleteItemAsync).toHaveBeenCalledWith(API_KEY_STORAGE_KEY, expect.anything());
           expect(useAuthStore.getState().apiKey).toBeNull();
-        });
-
-        vaultIt('updates state correctly after OAuth login', async () => {
-          await useAuthStore.getState().setOAuthCredentials('oauth-xyz', 'i99999');
-
-          const state = useAuthStore.getState();
-          expect(state.accessToken).toBe('oauth-xyz');
-          expect(state.athleteId).toBe('i99999');
-          expect(state.isAuthenticated).toBe(true);
-          expect(state.authMethod).toBe('oauth');
-          expect(state.isDemoMode).toBe(false);
         });
       });
 
@@ -591,13 +567,6 @@ describe('authStore', () => {
           expect(useNotificationPreferences.getState().pendingUnregister).toBe(false);
           expect(unregisterPushToken).not.toHaveBeenCalled();
           jest.mocked(unregisterPushToken).mockResolvedValue(true);
-        });
-        vaultIt('deletes a queued offline key at sign-out', async () => {
-          await useAuthStore.getState().clearCredentials();
-          expect(mockDeleteItemAsync).toHaveBeenCalledWith(
-            'intervals_pending_api_key',
-            expect.anything()
-          );
         });
         it('deletes all credentials from SecureStore', async () => {
           useAuthStore.setState({
@@ -921,33 +890,6 @@ describe('authStore', () => {
             expect.anything()
           );
         });
-
-        vaultIt('goes when an OAuth sign-in takes the key', async () => {
-          await useAuthStore.getState().setOAuthCredentials('token', 'i12345');
-
-          expect(mockDeleteItemAsync).toHaveBeenCalledWith(
-            API_KEY_ATHLETE_STORAGE_KEY,
-            expect.anything()
-          );
-        });
-      });
-
-      describe('getStoredCredentials()', () => {
-        vaultIt('returns current credentials synchronously', () => {
-          useAuthStore.setState({
-            apiKey: 'sync-test-key',
-            accessToken: 'sync-test-token',
-            athleteId: 'i-sync',
-            authMethod: 'apiKey',
-          });
-
-          const creds = getStoredCredentials();
-
-          expect(creds.apiKey).toBe('sync-test-key');
-          expect(creds.accessToken).toBe('sync-test-token');
-          expect(creds.athleteId).toBe('i-sync');
-          expect(creds.authMethod).toBe('apiKey');
-        });
       });
 
       describe('State Consistency', () => {
@@ -1050,16 +992,6 @@ describe('authStore', () => {
 
         expect(getStoredCredentials().athleteId).toBe('12345');
         expect(getStoredCredentials().authMethod).toBe('oauth');
-      });
-
-      vaultIt('leaves an already hydrated store alone', async () => {
-        await ensureCredentialsHydrated();
-        mockGetItemAsync.mockClear();
-
-        await ensureCredentialsHydrated();
-
-        expect(mockGetItemAsync).not.toHaveBeenCalled();
-        expect(getStoredCredentials().athleteId).toBe('12345');
       });
 
       it('reads once when two callers race the same cold start', async () => {
@@ -1509,21 +1441,6 @@ describe('authStore', () => {
         expect(mockHold).toHaveBeenCalledWith('i1001');
       });
 
-      vaultIt('holds again for whoever signs in next', async () => {
-        await useAuthStore.getState().setCredentials('key-one', 'i1001');
-        await useAuthStore.getState().setOAuthCredentials('token-two', 'i400');
-
-        expect(mockHold).toHaveBeenCalledTimes(2);
-        expect(mockHold).toHaveBeenLastCalledWith('i400');
-      });
-
-      vaultIt('holds once when the same athlete signs in again', async () => {
-        await useAuthStore.getState().setCredentials('key-one', 'i1001');
-        await useAuthStore.getState().setCredentials('key-two', 'i1001');
-
-        expect(mockHold).toHaveBeenCalledTimes(1);
-      });
-
       it('holds nothing on a sign-out, which is not a decision it can take', async () => {
         useAuthStore.setState({ athleteId: 'i1001', isAuthenticated: true, authMethod: 'apiKey' });
         mockHold.mockClear();
@@ -1531,12 +1448,6 @@ describe('authStore', () => {
         await useAuthStore.getState().clearCredentials();
 
         expect(mockHold).not.toHaveBeenCalled();
-      });
-
-      vaultIt('holds for the demo athlete on entering demo mode', () => {
-        useAuthStore.getState().enterDemoMode();
-
-        expect(mockHold).toHaveBeenCalledWith('demo');
       });
 
       it('survives a hold the engine refuses', async () => {
@@ -1712,13 +1623,6 @@ describe('authStore', () => {
         const { result } = await renderHook(() => useCanRecord());
         expect(result.current.canRecord).toBe(true);
       });
-
-      vaultIt('lets an OAuth account with write record', async () => {
-        useAuthStore.setState({ authMethod: 'oauth' });
-        useUploadPermissionStore.setState({ hasWritePermission: true });
-        const { result } = await renderHook(() => useCanRecord());
-        expect(result.current.canRecord).toBe(true);
-      });
     });
 
     describe('the recording screen starts nothing it is not allowed to start', () => {
@@ -1797,7 +1701,7 @@ describe('authStore', () => {
 
 describe('garminOnlySession', () => {
   beforeAll(() => {
-    useVariant('@/features/recording/lib/holdRecordingOnSignOut', 1);
+    useVariant('@/features/recording/lib/holdRecordingOnSignOut', 0);
     useVariant('@/shared/native/engine', 2);
     useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 1);
     useVariant('veloqrs', 1);

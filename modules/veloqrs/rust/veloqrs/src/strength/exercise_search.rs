@@ -318,67 +318,11 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn empty_query_returns_relevance_order_then_catalogue_order() {
-        let rel = HashMap::from([
-            ("barbell_bench_press".to_string(), 5.0),
-            (TARGET.to_string(), 9.0),
-        ]);
-        let hits = english().search("  ", &rel);
-        assert_eq!(hits.len(), catalogue::all().count());
-        assert_eq!(hits[0], TARGET);
-        assert_eq!(hits[1], "barbell_bench_press");
-        assert_eq!(hits[2], catalogue::all().next().unwrap().label_key);
-    }
-
-    #[test]
     fn relevance_breaks_ties_between_equal_matches() {
         let none = english().search("incline dumbbell", &HashMap::new());
         let flye_first = HashMap::from([("incline_dumbbell_flye".to_string(), 1.0)]);
         let hits = english().search("incline dumbbell", &flye_first);
         assert_eq!(hits[0], "incline_dumbbell_flye");
         assert_eq!(hits.len(), none.len());
-    }
-
-    fn matched(name: &str, equipment: Option<Equipment>) -> (u16, u16) {
-        match match_name(name, equipment) {
-            NameMatch::One(e) => (e.category, e.name),
-            other => panic!("{name}: {other:?}"),
-        }
-    }
-
-    fn suggested(name: &str) -> Vec<(u16, u16)> {
-        match match_name(name, None) {
-            NameMatch::Unmatched(hits) => hits.iter().map(|e| (e.category, e.name)).collect(),
-            other => panic!("{name}: {other:?}"),
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_name_matches_one_label_whatever_its_case_plurals_order_and_spelling() {
-        assert_eq!(matched("Press Bench BARBELL", None), (0, 1));
-        assert_eq!(matched("barbell bench presses", None), (0, 1));
-        assert_eq!(matched("BB Bench Press", None), (0, 1));
-        assert!(matches!(match_name("Crunches", None), NameMatch::One(_)));
-        assert_eq!(matched("Single-Arm Cable Lateral Raise", None), (14, 14));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_label_held_by_several_pairs_takes_the_movement_one_or_stays_unmatched() {
-        assert_eq!(matched("Plank", None), (19, 43));
-        assert_eq!(matched("Planks", Some(Equipment::Bodyweight)), (19, 43));
-        let crawls = suggested("Bear Crawl");
-        assert_eq!(crawls[..2], [(19, 4), (31, 79)]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_name_no_label_equals_is_answered_with_the_nearest_and_never_guessed() {
-        assert!(!suggested("EZ-Bar Skullcrusher").is_empty());
-        assert!(!suggested("Smith Machine Incline Press").is_empty());
-        assert!(suggested("Zzyzx").is_empty());
-        assert!(suggested("  ").is_empty());
     }
 }

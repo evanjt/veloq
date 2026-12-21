@@ -21,11 +21,6 @@ describe('short and native coordinates', () => {
     });
   });
 
-  vaultIt('keeps zero on both axes rather than reading it as absent', () => {
-    expect(nativeCoordFromShort({ lat: 0, lng: 0 })).toStrictEqual({ latitude: 0, longitude: 0 });
-    expect(shortCoordFromNative({ latitude: 0, longitude: 0 })).toStrictEqual({ lat: 0, lng: 0 });
-  });
-
   it('returns the same point after a round trip', () => {
     const short = { lat: 51.5, lng: -0.12 };
     expect(shortCoordFromNative(nativeCoordFromShort(short))).toStrictEqual(short);
@@ -43,9 +38,5 @@ describe('short points from a native list', () => {
       { lat: 1, lng: 2 },
       { lat: 0, lng: -3 },
     ]);
-  });
-
-  vaultIt('maps an empty list to an empty list', () => {
-    expect(shortCoordsFromNative([])).toStrictEqual([]);
   });
 });

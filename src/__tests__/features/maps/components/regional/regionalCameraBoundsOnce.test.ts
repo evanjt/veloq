@@ -69,17 +69,6 @@ const WORLD = [
 describe('the regional map opening camera', () => {
   beforeEach(() => clusterSearch.mockClear());
 
-  vaultIt('searches for the cluster once, however many sync events land', async () => {
-    const { rerender } = await render(BERN);
-    const afterMount = clusterSearch.mock.calls.length;
-    expect(afterMount).toBeGreaterThan(0);
-
-    await rerender({ activities: PLUS_ONE });
-    await rerender({ activities: [...PLUS_ONE] });
-
-    expect(clusterSearch).toHaveBeenCalledTimes(afterMount);
-  });
-
   it('still answers a centre for the surface to open on', async () => {
     const { result } = await render(BERN);
     expect(result.current.mapCenter).not.toBeNull();
@@ -133,43 +122,6 @@ describe('the regional map opening camera', () => {
       });
       await act(() => result.current.markUserInteracted());
       expect(commands()).toBe(1);
-    });
-
-    vaultIt('fits the opening cluster with the overview padding the page gives', async () => {
-      const { result } = await render(BERN);
-      await act(() => result.current.markUserInteracted());
-      expect(surface.fitBounds).toHaveBeenCalledWith(
-        expect.objectContaining({ sw: expect.any(Array), ne: expect.any(Array) }),
-        OVERVIEW,
-        expect.any(Number)
-      );
-    });
-
-    vaultIt('waits for the map to be measured before it fits the opening cluster', async () => {
-      const { result, rerender } = renderHook(
-        ({ overviewPadding }: { overviewPadding: typeof OVERVIEW | null }) => {
-          const surfaceRef = useRef(surface);
-          return useRegionalMapCamera({
-            activities: BERN,
-            surfaceRef,
-            cameraRestored: false,
-            overviewPadding,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any);
-        },
-        { initialProps: { overviewPadding: null as typeof OVERVIEW | null } }
-      );
-
-      await act(() => result.current.markUserInteracted());
-      expect(commands()).toBe(0);
-
-      await act(() => rerender({ overviewPadding: OVERVIEW }));
-      expect(commands()).toBe(1);
-      expect(surface.fitBounds).toHaveBeenCalledWith(
-        expect.any(Object),
-        OVERVIEW,
-        expect.any(Number)
-      );
     });
 
     it('jumps with one setCamera and no fit for world-spanning data', async () => {

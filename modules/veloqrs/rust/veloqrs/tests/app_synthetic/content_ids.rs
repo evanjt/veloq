@@ -13,10 +13,8 @@
 #![cfg(feature = "synthetic")]
 
 use rusqlite::{Connection, params};
-use std::collections::BTreeSet;
 use tracematch::scenarios::{LifecycleConfig, LifecycleCorpus};
 use veloqrs::PersistentEngine;
-use veloqrs::persistence::sections::content_id_for;
 
 use crate::lifecycle_support::*;
 
@@ -32,34 +30,6 @@ fn corpus() -> LifecycleCorpus {
 
 fn count(conn: &Connection, sql: &str, id: &str) -> i64 {
     conn.query_row(sql, params![id], |r| r.get(0)).unwrap()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_mint_names_the_ground() {
-    let corpus = corpus();
-    let (mut engine, _dir) = fresh_engine();
-    let snap = ingest_step(&mut engine, "cold", &corpus.through_a()).snapshot;
-    let (id, fp) = busiest_section(&snap).expect("a section");
-    let expected = content_id_for(&fp.polyline, &BTreeSet::new()).unwrap();
-    assert_eq!(id, expected, "the id is the heart's cell");
-    let cell: Vec<&str> = id
-        .strip_prefix("s_")
-        .expect("the section prefix")
-        .split('_')
-        .collect();
-    assert_eq!(
-        cell.len(),
-        2,
-        "a latitude and a longitude and no sport, got {id}"
-    );
-    assert!(
-        cell.iter().all(|part| part
-            .trim_start_matches('-')
-            .chars()
-            .all(|c| c.is_ascii_digit())),
-        "got {id}"
-    );
 }
 
 #[test]

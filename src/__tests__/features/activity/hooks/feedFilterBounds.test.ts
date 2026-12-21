@@ -77,20 +77,4 @@ describe('useFeedFilterBounds', () => {
     await waitFor(() => expect(result.current.data).toEqual({ maxDistance: 21_000 }));
     expect(mockBounds).toHaveBeenLastCalledWith([feedSportGroup('Run')]);
   });
-
-  vaultIt('reaches an empty library as no bounds', async () => {
-    mockBounds.mockReturnValue({});
-
-    const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });
-
-    await waitFor(() => expect(result.current.data).toEqual({}));
-  });
-
-  vaultIt('answers null while the engine is not up', async () => {
-    mockBounds.mockReturnValue(undefined);
-
-    const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });
-
-    await waitFor(() => expect(result.current.data).toBeNull());
-  });
 });

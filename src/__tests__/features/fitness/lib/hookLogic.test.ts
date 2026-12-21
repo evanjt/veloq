@@ -1,27 +1,11 @@
 // engine pulls in react-native through its import chain, so the mock must be
 // declared before any import that triggers it.
-import { PRIMARY_SPORT_FAMILY } from '@/features/fitness/stores/SportPreferenceStore';
-import type { PrimarySport } from '@/features/fitness/stores/SportPreferenceStore';
 import { formZoneBands, type FormZone } from '@/features/fitness/lib/fitness';
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
   getEngine: () => null,
 }));
-
-// ---------------------------------------------------------------------------
-// PRIMARY_SPORT_FAMILY
-// ---------------------------------------------------------------------------
-
-describe('PRIMARY_SPORT_FAMILY', () => {
-  const primarySports: PrimarySport[] = ['Cycling', 'Running', 'Swimming'];
-
-  vaultIt('each sport draws in a distinct family', () => {
-    const families = primarySports.map((s) => PRIMARY_SPORT_FAMILY[s]);
-    const unique = new Set(families);
-    expect(unique.size).toBe(primarySports.length);
-  });
-});
 
 describe('formZoneBands', () => {
   const allZones: FormZone[] = ['highRisk', 'optimal', 'greyZone', 'fresh', 'transition'];

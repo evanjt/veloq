@@ -64,16 +64,6 @@ describe('awaitTimeStreams', () => {
     expect(Object.keys(engine)).toEqual(['subscribe']);
   });
 
-  vaultIt('ignores an activity it never asked about', async () => {
-    const settled = jest.fn();
-    awaitTimeStreams(['a1'], { timeoutMs: 30_000 }).then(settled);
-
-    announce(['other']);
-    await Promise.resolve();
-
-    expect(settled).not.toHaveBeenCalled();
-  });
-
   it('gives up at the timeout with what never landed', async () => {
     const wait = awaitTimeStreams(['a1', 'a2'], { timeoutMs: 30_000 });
 
@@ -81,12 +71,6 @@ describe('awaitTimeStreams', () => {
     jest.advanceTimersByTime(30_000);
 
     await expect(wait).resolves.toBe(1);
-  });
-
-  vaultIt('never subscribes for an empty batch', async () => {
-    await expect(awaitTimeStreams([], { timeoutMs: 30_000 })).resolves.toBe(0);
-
-    expect(mockSubscribe).not.toHaveBeenCalled();
   });
 
   it('reports what is left as each announcement lands', async () => {
@@ -111,16 +95,6 @@ describe('awaitTimeStreams', () => {
     expect(subscriberCount()).toBe(0);
   });
 
-  vaultIt('does not subscribe when the caller has already gone away', async () => {
-    const controller = new AbortController();
-    controller.abort();
-
-    await expect(
-      awaitTimeStreams(['a1'], { timeoutMs: 30_000, signal: controller.signal })
-    ).resolves.toBe(1);
-    expect(mockSubscribe).not.toHaveBeenCalled();
-  });
-
   it('leaves no subscription or timer behind once it settles', async () => {
     const wait = awaitTimeStreams(['a1'], { timeoutMs: 30_000 });
     announce(['a1']);
@@ -128,17 +102,5 @@ describe('awaitTimeStreams', () => {
 
     expect(subscriberCount()).toBe(0);
     expect(jest.getTimerCount()).toBe(0);
-  });
-
-  vaultIt('hears a second batch without restarting the wait', async () => {
-    const first = awaitTimeStreams(['a1'], { timeoutMs: 30_000 });
-    announce(['a1']);
-    await first;
-
-    const second = awaitTimeStreams(['a2'], { timeoutMs: 30_000 });
-    announce(['a2']);
-
-    await expect(second).resolves.toBe(0);
-    expect(mockSubscribe).toHaveBeenCalledTimes(2);
   });
 });

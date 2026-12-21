@@ -1,11 +1,9 @@
 // Mock split: @/shared/app/navigation, @/features/settings and @/i18n differ at load from the variants settingsScreen.test.tsx already switches between
-import React from 'react';
-import { render, within, fireEvent } from '@testing-library/react-native';
+import { render, fireEvent } from '@testing-library/react-native';
 import SettingsScreen from '@/app/(tabs)/settings';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSensorStore } from '@/features/sensors/store';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
@@ -148,12 +146,6 @@ jest.mock('@/shared/app/NetworkContext', () =>
 
 const go = navigateTo as jest.MockedFunction<typeof navigateTo>;
 
-function subtitleOf(screen: Awaited<ReturnType<typeof render>>, testID: string): string {
-  const row = screen.getByTestId(testID);
-  const lines = within(row).getAllByText(/.+/);
-  return String(lines[lines.length - 1].props.children);
-}
-
 function pair(count: number) {
   useSensorStore.setState({
     knownSensors: Array.from({ length: count }, (_, i) => ({
@@ -165,29 +157,6 @@ function pair(count: number) {
 }
 
 let mockOnline = true;
-
-const OFFLINE_ROW = 'settings-offline-row';
-
-const ACCOUNT_ROW = 'settings-account-row';
-
-function leadingRowOrder(tree: unknown): string[] {
-  const order: string[] = [];
-  const walk = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (!node || typeof node !== 'object') return;
-    const el = node as { props?: Record<string, unknown>; children?: unknown };
-    const id = el.props?.testID;
-    if (typeof id === 'string' && (id === OFFLINE_ROW || id === ACCOUNT_ROW)) {
-      order.push(id);
-    }
-    walk(el.children);
-  };
-  walk(tree);
-  return order;
-}
 
 afterAll(settleVariants);
 
@@ -227,75 +196,6 @@ describe('settingsRecordingRows', () => {
       const screen = await render(<SettingsScreen />);
       await fireEvent.press(screen.getByTestId('settings-nav-sensors'));
       expect(go).toHaveBeenCalledWith('/sensor-settings');
-    });
-
-    vaultIt('previews the GPS accuracy the recorder is set to', async () => {
-      const screen = await render(<SettingsScreen />);
-      expect(subtitleOf(screen, 'settings-nav-recording')).toBe('recording.gpsModes.balanced');
-
-      useRecordingPreferences.setState({ gpsAccuracyMode: 'batterySaver' });
-      await screen.rerender(<SettingsScreen />);
-      expect(subtitleOf(screen, 'settings-nav-recording')).toBe('recording.gpsModes.batterySaver');
-    });
-
-    vaultIt('says how many sensors are paired, and says so when none are', async () => {
-      const screen = await render(<SettingsScreen />);
-      expect(subtitleOf(screen, 'settings-nav-sensors')).toBe('sensors.nonePairedShort');
-
-      pair(2);
-      await screen.rerender(<SettingsScreen />);
-      expect(subtitleOf(screen, 'settings-nav-sensors')).toBe('sensors.pairedCount');
-    });
-  });
-});
-
-vaultDescribe('settingsOfflineRow', () => {
-  beforeAll(() => {
-    useVariant('@/features/settings/lib/autobackup', 1);
-    useVariant('@/features/settings', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('@/shared/app/NetworkContext', 1);
-  });
-
-  /**
-   * Scenario: the device loses its connection while the athlete is in Settings.
-   *
-   * Expected behaviour: while the device is offline, Settings opens on a row
-   * saying so, above the account card, and the row says what still works. Online,
-   * the row is absent and the screen starts on the account card as it always did.
-   */
-
-  /** The test IDs of the screen's leading rows, in the order they are drawn. */
-
-  describe('Settings offline row', () => {
-    beforeEach(() => {
-      mockOnline = true;
-      useAuthStore.setState({ authMethod: 'oauth' });
-    });
-
-    it('opens on the offline row, above the account card, while the device is offline', async () => {
-      mockOnline = false;
-
-      const { getByTestId, toJSON } = await render(<SettingsScreen />);
-
-      expect(getByTestId(OFFLINE_ROW)).toBeTruthy();
-      expect(leadingRowOrder(toJSON())).toEqual([OFFLINE_ROW, ACCOUNT_ROW]);
-    });
-
-    it('says what still works in the row, under the offline title', async () => {
-      mockOnline = false;
-
-      const { getByTestId, getByText } = await render(<SettingsScreen />);
-
-      expect(within(getByTestId(OFFLINE_ROW)).getByText('emptyState.offline.title')).toBeTruthy();
-      expect(getByText('settings.offlineRow.detail')).toBeTruthy();
-    });
-
-    it('draws no offline row while the device is online', async () => {
-      const { queryByTestId, toJSON } = await render(<SettingsScreen />);
-
-      expect(queryByTestId(OFFLINE_ROW)).toBeNull();
-      expect(leadingRowOrder(toJSON())).toEqual([ACCOUNT_ROW]);
     });
   });
 });

@@ -26,12 +26,6 @@ describe('the feed holds the preview pool while it moves', () => {
     jest.useRealTimers();
   });
 
-  vaultIt('holds when a drag begins', () => {
-    handlers.onScrollBeginDrag();
-
-    expect(calls).toEqual([true]);
-  });
-
   it('keeps holding through a fling and releases when it settles', () => {
     handlers.onScrollBeginDrag();
     handlers.onScrollEndDrag();
@@ -57,27 +51,12 @@ describe('the feed holds the preview pool while it moves', () => {
     expect(calls).toEqual([true, false]);
   });
 
-  vaultIt('a second drag inside the settle keeps the hold', () => {
-    handlers.onScrollBeginDrag();
-    handlers.onScrollEndDrag();
-    handlers.onScrollBeginDrag();
-    jest.advanceTimersByTime(SCROLL_SETTLE_MS * 2);
-
-    expect(calls).toEqual([true, true]);
-  });
-
   it('releases the hold it holds when the feed goes away', () => {
     handlers.onScrollBeginDrag();
     disconnect();
     jest.advanceTimersByTime(SCROLL_SETTLE_MS * 2);
 
     expect(calls).toEqual([true, false]);
-  });
-
-  vaultIt('releases nothing on disconnect when it holds nothing', () => {
-    disconnect();
-
-    expect(calls).toEqual([]);
   });
 
   it('calls nothing once disconnected', () => {

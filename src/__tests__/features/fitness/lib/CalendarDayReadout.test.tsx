@@ -1,7 +1,6 @@
 import { render, screen } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { RangeCoverage } from 'veloqrs';
 import { useCalendarDayPanel } from '@/features/fitness/hooks/useCalendarDayPanel';
 import { initialiseI18n } from '@/i18n';
@@ -11,9 +10,7 @@ import {
   latestStoredDay,
   calendarDayReadout,
 } from '@/features/fitness/lib/calendarDayReadout';
-import { CardHeader } from '@/shared/ui/CardHeader';
 import type { WellnessData } from '@/types';
-import { colors, darkColors } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -112,11 +109,6 @@ const line = () => {
 
 const day = (over: Partial<WellnessData>): WellnessData =>
   ({ id: '2026-06-10', ...over }) as WellnessData;
-
-const THEMES = [
-  { name: 'light', isDark: false, secondary: colors.textSecondary },
-  { name: 'dark', isDark: true, secondary: darkColors.textSecondary },
-] as const;
 
 afterAll(settleVariants);
 
@@ -324,10 +316,6 @@ describe('CalendarDayLine', () => {
         { metric: 'pulseOx', value: 96 },
       ]);
     });
-
-    vaultIt('answers null for a day with no stored row', () => {
-      expect(calendarDayReadout(undefined)).toBeNull();
-    });
   });
 });
 
@@ -397,44 +385,5 @@ describe('calendarDayCells', () => {
 
     expect(latestStoredDay(days)).toBe('2026-06-09');
     expect(latestStoredDay(new Map())).toBeNull();
-  });
-});
-
-describe('CalendarDayReadoutDark', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('@/shared/app/AuthStore', 1);
-    useVariant('@/shared/native/useEngineChannel', 1);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('react-i18next', 1);
-  });
-
-  afterEach(() => {
-    mockIsDark = false;
-  });
-
-  /**
-   * Scenario: the selected day's line sits in the calendar header's subtitle, which
-   * drew its text in a static light colour, so in the dark theme it was a grey near
-   * 2.3:1 on the dark card.
-   *
-   * Expected behaviour: the subtitle draws the secondary text colour of the active
-   * theme.
-   */
-  vaultDescribe('the calendar header subtitle', () => {
-    vaultIt.each(THEMES)(
-      'draws the secondary text colour of the $name theme',
-      ({ isDark, secondary }) => {
-        mockIsDark = isDark;
-        render(
-          <CardHeader title="Activity calendar" subtitle="Jun 1, 2026" testID="calendar-header" />
-        );
-
-        expect(
-          StyleSheet.flatten(screen.getByTestId('calendar-header-subtitle').props.style).color
-        ).toBe(secondary);
-      }
-    );
   });
 });

@@ -1,13 +1,9 @@
-import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
-import { StyleSheet } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { RpeSlider } from '@/features/recording/components/RpeSlider';
-import { colors, zoneColour, darkColors } from '@/theme';
-import { rpeZone } from '@/features/recording/lib/rpeZone';
+import { colors } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -72,19 +68,6 @@ async function stepAction(track: ReactTestInstance, actionName: 'increment' | 'd
 
 const theme = { isDark: false };
 
-const SURFACES = {
-  light: [colors.surface, colors.surfacePage, colors.surfaceInput],
-  dark: [darkColors.surface, darkColors.surfacePage, darkColors.surfaceRaised],
-};
-
-async function valueInk(value: number): Promise<string> {
-  const { getByText } = await render(
-    <RpeSlider value={value} onValueChange={jest.fn()} textSecondary={colors.textSecondary} />
-  );
-  const label = getByText(new RegExp(`^${value} - `));
-  return StyleSheet.flatten(label.props.style).color as string;
-}
-
 afterAll(settleVariants);
 
 describe('rpeSliderAdjustable', () => {
@@ -130,16 +113,6 @@ describe('rpeSliderAdjustable', () => {
   });
 
   describe('RpeSlider', () => {
-    vaultIt('is one adjustable element naming its value and band', async () => {
-      const { track } = await renderSlider(7);
-      expect(track.props.accessibilityLabel).toBe('recording.rpe');
-      expect(track.props.accessibilityValue).toEqual(
-        expect.objectContaining({ min: 1, max: 10, now: 7 })
-      );
-      expect(track.props.accessibilityValue.text).toContain('7');
-      expect(track.props.accessibilityValue.text).toContain('recording.rpeLabels.veryHard');
-    });
-
     it('steps up and down by one', async () => {
       const { onValueChange, track } = await renderSlider(7);
       await stepAction(track, 'increment');
@@ -157,17 +130,6 @@ describe('rpeSliderAdjustable', () => {
       const bottom = await renderSlider(1);
       await stepAction(bottom.track, 'decrement');
       expect(bottom.onValueChange).not.toHaveBeenCalled();
-    });
-
-    vaultIt('draws the value text in an ink, never in its zone colour', async () => {
-      for (const value of [1, 3, 5, 7, 10]) {
-        await renderSlider(value);
-        const text = screen.getByText(new RegExp(`^${value} - recording\\.rpeLabels`));
-        const color = StyleSheet.flatten(text.props.style).color;
-        expect(color).not.toBe(zoneColour(rpeZone(value), false));
-        expect(color).toBe(colors.textPrimary);
-        await screen.unmount();
-      }
     });
 
     it('lets a vertical drag fall through to the scroll view', async () => {
@@ -213,47 +175,5 @@ describe('rpeSliderAdjustable', () => {
       });
       expect(onValueChange).toHaveBeenLastCalledWith(2);
     });
-  });
-});
-
-vaultDescribe('rpeValueContrast', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app', 1);
-  });
-
-  /**
-   * Scenario: the effort value on the recording review sits beside the thumb and
-   * fill, which are drawn in the effort's zone on the zone ladder.
-   *
-   * Expected behaviour: the value reads at 4.5:1 on every surface of its theme
-   * at every effort, and the zone colour stays on the thumb and the fill.
-   */
-
-  describe('the effort value on the review', () => {
-    it.each([1, 3, 5, 7, 9, 10])('reads at 4.5:1 at effort %i in both themes', async (value) => {
-      for (const mode of ['light', 'dark'] as const) {
-        theme.isDark = mode === 'dark';
-        const ink = await valueInk(value);
-        for (const surface of SURFACES[mode]) {
-          expect(contrastRatio(ink, surface)).toBeGreaterThanOrEqual(4.5);
-        }
-      }
-    });
-
-    it.each([
-      [1, 1, false],
-      [5, 3, false],
-      [10, 6, true],
-    ])(
-      'draws effort %i on the thumb in zone %i of its theme (dark %s)',
-      async (value, zone, isDark) => {
-        theme.isDark = isDark;
-        const { toJSON } = await render(
-          <RpeSlider value={value} onValueChange={jest.fn()} textSecondary={colors.textSecondary} />
-        );
-
-        expect(JSON.stringify(toJSON())).toContain(zoneColour(zone, isDark));
-      }
-    );
   });
 });

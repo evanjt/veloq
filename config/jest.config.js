@@ -34,7 +34,14 @@ const browserIgnores = process.env.VELOQ_BROWSER === '1' ? [] : ['\\.browser\\.t
 // and a removed worktree leaves its cache behind: five sessions reached 8.4 GB
 // across 354 directories and three of them died with /tmp full. Under the repo
 // it is on disk, still per worktree, and `.jest-cache/` is git-ignored.
-const cacheDirectory = require('path').join(__dirname, '..', '.jest-cache');
+//
+// `VELOQ_JEST_CACHE` moves the cache to an absolute directory outside the tree.
+// A landing gate sets it beside its worktree, since the job clean removes
+// `.jest-cache` when the disk is short and the next run then starts cold.
+// An empty value is unset.
+const cacheDirectory = process.env.VELOQ_JEST_CACHE
+  ? require('path').resolve(process.env.VELOQ_JEST_CACHE)
+  : require('path').join(__dirname, '..', '.jest-cache');
 
 // Jest's default is cores-1, which is 31 on the 16-core box this is developed
 // on. The pre-commit hook runs `npm test` as one of five parallel gates, and

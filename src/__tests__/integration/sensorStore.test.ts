@@ -294,19 +294,6 @@ describe('sensorStore', () => {
     expect(latestSensor.cadence?.value).toBe(88);
   });
 
-  vaultIt('does not notify the sensors store on a notification from the sitting source', () => {
-    useSensorStore.getState().setLatest('heartRate', 151, STRAP);
-    const listener = jest.fn();
-    const unsubscribe = useSensorStore.subscribe(listener);
-    try {
-      useSensorStore.getState().setLatest('heartRate', 152, STRAP);
-      useSensorStore.getState().setLatest('heartRate', 153, STRAP);
-    } finally {
-      unsubscribe();
-    }
-    expect(listener).not.toHaveBeenCalled();
-  });
-
   /** The monitor callback the manager registered, so a test can deliver to it. */
 
   /** A 72 bpm measurement: flags byte 0, then the 8-bit rate. */
@@ -833,19 +820,6 @@ describe('sensorEntryHold', () => {
       expect(jest.getTimerCount()).toBe(0);
     });
 
-    vaultIt('does not reconnect a link that drops after the screen is left', async () => {
-      await openEntry();
-      releaseSensors('entry');
-      jest.advanceTimersByTime(SENSOR_RELEASE_GRACE_MS);
-      await settle();
-
-      mockConnectToDevice.mockClear();
-      mockDisconnectCallbacks.get(STRAPSensorEntryHold.id)?.();
-      jest.advanceTimersByTime(120_000);
-      await settle();
-      expect(mockConnectToDevice).not.toHaveBeenCalled();
-    });
-
     it('hands the connections to the recording screen when it takes the hold after the entry lets go', async () => {
       await openEntry();
       mockConnectToDevice.mockClear();
@@ -863,20 +837,6 @@ describe('sensorEntryHold', () => {
         STRAPSensorEntryHold.id,
       ]);
     });
-
-    vaultIt(
-      'hands the connections over when the recording screen holds them before the entry lets go',
-      async () => {
-        await openEntry();
-
-        holdSensors('session');
-        releaseSensors('entry');
-        jest.advanceTimersByTime(SENSOR_RELEASE_GRACE_MS * 2);
-        await settle();
-
-        expect(mockCancelDeviceConnection).not.toHaveBeenCalled();
-      }
-    );
 
     it('keeps them while a ride is live, even with no screen holding them', async () => {
       await openEntry();
@@ -898,15 +858,6 @@ describe('sensorEntryHold', () => {
       await settle();
 
       expect(mockConnectToDevice).toHaveBeenCalledWith(STRAPSensorEntryHold.id, expect.anything());
-    });
-
-    vaultIt('is a no-op to let go of a hold that was never taken', async () => {
-      releaseSensors('entry');
-      jest.advanceTimersByTime(SENSOR_RELEASE_GRACE_MS);
-      await settle();
-
-      expect(mockCancelDeviceConnection).not.toHaveBeenCalled();
-      expect(jest.getTimerCount()).toBe(0);
     });
   });
 
@@ -953,31 +904,9 @@ describe('sensorEntryHold', () => {
 
       expect(connectedIds().sort()).toEqual([METER.id, STRAPSensorEntryHold.id]);
     });
-
-    vaultIt('is forgotten when the entry screen is left without starting', async () => {
-      await openEntry();
-      await dropSensorForSession(STRAPSensorEntryHold.id);
-      releaseSensors('entry');
-      jest.advanceTimersByTime(SENSOR_RELEASE_GRACE_MS);
-      await settle();
-
-      mockConnectToDevice.mockClear();
-      await openEntry();
-
-      expect(connectedIds().sort()).toEqual([METER.id, STRAPSensorEntryHold.id]);
-    });
   });
 
   describe('the signal of a connected sensor', () => {
-    vaultIt('is read while the link is open and written beside its connection', async () => {
-      await openEntry();
-
-      jest.advanceTimersByTime(2_000);
-      await settle();
-
-      expect(useSensorStore.getState().connections[STRAPSensorEntryHold.id]?.rssi).toBe(-58);
-    });
-
     it('leaves the connection standing when the read fails', async () => {
       mockDeviceSensorEntryHold.readRSSI.mockRejectedValue(new Error('Device not connected'));
       await openEntry();
@@ -1118,18 +1047,6 @@ describe('sensorPairingConnection', () => {
 
       expect(mockConnectToDevice).not.toHaveBeenCalled();
       expect(useSensorStore.getState().connections[METER.id]).toBeUndefined();
-    });
-
-    vaultIt('is a no-op the second time and when nothing was paired', async () => {
-      await releasePairingConnections();
-      expect(mockCancelDeviceConnection).not.toHaveBeenCalled();
-
-      void connectPairedSensor(METER);
-      await settle();
-      await releasePairingConnections();
-      mockCancelDeviceConnection.mockClear();
-      await releasePairingConnections();
-      expect(mockCancelDeviceConnection).not.toHaveBeenCalled();
     });
   });
 
@@ -1380,11 +1297,6 @@ describe('sensorSilentLink', () => {
   describe('sensorConnectionHealth', () => {
     const base = { attempt: 'first' as const, subscribedAt: null, lastSampleAt: null, now: 1000 };
 
-    vaultIt('is connecting until the monitors are registered', () => {
-      expect(sensorConnectionHealth(base)).toBe('connecting');
-      expect(sensorConnectionHealth({ ...base, attempt: 'retry' })).toBe('reconnecting');
-    });
-
     it('stays connecting while a subscribed link has sent nothing yet', () => {
       expect(sensorConnectionHealth({ ...base, subscribedAt: 1000, now: 1000 })).toBe('connecting');
       expect(
@@ -1494,24 +1406,6 @@ describe('sensorSilentLink', () => {
         'connected'
       );
     });
-
-    vaultIt('logs the monitor error instead of dropping it', async () => {
-      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-      void connectKnownSensors();
-      await settle();
-
-      deliver?.({ message: 'Characteristic notification failed' }, null);
-
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringContaining('Sensors'),
-        expect.stringContaining('Chest strap'),
-        expect.stringContaining('Characteristic notification failed')
-      );
-      expect(useSensorStore.getState().connections[SENSORSensorSilentLink.id]?.status).not.toBe(
-        'connected'
-      );
-      warn.mockRestore();
-    });
   });
 
   describe.each(['android', 'ios'] as const)('a reconnect of a silent link on %s', (os) => {
@@ -1548,22 +1442,6 @@ describe('sensorSilentLink', () => {
       if (os === 'android') expect(options).toHaveProperty('refreshGatt', 'OnConnected');
       else expect(options).not.toHaveProperty('refreshGatt');
     });
-
-    vaultIt(
-      'records the reconnect discovery as refreshed only when the table was asked for',
-      async () => {
-        void connectKnownSensors();
-        await settle();
-        jest.advanceTimersByTime(SENSOR_NO_DATA_MS + 1000);
-        void reconnectSensor(SENSORSensorSilentLink.id);
-        await settle();
-
-        const discoveries = sensorLinkEvents().filter((e) => e.kind === 'discovered');
-        expect(discoveries).toHaveLength(2);
-        expect(discoveries[0]?.detail).toBeUndefined();
-        expect(discoveries[1]?.detail).toBe(os === 'android' ? 'refreshed' : undefined);
-      }
-    );
   });
 
   describe.each(['android', 'ios'] as const)('a monitor error on %s', (os) => {

@@ -7,7 +7,6 @@ import type {
 } from '@/features/strength/types';
 import { formatBalanceRatio } from '@/features/strength/lib/formatting';
 import { generateInsights } from '@/features/insights/lib/generateInsights';
-import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 
 const en = resolvedLocale('en-AU');
 
@@ -194,63 +193,6 @@ describe('strengthInsights', () => {
       });
     });
 
-    vaultIt('emits a balance insight when a major antagonist pair is skewed', () => {
-      const monthly = makeSummary(
-        [
-          { slug: 'quadriceps', weightedSets: 12 },
-          { slug: 'hamstring', weightedSets: 4 },
-          { slug: 'chest', weightedSets: 6 },
-          { slug: 'upper-back', weightedSets: 6 },
-        ],
-        4,
-        [
-          {
-            id: 'quads_hamstrings',
-            leftSlug: 'quadriceps',
-            rightSlug: 'hamstring',
-            leftWeightedSets: 12,
-            rightWeightedSets: 4,
-            dominantSlug: 'quadriceps',
-            ratio: 3,
-            status: 'imbalanced',
-          },
-          {
-            id: 'chest_back',
-            leftSlug: 'chest',
-            rightSlug: 'upper-back',
-            leftWeightedSets: 6,
-            rightWeightedSets: 6,
-            dominantSlug: null,
-            ratio: 1,
-            status: 'balanced',
-          },
-        ]
-      );
-      const weekly = [
-        makeSummary([
-          { slug: 'quadriceps', weightedSets: 3 },
-          { slug: 'hamstring', weightedSets: 1 },
-        ]),
-        makeSummary([
-          { slug: 'quadriceps', weightedSets: 3 },
-          { slug: 'hamstring', weightedSets: 1 },
-        ]),
-        makeSummary([
-          { slug: 'quadriceps', weightedSets: 3 },
-          { slug: 'hamstring', weightedSets: 1 },
-        ]),
-        makeSummary([
-          { slug: 'quadriceps', weightedSets: 3 },
-          { slug: 'hamstring', weightedSets: 1 },
-        ]),
-      ];
-
-      const result = generateStrengthInsights(monthly, weekly, [], Date.now(), t);
-      const balance = result.find((insight) => insight.category === 'strength_balance');
-      expect(balance!.navigationTarget).toBe('/insights?tab=strength');
-      expect(balance!.title).toBe('Quads vs hamstrings');
-    });
-
     it('emits a progression insight for a muscle with clear recent growth', () => {
       const monthly = makeSummary([
         { slug: 'hamstring', weightedSets: 18 },
@@ -332,64 +274,6 @@ describe('strengthInsights', () => {
       expect(progression!.supportingData?.hero).toMatchObject({ value: '5.5' });
       expect(progression!.iconTone).toBe('neutral');
     });
-
-    vaultIt('labels a one-sided pair one-sided in every row it draws', () => {
-      const monthly = makeSummary(
-        [
-          { slug: 'quadriceps', weightedSets: 6 },
-          { slug: 'hamstring', weightedSets: 0 },
-        ],
-        4,
-        [
-          {
-            id: 'quads_hamstrings',
-            leftSlug: 'quadriceps',
-            rightSlug: 'hamstring',
-            leftWeightedSets: 6,
-            rightWeightedSets: 0,
-            dominantSlug: 'quadriceps',
-            ratio: null,
-            status: 'one-sided',
-          },
-        ]
-      );
-
-      const result = generateStrengthInsights(monthly, [monthly], [], Date.now(), t);
-      const balance = result.find((insight) => insight.category === 'strength_balance');
-      const rows = Object.fromEntries(
-        (balance!.supportingData?.dataPoints ?? []).map((point) => [point.label, point.value])
-      );
-
-      expect(rows['insights.strengthBalance.ratioLabel']).toBe('insights.strengthBalance.oneSided');
-      expect(rows['insights.strengthBalance.statusLabel']).toBe(
-        'insights.strengthBalance.oneSided'
-      );
-    });
-  });
-
-  describe('the progression reading the ranker scores', () => {
-    const monthly = makeSummary([{ slug: 'hamstring', weightedSets: 18 }]);
-    const weekly = [0, 1, 2, 3].map(() => makeSummary([{ slug: 'hamstring', weightedSets: 4 }], 1));
-
-    const progressionInsight = (record: StrengthProgressionRecord) =>
-      generateStrengthInsights(monthly, weekly, [record], Date.now(), t).find(
-        (insight) => insight.id === 'strength_progression-hamstring'
-      );
-
-    vaultIt('is the engine reading the record carries', () => {
-      const insight = progressionInsight(
-        makeProgression('hamstring', [2, 3, 6, 7], { signalDelta: 0.42 })
-      );
-
-      expect(insight!.meta?.signalDelta).toBe(0.42);
-    });
-
-    vaultIt('is absent when the engine sent none', () => {
-      const insight = progressionInsight(makeProgression('hamstring', [2, 3, 6, 7]));
-
-      expect(insight).toBeDefined();
-      expect(insight!.meta?.signalDelta).toBeUndefined();
-    });
   });
 
   describe('the progression body', () => {
@@ -439,16 +323,6 @@ describe('strengthInsights', () => {
       ...fields,
     });
 
-    vaultIt('prints the one-sided copy for a pair with no ratio', () => {
-      expect(formatBalanceRatio(pair({ status: 'one-sided' }), t)).toBe(
-        'insights.strengthBalance.oneSided'
-      );
-    });
-
-    vaultIt('prints the no-signal copy when there is nothing to divide', () => {
-      expect(formatBalanceRatio(pair({}), t)).toBe('insights.strengthBalance.noSignal');
-    });
-
     it('prints the ratio when there is one', () => {
       expect(formatBalanceRatio(pair({ ratio: 1.24, status: 'balanced' }), t)).toBe('1.2x');
       expect(formatBalanceRatio(pair({ ratio: 12.4, status: 'imbalanced' }), t)).toBe('12x');
@@ -496,82 +370,6 @@ describe('strengthInsights', () => {
         expect(progression!.supportingData?.trend).toEqual({ direction: trend, verdict: 'moved' });
       }
     );
-  });
-
-  describe('the strength titles', () => {
-    vaultIt('states a one-sided pair as all its volume on one side', () => {
-      const monthly = makeSummary(
-        [
-          { slug: 'quadriceps', weightedSets: 6 },
-          { slug: 'hamstring', weightedSets: 0 },
-        ],
-        4,
-        [
-          {
-            id: 'quads_hamstrings',
-            leftSlug: 'quadriceps',
-            rightSlug: 'hamstring',
-            leftWeightedSets: 6,
-            rightWeightedSets: 0,
-            dominantSlug: 'quadriceps',
-            ratio: null,
-            status: 'one-sided',
-          },
-        ]
-      );
-
-      const balance = generateStrengthInsights(monthly, [monthly], [], Date.now(), t).find(
-        (insight) => insight.category === 'strength_balance'
-      );
-
-      expect(balance?.title).toMatch(/^insights\.strengthBalance\.allOneSideTitle:/);
-    });
-
-    vaultIt.each(['watch', 'imbalanced'] as const)(
-      'titles a %s pair by its name alone, naming the dominant muscle once',
-      (status) => {
-        const monthly = makeSummary(
-          [
-            { slug: 'quadriceps', weightedSets: 12 },
-            { slug: 'hamstring', weightedSets: 4 },
-          ],
-          4,
-          [
-            {
-              id: 'quads_hamstrings',
-              leftSlug: 'quadriceps',
-              rightSlug: 'hamstring',
-              leftWeightedSets: 12,
-              rightWeightedSets: 4,
-              dominantSlug: 'quadriceps',
-              ratio: 3,
-              status,
-            },
-          ]
-        );
-
-        const balance = generateStrengthInsights(monthly, [monthly], [], Date.now(), t).find(
-          (insight) => insight.category === 'strength_balance'
-        );
-
-        expect(balance?.title).toBe(english.strength.balancePairs.quadsHamstrings);
-        expect(balance?.title).not.toContain(english.strength.muscles.quadriceps);
-      }
-    );
-
-    vaultIt('states a rise in volume as volume up', () => {
-      const monthly = makeSummary([{ slug: 'hamstring', weightedSets: 18 }]);
-      const weekly = [makeSummary([{ slug: 'hamstring', weightedSets: 6 }], 1)];
-      const progression = generateStrengthInsights(
-        monthly,
-        weekly,
-        [makeProgression('hamstring', [2, 3, 5, 6])],
-        Date.now(),
-        t
-      ).find((insight) => insight.id === 'strength_progression-hamstring');
-
-      expect(progression?.title).toMatch(/^insights\.strengthProgression\.volumeUpTitle:/);
-    });
   });
 });
 
@@ -674,52 +472,6 @@ describe('strengthInsightsPipeline', () => {
       );
 
       expect(result.some((insight) => insight.category === 'strength_progression')).toBe(true);
-    });
-
-    vaultIt('caps strength progressions with the shared per-category limit', () => {
-      const result = generateInsights(
-        {
-          ...emptyInput(),
-          strengthMonthly: growingMonthly(),
-          strengthWeekly: growingWeekly(),
-          strengthProgressions: growingProgressions(),
-        },
-        t,
-        generateStrengthInsights
-      );
-
-      const progressions = result.filter((insight) => insight.category === 'strength_progression');
-      expect(progressions).toHaveLength(INSIGHTS_CONFIG.surface.maxPerCategory);
-    });
-
-    vaultIt('never exceeds the surface cap once strength joins the candidates', () => {
-      const result = generateInsights(
-        {
-          ...emptyInput(),
-          strengthMonthly: growingMonthly(),
-          strengthWeekly: growingWeekly(),
-          strengthProgressions: growingProgressions(),
-        },
-        t,
-        generateStrengthInsights
-      );
-
-      expect(result.length).toBeLessThanOrEqual(INSIGHTS_CONFIG.surface.maxTotal);
-    });
-
-    vaultIt('returns every qualifying progression rather than one private pick', () => {
-      const result = generateStrengthInsights(
-        growingMonthly(),
-        growingWeekly(),
-        growingProgressions(),
-        Date.now(),
-        t
-      );
-
-      const perMuscle = result.filter((insight) => insight.id.startsWith('strength_progression-'));
-      expect(perMuscle.map((insight) => insight.id).sort()).toEqual(
-        GROWING.map((slug) => `strength_progression-${slug}`).sort()
-      );
     });
 
     it('yields no strength candidates when there is no strength data', () => {

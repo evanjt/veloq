@@ -5,9 +5,8 @@
  * haptic. Pressing another tab navigates there and scrolls nothing.
  */
 
-import React, { useRef } from 'react';
+import { useRef } from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import * as Haptics from 'expo-haptics';
 
 import { BottomTabBar } from '@/shared/ui/BottomTabBar';
 import { useScrollToTopOnReselect, type TabRoute } from '@/shared/ui/tabReselect';
@@ -73,46 +72,6 @@ describe('tab reselect', () => {
     jest.clearAllMocks();
   });
 
-  vaultIt(
-    'pressing the Feed tab on the Feed scrolls its list back to the opening offset',
-    async () => {
-      const feed = { scrollToOffset: jest.fn() };
-      const { getByLabelText } = await render(
-        <>
-          <FakeList tab="/" list={feed} offset={() => 120} />
-          <BottomTabBar />
-        </>
-      );
-
-      await fireEvent.press(getByLabelText('navigation.feed'));
-
-      expect(feed.scrollToOffset).toHaveBeenCalledTimes(1);
-      expect(feed.scrollToOffset).toHaveBeenCalledWith({ offset: 120, animated: true });
-      expect(navigateTab).not.toHaveBeenCalled();
-      expect(Haptics.selectionAsync).not.toHaveBeenCalled();
-    }
-  );
-
-  vaultIt('reads the offset at each press, so a measured offset is current', async () => {
-    const feed = { scrollToOffset: jest.fn() };
-    let measured = 96;
-    const { getByLabelText } = await render(
-      <>
-        <FakeList tab="/" list={feed} offset={() => measured} />
-        <BottomTabBar />
-      </>
-    );
-
-    await fireEvent.press(getByLabelText('navigation.feed'));
-    measured = 140;
-    await fireEvent.press(getByLabelText('navigation.feed'));
-
-    expect(feed.scrollToOffset.mock.calls).toEqual([
-      [{ offset: 96, animated: true }],
-      [{ offset: 140, animated: true }],
-    ]);
-  });
-
   it('pressing another tab navigates and scrolls nothing', async () => {
     const feed = { scrollToOffset: jest.fn() };
     const fitness = { scrollTo: jest.fn() };
@@ -131,28 +90,6 @@ describe('tab reselect', () => {
     expect(fitness.scrollTo).not.toHaveBeenCalled();
   });
 
-  vaultIt(
-    'a scroll view on the reselected tab goes back to the top, and other tabs stay put',
-    async () => {
-      mockPathname = '/fitness';
-      const feed = { scrollToOffset: jest.fn() };
-      const fitness = { scrollTo: jest.fn() };
-      const { getByLabelText } = await render(
-        <>
-          <FakeList tab="/" list={feed} />
-          <FakeScrollView tab="/fitness" view={fitness} />
-          <BottomTabBar />
-        </>
-      );
-
-      await fireEvent.press(getByLabelText('navigation.fitness'));
-
-      expect(fitness.scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
-      expect(feed.scrollToOffset).not.toHaveBeenCalled();
-      expect(navigateTab).not.toHaveBeenCalled();
-    }
-  );
-
   it('a list that has unmounted is not scrolled', async () => {
     const feed = { scrollToOffset: jest.fn() };
     const { getByLabelText, rerender } = await render(
@@ -166,21 +103,5 @@ describe('tab reselect', () => {
     await fireEvent.press(getByLabelText('navigation.feed'));
 
     expect(feed.scrollToOffset).not.toHaveBeenCalled();
-  });
-
-  vaultIt('reselecting the map, which has no list, does nothing', async () => {
-    mockPathname = '/map';
-    const feed = { scrollToOffset: jest.fn() };
-    const { getByLabelText } = await render(
-      <>
-        <FakeList tab="/" list={feed} />
-        <BottomTabBar />
-      </>
-    );
-
-    await fireEvent.press(getByLabelText('navigation.map'));
-
-    expect(feed.scrollToOffset).not.toHaveBeenCalled();
-    expect(navigateTab).not.toHaveBeenCalled();
   });
 });

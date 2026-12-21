@@ -1120,17 +1120,31 @@ const ALLOWED: &[Allowed] = &[
     (OVER_PASSES, "section", "list place", &[RANKS_RECOMPUTED]),
 ];
 
+/// The libraries compared in the core case: every ride at once against the
+/// shuffled batches, the arrival that departs furthest from date order.
+const SAMPLED_ARRIVALS: [Arrival; 2] = [Arrival::AtOnce, Arrival::ShuffledBatches];
+
 #[test]
+fn a_sampled_arrival_is_shown_the_same_after_any_restore() {
+    shown_the_same_after_restore(&SAMPLED_ARRIVALS);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn every_route_and_section_is_shown_the_same_after_any_arrival_and_any_restore() {
+    shown_the_same_after_restore(&ARRIVALS);
+}
+
+fn shown_the_same_after_restore(arrivals: &[Arrival]) {
     let _serial = crate::test_globals::serial_global_state();
     let mut found = BTreeSet::new();
     let mut report = Vec::new();
 
-    let dirs: Vec<tempfile::TempDir> = ARRIVALS
+    let dirs: Vec<tempfile::TempDir> = arrivals
         .iter()
         .map(|_| tempfile::tempdir().unwrap())
         .collect();
-    let sources: Vec<PersistentEngine> = ARRIVALS
+    let sources: Vec<PersistentEngine> = arrivals
         .iter()
         .zip(&dirs)
         .map(|(arrival, dir)| grown(&dir.path().join("library.db"), *arrival))
@@ -1142,7 +1156,7 @@ fn every_route_and_section_is_shown_the_same_after_any_arrival_and_any_restore()
         views[0].routes.len(),
         views[0].sections.len()
     );
-    for (arrival, view) in ARRIVALS.iter().zip(&views).skip(1) {
+    for (arrival, view) in arrivals.iter().zip(&views).skip(1) {
         let path = if *arrival == Arrival::OldestFirst {
             Way::InDateOrder
         } else {
@@ -1167,7 +1181,7 @@ fn every_route_and_section_is_shown_the_same_after_any_arrival_and_any_restore()
         Way::Destination,
         Way::Metadata,
     ] {
-        for ((arrival, source), before) in ARRIVALS.iter().zip(&sources).zip(&views) {
+        for ((arrival, source), before) in arrivals.iter().zip(&sources).zip(&views) {
             let dir = tempfile::tempdir().unwrap();
             let engine = restored(source, dir.path(), how, *arrival);
             compare(
@@ -1192,7 +1206,12 @@ fn every_route_and_section_is_shown_the_same_after_any_arrival_and_any_restore()
         })
         .collect();
     let unexplained: Vec<&Difference> = found.difference(&allowed).collect();
-    let gone: Vec<&Difference> = allowed.difference(&found).collect();
+    // A line is shown to be gone only by every arrival, so the sample leaves it.
+    let gone: Vec<&Difference> = if arrivals.len() == ARRIVALS.len() {
+        allowed.difference(&found).collect()
+    } else {
+        Vec::new()
+    };
     assert!(
         unexplained.is_empty() && gone.is_empty(),
         "shown different, and not allowed: {unexplained:#?}\n\

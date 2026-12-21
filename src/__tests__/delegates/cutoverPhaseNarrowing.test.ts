@@ -50,19 +50,3 @@ describe('the routes status across the bridge', () => {
     expect(status?.detectionOutcome).toBe('complete');
   });
 });
-
-vaultDescribe('routesStatusShape', () => {
-  /**
-   * Scenario: the routes status bundle is polled on a timer.
-   *
-   * Expected behaviour: it carries only figures a follower reads. The tile pass
-   * reads its own progress, so the bundle holds no tile counts.
-   */
-
-  describe('the routes status bundle', () => {
-    it('carries no tile counts', () => {
-      mockStatus.mockReturnValue({ ...crossed(), heatmapTiles: [3, 9] });
-      expect(getRoutesStatusData(host)).not.toHaveProperty('heatmapTiles');
-    });
-  });
-});

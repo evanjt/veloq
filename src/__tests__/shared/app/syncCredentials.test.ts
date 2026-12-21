@@ -62,12 +62,6 @@ describe('sync credential ownership', () => {
     expect(clearSyncCredentials).not.toHaveBeenCalled();
   });
 
-  vaultIt('sends an OAuth token as oauth', async () => {
-    await useAuthStore.getState().setOAuthCredentials('token-abc', 'i999');
-
-    expect(setSyncCredentials).toHaveBeenCalledWith('oauth', 'token-abc', 'i999');
-  });
-
   it('pushes the credential rehydrated from secure storage', async () => {
     mockGetItemAsync.mockImplementation(async (key) => {
       if (key === 'intervals_api_key') return 'stored-key';

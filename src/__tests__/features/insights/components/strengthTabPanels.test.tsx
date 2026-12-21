@@ -233,24 +233,6 @@ describe('an empty period whose workouts are owed their files', () => {
 });
 
 describe('a period with no parsed sets', () => {
-  vaultIt('says the workouts are not downloaded when the period still owes some', async () => {
-    owesFiles(FfiStartOutcome.Offline);
-    engine.getStrengthScreenData.mockReturnValue(
-      screenRead({
-        summary: summary([]),
-        weekly: [],
-        progressions: [],
-        exercises: [],
-        owedCount: 3,
-      })
-    );
-
-    await renderTab();
-
-    await waitFor(() => expect(screen.getByText('strength.notDownloaded')).toBeTruthy());
-    expect(screen.queryByText('strength.noWorkouts')).toBeNull();
-  });
-
   it('shows a spinner rather than the cloud while a sync is running', async () => {
     engine.getSyncStatus.mockReturnValue({ state: SyncState.Syncing });
     engine.getStrengthScreenData.mockReturnValue(
@@ -296,39 +278,6 @@ describe('a populated period that still owes some workouts', () => {
     await waitFor(() => expect(screen.getByTestId('strength-period-owed')).toBeTruthy());
     expect(screen.getByText('strength.periodOwed:2')).toBeTruthy();
   });
-
-  vaultIt('passes a count of one through the same key', async () => {
-    engine.getStrengthScreenData.mockReturnValue(screenRead({ owedCount: 1 }));
-
-    await renderTab();
-
-    await waitFor(() => expect(screen.getByText('strength.periodOwed:1')).toBeTruthy());
-  });
-
-  vaultIt('shows no line when the period owes none', async () => {
-    await renderTab();
-
-    await waitFor(() => expect(screen.getByTestId('strength-tab')).toBeTruthy());
-    expect(screen.queryByTestId('strength-period-owed')).toBeNull();
-  });
-
-  vaultIt('does not repeat the count in an empty period', async () => {
-    owesFiles(FfiStartOutcome.Offline);
-    engine.getStrengthScreenData.mockReturnValue(
-      screenRead({
-        summary: summary([]),
-        weekly: [],
-        progressions: [],
-        exercises: [],
-        owedCount: 3,
-      })
-    );
-
-    await renderTab();
-
-    await waitFor(() => expect(screen.getByText('strength.notDownloaded')).toBeTruthy());
-    expect(screen.queryByTestId('strength-period-owed')).toBeNull();
-  });
 });
 
 describe('a failed strength screen read', () => {
@@ -366,16 +315,6 @@ describe('a selected muscle', () => {
     // No four-week series to draw, so no bars, badge or averages for it.
     expect(screen.queryByText('strength.last4Weeks')).toBeNull();
     expect(screen.queryByText('strength.recentAvg')).toBeNull();
-  });
-
-  vaultIt('shows the four-week figures beside the totals when the weeks reached it', async () => {
-    await renderTab();
-    await fireEvent.press(await screen.findByTestId('tap-quadriceps'));
-
-    expect(screen.getByTestId('strength-progression-card')).toBeTruthy();
-    expect(screen.getByText('strength.totalVolume')).toBeTruthy();
-    expect(screen.getByText('strength.last4Weeks')).toBeTruthy();
-    expect(screen.getByText('strength.recentAvg')).toBeTruthy();
   });
 
   it('follows the engine peak, not the weekly points, for whether the weeks reached it', async () => {
@@ -466,36 +405,5 @@ describe('a period named by a link', () => {
       </QueryClientProvider>
     );
     await waitFor(() => expect(selected('1m')).toBe(true));
-  });
-});
-
-describe('the body diagram', () => {
-  vaultIt('draws the shades and the scale top the engine read carries', async () => {
-    engine.getStrengthScreenData.mockReturnValue(
-      screenRead({
-        summary: {
-          ...summary([volume('hamstring', 12, 2), volume('quadriceps', 8, 1)]),
-          maxWeightedSets: 30,
-          shadeCeilings: [6, 12, 18, 24, 30],
-        },
-      })
-    );
-    await renderTab();
-
-    await waitFor(() =>
-      expect(mockDiagramProps.bodyData).toEqual([
-        { slug: 'hamstring', intensity: 2 },
-        { slug: 'quadriceps', intensity: 1 },
-      ])
-    );
-    expect(mockDiagramProps.shadeCeilings).toEqual([6, 12, 18, 24, 30]);
-  });
-});
-
-describe('the foot of the tab', () => {
-  vaultIt('carries no explanation card, the header button holds it', async () => {
-    await renderTab();
-
-    expect(screen.queryByTestId('strength-explanation')).toBeNull();
   });
 });

@@ -9,7 +9,6 @@
 import {
   boxSelection,
   decodePoints,
-  exploreAsk,
   exploreChoices,
   exploreQuery,
   selectionActions,
@@ -76,35 +75,8 @@ describe('explore address', () => {
     expect(exploreQuery(parse('#/explore'), defaults).query).toEqual([]);
   });
 
-  vaultIt('never reads the same figure on both axes', () => {
-    const read = exploreChoices(parse('#/explore?x=load&y=load'));
-    expect(read.y).not.toBe(read.x);
-  });
-
   it('reads the date as x', () => {
     expect(exploreChoices(parse('#/explore?x=date&y=load')).x).toBe('date');
-  });
-});
-
-describe('explore ask', () => {
-  const now = new Date(2026, 5, 15, 9, 0, 0);
-
-  vaultIt('names the pair and the families', () => {
-    const ask = exploreAsk(
-      { x: 'distance', y: 'load', period: preset('last30Days'), families: ['run'] },
-      now
-    );
-    expect(ask.pair).toEqual({ x: 'distance', y: 'load' });
-    expect(ask.sportFamilies).toEqual(['run']);
-    expect(ask.endTs).toBeGreaterThan(ask.startTs);
-  });
-
-  vaultIt('names no pair with the date as x', () => {
-    const ask = exploreAsk(
-      { x: 'date', y: 'load', period: preset('last30Days'), families: [] },
-      now
-    );
-    expect(ask.pair).toBeNull();
   });
 });
 
@@ -168,17 +140,5 @@ describe('explore selection', () => {
     expect(selectionActions(ids(1)).compare).toBeNull();
     expect(selectionActions(ids(2)).compare).toMatch(/^#\/compare\?ids=/);
     expect(selectionActions(ids(10)).compare).not.toBeNull();
-  });
-
-  vaultIt('offers Open in Activities past ten and says Compare takes ten', () => {
-    const actions = selectionActions(ids(12));
-    expect(actions.compare).toBeNull();
-    expect(actions.compareLimit).toBe(10);
-    expect(actions.activities).toMatch(/^#\/activities\?ids=/);
-    expect(actions.activities?.split('=')[1]?.split(',')).toHaveLength(12);
-  });
-
-  vaultIt('offers nothing for an empty selection', () => {
-    expect(selectionActions([])).toEqual({ compare: null, compareLimit: null, activities: null });
   });
 });

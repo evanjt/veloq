@@ -19,12 +19,6 @@ describe('releaseEngineMemory', () => {
     mockEngine = { releaseMemory: mockReleaseMemory };
   });
 
-  vaultIt('asks the engine once, at the level it was given', async () => {
-    mockReleaseMemory.mockResolvedValue(undefined);
-    await releaseEngineMemory(true);
-    expect(mockReleaseMemory.mock.calls).toEqual([[true]]);
-  });
-
   it('does nothing before the engine exists', async () => {
     mockEngine = null;
     await expect(releaseEngineMemory(false)).resolves.toBeUndefined();

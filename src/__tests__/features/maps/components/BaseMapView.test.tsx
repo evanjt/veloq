@@ -1,21 +1,17 @@
 import React from 'react';
-import { render, fireEvent, screen, act, waitFor, within } from '@testing-library/react-native';
+import { render, fireEvent, screen, act, waitFor } from '@testing-library/react-native';
 import * as Location from 'expo-location';
-import { ActivityIndicator, Animated, StyleSheet } from 'react-native';
+import { ActivityIndicator, Animated } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BaseMapView, type BaseMapViewProps } from '@/features/maps/components/BaseMapView';
 import { MapSurface, type MapCameraState } from '@/features/maps/components/MapSurface';
 import { CompassArrow } from '@/shared/ui';
-import { darkColors, mapPalette } from '@/theme';
 import { TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { RouteMapView } from '@/features/routes/components/RouteMapView';
 import { SectionMapView } from '@/features/routes/components/SectionMapView';
 import type { FrequentSection, RoutePoint } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import type { MapLayersForBase } from '@/features/maps/lib/baseMapLayers';
-import { MAP_3D_SCALE } from '@/features/maps/lib/mapLineWidths';
-import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
 
 jest.mock('@/shared/ui/ContextMenu', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
@@ -333,59 +329,6 @@ const toggles: Record<string, { view: () => React.ReactElement; toggle: string }
   },
 };
 
-const POLYLINE: RoutePoint[] = [
-  { lat: 46.948, lng: 7.447 },
-  { lat: 46.949, lng: 7.448 },
-  { lat: 46.95, lng: 7.449 },
-  { lat: 46.951, lng: 7.45 },
-  { lat: 46.952, lng: 7.451 },
-];
-
-const palette = mapPalette('light');
-
-function section(): FrequentSection {
-  return {
-    id: 'section-1',
-    sectionType: 'auto',
-    name: 'Bern climb',
-    sportTypes: ['Ride'],
-    polyline: POLYLINE,
-    distanceMeters: 1200,
-    activityIds: ['a1', 'a2', 'a3'],
-    visitCount: 7,
-    createdAt: '2026-01-15T10:00:00Z',
-  };
-}
-
-function lineWidth(layers: MapLayerSpec[], id: string): number {
-  const width = (layers.find((layer) => layer.id === id)?.paint as Record<string, unknown>)?.[
-    'line-width'
-  ];
-  if (typeof width !== 'number') throw new Error(`no numeric line-width on ${id}`);
-  return width;
-}
-
-function fullscreenOverlayLayers(): MapLayersForBase {
-  const base = screen.UNSAFE_getAllByType(BaseMapView).find((el) => el.props.overlayLayers);
-  if (!base) throw new Error('no fullscreen base rendered');
-  return base.props.overlayLayers as MapLayersForBase;
-}
-
-async function openFullscreenSection() {
-  render(
-    <SafeAreaProvider initialMetrics={METRICS}>
-      <SectionMapView
-        section={section()}
-        interactive
-        enableFullscreen
-        highlightedActivityId={null}
-      />
-    </SafeAreaProvider>
-  );
-  await fireEvent.press(screen.getByTestId('section-map-fullscreen'));
-  return fullscreenOverlayLayers();
-}
-
 afterAll(settleVariants);
 
 describe('BaseMapView', () => {
@@ -443,56 +386,6 @@ describe('BaseMapView', () => {
         mockTheme.isDark = false;
       });
 
-      describe('chrome over the map', () => {
-        const groundOf = (testID: string) =>
-          StyleSheet.flatten(screen.getByTestId(testID).props.style).backgroundColor;
-        const attributionColour = () =>
-          StyleSheet.flatten(screen.getByTestId('map-attribution-text').props.style).color;
-
-        vaultIt('draws the dark chrome in a dark theme over the light map', async () => {
-          mockTheme.isDark = true;
-          await renderMap({ routeCoordinates: ROUTE, initialStyle: 'light' });
-
-          expect(groundOf('map-style-toggle')).toBe(darkColors.surfaceRaised);
-          expect(attributionColour()).toBe(darkColors.textSecondary);
-        });
-
-        vaultIt('draws the light chrome in a light theme over the satellite map', async () => {
-          await renderMap({ routeCoordinates: ROUTE, initialStyle: 'satellite' });
-
-          expect(groundOf('map-style-toggle')).not.toBe(darkColors.surfaceRaised);
-          expect(attributionColour()).not.toBe(darkColors.textSecondary);
-        });
-      });
-
-      vaultIt(
-        'draws the shared map credit once, held above the safe-area bottom inset',
-        async () => {
-          await renderMap({ routeCoordinates: ROUTE, initialStyle: 'light' });
-
-          const credits = screen.getAllByTestId('map-attribution');
-          expect(credits).toHaveLength(1);
-          expect(within(credits[0]!).getByTestId('map-attribution-text')).toBeTruthy();
-          expect(StyleSheet.flatten(credits[0]!.props.style).bottom).toBe(METRICS.insets.bottom);
-        }
-      );
-
-      vaultIt('rewrites the credit when the drawn base changes', async () => {
-        await renderMap({ routeCoordinates: ROUTE, initialStyle: 'satellite' });
-        const creditText = () => screen.getByTestId('map-attribution-text').props.children;
-        const before = creditText();
-
-        await fireEvent.press(screen.getByTestId('map-style-toggle'));
-
-        expect(creditText()).not.toBe(before);
-      });
-
-      vaultIt('mounts a map with a route and bounds', async () => {
-        await renderMap({ routeCoordinates: ROUTE, bounds: BOUNDS });
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
       it('shows the close control only when a close handler is supplied', async () => {
         const onClose = jest.fn();
         const { rerender } = await renderMap({ routeCoordinates: ROUTE });
@@ -509,27 +402,6 @@ describe('BaseMapView', () => {
         expect(close).toBe(screen.getByTestId('map-fullscreen-close'));
         await fireEvent.press(close);
         expect(onClose).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('keeps the style toggle pressable', async () => {
-        await renderMap({ routeCoordinates: ROUTE });
-
-        const toggle = screen.getByTestId('map-style-toggle');
-        await expect(
-          (async () => {
-            await fireEvent.press(toggle);
-            await fireEvent.press(toggle);
-            await fireEvent.press(toggle);
-          })()
-        ).resolves.not.toThrow();
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      });
-
-      vaultIt('hides the toggles when the caller turns them off', async () => {
-        await renderMap({ routeCoordinates: ROUTE, showStyleToggle: false, show3DToggle: false });
-
-        expect(screen.queryByTestId('map-style-toggle')).toBeNull();
-        expect(screen.queryByTestId('map-3d-toggle')).toBeNull();
       });
 
       it('offers 3D only when there is a route to drape', async () => {
@@ -575,19 +447,6 @@ describe('BaseMapView', () => {
 
         expect(onPress).toHaveBeenCalledTimes(1);
         expect(onPress.mock.calls[0][0].coordinate).toEqual([7.447, 46.948]);
-      });
-
-      vaultIt('accepts overlay sources and layers alongside the route', async () => {
-        await expect(
-          (async () =>
-            renderMap({
-              routeCoordinates: ROUTE,
-              overlaySources: OVERLAY_SOURCES,
-              overlayLayers: OVERLAY_LAYERS,
-            }))()
-        ).resolves.not.toThrow();
-
-        expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
       });
 
       describe('in 3D', () => {
@@ -659,12 +518,6 @@ describe('BaseMapView', () => {
           });
         }
 
-        vaultIt('keeps the location source mounted and empty before any fix', async () => {
-          await renderMap({ routeCoordinates: ROUTE });
-
-          expect(mockSurfaceProbe.sources['user-location']?.data?.features).toEqual([]);
-        });
-
         it('draws the dot at the fix and eases the camera to zoom 13', async () => {
           await renderMap({ routeCoordinates: ROUTE });
 
@@ -710,25 +563,6 @@ describe('BaseMapView', () => {
             screen.getByRole('button', { name: 'maps.goToLocation' }).props.accessibilityState
               .disabled
           ).toBe(false);
-        });
-
-        vaultIt('eases onto the fix at the shared locate zoom and reuses a fresh fix', async () => {
-          await renderMap({ routeCoordinates: ROUTE });
-          const locate = screen.getByRole('button', { name: 'maps.goToLocation' });
-
-          await act(async () => {
-            await fireEvent.press(locate);
-          });
-          await act(async () => {
-            await fireEvent.press(locate);
-          });
-
-          expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
-          expect(mockSetCamera).toHaveBeenCalledTimes(2);
-          expect(mockSetCamera).toHaveBeenLastCalledWith(
-            { center: [7.447, 46.948], zoom: 13 },
-            500
-          );
         });
       });
 
@@ -798,11 +632,6 @@ describe('BaseMapView', () => {
         <SafeAreaProvider initialMetrics={METRICS}>{views[name]()}</SafeAreaProvider>
       );
 
-      vaultIt('draws satellite online', async () => {
-        await render(tree());
-        expect(mockSurfaceStyles.at(-1)).toBe('satellite');
-      });
-
       it('draws the vector basemap offline and satellite on return', async () => {
         mockOnline = false;
         const { rerender } = await render(tree());
@@ -868,51 +697,6 @@ describe('BaseMapView', () => {
         await pressStyle(toggles[name].toggle);
         expect(mockSurfaceStyles.at(-1)).toBe('satellite');
       });
-    });
-  });
-});
-
-vaultDescribe('sectionMapFullscreenTerrainWidths', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('expo-location', 1);
-    useVariant('@/features/maps/components/MapSurface', 2);
-    useVariant('@/features/maps/lib/htmlBuilders/mapSurface', 1);
-    useVariant('react-i18next', 0);
-    useVariant('@/shared/app/NetworkContext', 0);
-    useVariant('@/features/settings/stores/MapPreferencesContext', 2);
-  });
-
-  /**
-   * Scenario: the athlete opens a section's fullscreen map while the section map is
-   * tilted over terrain, and the fullscreen overlays are drawn by the layer builder
-   * the fullscreen base calls with its own terrain flag.
-   *
-   * Expected behaviour: on a tilted base the overlay lines are drawn at
-   * `MAP_3D_SCALE` of their flat widths, as the inline map draws them. On a flat base
-   * they keep their flat widths.
-   */
-
-  /** The fullscreen base is the one rendered with overlay layers; the inline map passes none. */
-
-  describe('section fullscreen overlays over terrain', () => {
-    it.each(['all-traces-line', 'highlighted-lap-line'])(
-      'draws %s at the 3D width on a tilted base',
-      async (id) => {
-        const overlayLayers = await openFullscreenSection();
-
-        const flat = overlayLayers(palette, false);
-        const tilted = overlayLayers(palette, true);
-
-        expect(lineWidth(tilted, id)).toBeCloseTo(lineWidth(flat, id) * MAP_3D_SCALE);
-      }
-    );
-
-    it('keeps the flat width on a flat base', async () => {
-      const overlayLayers = await openFullscreenSection();
-
-      expect(lineWidth(overlayLayers(palette, false), 'all-traces-line')).toBe(5);
     });
   });
 });

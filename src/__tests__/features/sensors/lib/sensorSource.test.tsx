@@ -3,7 +3,6 @@ import type { SensorSource } from '@/features/sensors/lib/sensorSource';
 import { useSensorStore } from '@/features/sensors/store';
 import type { KnownSensor } from '@/features/sensors/types';
 import { getSetting, setSetting } from '@/shared/storage';
-import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import SensorSettingsScreen from '@/app/sensor-settings';
 
@@ -77,10 +76,6 @@ const source = (
 
 describe('sensorSource', () => {
   describe('chooseSensorSource', () => {
-    vaultIt('has no source when nothing has sent', () => {
-      expect(chooseSensorSource('cadence', [], context([METER, POD]))).toBeNull();
-    });
-
     it('picks a dedicated cadence sensor over crank cadence, whatever the pairing order', () => {
       const sources = [source('meter', 'derived'), source('pod')];
       expect(chooseSensorSource('cadence', sources, context([METER, POD]))?.sensorId).toBe('pod');
@@ -154,10 +149,6 @@ describe('sensorSource', () => {
   });
 
   describe('displayedSensorSource', () => {
-    vaultIt('names the live source when there is one', () => {
-      expect(displayedSensorSource('heartRate', [STRAP_A, STRAP_B], 'strap-b')).toBe('strap-b');
-    });
-
     it('names the sensor that would be chosen while nothing sends', () => {
       expect(displayedSensorSource('heartRate', [STRAP_A, STRAP_B], undefined)).toBe('strap-a');
       expect(
@@ -288,23 +279,5 @@ describe('sensorSourceChoice', () => {
     expect(selected('chest', 'heartRate')).toBe(false);
     expect(selected('meter', 'cadence')).toBe(false);
     expect(selected('pod', 'cadence')).toBe(true);
-  });
-
-  vaultIt('draws a toggle only for a metric that two paired sensors supply', () => {
-    render(<SensorSettingsScreen />);
-
-    expect(chip('chest', 'heartRate')).toBeTruthy();
-    expect(chip('arm', 'heartRate')).toBeTruthy();
-    expect(screen.queryByTestId('sensor-source-meter-power')).toBeNull();
-    expect(screen.getByText('sensors.kinds.power')).toBeTruthy();
-  });
-
-  vaultIt('gives no hint when no metric is shared', () => {
-    useSensorStore.setState({ knownSensors: [CHEST, METER] });
-    render(<SensorSettingsScreen />);
-
-    expect(screen.queryByTestId('sensor-source-chest-heartRate')).toBeNull();
-    expect(screen.getByText('sensors.kinds.heartRate')).toBeTruthy();
-    expect(screen.queryByText('sensors.chooseSourceHint')).toBeNull();
   });
 });

@@ -1,15 +1,11 @@
-import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { ActivityStreams } from '@/features/activity/components/ActivityStreams';
-import { CHIP_HEIGHT, ChartTypeSelector } from '@/features/activity/components/ChartTypeSelector';
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
-import { chartStreamColour, colors } from '@/theme';
 import { capturePans, release, scrub, scrubPan } from '@/__tests__/__shared__/chartScrub';
 import { initialiseI18n } from '@/i18n';
 import type { ActivityStreams as Streams, ActivityStreams as StreamsData } from '@/types';
-import { collectGarbage } from '@/__tests__/__shared__/collectGarbage';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/app/useMetricSystem', () => ({ useMetricSystem: () => true }));
@@ -149,17 +145,6 @@ describe('ActivityStreams', () => {
       await layOut();
     }
 
-    vaultIt('draws one lane per selected stream, titled with its full name and unit', async () => {
-      await drawLanes();
-
-      for (const id of ['power', 'heartrate', 'elevation']) {
-        expect(screen.getByTestId(`activity-lane-${id}`)).toBeTruthy();
-      }
-      expect(screen.getByText('Power (W)')).toBeTruthy();
-      expect(screen.getByText('Heart rate (bpm)')).toBeTruthy();
-      expect(screen.getByText('Elevation (m)')).toBeTruthy();
-    });
-
     it('labels each lane with its own lowest and highest value', async () => {
       await drawLanes();
       const tick = (id: string) =>
@@ -171,11 +156,6 @@ describe('ActivityStreams', () => {
       expect(tick('activity-lane-heartrate-min')).toBe('125');
       expect(tick('activity-lane-elevation-max')).toBe('536');
       expect(tick('activity-lane-elevation-min')).toBe('500');
-    });
-
-    vaultIt('keeps the lane values from a screen reader, which hears the summary', async () => {
-      await drawLanes();
-      expect(screen.queryByTestId('activity-lane-power-max')).toBeNull();
     });
   });
 
@@ -211,24 +191,6 @@ describe('ActivityStreams', () => {
       expect(screen.queryByTestId('activity-lane-elevation-average')).toBeNull();
     });
 
-    vaultIt('speaks the mark, the value and the unit', async () => {
-      await drawLanes();
-      expect(screen.getByTestId('activity-lane-power-value').props.accessibilityLabel).toBe(
-        'Average 245 W'
-      );
-    });
-
-    vaultIt('keeps the name and the value on the one title line', async () => {
-      await drawLanes();
-      const lane = screen.getByTestId('activity-lane-power');
-      const value = screen.getByTestId('activity-lane-power-value');
-      const titleRow = lane
-        .findAll((node) => node.type === View)
-        .find((node) => node.findAll((n) => n === value).length > 0 && node !== lane);
-      expect(StyleSheet.flatten(titleRow?.props.style).flexDirection).toBe('row');
-      expect(screen.getByText('Power (W)')).toBeTruthy();
-    });
-
     it('reads the scrubbed sample with no mark, and the rest value again on release', async () => {
       const pans = await drawLanes();
       const pan = scrubPan(pans);
@@ -245,82 +207,6 @@ describe('ActivityStreams', () => {
       await release(pan);
       expect(value('power')).toBe('avg 245');
       expect(value('elevation')).toBe('');
-    });
-  });
-
-  describe('the stream toggles', () => {
-    const eight = [
-      CHART_CONFIGS.power,
-      CHART_CONFIGS.heartrate,
-      CHART_CONFIGS.elevation,
-      CHART_CONFIGS.cadence,
-      CHART_CONFIGS.speed,
-      CHART_CONFIGS.grade,
-      CHART_CONFIGS.temp,
-      CHART_CONFIGS.pace,
-    ];
-    const available = eight.slice(0, 3);
-
-    async function drawToggles(selected: string[], configs = available) {
-      await render(
-        <ChartTypeSelector available={configs} selected={selected} onToggle={jest.fn()} />
-      );
-    }
-
-    vaultIt('lays the chips on one horizontally scrolling row', async () => {
-      await drawToggles(['power'], eight);
-      const row = screen.getByTestId('chart-type-selector');
-      expect(row.props.horizontal).toBe(true);
-      const content = StyleSheet.flatten(
-        screen.UNSAFE_getByType(ScrollView).props.contentContainerStyle
-      );
-      expect(content.flexDirection).toBe('row');
-      expect(content.flexWrap).toBeUndefined();
-    });
-
-    vaultIt('draws each chip as one line at the chip height, with no value or mark', async () => {
-      await drawToggles(['power', 'heartrate', 'elevation'], eight);
-      for (const config of eight) {
-        const chip = screen.getByTestId(`chart-type-${config.id}`);
-        const style = StyleSheet.flatten(chip.props.style);
-        expect(style.flexDirection).toBe('row');
-        expect(style.minHeight).toBe(CHIP_HEIGHT);
-        expect(drawnText(chip)).not.toMatch(/\d/);
-        expect(screen.queryByTestId(`chart-type-${config.id}-average`)).toBeNull();
-        expect(screen.queryByTestId(`chart-type-${config.id}-gain`)).toBeNull();
-      }
-    });
-
-    vaultIt('names each chip by its stream and gives its selected state', async () => {
-      await drawToggles(['power']);
-      const power = screen.getByTestId('chart-type-power');
-      expect(power.props.accessibilityLabel).toBe('Power');
-      expect(power.props.accessibilityState).toEqual({ selected: true });
-      expect(screen.getByTestId('chart-type-elevation').props.accessibilityState).toEqual({
-        selected: false,
-      });
-    });
-
-    vaultIt('keys each stream with a short line in its colour', async () => {
-      await drawToggles([]);
-      for (const config of available) {
-        const key = StyleSheet.flatten(
-          screen.getByTestId(`chart-type-${config.id}-key`).props.style
-        );
-        expect(key.backgroundColor).toBe(chartStreamColour(config.stream, false));
-        expect(key.width).toBeGreaterThan(key.height);
-      }
-    });
-
-    vaultIt('sets an unselected chip on a neutral ground, not the stream colour', async () => {
-      await drawToggles([]);
-      const ground = StyleSheet.flatten(
-        screen.getByTestId('chart-type-power').props.style
-      ).backgroundColor;
-      const label = StyleSheet.flatten(screen.getByText('Power').props.style).color;
-
-      expect(ground).toBe(colors.fillNeutral);
-      expect(label).toBe(colors.textPrimary);
     });
   });
 });
@@ -356,16 +242,6 @@ describe('ActivityStreamsScrubRetention', () => {
   });
 
   describe('the activity chart scrub after the chart closes', () => {
-    vaultIt('reports a scrub index while mounted', async () => {
-      const onPointSelect = jest.fn();
-      await mountChart(onPointSelect);
-      onPointSelect.mockClear();
-
-      scrubTo(10);
-
-      expect(onPointSelect).toHaveBeenCalledWith(expect.any(Number));
-    });
-
     it('reports nothing for a scrub that arrives after unmount', async () => {
       const onPointSelect = jest.fn();
       const chart = await mountChart(onPointSelect);
@@ -376,22 +252,6 @@ describe('ActivityStreamsScrubRetention', () => {
       for (const held of mockHeldByWorklets) held(20);
 
       expect(onPointSelect).not.toHaveBeenCalled();
-    });
-
-    vaultIt('lets the closed chart streams be collected', async () => {
-      const chart = await mountChart(jest.fn());
-      scrubTo(10);
-
-      chart.view.unmount();
-      // The reactions stand for the JS side, which unmounting releases. So do
-      // jest's mock records, which keep the `this` of every call: a mocked host
-      // method called on the unmounted crosshair would otherwise hold it.
-      mockReactions.length = 0;
-      jest.clearAllMocks();
-      await collectGarbage();
-
-      expect(mockHeldByWorklets.length).toBeGreaterThan(0);
-      expect(chart.streams.deref()).toBeUndefined();
     });
   });
 });

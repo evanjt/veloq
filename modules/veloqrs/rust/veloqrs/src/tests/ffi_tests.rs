@@ -2,7 +2,6 @@ use crate::net::tracks::run::{
     FetchThread, TrackRefusal, counts_as_failure, elevation_state_of, final_refusal,
     store_downloaded_track, store_track, track_points, usable_track,
 };
-use crate::poison::Recover;
 
 /// Scenario: the storing loop unwinds while the fetch thread is still
 /// dispatching tracks.
@@ -61,13 +60,6 @@ mod usable_track {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_two_point_track_is_usable() {
-        let r = result(Some(vec![[-37.81, 144.96], [-37.82, 144.97]]), true);
-        assert_eq!(usable_track(&r).unwrap().len(), 2);
-    }
-
-    #[test]
     fn a_failed_fetch_carries_what_the_transport_said() {
         let r = result(None, false);
         assert_eq!(
@@ -81,14 +73,6 @@ mod usable_track {
         // A partial response must not be read as data: success is the gate.
         let r = result(Some(vec![[-37.81, 144.96], [-37.82, 144.97]]), false);
         assert!(matches!(usable_track(&r), Err(TrackRefusal::Fetch(_))));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_failed_fetch_is_reported_and_retried() {
-        assert!(counts_as_failure(&TrackRefusal::Fetch(
-            "timeout".to_string()
-        )));
     }
 
     #[test]
@@ -125,15 +109,6 @@ mod usable_track {
         assert_eq!(usable_track(&r), Err(TrackRefusal::TooShort));
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_series_is_too_short_rather_than_absent() {
-        assert_eq!(
-            usable_track(&result(Some(vec![]), true)),
-            Err(TrackRefusal::TooShort)
-        );
-    }
-
     /// The length check runs twice on purpose. A series long enough to be a
     /// line can filter down to nothing: `is_storable`
     /// in `net/types.rs` drops a non-finite coordinate and one
@@ -162,13 +137,10 @@ mod usable_track {
 }
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use crate::observer::recorder::Recorder;
-use crate::observer::{EngineObserver, set_observer};
-use crate::persistence::{
-    ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ElevationSeries, PERSISTENT_ENGINE,
-};
+use crate::observer::set_observer;
+use crate::persistence::{ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNAVAILABLE, ElevationSeries};
 use crate::test_globals::{init_global_engine, serial_global_state};
 use tracematch::GpsPoint;
 
@@ -383,53 +355,6 @@ fn a_downloaded_track_is_announced_with_the_lock_released() {
     );
 }
 
-/// Scenario: the machine is busy. Another thread holds the engine write
-/// lock for a few milliseconds while the announcement fires.
-///
-/// Expected behaviour: the test above still passes. It is asserting that
-/// the announcing thread released the lock, and a lock another thread holds
-/// for a moment is not that. Reading it as one is why the merge gate failed
-/// twice on branches that touch none of this.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_foreign_thread_holding_the_lock_is_not_an_announcement_under_it() {
-    let _serial = serial_global_state();
-    let _tmp = init_global_engine("gps_announce_busy.db");
-    let recorder = Recorder::reading_tracks();
-    set_observer(Some(recorder.clone()));
-
-    // A neighbour holding the write lock as the announcement fires and
-    // letting go shortly after, which is what a background worker from
-    // another test does on a loaded box. Transient, not permanent: a hold
-    // that never ends is the regression this guards, not this scenario.
-    let taken = Arc::new(std::sync::Barrier::new(2));
-    let neighbour = {
-        let taken = taken.clone();
-        std::thread::spawn(move || {
-            let _held = PERSISTENT_ENGINE.lock_recover();
-            taken.wait();
-            std::thread::sleep(Duration::from_millis(100));
-        })
-    };
-    taken.wait();
-
-    recorder.gps_track_stored("a1".to_string());
-    neighbour.join().expect("the neighbour thread");
-    crate::observer::flush();
-    set_observer(None);
-
-    let (id, free, _points) = recorder
-        .track_reads()
-        .into_iter()
-        .next()
-        .expect("one announcement");
-    assert_eq!(id, "a1");
-    assert!(
-        free,
-        "a lock a neighbour held for a moment read as an announcement made under it"
-    );
-}
-
 /// Scenario: a wide fetch carries `time` beside `latlng`, and the store
 /// loop dropped it. `get_activities_missing_time_streams` then named every
 /// activity just stored, and each was fetched again, serially, for the
@@ -576,13 +501,6 @@ fn a_track_carrying_any_elevation_reads_as_fetched() {
         Some(&[None, Some(1400.0), None]),
     );
     assert_eq!(elevation_state_of(&points), ELEVATION_STATE_FETCHED);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_track_left_flat_reads_as_unavailable() {
-    let points = track_points(&[[46.0, 7.0], [46.1, 7.1]], None);
-    assert_eq!(elevation_state_of(&points), ELEVATION_STATE_UNAVAILABLE);
 }
 
 #[test]

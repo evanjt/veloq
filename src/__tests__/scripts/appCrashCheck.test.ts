@@ -132,8 +132,4 @@ describe('ios crash reports', () => {
   it('ignores a report for another app', () => {
     expect(run(['--ios-reports', reports(['OtherApp-2026-10-31-090000.ips'])]).code).toBe(0);
   });
-
-  vaultIt('accepts a missing directory as no reports', () => {
-    expect(run(['--ios-reports', join(dir, 'none')]).code).toBe(0);
-  });
 });

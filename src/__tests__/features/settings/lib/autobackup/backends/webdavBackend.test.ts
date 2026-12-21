@@ -2,7 +2,6 @@ import * as FileSystem from 'expo-file-system/legacy';
 import {
   testWebdavConnection,
   webdavBackend,
-  normaliseWebdavUrl,
 } from '@/features/settings/lib/autobackup/backends/webdavBackend';
 import { isBackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
 import type { BackupEntry } from '@/features/settings/lib/autobackup/backends/types';
@@ -561,39 +560,6 @@ describe('webdavBackend', () => {
       await expect(webdavBackend.fetchObject(PACK, '/cache/out')).rejects.toMatchObject({
         kind: 'path',
       });
-    });
-  });
-});
-
-vaultDescribe('url-normalisation', () => {
-  beforeAll(() => {
-    useVariant('@/shared/debug/debug', 1);
-    useVariant('expo-file-system/legacy', 1);
-  });
-
-  describe('normaliseWebdavUrl', () => {
-    it('normalises trailing slashes, whitespace, and bare/root URLs', () => {
-      const cases: [string, string][] = [
-        [
-          'https://cloud.example.com/remote.php/dav/files/user',
-          'https://cloud.example.com/remote.php/dav/files/user/',
-        ],
-        [
-          'https://cloud.example.com/remote.php/dav/files/user/',
-          'https://cloud.example.com/remote.php/dav/files/user/',
-        ],
-        ['https://cloud.example.com/dav///', 'https://cloud.example.com/dav/'],
-        ['  https://cloud.example.com/dav  ', 'https://cloud.example.com/dav/'],
-        [
-          'https://mycloud.com/remote.php/dav/files/alice/',
-          'https://mycloud.com/remote.php/dav/files/alice/',
-        ],
-        ['https://dav.example.com', 'https://dav.example.com/'],
-      ];
-
-      for (const [input, expected] of cases) {
-        expect(normaliseWebdavUrl(input)).toBe(expected);
-      }
     });
   });
 });

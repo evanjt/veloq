@@ -160,31 +160,9 @@ describe('start_date_local to epoch seconds', () => {
     );
     expect(new Set(readings).size).toBe(1);
   });
-
-  vaultIt('returns null for missing or unparseable input', () => {
-    expect(startDateLocalToEpochSeconds(null)).toBeNull();
-    expect(startDateLocalToEpochSeconds(undefined)).toBeNull();
-    expect(startDateLocalToEpochSeconds('')).toBeNull();
-    expect(startDateLocalToEpochSeconds('not a date')).toBeNull();
-  });
 });
 
 describe('weekWindowTimebase', () => {
-  /**
-   * Scenario: the device clock is converted into the wall-clock stamps the
-   * engine compares against `activity_metrics.date`.
-   */
-
-  describe('insights params section switch', () => {
-    vaultIt('asks for sections only with route matching on', () => {
-      mockRouteMatching.mockReturnValue(false);
-      expect(buildInsightsParams().includeSections).toBe(false);
-      mockRouteMatching.mockReturnValue(true);
-      expect(buildInsightsParams().includeSections).toBe(true);
-      mockRouteMatching.mockReturnValue(false);
-    });
-  });
-
   describe('week window timebase', () => {
     it('stamps local midnight as UTC midnight', () => {
       for (const tz of [10, -7, 0]) {

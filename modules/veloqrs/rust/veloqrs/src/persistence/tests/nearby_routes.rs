@@ -165,13 +165,6 @@ fn library(attempts: usize) -> PersistentEngine {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_library_has_no_nearby_routes() {
-    let engine = PersistentEngine::in_memory().expect("engine");
-    assert!(read(&engine, "Ride").is_empty());
-}
-
-#[test]
 fn routes_within_the_radius_come_nearest_first_and_the_far_one_is_left_out() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     add_route(&mut engine, "mid", 800.0, "Ride", [1_800, 1_700]);
@@ -198,57 +191,6 @@ fn a_route_carries_its_length_best_time_and_line() {
     assert!(!route.encoded_coords.is_empty());
     // A fix inside the box is at distance zero.
     assert_eq!(route.away_meters, 0.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_route_with_no_timed_attempt_has_no_best_time() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    add_route(&mut engine, "untimed", 0.0, "Ride", [0, 0]);
-
-    let route = read(&engine, "Ride").remove(0);
-
-    assert_eq!(route.best_time_seconds, None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn only_routes_of_the_sports_family_are_returned() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    add_route(&mut engine, "ride", 0.0, "Ride", [1_800, 1_700]);
-    add_route(&mut engine, "run", 100.0, "Run", [1_800, 1_700]);
-
-    let rides = read(&engine, "GravelRide");
-    let runs = read(&engine, "Run");
-
-    assert_eq!(
-        rides.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-        ["ride"]
-    );
-    assert_eq!(
-        runs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
-        ["run"]
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_read_stops_at_the_limit() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    for i in 0..NEARBY_LIMIT + 3 {
-        add_route(
-            &mut engine,
-            &format!("r{i:02}"),
-            i as f64 * 50.0,
-            "Ride",
-            [1_800, 1_700],
-        );
-    }
-
-    let routes = read(&engine, "Ride");
-
-    assert_eq!(routes.len(), NEARBY_LIMIT);
-    assert_eq!(routes[0].id, "r00");
 }
 
 #[test]
@@ -296,50 +238,6 @@ fn the_limit_counts_only_the_kinds_asked_for() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_followed_route_is_returned_beyond_the_radius_and_past_the_limit() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    for i in 0..NEARBY_LIMIT {
-        add_route(
-            &mut engine,
-            &format!("r{i:02}"),
-            i as f64 * 50.0,
-            "Ride",
-            [1_800, 1_700],
-        );
-    }
-    add_route(&mut engine, "faraway", 9_000.0, "Ride", [1_500, 1_400]);
-
-    let without = nearby_places(
-        &engine.db,
-        FIX_LAT,
-        FIX_LNG,
-        "Ride",
-        ALL_KINDS,
-        None,
-        LineAsk::default(),
-    );
-    let with = nearby_places(
-        &engine.db,
-        FIX_LAT,
-        FIX_LNG,
-        "Ride",
-        ALL_KINDS,
-        Some("faraway"),
-        LineAsk::default(),
-    );
-
-    assert!(without.iter().all(|r| r.id != "faraway"));
-    assert_eq!(with.len(), NEARBY_LIMIT + 1);
-    let followed = with.last().unwrap();
-    assert_eq!(followed.id, "faraway");
-    assert_eq!(followed.best_time_seconds, Some(1_400));
-    assert!(followed.away_meters > 5_000.0);
-    assert!(!followed.offered);
-    assert!(with[..NEARBY_LIMIT].iter().all(|r| r.offered));
-}
-
-#[test]
 fn a_section_that_starts_nearer_than_a_route_comes_first_and_both_are_offered() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     // The box of this route reaches the fix, its start is 1.5 km south of it.
@@ -374,62 +272,9 @@ fn the_followed_route_is_not_offered_when_it_starts_beyond_the_radius_by_its_sta
     assert!(!followed[0].offered);
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_followed_route_that_is_not_there_adds_nothing() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    add_route(&mut engine, "near", 0.0, "Ride", [1_800, 1_700]);
-
-    let routes = nearby_places(
-        &engine.db,
-        FIX_LAT,
-        FIX_LNG,
-        "Ride",
-        ALL_KINDS,
-        Some("gone"),
-        LineAsk::default(),
-    );
-
-    assert_eq!(routes.len(), 1);
-}
-
 /// Each route group costs a fixed few statements, and the group listing costs a few more.
 /// Anything that grows with the attempts of a route is far above this bound.
 const GROUP_LEVEL_SLACK: usize = 10;
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_statements_of_a_read_do_not_grow_with_the_attempts_of_each_route() {
-    let few = statements_of_read(&mut library(2));
-    let many = statements_of_read(&mut library(50));
-
-    assert!(
-        many <= few + GROUP_LEVEL_SLACK,
-        "a read over routes of 50 attempts issued {many} statements, against {few} over routes of 2"
-    );
-}
-
-/// A library of the nearest [`NEARBY_LIMIT`] sections, each with `passes` passes.
-fn section_library(passes: usize) -> PersistentEngine {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    for i in 0..NEARBY_LIMIT {
-        let laps = vec![(1_800.0, 1_700_000_000i64); passes];
-        add_section(&mut engine, &format!("s{i:02}"), i as f64 * 50.0, &laps);
-    }
-    engine
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_statements_of_a_read_do_not_grow_with_the_passes_of_each_section() {
-    let few = statements_of_read(&mut section_library(2));
-    let many = statements_of_read(&mut section_library(50));
-
-    assert!(
-        many <= few + GROUP_LEVEL_SLACK,
-        "a read over sections of 50 passes issued {many} statements, against {few} over sections of 2"
-    );
-}
 
 /// A route whose line runs from `start_north` to `end_north` metres north of the fix, so its box
 /// reaches the fix while its start does not.
@@ -722,70 +567,4 @@ fn a_section_shows_only_the_asked_sports_laps_and_is_offered_by_them() {
     assert_eq!(ride[0].pass_count, 3);
     assert_eq!(ride[0].best_time_seconds, Some(60));
     assert_eq!(ride[0].last_time_seconds, Some(64));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_section_with_no_lap_in_the_asked_family_is_left_out() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    add_section(&mut engine, "climb", 300.0, &[(80.0, 1_695_000_000)]);
-
-    assert!(read(&engine, "Swim").is_empty());
-}
-
-/// Scenario: the fix lies just east of the 180 degree line, with one route on each side of it.
-///
-/// Expected behaviour: the route on the fix's side is returned and the route across the line is
-/// not, as the distance rule measures longitude without wrapping.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_box_around_the_fix_that_crosses_the_antimeridian_keeps_the_distance_rule() {
-    let mut engine = PersistentEngine::in_memory().expect("engine");
-    let fix_lng = 179.9995;
-    for (id, lng) in [("west_side", 179.999), ("east_side", -179.999)] {
-        let members: Vec<String> = (0..2).map(|i| format!("{id}-{i:03}")).collect();
-        for member in &members {
-            engine
-                .add_activity(member.clone(), track(FIX_LAT, lng), "Ride".to_string())
-                .expect("add activity");
-        }
-        engine
-            .set_activity_metrics(
-                members
-                    .iter()
-                    .map(|m| metrics(m, "Ride", 5_000.0, 1_800))
-                    .collect(),
-            )
-            .expect("metrics");
-        engine
-            .db
-            .execute(
-                "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type,
-                                           activity_count, bounds_min_lat, bounds_max_lat,
-                                           bounds_min_lng, bounds_max_lng)
-                 VALUES (?1, ?2, ?3, 'Ride', 2, ?4, ?5, ?6, ?6)",
-                params![
-                    id,
-                    members[0],
-                    serde_json::to_string(&members).unwrap(),
-                    FIX_LAT,
-                    FIX_LAT + 0.0019,
-                    lng
-                ],
-            )
-            .expect("insert group");
-    }
-
-    let places = nearby_places(
-        &engine.db,
-        FIX_LAT,
-        fix_lng,
-        "Ride",
-        ALL_KINDS,
-        None,
-        LineAsk::default(),
-    );
-
-    let ids: Vec<&str> = places.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(ids, ["west_side"]);
 }

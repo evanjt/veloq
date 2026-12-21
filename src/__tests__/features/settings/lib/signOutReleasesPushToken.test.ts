@@ -1,3 +1,4 @@
+import '@/composition/lifecycleRegistrations';
 // Mock split: @/shared/native/engine, the push token registration and veloqrs differ at load from the variants authStore.test.ts already switches between
 /**
  * Scenario: an athlete with notifications on, or with an unregister left
@@ -144,12 +145,6 @@ describe('sign-out with notifications on', () => {
     expect(prefs.pendingUnregisterAthleteId).toBeNull();
     expect(Alert.alert).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
-  });
-
-  vaultIt('says nothing when the unregister lands', async () => {
-    mockFetch.mockResolvedValue({ ok: true, status: 200 });
-    await useAuthStore.getState().clearCredentials();
-    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });
 

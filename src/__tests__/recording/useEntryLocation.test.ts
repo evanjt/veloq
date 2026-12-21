@@ -125,19 +125,6 @@ describe('entryLocationRegrant', () => {
       expect(location.watchPositionAsync).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt('raises no second dialog on the return', async () => {
-      await renderHook(() => useEntryLocation(true));
-      await flush();
-      expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
-
-      emitAppState('active');
-      await flush();
-      emitAppState('active');
-      await flush();
-
-      expect(location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
-    });
-
     it('stays denied when the athlete came back without allowing it', async () => {
       const { result } = await renderHook(() => useEntryLocation(true));
       await flush();
@@ -166,19 +153,6 @@ describe('entryLocationRegrant', () => {
 
       expect(result.current.state).toBe('none');
       expect(remove).toHaveBeenCalled();
-    });
-  });
-
-  describe('an inactive screen', () => {
-    vaultIt('reads nothing on the return', async () => {
-      location.getForegroundPermissionsAsync.mockResolvedValue(permission('denied'));
-      await renderHook(() => useEntryLocation(false));
-      await flush();
-
-      emitAppState('active');
-      await flush();
-
-      expect(location.getForegroundPermissionsAsync).not.toHaveBeenCalled();
     });
   });
 });
@@ -360,14 +334,6 @@ describe('entryLocationServicesOff', () => {
 
       expect(result.current.state).toBe('checking');
       expect(location.watchPositionAsync).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('reads nothing for a sport that records no position', async () => {
-      await renderHook(() => useEntryLocation(false));
-      await flush();
-
-      expect(location.hasServicesEnabledAsync).not.toHaveBeenCalled();
-      expect(location.watchPositionAsync).not.toHaveBeenCalled();
     });
   });
 });

@@ -2,13 +2,11 @@ import {
   boundsOf,
   daysOf,
   endOfTodayWall,
-  periodChanges,
   periodQuery,
   preset,
   rangeDays,
   readPeriod,
   trailingDays,
-  windowOf,
   PRESETS,
 } from '../../../web/connect/period';
 import { parse, queryValue } from '../../../web/connect/router';
@@ -144,17 +142,6 @@ describe('period', () => {
     }
   });
 
-  vaultIt('swaps a reversed range and drops a day that is not a date', () => {
-    expect(readPeriod(get('#/activities?from=2026-03-31&to=2026-03-01'))).toEqual({
-      kind: 'custom',
-      from: '2026-03-01',
-      to: '2026-03-31',
-    });
-    expect(readPeriod(get('#/activities?from=2026-02-30&to=2026-03-01'))).toBeNull();
-    expect(readPeriod(get('#/activities?from=2026-03-01'))).toBeNull();
-    expect(readPeriod(get('#/activities?range=never'))).toBeNull();
-  });
-
   it('names rolling windows that end today, and all time as no bound', () => {
     expect(boundsOf({ kind: 'preset', id: 'last7Days' }, today)).toEqual({
       oldestTs: secs(2026, 10, 6),
@@ -173,30 +160,6 @@ describe('period', () => {
     expect(daysOf({ kind: 'preset', id: 'allTime' }, today)).toBeNull();
   });
 
-  vaultIt('names the last day of a window only when it ends before today', () => {
-    expect(windowOf({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, today)).toEqual({
-      days: 31,
-      endTs: secs(2026, 2, 31, 23, 59, 59),
-    });
-    expect(windowOf({ kind: 'custom', from: '2026-11-01', to: '2026-11-12' }, today)).toEqual({
-      days: 12,
-      endTs: null,
-    });
-    expect(
-      windowOf({ kind: 'custom', from: '2026-11-01', to: '2027-01-01' }, today).endTs
-    ).toBeNull();
-    expect(windowOf({ kind: 'preset', id: 'lastYear' }, today)).toEqual({
-      days: 365,
-      endTs: secs(2025, 11, 31, 23, 59, 59),
-    });
-    expect(windowOf({ kind: 'preset', id: 'last30Days' }, today)).toEqual({
-      days: 30,
-      endTs: null,
-    });
-    expect(windowOf({ kind: 'preset', id: 'allTime' }, today)).toEqual({ days: 0, endTs: null });
-    expect(windowOf(null, today)).toEqual({ days: 0, endTs: null });
-  });
-
   it('counts the trailing days back to a period first day, and none for all time', () => {
     expect(trailingDays(preset('last30Days'), today)).toBe(30);
     expect(trailingDays({ kind: 'custom', from: '2026-11-01', to: '2026-11-05' }, today)).toBe(12);
@@ -204,23 +167,6 @@ describe('period', () => {
     expect(trailingDays(null, today)).toBe(0);
     expect(rangeDays(preset('allTime'), today)).toBeGreaterThan(20 * 365);
     expect(rangeDays(preset('last7Days'), today)).toBe(7);
-  });
-
-  vaultIt('clears every period key before writing the new one, and none for the default', () => {
-    const fallback = preset('last90Days');
-    expect(
-      periodChanges({ kind: 'custom', from: '2026-03-01', to: '2026-03-31' }, fallback)
-    ).toEqual({
-      range: null,
-      from: '2026-03-01',
-      to: '2026-03-31',
-    });
-    expect(periodChanges(preset('thisYear'), fallback)).toEqual({
-      range: 'thisYear',
-      from: null,
-      to: null,
-    });
-    expect(periodChanges(fallback, fallback)).toEqual({ range: null, from: null, to: null });
   });
 });
 

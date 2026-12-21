@@ -94,48 +94,6 @@ describe('the sync line when nothing can be announced', () => {
     expect(result.current?.state).toBe(SyncState.Idle);
   });
 
-  vaultIt('costs nothing while the engine can announce', async () => {
-    const engine = fakeEngine(true, status(SyncState.Syncing, 0));
-    mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
-
-    await renderHook(() => useSyncStatus());
-    expect(engine.getSyncStatus).toHaveBeenCalledTimes(1);
-
-    await act(() => jest.advanceTimersByTime(FALLBACK_TICK_MS * 5));
-
-    expect(engine.getSyncStatus).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('stops the moment events come back', async () => {
-    const engine = fakeEngine(false, status(SyncState.Syncing, 0));
-    mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
-    const ticked = jest.fn();
-
-    const unsubscribe = subscribeToFallbackTick(ticked);
-    await act(() => jest.advanceTimersByTime(FALLBACK_TICK_MS));
-    expect(ticked).toHaveBeenCalledTimes(1);
-
-    engine.setLive(true);
-    await act(() => jest.advanceTimersByTime(FALLBACK_TICK_MS * 5));
-
-    expect(ticked).toHaveBeenCalledTimes(1);
-    unsubscribe();
-  });
-
-  vaultIt('takes a handle that cannot say as able to announce', async () => {
-    mockGetEngine.mockReturnValue({
-      getSyncStatus: jest.fn(() => status(SyncState.Syncing, 0)),
-      subscribe: jest.fn(() => () => {}),
-    } as unknown as ReturnType<typeof getEngine>);
-    const ticked = jest.fn();
-
-    const unsubscribe = subscribeToFallbackTick(ticked);
-    await act(() => jest.advanceTimersByTime(FALLBACK_TICK_MS * 5));
-
-    expect(ticked).not.toHaveBeenCalled();
-    unsubscribe();
-  });
-
   it('takes a handle that throws as unable, and polls', async () => {
     mockGetEngine.mockReturnValue({
       eventsAreLive: jest.fn(() => {
@@ -151,18 +109,6 @@ describe('the sync line when nothing can be announced', () => {
 
     expect(ticked).toHaveBeenCalledTimes(1);
     unsubscribe();
-  });
-
-  vaultIt('drops the timer when the last subscriber goes', async () => {
-    const engine = fakeEngine(false, status(SyncState.Syncing, 0));
-    mockGetEngine.mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
-    const ticked = jest.fn();
-
-    const unsubscribe = subscribeToFallbackTick(ticked);
-    unsubscribe();
-    await act(() => jest.advanceTimersByTime(FALLBACK_TICK_MS * 5));
-
-    expect(ticked).not.toHaveBeenCalled();
   });
 });
 

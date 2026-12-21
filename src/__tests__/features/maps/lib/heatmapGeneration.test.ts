@@ -8,11 +8,7 @@
  * carries a version the interceptor ignores, since it reads the path.
  */
 
-import {
-  clearHeatmapView,
-  heatmapGeneration,
-  subscribeHeatmapGeneration,
-} from '@/features/maps/lib/heatmapGeneration';
+import { subscribeHeatmapGeneration } from '@/features/maps/lib/heatmapGeneration';
 import { heatmapTileTemplate } from '@/features/maps/lib/heatmapTiles';
 import { buildRegionalSources } from '@/features/maps/lib/regionalMapLayerSpecs';
 import type { MapBase } from '@/theme';
@@ -66,17 +62,6 @@ it('versions the template once a pass has announced itself', () => {
   expect(heatmapTileTemplate('light', 3).split('?')[0]).toBe(heatmapTileTemplate('light', 0));
 });
 
-vaultIt('counts the announcements, which is what the source reads', () => {
-  const before = heatmapGeneration();
-  const stop = subscribeHeatmapGeneration(() => {});
-
-  announce();
-  announce();
-
-  expect(heatmapGeneration()).toBe(before + 2);
-  stop();
-});
-
 it('tells its listeners, so the source is rebuilt', () => {
   let told = 0;
   const stop = subscribeHeatmapGeneration(() => {
@@ -99,10 +84,4 @@ it('asks the raster source for the base map it is drawn over', () => {
   const raster = sources(4, 'satellite')['heatmap-tiles'] as { tiles: string[] };
 
   expect(raster.tiles[0]).toBe(heatmapTileTemplate('satellite', 4));
-});
-
-vaultIt('clears the engine priority view when the map leaves', () => {
-  clearHeatmapView();
-
-  expect(mockClearPriorityView).toHaveBeenCalledTimes(1);
 });

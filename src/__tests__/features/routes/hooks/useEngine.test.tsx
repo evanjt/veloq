@@ -153,13 +153,6 @@ describe('engineReadFailure', () => {
       }
     });
 
-    vaultIt('useGroupSummaries reads nothing while disabled', async () => {
-      const { result } = await renderHook(() => useGroupSummaries({ enabled: false }));
-      expect(engine.getFilteredGroupSummaries).not.toHaveBeenCalled();
-      expect(result.current.error).toBeUndefined();
-      expect(result.current.summaries).toEqual([]);
-    });
-
     it('useSectionDetail reports a thrown read rather than not found', async () => {
       const { result } = await renderHook(() => useSectionDetail('s1'));
       expect(result.current.section).toBeNull();

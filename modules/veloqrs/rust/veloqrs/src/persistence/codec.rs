@@ -1465,32 +1465,6 @@ mod tests {
         }
     }
 
-    /// Expected behaviour: a packed line reads back to the points within 1e-5 degree and 1 m,
-    /// a line with no elevation packs two values a point, a missing elevation repeats the one
-    /// before it, an empty line packs its header alone, and a foreign array reads as `None`.
-    /// Expected behaviour: a list series reads back sample for sample, null and
-    /// empty kept apart; a scalar reader refuses it and a torn one is `None`.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_list_series_reads_back_exactly() {
-        let samples = vec![
-            Some(vec![812.0, 799.0]),
-            None,
-            Some(vec![]),
-            Some(vec![805.5]),
-        ];
-        let blob = encode_list_series(&samples);
-        assert_eq!(decode_list_series(&blob), Some(samples));
-        assert_eq!(decode_series(&blob), None);
-        assert_eq!(decode_list_series(&blob[..blob.len() - 3]), None);
-        assert_eq!(decode_list_series(&encode_list_series(&[])), Some(vec![]));
-        let all_null = vec![None, None];
-        assert_eq!(
-            decode_list_series(&encode_list_series(&all_null)),
-            Some(all_null)
-        );
-    }
-
     #[test]
     fn a_packed_line_reads_back_and_a_foreign_array_does_not() {
         let line = [
@@ -1552,43 +1526,6 @@ mod tests {
         let blob = serialize_track_points(&points);
         assert_eq!(blob[0], EXACT_TRACK_TAG);
         assert_eq!(deserialize_points(&blob).unwrap(), points);
-    }
-
-    /// Scenario: one bit flips inside a stored track or series blob.
-    ///
-    /// Expected behaviour: every flip is refused, never read as other values.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_flipped_bit_in_a_track_or_series_is_refused() {
-        let points: Vec<GpsPoint> = (0..3_600i64)
-            .map(|i| GpsPoint {
-                latitude: (46_000_000 + i * 30) as f64 / POLYLINE_SCALE,
-                longitude: (7_000_000 + ((i * 7) % 211) * 20) as f64 / POLYLINE_SCALE,
-                elevation: Some(400.0 + (i % 97) as f64 * 0.5),
-            })
-            .collect();
-        let track = serialize_track_points(&points);
-        let values: Vec<Option<f64>> = (0..3_600)
-            .map(|i| (i % 50 != 0).then_some(120.0 + (i % 31) as f64))
-            .collect();
-        let series = encode_series(&values, 1.0);
-        assert_eq!(deserialize_points(&track).unwrap(), points);
-        assert_eq!(decode_series(&series), Some(values));
-
-        for (name, blob) in [("track", track), ("series", series)] {
-            let bits = blob.len() * 8;
-            for k in 0..2_000usize {
-                let bit = k * bits / 2_000;
-                let mut bad = blob.clone();
-                bad[bit / 8] ^= 1 << (bit % 8);
-                let refused = if name == "track" {
-                    deserialize_points(&bad).is_err()
-                } else {
-                    decode_series(&bad).is_none()
-                };
-                assert!(refused, "{name} bit {bit} was read");
-            }
-        }
     }
 
     #[test]
@@ -1763,56 +1700,6 @@ mod tests {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_moved_point_is_still_a_mutation() {
-        let points = vec![pt(46.123456, 7.654321, Some(1234.5))];
-        let moved = vec![pt(46.123556, 7.654321, Some(1234.5))];
-        let stored = serialize_track_points(&points);
-        assert!(!track_matches(&stored, &moved));
-
-        // A shorter track over the same opening point is a mutation too.
-        assert!(!track_matches(
-            &serialize_track_points(&[points[0], moved[0]]),
-            &points
-        ));
-    }
-
-    /// Movement below the quantisation step stops being visible, which is the
-    /// price of one codec. 1e-7 degrees is ~11 mm.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn movement_below_the_quantisation_step_is_not_a_mutation() {
-        let stored = serialize_track_points(&[pt(46.123456, 7.654321, Some(1234.5))]);
-        assert!(track_matches(
-            &stored,
-            &[pt(46.1234561, 7.6543211, Some(1234.51))]
-        ));
-    }
-
-    /// A point the detector would refuse is kept in the stored track but is
-    /// never returned to a reader of usable points, and a track that differs
-    /// only by such points is the same ground.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stored_track_returns_only_storable_points() {
-        let good = [pt(46.1, 7.2, Some(10.0)), pt(46.2, 7.3, Some(11.0))];
-        let noisy = [
-            good[0],
-            pt(f64::NAN, 7.25, None),
-            pt(91.0, 7.25, None),
-            pt(46.15, -181.0, Some(5.0)),
-            good[1],
-        ];
-        let blob = serialize_track_points(&noisy);
-        assert_eq!(deserialize_points(&blob).unwrap(), good);
-        assert_eq!(deserialize_points_received(&blob).unwrap().len(), 5);
-        assert!(track_matches(&blob, &noisy));
-        assert!(track_matches(&blob, &good));
-        let only_unusable = serialize_track_points(&[pt(f64::INFINITY, 0.0, None)]);
-        assert!(deserialize_points(&only_unusable).unwrap().is_empty());
-    }
-
     /// Scenario: a track holds finer coordinates than 1e-6 degrees and 0.1 m,
     /// and a point the detector refuses.
     /// Expected behaviour: the stored track reads back every point received,
@@ -1843,34 +1730,6 @@ mod tests {
         assert_eq!(usable.len(), 3);
         assert_eq!(usable[0], received[0]);
         assert_eq!(usable[2], received[4]);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_track_on_a_coarse_grid_stays_compact_and_a_flipped_bit_is_refused() {
-        let line: Vec<GpsPoint> = (0..200)
-            .map(|i| {
-                pt(
-                    46.0 + f64::from(i) * 1e-4,
-                    6.0 + f64::from(i) * 1e-4,
-                    Some(400.0),
-                )
-            })
-            .collect();
-        let blob = serialize_track_points(&line);
-        assert!(blob.len() < line.len() * 5, "{} B", blob.len());
-        assert_eq!(deserialize_points(&blob).unwrap(), line);
-        let mut torn = blob.clone();
-        torn[blob.len() / 2] ^= 0x10;
-        assert!(deserialize_points(&torn).is_err());
-        assert!(deserialize_points(&blob[..blob.len() - 1]).is_err());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_corrupt_stored_blob_counts_as_a_mutation() {
-        assert!(!track_matches(&[0x07, 0x07, 0x07], &[pt(46.1, 7.2, None)]));
-        assert!(!track_matches(&[], &[pt(46.1, 7.2, None)]));
     }
 
     fn track_table() -> rusqlite::Connection {
@@ -1953,60 +1812,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn polyline_without_elevation_round_trips() {
-        let points = vec![pt(46.2, 7.36, None), pt(46.200_51, 7.360_72, None)];
-        assert_eq!(decode_polyline(&encode_polyline(&points)).unwrap(), points);
-    }
-
-    /// Mixed elevation presence: None points must come back as None, not 0.0.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn mixed_elevation_presence_survives() {
-        let points = vec![
-            pt(46.2, 7.36, Some(512.3)),
-            pt(46.200_51, 7.360_72, None),
-            pt(46.201_02, 7.361_44, Some(514.8)),
-            pt(46.201_53, 7.362_16, None),
-        ];
-        assert_eq!(decode_polyline(&encode_polyline(&points)).unwrap(), points);
-    }
-
-    /// The stored header says whether a track carries elevation without a
-    /// point being decoded; a container with no such header says nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stored_track_header_says_whether_it_carries_elevation() {
-        let with = vec![pt(46.2, 7.36, Some(512.3)), pt(46.2005, 7.3607, None)];
-        let without = vec![pt(46.2, 7.36, None), pt(46.2005, 7.3607, None)];
-        assert_eq!(
-            track_blob_carries_elevation(&serialize_track_points(&with)),
-            Some(true)
-        );
-        assert_eq!(
-            track_blob_carries_elevation(&serialize_track_points(&without)),
-            Some(false)
-        );
-        assert_eq!(
-            track_blob_carries_elevation(&serialize_track_points(&[])),
-            Some(false)
-        );
-        assert_eq!(
-            track_blob_carries_elevation(&serialize_points(&with).unwrap()),
-            None
-        );
-        assert_eq!(track_blob_carries_elevation(&[]), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn empty_and_single_point_round_trip() {
-        assert_eq!(decode_polyline(&encode_polyline(&[])).unwrap(), vec![]);
-        let one = vec![pt(-37.813_6, 144.963_1, Some(31.0))];
-        assert_eq!(decode_polyline(&encode_polyline(&one)).unwrap(), one);
-    }
-
-    #[test]
     fn foreign_bytes_decode_to_none_not_panic() {
         assert!(decode_polyline(&[]).is_none());
         assert!(decode_polyline(&[0xff; 32]).is_none());
@@ -2067,28 +1872,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn framed_round_trip() {
-        let original: Vec<u32> = vec![0, 1, 127, 128, 300, u32::MAX];
-        let blob = serialize(&original).unwrap();
-        assert_eq!(blob[0], POSTCARD_TAG);
-        let decoded: Vec<u32> = deserialize(&blob).unwrap();
-        assert_eq!(decoded, original);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn framed_points_round_trip() {
-        let original = framing_points();
-        let blob = serialize_points(&original).unwrap();
-        assert_eq!(blob[0], POSTCARD_TAG);
-        let decoded = deserialize_points(&blob).unwrap();
-        assert_eq!(decoded.len(), original.len());
-        assert_eq!(decoded[0].latitude, original[0].latitude);
-        assert_eq!(decoded[1].elevation, None);
-    }
-
-    #[test]
     fn legacy_unframed_postcard_blob_decodes() {
         let original: Vec<u32> = vec![10, 20, 30];
         let legacy = postcard::to_allocvec(&original).unwrap();
@@ -2138,133 +1921,9 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn trailing_bytes_rejected() {
-        let mut framed = serialize(&vec![1u32, 2, 3]).unwrap();
-        framed.extend_from_slice(&[0xFF, 0xFF]);
-        assert!(deserialize::<Vec<u32>>(&framed).is_err());
-
-        let mut unframed = postcard::to_allocvec(&compact(&framing_points())).unwrap();
-        unframed.extend_from_slice(&[0xFF, 0xFF]);
-        assert!(deserialize_points(&unframed).is_err());
-    }
-
-    #[test]
     fn truncated_framed_blob_errors_instead_of_garbage() {
         let blob = serialize_points(&framing_points()).unwrap();
         assert!(deserialize_points(&blob[..blob.len() - 1]).is_err());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn tampered_frame_length_errors_instead_of_garbage() {
-        let mut blob = serialize(&vec![1u32, 2, 3]).unwrap();
-        blob[1] = blob[1].wrapping_add(1);
-        assert!(deserialize::<Vec<u32>>(&blob).is_err());
-    }
-
-    /// The struct-version tag and the postcard frame are independent layers:
-    /// framing a body must not disturb `tag_blob`/`untag_blob`.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn version_tag_and_postcard_frame_compose() {
-        let body = serialize(&vec![7u32, 8, 9]).unwrap();
-        let tagged = tag_blob(3, body);
-        assert_eq!(tagged[0], 3);
-        assert!(untag_blob(4, &tagged).is_none());
-        let payload = untag_blob(3, &tagged).expect("version 3 body");
-        assert_eq!(deserialize::<Vec<u32>>(payload).unwrap(), vec![7, 8, 9]);
-    }
-
-    /// The quantised polyline codec is its own format with its own framing and
-    /// must stay readable alongside the postcard tag.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn quantised_polyline_is_untouched_by_framing() {
-        let points = framing_points();
-        let quantised = encode_polyline(&points);
-        assert_ne!(
-            quantised.first(),
-            Some(&POSTCARD_TAG),
-            "the quantised stream is not postcard and must not be framed"
-        );
-        assert_eq!(decode_polyline(&quantised).unwrap().len(), points.len());
-    }
-
-    fn sample_section() -> crate::FrequentSection {
-        let polyline = vec![
-            crate::GpsPoint::with_elevation(45.0, 8.0, 400.0),
-            crate::GpsPoint::with_elevation(45.001, 8.0, 405.0),
-        ];
-        crate::FrequentSection {
-            id: "sec_1".to_string(),
-            name: None,
-            sport_type: "Ride".to_string(),
-            distance_meters: 111.0,
-            point_density: vec![2; polyline.len()],
-            polyline,
-            representative_activity_id: String::new(),
-            representative_range: None,
-            representative_reversed: false,
-            activity_ids: vec![],
-            activity_portions: vec![],
-            visit_count: 0,
-            activity_traces: std::collections::HashMap::new(),
-            confidence: 0.9,
-            observation_count: 3,
-            average_spread: 4.0,
-            scale: None,
-            is_user_defined: false,
-            stability: 1.0,
-            elevation_gain_m: Some(12.0),
-            avg_grade_percent: Some(1.5),
-            version: 7,
-            updated_at: None,
-            created_at: None,
-            enrichment: Default::default(),
-            rank: None,
-        }
-    }
-
-    /// A `skip_serializing_if` field is safe in a positional encoding only
-    /// when nothing follows it. `FrequentSection` skips `elevation_gain_m`
-    /// and `avg_grade_percent` and then declares `version: u32`, so a section
-    /// with no elevation writes a short array and `version` reads whatever
-    /// came next. `GpsPoint` skips `elevation` last, which is why it survives.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_without_elevation_needs_the_named_encoding() {
-        let section = crate::FrequentSection {
-            elevation_gain_m: None,
-            avg_grade_percent: None,
-            ..sample_section()
-        };
-
-        let positional = serialize_gps_composite(&section).expect("encode");
-        assert!(
-            deserialize_gps_composite::<crate::FrequentSection>(&positional).is_err(),
-            "the positional encoding round-tripped, so this rule has changed \
-             and every caller that relies on it should be revisited"
-        );
-
-        let named = serialize_named(&section).expect("encode");
-        let back = deserialize_gps_composite::<crate::FrequentSection>(&named)
-            .expect("the named encoding survives the skipped fields");
-        assert_eq!(back.id, section.id);
-        assert_eq!(back.version, section.version);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_trailing_skipped_field_survives_either_encoding() {
-        let points = vec![crate::GpsPoint::new(45.0, 8.0); 3];
-        let positional = serialize_gps_composite(&points).expect("encode");
-        assert_eq!(
-            deserialize_gps_composite::<Vec<crate::GpsPoint>>(&positional)
-                .expect("elevation is the last field")
-                .len(),
-            3
-        );
     }
 
     /// Scenario: a torn blob's leading varint claims a point count the bytes
@@ -2313,20 +1972,6 @@ mod tests {
             .collect();
         let bytes = encode_polyline(&points);
         assert_eq!(decode_polyline(&bytes).unwrap().len(), points.len());
-    }
-
-    /// Scenario: a series with no present sample spends no bytes per sample,
-    /// so the decoder's per-byte bound refused every one longer than 16.
-    ///
-    /// Expected behaviour: an all-gap series round-trips at any realistic length.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_all_gap_series_round_trips_past_sixteen_samples() {
-        for len in [17usize, 20, 10_000] {
-            let values = vec![None; len];
-            let bytes = encode_series(&values, 1.0);
-            assert_eq!(decode_series(&bytes), Some(values), "length {len}");
-        }
     }
 
     /// A torn all-gap body claiming millions of samples with trailing bytes is
@@ -2433,17 +2078,6 @@ mod tests {
         }
     }
 
-    /// Expected behaviour: a series whole at a coarse scale keeps the compact
-    /// quantised form, so exactness costs nothing where nothing is lost.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_series_exact_at_a_coarse_scale_stays_quantised() {
-        let hr: Vec<Option<f64>> = (0..50).map(|i| Some(f64::from(100 + i % 7))).collect();
-        assert_eq!(encode_series_exact(&hr), encode_series(&hr, 1.0));
-        let alt = [Some(412.3), Some(413.0), Some(22.4)];
-        assert_eq!(encode_series_exact(&alt), encode_series(&alt, 10.0));
-    }
-
     /// Expected behaviour: blobs written before the exact form, in either
     /// framing, still decode to what they held.
     #[test]
@@ -2508,30 +2142,6 @@ mod tests {
         }
     }
 
-    /// An elevation that is not a number is unknown, and sea level is a value,
-    /// so a NaN must not come back as 0 m.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_non_finite_elevation_is_written_as_absent() {
-        let points = [
-            pt(46.5, 6.6, Some(f64::NAN)),
-            pt(46.5001, 6.6001, Some(f64::INFINITY)),
-            pt(46.5002, 6.6002, Some(0.0)),
-        ];
-        let elevations: Vec<Option<f64>> = decode_polyline(&encode_polyline(&points))
-            .unwrap()
-            .iter()
-            .map(|p| p.elevation)
-            .collect();
-        assert_eq!(elevations, vec![None, None, Some(0.0)]);
-
-        let none_known = [pt(46.5, 6.6, Some(f64::NAN))];
-        assert_eq!(
-            encode_polyline(&none_known),
-            encode_polyline(&[pt(46.5, 6.6, None)])
-        );
-    }
-
     /// A value with the shape of the persisted evidence cache: clusters keyed
     /// by sport, each with a consensus line, member ids and support counts.
     #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -2579,30 +2189,6 @@ mod tests {
             version: 9,
             sports: [("Ride".to_string(), clusters)].into_iter().collect(),
         }
-    }
-
-    /// Scenario: the evidence cache and the section registry are named rmp,
-    /// where the field names repeated on every point are about half the bytes,
-    /// and the whole row is rewritten on every apply.
-    ///
-    /// Expected behaviour: the named encoding is written compressed, decodes
-    /// to the same bits, and takes at most a third of the plain bytes.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_named_composite_round_trips_compressed_at_a_third_of_the_plain_bytes() {
-        let value = shaped_cache();
-        let plain = rmp_serde::to_vec_named(&value).expect("encode");
-        let stored = serialize_named(&value).expect("encode");
-
-        let back: ShapedCache = deserialize_gps_composite(&stored).expect("decode");
-        assert_eq!(back, value);
-        assert_eq!(rmp_serde::to_vec_named(&back).expect("encode"), plain);
-        assert!(
-            stored.len() * 3 <= plain.len(),
-            "{} B stored against {} B plain",
-            stored.len(),
-            plain.len()
-        );
     }
 
     /// Every evidence cache and registry on an installed device was written

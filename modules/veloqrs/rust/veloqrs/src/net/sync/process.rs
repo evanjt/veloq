@@ -168,14 +168,6 @@ pub fn bodies_stored() -> u64 {
 /// network and were dropped, and counting it with the failures would hide it.
 pub(super) static BODIES_DISCARDED: AtomicU64 = AtomicU64::new(0);
 
-/// The count of fetched bodies dropped for want of an engine to write them to.
-/// The running total rides on the warning `discarded` writes, so nothing in
-/// the crate reads it back except the tests that prove it moves.
-#[cfg(test)]
-pub(crate) fn bodies_discarded() -> u64 {
-    BODIES_DISCARDED.load(Ordering::Relaxed)
-}
-
 /// The id a URL upstream needs for a stored activity: the id of its connected
 /// intervals.icu holder. A ride no such holder names has none, and is never
 /// turned into a URL.

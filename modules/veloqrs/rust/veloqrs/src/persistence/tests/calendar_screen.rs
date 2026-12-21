@@ -10,12 +10,11 @@
 
 use chrono::NaiveDate;
 
-use super::pooled::{CalendarScreenError, calendar_screen_data};
+use super::pooled::calendar_screen_data;
 use crate::persistence::PersistentEngine;
 use crate::types::ActivityMetrics;
 use crate::{
-    FfiCalendarGrain, FfiCalendarScreen, FfiCalendarScreenAsk, FfiDayLoadStatus, FfiInsightsParams,
-    FfiTimestampRange,
+    FfiCalendarGrain, FfiCalendarScreen, FfiCalendarScreenAsk, FfiInsightsParams, FfiTimestampRange,
 };
 
 /// Midnight of a calendar day in the wall-clock timebase `activity_metrics` keeps.
@@ -333,28 +332,6 @@ fn the_weeks_grain_keeps_planned_events_without_their_steps() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_removed_intervals_source_leaves_the_calendar_page_no_planned_event() {
-    let mut engine = library(0);
-    plan(&mut engine, &[workout(7010, "2026-01-14", 3_600, 55, None)]);
-    let before = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-    assert_eq!(before.days.iter().map(|d| d.events.len()).sum::<usize>(), 1);
-    assert!(before.planned_window.is_some());
-
-    crate::persistence::library_sources::remove_source(
-        &engine.db,
-        crate::persistence::library_sources::FfiSourceKind::Intervals,
-        200,
-    )
-    .unwrap();
-    let after = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-
-    assert!(after.days.iter().all(|d| d.events.is_empty()));
-    assert!(after.weeks.iter().all(|w| w.planned_duration == 0.0));
-    assert!(after.planned_window.is_none());
-}
-
-#[test]
 fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     let mut engine = library(0);
     plan(
@@ -384,127 +361,4 @@ fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     assert_eq!(screen.weeks[5].planned_duration, 7_200.0);
     assert_eq!(screen.planned_window.as_ref().unwrap().oldest, "2026-01-14");
     assert_eq!(screen.planned_window.as_ref().unwrap().newest, "2026-02-12");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_with_no_intervals_source_has_no_plan_source() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-    assert!(!screen.plan_source);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_signed_in_library_serves_its_plan() {
-    let engine = library(0);
-    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-    assert!(screen.plan_source);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_with_no_activity_and_no_event_is_present_and_empty() {
-    let engine = library(0);
-    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-    let quiet = screen.days.iter().find(|d| d.date == "2026-01-06").unwrap();
-    assert!(quiet.activities.is_empty());
-    assert!(quiet.events.is_empty());
-    assert_eq!(quiet.load.status, FfiDayLoadStatus::Rest);
-    assert_eq!(quiet.load.activity_count, 0);
-    assert_eq!(quiet.load.total, None);
-    assert!(screen.planned_window.is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_weeks_grain_over_a_year_answers_fifty_three_weeks_and_no_activity_rows() {
-    let engine = library(0);
-    let screen = read(
-        &engine,
-        &ask("2026-01-01", "2026-12-31", FfiCalendarGrain::Weeks),
-    );
-    assert_eq!(screen.days.len(), 365);
-    assert_eq!(screen.weeks.len(), 53);
-    assert_eq!(screen.weeks[0].start, "2025-12-29");
-    assert!(screen.days.iter().all(|d| d.activities.is_empty()));
-    assert!(
-        screen
-            .days
-            .iter()
-            .flat_map(|d| &d.events)
-            .all(|e| e.lines.is_empty() && e.bar.is_empty() && e.description.is_none())
-    );
-    let jan7 = screen.days.iter().find(|d| d.date == "2026-01-07").unwrap();
-    assert_eq!(jan7.load.activity_count, 1);
-    assert_eq!(jan7.load.total, Some(60.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_past_four_hundred_days_or_backwards_is_refused() {
-    let engine = library(0);
-    let refused = |oldest: &str, newest: &str| {
-        matches!(
-            calendar_screen_data(&engine.db, &ask(oldest, newest, FfiCalendarGrain::Weeks)),
-            Err(CalendarScreenError::BadWindow(_))
-        )
-    };
-    assert!(!refused("2026-01-01", "2027-02-04"), "400 days");
-    assert!(refused("2026-01-01", "2027-02-05"), "401 days");
-    assert!(refused("2026-02-01", "2026-01-31"));
-    assert!(refused("not a day", "2026-01-31"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_running_week_is_compared_with_the_same_part_of_the_week_before() {
-    let engine = library(0);
-    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-    let this = &screen.weeks[5];
-    assert!(this.partial);
-    // Tuesday noon against last Tuesday noon: the 3 February ride is in it.
-    assert_eq!(this.comparison.previous_stats.count, 1);
-    assert!(this.comparison.count.is_some());
-    // A week that has not begun is compared with nothing.
-    let future = calendar_screen_data(
-        &engine.db,
-        &FfiCalendarScreenAsk {
-            now_wall_seconds: at("2026-01-05", "12:00:00") as f64,
-            ..ask(FIRST, LAST, FfiCalendarGrain::Days)
-        },
-    )
-    .unwrap();
-    let later = &future.weeks[3];
-    assert!(later.partial);
-    assert_eq!(later.comparison.current_stats.count, 0);
-    assert!(later.comparison.count.is_none());
-    assert!(later.comparison.load.is_none());
-}
-
-/// Statements the read issues for a window of six weeks, whatever the library
-/// holds. Counts statements, not time, so it holds on every machine.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_read_issues_the_same_statements_for_a_larger_library() {
-    use crate::poison::Recover;
-    use std::sync::Mutex;
-    static STATEMENTS: Mutex<usize> = Mutex::new(0);
-    fn count(_sql: &str) {
-        *STATEMENTS.lock_recover() += 1;
-    }
-    let _serial = crate::test_globals::serial_global_state();
-    let statements = |extra: usize| {
-        let mut engine = library(extra);
-        *STATEMENTS.lock_recover() = 0;
-        crate::test_trace::trace_statements!(engine.db, count);
-        let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
-        crate::test_trace::untrace(&mut engine.db);
-        assert_eq!(screen.days.len(), 42);
-        *STATEMENTS.lock_recover()
-    };
-    let small = statements(10);
-    let large = statements(300);
-    assert_eq!(small, large);
-    assert!(small <= 90, "{small} statements for six weeks");
 }

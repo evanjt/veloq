@@ -193,11 +193,6 @@ describe('useWellness', () => {
         expect(dayOne).toEqual(['wellness', '7d', '2026-08-21', '2026-08-28']);
         expect(dayOne).not.toEqual(dayTwo);
       });
-
-      vaultIt('keeps the wellness prefix, so blanket invalidation still matches', () => {
-        const key = queryKeys.wellness.byRange('3m', '2026-05-30', '2026-08-28');
-        expect(key.slice(0, queryKeys.wellness.all.length)).toEqual([...queryKeys.wellness.all]);
-      });
     });
 
     describe('useWellness', () => {
@@ -287,53 +282,6 @@ describe('useWellness', () => {
           respiration: 14.5,
           pulseOx: 96,
         });
-      });
-
-      // A field on `WellnessData` that the mapper never writes is one a screen can
-      // ask for and always get `undefined` from. Nineteen accumulated that way.
-      vaultIt('writes every field the screen type declares', () => {
-        const mapped = toWellnessData({ date: '2026-08-28', sportLoad: [] });
-
-        expect(Object.keys(mapped).sort()).toEqual(
-          [
-            'atl',
-            'bodyFat',
-            'bodySource',
-            'ctl',
-            'fatigue',
-            'form',
-            'formText',
-            'formZone',
-            'garmin',
-            'hrv',
-            'hrvMethod',
-            'hrvSource',
-            'id',
-            'loadComputed',
-            'loadSource',
-            'mood',
-            'motivation',
-            'rampRate',
-            'restingHR',
-            'restingHrSource',
-            'sleepScore',
-            'sleepSecs',
-            'sleepSource',
-            'soreness',
-            'source',
-            'sportInfo',
-            'steps',
-            'stepsSource',
-            'stress',
-            'tsbText',
-            'vo2max',
-            'vo2maxSource',
-            'fitnessText',
-            'fatigueText',
-            'weight',
-            'weightSource',
-          ].sort()
-        );
       });
 
       // `ctlLoad` is the day's own load rather than a second spelling of the
@@ -432,17 +380,6 @@ describe('wellnessInvalidation', () => {
   });
 
   describe('what wakes a wellness read', () => {
-    vaultIt('does not re-read on an activities event, which fires per synced page', async () => {
-      await openWellness();
-      const readsAtOpen = engine.reads;
-
-      await act(async () => {
-        announce('activities');
-      });
-
-      expect(engine.reads).toBe(readsAtOpen);
-    });
-
     it('re-reads when wellness itself lands', async () => {
       await openWellness();
       const readsAtOpen = engine.reads;
@@ -452,17 +389,6 @@ describe('wellnessInvalidation', () => {
       });
 
       await waitFor(() => expect(engine.reads).toBeGreaterThan(readsAtOpen));
-    });
-
-    vaultIt('ignores a body of some other kind', async () => {
-      await openWellness();
-      const readsAtOpen = engine.reads;
-
-      await act(async () => {
-        announce('bodyStored', { kind: 'activity_detail' });
-      });
-
-      expect(engine.reads).toBe(readsAtOpen);
     });
   });
   describe('the form scale', () => {

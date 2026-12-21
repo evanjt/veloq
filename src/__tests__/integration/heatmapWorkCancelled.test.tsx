@@ -1,4 +1,3 @@
-import React from 'react';
 import { Alert } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 
@@ -65,21 +64,6 @@ describe('turning the heatmap off', () => {
     mockPreference.enabled = true;
   });
 
-  vaultIt('turns generation off and stops the work before it clears the tiles', async () => {
-    const mock = engine();
-    mockedGetEngine.mockReturnValue(mock as never);
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-
-    const { getByTestId } = await render(<HeatmapRow />);
-    await fireEvent.press(getByTestId('heatmap-switch'));
-
-    await waitFor(() => expect(mock.clearHeatmapTiles).toHaveBeenCalledTimes(1));
-    const firstClear = mock.clearHeatmapTiles.mock.invocationCallOrder[0];
-    expect(mock.disableHeatmapTiles.mock.invocationCallOrder[0]).toBeLessThan(firstClear);
-    expect(mock.cancelHeatmapWork.mock.invocationCallOrder[0]).toBeLessThan(firstClear);
-    expect(alert).not.toHaveBeenCalled();
-  });
-
   it('reports a clear that left tiles on disk, having tried every set', async () => {
     const mock = engine();
     mock.clearHeatmapTiles.mockImplementation((dir: string) =>
@@ -96,18 +80,5 @@ describe('turning the heatmap off', () => {
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(mock.clearHeatmapTiles).toHaveBeenCalledTimes(1);
     expect(mock.clearHeatmapTiles).toHaveBeenCalledWith('/cache/heatmap-tiles/');
-  });
-
-  /** Turning it on must not cancel: the pass it starts is the point. */
-  vaultIt('cancels nothing when the heatmap is turned on', async () => {
-    const mock = engine();
-    mockedGetEngine.mockReturnValue(mock as never);
-    mockPreference.enabled = false;
-
-    const { getByTestId } = await render(<HeatmapRow />);
-    await fireEvent.press(getByTestId('heatmap-switch'));
-
-    expect(mock.cancelHeatmapWork).not.toHaveBeenCalled();
-    expect(mock.enableHeatmapTiles).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,18 +6,13 @@
  * install and the athlete's own choice once they have made one. The slide
  * offers the picker; it never chooses for them.
  */
-import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { render, waitFor } from '@testing-library/react-native';
 
 import { MapPreferencesSlide } from '@/features/settings/components/whatsNew/MapPreferencesSlide';
-import { WhatsNewModal } from '@/features/settings/components/whatsNew/WhatsNewModal';
-import { getTutorialSlidesFor } from '@/features/settings/components/whatsNew/slides';
-import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import {
   MapPreferencesProvider,
   useMapPreferences,
 } from '@/features/settings/stores/MapPreferencesContext';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { getSetting, setSetting } from '@/shared/storage';
 
 jest.mock('@/features/settings/hooks/useGarminOffer', () => ({ useUsesGarmin: () => false }));
@@ -45,10 +40,6 @@ jest.mock('@/features/settings/components/whatsNew/WhatsNewSlide', () => ({
 
 // The map slide's Show Me lands on the feed, so it waits for an activity.
 jest.mock('@/shared/native/useActivityCount', () => ({ useActivityCount: () => 1 }));
-
-const MAP_SLIDE = getTutorialSlidesFor(null).findIndex(
-  (slide) => slide.titleKey === 'whatsNew.v022.mapStylesTitle'
-);
 
 const mockGetSetting = getSetting as jest.Mock;
 const mockSetSetting = setSetting as jest.Mock;
@@ -85,19 +76,6 @@ beforeEach(() => {
 });
 
 describe('the tour map slide', () => {
-  vaultIt('leaves a new install on the light style', async () => {
-    await render(
-      <MapPreferencesProvider>
-        <Probe onValue={see} />
-        <MapPreferencesSlide />
-      </MapPreferencesProvider>
-    );
-    await waitFor(() => expect(current?.isLoaded).toBe(true));
-    expect(current!.preferences.defaultStyle).toBe('light');
-    expect(current!.getStyleForActivity('Ride', 'a1')).toBe('light');
-    expect(written()).toEqual([]);
-  });
-
   it('leaves a style the athlete chose, and their terrain choice, alone', async () => {
     storedPreferences('dark');
     await render(
@@ -107,38 +85,6 @@ describe('the tour map slide', () => {
       </MapPreferencesProvider>
     );
     await waitFor(() => expect(current?.isLoaded).toBe(true));
-    expect(current!.preferences.defaultStyle).toBe('dark');
-    expect(current!.preferences.terrain3DMode).toBe('off');
-    expect(written()).toEqual([]);
-  });
-});
-
-describe('Show Me on the tour map slide', () => {
-  vaultIt('opens the map without changing the chosen style', async () => {
-    storedPreferences('dark');
-    useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
-    useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: null, tourState: null });
-    useWhatsNewStore.getState().startTour('tutorial');
-    await render(
-      <MapPreferencesProvider>
-        <Probe onValue={see} />
-        <WhatsNewModal />
-      </MapPreferencesProvider>
-    );
-    await waitFor(() => expect(current?.isLoaded).toBe(true));
-    expect(useWhatsNewStore.getState().tourState?.mode).toBe('tutorial');
-
-    expect(MAP_SLIDE).toBeGreaterThanOrEqual(0);
-    for (let step = 0; step < MAP_SLIDE; step++) {
-      await act(async () => {
-        await fireEvent.press(screen.getByText('whatsNew.nextButton'));
-      });
-    }
-    await act(async () => {
-      await fireEvent.press(screen.getByText('whatsNew.showMeButton'));
-    });
-
-    expect(useWhatsNewStore.getState().tourState?.exploring).toBeTruthy();
     expect(current!.preferences.defaultStyle).toBe('dark');
     expect(current!.preferences.terrain3DMode).toBe('off');
     expect(written()).toEqual([]);

@@ -33,7 +33,6 @@ export const EXEMPTIONS = {
   Stack: 'A flex layout helper, drawn by every entry that lays out children.',
   HeldRender:
     'Renders its child, or holds a previous child while a transition runs; no appearance of its own.',
-  TrackFetchPill: 'Reads the track download store, whose state a fixture cannot set.',
   SyncErrorBanner: 'Reads the sync store, whose state a fixture cannot set.',
   SyncPill: 'Reads the sync store, whose state a fixture cannot set.',
   ExplanationCard:

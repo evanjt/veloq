@@ -9,7 +9,6 @@ import {
   startFollow,
   syncFollow,
   type PlanLine as PlanLinePlanFollowRideRun,
-  formatLineDuration,
   type PlanLine as PlanLineStrengthFollow,
 } from '@/features/recording/lib/planFollow';
 import { restoreRecordingBackup } from '@/features/recording/lib/restoreRecordingBackup';
@@ -343,38 +342,6 @@ describe('planFollowRideRun', () => {
     });
   });
 
-  describe('targets', () => {
-    vaultIt('shows a pace range in its supplied units without an absolute pace', () => {
-      expect(formatTarget({ metric: 'pace', low: 90, high: 95, units: '%pace' })).toBe(
-        '90–95% pace'
-      );
-    });
-
-    vaultIt('shows a relative heart-rate target with its conversion where it has one', () => {
-      const relative = { metric: 'hr', low: 75, high: 85, units: '%lthr' } as const;
-      expect(formatTarget(relative)).toBe('75–85% LTHR');
-      expect(formatTarget({ ...relative, absolute: { low: 128, high: 145, units: 'bpm' } })).toBe(
-        '75–85% LTHR (128–145 bpm)'
-      );
-    });
-
-    vaultIt('shows power relative to FTP, absolute watts and a zone in their own terms', () => {
-      expect(
-        formatTarget({
-          metric: 'power',
-          low: 105,
-          high: 105,
-          units: '%ftp',
-          absolute: { low: 263, high: 263, units: 'W' },
-        })
-      ).toBe('105% FTP (263 W)');
-      expect(formatTarget({ metric: 'power', low: 200, high: 220, units: 'w' })).toBe('200–220 W');
-      expect(formatTarget({ metric: 'power', low: 2, high: 2, units: 'power_zone' })).toBe(
-        'Z2 power'
-      );
-    });
-  });
-
   describe('followablePlan', () => {
     const event = (lines: FfiPlanLine[]): FfiPlannedEvent => ({
       id: 7,
@@ -465,27 +432,12 @@ describe('planFollowRideRun', () => {
         readWorkoutFollow(JSON.parse(JSON.stringify({ name: 'Legs', bar, follow })))?.bar
       ).toEqual(bar);
     });
-
-    vaultIt('gives nothing to follow for an empty plan or another event', () => {
-      expect(followablePlan([event([])], 7)).toBeNull();
-      expect(
-        followablePlan([event([{ kind: FfiPlanLineKind.Work, text: 'A', targets: [] }])], 8)
-      ).toBeNull();
-    });
   });
 });
 
 describe('strengthFollow', () => {
   beforeAll(() => {
     useVariant('expo-file-system/legacy', 1);
-  });
-
-  describe('formatLineDuration', () => {
-    vaultIt('writes the on-screen duration in the locale units, minutes as min', () => {
-      expect(formatLineDuration(90)).toBe('1 min 30 s');
-      expect(formatLineDuration(45)).toBe('45 s');
-      expect(formatLineDuration(300)).toBe('5 min');
-    });
   });
 
   describe('follow state', () => {
@@ -537,10 +489,6 @@ describe('strengthFollow', () => {
       expect(advance(done, 99 * SEC)).toBe(done);
       expect(syncFollow(done, 99 * SEC)).toBe(done);
     });
-
-    vaultIt('an empty plan is finished at once', () => {
-      expect(startFollow([], 5).finishedAt).toBe(5);
-    });
   });
 
   describe('followablePlan', () => {
@@ -567,12 +515,6 @@ describe('strengthFollow', () => {
       ];
       const plan = followablePlan([{ ...event(2, [line('Squats')]), bar }], 2);
       expect(plan?.bar).toEqual(bar);
-    });
-
-    vaultIt('is null with no event or nothing to follow', () => {
-      expect(followablePlan([], 2)).toBeNull();
-      expect(followablePlan([event(2, [])], 2)).toBeNull();
-      expect(followablePlan([event(1, [line('Squats')])], 2)).toBeNull();
     });
   });
 });

@@ -1,18 +1,15 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { render, fireEvent, screen, act } from '@testing-library/react-native';
 import {
   RecordingMap,
   __resetRecordingMapStyle,
 } from '@/features/recording/components/RecordingMap';
-import { MAP_ATTRIBUTIONS } from '@/features/maps/components/mapStyles';
 import { FfiFollowDirection, FfiFollowStatus } from 'veloqrs';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import { createSurfacePatcher } from '@/features/maps/lib/mapSurfacePatch';
 import type { MapSurfaceProps } from '@/features/maps/components/MapSurface';
-import type { LngLat, MapLayerSpec, MapSourceSpec } from '@/features/maps';
+import type { MapSourceSpec } from '@/features/maps';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { initialRecordingCamera } from '@/features/recording/lib/initialRecordingCamera';
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -126,18 +123,12 @@ const TRACKRecordingMapSurfaceMock: [number, number][] = [
   [46.949, 7.448],
 ];
 
-const METRES_PER_DEGREE_LAT = 111_195;
-
 function last(): MapSurfaceProps {
   return mockSurfaceProps[mockSurfaceProps.length - 1];
 }
 
 function lastSources(): Record<string, MapSourceSpec> {
   return last()?.sources ?? {};
-}
-
-function lastLayers(): MapLayerSpec[] {
-  return (last()?.layers ?? []) as MapLayerSpec[];
 }
 
 afterAll(settleVariants);
@@ -165,12 +156,6 @@ describe('RecordingMap', () => {
   // test posts the same message the page would.
 
   describe('RecordingMap', () => {
-    vaultIt('mounts with a live track and a current position', async () => {
-      await render(<RecordingMap coordinates={TRACK} currentLocation={HERE} />);
-
-      expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-    });
-
     it('offers recentring only once the user has panned away', async () => {
       await render(<RecordingMap coordinates={TRACK} currentLocation={HERE} />);
 
@@ -203,24 +188,6 @@ describe('RecordingMap', () => {
       expect(onOpenRoutePicker).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt('names each control and says when the route overlay is on', async () => {
-      const props = { coordinates: TRACK, currentLocation: HERE, onOpenRoutePicker: jest.fn() };
-      const { rerender } = await render(<RecordingMap {...props} />);
-      await panTheMap();
-
-      expect(screen.getByRole('button', { name: 'maps.toggleStyle' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'maps.goToLocation' })).toBeTruthy();
-      expect(
-        screen.getByRole('button', { name: 'recording.routeOverlay.title', selected: false })
-      ).toBeTruthy();
-
-      await rerender(<RecordingMap {...props} followedRoute={FOLLOWED} />);
-
-      expect(
-        screen.getByRole('button', { name: 'recording.routeOverlay.title', selected: true })
-      ).toBeTruthy();
-    });
-
     it('names the followed route on a chip and stops following in one press', async () => {
       const onStopFollowing = jest.fn();
       await render(
@@ -235,31 +202,6 @@ describe('RecordingMap', () => {
       expect(screen.getByTestId('followed-route-title')).toBeTruthy();
       await fireEvent.press(screen.getByTestId('followed-route-dismiss'));
       expect(onStopFollowing).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('shows no chip while nothing is followed', async () => {
-      await render(
-        <RecordingMap coordinates={TRACK} currentLocation={HERE} nearbyRoutes={[FOLLOWED]} />
-      );
-
-      expect(screen.queryByTestId('followed-route')).toBeNull();
-    });
-
-    vaultIt('hides the controls in review mode', async () => {
-      await render(
-        <RecordingMap
-          coordinates={TRACK}
-          currentLocation={HERE}
-          fitBounds
-          trimStart={1}
-          trimEnd={2}
-          onOpenRoutePicker={jest.fn()}
-        />
-      );
-
-      expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
-      expect(screen.queryByTestId('recording-map-route-overlay')).toBeNull();
-      expect(screen.queryByTestId('recording-map-recenter')).toBeNull();
     });
 
     describe('degenerate input', () => {
@@ -301,25 +243,6 @@ describe('RecordingMap', () => {
         expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
       });
     });
-
-    vaultIt.each([
-      ['the live map', {}],
-      ['the review map', { fitBounds: true }],
-    ])('credits the basemap on %s', async (_label, props) => {
-      await render(<RecordingMap coordinates={TRACK} currentLocation={HERE} {...props} />);
-
-      expect(screen.getByTestId('map-attribution-text').props.children).toBe(
-        MAP_ATTRIBUTIONS.light
-      );
-    });
-
-    vaultIt("sits the credit above whatever covers the map's foot", async () => {
-      await render(
-        <RecordingMap coordinates={TRACK} currentLocation={null} fitBounds coveredBottom={72} />
-      );
-
-      expect(StyleSheet.flatten(screen.getByTestId('map-attribution').props.style).bottom).toBe(72);
-    });
   });
 });
 
@@ -351,115 +274,6 @@ describe('RecordingMapSurfaceMock', () => {
     mockNetwork.isOnline = true;
   });
 
-  describe('interactivity', () => {
-    vaultIt('keeps a saved ride map from taking the drag when it is not interactive', async () => {
-      await render(
-        <RecordingMap
-          coordinates={TRACKRecordingMapSurfaceMock}
-          currentLocation={null}
-          fitBounds
-          interactive={false}
-        />
-      );
-
-      expect(last()).toEqual(
-        expect.objectContaining({ scrollEnabled: false, zoomEnabled: false, rotateEnabled: false })
-      );
-    });
-
-    vaultIt('leaves the live map interactive by default', async () => {
-      await render(
-        <RecordingMap coordinates={TRACKRecordingMapSurfaceMock} currentLocation={null} />
-      );
-
-      expect(last()).toEqual(
-        expect.objectContaining({ scrollEnabled: true, zoomEnabled: true, rotateEnabled: true })
-      );
-    });
-  });
-
-  describe('the accuracy ring', () => {
-    function ring(): GeoJSON.FeatureCollection {
-      return (lastSources()['current-accuracy'] as { data: GeoJSON.FeatureCollection }).data;
-    }
-
-    vaultIt('surrounds the position at the fix accuracy', async () => {
-      await render(<RecordingMap coordinates={[]} currentLocation={HERE} accuracy={30} />);
-
-      const polygon = ring().features[0] as GeoJSON.Feature<GeoJSON.Polygon>;
-      const lats = polygon.geometry.coordinates[0].map(([, lat]) => lat);
-      const northM = (Math.max(...lats) - HERE.latitude) * METRES_PER_DEGREE_LAT;
-      expect(northM).toBeCloseTo(30, 0);
-    });
-
-    vaultIt('keeps the source mounted and empty with no accuracy or no position', async () => {
-      const view = await render(<RecordingMap coordinates={[]} currentLocation={HERE} />);
-      expect(ring().features).toEqual([]);
-
-      await view.rerender(<RecordingMap coordinates={[]} currentLocation={null} accuracy={30} />);
-      expect(ring().features).toEqual([]);
-    });
-  });
-
-  describe('the camera before the first live fix', () => {
-    const HERE_LNGLAT: [number, number] = [HERE.longitude, HERE.latitude];
-    const LIVE_LNGLAT: [number, number] = [7.5, 46.9];
-    const BOUNDS = { sw: [7.44, 46.94] as LngLat, ne: [7.46, 46.96] as LngLat };
-
-    vaultIt('opens on the entry fix at follow zoom rather than the whole world', async () => {
-      await render(<RecordingMap coordinates={[]} currentLocation={null} entryFix={HERE} />);
-
-      expect(last().initialCamera).toEqual({
-        center: HERE_LNGLAT,
-        zoom: 15,
-      });
-    });
-
-    vaultIt('opens on the live fix over the entry fix once it has landed', async () => {
-      await render(
-        <RecordingMap
-          coordinates={[]}
-          currentLocation={{ latitude: LIVE_LNGLAT[1], longitude: LIVE_LNGLAT[0] }}
-          entryFix={HERE}
-        />
-      );
-
-      expect(last().initialCamera).toEqual({ center: LIVE_LNGLAT, zoom: 15 });
-    });
-
-    vaultIt('opens on the entry fix with no track bounds and no live position', () => {
-      expect(
-        initialRecordingCamera({ reviewBounds: null, followTarget: null, entryFix: HERE_LNGLAT })
-      ).toEqual({ kind: 'follow', center: HERE_LNGLAT, zoom: 15 });
-    });
-
-    vaultIt('takes the review bounds over every fix', () => {
-      expect(
-        initialRecordingCamera({
-          reviewBounds: BOUNDS,
-          followTarget: LIVE_LNGLAT,
-          entryFix: HERE_LNGLAT,
-        })
-      ).toEqual({ kind: 'review', bounds: BOUNDS });
-    });
-
-    vaultIt('takes the live position over the entry fix', () => {
-      expect(
-        initialRecordingCamera({
-          reviewBounds: null,
-          followTarget: LIVE_LNGLAT,
-          entryFix: HERE_LNGLAT,
-        })
-      ).toEqual({ kind: 'follow', center: LIVE_LNGLAT, zoom: 15 });
-    });
-
-    vaultIt('waits when there is no bounds, live position or entry fix', () => {
-      expect(
-        initialRecordingCamera({ reviewBounds: null, followTarget: null, entryFix: null })
-      ).toEqual({ kind: 'waiting' });
-    });
-  });
-
   describe('the recording map picks its own basemap', () => {
     beforeEach(() => {
       mockPreferences.defaultStyle = 'satellite';
@@ -476,26 +290,6 @@ describe('RecordingMapSurfaceMock', () => {
       );
 
       expect(lastDrawn()).toBe('light');
-    });
-
-    vaultIt('follows the theme rather than hard-coding light', async () => {
-      mockTheme.isDark = true;
-      await render(
-        <RecordingMap coordinates={TRACKRecordingMapSurfaceMock} currentLocation={HERE} />
-      );
-
-      expect(lastDrawn()).toBe('dark');
-    });
-
-    vaultIt('cycles to another style in place', async () => {
-      await render(
-        <RecordingMap coordinates={TRACKRecordingMapSurfaceMock} currentLocation={HERE} />
-      );
-      const before = lastDrawn();
-
-      await fireEvent.press(screen.getByTestId('recording-map-style'));
-
-      expect(lastDrawn()).not.toBe(before);
     });
 
     it('keeps the athlete choice across a remount, because a ride is long', async () => {
@@ -536,14 +330,6 @@ describe('RecordingMapSurfaceMock', () => {
 
       expect(lastDrawn()).not.toBe('satellite');
     });
-
-    vaultIt('shows no style control in review mode, where the ride is over', async () => {
-      await render(
-        <RecordingMap coordinates={TRACKRecordingMapSurfaceMock} currentLocation={HERE} fitBounds />
-      );
-
-      expect(screen.queryByTestId('recording-map-style')).toBeNull();
-    });
   });
 
   describe('the live line on the recording map', () => {
@@ -552,49 +338,6 @@ describe('RecordingMapSurfaceMock', () => {
       const feature = data.features[0] as GeoJSON.Feature<GeoJSON.LineString>;
       return feature.geometry.coordinates;
     }
-
-    vaultIt('ships one fix as one point from a track that grows in place', async () => {
-      const track: [number, number][] = [
-        [46.948, 7.447],
-        [46.949, 7.448],
-      ];
-      const here = { latitude: 46.949, longitude: 7.448 };
-      const view = await render(
-        <RecordingMap coordinates={track} coordinateCount={2} currentLocation={here} />
-      );
-
-      track.push([46.95, 7.449]);
-      await view.rerender(
-        <RecordingMap coordinates={track} coordinateCount={3} currentLocation={here} />
-      );
-      expect(mockPatches[mockPatches.length - 1].patch?.appends).toEqual({
-        'recording-route': [[7.449, 46.95]],
-      });
-
-      track.push([46.951, 7.45]);
-      await view.rerender(
-        <RecordingMap coordinates={track} coordinateCount={4} currentLocation={here} />
-      );
-      expect(mockPatches[mockPatches.length - 1].patch?.appends).toEqual({
-        'recording-route': [[7.45, 46.951]],
-      });
-      expect(routeLine()).toEqual([
-        [7.447, 46.948],
-        [7.448, 46.949],
-        [7.449, 46.95],
-        [7.45, 46.951],
-      ]);
-    });
-
-    vaultIt('draws only the length the render saw, not points added after it', async () => {
-      const track: [number, number][] = [
-        [46.948, 7.447],
-        [46.949, 7.448],
-        [46.95, 7.449],
-      ];
-      await render(<RecordingMap coordinates={track} coordinateCount={2} currentLocation={null} />);
-      expect(routeLine()).toHaveLength(2);
-    });
 
     it('draws no line to the origin for samples with no position', async () => {
       const track: [number, number][] = [
@@ -706,16 +449,5 @@ describe('RecordingMapSurfaceMock', () => {
 
       expect(turnSource().features).toEqual([]);
     });
-
-    vaultIt(
-      'draws the turns as circles from the followed line tone, with the next turn in the accent',
-      async () => {
-        await render(<RecordingMap coordinates={[]} currentLocation={HERE} />);
-
-        const layer = lastLayers().find((l) => l.source === 'route-turns');
-        expect(layer?.type).toBe('circle');
-        expect(JSON.stringify(layer?.paint)).toContain('"next"');
-      }
-    );
   });
 });

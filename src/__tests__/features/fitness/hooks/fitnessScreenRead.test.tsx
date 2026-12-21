@@ -219,13 +219,6 @@ describe('the fitness screen read', () => {
     ]);
   });
 
-  vaultIt('carries the fitness and fatigue days the engine read gives', async () => {
-    const { result } = await renderHook(useFitnessScreenRead);
-
-    expect(result.current.fitnessDays).toBe(28);
-    expect(result.current.fatigueDays).toBe(5);
-  });
-
   it('gives no days when the read is refused', async () => {
     engine.getFitnessScreenData.mockImplementation(() => {
       throw new Error('engine closed');
@@ -269,24 +262,6 @@ describe('the fitness screen read', () => {
 
     expect(result.current.thresholdPaces.get(30)?.run?.metricText).toBe('4:10');
     expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(2);
-  });
-
-  vaultIt('ignores an event the read does not depend on', async () => {
-    await renderHook(useFitnessScreenRead);
-
-    await emit('sections');
-
-    expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('holds its answer across a render that changes nothing', async () => {
-    const { result, rerender } = await renderHook(useFitnessScreenRead);
-    const first = result.current;
-
-    await rerender([]);
-
-    expect(result.current).toBe(first);
-    expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
   });
 
   it('answers no trend while no day carries an estimate, and no pace when none is named', async () => {

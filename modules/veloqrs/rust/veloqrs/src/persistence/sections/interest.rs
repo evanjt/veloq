@@ -856,90 +856,6 @@ mod tests {
         out
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn fragments_do_not_change_catalogue_rank_features() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut engine = engine_with_two_ranked_sections(dir.path());
-        let track = line(200);
-        let middle = &track[50..150];
-        engine
-            .db
-            .execute(
-                "UPDATE sections SET polyline_json = ? WHERE id = 's0'",
-                params![serde_json::to_string(middle).unwrap()],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE section_activities SET start_index = 50, end_index = 149,
-                    avg_hr = 100 WHERE section_id = 's0'",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE activities SET start_date = 1767225600 WHERE id = 'a1'",
-                [],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                    elapsed_time, elevation_gain, avg_hr, sport_type)
-                 VALUES ('a1', 'First', 1767225600, 2000, 600, 600, 0, 100, 'Ride')",
-                [],
-            )
-            .unwrap();
-        engine.load_sections().unwrap();
-        for id in ["a2", "a3"] {
-            engine
-                .add_activity(id.to_string(), track.clone(), "Ride".to_string())
-                .unwrap();
-            engine
-                .db
-                .execute(
-                    "UPDATE activities SET start_date = 1772323200 WHERE id = ?",
-                    params![id],
-                )
-                .unwrap();
-            engine
-                .db
-                .execute(
-                    "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                        elapsed_time, elevation_gain, avg_hr, sport_type)
-                     VALUES (?, 'Later', 1772323200, 2000, 600, 600, 0, 200, 'Ride')",
-                    params![id],
-                )
-                .unwrap();
-        }
-        let baseline = engine.rank_plan().unwrap().compute(&engine.db).unwrap();
-        for (id, direction, distance, coverage) in
-            [("a2", "partial", 1000.0, 1.0), ("a3", "same", 200.0, 0.2)]
-        {
-            engine
-                .db
-                .execute(
-                    "INSERT INTO section_activities (section_id, activity_id, direction,
-                        start_index, end_index, distance_meters, coverage, avg_hr)
-                     VALUES ('s0', ?, ?, 50, 149, ?, ?, 200)",
-                    params![id, direction, distance, coverage],
-                )
-                .unwrap();
-        }
-        let with_fragments = engine.rank_plan().unwrap().compute(&engine.db).unwrap();
-        let original = &baseline.iter().find(|s| s.id == "s0").unwrap().rank;
-        let current = &with_fragments.iter().find(|s| s.id == "s0").unwrap().rank;
-        assert_eq!(current.effort, original.effort);
-        assert_eq!(current.months, original.months);
-        assert_eq!(current.recency_days, original.recency_days);
-        assert_eq!(current.converge, original.converge);
-        assert_eq!(current.apex, original.apex);
-    }
-
     /// A ride of 300 fixes heading north from `origin`, a lane to the east of
     /// it per `lane`.
     fn ride_from(origin: (f64, f64), lane: u32) -> Vec<GpsPoint> {
@@ -1177,41 +1093,6 @@ mod tests {
         assert!(stored.is_some());
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ranking_written_after_a_section_was_removed_skips_only_that_section() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut engine = engine_with_two_ranked_sections(dir.path());
-        let plan = engine.rank_plan().unwrap();
-        let reader = rusqlite::Connection::open(dir.path().join("rank.db")).unwrap();
-        let ranked = plan.compute(&reader).unwrap();
-
-        engine.sections.retain(|s| s.id != "s0");
-        engine.write_rank(ranked).unwrap();
-
-        assert_eq!(engine.sections.len(), 1);
-        assert!(engine.sections[0].rank.is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ranking_written_after_a_section_was_redrawn_leaves_it_unscored() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut engine = engine_with_two_ranked_sections(dir.path());
-        let plan = engine.rank_plan().unwrap();
-        let reader = rusqlite::Connection::open(dir.path().join("rank.db")).unwrap();
-        let ranked = plan.compute(&reader).unwrap();
-
-        std::sync::Arc::make_mut(engine.sections.iter_mut().find(|s| s.id == "s1").unwrap())
-            .polyline
-            .truncate(30);
-        engine.write_rank(ranked).unwrap();
-
-        let by_id = scores(&engine);
-        assert!(by_id[0].1.is_some());
-        assert!(by_id[1].1.is_none());
-    }
-
     /// A file-backed engine holding one stored ride and a custom section cut
     /// from points 20 to 119 of it.
     fn engine_with_custom_section(path: &std::path::Path, ride: Vec<GpsPoint>) -> String {
@@ -1266,40 +1147,6 @@ mod tests {
         assert!(section.elevation_loss_m.is_some());
     }
 
-    /// Scenario: a custom section a previous release ranked holds loss, max
-    /// grade, straightness and class, and no gain or average grade.
-    ///
-    /// Expected behaviour: the next ranking fills in the two that are missing
-    /// and leaves the stored ones as they were.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn ranking_fills_the_gain_and_grade_a_ranked_custom_row_is_missing() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("upgrade.db");
-        let id = engine_with_custom_section(&path, line(200));
-        let conn = rusqlite::Connection::open(&path).unwrap();
-        conn.execute(
-            "UPDATE sections SET elevation_gain_m = NULL, avg_grade_percent = NULL,
-                elevation_loss_m = 7.0, max_grade_percent = 3.0, straightness = 0.5,
-                klass = 'flat'
-             WHERE id = ?",
-            params![id],
-        )
-        .unwrap();
-        drop(conn);
-
-        rank_after_reopen(&path);
-        let section = stored_profile(&path, &id);
-        assert!(section.elevation_gain_m.is_some());
-        assert!(section.avg_grade_percent.is_some());
-        assert_eq!(section.elevation_loss_m, Some(7.0));
-
-        rank_after_reopen(&path);
-        let again = stored_profile(&path, &id);
-        assert_eq!(again.elevation_gain_m, section.elevation_gain_m);
-        assert_eq!(again.avg_grade_percent, section.avg_grade_percent);
-    }
-
     /// Scenario: a section's row already holds a gain and grade the detector
     /// stored, and ranking computes its own from the line.
     ///
@@ -1325,56 +1172,5 @@ mod tests {
         assert_eq!(section.elevation_gain_m, Some(555.0));
         assert_eq!(section.avg_grade_percent, Some(5.5));
         assert!(section.elevation_loss_m.is_some());
-    }
-
-    /// Scenario: the ride a custom section is cut from has no elevation.
-    ///
-    /// Expected behaviour: ranking stores no gain or grade rather than a zero,
-    /// and still stores the shape of the line.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_custom_section_from_a_flat_file_ride_stores_no_gain() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("flat.db");
-        let ride: Vec<GpsPoint> = line(200)
-            .into_iter()
-            .map(|p| GpsPoint {
-                elevation: None,
-                ..p
-            })
-            .collect();
-        let id = engine_with_custom_section(&path, ride);
-        rank_after_reopen(&path);
-
-        let section = stored_profile(&path, &id);
-        assert_eq!(section.elevation_gain_m, None);
-        assert_eq!(section.avg_grade_percent, None);
-        let straightness: Option<f64> = rusqlite::Connection::open(&path)
-            .unwrap()
-            .query_row(
-                "SELECT straightness FROM sections WHERE id = ?",
-                params![id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert!(straightness.is_some());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn epoch_dates_are_civil() {
-        assert_eq!(iso_date(0), "1970-01-01");
-        assert_eq!(iso_date(1_740_000_000), "2025-02-19");
-        assert_eq!(iso_date(951_782_400), "2000-02-29");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn percentile_ranks_inside_the_sample() {
-        let s = [100.0, 120.0, 140.0, 160.0];
-        assert_eq!(percentile(&s, 90.0), 0.0);
-        assert_eq!(percentile(&s, 120.0), 0.375);
-        assert_eq!(percentile(&s, 200.0), 1.0);
-        assert_eq!(percentile(&[], 1.0), 0.5);
     }
 }

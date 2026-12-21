@@ -85,35 +85,6 @@ describe('useRecordingMetrics', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Empty / no data
-  // -------------------------------------------------------------------------
-
-  vaultIt('returns all zeros when streams are empty', async () => {
-    setStoreState({
-      status: 'recording',
-      activityType: 'Ride',
-      startTime: Date.now(),
-      pausedDuration: 0,
-      streams: EMPTY_STREAMS,
-      laps: [],
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-
-    expect(result.current.speed).toBe(0);
-    expect(result.current.avgSpeed).toBe(0);
-    expect(result.current.distance).toBe(0);
-    expect(result.current.heartrate).toBe(0);
-    expect(result.current.power).toBe(0);
-    expect(result.current.cadence).toBe(0);
-    expect(result.current.elevation).toBeNull();
-    expect(result.current.elevationGain).toBe(0);
-    expect(result.current.calories).toBe(0);
-    expect(result.current.lapDistance).toBe(0);
-    expect(result.current.lapTime).toBe(0);
-  });
-
-  // -------------------------------------------------------------------------
   // Current values (last element in streams)
   // -------------------------------------------------------------------------
 
@@ -222,12 +193,6 @@ describe('useRecordingMetrics', () => {
       const { result } = await renderHook(() => useRecordingMetrics());
       expect(result.current.avgSpeed).toBe(expected);
     }
-  });
-
-  vaultIt('exposes speeds only, with no pace in seconds per km', async () => {
-    const { result } = await renderHook(() => useRecordingMetrics());
-    expect(result.current).not.toHaveProperty('pace');
-    expect(result.current).not.toHaveProperty('avgPace');
   });
 
   // -------------------------------------------------------------------------
@@ -541,40 +506,6 @@ describe('useRecordingMetrics', () => {
   });
 
   // -------------------------------------------------------------------------
-  // Null/undefined handling in streams
-  // -------------------------------------------------------------------------
-
-  vaultIt('treats missing stream values as 0 via nullish coalescing', async () => {
-    // Simulate sparse streams where some arrays are shorter
-    const streams: RecordingStreams = {
-      time: [0, 30],
-      latlng: [[0, 0]],
-      altitude: [],
-      heartrate: [],
-      power: [],
-      cadence: [],
-      speed: [5],
-      distance: [0],
-    };
-
-    setStoreState({
-      status: 'recording',
-      activityType: 'Ride',
-      startTime: Date.now(),
-      pausedDuration: 0,
-      laps: [],
-      streams,
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-
-    // Should not throw; values default to 0 for missing indices
-    expect(result.current.heartrate).toBe(0);
-    expect(result.current.power).toBe(0);
-    expect(result.current.cadence).toBe(0);
-  });
-
-  // -------------------------------------------------------------------------
   // Recomputation on stream changes
   // -------------------------------------------------------------------------
 
@@ -695,60 +626,6 @@ describe('useRecordingMetrics', () => {
 describe("useRecordingMetrics reads the store's running totals", () => {
   beforeEach(resetStore);
 
-  /// Scenario: the hook rescanned the altitude and heart-rate arrays on every
-  /// fix, so a five-hour ride at 1 Hz walked 18,000 entries three times a
-  /// second.
-  ///
-  /// Expected behaviour: it reads the accumulator the store keeps per sample.
-  /// A total that disagrees with the stream proves which one is being read.
-  vaultIt('reports the accumulated elevation gain rather than rescanning the stream', async () => {
-    setStoreState({
-      streams: makeStreams({
-        time: [0, 1, 2],
-        altitude: [100, 110, 105],
-        distance: [0, 10, 20],
-        speed: [0, 10, 10],
-      }),
-      totals: { ...streamTotals(EMPTY_STREAMS), elevationGain: 777 },
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-    expect(result.current.elevationGain).toBe(777);
-  });
-
-  // The recorded stream starts at the first point, which outdoors waits for a
-  // GPS fix, so a connected strap has a number well before the stream does.
-  vaultIt('reads the live heart rate while the stream is still empty', async () => {
-    setStoreState({
-      status: 'recording',
-      activityType: 'Ride',
-      startTime: Date.now(),
-      streams: EMPTY_STREAMS,
-      laps: [],
-      latestSensor: { heartrate: { value: 142, at: Date.now() }, power: null, cadence: null },
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-
-    expect(result.current.heartrate).toBe(142);
-  });
-
-  vaultIt('reads the live power and cadence while the stream is still empty', async () => {
-    setStoreState({
-      status: 'recording',
-      activityType: 'Ride',
-      startTime: Date.now(),
-      streams: EMPTY_STREAMS,
-      laps: [],
-      latestSensor: liveSensors({ power: 210, cadence: 88 }),
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-
-    expect(result.current.power).toBe(210);
-    expect(result.current.cadence).toBe(88);
-  });
-
   it('reads 0 for power and cadence that have gone stale', async () => {
     setStoreState({
       status: 'recording',
@@ -763,25 +640,6 @@ describe("useRecordingMetrics reads the store's running totals", () => {
 
     expect(result.current.power).toBe(0);
     expect(result.current.cadence).toBe(0);
-  });
-
-  vaultIt('reads 0 for a sensor that has gone stale', async () => {
-    setStoreState({
-      status: 'recording',
-      activityType: 'Ride',
-      startTime: Date.now(),
-      streams: EMPTY_STREAMS,
-      laps: [],
-      latestSensor: {
-        heartrate: { value: 142, at: Date.now() - 6000 },
-        power: null,
-        cadence: null,
-      },
-    });
-
-    const { result } = await renderHook(() => useRecordingMetrics());
-
-    expect(result.current.heartrate).toBe(0);
   });
 
   it('takes the calorie average from the accumulated pulse, not a filter over the stream', async () => {

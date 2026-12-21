@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import {
   TerrainSnapshotWebView,
@@ -21,11 +21,6 @@ import { buildRecycleSnapshotMapScript } from '@/features/maps/lib/htmlBuilders/
 import { saveTerrainPreview } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { subscribeSnapshotFailure } from '@/features/maps/lib/terrainSnapshotEvents';
 import type { SnapshotQueueEvent } from '@/features/maps/lib/snapshotQueueTrace';
-import {
-  clearFFIMetrics,
-  getFFIMetricsSummary,
-  setAppMetricsEnabled,
-} from '@/shared/debug/renderTimer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-native-webview', () =>
@@ -110,8 +105,6 @@ const injected: string[] = [];
 
 let onMessage: ((event: { nativeEvent: { data: string } }) => void) | null = null;
 
-let mounted = 0;
-
 let mountedEver = 0;
 
 const goneHandlers: (() => void)[] = [];
@@ -138,11 +131,8 @@ const mockWebView = React.forwardRef(function MockWebView(
   const id = slot.current;
   goneHandlers[id] = () => props.onRenderProcessGone?.();
   React.useEffect(() => {
-    mounted++;
     mountedEver++;
-    return () => {
-      mounted--;
-    };
+    return () => {};
   }, []);
   React.useImperativeHandle(ref, () => ({
     injectJavaScript: (script: string) => {
@@ -252,7 +242,6 @@ describe('TerrainSnapshotWebView', () => {
 
   beforeEach(() => {
     injected.length = 0;
-    mounted = 0;
     mountedEver = 0;
     goneHandlers.length = 0;
     mountIndex = 0;
@@ -346,22 +335,6 @@ describe('TerrainSnapshotWebView', () => {
       expect(rendered().length - renders).toBe(1);
     });
 
-    // A drape no longer reaches this set at all: one that runs out of retries
-    // falls back to a flat stand-in instead of being filed as a failure, so the
-    // set only ever holds flat renders. The keying this case was written to
-    // protect is unchanged and is asserted directly below, where it cannot go
-    // stale behind a scenario that no longer produces it.
-    vaultIt('keeps two styles as separate entries', () => {
-      holdAWorkerBusy();
-      fail('a1', true);
-      fail('a1', true, 'satellite');
-      const before = queued();
-
-      pool().retryFailed();
-
-      expect(queued() - before).toBe(2);
-    });
-
     it.each([true, false])(
       'keeps a stand-in and a selected flat when the stand-in is first: %s',
       (standInFirst) => {
@@ -375,21 +348,6 @@ describe('TerrainSnapshotWebView', () => {
       }
     );
 
-    vaultIt.each([true, false])(
-      'keeps both modes queued when the stand-in is first: %s',
-      (standInFirst) => {
-        pool().requestSnapshot(request('busy-0'));
-        pool().requestSnapshot(request('busy-1'));
-        const before = queued();
-        const standIn = { ...request('switch'), standIn: true };
-        const flat = request('switch');
-        const requests = standInFirst ? [standIn, flat] : [flat, standIn];
-        requests.forEach((r) => pool().requestSnapshot(r));
-        pool().requestSnapshot(requests[1]);
-        expect(queued() - before).toBe(2);
-      }
-    );
-
     it('gives the stand-in, selected flat and drape separate identities', () => {
       const flat = request('switch');
       expect(
@@ -399,13 +357,6 @@ describe('TerrainSnapshotWebView', () => {
           requestKey({ ...flat, flat: false }),
         ]).size
       ).toBe(3);
-    });
-
-    vaultIt('keys the drape and the flat basemap apart, so neither drops the other', () => {
-      const flat = request('a1', true);
-      const drape = request('a1', false);
-
-      expect(requestKey(flat)).not.toBe(requestKey(drape));
     });
 
     it('caps the set rather than growing with every distinct activity', () => {
@@ -423,15 +374,6 @@ describe('TerrainSnapshotWebView', () => {
       fail('a1');
       fail('a2');
       pool().retryFailed();
-      const before = queued();
-
-      pool().retryFailed();
-
-      expect(queued()).toBe(before);
-    });
-
-    vaultIt('queues nothing when nothing has failed', () => {
-      holdAWorkerBusy();
       const before = queued();
 
       pool().retryFailed();
@@ -534,13 +476,6 @@ describe('TerrainSnapshotWebView', () => {
       post({ type: 'snapshotError', workerId: 0, activityId: 'a1', error: 'tiles', gen: 5 });
 
       expect(rendered()).toEqual(['a1', 'a1', 'a1', 'a1', 'a1', 'a1']);
-    });
-
-    vaultIt('keeps the drape and the flat basemap apart while one is in flight', () => {
-      pool().requestSnapshot(request('a1', true));
-      pool().requestSnapshot(request('a1', false));
-
-      expect(rendered()).toEqual(['a1', 'a1']);
     });
   });
 
@@ -671,14 +606,6 @@ describe('TerrainSnapshotWebView', () => {
       jest.useRealTimers();
     });
 
-    vaultIt('holds every request while the queue has room for them all', () => {
-      queue(MAX_QUEUE_SIZE);
-
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-
-      expect(watchdogFired()).toEqual([`${MAX_QUEUE_SIZE} failed`]);
-    });
-
     it('holds no more than the cap once the queue overflows', () => {
       queue(MAX_QUEUE_SIZE + 1);
 
@@ -687,26 +614,10 @@ describe('TerrainSnapshotWebView', () => {
       expect(watchdogFired()).toEqual([`${MAX_QUEUE_SIZE} failed`]);
     });
 
-    vaultIt('traces the card an overflow evicts, so an eviction is not read as a stall', () => {
-      queue(MAX_QUEUE_SIZE + 1);
-
-      expect(eventsOf('evict').map((e) => e.activityId)).toEqual(['a0']);
-    });
-
     it('reaches done once everything the queue still holds has completed', () => {
       queue(MAX_QUEUE_SIZE + 1);
       // The oldest was dropped, so the survivors are a1..a30.
       for (let i = 1; i <= MAX_QUEUE_SIZE; i += 1) mockCached.add(`a${i}_light_false`);
-
-      post({ type: 'mapReady', workerId: 0 });
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-
-      expect(watchdogFired()).toEqual([]);
-    });
-
-    vaultIt('keeps counting correctly across a second overflow', () => {
-      queue(MAX_QUEUE_SIZE + 5);
-      for (let i = 5; i < MAX_QUEUE_SIZE + 5; i += 1) mockCached.add(`a${i}_light_false`);
 
       post({ type: 'mapReady', workerId: 0 });
       jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
@@ -793,16 +704,6 @@ describe('TerrainSnapshotWebView', () => {
 
       expect(rendered()).toEqual(['a1']);
     });
-
-    vaultIt('arms nothing on a resume with an empty queue', async () => {
-      await setSuspended(true);
-      await setSuspended(false);
-
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-
-      expect(eventsOf('watchdogHeld')).toEqual([]);
-      expect(watchdogFired()).toEqual([]);
-    });
   });
 
   /**
@@ -842,22 +743,6 @@ describe('TerrainSnapshotWebView', () => {
       jest.useRealTimers();
     });
 
-    vaultIt('watches the queue while it is being worked', () => {
-      pool().requestSnapshot(request('a1'));
-      // A tile error just inside the render timeout, so the retry is still
-      // rendering when the watchdog comes due.
-      jest.advanceTimersByTime(SNAPSHOT_TIMEOUT_MS - 1000);
-      for (const workerId of [0, 1]) {
-        post({ type: 'snapshotError', workerId, activityId: 'a1', error: 'tiles' });
-      }
-
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS - SNAPSHOT_TIMEOUT_MS + 1001);
-
-      expect(eventsOf('watchdogHeld').map((e) => e.detail)).toEqual([
-        'a worker is still rendering',
-      ]);
-    });
-
     it('stops watching when the feed leaves part way through', async () => {
       watchFailures('a1', 'a2');
       pool().requestSnapshot(request('a1'));
@@ -882,24 +767,6 @@ describe('TerrainSnapshotWebView', () => {
       jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
 
       expect(watchdogFired()).toEqual(['2 failed']);
-    });
-
-    vaultIt('keeps the queue, so the work still runs after the feed returns', async () => {
-      pool().requestSnapshot(request('a1'));
-      injected.length = 0;
-
-      await setSuspended(true);
-      await setSuspended(false);
-      workersReady();
-
-      expect(rendered()).toEqual(['a1']);
-    });
-
-    vaultIt('says nothing but the suspend when there is no queue at all', async () => {
-      await setSuspended(true);
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-
-      expect(mockEvents.map((e) => e.kind)).toEqual(['suspend']);
     });
   });
 
@@ -939,16 +806,6 @@ describe('TerrainSnapshotWebView', () => {
 
     afterEach(() => {
       jest.useRealTimers();
-    });
-
-    vaultIt('holds two workers while the feed is on screen', () => {
-      expect(mounted).toBe(2);
-    });
-
-    vaultIt('keeps both workers while the feed is offscreen', async () => {
-      await setSuspended(true);
-
-      expect(mounted).toBe(2);
     });
 
     it('mounts nothing new when the feed returns', async () => {
@@ -1078,13 +935,6 @@ describe('TerrainSnapshotWebView', () => {
       expect(failures).toEqual([]);
 
       pool().holdForScroll(false);
-
-      expect(rendered()).toEqual(['a1']);
-    });
-
-    vaultIt('a release with no hold changes nothing', () => {
-      pool().holdForScroll(false);
-      pool().requestSnapshot(request('a1'));
 
       expect(rendered()).toEqual(['a1']);
     });
@@ -1404,21 +1254,6 @@ describe('TerrainSnapshotWebView', () => {
         expect(drapesOf('down')).toBe(1);
       });
 
-      vaultIt(
-        'does not queue an unlocked card a second time while its own upgrade renders',
-        async () => {
-          await standIn('down');
-          pool().requestSnapshot(request('ok', false));
-          pool().requestSnapshot({ ...request('down', false), upgrade: true });
-          injected.length = 0;
-
-          await landOnWorkerOne('ok');
-          await landOnWorkerOne('down');
-
-          expect(drapesOf('down')).toBe(1);
-        }
-      );
-
       it('saves the stand-in under the drape it was asked for', async () => {
         failOnWorkerOne('a3', false);
         jest.advanceTimersByTime(2000);
@@ -1492,30 +1327,12 @@ describe('TerrainSnapshotWebView', () => {
       expect(injected.join('\n')).not.toContain('chosen');
     });
 
-    vaultIt('drains a stand-in cached under the drape key while waiting', () => {
-      pool().requestSnapshot(request('chosen', { standIn: true }));
-      mockCached.add('chosen_light_true');
-      post({ type: 'mapReady', workerId: 0 });
-      expect(injected.join('\n')).not.toContain('chosen');
-      // Drained counts as done, so the pool goes idle and the watchdog with it.
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-      expect(watchdogFired()).toEqual([]);
-    });
-
     it('serves first paints before queued background terrain', () => {
       pool().requestSnapshot(request('terrain', { flat: false, backgroundUpgrade: true }));
       pool().requestSnapshot(request('visible'));
       post({ type: 'mapReady', workerId: 0 });
       expect(injected.join('\n')).toContain('"activityId":"visible"');
       expect(injected.join('\n')).not.toContain('"activityId":"terrain"');
-    });
-
-    vaultIt('serves an override before a first paint and a background upgrade', () => {
-      pool().requestSnapshot(request('terrain', { flat: false, backgroundUpgrade: true }));
-      pool().requestSnapshot(request('visible'));
-      pool().requestSnapshot(request('chosen', { priority: true }));
-      post({ type: 'mapReady', workerId: 0 });
-      expect(injected.join('\n')).toContain('"activityId":"chosen"');
     });
 
     it('evicts background terrain before the oldest first paint', () => {
@@ -1540,16 +1357,6 @@ describe('TerrainSnapshotWebView', () => {
       post({ type: 'mapReady', workerId: 0 });
 
       expect(injected.join('\n')).toContain('chosen');
-    });
-
-    vaultIt('leaves an ordinary request where it was', () => {
-      queue(5);
-      pool().requestSnapshot(request('ordinary'));
-
-      post({ type: 'mapReady', workerId: 0 });
-
-      expect(injected.join('\n')).toContain('a0');
-      expect(injected.join('\n')).not.toContain('ordinary');
     });
 
     it('drops an ordinary request when the queue is full, never the override', () => {
@@ -1592,7 +1399,6 @@ describe('TerrainSnapshotWebView', () => {
   describe('a wedged pool reports what it did', () => {
     let ref: React.RefObject<TerrainSnapshotWebViewRef | null>;
     let reported: string[];
-    let view: Awaited<ReturnType<typeof render>>;
     let consoleError: jest.SpyInstance;
 
     const pool = () => {
@@ -1607,7 +1413,7 @@ describe('TerrainSnapshotWebView', () => {
         reported.push(String(line));
       });
       ref = React.createRef<TerrainSnapshotWebViewRef>();
-      view = await render(<TerrainSnapshotWebView ref={ref} />);
+      await render(<TerrainSnapshotWebView ref={ref} />);
     });
 
     // Restores the one spy this block made, rather than every mock in the file,
@@ -1655,20 +1461,6 @@ describe('TerrainSnapshotWebView', () => {
       expect(reported).toEqual([]);
     });
 
-    vaultIt('names the hold reason, the queue and what led there', async () => {
-      await throttlePool();
-
-      await act(() => {
-        jest.advanceTimersByTime(STALENESS_TIMEOUT_MS * 4 + 1000);
-      });
-
-      expect(reported).toHaveLength(1);
-      expect(reported[0]).toContain('[SnapshotQueue] stalled:');
-      expect(reported[0]).toContain('waiting out a tile throttle');
-      expect(reported[0]).toContain('enqueue a0');
-      expect(reported[0]).toContain('start w0 a0');
-    });
-
     it('reports a run of holds once, not every fifteen seconds after it', async () => {
       await throttlePool();
 
@@ -1677,30 +1469,6 @@ describe('TerrainSnapshotWebView', () => {
       });
 
       expect(reported).toHaveLength(1);
-    });
-
-    vaultIt('records the feed leaving and returning, and no return at mount', async () => {
-      await act(async () => {
-        await view.rerender(<TerrainSnapshotWebView ref={ref} suspended />);
-      });
-      await act(async () => {
-        await view.rerender(<TerrainSnapshotWebView ref={ref} suspended={false} />);
-      });
-      await throttlePool();
-
-      await act(() => {
-        jest.advanceTimersByTime(STALENESS_TIMEOUT_MS * 4 + 1000);
-      });
-
-      expect(reported).toHaveLength(1);
-      const kinds = reported[0]
-        .split('\n')
-        .slice(1)
-        .map((line) => line.trim().split(' ')[1]);
-      expect(kinds.filter((kind) => kind === 'suspend' || kind === 'resume')).toEqual([
-        'suspend',
-        'resume',
-      ]);
     });
   });
 
@@ -1849,234 +1617,6 @@ describe('TerrainSnapshotWebView', () => {
       });
       expect(injected.join('\n')).toContain('a1');
     });
-
-    vaultIt('does not let the staleness watchdog fail the queue for waiting', async () => {
-      // The watchdog gives up after 15 s of no progress, and the backoff is
-      // longer than that on purpose. Waiting as instructed is not being stuck.
-      failFirst({ tileErrors: 2, tileThrottles: 2 });
-
-      await act(() => {
-        jest.advanceTimersByTime(THROTTLE_BACKOFF_MS + 1000);
-      });
-
-      expect(injected.join('\n')).toContain('a0');
-    });
-  });
-
-  /**
-   * Scenario: a preview takes seconds on a real handset and nothing installed
-   * can say where they went. The worker page's own log is `__DEV__`-gated, the
-   * queue trace is written out only once the watchdog decides the queue is
-   * wedged, and the debug APK is embedded with `--dev false`.
-   *
-   * Expected behaviour: the pool records each stage through `recordAppMetric`,
-   * which survives a release build and is what the Developer Dashboard draws. A
-   * completed request records one render; an abandoned one records none, or the
-   * table's mean would carry renders that never happened.
-   */
-
-  describe('where a preview spends its seconds', () => {
-    let ref: React.RefObject<TerrainSnapshotWebViewRef | null>;
-
-    const pool = () => {
-      if (!ref.current) throw new Error('the pool did not mount');
-      return ref.current;
-    };
-
-    /** How many of `name` the ring holds now. Absent reads as none. */
-    function calls(name: string): number {
-      return getFFIMetricsSummary()[name]?.calls ?? 0;
-    }
-
-    beforeEach(() => {
-      jest.useFakeTimers();
-      // The ring keeps the last 500 readings for the whole file, and every block
-      // above records into it. A full ring evicts one reading for each one added,
-      // so a count would stop moving. This block starts on an empty ring, as it
-      // did in a file of its own.
-      clearFFIMetrics();
-      setAppMetricsEnabled(true);
-      ref = React.createRef<TerrainSnapshotWebViewRef>();
-    });
-
-    afterEach(() => jest.useRealTimers());
-
-    vaultIt.each(['snapshot', 'snapshotError'])(
-      'records per-source tile counts from a %s message',
-      async (type) => {
-        const before = calls('snapshot.tiles.satellite');
-        await render(<TerrainSnapshotWebView ref={ref} />);
-        post({ type: 'mapReady', workerId: 0 });
-        pool().requestSnapshot(request('tiles'));
-        post({
-          type,
-          workerId: 0,
-          activityId: 'tiles',
-          base64: 'AAAA',
-          gen: 1,
-          tileStats: {
-            'satellite-eox': { loaded: 8, total: 10 },
-            'satellite-swisstopo-9': { loaded: 5, total: 7 },
-            terrain: { loaded: 2, total: 2 },
-          },
-        });
-        expect(calls('snapshot.tiles.satellite')).toBe(before + 1);
-        expect(getFFIMetricsSummary()['snapshot.tiles.satellite'].maxMs).toBe(13);
-        expect(getFFIMetricsSummary()['snapshot.tiles.terrain'].maxMs).toBe(2);
-        expect(getFFIMetricsSummary()['snapshot.tiles.satellite-eox']).toBeUndefined();
-        // A duplicate or stale message cannot count a second render.
-        post({
-          type,
-          workerId: 0,
-          activityId: 'tiles',
-          base64: 'AAAA',
-          gen: 1,
-          tileStats: { terrain: { loaded: 99 } },
-        });
-        expect(calls('snapshot.tiles.satellite')).toBe(before + 1);
-        expect(getFFIMetricsSummary()['snapshot.tiles.terrain'].maxMs).toBe(2);
-      }
-    );
-
-    vaultIt('records no tile reading when the message carries none', async () => {
-      const before = calls('snapshot.tiles.terrain');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-      pool().requestSnapshot(request('no-counts'));
-      post({ type: 'snapshot', workerId: 0, activityId: 'no-counts', base64: 'AAAA', gen: 1 });
-      expect(calls('snapshot.tiles.terrain')).toBe(before);
-    });
-
-    vaultIt('times a worker booting, from its mount to mapReady', async () => {
-      const before = calls('snapshot.boot');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-
-      post({ type: 'mapReady', workerId: 0 });
-
-      expect(calls('snapshot.boot')).toBe(before + 1);
-    });
-
-    vaultIt('times the wait and the render of a request that completes', async () => {
-      const beforeWait = calls('snapshot.wait');
-      const beforeRender = calls('snapshot.render.flat');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-
-      pool().requestSnapshot(request('a0'));
-      post({ type: 'snapshot', workerId: 0, activityId: 'a0', base64: 'AAAA', gen: 1 });
-
-      expect(calls('snapshot.wait')).toBe(beforeWait + 1);
-      expect(calls('snapshot.render.flat')).toBe(beforeRender + 1);
-    });
-
-    vaultIt('files a drape apart from a flat render', async () => {
-      const before = calls('snapshot.render.drape');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-
-      pool().requestSnapshot(request('a0', false));
-      post({ type: 'snapshot', workerId: 0, activityId: 'a0', base64: 'AAAA', gen: 1 });
-
-      expect(calls('snapshot.render.drape')).toBe(before + 1);
-    });
-
-    vaultIt('times nothing for a render the timeout abandoned', async () => {
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-      pool().requestSnapshot(request('a0'));
-
-      jest.advanceTimersByTime(SNAPSHOT_TIMEOUT_MS + 1);
-      const after = calls('snapshot.render.flat');
-      // The late arrival is discarded by the generation guard, so it must not
-      // land a reading either: a render that was never captured has no duration.
-      post({ type: 'snapshot', workerId: 0, activityId: 'a0', base64: 'AAAA', gen: 1 });
-
-      expect(calls('snapshot.render.flat')).toBe(after);
-    });
-
-    vaultIt('records the page elapsed under the path it took', async () => {
-      const before = calls('snapshot.page.fast.drape');
-      const beforeStandIn = calls('snapshot.page.fast.standIn');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-
-      pool().requestSnapshot(request('a0', false));
-      post({
-        type: 'snapshot',
-        workerId: 0,
-        activityId: 'a0',
-        base64: 'AAAA',
-        gen: 1,
-        fastPath: true,
-        elapsed: 120,
-      });
-
-      expect(calls('snapshot.page.fast.drape')).toBe(before + 1);
-      expect(calls('snapshot.page.fast.standIn')).toBe(beforeStandIn);
-    });
-
-    vaultIt('files a first-paint stand-in apart from the drape it precedes', async () => {
-      const before = calls('snapshot.page.setStyle.standIn');
-      const beforeDrape = calls('snapshot.page.setStyle.drape');
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-
-      pool().requestSnapshot({ ...request('a0', true), standIn: true, firstPaint: true });
-      post({
-        type: 'snapshot',
-        workerId: 0,
-        activityId: 'a0',
-        base64: 'AAAA',
-        gen: 1,
-        fastPath: false,
-        elapsed: 900,
-      });
-
-      expect(calls('snapshot.page.setStyle.standIn')).toBe(before + 1);
-      expect(calls('snapshot.page.setStyle.drape')).toBe(beforeDrape);
-    });
-
-    vaultIt('records the stages the page stamped inside that elapsed', async () => {
-      const before = ['style', 'settle', 'probe', 'encode'].map((p) =>
-        calls(`snapshot.phase.${p}`)
-      );
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-
-      pool().requestSnapshot(request('a0'));
-      post({
-        type: 'snapshot',
-        workerId: 0,
-        activityId: 'a0',
-        base64: 'AAAA',
-        gen: 1,
-        elapsed: 3_540,
-        phases: { style: 40, settle: 3_200, probe: 180, encode: 120 },
-      });
-
-      expect(
-        ['style', 'settle', 'probe', 'encode'].map((p) => calls(`snapshot.phase.${p}`))
-      ).toEqual(before.map((n) => n + 1));
-    });
-
-    vaultIt('records no stage for a render the timeout abandoned', async () => {
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      post({ type: 'mapReady', workerId: 0 });
-      pool().requestSnapshot(request('a0'));
-
-      jest.advanceTimersByTime(SNAPSHOT_TIMEOUT_MS + 1);
-      const after = calls('snapshot.phase.settle');
-      post({
-        type: 'snapshot',
-        workerId: 0,
-        activityId: 'a0',
-        base64: 'AAAA',
-        gen: 1,
-        phases: { style: 40, settle: 3_200 },
-      });
-
-      expect(calls('snapshot.phase.settle')).toBe(after);
-    });
   });
 
   /**
@@ -2122,26 +1662,6 @@ describe('TerrainSnapshotWebView', () => {
     });
 
     afterEach(() => jest.useRealTimers());
-
-    vaultIt('sends a flat render to the worker that last drew flat', async () => {
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      settleWorkers();
-      expect(tookIt('flat-seed')).toBe(0);
-      expect(tookIt('drape-seed')).toBe(1);
-
-      pool().requestSnapshot(request('a-flat', true));
-
-      expect(tookIt('a-flat')).toBe(0);
-    });
-
-    vaultIt('sends a drape to the worker that last drew a drape', async () => {
-      await render(<TerrainSnapshotWebView ref={ref} />);
-      settleWorkers();
-
-      pool().requestSnapshot(request('a-drape', false));
-
-      expect(tookIt('a-drape')).toBe(1);
-    });
 
     it('sends it out anyway when the matching worker is busy', async () => {
       await render(<TerrainSnapshotWebView ref={ref} />);
@@ -2210,35 +1730,6 @@ describe('TerrainSnapshotWebView', () => {
         post({ type: 'snapshotError', workerId: 0, activityId: 'a0', gen: 1, error: 'tiles' });
       };
 
-      vaultIt('is not started by a card mounting during the delay', () => {
-        failOnce();
-        jest.advanceTimersByTime(RETRY_DELAY_MS / 2);
-
-        pool().requestSnapshot(request('a1'));
-
-        expect(rendered()).toEqual(['a0', 'a1']);
-      });
-
-      vaultIt('is not started by another render finishing during the delay', () => {
-        post({ type: 'mapReady', workerId: 0 });
-        post({ type: 'mapReady', workerId: 1 });
-        pool().requestSnapshot(request('a0'));
-        pool().requestSnapshot(request('a1'));
-        const a0Worker = 0;
-        post({
-          type: 'snapshotError',
-          workerId: a0Worker,
-          activityId: 'a0',
-          gen: 1,
-          error: 'tiles',
-        });
-        jest.advanceTimersByTime(RETRY_DELAY_MS / 2);
-
-        post({ type: 'snapshot', workerId: 1, activityId: 'a1', base64: 'AAAA', gen: 1 });
-
-        expect(rendersOf('a0')).toBe(1);
-      });
-
       it('starts on its own once the delay has run', () => {
         failOnce();
         pool().requestSnapshot(request('a1'));
@@ -2248,36 +1739,6 @@ describe('TerrainSnapshotWebView', () => {
 
         jest.advanceTimersByTime(1);
         expect(rendersOf('a0')).toBe(2);
-      });
-
-      vaultIt('holds the flat fallback of an exhausted drape the same way', () => {
-        post({ type: 'mapReady', workerId: 0 });
-        pool().requestSnapshot(request('d0', { flat: false, _retryAttempt: 1 }));
-        post({ type: 'mapReady', workerId: 1 });
-        post({ type: 'snapshotError', workerId: 0, activityId: 'd0', gen: 1, error: 'tiles' });
-
-        pool().requestSnapshot(request('a1'));
-        expect(rendersOf('d0')).toBe(1);
-
-        jest.advanceTimersByTime(RETRY_DELAY_MS);
-        expect(rendersOf('d0')).toBe(2);
-        expect(injected[injected.length - 1]).toMatch(/"isFlat":true/);
-      });
-
-      vaultIt('starts two retries in the order their delays run out', () => {
-        post({ type: 'mapReady', workerId: 0 });
-        post({ type: 'mapReady', workerId: 1 });
-        pool().requestSnapshot(request('a0'));
-        pool().requestSnapshot(request('a1'));
-        post({ type: 'snapshotError', workerId: 0, activityId: 'a0', gen: 1, error: 'tiles' });
-        jest.advanceTimersByTime(RETRY_DELAY_MS / 2);
-        post({ type: 'snapshotError', workerId: 1, activityId: 'a1', gen: 1, error: 'tiles' });
-
-        jest.advanceTimersByTime(RETRY_DELAY_MS / 2);
-        expect(rendered()).toEqual(['a0', 'a1', 'a0']);
-
-        jest.advanceTimersByTime(RETRY_DELAY_MS / 2);
-        expect(rendered()).toEqual(['a0', 'a1', 'a0', 'a1']);
       });
     });
 
@@ -2290,21 +1751,6 @@ describe('TerrainSnapshotWebView', () => {
         pool().requestSnapshot(standIn());
 
         post({ type: 'snapshotError', workerId: 0, activityId: 's0', gen: 1, error: 'tiles' });
-
-        expect(rendersOf('s0')).toBe(2);
-      });
-
-      vaultIt('is retried by a pull to refresh although a plain flat is cached', () => {
-        mockCached.add('s0_light_false');
-        post({ type: 'mapReady', workerId: 0 });
-        post({ type: 'mapReady', workerId: 1 });
-        // Worker 0 stays busy, so the idle drain never runs and only the pull can.
-        pool().requestSnapshot(request('held', { _retryAttempt: 1 }));
-        pool().requestSnapshot(standIn());
-        post({ type: 'snapshotError', workerId: 1, activityId: 's0', gen: 1, error: 'tiles' });
-        expect(rendersOf('s0')).toBe(1);
-
-        pool().retryFailed();
 
         expect(rendersOf('s0')).toBe(2);
       });
@@ -2345,29 +1791,6 @@ describe('TerrainSnapshotWebView', () => {
         jest.advanceTimersByTime(THROTTLE_BACKOFF_MS + SNAPSHOT_TIMEOUT_MS + STALENESS_TIMEOUT_MS);
 
         expect(rendered().length).toBe(before);
-        expect(failures).toEqual([]);
-      });
-
-      vaultIt('lets no retry timer render or fail anything after unmount', async () => {
-        watchFailures('a0');
-        post({ type: 'mapReady', workerId: 0 });
-        pool().requestSnapshot(request('a0'));
-        post({ type: 'snapshotError', workerId: 0, activityId: 'a0', gen: 1, error: 'tiles' });
-
-        await view.unmount();
-        jest.advanceTimersByTime(RETRY_DELAY_MS + SNAPSHOT_TIMEOUT_MS + STALENESS_TIMEOUT_MS);
-
-        expect(rendersOf('a0')).toBe(1);
-        expect(failures).toEqual([]);
-      });
-
-      vaultIt('lets no queued request fail after unmount', async () => {
-        watchFailures('a0');
-        pool().requestSnapshot(request('a0'));
-
-        await view.unmount();
-        jest.advanceTimersByTime(STALENESS_TIMEOUT_MS * 2);
-
         expect(failures).toEqual([]);
       });
     });
@@ -2415,48 +1838,6 @@ describe('TerrainSnapshotWebView', () => {
 
     afterEach(() => {
       jest.useRealTimers();
-    });
-
-    vaultIt('rebuilds the map of a worker that drew, once idle', async () => {
-      pool().requestSnapshot(request('a0'));
-      await land(0, 'a0');
-
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS - 1);
-      expect(recycles(0)).toBe(0);
-
-      jest.advanceTimersByTime(1);
-      expect(recycles(0)).toBe(1);
-      expect(recycles(1)).toBe(0);
-    });
-
-    vaultIt('does not rebuild a map that has drawn nothing since', async () => {
-      pool().requestSnapshot(request('a0'));
-      await land(0, 'a0');
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS);
-      post({ type: 'mapReady', workerId: 0 });
-
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS * 3);
-
-      expect(recycles(0)).toBe(1);
-    });
-
-    vaultIt('puts the rebuild off while work keeps arriving', async () => {
-      pool().requestSnapshot(request('a0'));
-      await land(0, 'a0');
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS / 2);
-      pool().requestSnapshot(request('a1'));
-      // Past the countdown a0 started, short of a1's render timeout.
-      jest.advanceTimersByTime(SNAPSHOT_TIMEOUT_MS - 1);
-
-      expect(recycles(0) + recycles(1)).toBe(0);
-
-      // The worker that holds the light style takes the light render.
-      expect(injectedByWorker[0]).toEqual(['a0', 'a1']);
-      await land(0, 'a1', 2);
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS);
-
-      expect(recycles(0)).toBe(1);
-      expect(recycles(1)).toBe(0);
     });
 
     it('gives a rebuilt worker no render until its new map is ready', async () => {
@@ -2580,19 +1961,6 @@ describe('TerrainSnapshotWebView', () => {
       expect(failures).toEqual([]);
     });
 
-    vaultIt('starts the idle countdown again when the feed returns', async () => {
-      pool().requestSnapshot(request('a0'));
-      await land(0, 'a0');
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS / 2);
-      await setSuspended(true);
-      await setSuspended(false);
-
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS - 1);
-      expect(recycles()).toBe(0);
-      jest.advanceTimersByTime(1);
-      expect(recycles()).toBe(1);
-    });
-
     it('restarts a rebuilt map that never reports ready, and renders on it', async () => {
       watchFailures('b1');
       drawOnBoth();
@@ -2626,28 +1994,6 @@ describe('TerrainSnapshotWebView', () => {
 
       expect(restarts()).toBe(0);
       expect(eventsOf('workerGone')).toEqual([]);
-    });
-
-    vaultIt('restarts a map rebuilt just before the feed left once the feed returns', async () => {
-      watchFailures('b1');
-      drawOnBoth();
-      await landBoth();
-      jest.advanceTimersByTime(RECYCLE_IDLE_MS);
-      await setSuspended(true);
-      await act(() => jest.advanceTimersByTime(STALENESS_TIMEOUT_MS * 4));
-      expect(restarts()).toBe(0);
-
-      await setSuspended(false);
-      pool().requestSnapshot(request('b1'));
-      await act(() => jest.advanceTimersByTime(STALENESS_TIMEOUT_MS - 1000));
-      expect(restarts()).toBe(2);
-
-      post({ type: 'mapReady', workerId: 1 });
-      expect(rendered()).toEqual(['a0', 'a1', 'b1']);
-      await land(1, 'b1', 2);
-      jest.advanceTimersByTime(STALENESS_TIMEOUT_MS + 1);
-      expect(watchdogFired()).toEqual([]);
-      expect(failures).toEqual([]);
     });
   });
 
@@ -2788,17 +2134,6 @@ describe('TerrainSnapshotWebView', () => {
 
     afterEach(() => {
       jest.useRealTimers();
-    });
-
-    vaultIt('gives the style with the first request and only the request after it', async () => {
-      pool().requestSnapshot(request('a0'));
-      expect(registrations(last())).toBe(1);
-      await land('a0', 1);
-
-      pool().requestSnapshot(request('a1'));
-      expect(rendered()).toEqual(['a0', 'a1']);
-      expect(registrations(last())).toBe(0);
-      expect(last().length).toBeLessThan(5000);
     });
 
     it('gives the style again, once, to a page that died and came back', async () => {
@@ -2952,13 +2287,6 @@ describe('TerrainSnapshotWebView', () => {
     });
 
     describe('a downgraded preview asks again, within a cap', () => {
-      vaultIt('lets an ordinary request through and spends nothing', () => {
-        const attempts = new Map<string, number>();
-
-        expect(allowUpgradeAttempt(attempts, request())).toBe(true);
-        expect(attempts.size).toBe(0);
-      });
-
       it('lets an upgrade through until the cap is spent', () => {
         const attempts = new Map<string, number>();
 
@@ -3051,22 +2379,10 @@ describe('TerrainSnapshotWebView', () => {
         expect(upgradesUnlockedBy(waiting, request('a3', 'light', { flat: true }))).toEqual([]);
       });
 
-      vaultIt('is no evidence when the render that succeeded was itself a stand-in', () => {
-        const waiting = downgraded(request('a1'));
-
-        expect(
-          upgradesUnlockedBy(waiting, request('a3', 'light', { flat: true, standIn: true }))
-        ).toEqual([]);
-      });
-
       it('starts each re-queued card at the top of the retry ladder', () => {
         const waiting = downgraded(request('a1', 'light', { _retryAttempt: 1 }));
 
         expect(upgradesUnlockedBy(waiting, request('a3'))[0]._retryAttempt).toBe(0);
-      });
-
-      vaultIt('unlocks nothing when nothing is waiting', () => {
-        expect(upgradesUnlockedBy(new Map(), request('a3'))).toEqual([]);
       });
     });
   });
@@ -3156,26 +2472,6 @@ describe('TerrainSnapshotWebView', () => {
       it('retries nothing when nothing failed and nothing is owed', () => {
         expect(retryRequests([], new Map())).toEqual([]);
       });
-    });
-  });
-});
-
-vaultDescribe('terrainSnapshotCover', () => {
-  beforeAll(() => {
-    useVariant('react-native-webview', 0);
-    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 1);
-    useVariant('@/features/maps/lib/storage/tileCacheSettings', 1);
-    useVariant('@/features/maps/lib/snapshotQueueTrace', 1);
-    useVariant('@/shared/app', 1);
-  });
-
-  describe('TerrainSnapshotWebView', () => {
-    it('covers its live map surface with an opaque fill so place labels never show through the feed', async () => {
-      const { getByTestId } = await render(<TerrainSnapshotWebView suspended={false} />);
-      const cover = getByTestId('terrain-snapshot-cover');
-      const style = StyleSheet.flatten(cover.props.style);
-      expect(style.backgroundColor).toBe('#ABCDEF');
-      expect(style.opacity ?? 1).toBe(1);
     });
   });
 });

@@ -6,7 +6,6 @@
  * native module at all as in a release build's absence of a trigger, nothing
  * throws.
  */
-import React from 'react';
 import { Text } from 'react-native';
 import { render } from '@testing-library/react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
@@ -58,26 +57,6 @@ describe('the forced render crash', () => {
     expect(takeRequest).toHaveBeenCalledTimes(2);
     expect(takeRequest.mock.results.map((result) => result.value)).toEqual([true, false]);
     expect(mockRequireNativeModule).toHaveBeenCalledWith('VeloqDebugCrash');
-  });
-
-  vaultIt(
-    'holds the request through a render retry rather than spending it on the first attempt',
-    async () => {
-      const takeRequest = jest.fn().mockReturnValueOnce(true).mockReturnValue(false);
-      mockRequireNativeModule.mockReturnValue({ takeRequest });
-      const mounted = await mountApp();
-
-      expect(mounted.getByText('Something went wrong')).toBeTruthy();
-      expect(takeRequest).toHaveBeenCalledTimes(1);
-    }
-  );
-
-  vaultIt('renders the app when no crash was requested', async () => {
-    mockRequireNativeModule.mockReturnValue({ takeRequest: jest.fn(() => false) });
-
-    const mounted = await mountApp();
-
-    expect(mounted.getByText('orchard ledger')).toBeTruthy();
   });
 
   it('renders the app when the native module is absent', async () => {

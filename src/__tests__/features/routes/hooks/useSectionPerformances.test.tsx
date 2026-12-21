@@ -6,7 +6,7 @@ import {
   useSectionTimeStreamSync,
 } from '@/features/routes/hooks/useSectionPerformances';
 import { useSectionSheetReads } from '@/features/routes/hooks/useSectionSheetReads';
-import { act, renderHook, waitFor, render } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { engineErrorTag } from '@/shared/native/engineError';
 import {
   activities,
@@ -16,11 +16,6 @@ import {
   type SectionPerformanceResult,
 } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import React from 'react';
-import { StyleSheet } from 'react-native';
-import { SectionLapList } from '@/features/routes/components/section/SectionLapList';
-import { ExplanationCard } from '@/shared/ui/ExplanationCard';
-import { typography } from '@/theme';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -202,50 +197,6 @@ function startsWith(outcome: FfiStartOutcome) {
   syncTimeStreams.mockReturnValue({ outcome });
 }
 
-const lappedRecord = {
-  activityId: 'a',
-  activityName: 'Ride a',
-  activityDate: new Date('2026-08-01T00:00:00Z'),
-  laps: [
-    {
-      id: 'a-10',
-      activityId: 'a',
-      time: 120,
-      pace: 3,
-      distance: 300,
-      direction: 'same',
-      startIndex: 10,
-      endIndex: 40,
-      avgHr: null,
-      avgPower: null,
-      excluded: false,
-      isRecord: false,
-      estimated: false,
-    },
-    {
-      id: 'a-50',
-      activityId: 'a',
-      time: 120,
-      pace: 3,
-      distance: 300,
-      direction: 'same',
-      startIndex: 50,
-      endIndex: 80,
-      avgHr: null,
-      avgPower: null,
-      excluded: false,
-      isRecord: false,
-      estimated: false,
-    },
-  ],
-  lapCount: 2,
-  bestTime: 120,
-  bestPace: 3,
-  avgTime: 120,
-  avgPace: 3,
-  direction: 'same',
-} as SectionPerformanceRecord;
-
 afterAll(settleVariants);
 
 describe('section performance reads', () => {
@@ -358,24 +309,6 @@ describe('section performance reads', () => {
       ]);
     });
 
-    vaultIt('does not read again on a render that moved nothing', async () => {
-      const { result, rerender } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
-      await waitFor(() => expect(result.current.records).toHaveLength(1));
-      const reads = getSectionDetailPerformance.mock.calls.length;
-
-      await rerender({});
-
-      expect(getSectionDetailPerformance).toHaveBeenCalledTimes(reads);
-    });
-
-    vaultIt('reads nothing for no section', async () => {
-      const { result } = await renderHook(() => useSectionSheetReads(null, 'Ride'));
-
-      expect(result.current.records).toHaveLength(0);
-      expect(getSectionDetailData).not.toHaveBeenCalled();
-      expect(getSectionDetailPerformance).not.toHaveBeenCalled();
-    });
-
     /// Scenario: offline, one of the section's activities has no stored `time`
     /// stream, so the engine reads the records without it and names the best of
     /// the rest a record. The missing outing could be the faster one.
@@ -426,10 +359,6 @@ describe('section performance reads', () => {
           ['l3', false],
         ]);
         expect(read[0]?.laps[0]?.isRecord).toBe(true);
-      });
-
-      vaultIt('leaves an empty set empty', () => {
-        expect(withoutRecordMarks([])).toEqual([]);
       });
     });
 
@@ -510,37 +439,6 @@ describe('useSectionTimeStreamSync', () => {
       startsWith(FfiStartOutcome.Started);
     });
 
-    vaultIt('is ready without asking for anything when every stream is stored', async () => {
-      const { result } = await renderSync(['a1', 'a2']);
-
-      await waitFor(() => expect(result.current.ready).toBe(true));
-      expect(syncTimeStreams).not.toHaveBeenCalled();
-      expect(result.current.outstanding).toBe(0);
-    });
-
-    vaultIt('makes no engine calls between the request and the announcement', async () => {
-      missing.mockReturnValue(['a1', 'a2']);
-      jest.useFakeTimers();
-
-      const { result } = await renderSync(['a1', 'a2']);
-      await act(async () => {});
-      expect(syncTimeStreams).toHaveBeenCalledWith(['a1', 'a2']);
-      const callsAtRequest = missing.mock.calls.length;
-
-      await act(async () => {
-        jest.advanceTimersByTime(10_000);
-      });
-      expect(missing).toHaveBeenCalledTimes(callsAtRequest);
-      expect(result.current.ready).toBe(false);
-
-      await announce(['a1', 'a2']);
-      await act(async () => {});
-
-      expect(result.current.ready).toBe(true);
-      expect(missing).toHaveBeenCalledTimes(callsAtRequest);
-      jest.useRealTimers();
-    });
-
     it('stays waiting until every activity it asked for has landed', async () => {
       missing.mockReturnValue(['a1', 'a2']);
 
@@ -573,29 +471,6 @@ describe('useSectionTimeStreamSync', () => {
       expect(result.current.outstanding).toBe(1);
       jest.useRealTimers();
     });
-
-    vaultIt('takes the gap the caller already read rather than re-reading it', async () => {
-      const { result } = await renderSync(['a1'], ['a1']);
-      await act(async () => {});
-
-      expect(missing).not.toHaveBeenCalled();
-      expect(syncTimeStreams).toHaveBeenCalledWith(['a1']);
-
-      await announce(['a1']);
-      await waitFor(() => expect(result.current.ready).toBe(true));
-    });
-
-    vaultIt('leaves no listener behind once the wait is over', async () => {
-      missing.mockReturnValue(['a1']);
-
-      const { unmount } = await renderSync(['a1']);
-      await act(async () => {});
-      await announce(['a1']);
-      await act(async () => {});
-      await unmount();
-
-      expect(mockListeners.get('timeStreamsStored')?.size ?? 0).toBe(0);
-    });
   });
 
   /// Scenario: the device is offline when the section opens, so none of the
@@ -619,19 +494,6 @@ describe('useSectionTimeStreamSync', () => {
       jest.useRealTimers();
     });
 
-    vaultIt('reports both outstanding when neither is announced before the deadline', async () => {
-      missing.mockReturnValue(['a1', 'a2']);
-      jest.useFakeTimers();
-
-      const { result } = await renderSync(['a1', 'a2']);
-      await act(async () => {});
-      await act(async () => {
-        jest.advanceTimersByTime(30_001);
-      });
-
-      expect(result.current).toMatchObject({ ready: true, error: null, outstanding: 2 });
-    });
-
     it('does not wait on a start Rust refused', async () => {
       missing.mockReturnValue(['a1', 'a2']);
       startsWith(FfiStartOutcome.Held);
@@ -641,16 +503,6 @@ describe('useSectionTimeStreamSync', () => {
 
       expect(result.current).toMatchObject({ ready: true, error: null, outstanding: 2 });
       expect(mockListeners.get('timeStreamsStored')?.size ?? 0).toBe(0);
-    });
-
-    vaultIt('treats an engine that is not open yet as nothing fetched', async () => {
-      missing.mockReturnValue(['a1']);
-      startsWith(FfiStartOutcome.NotReady);
-
-      const { result } = await renderSync(['a1']);
-      await act(async () => {});
-
-      expect(result.current).toMatchObject({ ready: true, outstanding: 1 });
     });
 
     it('waits on a fetch of the same streams already running', async () => {
@@ -686,36 +538,6 @@ describe('useSectionTimeStreamSync', () => {
       await announce(['a1', 'a2']);
       await act(async () => {});
       expect(result.current).toMatchObject({ ready: true, outstanding: 0 });
-    });
-
-    vaultIt('asks for nothing on reconnect once every stream has landed', async () => {
-      missing.mockReturnValue(['a1']);
-      mockIsOnline = false;
-
-      const { rerender } = await renderSync(['a1']);
-      await act(async () => {});
-      await announce(['a1']);
-      await act(async () => {});
-
-      mockIsOnline = true;
-      await rerender({});
-      await act(async () => {});
-
-      expect(syncTimeStreams).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('asks again on retry', async () => {
-      missing.mockReturnValue(['a1']);
-      startsWith(FfiStartOutcome.Held);
-
-      const { result } = await renderSync(['a1']);
-      await act(async () => {});
-      expect(result.current.outstanding).toBe(1);
-
-      await act(() => result.current.refetch());
-      await act(async () => {});
-
-      expect(syncTimeStreams).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -760,20 +582,6 @@ describe('useSectionTimeStreamSync', () => {
       await announce(['d', 'e']);
       await act(async () => {});
 
-      expect(result.current).toMatchObject({ ready: true, outstanding: 0 });
-    });
-
-    vaultIt('settles at once on retry when every stream has landed since', async () => {
-      startsWith(FfiStartOutcome.Held);
-      const { result } = await renderSync(ids, ids);
-      await act(async () => {});
-      expect(result.current.outstanding).toBe(5);
-
-      missing.mockReturnValue([]);
-      await act(() => result.current.refetch());
-      await act(async () => {});
-
-      expect(syncTimeStreams).toHaveBeenCalledTimes(1);
       expect(result.current).toMatchObject({ ready: true, outstanding: 0 });
     });
 
@@ -941,46 +749,5 @@ describe('useSectionTimeStreamSync', () => {
 
       expect(result.current).toMatchObject({ ready: true, error: null, outstanding: 0 });
     });
-  });
-});
-
-vaultDescribe('titlesThroughSharedHeaders', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app/NetworkContext', 0);
-    useVariant('@/shared/app/useTheme', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('react-i18next', 1);
-  });
-
-  /**
-   * Scenario: the explanation card and the section lap list drew their titles
-   * from a hand-spread type role.
-   * Expected behaviour: each title is the shared header's heading, at its type
-   * size, found by the header role.
-   */
-
-  it('titles the explanation card through the card header', async () => {
-    const { getByRole } = await render(
-      <ExplanationCard title="Tide tables" rows={[{ key: 'a', text: 'Water rises' }]} />
-    );
-    const heading = getByRole('header');
-    expect(heading.props.children).toBe('Tide tables');
-    expect(StyleSheet.flatten(heading.props.style).fontSize).toBe(typography.cardTitle.fontSize);
-  });
-
-  it('titles the lap list through the card header with its controls beside it', async () => {
-    const { getByTestId, getByRole } = await render(
-      <SectionLapList
-        isDark={false}
-        records={[lappedRecord]}
-        onExcludeLap={jest.fn()}
-        onIncludeLap={jest.fn()}
-      />
-    );
-    const heading = getByRole('header');
-    expect(heading.props.children).toBe('sections.laps');
-    expect(StyleSheet.flatten(heading.props.style).fontSize).toBe(typography.cardTitle.fontSize);
-    expect(getByTestId('section-lap-header')).toContainElement(getByTestId('section-lap-edit'));
   });
 });

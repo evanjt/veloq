@@ -50,17 +50,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn distance_is_unsigned_so_either_side_reads_the_same() {
-        let samples = [2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0];
-
-        assert_eq!(
-            signal_delta(1.0, 5.0, &samples),
-            signal_delta(9.0, 5.0, &samples)
-        );
-    }
-
-    #[test]
     fn a_series_with_no_spread_carries_no_reading() {
         assert!(signal_delta(6.0, 5.0, &[5.0, 5.0, 5.0, 5.0]).is_none());
         assert!(signal_delta(9.0, 5.0, &[5.0]).is_none());

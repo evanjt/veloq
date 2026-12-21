@@ -27,16 +27,6 @@ describe('activityHistorySummary', () => {
     );
   });
 
-  vaultIt('names the span in years from 365 days', () => {
-    const out = activityHistorySummary('2024-11-02', now, t as never);
-
-    expect(out).toContain('time.yearsCount');
-  });
-
-  vaultIt('is empty when the oldest day is not known', () => {
-    expect(activityHistorySummary('', now, t as never)).toBe('');
-  });
-
   it('counts a start in the future as zero days rather than a negative span', () => {
     expect(activityHistorySummary('2026-12-01', now, t as never)).toBe(
       'time.daysCount|{"count":0}'

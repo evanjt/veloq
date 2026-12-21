@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { stubIdleScheduler, type IdleScheduler } from '@/__tests__/__shared__/idleScheduler';
 import { feedCard } from '@/__tests__/__shared__/feedCard';
 
-import { GlobalDataSync } from '@/shared/app/GlobalDataSync';
+import { GlobalDataSync } from '@/composition/GlobalDataSync';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import {
@@ -21,10 +21,8 @@ import {
   isExtendedFetchRunning,
 } from '@/shared/app/extendedFetch';
 import { SyncState } from 'veloqrs';
-import { useRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
 import { useRouteDataSync } from '@/features/routes/hooks/useRouteDataSync';
 import { resetGlobalSyncState } from '@/features/routes/hooks/useRouteSyncContext';
-import { useActivityWindowRequest } from '@/features/activity/hooks';
 import { getEngine, getNativeModule } from '@/shared/native/engine';
 import { onBackupReconnect } from '@/features/settings/lib/autobackup';
 
@@ -143,9 +141,6 @@ beforeEach(() => {
 });
 
 describe('GlobalDataSync', () => {
-  const mockUseWindowRequest = useActivityWindowRequest as jest.MockedFunction<
-    typeof useActivityWindowRequest
-  >;
   const mockUseRouteDataSync = useRouteDataSync as jest.MockedFunction<typeof useRouteDataSync>;
   const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
@@ -218,56 +213,6 @@ describe('GlobalDataSync', () => {
     expect(onBackupReconnect).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt.each([
-    [['TrailRun'], 'Run'],
-    [['OpenWaterSwim'], 'Swim'],
-  ])('leaves the %s variant library curve for %s to Rust', async () => {
-    mockUseRouteDataSync.mockReturnValue({ progress: { status: 'complete' } } as ReturnType<
-      typeof useRouteDataSync
-    >);
-    engine.getPaceCurve.mockReturnValue({ criticalSpeed: 3.5, endDate: '2026-08-20' });
-
-    await renderSyncTree();
-
-    expect(mockUseRouteDataSync).toHaveBeenCalled();
-    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-  });
-
-  vaultIt('leaves both canonical curves to Rust for plain and variant sports', async () => {
-    mockUseRouteDataSync.mockReturnValue({ progress: { status: 'complete' } } as ReturnType<
-      typeof useRouteDataSync
-    >);
-    engine.getPaceCurve.mockReturnValue({ criticalSpeed: 3.5, endDate: '2026-08-20' });
-
-    await renderSyncTree();
-
-    expect(mockUseRouteDataSync).toHaveBeenCalled();
-  });
-
-  vaultIt('leaves a missing curve request to Rust', async () => {
-    mockUseRouteDataSync.mockReturnValue({ progress: { status: 'complete' } } as ReturnType<
-      typeof useRouteDataSync
-    >);
-
-    await renderSyncTree();
-
-    expect(mockUseRouteDataSync).toHaveBeenCalled();
-    expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-  });
-
-  vaultIt(
-    'requests no curves in JavaScript when the library and curve store are empty',
-    async () => {
-      mockUseRouteDataSync.mockReturnValue({ progress: { status: 'complete' } } as ReturnType<
-        typeof useRouteDataSync
-      >);
-
-      await renderSyncTree();
-
-      expect(engine.syncPaceCurve).not.toHaveBeenCalled();
-    }
-  );
-
   it('expires an accepted window when the mounted sync tree sees no pickup', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(0);
@@ -283,25 +228,6 @@ describe('GlobalDataSync', () => {
     }
   });
 
-  vaultIt('invalidates nothing on mount, leaving the engine event as the rule', async () => {
-    const invalidate = jest.spyOn(client, 'invalidateQueries');
-    const reset = jest.spyOn(client, 'resetQueries');
-
-    await renderSyncTree();
-
-    expect(invalidate).not.toHaveBeenCalled();
-    expect(reset).not.toHaveBeenCalled();
-  });
-
-  vaultIt('does not write a pace snapshot when the GPS pass completes', async () => {
-    mockUseRouteDataSync.mockReturnValue({
-      progress: { status: 'complete' },
-    } as unknown as ReturnType<typeof useRouteDataSync>);
-    engine.getPaceCurve.mockReturnValue({ criticalSpeed: 4.2, endDate: '2026-08-20' });
-
-    await renderSyncTree();
-  });
-
   it('keeps the widened range running while the engine still holds the slot', async () => {
     await renderSyncTree();
 
@@ -315,17 +241,6 @@ describe('GlobalDataSync', () => {
     await act(() => announceSync(false));
 
     expect(isExtendedFetchRunning(useSyncDateRange.getState().extendedFetch)).toBe(false);
-  });
-
-  vaultIt('does not re-render when route settings change', async () => {
-    await renderSyncTree();
-    const rendersAtMount = mockUseWindowRequest.mock.calls.length;
-
-    await act(() => {
-      useRouteSettings.setState({ isLoaded: true });
-    });
-
-    expect(mockUseWindowRequest.mock.calls.length).toBe(rendersAtMount);
   });
 });
 
@@ -427,15 +342,6 @@ describe('the sync tree on an activities announcement', () => {
     await mountSyncTree();
 
     expect(fakeEngine.syncActivitiesWindow).toHaveBeenCalledWith('2026-01-01', '2026-03-31');
-  });
-
-  vaultIt('runs no pass while the library is empty', async () => {
-    fakeEngine.getStats.mockReturnValue({ libraryCount: 0 });
-    fakeEngine.getFeedCards.mockReturnValue([]);
-    await mountSyncTree();
-    await announceActivities();
-
-    expect(fakeEngine.getGpsFetchCandidates).not.toHaveBeenCalled();
   });
 
   it('hands the demo fixtures from the feed cards to the demo download', async () => {

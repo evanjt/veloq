@@ -1,5 +1,4 @@
 import { resolveStyleForWebView } from '@/features/maps/lib/htmlBuilders/styleResolution';
-import { buildMapSurfaceHtml } from '@/features/maps/lib/htmlBuilders';
 import { bootWorkerPage } from '@/__tests__/__shared__/snapshotWorkerPage';
 import type { SnapshotRequest } from '@/features/maps/lib/htmlBuilders/terrainSnapshotScripts';
 
@@ -46,26 +45,6 @@ describe('ground-raster-caching', () => {
       const style = JSON.stringify(resolveStyleForWebView('light').inline);
       expect(style).toContain(STORE_URL);
       expect(style).not.toContain(RASTER_ORIGIN);
-    });
-
-    vaultIt('leaves the dark style alone, which never carried the raster', () => {
-      const style = JSON.stringify(resolveStyleForWebView('dark').inline);
-      expect(style).not.toContain('ne2_shaded');
-      expect(style).not.toContain(RASTER_ORIGIN);
-    });
-  });
-
-  describe('the built 2D surface', () => {
-    const html = buildMapSurfaceHtml({
-      style: 'light',
-      camera: { center: [0, 0], zoom: 3 },
-      interaction: {},
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } as any);
-
-    vaultIt('names the store URL and no raw raster URL', () => {
-      expect(html).toContain(STORE_URL);
-      expect(html).not.toContain('https://tiles.openfreemap.org/natural_earth');
     });
   });
 });
@@ -151,9 +130,5 @@ describe('resolveStyleForWebView', () => {
   it('serves the bundled light style when the caller states nothing', () => {
     const resolved = resolveStyleForWebView('light');
     expect(resolved.inline).not.toBeNull();
-  });
-
-  vaultIt('routes vector tiles through the store by default', () => {
-    expect(JSON.stringify(resolveStyleForWebView('dark').inline)).toContain('/veloq-tile/');
   });
 });

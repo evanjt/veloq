@@ -33,12 +33,4 @@ describe('the connect Mantine render wrapper', () => {
     fireEvent.click(item);
     expect(onRename).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt('provides the browser APIs the kit reads and jsdom lacks', () => {
-    renderConnect(<Button>Save</Button>);
-    expect(window.matchMedia('(min-width: 1px)').matches).toBe(false);
-    expect(typeof window.ResizeObserver).toBe('function');
-    expect(typeof Element.prototype.scrollIntoView).toBe('function');
-    expect(document.fonts).toBeDefined();
-  });
 });

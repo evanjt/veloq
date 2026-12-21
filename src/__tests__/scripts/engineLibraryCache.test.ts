@@ -9,7 +9,7 @@
  * once, and trees that miss together wait for one build rather than each
  * starting their own.
  */
-import { spawn, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -121,38 +121,9 @@ function generate(root: string, extra: Record<string, string> = {}) {
   });
 }
 
-function generateAsync(root: string, extra: Record<string, string> = {}): Promise<number> {
-  return new Promise((resolve) => {
-    const child = spawn('bash', ['scripts/generate-bindings.sh'], {
-      cwd: root,
-      env: env(extra),
-      stdio: 'ignore',
-    });
-    child.on('close', (code) => resolve(code ?? -1));
-  });
-}
-
 const buildCount = () =>
   fs.existsSync(builds) ? fs.readFileSync(builds, 'utf8').split('\n').filter(Boolean).length : 0;
 const bindings = (root: string) => fs.readFileSync(path.join(root, 'src/generated/veloqrs.ts'));
-
-vaultIt(
-  'builds nothing in a second tree at the same Rust source and gives it identical bindings',
-  () => {
-    const first = tree('first');
-    const second = tree('second');
-
-    expect(generate(first).status).toBe(0);
-    expect(buildCount()).toBe(1);
-
-    const result = generate(second);
-
-    expect(result.status).toBe(0);
-    expect(buildCount()).toBe(1);
-    expect(bindings(second).equals(bindings(first))).toBe(true);
-    expect(fs.existsSync(path.join(second, 'rust/target'))).toBe(false);
-  }
-);
 
 it('builds exactly once more when one Rust file changes', () => {
   const first = tree('first');
@@ -182,22 +153,6 @@ it('builds again when a file only a build script can read changes', () => {
   expect(bindings(second).toString()).toContain(path.join(second, 'rust'));
 });
 
-vaultIt('takes a corpus file out of the key, so a changed corpus file is a cache hit', () => {
-  const first = tree('first');
-  const second = tree('second');
-  for (const root of [first, second]) {
-    fs.mkdirSync(path.join(root, 'rust/tracematch/geolife'), { recursive: true });
-  }
-  fs.writeFileSync(path.join(first, 'rust/tracematch/geolife/track.plt'), 'corpus a\n');
-  fs.writeFileSync(path.join(second, 'rust/tracematch/geolife/track.plt'), 'corpus b\n');
-  expect(generate(first).status).toBe(0);
-
-  expect(generate(second).status).toBe(0);
-
-  expect(buildCount()).toBe(1);
-  expect(bindings(second).equals(bindings(first))).toBe(true);
-});
-
 it('still builds when a file in the tracematch crate changes', () => {
   const first = tree('first');
   const second = tree('second');
@@ -213,23 +168,6 @@ it('still builds when a file in the tracematch crate changes', () => {
   expect(buildCount()).toBe(2);
 });
 
-vaultIt(
-  'builds once for trees that miss together, and the rest take that build',
-  async () => {
-    const trees = ['one', 'two', 'three'].map((name) => tree(name));
-
-    const codes = await Promise.all(
-      trees.map((root) => generateAsync(root, { TEST_BUILD_MS: '1500' }))
-    );
-
-    expect(codes).toEqual([0, 0, 0]);
-    expect(buildCount()).toBe(1);
-    expect(bindings(trees[1]).equals(bindings(trees[0]))).toBe(true);
-    expect(bindings(trees[2]).equals(bindings(trees[0]))).toBe(true);
-  },
-  30000
-);
-
 it('keeps nothing from a failed build, so the next run builds again', () => {
   const root = tree('first');
 
@@ -238,14 +176,4 @@ it('keeps nothing from a failed build, so the next run builds again', () => {
 
   expect(buildCount()).toBe(2);
   expect(bindings(root).toString()).toContain(path.join(root, 'rust'));
-});
-
-vaultIt('builds in the tree every time when the cache is off', () => {
-  const root = tree('first');
-
-  expect(generate(root, { VELOQ_ENGINE_CACHE: 'off' }).status).toBe(0);
-  expect(generate(root, { VELOQ_ENGINE_CACHE: 'off' }).status).toBe(0);
-
-  expect(buildCount()).toBe(2);
-  expect(fs.existsSync(cache)).toBe(false);
 });

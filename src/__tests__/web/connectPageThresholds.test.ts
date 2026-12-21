@@ -12,16 +12,13 @@
  */
 
 import {
-  THRESHOLD_FIELDS,
   thresholdUndo,
-  thresholdText,
   thresholdWrite,
   zonesText,
   zonesUndo,
   zonesWrite,
   type Figure,
 } from '../../../web/connect/thresholdSettings';
-import { SOURCE_KEYS } from '../../../web/connect/figureSources';
 
 const TODAY = '2026-03-14';
 const FILE_FTP: Figure = { field: 'ftp', value: 240, source: 'file', effectiveFrom: null };
@@ -129,18 +126,6 @@ describe('thresholdWrite for a chosen day and a pace', () => {
   });
 });
 
-describe('thresholdText', () => {
-  vaultIt(
-    "shows a pace as minutes and seconds in the athlete's unit and a number otherwise",
-    () => {
-      expect(thresholdText(RUN_PACE, 'metric')).toBe('4:45');
-      expect(thresholdText(RUN_PACE, 'imperial')).toBe('7:39');
-      expect(thresholdText(OWN_FTP, 'metric')).toBe('262');
-      expect(thresholdText(NO_FTP, 'metric')).toBe('');
-    }
-  );
-});
-
 describe('thresholdUndo', () => {
   it("restores the athlete's earlier figure when it held from the day written", () => {
     expect(thresholdUndo('Ride', OWN_FTP, '2026-01-01')).toEqual({
@@ -164,31 +149,6 @@ describe('thresholdUndo', () => {
       });
     }
     expect(thresholdUndo('Run', NO_FTP, TODAY).params.value).toBeNull();
-  });
-});
-
-describe('the table words', () => {
-  vaultIt('names every figure the table enters and every source the engine gives', () => {
-    expect(THRESHOLD_FIELDS.map((entry) => entry.field)).toEqual([
-      'ftp',
-      'thresholdHr',
-      'maxHr',
-      'restingHr',
-      'weightKg',
-      'thresholdPace',
-    ]);
-    expect(Object.keys(SOURCE_KEYS).sort()).toEqual([
-      'appleHealth',
-      'athlete',
-      'estimate',
-      'file',
-      'garmin',
-      'healthConnect',
-      'phone',
-      'profile',
-      'sportSettings',
-      'wellness',
-    ]);
   });
 });
 

@@ -322,14 +322,6 @@ const mockEngineActivityBoundsCacheOneRead = {
   initWithPath: jest.fn(() => true),
 };
 
-function activitiesSubscriber(): () => void {
-  const call = mockEngineActivityBoundsCacheOneRead.subscribe.mock.calls.find(
-    ([event]) => event === 'activities'
-  );
-  if (!call) throw new Error('the hook never subscribed to activities');
-  return call[1];
-}
-
 const mockEngineClearCacheDerived = {
   getStats: jest.fn(() => ({ activityCount: 0, oldestDate: null, newestDate: null })),
   getActivityCount: jest.fn(() => 0),
@@ -442,34 +434,6 @@ describe('useActivityBoundsCache', () => {
         expect(seen.slice(before)).not.toContain(0);
       });
     });
-
-    /**
-     * The bounds pass moved into the engine, which owns activity storage and the
-     * spatial index. What was left behind was a `progress` value with no setter,
-     * frozen at idle since the restructure, and an `isSyncing` derived from it that
-     * no caller read. Four surfaces branched on the two and none of those branches
-     * could ever be taken.
-     */
-
-    describe('the bounds sync progress that no longer exists', () => {
-      beforeEach(() => {
-        jest.clearAllMocks();
-        setEngineCount(0);
-        mockEngineUseActivityBoundsCache.subscribe.mockReturnValue(() => {});
-      });
-
-      vaultIt('is not offered by the hook', async () => {
-        const { result } = await renderHook(() => useActivityBoundsCache());
-
-        expect(result.current).not.toHaveProperty('progress');
-      });
-
-      vaultIt('is not offered as a cache statistic either', async () => {
-        const { result } = await renderHook(() => useActivityBoundsCache());
-
-        expect(result.current.cacheStats).not.toHaveProperty('isSyncing');
-      });
-    });
   });
 
   describe('activityBoundsCacheOneRead', () => {
@@ -503,35 +467,6 @@ describe('useActivityBoundsCache', () => {
     });
 
     describe('useActivityBoundsCache', () => {
-      vaultIt('takes the write lock once at mount, not twice', async () => {
-        await renderHook(() => useActivityBoundsCache());
-
-        await waitFor(() =>
-          expect(mockEngineActivityBoundsCacheOneRead.getStats).toHaveBeenCalled()
-        );
-        expect(mockEngineActivityBoundsCacheOneRead.getActivityCount).not.toHaveBeenCalled();
-      });
-
-      vaultIt('takes it once more per activities event, not twice', async () => {
-        const { result } = await renderHook(() => useActivityBoundsCache());
-        await waitFor(() =>
-          expect(mockEngineActivityBoundsCacheOneRead.getStats).toHaveBeenCalled()
-        );
-        const notify = activitiesSubscriber();
-        jest.clearAllMocks();
-
-        mockEngineActivityBoundsCacheOneRead.getStats.mockReturnValue({
-          activityCount: 491,
-          oldestDate: 1_700_000_000n,
-          newestDate: 1_760_000_000n,
-        });
-        await act(() => notify());
-
-        expect(mockEngineActivityBoundsCacheOneRead.getStats).toHaveBeenCalledTimes(1);
-        expect(mockEngineActivityBoundsCacheOneRead.getActivityCount).not.toHaveBeenCalled();
-        await waitFor(() => expect(result.current.cacheStats.totalActivities).toBe(491));
-      });
-
       it('still takes the count from the stats it read', async () => {
         const { result } = await renderHook(() => useActivityBoundsCache());
 

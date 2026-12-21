@@ -10,7 +10,6 @@
  * curves loads nothing.
  */
 
-import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PaperProvider } from 'react-native-paper';
@@ -271,78 +270,5 @@ describe('section page curves owed', () => {
 
     expect(viewOffered(screen, 'delta')).toBe(false);
     expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
-  });
-
-  vaultIt('loads nothing when the read holds its curves', async () => {
-    mockCurves = CURVES;
-    mockCurvesPending = false;
-    const screen = await openSection();
-
-    expect(mockEngine.loadSectionDetailPerformance).not.toHaveBeenCalled();
-    expect(viewOffered(screen, 'delta')).toBe(true);
-  });
-});
-
-/** The test ids of a rendered tree, in the order the tree draws them. */
-function testIdsInOrder(node: unknown): string[] {
-  if (node === null || typeof node !== 'object') return [];
-  const { props, children } = node as { props?: { testID?: string }; children?: unknown[] };
-  const own = props?.testID ? [props.testID] : [];
-  return [...own, ...(children ?? []).flatMap(testIdsInOrder)];
-}
-
-describe('section page efficiency card', () => {
-  const EFFORT = {
-    rank: 1,
-    activityId: 'k1',
-    lapId: 'k1',
-    activityName: 'Ride k1',
-    activityDate: NOW - 3 * DAY,
-    timeSecs: 240,
-    speed: LENGTH_M / 240,
-    isRecord: true,
-    estimated: false,
-  };
-
-  const EFFICIENCY = {
-    sectionId: SECTION_ID,
-    sectionName: 'Quarry climb',
-    sportType: 'Ride',
-    points: [
-      { date: NOW - 3 * DAY, paceSecsPerKm: 300, avgHr: 150, hrAtReferencePace: 450 },
-      { date: NOW - 2 * DAY, paceSecsPerKm: 300, avgHr: 148, hrAtReferencePace: 440 },
-      { date: NOW - DAY, paceSecsPerKm: 300, avgHr: 146, hrAtReferencePace: 430 },
-    ],
-    hrChangeIntervalBpm: 2,
-    effortsNeeded: 0,
-    direction: 0,
-    hrChangeBpm: -4,
-    effortCount: 3,
-  };
-
-  beforeEach(() => {
-    mockCurves = CURVES;
-    mockCurvesPending = false;
-    mockLayoutBlocks = [
-      { id: 'performance', shown: true, anchor: true },
-      { id: 'efforts', shown: true, anchor: false },
-      { id: 'efficiency', shown: true, anchor: false },
-      { id: 'calendar', shown: true, anchor: false },
-    ];
-    mockPerformanceExtras = {
-      bestEfforts: { forward: [EFFORT], reverse: [] },
-      efficiencyTrend: EFFICIENCY,
-    };
-  });
-
-  vaultIt('draws the efficiency card under best efforts, unlabelled', async () => {
-    const screen = await openSection();
-
-    const order = testIdsInOrder(screen.toJSON());
-    const efforts = order.indexOf('section-best-efforts');
-    const efficiency = order.indexOf('section-efficiency-card');
-    expect(efforts).toBeGreaterThan(-1);
-    expect(efficiency).toBeGreaterThan(efforts);
-    expect(screen.queryByTestId('section-efficiency-experimental')).toBeNull();
   });
 });

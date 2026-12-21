@@ -1,4 +1,3 @@
-import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
@@ -7,10 +6,6 @@ import * as haptics from '@/shared/ui/haptics';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { exportRecordBackup } from '@/features/settings/lib/backup/backup';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
-import { colors } from '@/theme';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { initialiseI18n } from '@/i18n';
 import { FfiSourceKind, FfiSourceScheme, settings, type FfiProvider } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -128,12 +123,6 @@ const mockDemote = () => {
 };
 
 let alert: jest.SpyInstance;
-
-function iconIn(testID: string) {
-  return screen
-    .getByTestId(testID)
-    .findAll((node) => node.type === MaterialCommunityIcons || node.type === ChromeIcon)[0];
-}
 
 afterAll(settleVariants);
 
@@ -258,52 +247,6 @@ describe('ProfileAccountSection', () => {
   });
 
   /**
-   * Scenario: both sign-outs confirm through an alert.
-   * Expected behaviour: accepting fires one medium impact; cancelling fires none.
-   */
-
-  describe.each([
-    ['settings-logout-button', 'a plain sign-out'],
-    ['settings-logout-clear-button', 'a sign-out that clears the data'],
-  ])('%s haptic (%s)', (button) => {
-    async function openConfirm() {
-      useAuthStore.setState({
-        authMethod: 'oauth',
-        clearCredentials: jest.fn(async () => {}),
-      });
-      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      await render(<LibraryActionsSection />);
-      await fireEvent.press(screen.getByTestId(button));
-      return { alert, buttons: alert.mock.calls[0][2] };
-    }
-
-    vaultIt('fires one medium impact when accepted', async () => {
-      const { alert, buttons } = await openConfirm();
-      try {
-        expect(haptics.medium).not.toHaveBeenCalled();
-        await act(async () => {
-          buttons?.find((b) => b.style === 'destructive')?.onPress?.();
-        });
-        expect(haptics.medium).toHaveBeenCalledTimes(1);
-      } finally {
-        alert.mockRestore();
-      }
-    });
-
-    vaultIt('fires nothing when cancelled', async () => {
-      const { alert, buttons } = await openConfirm();
-      try {
-        await act(async () => {
-          buttons?.find((b) => b.style === 'cancel')?.onPress?.();
-        });
-        expect(haptics.medium).not.toHaveBeenCalled();
-      } finally {
-        alert.mockRestore();
-      }
-    });
-  });
-
-  /**
    * Scenario: the athlete opens Delete library, which deletes their
    * local backups, names, trims, pins and paired sensors for good.
    *
@@ -325,33 +268,6 @@ describe('ProfileAccountSection', () => {
     beforeEach(() => {
       jest.mocked(exportRecordBackup).mockReset();
       jest.mocked(exportRecordBackup).mockResolvedValue('complete');
-    });
-
-    vaultIt('fires one medium impact when the wipe is accepted', async () => {
-      const { alert } = await openConfirm();
-      try {
-        expect(haptics.medium).not.toHaveBeenCalled();
-        await act(async () => {
-          alert.mock.calls[0][2]?.find((b) => b.style === 'destructive')?.onPress?.();
-        });
-        expect(haptics.medium).toHaveBeenCalledTimes(1);
-      } finally {
-        alert.mockRestore();
-      }
-    });
-
-    vaultIt('lists what comes back and what is deleted for good', async () => {
-      const { alert } = await openConfirm();
-      try {
-        const message = alert.mock.calls[0][1] ?? '';
-        expect(message).toContain('alerts.wipeList.returns');
-        expect(message).toContain('alerts.wipeList.deleted');
-        expect(message).toContain('alerts.wipeList.localBackups');
-        expect(message).toContain('alerts.wipeList.backupSetup');
-        expect(message).toContain('alerts.wipeList.sensors');
-      } finally {
-        alert.mockRestore();
-      }
     });
 
     it('counts the activities that come back and those deleted for good from the engine', async () => {
@@ -526,105 +442,5 @@ describe('the library actions name the sources they act on', () => {
     expect(lines).toContain('Sources it removes: Imported files, Garmin, intervals.icu');
     expect(lines.join()).toContain('4 activities from intervals.icu');
     expect(lines.join()).toContain('3 activities and their GPS tracks');
-  });
-});
-
-vaultDescribe('ProfileAccountSection', () => {
-  beforeAll(() => {
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/app', 1);
-    useVariant('@/shared/ui/haptics', 1);
-    useVariant('@/features/settings/lib/backup/backup', 1);
-    useVariant('@/shared/storage', 1);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app/NetworkContext', 1);
-  });
-
-  afterAll(() => {
-    jest.restoreAllMocks();
-  });
-
-  /**
-   * Scenario: a signed-in athlete takes the plain sign-out, which keeps the
-   * library, the profile and the sport settings on the phone and removes only
-   * the session.
-   *
-   * Expected behaviour: the row and its confirm say "Sign out", the confirm
-   * names no API credentials whatever the sign-in method, and the row is not
-   * drawn in the error red that marks the delete row beside it. The account line
-   * names the sign-in method in words rather than the protocol.
-   */
-
-  beforeAll(async () => {
-    await initialiseI18n('en-GB');
-  });
-
-  beforeEach(() => {
-    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  });
-
-  afterEach(() => alert.mockRestore());
-
-  describe.each<AuthMethod>(['oauth', 'apiKey'])('a %s session', (authMethod) => {
-    beforeEach(() => {
-      useAuthStore.setState({ authMethod, isDemoMode: false, athleteId: 'i1' });
-    });
-
-    it('confirms the plain sign-out as a sign-out that names no API credentials', async () => {
-      await render(<LibraryActionsSection />);
-      const row = screen.getByTestId('settings-logout-button');
-      expect(screen.queryByText(/disconnect/i)).toBeNull();
-
-      await fireEvent.press(row);
-      const [title, message, buttons] = alert.mock.calls[0];
-      expect(message).not.toMatch(/credential|API/i);
-      expect(`${title}`).not.toMatch(/disconnect/i);
-      const confirm = buttons?.find((b: { style?: string }) => b.style !== 'cancel');
-      expect(confirm?.text).not.toMatch(/disconnect/i);
-    });
-
-    it('draws only the delete row in the error red', async () => {
-      await render(<LibraryActionsSection />);
-      expect(iconIn('settings-logout-button')?.props.color).not.toBe(colors.errorText);
-      expect(iconIn('settings-logout-clear-button')?.props.color).toBe(colors.errorText);
-    });
-
-    it('names the sign-in method without the protocol', async () => {
-      await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
-      expect(screen.queryByText(/OAuth/)).toBeNull();
-    });
-  });
-
-  it('draws no sign-out row in a demo, whose Leave demo row sits in its own card', async () => {
-    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, athleteId: 'i1' });
-    await render(<LibraryActionsSection />);
-    expect(screen.queryByTestId('settings-logout-button')).toBeNull();
-  });
-
-  describe('without a photo', () => {
-    beforeEach(() => {
-      useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false, athleteId: 'i1' });
-    });
-
-    it("draws the name's initials and the name, not the fallback", async () => {
-      await render(<ProfileAccountSection athlete={{ name: 'Ada Lovelace' }} />);
-      expect(screen.getByText('AL')).toBeTruthy();
-      expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
-      expect(screen.queryByText('Athlete')).toBeNull();
-    });
-
-    it('caps the initials to the dense text scale on one line so the avatar holds them', async () => {
-      await render(<ProfileAccountSection athlete={{ name: 'Ada Lovelace' }} />);
-      const initials = screen.getByTestId('settings-profile-initials');
-      expect(initials.props.maxFontSizeMultiplier).toBe(DENSE_TEXT_SCALE);
-      expect(initials.props.numberOfLines).toBe(1);
-    });
-
-    it('names the athlete only when there is no name either', async () => {
-      await render(<ProfileAccountSection />);
-      expect(screen.getAllByText('Athlete').length).toBeGreaterThan(0);
-      expect(screen.queryByTestId('settings-profile-initials')).toBeNull();
-    });
   });
 });

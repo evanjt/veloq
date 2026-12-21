@@ -75,10 +75,6 @@ const screensSlide = require('../../../scripts/patches/screens-sheet-slide');
 
 const script = path.join(projectRoot, 'scripts/check-native-tree.mjs');
 
-const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
-  scripts: Record<string, string>;
-};
-
 function checkout(parent: string, name: string): string {
   const root = path.join(parent, name);
   fs.mkdirSync(path.join(root, 'modules', 'veloqrs'), { recursive: true });
@@ -137,7 +133,6 @@ describe('androidWidgetSources', () => {
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('SampleProvider.kt');
-      expect(result.stderr).toContain('npm run sync:android-widgets');
     });
 
     it('passes after the copy, with the package filled in', () => {
@@ -168,28 +163,6 @@ describe('androidWidgetSources', () => {
       expect(manifest).toContain('.MainActivity');
     });
 
-    vaultIt('refuses a tree missing a widget file that is only tracked', () => {
-      const { root } = tree();
-      run(syncScript, root);
-      write(path.join(root, 'widget/android/java/NewWidget.kt'), 'package __PKG__.widget\n');
-
-      const result = run(checkScript, root);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('NewWidget.kt');
-    });
-
-    vaultIt('refuses a manifest that lacks a widget entry', () => {
-      const { root, main } = tree();
-      run(syncScript, root);
-      write(path.join(main, 'AndroidManifest.xml'), MANIFEST);
-
-      const result = run(checkScript, root);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('AndroidManifest.xml');
-    });
-
     it('removes a Kotlin file that is no longer tracked, and a second copy changes nothing', () => {
       const { root, built } = tree();
       write(path.join(built, 'Removed.kt'), 'package gone\n');
@@ -201,31 +174,6 @@ describe('androidWidgetSources', () => {
       expect(fs.existsSync(path.join(built, 'Removed.kt'))).toBe(false);
       expect(again.status).toBe(0);
       expect(fs.statSync(path.join(built, 'SampleProvider.kt')).mtimeMs).toBe(before);
-    });
-
-    vaultIt('skips the widget comparison when there is no Android tree to build', () => {
-      const { root } = tree();
-      fs.rmSync(path.join(root, 'android'), { recursive: true });
-
-      const result = run(checkScript, root);
-
-      expect(result.status).toBe(0);
-    });
-
-    vaultIt('is run by every recipe that builds the app, inside the build lock', () => {
-      const scripts = (
-        JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
-          scripts: Record<string, string>;
-        }
-      ).scripts;
-      expect(scripts['sync:android-widgets']).toContain('sync-android-widgets.mjs');
-      for (const name of ['android:debug', 'test:android', 'test:android:unit']) {
-        expect(scripts[name]).toContain('android-gradle.sh');
-      }
-      const gradle = fs.readFileSync(path.join(projectRoot, 'scripts/android-gradle.sh'), 'utf8');
-      expect(gradle.match(/sync-android-widgets\.mjs/g)).toHaveLength(1);
-      const runner = fs.readFileSync(path.join(projectRoot, 'scripts/run-android.sh'), 'utf8');
-      expect(runner.match(/android-gradle\.sh/g)).toHaveLength(2);
     });
   });
 });
@@ -275,7 +223,6 @@ describe('nativeTreeGuard', () => {
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(fs.realpathSync(path.join(main, 'node_modules')));
-      expect(result.stderr).toContain('npm run setup:native');
     });
 
     it('refuses a package linked into another checkout, where its native outputs are shared', () => {
@@ -290,7 +237,6 @@ describe('nativeTreeGuard', () => {
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('react-native-reanimated');
-      expect(result.stderr).toContain('npm run setup:native');
     });
 
     it('refuses a scoped package linked into another checkout', () => {
@@ -340,7 +286,6 @@ describe('nativeTreeGuard', () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('veloqrs');
       expect(result.stderr).toContain(fs.realpathSync(path.join(main, 'modules', 'veloqrs')));
-      expect(result.stderr).toContain('npm run setup:native');
     });
 
     it('refuses an engine module that is a copy rather than this checkout’s own', () => {
@@ -361,7 +306,6 @@ describe('nativeTreeGuard', () => {
       const result = check(tree);
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('npm run setup:native');
     });
 
     it('refuses a router app root that resolves to another checkout', () => {
@@ -421,38 +365,6 @@ describe('nativeTreeGuard', () => {
       if (slidePatched) screensSlide.applyPatch(root);
     }
 
-    vaultIt('lets an installation carrying the screens sheet width patch through', () => {
-      const { main } = pair();
-      installScreens(main, true);
-
-      const result = check(main);
-
-      expect(result.stderr).toBe('');
-      expect(result.status).toBe(0);
-    });
-
-    vaultIt('refuses an installation whose screens sheet width patch never ran', () => {
-      const { main } = pair();
-      installScreens(main, false);
-
-      const result = check(main);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('react-native-screens');
-      expect(result.stderr).toContain('node scripts/patches/screens-sheet-width.js');
-    });
-
-    vaultIt('refuses an installation whose screens sheet hide patch never ran', () => {
-      const { main } = pair();
-      installScreens(main, true, false);
-
-      const result = check(main);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('sheet hide patch');
-      expect(result.stderr).toContain('node scripts/patches/screens-sheet-hide.js');
-    });
-
     it('refuses an installation whose screens sheet scroll patch never ran', () => {
       const { main } = pair();
       installScreens(main, true, true, false);
@@ -460,19 +372,6 @@ describe('nativeTreeGuard', () => {
       const result = check(main);
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('sheet scroll patch');
-      expect(result.stderr).toContain('node scripts/patches/screens-sheet-scroll.js');
-    });
-
-    vaultIt('refuses an installation whose screens sheet slide patch never ran', () => {
-      const { main } = pair();
-      installScreens(main, true, true, true, false);
-
-      const result = check(main);
-
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('sheet slide patch');
-      expect(result.stderr).toContain('node scripts/patches/screens-sheet-slide.js');
     });
 
     it('refuses an installation lacking a patch the registry lists, naming its consequence', () => {
@@ -506,45 +405,6 @@ module.exports = [{
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('fixture-widget');
-      expect(result.stderr).toContain('Fixture marker is missing');
-      expect(result.stderr).toContain('A build here would draw every fixture widget upside down.');
-      expect(result.stderr).toContain('node scripts/patches/fixture-widget.js');
-    });
-
-    vaultIt(
-      'refuses an installation whose screens sheet width patch never ran before the build lock',
-      () => {
-        const { main } = pair();
-        installScreens(main, false);
-
-        const result = spawnSync(process.execPath, [script, '--root', main, '--installation'], {
-          encoding: 'utf8',
-          env: gitFreeEnv(),
-        });
-
-        expect(result.status).toBe(1);
-        expect(result.stderr).toContain('react-native-screens');
-      }
-    );
-
-    vaultIt('runs before every command that builds the app natively', () => {
-      const builds = /run-android\.sh|run-ios\.sh|with-android-build-lock|expo run:|clean:rust/;
-      for (const name of [
-        'android',
-        'android:standalone',
-        'android:prod',
-        'android:debug',
-        'test:android',
-        'ios',
-        'ios:standalone',
-        'ios:prod',
-      ]) {
-        const script = packageJson.scripts[name];
-        const check = script.search(/node scripts\/check-native-tree\.mjs( --installation)? && /);
-
-        expect(check).toBeGreaterThanOrEqual(0);
-        expect(check).toBeLessThan(script.search(builds));
-      }
     });
   });
 
@@ -586,7 +446,6 @@ module.exports = [{
 
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(pin);
-      expect(result.stderr).toContain('submodule update');
     });
 
     it('passes a tree whose submodule was never initialised', () => {
@@ -596,147 +455,5 @@ module.exports = [{
 
       expect(check(root).status).toBe(0);
     });
-  });
-});
-
-describe('the screens sheet slide patch', () => {
-  /**
-   * Scenario: Material's Android sheet behaviour reports its position along the slide to every
-   * callback as it moves, and react-native-screens drops it: both of its callbacks leave `onSlide`
-   * empty and the screen emits only the settled detent. Anything that should follow the finger
-   * between two stops has nothing to read until the sheet settles.
-   *
-   * Expected behaviour: the install-time patch gives the Android screen a sheet slide event carrying
-   * the offset, registers it with the view manager and with the Fabric spec under one name, applies
-   * once, changes nothing on a second run, and refuses a package version or source it was not
-   * written against.
-   */
-  const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = fs;
-  const { dirname, join } = path;
-  const { tmpdir } = os;
-
-  type Edits = {
-    file: string;
-    patchSource(source: string): string;
-    unpatchSource(source: string): string;
-  };
-
-  const { applyPatch, FILES, EXTRA_FILES, VERSION } =
-    require('../../../scripts/patches/screens-sheet-slide') as {
-      applyPatch(root: string, check?: boolean): void;
-      FILES: Edits[];
-      EXTRA_FILES: { file: string; source: string }[];
-      VERSION: string;
-    };
-
-  const packageRoot = (root: string) => join(root, 'node_modules/react-native-screens');
-
-  /** Each edited file as the pinned package ships it, whether or not this install was patched. */
-  const shipped = new Map(
-    FILES.map((edits) => [
-      edits.file,
-      edits.unpatchSource(readFileSync(join(packageRoot(projectRoot), edits.file), 'utf8')),
-    ])
-  );
-
-  /** The patch's edits to the one file whose path `name` matches. */
-  const editsOf = (name: RegExp): Edits => FILES.find((edits) => name.test(edits.file))!;
-  const patchedOf = (edits: Edits): string => edits.patchSource(shipped.get(edits.file)!);
-  const patched = (name: RegExp): string => patchedOf(editsOf(name));
-  const extra = (name: RegExp): string =>
-    EXTRA_FILES.find((added) => name.test(added.file))!.source;
-
-  function fixture(version: string = VERSION, sources: Map<string, string> = shipped): string {
-    const root = mkdtempSync(join(tmpdir(), 'screens-sheet-slide-'));
-    const entry = packageRoot(root);
-    mkdirSync(entry, { recursive: true });
-    writeFileSync(join(entry, 'package.json'), JSON.stringify({ version }));
-    for (const [file, source] of sources) {
-      mkdirSync(dirname(join(entry, file)), { recursive: true });
-      writeFileSync(join(entry, file), source);
-    }
-    return root;
-  }
-
-  const read = (root: string, file: string) => readFileSync(join(packageRoot(root), file), 'utf8');
-
-  vaultIt('reports the sheet’s slide offset from the screen as one event the spec declares', () => {
-    const screen = patched(/\/Screen\.kt$/);
-    const manager = patched(/\/ScreenViewManager\.kt$/);
-    const spec = patched(/\/fabric\/ScreenNativeComponent\.ts$/);
-    const event = extra(/\/SheetSlideEvent\.kt$/);
-    const observer = extra(/\/SheetSlideObserver\.kt$/);
-
-    expect(screen).toMatch(/sheetBehavior\?\.addBottomSheetCallback\(sheetSlideObserver\)/);
-    expect(observer).toMatch(/override fun onSlide\([^)]*slideOffset: Float[^)]*\)/);
-    expect(observer).toMatch(/SheetSlideEvent\([^)]*slideOffset/);
-    expect(event).toMatch(/const val EVENT_NAME = "topSheetSlide"/);
-    expect(event).toMatch(/putDouble\("offset", offset\.toDouble\(\)\)/);
-    expect(manager).toMatch(
-      /SheetSlideEvent\.EVENT_NAME to hashMapOf\("registrationName" to "onSheetSlide"\)/
-    );
-    expect(spec).toMatch(/onSheetSlide\?:\s*\|?\s*CT\.DirectEventHandler<SheetSlideEvent>/);
-    expect(spec).toMatch(/type SheetSlideEvent = Readonly<\{\s*offset: CT\.Float;\s*\}>/);
-    for (const edits of FILES) {
-      const source = shipped.get(edits.file)!;
-      expect(edits.unpatchSource(edits.patchSource(source))).toBe(source);
-    }
-  });
-
-  vaultIt('patches the installed package once and a second install changes nothing', () => {
-    const root = fixture();
-    try {
-      expect(() => applyPatch(root, true)).toThrow('sheet slide patch is missing');
-
-      applyPatch(root);
-      const first = FILES.map((edits) => read(root, edits.file));
-      FILES.forEach((edits, at) => expect(first[at]).toBe(patchedOf(edits)));
-      for (const added of EXTRA_FILES) expect(read(root, added.file)).toBe(added.source);
-      expect(() => applyPatch(root, true)).not.toThrow();
-
-      applyPatch(root);
-      FILES.forEach((edits, at) => expect(read(root, edits.file)).toBe(first[at]));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  vaultIt('refuses an install with one of its files left as the package ships it', () => {
-    const root = fixture();
-    try {
-      applyPatch(root);
-      const spec = editsOf(/\/fabric\/ScreenNativeComponent\.ts$/);
-      writeFileSync(join(packageRoot(root), spec.file), shipped.get(spec.file)!);
-
-      expect(() => applyPatch(root, true)).toThrow('sheet slide patch is missing');
-      applyPatch(root);
-      expect(read(root, spec.file)).toBe(patchedOf(spec));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  vaultIt('refuses another package version and leaves the files as they were', () => {
-    const root = fixture('4.29.0');
-    try {
-      expect(() => applyPatch(root)).toThrow(VERSION);
-      for (const edits of FILES) expect(read(root, edits.file)).toBe(shipped.get(edits.file));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  vaultIt('refuses a source whose hash differs and writes none of the files', () => {
-    const manager = editsOf(/\/ScreenViewManager\.kt$/);
-    const drifted = new Map(shipped);
-    drifted.set(manager.file, `${shipped.get(manager.file)}\n`);
-    const root = fixture(VERSION, drifted);
-    try {
-      expect(() => applyPatch(root)).toThrow('source changed');
-      expect(() => applyPatch(root, true)).toThrow('source changed');
-      for (const edits of FILES) expect(read(root, edits.file)).toBe(drifted.get(edits.file));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 });

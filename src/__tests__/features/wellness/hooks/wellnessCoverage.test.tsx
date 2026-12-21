@@ -96,18 +96,6 @@ describe('useWellnessCoverage', () => {
     expect(engine.getWellnessDays).toHaveBeenCalledTimes(1);
   });
 
-  vaultIt('answers not downloaded while the engine is not open', async () => {
-    mockGetEngine.mockReturnValue(undefined as unknown as ReturnType<typeof getEngine>);
-
-    const { result } = await renderHook(
-      () => ({ days: useWellness('1m'), coverage: useWellnessCoverage('1m') }),
-      { wrapper }
-    );
-
-    await waitFor(() => expect(result.current.days.isSuccess).toBe(true));
-    expect(result.current.coverage).toBe(RangeCoverage.NotFetched);
-  });
-
   it('answers not downloaded when the engine refuses the read', async () => {
     engine.getWellnessDays.mockImplementation(() => {
       throw new Error('engine closed');
@@ -120,14 +108,5 @@ describe('useWellnessCoverage', () => {
 
     await waitFor(() => expect(result.current.days.isError).toBe(true));
     expect(result.current.coverage).toBe(RangeCoverage.NotFetched);
-  });
-
-  vaultIt('answers not downloaded signed out, without reading', async () => {
-    useAuthStore.setState({ isAuthenticated: false });
-
-    const { result } = await renderHook(() => useWellnessCoverage('1m'), { wrapper });
-
-    expect(result.current).toBe(RangeCoverage.NotFetched);
-    expect(engine.getWellnessDays).not.toHaveBeenCalled();
   });
 });

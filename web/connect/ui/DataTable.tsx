@@ -1183,9 +1183,7 @@ export function DataTable<Row>(props: {
           <strong>{copy.title}</strong>
           {copy.detail ? <p>{copy.detail}</p> : null}
           {empty.filtered ? (
-            <Button data-clear-filters="" onClick={empty.filtered.onClear}>
-              {empty.filtered.clearLabel}
-            </Button>
+            <Button onClick={empty.filtered.onClear}>{empty.filtered.clearLabel}</Button>
           ) : (
             empty.action
           )}

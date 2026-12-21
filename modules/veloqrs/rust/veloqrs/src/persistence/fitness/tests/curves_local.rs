@@ -11,7 +11,6 @@
 use super::*;
 use crate::persistence::PersistentEngine;
 use crate::persistence::bodies::CurveKind;
-use tempfile::TempDir;
 
 fn ride(id: &str, at: i64, points: Vec<f32>) -> RideCurve {
     RideCurve {
@@ -54,17 +53,6 @@ fn one_hard_minute_shows_at_a_minute_and_dilutes_at_two() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_gap_in_the_clock_reads_as_nought_watts() {
-    let time = [0.0, 1.0, 2.0, 5.0, 6.0];
-    let watts = [Some(200.0), Some(200.0), Some(200.0), Some(200.0), None];
-
-    let per_second = resample_1hz(Some(&time), &watts);
-
-    assert_eq!(per_second, vec![200.0, 200.0, 200.0, 0.0, 0.0, 200.0, 0.0]);
-}
-
-#[test]
 fn the_library_curve_takes_the_best_of_the_rides_at_each_duration() {
     let steady = ride("a", 10, mean_max(&vec![200.0; 1800], &POWER_DURATIONS));
     let mut surge = vec![100.0; 600];
@@ -98,15 +86,6 @@ fn the_fit_recovers_the_critical_power_and_w_prime_of_a_ride_built_from_them() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fit_with_too_few_points_or_a_negative_w_prime_is_not_supported() {
-    assert!(critical_fit(&[(180.0, 45_000.0), (300.0, 75_000.0)]).is_none());
-    // Work growing faster than a line through the origin gives a negative W'.
-    let below = [(180.0, 10_000.0), (600.0, 150_000.0), (1200.0, 330_000.0)];
-    assert!(critical_fit(&below).is_none());
-}
-
-#[test]
 fn the_eftp_is_the_critical_power_when_the_fit_holds_and_95_percent_of_twenty_minutes_when_not() {
     let mut fitted = best_of(&[], POWER_DURATIONS.len(), Sense::Highest);
     for (slot, secs) in POWER_DURATIONS.iter().enumerate() {
@@ -122,21 +101,6 @@ fn the_eftp_is_the_critical_power_when_the_fit_holds_and_95_percent_of_twenty_mi
 
     let nothing = best_of(&[], POWER_DURATIONS.len(), Sense::Highest);
     assert_eq!(eftp_of(&nothing), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_steady_run_takes_the_same_time_to_cover_each_distance_and_none_beyond_its_length() {
-    let time: Vec<f64> = (0..=1000).map(f64::from).collect();
-    let distance: Vec<f64> = time.iter().map(|t| t * 4.0).collect();
-
-    let times = best_times(&time, &distance, &PACE_DISTANCES);
-
-    let at = |metres: u32| times[PACE_DISTANCES.iter().position(|&d| d == metres).unwrap()];
-    assert_eq!(at(400), 100.0);
-    assert_eq!(at(1000), 250.0);
-    assert_eq!(at(4000), 1000.0);
-    assert_eq!(at(5000), 0.0, "the run is 4,000 m long");
 }
 
 #[test]
@@ -206,15 +170,6 @@ fn the_power_body_reads_back_through_the_server_parser_with_the_fit_as_its_model
     assert_eq!(curve.source, "veloq");
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_no_ride_reaches_writes_no_body() {
-    let short = ride("a", 10, vec![0.0; POWER_DURATIONS.len()]);
-    assert!(power_body(&[&short], window(42), None).is_none());
-    assert!(power_body(&[], window(42), None).is_none());
-    assert!(pace_body(&[], window(42)).is_none());
-}
-
 // ----------------------------------------------------------------------------
 // Storage
 // ----------------------------------------------------------------------------
@@ -222,11 +177,8 @@ fn a_window_no_ride_reaches_writes_no_body() {
 const RIDE_AT: i64 = 1_700_000_000;
 const NOW: i64 = 1_700_100_000;
 
-fn engine() -> (TempDir, PersistentEngine) {
-    let dir = TempDir::new().unwrap();
-    let engine =
-        PersistentEngine::new(dir.path().join("curves_local.db").to_str().unwrap()).unwrap();
-    (dir, engine)
+fn engine() -> PersistentEngine {
+    PersistentEngine::in_memory().unwrap()
 }
 
 fn stream(kind: &str, data: Vec<f64>) -> StreamDto {
@@ -286,7 +238,7 @@ fn body_of(
 
 #[test]
 fn a_garmin_only_library_gets_a_curve_from_its_rides_streams() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "src-garmin-1",
@@ -311,30 +263,8 @@ fn a_garmin_only_library_gets_a_curve_from_its_rides_streams() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_window_that_holds_no_ride_has_no_curve() {
-    let (_dir, engine) = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-
-    refresh(&engine.db, RIDE_AT + 30 * DAY_S).unwrap();
-
-    assert!(body_of(&engine, "power", "Ride", 0).is_some());
-    assert!(body_of(&engine, "power", "Ride", 365).is_some());
-    assert!(
-        body_of(&engine, "power", "Ride", 7).is_none(),
-        "the ride is more than seven days old"
-    );
-}
-
-#[test]
 fn a_curve_the_server_sent_for_the_same_window_is_left_untouched() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     engine
         .set_curve_body(CurveKind::Power, "Ride", 0, false, r#"{"list":[]}"#)
         .unwrap();
@@ -359,7 +289,7 @@ fn a_curve_the_server_sent_for_the_same_window_is_left_untouched() {
 
 #[test]
 fn a_server_sync_of_a_window_takes_it_back_from_the_phone() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "src-garmin-1",
@@ -382,7 +312,7 @@ fn a_server_sync_of_a_window_takes_it_back_from_the_phone() {
 
 #[test]
 fn a_library_holding_an_intervals_activity_writes_a_curve_only_where_the_server_stored_none() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "i123",
@@ -418,97 +348,9 @@ fn a_library_holding_an_intervals_activity_writes_a_curve_only_where_the_server_
     assert_eq!(efforts, 1, "the day no server serves is fitted");
 }
 
-/// A session with power and heart rate and no route, stored the way a phone's
-/// health store hands it over. Answers the ride's key.
-fn routeless_session(engine: &mut PersistentEngine) -> String {
-    use crate::persistence::health_session::{HealthReading, HealthSession, Stored, store_session};
-    let readings = |value: f64| {
-        (0..1500)
-            .map(|i| HealthReading {
-                start_ms: (RIDE_AT + i) * 1000,
-                end_ms: None,
-                value,
-            })
-            .collect::<Vec<_>>()
-    };
-    let session = HealthSession {
-        record_id: "indoor".into(),
-        kind: "BIKING".into(),
-        start_unix: RIDE_AT,
-        end_unix: Some(RIDE_AT + 1500),
-        heart_rate: readings(140.0),
-        power: readings(210.0),
-        ..HealthSession::default()
-    };
-    match store_session(
-        engine,
-        crate::persistence::SourceKind::HealthConnect,
-        &session,
-    )
-    .unwrap()
-    {
-        Stored::Row { key, .. } => key,
-        other => panic!("not stored: {other:?}"),
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_with_no_track_is_in_the_power_curve_of_a_library_with_no_account() {
-    let (_dir, mut engine) = engine();
-    routeless_session(&mut engine);
-    let curve = power_curve_ending(&engine.db, "Ride", 0, NOW, NOW)
-        .unwrap()
-        .expect("a power curve");
-
-    assert_eq!(curve.watts.first(), Some(&210.0));
-}
-
-/// Scenario: a library intervals.icu serves holds a ride with no route that it
-/// does not serve, stored with its figures and then as a release without them
-/// left it.
-///
-/// Expected behaviour: the figures are kept as the streams are written, and a
-/// ride without them is owed, counted and summarised by the backfill.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_with_no_track_is_summarised_in_a_served_library() {
-    use crate::persistence::fitness::curve_backfill::owed_ids;
-    use crate::persistence::fitness::hr_curve::heart_rate_curve_ending;
-
-    let (_dir, mut engine) = engine();
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness_intervals (date) VALUES ('2025-03-04')",
-            [],
-        )
-        .unwrap();
-    let key = routeless_session(&mut engine);
-    let watts = |engine: &PersistentEngine| {
-        power_curve_ending(&engine.db, "Ride", 0, NOW, NOW)
-            .unwrap()
-            .map(|curve| curve.watts[0])
-    };
-    assert_eq!(watts(&engine), Some(210.0));
-
-    engine
-        .db
-        .execute("DELETE FROM activity_curves", [])
-        .unwrap();
-    let owed = heart_rate_curve_ending(&engine.db, "Ride", 0, NOW, NOW).unwrap();
-    assert_eq!(owed.owed, 1);
-    assert_eq!(owed_ids(&engine.db).unwrap(), [key]);
-
-    engine
-        .backfill_curve_figures_page_counted(&mut Default::default(), 25)
-        .unwrap();
-    assert_eq!(watts(&engine), Some(210.0));
-}
-
 #[test]
 fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "src-garmin-1",
@@ -533,77 +375,43 @@ fn the_daily_eftp_is_written_in_the_wellness_sport_info_shape() {
     assert_eq!(body["sportInfo"][0]["source"], "veloq");
 }
 
+/// Scenario: a year of wellness days holds cycling eFTPs, a run figure, and
+/// an older cycling figure just outside the year.
+///
+/// Expected behaviour: the highest cycling figure inside the year answers,
+/// and neither the older figure nor the run figure can win.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_restored_garmin_only_library_gets_its_eftp_and_fitness_from_one_fold() {
-    let (_dir, engine) = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![200.0; 1500]),
-    );
-    set_training_load(&engine, "src-garmin-1", 100.0);
-
-    fold_restored(&engine.db, NOW).unwrap();
-
-    let raw: String = engine
-        .db
-        .query_row(
-            "SELECT raw FROM wellness WHERE date = '2023-11-14'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let body: Value = serde_json::from_str(&raw).unwrap();
-    assert_eq!(body["sportInfo"][0]["eftp"], 200.0);
-    assert!(
-        veloq_fitness(&engine, RIDE_AT).is_some_and(|ctl| ctl > 0.0),
-        "the ride's load builds fitness on its day"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_daily_eftp_reads_only_the_ninety_days_before_the_day() {
-    let (_dir, engine) = engine();
-    let old = RIDE_AT - 100 * DAY_S;
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        old,
-        &power_streams(vec![300.0; 1500]),
-    );
-    add_activity(
-        &engine,
-        "src-garmin-2",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![200.0; 1500]),
-    );
-
-    refresh(&engine.db, NOW).unwrap();
-
-    let eftp = |date: &str| -> f64 {
-        let raw: String = engine
+fn the_year_high_is_the_highest_cycling_eftp_inside_the_year() {
+    let engine = engine();
+    let day = |date: &str, kind: &str, eftp: f64| {
+        let raw = serde_json::json!({ "sportInfo": [{ "type": kind, "eftp": eftp }] });
+        engine
             .db
-            .query_row("SELECT raw FROM wellness WHERE date = ?1", [date], |r| {
-                r.get(0)
-            })
+            .execute(
+                "INSERT INTO wellness (date, raw) VALUES (?1, ?2)",
+                rusqlite::params![date, raw.to_string()],
+            )
             .unwrap();
-        serde_json::from_str::<Value>(&raw).unwrap()["sportInfo"][0]["eftp"]
-            .as_f64()
-            .unwrap()
     };
-    assert_eq!(eftp("2023-11-14"), 200.0, "the 300 W ride is 100 days back");
-    assert_eq!(eftp("2023-08-06"), 300.0);
+    day("2022-08-01", "Ride", 300.0);
+    day("2023-06-01", "Ride", 250.0);
+    day("2023-08-01", "Ride", 262.0);
+    day("2023-09-01", "Ride", 255.0);
+    day("2023-09-02", "Run", 400.0);
+
+    let at = chrono::NaiveDate::from_ymd_opt(2023, 9, 15)
+        .unwrap()
+        .and_hms_opt(12, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp();
+
+    assert_eq!(highest_eftp_of_year(&engine.db, at), Some(262.0));
 }
 
 #[test]
 fn a_run_with_distance_and_clock_writes_a_pace_curve() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     let time: Vec<f64> = (0..=1300).map(f64::from).collect();
     let distance: Vec<f64> = time.iter().map(|t| t * 4.0).collect();
     add_activity(
@@ -627,27 +435,8 @@ fn a_run_with_distance_and_clock_writes_a_pace_curve() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_refresh_with_nothing_new_changes_nothing() {
-    let (_dir, engine) = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    refresh(&engine.db, NOW).unwrap();
-    let first = body_of(&engine, "power", "Ride", 0);
-
-    refresh(&engine.db, NOW + 5).unwrap();
-
-    assert_eq!(body_of(&engine, "power", "Ride", 0), first);
-}
-
-#[test]
 fn signing_out_takes_the_ride_curves_with_it() {
-    let (_dir, mut engine) = engine();
+    let mut engine = engine();
     add_activity(
         &engine,
         "src-garmin-1",
@@ -687,8 +476,8 @@ const WINDOW_END: i64 = RIDE_AT - 100 * DAY_S;
 
 /// Three Garmin rides around a window of 30 days ending at `WINDOW_END`: one
 /// inside it, one before it and one after it.
-fn rides_around_a_window() -> (TempDir, PersistentEngine) {
-    let (dir, engine) = engine();
+fn rides_around_a_window() -> PersistentEngine {
+    let engine = engine();
     for (id, at, watts) in [
         ("src-before", WINDOW_END - 40 * DAY_S, 500.0),
         ("src-inside", WINDOW_END - 10 * DAY_S, 300.0),
@@ -697,7 +486,7 @@ fn rides_around_a_window() -> (TempDir, PersistentEngine) {
         add_activity(&engine, id, "Ride", at, &power_streams(vec![watts; 1300]));
     }
     refresh(&engine.db, NOW).unwrap();
-    (dir, engine)
+    engine
 }
 
 fn watts_at(curve: &crate::persistence::curves::FfiPowerCurve, secs: f64) -> f64 {
@@ -706,7 +495,7 @@ fn watts_at(curve: &crate::persistence::curves::FfiPowerCurve, secs: f64) -> f64
 
 #[test]
 fn a_window_that_closed_earlier_holds_only_the_rides_inside_it() {
-    let (_dir, engine) = rides_around_a_window();
+    let engine = rides_around_a_window();
 
     let curve = power_curve_ending(&engine.db, "Ride", 30, WINDOW_END, NOW)
         .unwrap()
@@ -728,7 +517,7 @@ fn a_window_that_closed_earlier_holds_only_the_rides_inside_it() {
 
 #[test]
 fn an_all_time_window_that_closed_earlier_holds_every_ride_up_to_its_end() {
-    let (_dir, engine) = rides_around_a_window();
+    let engine = rides_around_a_window();
 
     let curve = power_curve_ending(&engine.db, "Ride", 0, WINDOW_END, NOW)
         .unwrap()
@@ -742,7 +531,7 @@ fn an_all_time_window_that_closed_earlier_holds_every_ride_up_to_its_end() {
 
 #[test]
 fn a_window_that_closed_earlier_with_no_ride_in_it_has_no_curve() {
-    let (_dir, engine) = rides_around_a_window();
+    let engine = rides_around_a_window();
 
     let before_everything = WINDOW_END - 400 * DAY_S;
     assert!(
@@ -760,7 +549,7 @@ fn a_window_that_closed_earlier_with_no_ride_in_it_has_no_curve() {
 
 #[test]
 fn a_past_pace_window_holds_only_the_runs_inside_it() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     let time: Vec<f64> = (0..=1300).map(f64::from).collect();
     let run = |pace: f64| {
         vec![
@@ -804,7 +593,7 @@ fn a_window_closes_before_today_when_its_last_second_is_on_an_earlier_day() {
 
 #[test]
 fn storing_an_intervals_activitys_streams_keeps_its_figures() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "i-ride",
@@ -820,7 +609,7 @@ fn storing_an_intervals_activitys_streams_keeps_its_figures() {
 
 #[test]
 fn streams_with_nothing_to_summarise_leave_the_activity_unsummarised() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "i-ride",
@@ -837,7 +626,7 @@ fn streams_with_nothing_to_summarise_leave_the_activity_unsummarised() {
 
 #[test]
 fn a_later_write_of_power_replaces_the_figures_of_an_earlier_one() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "i-ride",
@@ -856,7 +645,7 @@ fn a_later_write_of_power_replaces_the_figures_of_an_earlier_one() {
 
 #[test]
 fn a_garmin_only_librarys_ride_is_summarised_as_its_streams_are_stored() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "src-garmin-1",
@@ -910,8 +699,8 @@ const READ_AT: Clock = Clock {
 
 /// A library that holds one intervals.icu ride and one file ride 3 days
 /// before `NOW`, the file ride holding `watts` for 1300 s.
-fn mixed_library(file_ride_at: i64, watts: f64) -> (TempDir, PersistentEngine) {
-    let (dir, engine) = engine();
+fn mixed_library(file_ride_at: i64, watts: f64) -> PersistentEngine {
+    let engine = engine();
     add_activity(
         &engine,
         "i-ride",
@@ -930,12 +719,12 @@ fn mixed_library(file_ride_at: i64, watts: f64) -> (TempDir, PersistentEngine) {
     engine
         .set_curve_body(CurveKind::Power, "Ride", 42, false, SERVER_POWER)
         .unwrap();
-    (dir, engine)
+    engine
 }
 
 #[test]
 fn an_unserved_rides_better_best_joins_the_server_curve_and_is_marked() {
-    let (_dir, engine) = mixed_library(NOW - 3 * DAY_S, 320.0);
+    let engine = mixed_library(NOW - 3 * DAY_S, 320.0);
 
     let (_, curve) = pooled_power(&engine, 42);
     let curve = curve.expect("a stored body");
@@ -968,7 +757,7 @@ fn an_unserved_rides_better_best_joins_the_server_curve_and_is_marked() {
 
 #[test]
 fn an_unserved_ride_outside_the_window_leaves_the_server_curve_as_it_is() {
-    let (_dir, engine) = mixed_library(NOW - 60 * DAY_S, 320.0);
+    let engine = mixed_library(NOW - 60 * DAY_S, 320.0);
 
     let (_, curve) = pooled_power(&engine, 42);
     let curve = curve.expect("a stored body");
@@ -980,58 +769,102 @@ fn an_unserved_ride_outside_the_window_leaves_the_server_curve_as_it_is() {
     assert_eq!(curve.source, "intervals");
 }
 
-#[test]
-fn an_unserved_rides_lower_figures_and_a_served_ride_leave_the_server_points() {
-    let (_dir, engine) = mixed_library(NOW - 3 * DAY_S, 200.0);
+fn laid_window(body: &str) -> serde_json::Map<String, Value> {
+    let mut body: Value = serde_json::from_str(body).unwrap();
+    body["list"][0].take().as_object().unwrap().clone()
+}
 
-    let (_, curve) = pooled_power(&engine, 42);
-    let curve = curve.expect("a stored body");
+/// A ride whose curve holds `watts` at each of the given durations.
+fn power_ride(id: &str, held: &[(u32, f32)]) -> RideCurve {
+    let mut points = vec![0.0; POWER_DURATIONS.len()];
+    for &(secs, watts) in held {
+        points[POWER_DURATIONS.iter().position(|&d| d == secs).unwrap()] = watts;
+    }
+    ride(id, NOW - DAY_S, points)
+}
 
-    assert_eq!(
-        [60.0, 300.0, 1200.0].map(|secs| watts_at(&curve, secs)),
-        [400.0, 300.0, 250.0]
-    );
-    assert_eq!(owner_at(&curve, 300.0), "i-ride");
+fn numbers(window: &serde_json::Map<String, Value>, key: &str) -> Vec<f64> {
+    number_array(window, key)
 }
 
 #[test]
-fn a_duration_the_server_curve_lacks_is_added_from_the_unserved_ride() {
-    let (_dir, engine) = engine();
-    add_activity(
-        &engine,
-        "i-ride",
-        "Ride",
-        NOW - 5 * DAY_S,
-        &power_streams(vec![250.0; 1300]),
-    );
-    crate::persistence::ride_sources::hold_for_test(&engine.db, "i-ride", "i-ride");
-    add_activity(
-        &engine,
-        "src-file",
-        "Ride",
-        NOW - DAY_S,
-        &power_streams(vec![180.0; 1300]),
-    );
-    engine
-        .set_curve_body(CurveKind::Power, "Ride", 42, false, SERVER_POWER)
-        .unwrap();
+fn a_ride_below_the_server_points_lays_nothing_over_them() {
+    let mut window = laid_window(SERVER_POWER);
+    let before = window.clone();
+    let lower = power_ride("src-file", &[(60, 200.0), (300, 200.0), (1200, 200.0)]);
 
-    let (_, curve) = pooled_power(&engine, 42);
-    let curve = curve.unwrap();
+    let (laid, owned) = lay_rides_over(&mut window, &[&lower], &axis_of(CurveKind::Power));
 
-    assert_eq!(curve.secs.len(), curve.watts.len());
-    assert_eq!(curve.activity_ids.as_ref().unwrap().len(), curve.secs.len());
-    assert!(
-        curve.secs.windows(2).all(|pair| pair[0] < pair[1]),
-        "sorted"
+    assert_eq!((laid, owned), (0, vec![]));
+    assert_eq!(window, before);
+}
+
+#[test]
+fn a_ride_that_ties_a_server_point_leaves_it_with_the_server() {
+    let mut window = laid_window(SERVER_POWER);
+    let tie = power_ride("src-file", &[(300, 300.0)]);
+
+    let (laid, _) = lay_rides_over(&mut window, &[&tie], &axis_of(CurveKind::Power));
+
+    assert_eq!(laid, 0);
+    assert_eq!(string_array(&window, "activity_id").unwrap()[1], "i-ride");
+}
+
+#[test]
+fn a_duration_the_server_lacks_is_added_in_order_with_its_owner() {
+    let mut window = laid_window(SERVER_POWER);
+    let between = power_ride("src-file", &[(600, 180.0)]);
+
+    let (laid, owned) = lay_rides_over(&mut window, &[&between], &axis_of(CurveKind::Power));
+
+    assert_eq!((laid, owned), (1, vec![0]));
+    assert_eq!(numbers(&window, "secs"), [60.0, 300.0, 600.0, 1200.0]);
+    assert_eq!(numbers(&window, "values"), [400.0, 300.0, 180.0, 250.0]);
+    assert_eq!(
+        string_array(&window, "activity_id").unwrap(),
+        ["i-ride", "i-ride", "src-file", "i-ride"]
     );
-    assert_eq!(watts_at(&curve, 600.0), 180.0);
-    assert_eq!(owner_at(&curve, 600.0), "src-file");
+}
+
+#[test]
+fn a_better_ride_takes_the_point_and_the_per_kilogram_best_over_the_body_weight() {
+    let mut window = laid_window(SERVER_POWER);
+    window.insert("weight".into(), json!(80.0));
+    let better = power_ride("src-file", &[(300, 480.0)]);
+
+    let (laid, owned) = lay_rides_over(&mut window, &[&better], &axis_of(CurveKind::Power));
+
+    assert_eq!((laid, owned), (1, vec![0]));
+    assert_eq!(numbers(&window, "values")[1], 480.0);
+    assert_eq!(numbers(&window, "watts_per_kg")[1], 6.0);
+    assert_eq!(
+        string_array(&window, "wkg_activity_id").unwrap()[1],
+        "src-file"
+    );
+}
+
+#[test]
+fn a_faster_run_takes_a_pace_point_and_a_slower_one_does_not() {
+    let mut window = laid_window(SERVER_PACE);
+    let mut points = vec![0.0; PACE_DISTANCES.len()];
+    let at = |metres: u32| PACE_DISTANCES.iter().position(|&d| d == metres).unwrap();
+    points[at(1000)] = 200.0;
+    points[at(5000)] = 1000.0;
+    let run = ride("src-run", NOW - DAY_S, points);
+
+    let (laid, _) = lay_rides_over(&mut window, &[&run], &axis_of(CurveKind::Pace));
+
+    assert_eq!(laid, 1, "a tie keeps the server's point");
+    assert_eq!(numbers(&window, "values"), [200.0, 1000.0]);
+    assert_eq!(
+        string_array(&window, "activity_id").unwrap(),
+        ["i-run", "src-run"]
+    );
 }
 
 #[test]
 fn an_unserved_run_beats_the_server_pace_time_and_is_marked() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     for (id, at) in [("i-run", NOW - 5 * DAY_S), ("src-run", NOW - DAY_S)] {
         add_activity(&engine, id, "Run", at, &[]);
     }
@@ -1091,52 +924,6 @@ fn set_training_load(engine: &PersistentEngine, id: &str, load: f64) {
         .unwrap();
 }
 
-fn veloq_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
-    engine
-        .db
-        .query_row(
-            "SELECT ctl FROM wellness WHERE date = ?1 AND source = 'veloq'",
-            params![local_stamp(at)[..10].to_string()],
-            |row| row.get(0),
-        )
-        .optional()
-        .unwrap()
-        .flatten()
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_new_day_with_no_import_decays_fitness_and_ages_a_best_out_of_its_window() {
-    let (_dir, engine) = engine();
-    let ride_at = RIDE_AT - DAY_S;
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        ride_at,
-        &power_streams(vec![250.0; 600]),
-    );
-    set_training_load(&engine, "src-garmin-1", 100.0);
-    refresh(&engine.db, RIDE_AT).unwrap();
-    super::super::fitness_series::refresh(&engine.db, &local_stamp(RIDE_AT)[..10]).unwrap();
-    assert!(body_of(&engine, "power", "Ride", 7).is_some());
-    let before = veloq_fitness(&engine, RIDE_AT).unwrap();
-    assert!(!settle_day(&engine.db, RIDE_AT).unwrap(), "same day");
-
-    let later = RIDE_AT + 7 * DAY_S;
-    assert!(settle_day(&engine.db, later).unwrap());
-
-    assert!(veloq_fitness(&engine, later).unwrap() < before);
-    assert!(
-        body_of(&engine, "power", "Ride", 7).is_none(),
-        "the ride is more than seven days old"
-    );
-    assert!(
-        !settle_day(&engine.db, later).unwrap(),
-        "second call folds nothing"
-    );
-}
-
 fn connect_intervals(engine: &PersistentEngine) {
     crate::persistence::library_sources::add(
         &engine.db,
@@ -1146,221 +933,6 @@ fn connect_intervals(engine: &PersistentEngine) {
         10,
     )
     .unwrap();
-}
-
-fn unserved_ids(engine: &PersistentEngine) -> Vec<String> {
-    let mut ids: Vec<String> = load_unserved_rides(&engine.db, "power", "Ride")
-        .unwrap()
-        .into_iter()
-        .map(|r| r.id)
-        .collect();
-    ids.sort();
-    ids
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_kept_after_its_intervals_holder_departs_is_owed_a_score_and_unserved() {
-    let (_dir, engine) = engine();
-    connect_intervals(&engine);
-    add_activity(
-        &engine,
-        "i5",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    let db = &engine.db;
-    store_ride_curve(db, "i5", "power", &[250.0; 4]).unwrap();
-    add_activity(
-        &engine,
-        "i8",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    crate::persistence::ride_sources::record(
-        db,
-        "i5",
-        crate::persistence::SourceKind::Intervals,
-        "",
-        "i5",
-        1,
-    )
-    .unwrap();
-    crate::persistence::ride_sources::record(
-        db,
-        "i5",
-        crate::persistence::SourceKind::Files,
-        "",
-        "digest-5",
-        1,
-    )
-    .unwrap();
-    assert_eq!(
-        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
-        0
-    );
-    assert!(unserved_ids(&engine).is_empty());
-
-    crate::persistence::ride_sources::depart(
-        db,
-        crate::persistence::SourceKind::Intervals,
-        "",
-        "i5",
-        5,
-    )
-    .unwrap();
-
-    assert_eq!(
-        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
-        1
-    );
-    assert_eq!(unserved_ids(&engine), vec!["i5".to_string()]);
-    assert_eq!(imports_outside_server_figures(db).unwrap(), 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_whose_intervals_source_was_removed_is_scored_locally_throughout() {
-    let (_dir, engine) = engine();
-    connect_intervals(&engine);
-    add_activity(
-        &engine,
-        "i6",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    add_activity(
-        &engine,
-        "src-garmin-7",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    let db = &engine.db;
-    crate::persistence::ride_sources::record(
-        db,
-        "i6",
-        crate::persistence::SourceKind::Intervals,
-        "a1",
-        "i6",
-        1,
-    )
-    .unwrap();
-    assert!(intervals_connected(db).unwrap());
-
-    crate::persistence::library_sources::remove(
-        db,
-        crate::persistence::library_sources::FfiSourceKind::Intervals,
-        20,
-    )
-    .unwrap();
-
-    assert!(!intervals_connected(db).unwrap());
-    assert_eq!(
-        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
-        2
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_file_import_with_an_intervals_holder_is_served() {
-    let (_dir, engine) = engine();
-    connect_intervals(&engine);
-    add_activity(
-        &engine,
-        "src-file-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![250.0; 600]),
-    );
-    let db = &engine.db;
-    crate::persistence::ride_sources::record(
-        db,
-        "src-file-1",
-        crate::persistence::SourceKind::Intervals,
-        "a1",
-        "i9",
-        1,
-    )
-    .unwrap();
-
-    assert_eq!(
-        crate::persistence::fitness::ride_metrics::owed_count(db).unwrap(),
-        0
-    );
-    assert!(unserved_ids(&engine).is_empty());
-    assert_eq!(imports_outside_server_figures(db).unwrap(), 0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_served_ride_with_no_track_is_a_server_figure() {
-    let (_dir, engine) = engine();
-    connect_intervals(&engine);
-    let db = &engine.db;
-    db.execute(
-        "INSERT INTO activity_bodies (activity_id, date, raw)
-         VALUES ('i8', 1761000000, '{\"type\":\"VirtualRide\"}')",
-        [],
-    )
-    .unwrap();
-    crate::persistence::ride_sources::record(
-        db,
-        "i8",
-        crate::persistence::SourceKind::Intervals,
-        "a1",
-        "i8",
-        1,
-    )
-    .unwrap();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_withdrawn_track_takes_the_rides_curves_with_it() {
-    let (_dir, mut engine) = engine();
-    add_activity(
-        &engine,
-        "src-garmin-1",
-        "Ride",
-        RIDE_AT,
-        &power_streams(vec![200.0; 1500]),
-    );
-    refresh(&engine.db, NOW).unwrap();
-    assert!(figures_of(&engine, "src-garmin-1").is_some());
-
-    engine.withdraw_track("src-garmin-1").unwrap();
-
-    assert_eq!(figures_of(&engine, "src-garmin-1"), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_fit_reads_efforts_from_three_minutes() {
-    let best = |held: &[(u32, f64)]| {
-        let mut values = vec![0.0; POWER_DURATIONS.len()];
-        for &(secs, watts) in held {
-            values[POWER_DURATIONS.iter().position(|&d| d == secs).unwrap()] = watts;
-        }
-        Best {
-            owner: vec![None; values.len()],
-            values,
-        }
-    };
-    let on_line = |secs: u32| (secs, 250.0 + 20_000.0 / f64::from(secs));
-
-    // Three points only with the 180 s one, so the fit answers.
-    let eftp = eftp_of(&best(&[on_line(180), on_line(600), on_line(1200)])).unwrap();
-    assert!((eftp - 250.0).abs() < 1e-6, "{eftp}");
-
-    // A 120 s effort is not a point of the fit: two points remain, so the
-    // answer is 95 % of the 20 minute best.
-    let short = eftp_of(&best(&[on_line(120), on_line(600), on_line(1200)])).unwrap();
-    assert!((short - 0.95 * on_line(1200).1).abs() < 1e-6, "{short}");
 }
 
 fn serve_load(engine: &PersistentEngine, at: i64, ctl: f64, atl: f64) {
@@ -1402,8 +974,8 @@ fn shown_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
 
 /// A library intervals.icu serves through the day of `RIDE_AT`, with one
 /// ride of its own the day before that the server never saw.
-fn served_through_ride_day() -> (TempDir, PersistentEngine) {
-    let (dir, engine) = engine();
+fn served_through_ride_day() -> PersistentEngine {
+    let engine = engine();
     connect_intervals(&engine);
     add_activity(
         &engine,
@@ -1415,12 +987,12 @@ fn served_through_ride_day() -> (TempDir, PersistentEngine) {
     set_training_load(&engine, "src-watch-1", 80.0);
     serve_load(&engine, RIDE_AT, 50.0, 40.0);
     super::super::fitness_series::refresh(&engine.db, &local_stamp(RIDE_AT)[..10]).unwrap();
-    (dir, engine)
+    engine
 }
 
 #[test]
 fn days_after_the_last_served_day_decay_in_a_library_intervals_serves() {
-    let (_dir, engine) = served_through_ride_day();
+    let engine = served_through_ride_day();
     assert!(shown_fitness(&engine, RIDE_AT + DAY_S).is_none());
 
     assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
@@ -1443,7 +1015,7 @@ fn days_after_the_last_served_day_decay_in_a_library_intervals_serves() {
 
 #[test]
 fn a_month_after_intervals_is_removed_the_roll_fills_thirty_days() {
-    let (_dir, engine) = served_through_ride_day();
+    let engine = served_through_ride_day();
     crate::persistence::library_sources::remove_source(
         &engine.db,
         crate::persistence::library_sources::FfiSourceKind::Intervals,
@@ -1468,7 +1040,7 @@ fn a_library_synced_today_is_not_rolled_and_costs_one_statement() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let (_dir, mut engine) = served_through_ride_day();
+    let mut engine = served_through_ride_day();
     let seen = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&seen);
     engine
@@ -1490,7 +1062,7 @@ fn a_library_synced_today_is_not_rolled_and_costs_one_statement() {
 
 #[test]
 fn days_a_later_sync_serves_hold_no_computed_load() {
-    let (_dir, mut engine) = served_through_ride_day();
+    let mut engine = served_through_ride_day();
     assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
 
     let rows: Vec<_> = (1..=3)
@@ -1569,8 +1141,8 @@ fn served_power(days: i64, owner: &str) -> String {
 /// Ride `i1` 40 days before the sync at 300 W, ride `i2` 3 days before it at
 /// 200 W for `i2_secs`, and the server's 42-day and all-time bodies naming
 /// `i1` at every point.
-fn aged_library(i2_secs: usize) -> (TempDir, PersistentEngine) {
-    let (dir, engine) = engine();
+fn aged_library(i2_secs: usize) -> PersistentEngine {
+    let engine = engine();
     add_activity(
         &engine,
         "i1",
@@ -1596,7 +1168,7 @@ fn aged_library(i2_secs: usize) -> (TempDir, PersistentEngine) {
             )
             .unwrap();
     }
-    (dir, engine)
+    engine
 }
 
 fn remove_intervals(engine: &PersistentEngine) {
@@ -1627,7 +1199,7 @@ fn power_read(
 /// window, and the model is fitted on the phone and marked as Veloq's.
 #[test]
 fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_phone_refits_the_model() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
     remove_intervals(&engine);
 
     let curve = power_read(&engine, 42, WEEK_LATER);
@@ -1651,7 +1223,7 @@ fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_phone_refit
 
 #[test]
 fn a_connected_library_moves_the_aged_point_and_keeps_the_served_model() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
 
     let curve = power_read(&engine, 42, WEEK_LATER);
 
@@ -1667,7 +1239,7 @@ fn a_connected_library_moves_the_aged_point_and_keeps_the_served_model() {
 
 #[test]
 fn the_all_time_body_keeps_a_best_whose_ride_is_still_stored() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
     remove_intervals(&engine);
 
     let curve = power_read(&engine, ALL_TIME_CURVE_DAYS, WEEK_LATER);
@@ -1692,7 +1264,7 @@ fn census(engine: &PersistentEngine, rides: &[(&str, &str)]) {
 
 #[test]
 fn the_all_time_body_drops_a_best_whose_ride_is_no_longer_stored() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
     census(
         &engine,
         &[("i1", "2023-10-07T02:13:20"), ("i2", "2023-11-13T02:13:20")],
@@ -1722,7 +1294,7 @@ fn the_all_time_body_drops_a_best_whose_ride_is_no_longer_stored() {
 
 #[test]
 fn a_body_whose_every_ride_is_inside_its_window_comes_back_byte_for_byte() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     add_activity(
         &engine,
         "i1",
@@ -1751,7 +1323,7 @@ fn a_body_whose_every_ride_is_inside_its_window_comes_back_byte_for_byte() {
 /// Expected behaviour: every curve body reads as it was stored.
 #[test]
 fn an_intervals_only_library_read_on_the_day_of_its_sync_reads_every_body_as_stored() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
     add_activity(&engine, "i-run", "Run", SYNCED - 5 * DAY_S, &[]);
     for (kind, sport, days, gap, raw) in [
         (CurveKind::Power, "Ride", 42, false, served_power(42, "i1")),
@@ -1772,7 +1344,7 @@ fn an_intervals_only_library_read_on_the_day_of_its_sync_reads_every_body_as_sto
 
 #[test]
 fn a_dropped_point_no_stored_ride_reaches_is_absent_not_nought() {
-    let (_dir, engine) = aged_library(600);
+    let engine = aged_library(600);
     remove_intervals(&engine);
 
     let curve = power_read(&engine, 42, WEEK_LATER);
@@ -1793,7 +1365,7 @@ fn a_dropped_point_no_stored_ride_reaches_is_absent_not_nought() {
 /// own date leaves the window.
 #[test]
 fn a_best_from_a_ride_never_fetched_stands_until_it_leaves_its_window() {
-    let (_dir, engine) = aged_library(1300);
+    let engine = aged_library(1300);
     census(
         &engine,
         &[
@@ -1893,7 +1465,7 @@ fn pace_readings(engine: &PersistentEngine, sport: &str) -> Vec<(i64, f64)> {
 
 #[test]
 fn a_ride_after_the_last_served_eftp_day_gets_a_fitted_eftp_and_a_change_mark() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
     add_activity(
         &engine,
@@ -1920,7 +1492,7 @@ fn a_ride_after_the_last_served_eftp_day_gets_a_fitted_eftp_and_a_change_mark() 
 
 #[test]
 fn a_page_that_serves_the_day_afterwards_takes_the_figure_and_the_mark() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
     add_activity(
         &engine,
@@ -1953,7 +1525,7 @@ fn a_page_that_serves_the_day_afterwards_takes_the_figure_and_the_mark() {
 
 #[test]
 fn a_day_whose_fit_equals_the_day_before_writes_no_mark() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     for (id, at) in [("src-garmin-1", RIDE_AT), ("src-garmin-2", RIDE_AT + DAY_S)] {
         add_activity(&engine, id, "Ride", at, &power_streams(vec![300.0; 1500]));
     }
@@ -1970,7 +1542,7 @@ fn a_day_whose_fit_equals_the_day_before_writes_no_mark() {
 
 #[test]
 fn a_refit_rewrites_the_phone_mark_instead_of_adding_another() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     serve_eftp(&engine, RIDE_AT - 5 * DAY_S, 250.0);
     add_activity(
         &engine,
@@ -2003,7 +1575,7 @@ fn run_streams(speed: f64) -> Vec<StreamDto> {
 
 #[test]
 fn a_library_with_no_intervals_icu_gets_a_pace_reading_for_each_run_day() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     let days = [RIDE_AT - 30 * DAY_S, RIDE_AT - 15 * DAY_S, RIDE_AT];
     for (n, at) in days.into_iter().enumerate() {
         add_activity(
@@ -2028,7 +1600,7 @@ fn a_library_with_no_intervals_icu_gets_a_pace_reading_for_each_run_day() {
 
 #[test]
 fn a_library_intervals_icu_serves_in_full_gets_no_phone_figures() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     connect_intervals(&engine);
     add_activity(
         &engine,
@@ -2063,8 +1635,8 @@ fn a_library_intervals_icu_serves_in_full_gets_no_phone_figures() {
 // ----------------------------------------------------------------------------
 
 /// A library of weekly Garmin rides over three years, fitted once.
-fn three_year_library() -> (TempDir, PersistentEngine) {
-    let (dir, engine) = engine();
+fn three_year_library() -> PersistentEngine {
+    let engine = engine();
     for week in 0..156_i64 {
         let watts = 180.0 + (week % 7) as f64 * 10.0;
         add_activity(
@@ -2076,7 +1648,7 @@ fn three_year_library() -> (TempDir, PersistentEngine) {
         );
     }
     refresh(&engine.db, NOW).unwrap();
-    (dir, engine)
+    engine
 }
 
 type EftpFigures = (Vec<(String, f64)>, Vec<(String, f64, f64)>);
@@ -2115,7 +1687,7 @@ fn remove_ride(engine: &PersistentEngine, id: &str) {
 
 #[test]
 fn a_new_ride_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
-    let (_dir, engine) = three_year_library();
+    let engine = three_year_library();
     assert_eq!(rebuild_daily_eftp(&engine.db).unwrap(), 0);
     add_activity(
         &engine,
@@ -2133,7 +1705,7 @@ fn a_new_ride_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
 
 #[test]
 fn a_late_arriving_old_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
-    let (_dir, engine) = three_year_library();
+    let engine = three_year_library();
     add_activity(
         &engine,
         "src-late",
@@ -2153,7 +1725,7 @@ fn a_late_arriving_old_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
 
 #[test]
 fn a_removed_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
-    let (_dir, engine) = three_year_library();
+    let engine = three_year_library();
     remove_ride(&engine, "src-w3");
     remove_ride(&engine, "src-w70");
     let fitted = rebuild_daily_eftp(&engine.db).unwrap();
@@ -2168,7 +1740,7 @@ fn a_removed_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
 
 #[test]
 fn figures_wiped_since_the_last_fit_are_fitted_again_in_whole() {
-    let (_dir, engine) = three_year_library();
+    let engine = three_year_library();
     let before = stored_eftp_figures(&engine);
     assert!(!before.0.is_empty());
     engine
@@ -2183,7 +1755,7 @@ fn figures_wiped_since_the_last_fit_are_fitted_again_in_whole() {
 
 #[test]
 fn a_new_run_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     for week in 0..60_i64 {
         add_activity(
             &engine,

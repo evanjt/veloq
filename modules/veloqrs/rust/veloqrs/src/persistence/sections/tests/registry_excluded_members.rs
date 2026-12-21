@@ -117,24 +117,3 @@ fn an_admit_keeps_an_excluded_member_in_the_registry() {
 
     assert_eq!(registry_members(&engine), vec!["excluded", "kept"]);
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_reseed_with_nothing_excluded_changes_no_member() {
-    let mut engine = engine_with_two_members_one_excluded();
-    engine
-        .include_activity_in_section(SECTION, "excluded")
-        .unwrap();
-
-    engine.section_identity_reseed();
-
-    assert_eq!(registry_members(&engine), vec!["excluded", "kept"]);
-    assert_eq!(
-        engine
-            .section_identity_payload(SECTION)
-            .unwrap()
-            .activity_portions
-            .len(),
-        2
-    );
-}

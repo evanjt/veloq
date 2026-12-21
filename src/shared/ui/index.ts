@@ -118,7 +118,6 @@ export {
 export { ProgressBar, ProgressRow, progressMilestone, progressValue } from './ProgressRow';
 export { SyncErrorBanner } from './SyncErrorBanner';
 export { BodyNotDownloaded } from './BodyNotDownloaded';
-export { TrackFetchPill } from './TrackFetchPill';
 export { TrackPreview, normaliseTrackPoints, type NormalisedPoint } from './TrackPreview';
 export { ShaderWarmup } from './ShaderWarmup';
 export { ComponentErrorBoundary } from './ComponentErrorBoundary';

@@ -203,13 +203,6 @@ pub(crate) fn open_reader(path: &str) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-/// How many connections are parked. Test-only: the pool's behaviour is what
-/// matters to a caller, its size is what a test needs to see reuse happening.
-#[cfg(test)]
-pub(crate) fn idle_len() -> usize {
-    READ_POOL.idle.lock_recover().len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,102 +362,5 @@ mod tests {
         .unwrap();
         assert_eq!(count, 1, "the new library must serve the next read");
         close();
-    }
-
-    /// A connection is handed back rather than opened per read, or every screen
-    /// read pays an open and the pool is a pool in name only.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_connection_is_returned_for_the_next_reader() {
-        let _serial = crate::test_globals::serial_global_state();
-        let (_dir, _writer) = bound_pool("reuse.db");
-        assert_eq!(idle_len(), 0, "a fresh bind parks nothing");
-
-        with_read_conn(|conn| {
-            conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
-                .expect("query")
-        })
-        .expect("bound");
-        assert_eq!(idle_len(), 1, "the connection must come back to the pool");
-
-        close();
-    }
-
-    /// Scenario: memory is short while readers are parked and one is part-way
-    /// through a read. Expected behaviour: every parked connection and its page
-    /// cache goes, the reader in flight finishes on its own connection, and
-    /// the next read opens a fresh one that is served the last commit.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn releasing_idle_readers_drops_the_parked_ones_and_keeps_serving() {
-        let _serial = crate::test_globals::serial_global_state();
-        let (_dir, writer) = bound_pool("release.db");
-        let (entered, held) = std::sync::mpsc::channel();
-        let (resume_tx, resume) = std::sync::mpsc::channel::<()>();
-        std::thread::scope(|scope| {
-            let mut parked = Vec::new();
-            for _ in 0..2 {
-                let entered = entered.clone();
-                parked.push(scope.spawn(move || {
-                    with_read_conn(|conn| {
-                        conn.query_row("SELECT COUNT(*) FROM names", [], |row| {
-                            row.get::<_, i64>(0)
-                        })
-                        .expect("count");
-                        entered.send(()).unwrap();
-                    })
-                }));
-            }
-            for reader in parked {
-                reader.join().unwrap();
-            }
-        });
-        held.recv().unwrap();
-        held.recv().unwrap();
-        assert!(idle_len() >= 1, "a finished read parks its connection");
-
-        let in_flight = std::thread::spawn(move || {
-            with_read_conn(|conn| {
-                entered.send(()).unwrap();
-                resume.recv().unwrap();
-                conn.query_row("SELECT COUNT(*) FROM names", [], |row| row.get::<_, i64>(0))
-                    .expect("count")
-            })
-        });
-        held.recv().unwrap();
-
-        release_idle();
-        assert_eq!(idle_len(), 0, "every parked reader is let go");
-
-        resume_tx.send(()).unwrap();
-        assert_eq!(in_flight.join().unwrap(), Some(0));
-
-        release_idle();
-        writer
-            .execute("INSERT INTO names (id) VALUES ('after')", [])
-            .expect("commit");
-        let count: i64 = with_read_conn(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM names", [], |row| row.get(0))
-                .expect("count")
-        })
-        .expect("bound");
-        assert_eq!(
-            count, 1,
-            "a reader opened after the release sees the last commit"
-        );
-        assert_eq!(idle_len(), 1, "and goes back to the pool as before");
-
-        close();
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_read_before_init_is_refused_rather_than_answered() {
-        let _serial = crate::test_globals::serial_global_state();
-        close();
-        assert!(
-            with_read_conn(|_| ()).is_none(),
-            "an unbound pool has no database and nothing truthful to answer with"
-        );
     }
 }

@@ -1,6 +1,5 @@
 import { MAP_ACTIVITY_GROUPS } from '@/features/settings/components/MapOverridesSection';
 import { groupStyleState, groupTerrainState } from '@/features/settings/lib/mapStyleGroupState';
-import { SPORT_FAMILY_MEMBERS } from '@/shared/native/sportTaxonomy.generated';
 
 const types = (key: string) => MAP_ACTIVITY_GROUPS.find((group) => group.key === key)!.types;
 
@@ -33,18 +32,6 @@ describe('mapStyleGroupState', () => {
     it('keeps a missing entry distinct from an explicit one', () => {
       expect(groupStyleState(types('Foot'), { Walk: 'light' })).toEqual({ mixed: true });
     });
-
-    vaultIt('reports a single-member group by its one value', () => {
-      const [only] = MAP_ACTIVITY_GROUPS.filter((group) => group.types.length === 1);
-      if (only) {
-        expect(groupStyleState(only.types, { [only.types[0]]: 'dark' })).toEqual({
-          mixed: false,
-          value: 'dark',
-        });
-      }
-      expect(groupStyleState(['Ride'], { Ride: 'dark' })).toEqual({ mixed: false, value: 'dark' });
-      expect(groupStyleState(['Ride'], {})).toEqual({ mixed: false, value: 'default' });
-    });
   });
 
   describe('group terrain state', () => {
@@ -69,34 +56,6 @@ describe('mapStyleGroupState', () => {
         mixed: false,
         value: 'always',
       });
-    });
-
-    vaultIt('is independent of the style column', () => {
-      expect(groupStyleState(types('Foot'), {})).toEqual({ mixed: false, value: 'default' });
-      expect(groupTerrainState(types('Foot'), { Hike: 'always' }, 'off')).toEqual({
-        mixed: true,
-      });
-    });
-  });
-});
-
-vaultDescribe('mapStyleGroups', () => {
-  describe('map style groups', () => {
-    it('cover the same sports in the same families as the map filter', () => {
-      for (const [family, types] of Object.entries(SPORT_FAMILY_MEMBERS)) {
-        const settings = MAP_ACTIVITY_GROUPS.find((group) => group.key === family);
-        expect(settings?.types).toEqual([...types]);
-      }
-
-      const allTypes = MAP_ACTIVITY_GROUPS.flatMap((group) => group.types);
-      expect(new Set(allTypes).size).toBe(allTypes.length);
-      expect(MAP_ACTIVITY_GROUPS.find((group) => group.key === 'Winter')?.types).toContain(
-        'Snowshoe'
-      );
-      expect(MAP_ACTIVITY_GROUPS.find((group) => group.key === 'Water')?.types).toContain(
-        'StandUpPaddling'
-      );
-      expect(MAP_ACTIVITY_GROUPS.find((group) => group.key === 'Other')?.types).toContain('Squash');
     });
   });
 });

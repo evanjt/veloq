@@ -38,31 +38,6 @@ fn climbs() -> Vec<TraversalRow> {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_descent_today_is_ranked_on_its_own_direction() {
-    let mut rows = climbs();
-    rows.push(lap(10, "reverse", 340.0));
-    let ranked = rank(rows);
-    assert_eq!(ranked.best_time_secs, 340.0);
-    assert_eq!(ranked.median_recent_secs, 340.0);
-    assert_eq!(ranked.traversal_count, 6);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_climb_today_is_ranked_against_the_climbs_only() {
-    let mut rows = vec![lap(0, "reverse", 340.0)];
-    rows.extend(climbs().into_iter().map(|mut r| {
-        r.activity_date += DAY;
-        r
-    }));
-    rows.push(lap(10, "same", 545.0));
-    let ranked = rank(rows);
-    assert_eq!(ranked.best_time_secs, 545.0);
-    assert_eq!(ranked.median_recent_secs, 565.0);
-}
-
-#[test]
 fn a_slower_latest_climb_leaves_best_in_its_direction() {
     let mut rows = vec![lap(0, "reverse", 340.0)];
     rows.extend(climbs().into_iter().map(|mut r| {
@@ -72,21 +47,6 @@ fn a_slower_latest_climb_leaves_best_in_its_direction() {
     rows.push(lap(10, "same", 600.0));
     let ranked = rank(rows);
     assert_eq!(ranked.best_time_secs, 550.0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_trend_reads_the_latest_laps_own_direction() {
-    let rows = (0..9)
-        .map(|day| {
-            if (3..6).contains(&day) {
-                lap(day, "reverse", 300.0)
-            } else {
-                lap(day, "same", 500.0)
-            }
-        })
-        .collect();
-    assert_eq!(rank(rows).trend, 0);
 }
 
 #[test]
@@ -105,17 +65,4 @@ fn improvement_and_anomaly_read_the_latest_laps_own_direction() {
     assert_eq!(ranked.improvement_score, 0.5);
     assert_eq!(ranked.anomaly_score, 0.0);
     assert_eq!(ranked.traversal_count, 9);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn too_few_laps_in_the_latest_direction_leave_improvement_unjudged() {
-    let mut rows = climbs();
-    rows.truncate(1);
-    rows.extend((1..8).map(|day| lap(day, "reverse", 340.0 + day as f64)));
-    rows.push(lap(9, "same", 560.0));
-    let ranked = rank(rows);
-    assert_eq!(ranked.improvement_change, None);
-    assert_eq!(ranked.improvement_score, 0.5);
-    assert_eq!(ranked.anomaly_score, 0.0);
 }

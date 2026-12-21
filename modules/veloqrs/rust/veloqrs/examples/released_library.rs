@@ -10,19 +10,86 @@
 //!   { sqlite3 /tmp/library.db .dump; echo 'PRAGMA user_version=N;'; } \
 //!     > tests/fixtures/vN_library.sql
 //!
+//! A field this file sets that the release's types lack (a later addition) is
+//! deleted from the copy run at the tag, never from here.
+//!
 //! Then add the release to `RELEASES` in `tests/migration_support/mod.rs`.
 //! The library holds what an athlete loses on a bad upgrade: activities with
 //! tracks and metrics, a renamed auto section with a pinned version, a named
 //! custom section, a custom section retired into the auto one with its
 //! history, a named route group with its matches, settings, a pending and an
 //! uploaded recording, a forced section match, a held-back activity, sport
-//! settings, wellness days and strength sets. Every id and
+//! settings, wellness days and strength sets, and at least two rows in every
+//! other table the schema holds, bar the ones it keeps to one. Every id and
 //! name is invented, since the fixture is committed to a public repository.
 
 use rusqlite::{Connection, params};
 use veloqrs::net::types::{ActivityCensusEntry, StreamDto};
 use veloqrs::sections::CreateSectionParams;
 use veloqrs::{FfiActivityMetrics, GpsPoint, PersistentEngine};
+
+/// A second row, or the only one a table can hold, for each table the library
+/// above leaves empty or with one row, with a NULL and an edge value wherever
+/// the column takes one, as long as the release could have written it: a
+/// section intent always carries its line, in the release's quantised frame,
+/// since the release refuses to name a section whose line it cannot read and
+/// writes the section's line into every intent it records. A table the
+/// release's schema lacks is skipped. The tables a build clears on open are
+/// left out, since nothing of them survives to the fixture.
+const EXTRA_ROWS: &[&str] = &[
+    r#"INSERT INTO activity_held_back VALUES('lib-held-2',NULL,NULL)"#,
+    r#"INSERT INTO activity_new_ground VALUES('lib-ride-1',120,14)"#,
+    r#"INSERT INTO activity_new_ground VALUES('lib-run-1',80,0)"#,
+    r#"INSERT INTO activity_stream_backfill (activity_id, attempts, updated_at, withheld, settled_version) VALUES('lib-ride-3',2,1761000500,1,'stream-1')"#,
+    r#"INSERT INTO activity_stream_backfill (activity_id, attempts, updated_at, withheld, settled_version) VALUES('lib-run-1',0,1761000600,0,NULL)"#,
+    r#"INSERT INTO activity_sync_failures VALUES('lib-ride-3','timeout while fetching the streams',1761001000)"#,
+    r#"INSERT INTO activity_sync_failures VALUES('lib-fail-2','',0)"#,
+    r#"INSERT INTO athlete_profile VALUES('current','{"weight":70.5,"max_hr":182,"birth_year":null}',1761000200)"#,
+    r#"INSERT INTO calendar_event_bodies VALUES('lib-event-1',1761350400,'{"id":"lib-event-1","name":"Hill repeats"}',1761000300)"#,
+    r#"INSERT INTO calendar_event_bodies VALUES('lib-event-2',0,'{}',NULL)"#,
+    r#"INSERT INTO curve_bodies VALUES('power','Ride',42,0,'{"values":[420,380,310]}',1761000400)"#,
+    r#"INSERT INTO curve_bodies VALUES('pace','Run',42,1,'[]',NULL)"#,
+    r#"INSERT INTO eftp_changes VALUES('lib-ride-1',1761000000,251.5,1.5,'Morning loop')"#,
+    r#"INSERT INTO eftp_changes VALUES('lib-ride-2',1761086400,248.0,-3.5,'')"#,
+    r#"INSERT INTO evidence_cache (id, config_digest, folded_ids, cache, updated_at, dirty_clusters) VALUES(1,'digest-a',X'0102',X'0A0B0C',1761000500,NULL)"#,
+    r#"INSERT INTO fit_file_status (activity_id, processed_at, has_sets, outcome) VALUES('lib-run-1',1761259500,1,'parsed')"#,
+    r#"INSERT INTO fit_file_status (activity_id, processed_at, has_sets, outcome) VALUES('lib-ride-3',1761172900,0,'parsed')"#,
+    r#"INSERT INTO garmin_link_unresolved VALUES('lib-ride-1',2)"#,
+    r#"INSERT INTO garmin_link_unresolved VALUES('lib-ride-2',0)"#,
+    r#"INSERT INTO identity_state (key, blob, updated_at) VALUES('lib-identity-extra',X'00FF10','2025-10-21 06:00:00')"#,
+    r#"INSERT INTO interval_bodies VALUES('lib-ride-1','[{"type":"WORK","start":0,"end":60}]',1761000700)"#,
+    r#"INSERT INTO interval_bodies VALUES('lib-ride-2','[]',NULL)"#,
+    r#"INSERT INTO job_attempts VALUES('detection:auto',2,1761000800000,'disk full','busy',3)"#,
+    r#"INSERT INTO job_attempts VALUES('elevation:backfill',0,NULL,NULL,NULL,0)"#,
+    r#"INSERT INTO job_runs VALUES('detection',1761000900000,'complete',40,5,2,1,0)"#,
+    r#"INSERT INTO job_runs VALUES('streamBackfill',1761001000000,'partial',0,0,0,0,3)"#,
+    r#"INSERT INTO overlap_cache VALUES('lib-ride-1','lib-ride-2',1,X'0102030405',1761001100)"#,
+    r#"INSERT INTO overlap_cache VALUES('lib-ride-1','lib-run-1',0,NULL,1761001200)"#,
+    r#"INSERT INTO pace_history VALUES(1761000000,'Run',3.85,12500.0,0.97,42)"#,
+    r#"INSERT INTO pace_history VALUES(1761086400,'Run',3.9,NULL,NULL,NULL)"#,
+    r#"INSERT INTO pool_swims VALUES('lib-swim-1',25.0)"#,
+    r#"INSERT INTO pool_swims VALUES('lib-swim-2',NULL)"#,
+    r#"INSERT INTO processed_activities VALUES('lib-ride-1','2025-10-21 06:10:00')"#,
+    r#"INSERT INTO processed_activities VALUES('lib-run-1','2025-10-24 06:10:00')"#,
+    r#"INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body) VALUES(1761001300,'lib-ride-1','posted','ok','New best','Your fastest lap yet')"#,
+    r#"INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body) VALUES(1761001400,'lib-run-1','skipped',NULL,NULL,NULL)"#,
+    r#"INSERT INTO route_groups (id, representative_id, activity_ids, sport_type, bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng, activity_count, activity_ids_blob, representative_chosen) VALUES('lib-route-2','lib-run-1','["lib-run-1"]','Run',46.25,46.25158,7.4,7.4079,1,NULL,1)"#,
+    r#"INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction) VALUES('lib-route-2','lib-run-1',100.0,'same')"#,
+    r#"INSERT INTO route_names VALUES('lib-route-2','Lakeside loop')"#,
+    r#"INSERT INTO route_numbers VALUES('lib-route-2',2)"#,
+    r#"INSERT INTO section_forced_matches VALUES('lib-forced-section','lib-ride-3',0)"#,
+    r#"INSERT INTO section_intents (id, kind, polyline_json, created_at, name, sport_type, polyline_blob) VALUES('lib-intent-1','named',NULL,'2025-10-21 06:00:00','Quarry road','Ride',X'c0200000000601c0ed932cc0c39307b06d28c8010a28c8010a28c8010a28c8010a28c8010a')"#,
+    r#"INSERT INTO section_intents (id, kind, polyline_json, created_at, name, sport_type, polyline_blob) VALUES('lib-intent-2','disabled',NULL,'2025-10-22 06:00:00',NULL,NULL,X'c020000000060180a6962ca0b68d07c86528c8010a28c8010a28c8010a28c8010a28c8010a')"#,
+    r#"INSERT INTO section_pins VALUES('custom_1794381811072__00001',2,'2025-10-22 06:00:00')"#,
+    r#"INSERT INTO stream_bodies VALUES('lib-ride-1','heartrate,latlng','{"heartrate":[120,121]}',1761001500)"#,
+    r#"INSERT INTO stream_bodies VALUES('lib-run-1','latlng','{}',NULL)"#,
+    r#"INSERT INTO swim_lengths VALUES('lib-swim-1',0,1761436800,32.5,31.0,0,2,18,0.77)"#,
+    r#"INSERT INTO swim_lengths VALUES('lib-swim-1',1,NULL,NULL,NULL,NULL,NULL,NULL,NULL)"#,
+    r#"INSERT INTO retired_ground_lines VALUES('auto_1794381811071__00000',0,123456789)"#,
+    r#"INSERT INTO retired_ground_lines VALUES('auto_1794381811071__00000',1,-9223372036854775807)"#,
+    r#"INSERT INTO retired_ground_pairs VALUES('lib-retired-1','auto_1794381811071__00000',0.82)"#,
+    r#"INSERT INTO retired_ground_pairs VALUES('lib-retired-2','custom_1794381811072__00001',1.0)"#,
+];
 
 /// A gently climbing line of `count` points, one every ~8 m.
 fn line(lat: f64, lng: f64, count: usize, elevation: f64) -> Vec<GpsPoint> {
@@ -72,7 +139,10 @@ fn section(
 
 /// The census, body and series rows a sync leaves for each activity: the
 /// census pull records the version, the body write marks it fetched, and the
-/// stream pass stores the series.
+/// stream pass stores the series. The first two rides' bodies carry the
+/// server's eFTP step, since a sync writes an `eftp_changes` row only from a
+/// cycling item with a non-zero `icu_rolling_ftp_delta`, and stores that same
+/// item as the body; the rows themselves are in `EXTRA_ROWS`.
 fn store_synced_rows(engine: &mut PersistentEngine, ride: &[GpsPoint], run: &[GpsPoint]) {
     let activities = [
         ("lib-ride-1", "2025-10-21", 1_761_000_000_i64, ride.len()),
@@ -80,6 +150,15 @@ fn store_synced_rows(engine: &mut PersistentEngine, ride: &[GpsPoint], run: &[Gp
         ("lib-ride-3", "2025-10-23", 1_761_172_800, ride.len()),
         ("lib-run-1", "2025-10-24", 1_761_259_200, run.len()),
     ];
+    let body = |id: &str| match id {
+        "lib-ride-1" => format!(
+            r#"{{"id":"{id}","type":"Ride","name":"Morning loop","icu_rolling_ftp":251.5,"icu_rolling_ftp_delta":1.5}}"#
+        ),
+        "lib-ride-2" => format!(
+            r#"{{"id":"{id}","type":"Ride","icu_rolling_ftp":248.0,"icu_rolling_ftp_delta":-3.5}}"#
+        ),
+        _ => format!(r#"{{"id":"{id}"}}"#),
+    };
     let census: Vec<ActivityCensusEntry> = activities
         .iter()
         .map(|(id, day, _, _)| ActivityCensusEntry {
@@ -98,7 +177,7 @@ fn store_synced_rows(engine: &mut PersistentEngine, ride: &[GpsPoint], run: &[Gp
         engine
             .store_synced_activity_bodies(
                 "demo",
-                &[(id.to_string(), *date, format!("{{\"id\":\"{id}\"}}"))],
+                &[(id.to_string(), *date, body(id))],
                 &[id.to_string()],
                 vec![veloqrs::ActivityMetrics {
                     activity_id: id.to_string(),
@@ -139,6 +218,26 @@ fn main() {
         .add_activity("lib-run-1".to_string(), run.clone(), "Run".to_string())
         .expect("add run");
     store_synced_rows(&mut engine, &ride, &run);
+    // The clock a sync stores beside each track: one second a point.
+    let clock = |count: usize| (0..count as u32).collect::<Vec<u32>>();
+    let (ride_clock, run_clock) = (clock(ride.len()), clock(run.len()));
+    let mut all_times = Vec::new();
+    let mut offsets = Vec::new();
+    for times in [&ride_clock, &ride_clock, &ride_clock, &run_clock] {
+        offsets.push(all_times.len() as u32);
+        all_times.extend_from_slice(times);
+    }
+    let stored = engine.set_time_streams_flat(
+        &[
+            "lib-ride-1".to_string(),
+            "lib-ride-2".to_string(),
+            "lib-ride-3".to_string(),
+            "lib-run-1".to_string(),
+        ],
+        &all_times,
+        &offsets,
+    );
+    assert_eq!(stored.len(), 4, "every activity stores its clock");
     engine
         .set_activity_metrics_extended(vec![
             metrics("lib-ride-1", "Morning loop", 1_761_000_000, "Ride"),
@@ -255,6 +354,13 @@ fn main() {
         r#"INSERT INTO exercise_sets VALUES('lib-run-1',1,2,15,0,NULL,NULL,60.0,1761259400)"#,
     ] {
         raw.execute(sql, []).expect("athlete-made row");
+    }
+    for sql in EXTRA_ROWS {
+        match raw.execute(sql, []) {
+            Ok(_) => {}
+            Err(e) if e.to_string().starts_with("no such table") => {}
+            Err(e) => panic!("{sql}: {e}"),
+        }
     }
     drop(raw);
 

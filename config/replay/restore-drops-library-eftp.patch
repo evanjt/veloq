@@ -1,0 +1,19 @@
+# bug: a restore of a library with no account never folds the restored rides into its eFTP, curves and fitness
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::seal::pack_restore::tests::a_restored_library_with_no_account_gets_its_curves_and_fitness_back
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/seal/pack_restore.rs b/modules/veloqrs/rust/veloqrs/src/persistence/seal/pack_restore.rs
+index dabf6ed38a..a333b1a605 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/seal/pack_restore.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/seal/pack_restore.rs
+@@ -256,11 +256,6 @@ pub(crate) fn derive_restored(conn: &Connection, stored: u32) -> Result<(), Stri
+     if stored > 0 {
+         crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
+     }
+-    crate::persistence::fitness::curves_local::fold_restored(
+-        conn,
+-        crate::persistence::streams::wall_now_seconds(),
+-    )
+-    .map_err(|e| e.to_string())?;
+     let config =
+         crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
+     crate::persistence::routes::build_missing_signatures(conn, &config)

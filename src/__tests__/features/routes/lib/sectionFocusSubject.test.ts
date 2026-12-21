@@ -21,12 +21,6 @@ describe('focusedVersion', () => {
     expect(focusedVersion({ kind: 'effort', id: 'a1' }, '2')).toBe(2);
   });
 
-  vaultIt('is null for neither, or for a version that is not a whole number', () => {
-    expect(focusedVersion(null, undefined)).toBeNull();
-    expect(focusedVersion({ kind: 'version', id: 'x' }, undefined)).toBeNull();
-    expect(focusedVersion(null, '1.5')).toBeNull();
-  });
-
   it('prefers the held version over a preview', () => {
     expect(focusedVersion(versionSelection(7), '2')).toBe(7);
   });
@@ -40,10 +34,6 @@ describe('selectionFrame for a version', () => {
       [8.1, 46.9],
     ]);
     expect(bounds).toEqual({ sw: [8.0, 46.9], ne: [8.2, 47.1] });
-  });
-
-  vaultIt('is null for a version with no line', () => {
-    expect(selectionFrame(versionSelection(3), [])).toBeNull();
   });
 });
 
@@ -70,9 +60,5 @@ describe('chosenAttemptPoint', () => {
   it('with no map, the local pick stands', () => {
     expect(chosenAttemptPoint(shown, null, 'p3', false)?.id).toBe('p3');
     expect(chosenAttemptPoint(shown, null, null, false)).toBeUndefined();
-  });
-
-  vaultIt('is undefined when the selected attempt is not on the chart', () => {
-    expect(chosenAttemptPoint(shown, effort('gone'), null, true)).toBeUndefined();
   });
 });

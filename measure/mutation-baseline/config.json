@@ -1,0 +1,38 @@
+{
+  "seed": 679,
+  "rustPerModule": 12,
+  "rustComparisonsPerFunction": 1,
+  "tsPerModule": 12,
+  "rustModules": [
+    "persistence/schema",
+    "persistence/pre_upgrade_copy",
+    "persistence/init",
+    "persistence/open_run",
+    "net/governor",
+    "net/sync",
+    "persistence/record_backup",
+    "persistence/record_restore",
+    "persistence/seal",
+    "persistence/activity/removal",
+    "persistence/fitness",
+    "persistence/curves",
+    "form",
+    "stats",
+    "units"
+  ],
+  "tsModules": [
+    "src/shared/format/format.ts",
+    "src/shared/format/number.ts",
+    "src/shared/format/thresholdPace.ts",
+    "src/shared/format/weight.ts",
+    "src/features/fitness/lib/fitness.ts",
+    "src/features/auth/lib/signOut.ts",
+    "src/features/settings/lib/autobackup/autoBackup.ts",
+    "src/features/routes/lib/routeSyncPlan.ts",
+    "src/features/stats/lib/curveRecords.ts",
+    "src/features/recording/lib/splitPaceCalculator.ts",
+    "src/features/recording/lib/holdRecordingOnSignOut.ts",
+    "src/features/recording/lib/rideBackup.ts",
+    "src/shared/app/syncRangeSeed.ts"
+  ]
+}

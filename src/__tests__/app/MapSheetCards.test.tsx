@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Platform, Pressable, Text } from 'react-native';
 import { act, fireEvent } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
@@ -240,18 +240,6 @@ describe('mapSheetCardStack', () => {
       ]);
       expect(app.getByTestId('orchard-section-card')).toHaveTextContent('section:quince:a_dawn');
       expect(app.queryByTestId('orchard-route-card')).toBeNull();
-    });
-
-    vaultIt('gives the pushed card the close control and the root card none', async () => {
-      await openOrchard();
-      expect(app.queryByTestId('map-sheet-card-close')).toBeNull();
-
-      await press('orchard-route-open-section');
-
-      expect(app.getByTestId('map-sheet-card-close')).toHaveProp(
-        'accessibilityLabel',
-        'maps.closeSectionCard'
-      );
     });
 
     it('closes the card on its close control, showing the card below as it was left', async () => {

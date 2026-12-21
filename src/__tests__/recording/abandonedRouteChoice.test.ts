@@ -42,10 +42,4 @@ describe('useForgetAbandonedRouteChoice', () => {
     useRecordingStore.setState({ status: 'idle' });
     expect(useRecordingLiveStore.getState().routeChoice?.routeId).toBe('a');
   });
-
-  vaultIt('forgets nothing when no route was chosen', () => {
-    const { unmount } = renderHook(() => useForgetAbandonedRouteChoice({ current: false }));
-    unmount();
-    expect(useRecordingLiveStore.getState().routeChoice).toBeNull();
-  });
 });

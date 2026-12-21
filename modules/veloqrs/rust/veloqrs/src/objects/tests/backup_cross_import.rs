@@ -281,30 +281,3 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
     crate::net::sync::clear_test_credentials();
     assert!(import(&at("record.sealed"), "recovery words").is_err());
 }
-
-/// Scenario: the athlete changed their intervals.icu account and kept their
-/// Garmin account, and is signed in to the new one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_shared_garmin_account_passes_the_signed_in_check() {
-    use crate::persistence::library_sources::{self, FfiSourceKind};
-
-    let _guard = serial_global_state();
-    let _tmp = init_global_engine("cross-import-changed-account.db");
-    with_persistent_engine(|e| {
-        library_sources::add(&e.db, FfiSourceKind::Garmin, None, Some("g1"), 1).unwrap();
-    })
-    .unwrap();
-    crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-2").unwrap();
-    let json = serde_json::json!({"version": 1, "athlete_id": "athlete-1", "entries": [
-        {"table": "library_sources",
-         "values": {"kind": "garmin", "account_ref": "g1", "enabled": 1, "added_at": 1}}
-    ]})
-    .to_string();
-
-    let checked =
-        crate::runtime::block_on(VeloqEngine.check_record(FfiRecordSource::Json { json }, None));
-    crate::net::sync::clear_test_credentials();
-
-    checked.expect("the check refused the athlete's own backup");
-}

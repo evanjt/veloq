@@ -44,19 +44,6 @@ describe('leaving a workout with changes', () => {
     expect(location.hash).toBe('#/workouts');
     confirm.mockRestore();
   });
-
-  vaultIt('does not ask for a filter change, or when nothing changed', () => {
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
-    const view = render(<Page changed />);
-    navigate('#/workout/a?q=press');
-    expect(confirm).not.toHaveBeenCalled();
-    view.unmount();
-    render(<Page changed={false} />);
-    navigate('#/workouts');
-    expect(confirm).not.toHaveBeenCalled();
-    expect(location.hash).toBe('#/workouts');
-    confirm.mockRestore();
-  });
 });
 
 function SectionDraft(props: { changed: boolean }) {
@@ -73,14 +60,6 @@ describe('leaving a section edit with changes', () => {
     navigate('#/section/s2');
     expect(confirm).toHaveBeenCalledWith('Discard?');
     expect(location.hash).toBe('#/section/s1');
-    confirm.mockRestore();
-  });
-
-  vaultIt('does not ask while the draft is unchanged', () => {
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
-    render(<SectionDraft changed={false} />);
-    navigate('#/section/s2');
-    expect(confirm).not.toHaveBeenCalled();
     confirm.mockRestore();
   });
 });

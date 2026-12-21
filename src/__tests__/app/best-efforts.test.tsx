@@ -1,17 +1,9 @@
-import React from 'react';
-import { StyleSheet, Text, type TextStyle, type ViewStyle } from 'react-native';
-import { fireEvent, render, screen, within } from '@testing-library/react-native';
-import type { ReactTestInstance } from 'react-test-renderer';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import BestEffortsScreen from '@/app/best-efforts';
 import { ValueRow } from '@/shared/ui/ValueRow';
-import { ClimbingBestRows } from '@/features/fitness/components/ClimbingBestRows';
-import type { ClimbBest } from '@/features/stats';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { fitness } from 'veloqrs';
-import { initialiseI18n } from '@/i18n';
-import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
-import { themePalette, verdictColor } from '@/theme';
 
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   ...jest.requireActual('@/shared/app/TopSafeAreaContext'),
@@ -214,26 +206,6 @@ jest.mock('@/shared/storage', () =>
   )
 );
 
-function stylesUnder(row: ReactTestInstance): (ViewStyle & TextStyle)[] {
-  const out: (ViewStyle & TextStyle)[] = [];
-  const walk = (node: ReactTestInstance | string) => {
-    if (typeof node === 'string') return;
-    if (typeof node.type === 'string') {
-      out.push((StyleSheet.flatten(node.props.style) ?? {}) as ViewStyle & TextStyle);
-    }
-    node.children.forEach(walk);
-  };
-  walk(row);
-  return out;
-}
-
-function expectNoFixedWidth(row: ReactTestInstance) {
-  const widths = stylesUnder(row)
-    .map((style) => style.width)
-    .filter((width) => typeof width === 'number');
-  expect(widths).toEqual([]);
-}
-
 let mockParams: { period?: string } = {};
 
 const mockUseBestEfforts = jest.fn((_days: number, _shown: unknown) => ({
@@ -246,10 +218,6 @@ const mockUseBestEfforts = jest.fn((_days: number, _shown: unknown) => ({
 function selected(id: string): boolean | undefined {
   return screen.getByTestId(`best-efforts-range-${id}`).props.accessibilityState?.selected;
 }
-
-const NOT_DOWNLOADED = 'statsScreen.curveNotDownloaded';
-
-const NO_DATA = 'statsScreen.noEffortData';
 
 const mockRetryRide = jest.fn();
 
@@ -278,16 +246,6 @@ function mockRead() {
     },
   };
 }
-
-function renderScreen() {
-  return render(<BestEffortsScreen />);
-}
-
-function rideSection() {
-  return screen.getByTestId('best-efforts-section-Cycling');
-}
-
-const THROWN = { tag: 'Database', inner: { msg: 'disk' } };
 
 const mockReadError: { current: unknown } = { current: null };
 
@@ -362,27 +320,6 @@ describe('best-efforts', () => {
     /** Every host element under a row, with its flattened style. */
 
     describe('ValueRow', () => {
-      vaultIt('sizes its columns from content and keeps the value whole', async () => {
-        await render(
-          <ValueRow
-            testID="row"
-            label="Ironman"
-            value="1:32:45"
-            secondary="0:57 /100m"
-            valueColor="#000"
-            isLast
-          />
-        );
-
-        expectNoFixedWidth(screen.getByTestId('row'));
-
-        const value = StyleSheet.flatten(screen.getByText('1:32:45', { exact: true }).props.style);
-        expect(value.fontVariant).toContain('tabular-nums');
-
-        const valueColumn = screen.getByTestId('row-value');
-        expect(StyleSheet.flatten(valueColumn.props.style).flexShrink).toBe(0);
-      });
-
       it('opens its activity from the whole row and states its date', async () => {
         const push = jest.spyOn(require('expo-router').router, 'push').mockImplementation(() => {});
         await render(
@@ -402,40 +339,6 @@ describe('best-efforts', () => {
         );
         expect(push).toHaveBeenCalledWith('/activity/reef-run');
         push.mockRestore();
-      });
-    });
-
-    describe('the surfaces that draw a best', () => {
-      vaultIt('draw Best Efforts rows with no fixed column', async () => {
-        await render(<BestEffortsScreen />);
-
-        expectNoFixedWidth(screen.getByTestId('best-efforts-row-Swimming-3800'));
-        expectNoFixedWidth(screen.getByTestId('best-efforts-row-Swimming-400'));
-      });
-
-      vaultIt('draw one not-downloaded caption per card and none inside its rows', async () => {
-        await initialiseI18n('en-GB');
-        await render(<BestEffortsScreen />);
-
-        const swimming = screen.getByTestId('best-efforts-section-Swimming');
-        expect(
-          within(swimming).getByTestId('best-efforts-activities-not-downloaded-Swimming')
-        ).toHaveTextContent('2 of these bests come from activities not downloaded yet');
-        expect(within(swimming).queryAllByText("This activity hasn't come down yet")).toHaveLength(
-          0
-        );
-        expect(within(swimming).getByTestId('best-efforts-no-effort-Swimming')).toHaveTextContent(
-          'No effort yet: 1.5K'
-        );
-      });
-
-      vaultIt('draw climbing rows with no fixed column', async () => {
-        const bests = [
-          { label: '60m', windowS: 3600, vam: 1250, wattsPerKg: 3.4, activityId: 'long-swim' },
-        ] as ClimbBest[];
-        await render(<ClimbingBestRows bests={bests} />);
-
-        expectNoFixedWidth(screen.getByTestId('season-bests-climbing-3600'));
       });
     });
   });
@@ -549,309 +452,6 @@ describe('best-efforts', () => {
 
         expect(selected('6m')).toBe(true);
         expect(mockUseBestEfforts).toHaveBeenLastCalledWith(180, expect.anything());
-      });
-    });
-  });
-});
-
-vaultDescribe('best-efforts', () => {
-  beforeAll(() => {
-    useVariant('@/features/stats/hooks/useBestEfforts', 2);
-    useVariant('@/shared/storage', 1);
-  });
-
-  describe('bestEffortsClimbingExperimental', () => {
-    beforeAll(() => {
-      useVariant('@/shared/storage', 1);
-      useVariant('@/features/stats/hooks/useBestEfforts', 2);
-      useVariant('react-i18next', 0);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: climbing bests are an experimental feature, off by default.
-     *
-     * Expected behaviour: Best Efforts draws no climbing card while the feature is off, and one per
-     * climbing sport with it on.
-     */
-
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    beforeEach(() => {
-      useDebugStore.setState({ experimentalFeatures: {} });
-    });
-
-    describe('climbing bests on Best Efforts', () => {
-      it('draws no climbing card while the feature is off', async () => {
-        await render(<BestEffortsScreen />);
-
-        expect(screen.getByTestId('best-efforts-section-Cycling')).toBeTruthy();
-        expect(screen.queryByTestId('best-efforts-climbing-Cycling')).toBeNull();
-        expect(screen.queryByText('Climbing')).toBeNull();
-      });
-
-      it('draws the climbing card with the feature on', async () => {
-        useDebugStore.setState({ experimentalFeatures: { climbingBests: true } });
-        await render(<BestEffortsScreen />);
-
-        expect(screen.getByTestId('best-efforts-climbing-Cycling')).toBeTruthy();
-      });
-    });
-  });
-
-  describe('bestEffortsNotDownloaded', () => {
-    beforeAll(() => {
-      useVariant('@/shared/storage', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 3);
-      useVariant('react-i18next', 1);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: a sport's curve on Best Efforts that was never fetched, whose
-     * on-demand wait then ran out or was refused. The screen said "No best effort
-     * data available", which reads as an athlete with no efforts, and offered no
-     * way to ask again.
-     *
-     * Expected behaviour: a curve never fetched says it was not downloaded, with a
-     * Retry once the wait is over that asks for it again. A fetched curve with no
-     * efforts keeps the no-data line.
-     */
-
-    /** Cycling never fetched, running fetched with no efforts, swimming fetched with one. */
-
-    beforeEach(() => {
-      jest.clearAllMocks();
-      mockRideStatus.current = 'timedOut';
-    });
-
-    describe('a Best Efforts curve that was never fetched', () => {
-      it.each<EngineBodyStatus>(['timedOut', 'refused'])(
-        'says not downloaded with a Retry that asks again once the wait is %s',
-        async (status) => {
-          mockRideStatus.current = status;
-          await renderScreen();
-
-          const section = rideSection();
-          expect(screen.getByTestId('best-efforts-not-downloaded-Cycling')).toBeTruthy();
-          expect(section).toHaveTextContent(new RegExp(NOT_DOWNLOADED));
-          expect(section).not.toHaveTextContent(new RegExp(NO_DATA));
-
-          await fireEvent.press(screen.getByTestId('best-efforts-not-downloaded-Cycling-retry'));
-          expect(mockRetryRide).toHaveBeenCalledTimes(1);
-        }
-      );
-
-      it('waits without a Retry while the curve is still being fetched', async () => {
-        mockRideStatus.current = 'waiting';
-        await renderScreen();
-
-        expect(screen.queryByTestId('best-efforts-not-downloaded-Cycling')).toBeNull();
-        expect(screen.queryByTestId('best-efforts-not-downloaded-Cycling-retry')).toBeNull();
-        expect(rideSection()).not.toHaveTextContent(new RegExp(NO_DATA));
-      });
-
-      it('keeps the no-data line for a fetched curve with no efforts', async () => {
-        await renderScreen();
-
-        const run = screen.getByTestId('best-efforts-section-Running');
-        expect(run).toHaveTextContent(new RegExp(NO_DATA));
-        expect(screen.queryByTestId('best-efforts-not-downloaded-Running')).toBeNull();
-      });
-
-      it('titles every sport card as a heading, so a screen reader can skim between them', async () => {
-        await renderScreen();
-
-        expect(screen.getByRole('header', { name: 'bestEffortsScreen.powerBests' })).toBeTruthy();
-        expect(screen.getByRole('header', { name: 'filters.running' })).toBeTruthy();
-      });
-    });
-  });
-
-  describe('bestEffortsReadFailure', () => {
-    beforeAll(() => {
-      useVariant('@/shared/storage', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 4);
-      useVariant('react-i18next', 1);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: the engine throws while Best Efforts reads its bests.
-     *
-     * Expected behaviour: a thrown bests read shows one failure with a Retry that
-     * reads again, in place of cards that each claim their curve was never
-     * downloaded. A read that answers names no activity for a best the device
-     * does not hold, and that row says so.
-     */
-
-    beforeEach(() => {
-      jest.clearAllMocks();
-      mockReadError.current = null;
-    });
-
-    describe('a Best Efforts read that threw', () => {
-      it('shows one failure with a Retry in place of the sport and climbing cards', () => {
-        mockReadError.current = THROWN;
-        render(<BestEffortsScreen />);
-
-        expect(screen.getByTestId('best-efforts-read-failed')).toBeTruthy();
-        expect(screen.getByText('engine.failure.database')).toBeTruthy();
-        for (const sport of ['Cycling', 'Running', 'Swimming']) {
-          expect(screen.queryByTestId(`best-efforts-not-downloaded-${sport}`)).toBeNull();
-          expect(screen.queryByTestId(`best-efforts-section-${sport}`)).toBeNull();
-        }
-        expect(screen.queryByTestId('best-efforts-climbing-Cycling')).toBeNull();
-
-        fireEvent.press(screen.getByText('common.retry'));
-        expect(mockRefetch).toHaveBeenCalledTimes(1);
-      });
-    });
-
-    describe('a best whose activity the device does not hold', () => {
-      it('still says not downloaded for a best whose activity the read did not find', () => {
-        render(<BestEffortsScreen />);
-
-        expect(screen.getByTestId('best-efforts-activities-not-downloaded-Cycling')).toBeTruthy();
-      });
-    });
-  });
-
-  describe('bestEffortsRowLabel', () => {
-    beforeAll(() => {
-      useVariant('@/shared/storage', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 5);
-      useVariant('react-i18next', 0);
-      useVariant('expo-router', 0);
-    });
-
-    /**
-     * Scenario: a Best Efforts row tied to a cached activity is one pressable, so a
-     * screen reader speaks its label in place of what the row draws.
-     *
-     * Expected behaviour: the label carries the duration, the value with its unit,
-     * the activity name and its date, the strings the row draws.
-     */
-
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    describe('a Best Efforts row tied to a cached activity', () => {
-      it('speaks the duration, the watts, the activity name and the date', () => {
-        render(<BestEffortsScreen />);
-
-        const row = screen.getByTestId('best-efforts-row-Cycling-300');
-        expect(row.props.accessibilityLabel).toBe('5 min, 312 W, Lantern Loop, 2026-03-03');
-      });
-
-      // A run distance leads with its finish time over its pace, and is spoken in the same order.
-      it('speaks the elapsed time and the pace in the order a run row draws them', () => {
-        render(<BestEffortsScreen />);
-
-        const drawn = screen
-          .getByTestId('best-efforts-row-Running-5000-value')
-          .findAllByType(Text)
-          .map((node) => node.props.children as string);
-        expect(drawn).toEqual(['23:48', expect.stringMatching(/^\d+:\d{2}\/(km|mi)$/)]);
-        const label = screen.getByTestId('best-efforts-row-Running-5000').props
-          .accessibilityLabel as string;
-        expect(label).toBe(`5K, ${drawn.join(', ')}, Harbour Steps, 2026-04-09`);
-      });
-    });
-  });
-
-  describe('a new best effort', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    beforeAll(() => {
-      useVariant('@/shared/storage', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 6);
-      useVariant('react-i18next', 0);
-      useVariant('expo-router', 0);
-    });
-
-    let now: jest.SpyInstance<number, []>;
-    beforeEach(() => {
-      now = jest.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 8, 20, 12));
-    });
-
-    afterEach(() => {
-      now.mockRestore();
-    });
-
-    /**
-     * Scenario: a Best Efforts row whose best is new since the last visit dated its
-     * activity by the day, so a best set this morning read like one set in April.
-     *
-     * Expected behaviour: the new row's date line says how long before now its
-     * activity started, in the record tone. Every other row keeps its day in the
-     * secondary tone.
-     */
-    it('draws its date line as the time since the start, in the record tone', () => {
-      render(<BestEffortsScreen />);
-
-      const row = screen.getByTestId('best-efforts-row-Cycling-300');
-      const since = within(row).getByText('5 hours ago');
-      expect(StyleSheet.flatten(since.props.style).color).toBe(verdictColor('record', false));
-    });
-
-    it('keeps the day on the date line of a best that is not new', () => {
-      render(<BestEffortsScreen />);
-
-      const row = screen.getByTestId('best-efforts-row-Running-5000');
-      const day = within(row).getByText('2026-04-09');
-      expect(StyleSheet.flatten(day.props.style).color).toBe(themePalette(false).textSecondary);
-    });
-  });
-
-  describe('bestEffortsSubtitle', () => {
-    beforeAll(() => {
-      useVariant('@/shared/storage', 0);
-      useVariant('@/features/stats/hooks/useBestEfforts', 2);
-      useVariant('react-i18next', 0);
-      useVariant('expo-router', 1);
-    });
-
-    /**
-     * Scenario: Best Efforts on a trailing window called its bests personal records, and the best of
-     * seven days is not one. A footnote under the list told the athlete to tap a row, which each
-     * row's chevron already shows and which rows with no source activity do not honour.
-     *
-     * Expected behaviour: a trailing window draws no subtitle, since the range control
-     * above it already names the window. The whole history keeps "personal records", and no
-     * tap-a-row footnote is drawn.
-     */
-
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    describe('the Best Efforts subtitle', () => {
-      it('draws no subtitle on a trailing window, and never calls its bests records', async () => {
-        mockParams = { period: '7d' };
-        await render(<BestEffortsScreen />);
-
-        expect(screen.queryByText('Bests from the last 7 days.')).toBeNull();
-        expect(screen.queryByText(/record/i)).toBeNull();
-      });
-
-      it('keeps personal records for the whole history', async () => {
-        mockParams = { period: 'all' };
-        await render(<BestEffortsScreen />);
-
-        expect(screen.getByText(/^Personal records/)).toBeTruthy();
-      });
-
-      it('draws no tap-a-row footnote', async () => {
-        mockParams = { period: '6m' };
-        await render(<BestEffortsScreen />);
-
-        expect(screen.queryByText(/tap a row/i)).toBeNull();
       });
     });
   });

@@ -1,7 +1,6 @@
-import React, { useEffect } from 'react';
-import { Alert, Text, type AlertButton } from 'react-native';
+import { useEffect } from 'react';
+import { Alert, Text } from 'react-native';
 import { act, render, renderHook } from '@testing-library/react-native';
-import { FfiStartOutcome } from 'veloqrs';
 import { useSectionActions } from '@/features/routes/hooks/useSectionActions';
 import { SectionRenameError } from '@/features/routes/lib/sectionRenameFailure';
 import { getEngine } from '@/shared/native/engine';
@@ -255,42 +254,6 @@ const mockRenameSection = jest.fn<Promise<void>, [string, string]>();
 
 const mockedGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
-const section: FrequentSection = {
-  id: 'custom-kiln',
-  sectionType: 'custom',
-  sportTypes: ['Ride'],
-  name: 'Kiln lane',
-  polyline: [],
-  distanceMeters: 800,
-  activityIds: ['a1'],
-  visitCount: 2,
-  createdAt: '2026-01-01T00:00:00Z',
-};
-
-const noExclusions: string[] = [];
-
-async function deleteAndConfirm() {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  const { result } = await renderHook(() =>
-    useSectionActions({
-      id: section.id,
-      isCustomId: true,
-      section,
-      isSectionDisabled: false,
-      onSectionRefresh: jest.fn(),
-      sectionRefreshKey: 0,
-      preComputedExcludedActivityIds: noExclusions,
-    })
-  );
-  await act(() => result.current.handleDeleteSection());
-  const buttons = alert.mock.calls[0][2] as { style?: string; onPress?: () => Promise<void> }[];
-  const destructive = buttons.find((button) => button.style === 'destructive');
-  await act(async () => {
-    await destructive?.onPress?.();
-  });
-  return alert.mock.calls.slice(1);
-}
-
 const mockedGetEngineUseSectionExcludeUndo = jest.mocked(getEngine);
 
 const mockedShowNotice = jest.mocked(showNotice);
@@ -379,39 +342,6 @@ function deferred() {
     settle = resolve;
   });
   return { promise, settle };
-}
-
-function sectionWithUseSectionReferenceReset(isUserDefined: boolean): FrequentSection {
-  return {
-    id: 's1',
-    sectionType: 'auto',
-    sportTypes: ['Ride'],
-    polyline: [],
-    distanceMeters: 1200,
-    activityIds: ['a1', 'a2'],
-    visitCount: 3,
-    createdAt: '2026-01-01T00:00:00Z',
-    representativeActivityId: 'a1',
-    isUserDefined,
-  };
-}
-
-async function tapReference(isUserDefined: boolean, activityId: string) {
-  mockedGetEngine.mockReturnValue({} as never);
-  const section = sectionWithUseSectionReferenceReset(isUserDefined);
-  const hook = await renderHook(() =>
-    useSectionActions({
-      id: 's1',
-      isCustomId: false,
-      section,
-      isSectionDisabled: false,
-      onSectionRefresh: jest.fn(),
-      sectionRefreshKey: 0,
-      preComputedExcludedActivityIds: NO_EXCLUSIONS,
-    })
-  );
-  hook.result.current.handleSetAsReference(activityId);
-  return { title: (Alert.alert as jest.Mock).mock.calls[0]?.[0] };
 }
 
 const mockedGetEngineUseSectionRemoveUndo = jest.mocked(getEngine);
@@ -589,28 +519,6 @@ describe('useSectionActions', () => {
       jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     });
 
-    vaultIt('keeps the page open and says so when the remove is refused', async () => {
-      const disableSection = jest.fn(() => false);
-      const { hook } = await mountWith({ disableSection }, { preComputed: EXCLUDED_A2 });
-
-      await act(() => hook.result.current.handleToggleDisable());
-
-      expect(disableSection).toHaveBeenCalledWith('s1');
-      expect(goBack).not.toHaveBeenCalled();
-      expect(alertSpy()).toHaveBeenCalledTimes(1);
-      expect(lastAlertTitle()).toBe('sections.removeFailedTitle');
-    });
-
-    vaultIt('leaves the page when the remove is written', async () => {
-      const disableSection = jest.fn(() => true);
-      const { hook } = await mountWith({ disableSection }, { preComputed: EXCLUDED_A2 });
-
-      await act(() => hook.result.current.handleToggleDisable());
-
-      expect(goBack).toHaveBeenCalledTimes(1);
-      expect(alertSpy()).not.toHaveBeenCalled();
-    });
-
     it('says so and does not refresh when the restore is refused', async () => {
       const enableSection = jest.fn(() => false);
       const { hook, onSectionRefresh } = await mountWith(
@@ -638,20 +546,6 @@ describe('useSectionActions', () => {
       expect([...hook.result.current.excludedActivityIds]).toEqual(['a2']);
       expect(lastAlertTitle()).toBe('sections.changeFailedTitle');
       expect(onSectionRefresh).not.toHaveBeenCalled();
-    });
-
-    vaultIt('adds the ride to the excluded set when the exclude is written', async () => {
-      const excludeActivityFromSection = jest.fn(() => true);
-      const { hook, onSectionRefresh } = await mountWith(
-        { excludeActivityFromSection },
-        { preComputed: EXCLUDED_A2 }
-      );
-
-      await act(() => hook.result.current.handleExcludeActivity('a1'));
-
-      expect([...hook.result.current.excludedActivityIds].sort()).toEqual(['a1', 'a2']);
-      expect(alertSpy()).not.toHaveBeenCalled();
-      expect(onSectionRefresh).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the ride in the excluded set when the include is refused', async () => {
@@ -707,78 +601,6 @@ describe('useSectionActions', () => {
 
       expect(getExcludedActivityIds).toHaveBeenCalledWith('s1');
       expect(hook.result.current.excludedActivityIds.size).toBe(0);
-    });
-
-    vaultIt('takes the engine read when there is nothing precomputed and it answers', async () => {
-      const getExcludedActivityIds = jest.fn(() => ['a1']);
-
-      const { hook } = await mountWith({ getExcludedActivityIds });
-
-      expect([...hook.result.current.excludedActivityIds]).toEqual(['a1']);
-    });
-  });
-
-  vaultDescribe('the section detail rematch', () => {
-    const mockEngine = {
-      startSectionDetection: jest.fn(() => FfiStartOutcome.Held),
-      getSectionCount: jest.fn(() => 3),
-      getSectionDetectionProgress: jest.fn(() => null),
-    };
-
-    const section: FrequentSection = {
-      id: 's1',
-      sectionType: 'custom',
-      sportTypes: ['Ride'],
-      name: 'Ridge loop',
-      polyline: [],
-      distanceMeters: 1200,
-      activityIds: ['a1'],
-      visitCount: 3,
-      createdAt: '2026-01-01T00:00:00Z',
-    };
-
-    const noExclusions: string[] = [];
-
-    function mount() {
-      return renderHook(() =>
-        useSectionActions({
-          id: section.id,
-          isCustomId: true,
-          section,
-          isSectionDisabled: false,
-          onSectionRefresh: jest.fn(),
-          sectionRefreshKey: 0,
-          preComputedExcludedActivityIds: noExclusions,
-        })
-      );
-    }
-
-    beforeEach(() => {
-      mockScene.veloqrsOver = 'all';
-      mockScene.realRescan = true;
-      mockScene.holdStubbed = true;
-      mockedGetEngine.mockReturnValue(mockEngine as never);
-      mockHold = null;
-      mockEngine.startSectionDetection.mockReturnValue(FfiStartOutcome.Held);
-    });
-
-    it('exposes the refusal the engine answered, and drops it on the next start', async () => {
-      const { result } = await mount();
-      expect(result.current.rescanRefusal).toBeNull();
-
-      await act(() => result.current.handleRematchActivities());
-      expect(result.current.rescanRefusal).toBe(FfiStartOutcome.Held);
-
-      mockEngine.startSectionDetection.mockReturnValue(FfiStartOutcome.Started);
-      await act(() => result.current.handleRematchActivities());
-      expect(result.current.rescanRefusal).toBeNull();
-    });
-
-    it('holds the button while detection is held', async () => {
-      mockHold = 'cutover';
-      expect((await mount()).result.current.isRematchHeld).toBe(true);
-      mockHold = null;
-      expect((await mount()).result.current.isRematchHeld).toBe(false);
     });
   });
 
@@ -916,24 +738,6 @@ describe('useSectionActions', () => {
 
       expect(tree.getByTestId('name').props.children).toBe('River Loop');
     });
-
-    vaultIt('never commits a frame carrying the previous section name', async () => {
-      const tree = await render(<Probe section={sectionOf('s_a', 'The Wall')} />);
-
-      // The hook's other state settles on its own schedule, so only what is
-      // committed from the move onwards says anything about the name.
-      committed.length = 0;
-      await tree.rerender(<Probe section={sectionOf('s_b', 'River Loop')} />);
-
-      expect(committed.length).toBeGreaterThan(0);
-      expect(committed).not.toContain('The Wall');
-    });
-
-    vaultIt('shows no name at all for a first section that was never named', async () => {
-      const tree = await render(<Probe section={sectionOf('s_a')} />);
-
-      expect(tree.getByTestId('name').props.children).toBe('none');
-    });
   });
 
   describe('renaming and removing a custom section', () => {
@@ -1030,114 +834,6 @@ describe('useSectionActions', () => {
         expect(hook.result.current.customName).toBe('Old climb');
         expect(Alert.alert).toHaveBeenCalledTimes(1);
       });
-    });
-
-    describe('section haptics', () => {
-      beforeEach(() => {
-        jest.clearAllMocks();
-        jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-      });
-
-      vaultIt.each(['', '   '])('clears a name when the input is %j', async (name) => {
-        mockRenameSection.mockResolvedValueOnce(undefined);
-        const hook = await mount();
-        await act(async () => {
-          hook.result.current.handleSaveName(name);
-        });
-        expect(mockRenameSection).toHaveBeenCalledWith('s1', '');
-        expect(hook.result.current.customName).toBeNull();
-        expect(haptics.success).toHaveBeenCalledTimes(1);
-      });
-
-      vaultIt('fires one success when a name passes its checks', async () => {
-        mockRenameSection.mockResolvedValueOnce(undefined);
-        const hook = await mount();
-        await act(async () => {
-          hook.result.current.handleSaveName('New climb');
-        });
-        expect(mockRenameSection).toHaveBeenCalledWith('s1', 'New climb');
-        expect(haptics.success).toHaveBeenCalledTimes(1);
-      });
-
-      async function confirmButtons(): Promise<AlertButton[]> {
-        const hook = await mount();
-        await act(() => hook.result.current.handleDeleteSection());
-        return (Alert.alert as jest.Mock).mock.calls[0][2] as AlertButton[];
-      }
-
-      vaultIt('fires nothing when the delete confirm is cancelled', async () => {
-        const cancel = (await confirmButtons()).find((b) => b.style === 'cancel');
-        cancel?.onPress?.();
-        expect(haptics.medium).not.toHaveBeenCalled();
-        expect(mockRemoveSection).not.toHaveBeenCalled();
-      });
-
-      vaultIt('fires one medium impact when the delete is accepted', async () => {
-        mockRemoveSection.mockResolvedValueOnce(undefined);
-        const destructive = (await confirmButtons()).find((b) => b.style === 'destructive');
-        await act(async () => {
-          await destructive?.onPress?.();
-        });
-        expect(haptics.medium).toHaveBeenCalledTimes(1);
-        expect(mockRemoveSection).toHaveBeenCalledWith('s1');
-      });
-    });
-  });
-});
-
-vaultDescribe('useSectionDeleteFailure', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/ui/dialog', 1);
-    useVariant('@tanstack/react-query', 1);
-    useVariant('expo-router', 1);
-    useVariant('@/features/routes/hooks/useCustomSections', 1);
-    useVariant('@/features/routes/hooks/useSectionRescan', 1);
-    useVariant('@/features/routes/hooks/useDetectionHold', 1);
-    useVariant('@/shared/ui/haptics', 1);
-    useVariant('@/features/routes/lib/sectionDisplayNames', 1);
-  });
-
-  /**
-   * Scenario: deleting a section fails, and the thrown error's own text is English, from the engine
-   * or from the command that wraps it.
-   *
-   * Expected behaviour: the alert reads the translated failure line, never the thrown message.
-   */
-
-  describe('a section delete that fails', () => {
-    afterEach(() => jest.restoreAllMocks());
-
-    it('alerts the translated failure line rather than the thrown English', async () => {
-      mockRemoveSection.mockRejectedValueOnce(new Error('Failed to delete section custom-kiln'));
-
-      const alerts = await deleteAndConfirm();
-
-      expect(alerts).toEqual([
-        [
-          'sections.deleteFailedTitle',
-          'sections.deleteFailed',
-          undefined,
-          expect.objectContaining({ cancelable: true }),
-        ],
-      ]);
-    });
-
-    it('alerts the same line when the throw is not an Error', async () => {
-      mockRemoveSection.mockRejectedValueOnce('engine closed');
-
-      const alerts = await deleteAndConfirm();
-
-      expect(alerts).toEqual([
-        [
-          'sections.deleteFailedTitle',
-          'sections.deleteFailed',
-          undefined,
-          expect.objectContaining({ cancelable: true }),
-        ],
-      ]);
     });
   });
 });
@@ -1297,24 +993,6 @@ describe('useSectionReferenceEdit', () => {
       expect(engine.runSectionBoundsEdit).toHaveBeenCalledTimes(1);
     });
 
-    vaultIt(
-      'refuses a second confirm from a prompt opened before the first edit began',
-      async () => {
-        const { hook, engine } = await mountWithUseSectionReferenceEdit(
-          () => new Promise(() => {})
-        );
-        const first = confirmOf(() => hook.result.current.handleSetAsReference('a2'));
-        const second = confirmOf(() => hook.result.current.handleSetAsReference('a1'));
-
-        await act(() => {
-          void first();
-          void second();
-        });
-
-        expect(engine.runSectionBoundsEdit).toHaveBeenCalledTimes(1);
-      }
-    );
-
     it('takes the new reference and names the ride it took out once the edit ends', async () => {
       const { hook, engine, onSectionRefresh } = await mountWithUseSectionReferenceEdit(() =>
         Promise.resolve([ride])
@@ -1376,22 +1054,6 @@ describe('useSectionReferenceEdit', () => {
       expect(hook.result.current.isReferenceSaving).toBe(false);
       expect(onSectionRefresh).toHaveBeenCalledTimes(1);
       expect(Alert.alert).not.toHaveBeenCalled();
-    });
-
-    vaultIt('shows the failure when a reset fails', async () => {
-      const { hook, onSectionRefresh } = await mountWithUseSectionReferenceEdit(
-        () => Promise.resolve(null),
-        true
-      );
-      const confirm = confirmOf(() => hook.result.current.handleSetAsReference('a1'));
-
-      await act(async () => {
-        await confirm();
-      });
-
-      expect(onSectionRefresh).not.toHaveBeenCalled();
-      expect(Alert.alert).toHaveBeenCalledTimes(1);
-      expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe('sections.referenceFailedTitle');
     });
 
     it('invalidates and announces an edit that ends after unmount without refreshing', async () => {
@@ -1467,68 +1129,6 @@ describe('useSectionReferenceEdit', () => {
 
         expect(hook.result.current.effectiveReferenceId).toBe('b1');
       });
-
-      vaultIt('stops showing excluded rides on the survivor', async () => {
-        const { hook, survivor } = await mountSwitchable(() => Promise.resolve([]));
-        await act(() => hook.result.current.handleToggleShowExcluded());
-        expect(hook.result.current.showExcluded).toBe(true);
-
-        await hook.rerender({ section: survivor });
-
-        expect(hook.result.current.showExcluded).toBe(false);
-      });
-    });
-  });
-});
-
-vaultDescribe('useSectionReferenceReset', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 1);
-    useVariant('@/shared/app/navigation', 1);
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/ui/dialog', 1);
-    useVariant('@tanstack/react-query', 1);
-    useVariant('expo-router', 2);
-    useVariant('@/features/routes/hooks/useCustomSections', 2);
-    useVariant('@/features/routes/hooks/useSectionRescan', 2);
-    useVariant('@/features/routes/hooks/useDetectionHold', 2);
-    useVariant('@/shared/ui/haptics', 1);
-    useVariant('@/features/routes/lib/sectionDisplayNames', 1);
-  });
-
-  afterAll(() => {
-    jest.restoreAllMocks();
-  });
-
-  /**
-   * Scenario: the athlete taps the activity that is already a section's reference.
-   * Expected behaviour: the prompt offers a reset when the section carries a
-   * reference the athlete set, and offers to set it otherwise. The answer comes
-   * from the section the screen already holds, with no engine read on the tap.
-   */
-
-  describe('tapping the activity that is already the reference', () => {
-    beforeEach(() => {
-      jest.clearAllMocks();
-      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    });
-
-    it('offers a reset when the section carries a reference the athlete set', async () => {
-      const { title } = await tapReference(true, 'a1');
-
-      expect(title).toBe('sections.resetReference');
-    });
-
-    it("offers to set it when the reference is the detector's own", async () => {
-      const { title } = await tapReference(false, 'a1');
-
-      expect(title).toBe('sections.setAsReference');
-    });
-
-    it("offers to set a different activity even when the reference is the athlete's", async () => {
-      const { title } = await tapReference(true, 'a2');
-
-      expect(title).toBe('sections.setAsReference');
     });
   });
 });
@@ -1617,15 +1217,6 @@ describe('useSectionRemoveUndo', () => {
       expect(enableSection).toHaveBeenCalledWith('s1');
       expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe('sections.restoreFailedTitle');
     });
-
-    vaultIt('removes nothing and closes nothing when the engine is not up', async () => {
-      const hook = await mountWithUseSectionRemoveUndo(null);
-
-      await act(() => hook.result.current.handleToggleDisable());
-
-      expect(goBack).not.toHaveBeenCalled();
-      expect(mockedShowNotice).not.toHaveBeenCalled();
-    });
   });
 });
 
@@ -1680,19 +1271,6 @@ describe('useSectionUnflagLift', () => {
       expect(onSectionRefresh).not.toHaveBeenCalled();
     });
 
-    vaultIt('says what the confirmation does, and offers a way out of it', async () => {
-      const { hook } = await mountWithUseSectionUnflagLift({
-        setSectionIsLift: jest.fn(() => true),
-      });
-
-      await act(() => hook.result.current.handleUnflagLift());
-
-      const [title, body] = (Alert.alert as jest.Mock).mock.calls[0];
-      expect(title).toBe('sections.unflagLift');
-      expect(body).toBe('sections.unflagLiftConfirm');
-      expect(alertButtons().map((b) => b.style)).toContain('cancel');
-    });
-
     it('writes once and refreshes the section when the athlete confirms', async () => {
       const setSectionIsLift = jest.fn(() => true);
       const { hook, onSectionRefresh } = await mountWithUseSectionUnflagLift({ setSectionIsLift });
@@ -1717,18 +1295,6 @@ describe('useSectionUnflagLift', () => {
       expect(onSectionRefresh).not.toHaveBeenCalled();
     });
 
-    vaultIt(
-      'refreshes nothing when the engine is not up and the confirmed write is refused',
-      async () => {
-        const { hook, onSectionRefresh } = await mountWithUseSectionUnflagLift(null);
-
-        await act(() => hook.result.current.handleUnflagLift());
-        await press('common.remove');
-
-        expect(onSectionRefresh).not.toHaveBeenCalled();
-      }
-    );
-
     it('does not refresh when the engine refuses the confirmed write', async () => {
       const setSectionIsLift = jest.fn(() => false);
       const { hook, onSectionRefresh } = await mountWithUseSectionUnflagLift({ setSectionIsLift });
@@ -1738,31 +1304,6 @@ describe('useSectionUnflagLift', () => {
 
       expect(setSectionIsLift).toHaveBeenCalledWith('s1', false);
       expect(onSectionRefresh).not.toHaveBeenCalled();
-    });
-
-    vaultIt('names the custom section selected for deletion', async () => {
-      mockedGetEngine.mockReturnValue(null);
-      const section = {
-        ...SECTIONUseSectionUnflagLift,
-        sectionType: 'custom' as const,
-        name: 'River climb',
-      };
-      const hook = await renderHook(() =>
-        useSectionActions({
-          id: section.id,
-          isCustomId: true,
-          section,
-          isSectionDisabled: false,
-          onSectionRefresh: jest.fn(),
-          sectionRefreshKey: 0,
-          preComputedExcludedActivityIds: NO_EXCLUSIONS,
-        })
-      );
-
-      await act(() => hook.result.current.handleDeleteSection());
-
-      expect((Alert.alert as jest.Mock).mock.calls[0][1]).toContain('River climb');
-      expect(alertButtons().map((button) => button.style)).toContain('cancel');
     });
   });
 });

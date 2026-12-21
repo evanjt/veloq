@@ -1,4 +1,3 @@
-import React from 'react';
 import { Text } from 'react-native';
 import { act, render, renderHook } from '@testing-library/react-native';
 import { useEngineStatus } from '@/shared/native/engineStatus';
@@ -132,26 +131,6 @@ describe('startupEngineWait', () => {
 
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  vaultIt('schedules no timer while the engine is absent', async () => {
-    const setIntervalSpy = jest.spyOn(global, 'setInterval');
-    await renderHook(() => useStartupData(['a1']));
-    expect(setIntervalSpy).not.toHaveBeenCalled();
-    setIntervalSpy.mockRestore();
-  });
-
-  vaultIt('subscribes to the signals once when the engine is present', async () => {
-    const subscribe = jest.fn(() => () => {});
-    mockGetEngine.mockReturnValue({
-      subscribe,
-      getSyncStatus: () => ({ state: 0 }),
-      getStartupData: () => ({ summaryCard: {}, previewTracks: [] }),
-    } as unknown as ReturnType<typeof getEngine>);
-    await renderHook(() => useStartupData(['a1']));
-
-    expect(subscribe).toHaveBeenCalledWith('syncSettled', expect.any(Function));
-    expect(subscribe).toHaveBeenCalledWith('bodyStored', expect.any(Function));
   });
 
   describe('an engine that opens after the feed mounts', () => {

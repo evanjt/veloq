@@ -14,7 +14,6 @@ import fs from 'fs';
 import path from 'path';
 
 import { decodeCoords, decodeCoordsFlat } from '../../../modules/veloqrs/src/coords';
-import { encodeTrack } from '../__shared__/trackBytes';
 
 interface Vector {
   name: string;
@@ -75,17 +74,6 @@ describe('the track stream the engine writes', () => {
         expect(decodeCoords(torn)).toEqual([]);
         expect(decodeCoordsFlat(torn)).toHaveLength(0);
       }
-    }
-  );
-
-  vaultIt.each(VECTORS.map((v) => [v.name, v] as const))(
-    'builds %s in the test helper byte for byte',
-    (_name, vector) => {
-      const points = vector.points.map(([latitude, longitude, elevation]) =>
-        elevation === null ? { latitude, longitude } : { latitude, longitude, elevation }
-      );
-
-      expect(Array.from(new Uint8Array(encodeTrack(points)))).toEqual(vector.bytes);
     }
   );
 

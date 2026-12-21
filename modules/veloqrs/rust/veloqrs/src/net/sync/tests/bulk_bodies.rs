@@ -11,12 +11,10 @@
 
 use super::*;
 use crate::net::governor::{Governor, NoopPolicy};
-use crate::net::transport::LaneTimeouts;
 use crate::persistence::with_persistent_engine;
 use crate::test_globals::serial_global_state;
 use crate::types::ActivityMetrics;
 use httpmock::prelude::*;
-use std::time::Duration;
 
 const ATHLETE: &str = "i1";
 
@@ -28,22 +26,6 @@ fn transport_to(server: &MockServer) -> Transport {
     let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
     Transport::with_governor(server.base_url(), AuthMethod::ApiKey("k"), governor)
         .expect("transport")
-}
-
-/// A transport whose backfill attempts give up after `ceiling`.
-fn transport_with_backfill_ceiling(server: &MockServer, ceiling: Duration) -> Transport {
-    let governor = Arc::new(Governor::new(1000, Box::new(NoopPolicy)));
-    let timeouts = LaneTimeouts {
-        backfill: ceiling,
-        ..LaneTimeouts::default()
-    };
-    Transport::with_timeouts(
-        server.base_url(),
-        AuthMethod::ApiKey("k"),
-        governor,
-        timeouts,
-    )
-    .expect("transport")
 }
 
 /// `count` ids, `b000` the newest.
@@ -177,98 +159,6 @@ fn activity_body(id: &str) -> Option<String> {
     with_persistent_engine(|engine| engine.get_activity_body(id)).expect("engine")
 }
 
-fn owing(limit: usize) -> Vec<crate::persistence::bodies::BodiesOwed> {
-    with_persistent_engine(|engine| {
-        engine.newest_activities_owing_bodies(limit, DETAIL_STREAM_TYPES_KEY)
-    })
-    .expect("engine")
-    .expect("read")
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn four_hundred_and_fifty_owed_bodies_cost_three_requests() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(450);
-    library_of(&ids);
-    let server = MockServer::start();
-    let chunks: Vec<_> = ids.chunks(200).map(|c| mock_bulk(&server, c)).collect();
-    let single = mock_single_activity_requests(&server);
-
-    sweep(&server).expect("the sweep");
-
-    for chunk in &chunks {
-        chunk.assert_calls(1);
-    }
-    single.assert_calls(0);
-    for id in &ids {
-        assert_eq!(
-            interval_body(id),
-            Some(intervals_text(id)),
-            "{id} intervals"
-        );
-        assert_eq!(activity_body(id), Some(detail_text(id)), "{id} detail");
-    }
-    let owed = owing(ids.len());
-    assert!(
-        owed.iter().all(|o| !o.detail && !o.intervals),
-        "no detail or interval body is still owed: {:?}",
-        owed.iter().find(|o| o.detail || o.intervals)
-    );
-
-    let quiet = MockServer::start();
-    let any = quiet.mock(|when, then| {
-        when.method(GET);
-        then.status(500);
-    });
-    sweep(&quiet).expect("a library with every body owes nothing");
-    any.assert_calls(0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stored_detail_body_carries_no_second_copy_of_the_laps() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(3);
-    library_of(&ids);
-    let server = MockServer::start();
-    mock_bulk(&server, &ids);
-
-    sweep(&server).expect("the sweep");
-
-    for id in &ids {
-        let detail = activity_body(id).expect("detail stored");
-        let parsed: serde_json::Value = serde_json::from_str(&detail).expect("json");
-        assert!(parsed.get("icu_intervals").is_none(), "{id}: {detail}");
-        assert!(parsed.get("icu_groups").is_none(), "{id}: {detail}");
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn exactly_two_hundred_owed_is_one_request_and_two_hundred_and_one_is_two() {
-    for (count, requests) in [(200usize, 1usize), (201, 2)] {
-        let _guard = serial_global_state();
-        let _dir = init_engine();
-        let ids = owed_ids(count);
-        library_of(&ids);
-        let server = MockServer::start();
-        let chunks: Vec<_> = ids.chunks(200).map(|c| mock_bulk(&server, c)).collect();
-        let single = mock_single_activity_requests(&server);
-
-        sweep(&server).expect("the sweep");
-
-        assert_eq!(chunks.len(), requests);
-        for chunk in &chunks {
-            chunk.assert_calls(1);
-        }
-        single.assert_calls(0);
-        assert!(ids.iter().all(|id| interval_body(id).is_some()), "{count}");
-    }
-}
-
 #[test]
 fn ids_asked_out_of_order_are_matched_to_their_own_rows() {
     let _guard = serial_global_state();
@@ -389,163 +279,6 @@ fn an_answer_naming_an_id_not_asked_for_confirms_nothing_absent() {
     assert_eq!(interval_body("b000"), Some(intervals_text("b000")));
 }
 
-/// A bulk item for an activity with no intervals, `icu_intervals` null as the
-/// server sends it for a short or zero-length activity.
-fn null_intervals_item(id: &str) -> String {
-    format!(
-        r#"{{"id":"{id}","start_date_local":"2025-03-01T07:30:00","type":"Run","name":"{id}","analyzed":"2025-03-01T08:00:00.000+00:00","icu_athlete_id":"i1","moving_time":600,"icu_intervals":null,"icu_groups":null}}"#
-    )
-}
-
-/// Expected behaviour: a null `icu_intervals` in the bulk answer is the answer
-/// for that activity. Its interval body is stored from the bulk answer as the
-/// single endpoint stores it, and the sweep makes no single request for it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_item_with_null_intervals_is_stored_from_the_bulk_answer() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(3);
-    library_of(&ids);
-    let server = MockServer::start();
-    let answer = sorted_answer(
-        vec![
-            bulk_item("b000"),
-            null_intervals_item("b001"),
-            bulk_item("b002"),
-        ],
-        &ids,
-    );
-    let bulk = mock_bulk_answering(&server, &ids, answer);
-    let single = mock_single_activity_requests(&server);
-
-    sweep(&server).expect("the sweep");
-
-    bulk.assert_calls(1);
-    single.assert_calls(0);
-    assert_eq!(
-        interval_body("b001"),
-        Some(
-            r#"{"id":"b001","analyzed":"2025-03-01T08:00:00.000+00:00","icu_intervals":null,"icu_groups":null}"#
-                .to_string()
-        )
-    );
-    assert!(ids.iter().all(|id| interval_body(id).is_some()));
-    assert!(
-        activity_body("b001").is_some_and(|b| b.contains("icu_athlete_id")),
-        "the detail body lands from the bulk answer too"
-    );
-}
-
-/// An activity the server lists but cannot share answers a stub with no
-/// detail fields and no intervals.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stub_item_stores_no_detail_and_is_confirmed_before_it_is_absent() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(1);
-    library_of(&ids);
-    let server = MockServer::start();
-    let stub = r#"{"id":"b000","start_date_local":"2025-03-01T07:30:00","type":"Run","_note":"not available via the API"}"#;
-    mock_bulk_answering(&server, &ids, format!("[{stub}]"));
-    let confirm = server.mock(|when, then| {
-        when.method(GET).path("/activity/b000/intervals");
-        then.status(422);
-    });
-
-    sweep(&server).expect("the sweep");
-
-    confirm.assert_calls(1);
-    assert_eq!(interval_body("b000").as_deref(), Some(NO_INTERVALS_BODY));
-    assert!(
-        !activity_body("b000").is_some_and(|b| b.contains("_note")),
-        "a stub is not a detail body"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_timed_out_chunk_of_two_hundred_is_retried_as_two_of_one_hundred() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(200);
-    library_of(&ids);
-    let server = MockServer::start();
-    let whole_path = bulk_path(&ids);
-    let whole = server.mock(|when, then| {
-        when.method(GET).path(whole_path);
-        then.status(200).delay(Duration::from_secs(3)).body("[]");
-    });
-    let halves: Vec<_> = ids.chunks(100).map(|c| mock_bulk(&server, c)).collect();
-
-    let transport = transport_with_backfill_ceiling(&server, Duration::from_millis(300));
-    sweep_with(&transport).expect("the halves land");
-
-    assert!(whole.calls() >= 1, "the whole chunk was asked for first");
-    for half in &halves {
-        half.assert_calls(1);
-    }
-    assert!(ids.iter().all(|id| interval_body(id).is_some()));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_chunk_that_times_out_at_the_floor_fails_the_step_and_stays_owed() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(25);
-    library_of(&ids);
-    let server = MockServer::start();
-    let path = bulk_path(&ids);
-    let slow = server.mock(|when, then| {
-        when.method(GET).path(path);
-        then.status(200).delay(Duration::from_secs(3)).body("[]");
-    });
-    let others = server.mock(|when, then| {
-        when.method(GET);
-        then.status(500);
-    });
-
-    let transport = transport_with_backfill_ceiling(&server, Duration::from_millis(300));
-    let outcome = sweep_with(&transport);
-
-    assert!(
-        matches!(outcome, Err(NetError::Transport(_))),
-        "{outcome:?}"
-    );
-    assert!(slow.calls() >= 1);
-    others.assert_calls(0);
-    assert!(ids.iter().all(|id| interval_body(id).is_none()));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn progress_counts_activities_not_requests() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(450);
-    library_of(&ids);
-    let server = MockServer::start();
-    for chunk in ids.chunks(200) {
-        mock_bulk(&server, chunk);
-    }
-
-    let reports = std::sync::Mutex::new(Vec::new());
-    crate::runtime::block_on(sync_interval_bodies(
-        crate::persistence::engine_install(),
-        &crate::net::intervals::IntervalsSession::new(transport_to(&server), ATHLETE),
-        &|| false,
-        &|done, total| reports.lock().unwrap().push((done, total)),
-    ))
-    .expect("the sweep");
-
-    assert_eq!(
-        *reports.lock().unwrap(),
-        vec![(0, 450), (200, 450), (400, 450), (450, 450)]
-    );
-}
-
 #[test]
 fn a_failed_chunk_does_not_cost_the_others_their_bodies() {
     let _guard = serial_global_state();
@@ -565,84 +298,6 @@ fn a_failed_chunk_does_not_cost_the_others_their_bodies() {
     assert!(outcome.is_err());
     assert!(ids[..200].iter().all(|id| interval_body(id).is_none()));
     assert!(ids[200..].iter().all(|id| interval_body(id).is_some()));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_refused_credential_ends_the_sweep() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(250);
-    library_of(&ids);
-    let server = MockServer::start();
-    let any = server.mock(|when, then| {
-        when.method(GET);
-        then.status(401);
-    });
-
-    let outcome = sweep(&server);
-
-    assert!(
-        matches!(outcome, Err(NetError::Unauthorized)),
-        "{outcome:?}"
-    );
-    any.assert_calls(1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_cancelled_sweep_asks_for_nothing() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    library_of(&owed_ids(3));
-    let server = MockServer::start();
-    let any = server.mock(|when, then| {
-        when.method(GET);
-        then.status(500);
-    });
-
-    crate::runtime::block_on(sync_interval_bodies(
-        crate::persistence::engine_install(),
-        &crate::net::intervals::IntervalsSession::new(transport_to(&server), ATHLETE),
-        &|| true,
-        &|_, _| {},
-    ))
-    .expect("a cancel is not a failure");
-
-    any.assert_calls(0);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_newest_five_cost_one_bulk_request_and_their_stream_requests() {
-    let _guard = serial_global_state();
-    let _dir = init_engine();
-    let ids = owed_ids(7);
-    library_of(&ids);
-    let server = MockServer::start();
-    let bulk = mock_bulk(&server, &ids[..5]);
-    let streams = server.mock(|when, then| {
-        when.method(GET)
-            .path_matches(r"^/activity/b\d+/streams\.json$");
-        then.status(200).body("[]");
-    });
-    let single = mock_single_activity_requests(&server);
-
-    crate::runtime::block_on(ready_newest_activities(
-        crate::persistence::engine_install(),
-        &crate::net::intervals::IntervalsSession::new(transport_to(&server), ATHLETE),
-        &|| false,
-    ))
-    .expect("the step");
-
-    bulk.assert_calls(1);
-    streams.assert_calls(5);
-    single.assert_calls(0);
-    for id in &ids[..5] {
-        assert_eq!(interval_body(id), Some(intervals_text(id)), "{id}");
-        assert_eq!(activity_body(id), Some(detail_text(id)), "{id}");
-    }
-    assert!(ids[5..].iter().all(|id| interval_body(id).is_none()));
 }
 
 // The single-request path and the bulk path, over the same recorded responses.

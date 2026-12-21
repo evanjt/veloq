@@ -51,12 +51,6 @@ const DEVICES: &[Source] = &[
     Source::GARMIN,
     Source::HEALTH_CONNECT,
     Source::APPLE_HEALTH,
-];
-const BODY: &[Source] = &[
-    Source::INTERVALS,
-    Source::GARMIN,
-    Source::HEALTH_CONNECT,
-    Source::APPLE_HEALTH,
     Source::FILES,
 ];
 const LOCAL_LAST: &[Source] = &[Source::INTERVALS, Source::Veloq];
@@ -64,7 +58,8 @@ const LOCAL_LAST: &[Source] = &[Source::INTERVALS, Source::Veloq];
 /// The default order, group by group. intervals.icu is the hub the athlete
 /// curates and the only self-report source; a device key follows; phone
 /// aggregators relay the same devices, Health Connect's RMSSD ahead of Apple
-/// Health's SDNN; Veloq's computed figures stand in last.
+/// Health's SDNN; an export's files, which nothing refreshes, follow every
+/// live source; Veloq's computed figures stand in last.
 pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
     (Group::Load, LOCAL_LAST),
     (Group::Eftp, LOCAL_LAST),
@@ -73,8 +68,8 @@ pub(crate) const PRECEDENCE: &[(Group, &[Source])] = &[
     (Group::Sleep, DEVICES),
     (Group::Steps, DEVICES),
     (Group::Vo2max, DEVICES),
-    (Group::Weight, BODY),
-    (Group::BodyFat, BODY),
+    (Group::Weight, DEVICES),
+    (Group::BodyFat, DEVICES),
     (Group::SelfReport, &[Source::INTERVALS]),
 ];
 
@@ -148,19 +143,6 @@ impl Order {
             .iter()
             .find(|(g, _)| *g == group)
             .map_or(&[], |(_, sources)| sources.as_slice())
-    }
-
-    /// This order with `group` tried in `sources` instead.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the athlete's connector order calls it")
-    )]
-    pub(crate) fn with(mut self, group: Group, sources: &[Source]) -> Self {
-        match self.0.iter_mut().find(|(g, _)| *g == group) {
-            Some(entry) => entry.1 = sources.to_vec(),
-            None => self.0.push((group, sources.to_vec())),
-        }
-        self
     }
 }
 

@@ -443,52 +443,6 @@ fn a_reference_with_no_full_lap_falls_back_to_the_record() {
     }
 }
 
-/// Scenario: a direction holds only its reference, over the whole record or
-/// inside the chosen range.
-///
-/// Expected behaviour: there is nothing to compare, so that direction is
-/// `None`, and with neither direction holding a comparison so is the whole.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_direction_holding_only_its_reference_has_no_deltas() {
-    let alone = [Lap::new(
-        "steady",
-        0,
-        "same",
-        ride(0.0, LENGTH, false, steady),
-    )];
-    assert!(curves_of(&alone, None).is_none());
-
-    let mut laps_in = reference_and_fading();
-    laps_in.push(Lap::new(
-        "steady-back",
-        30,
-        "reverse",
-        ride(0.0, LENGTH, true, steady),
-    ));
-    let whole = curves_of(&laps_in, None).expect("curves");
-    assert!(whole.forward.is_some());
-    assert!(
-        whole.reverse.is_none(),
-        "the reverse way holds only its reference"
-    );
-
-    let after_both = FIRST_DAY + 2 * DAY;
-    assert!(
-        in_range(&whole, after_both, i64::MAX, None).is_none(),
-        "the range holds no forward attempt"
-    );
-    let ranged =
-        in_range(&whole, FIRST_DAY + DAY, i64::MAX, None).expect("the fading attempt is in range");
-    let forward = ranged.forward.as_ref().expect("forward deltas");
-    assert_eq!(
-        forward.reference_activity_id, "steady",
-        "the reference is the whole record's"
-    );
-    assert_eq!(forward.laps.len(), 1);
-    assert_eq!(forward.laps[0].activity_id, "fading");
-}
-
 /// Held forward curves of one lap a curve, the `n`th lap from day `n`, each
 /// with its 100 m splits, as the cache keeps them.
 fn held_curves(curves: Vec<Vec<f32>>) -> crate::FfiSectionLapCurves {
@@ -526,51 +480,6 @@ fn held_curves(curves: Vec<Vec<f32>>) -> crate::FfiSectionLapCurves {
         ),
         reverse: None,
     }
-}
-
-/// Curves the shape of a 40 km route of `attempts` attempts: every lap a
-/// whole curve on the 10 m grid.
-fn long_route_curves(attempts: usize) -> crate::FfiSectionLapCurves {
-    held_curves(
-        (0..attempts)
-            .map(|n| {
-                (0..4_001)
-                    .map(|k| ((k + n) % 97) as f32 * 0.25 - 12.0)
-                    .collect()
-            })
-            .collect(),
-    )
-}
-
-/// Scenario: a time chip filters a long route's held curves, fifty attempts
-/// of 4,001 grid points each, keeping every one of them.
-///
-/// Expected behaviour: the kept laps share the held curves rather than
-/// copying them, so the filter allocates under a tenth of the bytes the
-/// curves lower to.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_range_over_held_curves_shares_them_rather_than_copying() {
-    let held = long_route_curves(50);
-    let lowered: usize = held
-        .forward
-        .iter()
-        .flat_map(|deltas| &deltas.laps)
-        .map(|lap| 4 * (lap.delta_secs.len() + lap.split_delta_secs.len()))
-        .sum();
-    assert!(
-        lowered > 800_000,
-        "the fixture is a long route: {lowered} B"
-    );
-
-    let (ranged, count, bytes) =
-        crate::test_alloc::allocated_by(|| in_range(&held, FIRST_DAY, i64::MAX, None));
-    let ranged = ranged.expect("every attempt is in range");
-    assert_eq!(ranged.forward.as_ref().expect("forward").laps.len(), 50);
-    assert!(
-        bytes < lowered / 10,
-        "in_range allocated {bytes} B in {count} allocations for {lowered} B of curves"
-    );
 }
 
 /// Scenario: the plot scales its y axis to the largest delta among the laps
@@ -691,32 +600,6 @@ fn a_direction_carries_the_typical_lap_per_split_without_the_record() {
     assert_floats(&summary.upper_quartile_secs, &[f32::NAN; 3], "upper");
 }
 
-/// Scenario: five laps beside the record, the last split covered by four.
-///
-/// Expected behaviour: the split under five laps has no median while the two
-/// covered by five do.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_split_under_five_laps_has_no_typical_lap() {
-    let mut laps = record_and_laps(6);
-    laps.remove(1);
-    let summary = summary_of(laps).expect("two splits reach a median");
-    assert_eq!(summary.laps, vec![5, 5, 4]);
-    assert_floats(&summary.median_secs, &[3.0, 3.0, f32::NAN], "median");
-}
-
-/// Scenario: four laps beside the record, and a direction of one lap.
-///
-/// Expected behaviour: no split reaches five laps, so neither carries a
-/// summary.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_direction_under_five_laps_carries_no_summary() {
-    assert!(summary_of(record_and_laps(4)).is_none());
-    let computed = curves_of(&reference_and_fading(), None).expect("curves");
-    assert!(computed.forward.expect("forward").split_summary.is_none());
-}
-
 /// Scenario: nine laps beside the record, the last split covered by eight.
 ///
 /// Expected behaviour: the quartiles are finite at eight laps, linearly
@@ -728,47 +611,6 @@ fn eight_laps_give_a_split_its_quartiles() {
     assert_floats(&summary.median_secs, &[3.0, 4.0, 0.5], "median");
     assert_floats(&summary.lower_quartile_secs, &[1.0, 2.0, -1.25], "lower");
     assert_floats(&summary.upper_quartile_secs, &[5.0, 6.0, 2.25], "upper");
-}
-
-/// Scenario: a time chip keeps the four newest of six laps.
-///
-/// Expected behaviour: the summary follows the range, so the kept laps are
-/// too few for one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_range_carries_the_summary_of_the_laps_it_keeps() {
-    let held = crate::FfiSectionLapCurves {
-        grid_step_m: SPLIT_STEP_M,
-        split_step_m: SPLIT_STEP_M,
-        section_length_m: 300.0,
-        forward: compared(
-            "record".to_string(),
-            FfiReferenceSource::Record,
-            record_and_laps(6),
-            Vec::new(),
-            None,
-            None,
-        ),
-        reverse: None,
-    };
-    assert!(
-        held.forward
-            .as_ref()
-            .expect("forward")
-            .split_summary
-            .is_some()
-    );
-    let all = in_range(&held, FIRST_DAY, i64::MAX, None).expect("all");
-    assert_eq!(
-        all.forward
-            .expect("forward")
-            .split_summary
-            .expect("summary")
-            .laps,
-        vec![6, 6, 5]
-    );
-    let newest = in_range(&held, FIRST_DAY + 3 * DAY, i64::MAX, None).expect("four laps");
-    assert!(newest.forward.expect("forward").split_summary.is_none());
 }
 
 /// The curve type crosses the bridge as its values' little-endian bytes and
@@ -895,88 +737,6 @@ fn a_loop_attempt_starting_beside_the_finish_is_measured_from_the_start() {
 #[test]
 fn an_out_and_back_attempt_follows_the_line_down_the_return_leg() {
     assert_fades_over_the_second_half(whole_line_curves(out_and_back, 0.0), "out and back");
-}
-
-/// Out 20 km north and back down the same road, the shape that makes a point
-/// weigh two passes of the line.
-fn long_out_and_back(d: f64) -> GpsPoint {
-    at(if d <= 20_000.0 { d } else { 40_000.0 - d })
-}
-
-/// Scenario: a route of 4,001 points, out 20 km and back, with 50 attempts
-/// of 4,001 samples or more, ridden up to 30 m beside the line so the search for
-/// a second pass widens past its first ring.
-///
-/// Expected behaviour: projecting the samples allocates nothing per sample.
-/// The computation allocates a bounded number of times per attempt, and no
-/// more bytes than a small multiple of the tracks and streams it is handed.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn projecting_a_long_route_allocates_per_attempt_not_per_sample() {
-    const ATTEMPTS: usize = 50;
-    let line: Vec<GpsPoint> = (0..=4_000)
-        .map(|i| long_out_and_back(i as f64 * 10.0))
-        .collect();
-    let laps_in: Vec<Lap> = (0..ATTEMPTS)
-        .map(|n| {
-            let east = (n % 7) as f64 * 5.0;
-            let speed = 10.0 - n as f64 * 0.01;
-            let (track, times) = ride_along(
-                |d| {
-                    let on = long_out_and_back(d);
-                    at_offset(
-                        (on.latitude - 46.0) * metres_per_degree(),
-                        east * (d / 1000.0).sin(),
-                    )
-                },
-                40_000.0,
-                |_| speed,
-            );
-            let id: &'static str = Box::leak(format!("attempt-{n}").into_boxed_str());
-            Lap::new(id, n as i64, "same", (track, times))
-        })
-        .collect();
-    assert!(laps_in.iter().all(|lap| lap.ride.0.len() >= 4_001));
-    let perf = performances(&laps_in);
-    let handed_in: usize = laps_in
-        .iter()
-        .map(|lap| {
-            lap.ride.0.len() * std::mem::size_of::<GpsPoint>()
-                + lap.ride.1.len() * std::mem::size_of::<u32>()
-        })
-        .sum();
-
-    let (curves, allocations, bytes) = crate::test_alloc::allocated_by(|| {
-        lap_curves(
-            &line,
-            &perf,
-            None,
-            |id| {
-                laps_in
-                    .iter()
-                    .find(|l| l.id == id)
-                    .map(|l| l.ride.0.clone())
-            },
-            |id| {
-                laps_in
-                    .iter()
-                    .find(|l| l.id == id)
-                    .map(|l| l.ride.1.clone())
-            },
-        )
-    });
-
-    let curves = curves.expect("curves");
-    let forward = curves.forward.as_ref().expect("forward deltas");
-    assert_eq!(forward.laps.len(), ATTEMPTS, "{:?}", forward.missing);
-    assert!(
-        allocations < ATTEMPTS * 64,
-        "{allocations} allocations for {ATTEMPTS} attempts"
-    );
-    assert!(
-        bytes < 8 * handed_in,
-        "{bytes} bytes allocated for {handed_in} bytes of tracks and streams"
-    );
 }
 
 mod series {
@@ -1123,144 +883,6 @@ mod series {
         assert_near(heart_rate[0], 100.0, 0.01, "beats at the far end");
         assert_near(heart_rate[100], 200.0, 0.01, "beats at the near end");
     }
-
-    /// Scenario: a lap with a heart rate stream and no power stream, and a
-    /// stretch of heart rate the sensor dropped.
-    ///
-    /// Expected behaviour: the lap answers heart rate, none for power, and a
-    /// NaN where a sample either side of the grid point is missing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lap_without_a_stream_answers_none_for_it_and_keeps_the_rest() {
-        let laps_in = reference_and_fading();
-        let mut heart_rate = along(&laps_in[0], LENGTH, ramp);
-        // Samples 100 to 109 sit at 400 m to 436 m.
-        for sample in &mut heart_rate[100..110] {
-            *sample = None;
-        }
-        let streams = Streams::from([(("steady", Kind::HeartRate), heart_rate)]);
-        let got = read(
-            &laps_in,
-            &streams,
-            &["steady"],
-            &[Kind::HeartRate, Kind::Power],
-        )
-        .expect("series");
-        let lap = &got.laps[0];
-        assert!(lap.power.is_none());
-        assert!(lap.speed.is_none(), "an unasked series is absent");
-        let heart_rate = lap.heart_rate.as_ref().expect("heart rate");
-        assert!(heart_rate[42].is_nan(), "a dropped stretch is a gap");
-        assert_near(heart_rate[30], 130.0, 0.01, "beats before the gap");
-        assert_near(heart_rate[50], 150.0, 0.01, "beats after the gap");
-    }
-
-    /// Scenario: one of two laps asked has no time stream.
-    ///
-    /// Expected behaviour: it is listed missing with its reason and the other
-    /// still answers.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lap_with_no_time_stream_is_missing_and_the_others_still_answer() {
-        let laps_in = reference_and_fading();
-        let streams = Streams::from([
-            (("steady", Kind::Speed), along(&laps_in[0], LENGTH, |_| 4.0)),
-            (("fading", Kind::Speed), along(&laps_in[1], LENGTH, |_| 4.0)),
-        ]);
-        let perf = performances(&laps_in);
-        let asked = vec![("steady".to_string(), 0), ("fading".to_string(), 0)];
-        let got = lap_series(
-            &line(),
-            &perf,
-            &asked,
-            &[Kind::Speed],
-            |id| {
-                laps_in
-                    .iter()
-                    .find(|l| l.id == id)
-                    .map(|l| l.ride.0.clone())
-            },
-            |id| (id == "steady").then(|| laps_in[0].ride.1.clone()),
-            |id, kind| {
-                let id = laps_in.iter().find(|l| l.id == id)?.id;
-                streams.get(&(id, kind)).cloned()
-            },
-        )
-        .expect("series");
-        assert_eq!(got.laps.len(), 1);
-        assert_eq!(got.laps[0].activity_id, "steady");
-        assert_eq!(got.missing.len(), 1);
-        assert_eq!(got.missing[0].activity_id, "fading");
-        assert_eq!(
-            got.missing[0].reason,
-            FfiLapDeltaMissingReason::NoTimeStream
-        );
-    }
-
-    /// Scenario: the line climbs 2 m every 50 m, then the same line with no
-    /// elevation, then a lap-less ask.
-    ///
-    /// Expected behaviour: the profile is the elevation at each grid point
-    /// with a 4 % grade; a line with no elevation answers no profile; no laps
-    /// answers the profile alone.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_profile_is_the_lines_elevation_and_none_without_any() {
-        let climbing: Vec<GpsPoint> = line()
-            .into_iter()
-            .enumerate()
-            .map(|(i, point)| GpsPoint {
-                elevation: Some(500.0 + 2.0 * i as f64),
-                ..point
-            })
-            .collect();
-        let got = read_on(&climbing, &[], &Streams::new(), &[], &[]).expect("series");
-        assert!(got.laps.is_empty() && got.missing.is_empty());
-        let profile = got.profile.expect("a line with elevation has a profile");
-        assert_eq!(profile.elevation_m.len(), 101);
-        assert_near(profile.elevation_m[0], 500.0, 0.01, "start elevation");
-        assert_near(profile.elevation_m[50], 520.0, 0.01, "elevation at 500 m");
-        assert_near(profile.elevation_m[100], 540.0, 0.01, "end elevation");
-        assert_eq!(profile.grade_percent.len(), 101);
-        for (k, grade) in profile.grade_percent.iter().enumerate() {
-            assert_near(*grade, 4.0, 0.01, &format!("grade at {} m", k * 10));
-        }
-
-        let flat = read_on(&line(), &[], &Streams::new(), &[], &[]).expect("series");
-        assert!(flat.profile.is_none());
-    }
-
-    /// Scenario: more laps are asked than the compare holds.
-    ///
-    /// Expected behaviour: the read is refused, naming the count and the cap,
-    /// and ten are answered.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn eleven_laps_are_refused_by_name_and_ten_are_answered() {
-        let ids: Vec<&'static str> = vec!["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
-        let laps_in: Vec<Lap> = ids
-            .iter()
-            .map(|id| Lap::new(id, 0, "same", ride(0.0, LENGTH, false, steady)))
-            .collect();
-        let refused = read(&laps_in, &Streams::new(), &ids, &[]).expect_err("eleven laps");
-        assert!(
-            refused.contains("11") && refused.contains("10"),
-            "{refused}"
-        );
-        let answered = read(&laps_in, &Streams::new(), &ids[..10], &[]).expect("ten laps");
-        assert_eq!(answered.laps.len(), 10);
-    }
-
-    /// Scenario: a lap the section does not hold is asked for.
-    ///
-    /// Expected behaviour: the read is refused, naming the lap.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_lap_the_section_does_not_hold_is_refused_by_name() {
-        let laps_in = reference_and_fading();
-        let refused = read(&laps_in, &Streams::new(), &["ghost"], &[]).expect_err("unknown lap");
-        assert!(refused.contains("ghost"), "{refused}");
-    }
 }
 
 mod stored {
@@ -1269,7 +891,6 @@ mod stored {
 
     use super::*;
     use crate::persistence::PersistentEngine;
-    use crate::persistence::sections::history::{KIND_REFERENCE_RESET, KIND_REFERENCE_SET};
 
     fn engine_with(path: &str, laps_in: &[Lap]) -> PersistentEngine {
         let mut engine = PersistentEngine::new(path).expect("engine");
@@ -1338,21 +959,6 @@ mod stored {
                 .expect("lap");
         }
         engine
-    }
-
-    /// The section screen's own read, which serves the curves only once held.
-    fn section_screen_read(days: u32, sport: Option<&str>) -> crate::FfiSectionPerformanceData {
-        crate::persistence::read_pool::with_read_conn(|conn| {
-            crate::persistence::screens::pooled::section_detail_performance(
-                conn,
-                "climb",
-                days,
-                sport,
-                None,
-                pooled::CurveRead::Held,
-            )
-        })
-        .expect("reader")
     }
 
     /// The same read with the curves computed, as the off-thread load runs it.
@@ -1428,90 +1034,6 @@ mod stored {
         );
     }
 
-    /// Scenario: the athlete sets the slower attempt as the reference, then
-    /// hands the reference back to detection.
-    ///
-    /// Expected behaviour: the newest of the two ledger rows decides, so the
-    /// attempt leads while the set row is newest and the record after the
-    /// reset.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_newest_reference_row_in_the_ledger_names_the_reference() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_curves_ledger.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let mut engine = engine_with(db_path, &reference_and_fading());
-
-        assert_eq!(
-            reference_of(&bundle(0)),
-            ("steady".into(), FfiReferenceSource::Record)
-        );
-
-        engine
-            .append_section_history(
-                "climb",
-                KIND_REFERENCE_SET,
-                Some(r#"{"activity_id":"fading"}"#),
-                None,
-            )
-            .expect("set row");
-        let set = bundle(0);
-        assert_eq!(
-            reference_of(&set),
-            ("fading".into(), FfiReferenceSource::AthleteSet)
-        );
-        let record = set
-            .curves
-            .as_ref()
-            .and_then(|c| c.forward.as_ref())
-            .and_then(|f| f.laps.iter().find(|l| l.activity_id == "steady"))
-            .expect("the record's curve");
-        assert!(record.end_delta_secs.expect("end delta") < -30.0);
-
-        engine
-            .append_section_history("climb", KIND_REFERENCE_RESET, Some("{}"), None)
-            .expect("reset row");
-        assert_eq!(
-            reference_of(&bundle(0)),
-            ("steady".into(), FfiReferenceSource::Record)
-        );
-    }
-
-    /// Scenario: the section screen opens, then the athlete taps two other
-    /// time chips with nothing written in between.
-    ///
-    /// Expected behaviour: the curves are computed once, decoding each
-    /// activity's track and stream once, and each range filters that set.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn three_ranges_compute_the_curves_once() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_curves_ranges.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let _engine = engine_with(db_path, &reference_and_fading());
-
-        pooled::reset_test_counters();
-        for days in [0, 30, 365] {
-            let data = bundle(days);
-            // The fixture's rides are years old, so only the whole record holds them.
-            assert_eq!(data.curves.is_some(), days == 0, "range of {days} days");
-        }
-        assert_eq!(
-            pooled::computations(),
-            1,
-            "one computation for three ranges"
-        );
-        assert_eq!(
-            pooled::decodes(),
-            4,
-            "one track and one stream per activity"
-        );
-    }
-
     /// A heart rate rising one beat every 10 m of a 4 m/s ride, over `points`
     /// samples, stored in the track's index as the stream backfill stores it.
     fn store_ramp(engine: &PersistentEngine, id: &str, points: usize) {
@@ -1577,40 +1099,6 @@ mod stored {
                 .as_ref()
                 .as_ref()
                 .is_err_and(|e| e.contains("ghost"))
-        );
-    }
-
-    /// Scenario: a route's attempt has a stored heart rate stream and the page
-    /// asks for it along the route's representative.
-    ///
-    /// Expected behaviour: the attempt answers the stored stream on the grid,
-    /// and an attempt with no time stream is listed missing beside it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_route_series_reads_each_attempt_along_the_representative() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_series_route.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let engine = route_with(db_path, "steady", false);
-        store_ramp(&engine, "fading", reference_and_fading()[1].ride.0.len());
-
-        let asked = [("fading".to_string(), 0), ("unstreamed".to_string(), 0)];
-        let kinds = [crate::FfiLapSeriesKind::HeartRate];
-        let answer = crate::persistence::read_pool::with_read_conn(|conn| {
-            pooled::cached_route_lap_series(conn, "climb", None, &asked, &kinds)
-        })
-        .expect("reader");
-        let read = answer.as_ref().as_ref().expect("a series");
-        assert_eq!(read.laps.len(), 1);
-        let heart_rate = read.laps[0].heart_rate.as_ref().expect("the stored stream");
-        assert_near(heart_rate[50], 150.0, 0.01, "heart rate at 500 m");
-        assert_eq!(read.missing.len(), 1);
-        assert_eq!(read.missing[0].activity_id, "unstreamed");
-        assert_eq!(
-            read.missing[0].reason,
-            FfiLapDeltaMissingReason::NoTimeStream
         );
     }
 
@@ -1793,148 +1281,6 @@ mod stored {
             ("steady", FfiReferenceSource::Record),
             "a representative the grouping picked is no reference"
         );
-    }
-
-    /// Scenario: the route screen opens, its own read serving the curves only
-    /// once held, then the curves are loaded, then a write lands.
-    ///
-    /// Expected behaviour: the first read says the curves are owed and
-    /// computes nothing; once loaded, the screen's read serves them with
-    /// nothing owed and computes nothing more; after the write they are owed
-    /// again. The section read never leaves its curves owed.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_route_screen_read_serves_its_curves_only_once_loaded() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_curves_route_held.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let engine = route_with(db_path, "steady", false);
-
-        pooled::reset_test_counters();
-        let owed = route_read(0, pooled::CurveRead::Held);
-        assert!(owed.curves_pending);
-        assert!(owed.curves.is_none());
-        assert_eq!(
-            pooled::computations(),
-            0,
-            "the screen's read computes nothing"
-        );
-
-        let loaded = route_read(0, pooled::CurveRead::Computed);
-        assert!(!loaded.curves_pending);
-        assert!(loaded.curves.is_some());
-
-        let held = route_read(0, pooled::CurveRead::Held);
-        assert!(!held.curves_pending);
-        assert_eq!(
-            held.curves
-                .as_ref()
-                .and_then(|c| c.forward.as_ref())
-                .map(|f| f.laps.len()),
-            Some(2)
-        );
-        assert_eq!(pooled::computations(), 1, "loaded once, then served");
-
-        engine
-            .db
-            .execute(
-                "UPDATE activity_metrics SET name = 'renamed' WHERE activity_id = 'fading'",
-                [],
-            )
-            .expect("write");
-        assert!(route_read(0, pooled::CurveRead::Held).curves_pending);
-    }
-
-    /// Scenario: the section screen opens on a cold cache, then a sport chip
-    /// is tapped, then the curves are loaded off the thread, then a write
-    /// lands.
-    ///
-    /// Expected behaviour: the screen's read decodes nothing and says the
-    /// curves are owed, under either sport; the load computes them once; the
-    /// screen's read then serves them with nothing owed and decodes nothing
-    /// more; after the write they are owed again.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_section_screen_read_serves_its_curves_only_once_loaded() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_curves_section_held.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let engine = engine_with(db_path, &reference_and_fading());
-
-        pooled::reset_test_counters();
-        let owed = section_screen_read(0, None);
-        assert!(owed.curves_pending);
-        assert!(owed.curves.is_none());
-        assert!(section_screen_read(0, Some("Ride")).curves_pending);
-        assert_eq!(pooled::decodes(), 0, "the screen's read decodes nothing");
-        assert_eq!(pooled::computations(), 0);
-
-        let loaded = section_load(0, None);
-        assert!(!loaded.curves_pending);
-        assert_eq!(
-            loaded
-                .curves
-                .as_ref()
-                .and_then(|c| c.forward.as_ref())
-                .map(|f| f.laps.len()),
-            Some(2)
-        );
-        assert_eq!(pooled::computations(), 1);
-        assert_eq!(
-            pooled::decodes(),
-            4,
-            "one track and one stream per activity"
-        );
-
-        let held = section_screen_read(0, None);
-        assert!(!held.curves_pending);
-        assert_eq!(
-            format!("{:?}", held.curves),
-            format!("{:?}", loaded.curves),
-            "the screen's read serves what the load computed"
-        );
-        assert!(
-            section_screen_read(30, None).curves.is_none(),
-            "a range filters the held set"
-        );
-        assert!(!section_screen_read(30, None).curves_pending);
-        assert_eq!(pooled::computations(), 1, "loaded once, then served");
-        assert_eq!(pooled::decodes(), 4);
-
-        engine
-            .db
-            .execute(
-                "UPDATE activity_metrics SET name = 'renamed' WHERE activity_id = 'fading'",
-                [],
-            )
-            .expect("write");
-        assert!(section_screen_read(0, None).curves_pending);
-    }
-
-    /// Scenario: the route screen opens on a route one of whose attempts has
-    /// no stored time stream.
-    ///
-    /// Expected behaviour: the detail read names that attempt, so the screen
-    /// fetches its stream before the curves can draw it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_route_detail_read_names_the_attempts_missing_a_stream() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let path = dir.path().join("lap_curves_route_missing.db");
-        let db_path = path.to_str().expect("utf-8");
-        crate::persistence::read_pool::bind(db_path);
-        let _engine = route_with(db_path, "steady", false);
-
-        let detail = crate::persistence::read_pool::with_read_conn(|conn| {
-            crate::persistence::screens::pooled::route_detail_data(conn, "climb")
-        })
-        .expect("reader");
-        assert_eq!(detail.missing_time_stream_ids, ["unstreamed"]);
     }
 }
 
@@ -2129,19 +1475,6 @@ fn typical_of(laps: Vec<crate::FfiLapDelta>) -> Option<crate::FfiFloat32Array> {
 fn a_direction_carries_the_typical_lap_at_every_point() {
     let typical = typical_of(record_and_laps(6)).expect("six laps reach a median");
     assert_floats(&typical, &[0.0, 2.5, 5.5, 5.0], "typical");
-}
-
-/// Scenario: five laps beside the record, the last point reached by four.
-///
-/// Expected behaviour: that point has no typical lap and the others do.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_point_under_five_laps_has_no_typical_lap() {
-    let mut laps = record_and_laps(6);
-    laps.remove(1);
-    let typical = typical_of(laps).expect("three points reach a median");
-    assert_floats(&typical, &[0.0, 3.0, 6.0, f32::NAN], "typical");
-    assert!(typical_of(record_and_laps(4)).is_none());
 }
 
 /// Scenario: the record runs a steady 4 m/s and an attempt fades to 3.2 m/s

@@ -76,7 +76,6 @@ import { pushDataFor } from '../../../oauth-proxy/src/pushMessages';
 import { resolvedLocale } from '../i18n/resolvedLocale';
 
 import * as stub from '../__shared__/veloqrsStub';
-import { insightCategories } from '../__shared__/insightCategories';
 import {
   BINDING,
   HELPERS,
@@ -86,9 +85,6 @@ import {
   valueExports,
   wrongDefaults,
 } from '../__shared__/bindingSurface';
-
-const nativeStrings = require('@/../src/plugins/nativeStrings.js');
-const androidWidgetPlugin = require('@/../src/plugins/with-android-widget.js');
 
 const ROOT = path.join(__dirname, '../../..');
 const diskReads = new Map<string, number>();
@@ -829,7 +825,7 @@ const CONTRACTS: Contract[] = [
       has: 'await requireOptionalNativeModule<VeloqPushModule>',
     },
     b: {
-      file: 'src/shared/storage/libraryWipe.ts',
+      file: 'src/features/insights/lib/lifecycleRegistration.ts',
       has: 'await cancelQueuedActivityPushes()',
     },
   },
@@ -1844,54 +1840,6 @@ function swiftProperties(swift: string, structName: string): string[] {
   return [...body.matchAll(own)].map((m) => m[1]);
 }
 
-const HEALTH_IOS = 'modules/veloq-health/ios';
-
-/** The stored properties, `let` or `var`, of a Swift struct in the Apple Health join. */
-function healthPayloadFields(structName: string): string[] {
-  const swift = read(`${HEALTH_IOS}/HealthSessionJoin.swift`);
-  const body =
-    new RegExp(`^struct ${structName}\\b[^{]*\\{([\\s\\S]*?)^\\}`, 'm').exec(swift)?.[1] ?? '';
-  return [...body.matchAll(/^ {2}(?:let|var) (\w+):/gm)].map((m) => m[1]);
-}
-
-/** The engine's serde fields of a health session struct, camelCased as it reads them. */
-function healthSessionFields(structName: string): string[] {
-  const rust = read(`${RUST}/persistence/health_session.rs`);
-  const body = new RegExp(`pub struct ${structName} \\{([\\s\\S]*?)\\n\\}`).exec(rust)?.[1] ?? '';
-  return [...body.matchAll(/^ {4}pub (\w+):/gm)].map((m) =>
-    m[1].replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
-  );
-}
-
-function walk(dir: string, ext: string): string[] {
-  return fs.readdirSync(dir).flatMap((entry) => {
-    const full = path.join(dir, entry);
-    if (fs.statSync(full).isDirectory()) return walk(full, ext);
-    return full.endsWith(ext) ? [full] : [];
-  });
-}
-
-/** Every `Java_pkg_Class_method` the crate exports. */
-function rustJniSymbols(): string[] {
-  return walk(path.join(ROOT, 'modules/veloqrs/rust/veloqrs/src'), '.rs').flatMap((file) =>
-    [...readAbs(file).matchAll(/pub extern "system" fn (Java_[A-Za-z0-9_]+)/g)].map((m) => m[1])
-  );
-}
-
-/** The symbol the JVM looks up for every `native` method a Java class declares. */
-function javaNativeSymbols(): string[] {
-  return walk(path.join(ROOT, 'modules/veloqrs/android/src/main/java'), '.java').flatMap((file) => {
-    const body = readAbs(file);
-    const pkg = /package ([\w.]+);/.exec(body)?.[1];
-    const cls = /class (\w+)/.exec(body)?.[1];
-    if (!pkg || !cls) return [];
-    const prefix = `Java_${pkg.replace(/\./g, '_')}_${cls}`;
-    return [...body.matchAll(/\bnative\s+[\w[\]<>.]+\s+(\w+)\s*\(/g)].map(
-      (m) => `${prefix}_${m[1]}`
-    );
-  });
-}
-
 /** The `case "<ext>":` labels that fall through to one `return "<mime>";`. */
 function javaTypeTable(java: string): string[] {
   const typed: string[] = [];
@@ -1910,71 +1858,6 @@ function javaTypeTable(java: string): string[] {
   return typed;
 }
 
-/**
- * The name each call to `requireOptionalNativeModule` or `requireNativeModule`
- * under `src` asks for. A first argument that is not a string literal is kept
- * as its file and text, which no native side declares, so every name stays
- * one this read can check.
- */
-function requestedNativeModules(): string[] {
-  const dir = path.join(ROOT, 'src');
-  return [...walk(dir, '.ts'), ...walk(dir, '.tsx')]
-    .filter((file) => !file.includes(`${path.sep}__tests__${path.sep}`))
-    .flatMap((file) =>
-      [
-        ...readAbs(file).matchAll(
-          /\brequire(?:Optional)?NativeModule(?:<[^>()]*>)?\(\s*([^,)]*?)\s*[,)]/g
-        ),
-      ].map((m) => /^'(\w+)'$/.exec(m[1])?.[1] ?? `${path.relative(ROOT, file)}: ${m[1]}`)
-    );
-}
-
-/** The Swift and Kotlin sources of every local Expo module, without build output. */
-function nativeModuleSources(): { file: string; text: string }[] {
-  const modules = path.join(ROOT, 'modules');
-  return fs.readdirSync(modules).flatMap((pkg) => {
-    const ios = path.join(modules, pkg, 'ios');
-    const android = path.join(modules, pkg, 'android/src/main');
-    return [
-      ...(fs.existsSync(ios) ? walk(ios, '.swift') : []),
-      ...(fs.existsSync(android) ? walk(android, '.kt') : []),
-    ].map((file) => ({ file, text: readAbs(file) }));
-  });
-}
-
-/** Every module name a local Expo module's `Name(...)` declares, on either platform. */
-function declaredNativeModules(): string[] {
-  return nativeModuleSources().flatMap(({ text }) =>
-    [...text.matchAll(/^\s*Name\("(\w+)"\)/gm)].map((m) => m[1])
-  );
-}
-
-/**
- * Every class that subclasses an Expo `Module`, as its package's
- * `expo-module.config.json` names it: the bare class on Apple, the qualified
- * class on Android.
- */
-function nativeModuleClasses(): string[] {
-  return nativeModuleSources().flatMap(({ file, text }) => {
-    if (file.endsWith('.swift')) {
-      return [...text.matchAll(/\bclass (\w+): Module\b/g)].map((m) => m[1]);
-    }
-    const pkg = /^package ([\w.]+)/m.exec(text)?.[1];
-    return [...text.matchAll(/\bclass (\w+) : Module\(\)/g)].map((m) => `${pkg}.${m[1]}`);
-  });
-}
-
-/** Every module class a local package's `expo-module.config.json` registers. */
-function registeredNativeModuleClasses(): string[] {
-  const modules = path.join(ROOT, 'modules');
-  return fs.readdirSync(modules).flatMap((pkg) => {
-    const config = path.join(modules, pkg, 'expo-module.config.json');
-    if (!fs.existsSync(config)) return [];
-    const parsed = JSON.parse(readAbs(config)) as Record<string, { modules?: string[] }>;
-    return ['apple', 'ios', 'android'].flatMap((platform) => parsed[platform]?.modules ?? []);
-  });
-}
-
 /** The extension of every tile template the map sources carry. */
 function tileExtensions(): string[] {
   const templates = [
@@ -1985,14 +1868,6 @@ function tileExtensions(): string[] {
 }
 
 const WIDGET_RS = `${RUST}/widget_snapshot.rs`;
-
-/** The top-level keys the engine's composer writes, as serde names them. */
-function snapshotKeys(): string[] {
-  const body = /pub struct WidgetSnapshot \{([^}]*)\}/.exec(read(WIDGET_RS))?.[1] ?? '';
-  return [...body.matchAll(/^\s*pub (\w+):/gm)].map((m) =>
-    m[1].replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
-  );
-}
 
 /** Every key the engine's composer translates, the five form zones spelt out. */
 function widgetKeysTranslated(): string[] {
@@ -2030,103 +1905,6 @@ const liveState = buildContentState({
 });
 
 const LIVE_ACTIVITY = 'widget/ios/VeloqWidget/RecordingActivityAttributes.swift';
-
-/** The Swift sources both widget-facing targets compile, comment lines dropped. */
-function widgetSwift(): string[] {
-  return ['widget/ios/VeloqWidget', 'widget/ios/shared'].flatMap((dir) =>
-    walk(path.join(ROOT, dir), '.swift').map((file) =>
-      readAbs(file)
-        .split('\n')
-        .filter((line) => !/^\s*\/\//.test(line))
-        .join('\n')
-    )
-  );
-}
-
-/**
- * Every literal the widget Swift hands an API that looks it up in the
- * `Localizable` table. An interpolated literal is keyed by its format rather
- * than its text, and the brand name is not translated, so neither is listed.
- */
-function swiftLocalisedLiterals(): string[] {
-  const position =
-    /(?:\bText|\bLabel|\bNSLocalizedString|\.configurationDisplayName|\.description|\.displayName|IntentDescription|\b(?:title|name|shortTitle):|LocalizedStringResource =)\s*\(?\s*"((?:[^"\\]|\\.)*)"/g;
-  return widgetSwift()
-    .flatMap((swift) => [...swift.matchAll(position)].map((m) => m[1]))
-    .filter((text) => !text.includes('\\(') && text !== 'Veloq');
-}
-
-/** The App Shortcut phrases, written as their catalogue keys. */
-function swiftShortcutPhrases(): string[] {
-  const swift = read('widget/ios/shared/VeloqAppShortcuts.swift');
-  return [...swift.matchAll(/phrases: \[([^\]]*)\]/g)].flatMap((block) =>
-    [...block[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) =>
-      m[1]
-        .replace(/\\\(\.applicationName\)/g, '${applicationName}')
-        .replace(/\\\(\\\.\$(\w+)\)/g, '${$1}')
-    )
-  );
-}
-
-/** The kinds the Android Insights widget offers. */
-function androidInsightKinds(): string[] {
-  const block = /val KINDS =\s*listOf\(([^)]*)\)/.exec(
-    read('widget/android/java/InsightsWidgetModel.kt')
-  );
-  return [...(block?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
-}
-
-/** The kinds the iOS Insights widget offers: its model's list, and the picker's cases. */
-function iosInsightKinds(): { model: string[]; picker: string[] } {
-  const model = /static let kinds = \[([^\]]*)\]/.exec(
-    read('widget/ios/VeloqWidget/InsightsWidgetModel.swift')
-  );
-  return {
-    model: [...(model?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]),
-    picker: [
-      ...read('widget/ios/VeloqWidget/WidgetInsightsIntent.swift').matchAll(
-        /^\s*case \w+ = "([a-z_]+)"/gm
-      ),
-    ].map((m) => m[1]),
-  };
-}
-
-/** The strength windows the engine writes, by their snapshot keys. */
-function engineStrengthWindows(): string[] {
-  const block = /pub struct StrengthWindows \{([^}]*)\}/.exec(
-    read('modules/veloqrs/rust/veloqrs/src/widget_snapshot.rs')
-  );
-  return [...(block?.[1] ?? '').matchAll(/pub (\w+):/g)].map((m) => m[1]);
-}
-
-/** The strength windows the iOS widget decodes, by their snapshot keys. */
-function iosStrengthWindows(): string[] {
-  const block = /struct WidgetStrengthWindows: Codable \{([^}]*)\}/.exec(
-    read('widget/ios/VeloqWidget/StrengthWidgetModel.swift')
-  );
-  return [...(block?.[1] ?? '').matchAll(/let (\w+):/g)].map((m) => m[1]);
-}
-
-/** Every string resource the widget and the channel poster read, but the app's own name. */
-function androidStringReads(): string[] {
-  const widget = [
-    ...walk(path.join(ROOT, 'widget/android'), '.kt'),
-    ...walk(path.join(ROOT, 'widget/android'), '.xml'),
-  ]
-    .map((file) => readAbs(file))
-    .flatMap((text) => [...text.matchAll(/(?:R\.string\.|@string\/)(\w+)/g)].map((m) => m[1]));
-  const channels = read('modules/veloqrs/android/src/main/java/com/veloq/ActivityChannels.kt');
-  const types = /val TYPES = listOf\(([^)]*)\)/.exec(channels)?.[1] ?? '';
-  const poster = [...types.matchAll(/"(\w+)"/g)].map((m) => `notification_channel_${m[1]}_name`);
-  const app: { receiver: { $: Record<string, string> }[] } = { receiver: [] };
-  androidWidgetPlugin.applyReceivers(app);
-  const manifest = app.receiver.flatMap((r) =>
-    (r.$['android:label'] ?? '').startsWith('@string/')
-      ? [r.$['android:label'].replace('@string/', '')]
-      : []
-  );
-  return [...widget, ...poster, ...manifest].filter((name) => name !== 'app_name');
-}
 
 /** The generated `export enum Name { A = 1, B = 2 }`, as `A=1` entries. */
 function generatedEnum(name: string): string[] {
@@ -2204,26 +1982,6 @@ function muscleSlugsInRust(): string[] {
   return [...table.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
 }
 
-/** The methods of the one `#[uniffi::export(with_foreign)]` trait, camel-cased. */
-function observerMethodsInRust(): string[] {
-  const source = read(`${RUST}/observer.rs`);
-  const start = source.indexOf('#[uniffi::export(with_foreign)]');
-  if (start === -1) return [];
-  const body = source.slice(start, source.indexOf('\n}\n', start));
-  return [...body.matchAll(/^\s*fn\s+(\w+)\s*\(/gm)].map((m) =>
-    m[1].replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-  );
-}
-
-/** The methods the committed `EngineObserver` interface declares. */
-function observerMethodsInBindings(): string[] {
-  const source = read(GENERATED);
-  const start = source.indexOf('export interface EngineObserver {');
-  if (start === -1) return [];
-  const body = source.slice(start, source.indexOf('\n}', start));
-  return [...body.matchAll(/^ {2}(\w+)\(/gm)].map((m) => m[1]);
-}
-
 const bindingExports = valueExports(path.join(BINDING, 'index.ts'));
 const engine = engineSurface();
 const preview = previewSurface();
@@ -2243,39 +2001,9 @@ type SetContract = {
   b: () => string[];
 };
 
+// The pairs that read only source text are held by `scripts/check-name-lists.mjs`. These need a
+// TypeScript value or a Jest stub, which that script does not load.
 const SETS: SetContract[] = [
-  {
-    // An undeclared name is not an error: `requireOptionalNativeModule` answers
-    // null and the feature behind it is quietly gone.
-    agree: 'every native module name the app asks for is one a Swift or Kotlin module declares',
-    mode: 'within',
-    atLeast: 10,
-    a: requestedNativeModules,
-    b: declaredNativeModules,
-  },
-  {
-    agree: 'every native module class is the one its package registers for autolinking',
-    mode: 'equal',
-    atLeast: 10,
-    a: nativeModuleClasses,
-    b: registeredNativeModuleClasses,
-  },
-  {
-    agree: 'the push extension declares only C symbols the crate exports',
-    mode: 'within',
-    a: () =>
-      [
-        ...read(`${PUSH}/VeloqPushExtension-Bridging-Header.h`).matchAll(/\b(veloq_[a-z_]+)\s*\(/g),
-      ].map((m) => m[1]),
-    b: () =>
-      [...read(`${PUSH_RS}/c.rs`).matchAll(/extern "C" fn (veloq_[a-z_]+)\(/g)].map((m) => m[1]),
-  },
-  {
-    agree: 'every Java native method has the JNI symbol the crate exports, and back',
-    mode: 'equal',
-    a: javaNativeSymbols,
-    b: rustJniSymbols,
-  },
   {
     agree: 'the Android tile interceptor types every extension a map source asks for',
     mode: 'within',
@@ -2300,114 +2028,6 @@ const SETS: SetContract[] = [
     mode: 'equal',
     a: () => Object.keys(liveState.trace ?? {}),
     b: () => swiftProperties(read(LIVE_ACTIVITY), 'Trace'),
-  },
-  {
-    agree: 'the Live Activity attributes TypeScript sends are the ones Swift decodes',
-    mode: 'equal',
-    a: () => {
-      const ts = read('src/features/recording/lib/liveActivity/controller.ts');
-      const body = /interface LiveActivityAttributes \{([^}]*)\}/.exec(ts)?.[1] ?? '';
-      return [...body.matchAll(/^\s*(\w+):/gm)].map((m) => m[1]);
-    },
-    b: () => swiftProperties(read(LIVE_ACTIVITY), 'VeloqRecordingAttributes'),
-  },
-  {
-    agree: 'every widget snapshot field Swift decodes is one the engine writes',
-    mode: 'within',
-    a: () =>
-      swiftProperties(read('widget/ios/VeloqWidget/WidgetSnapshotModel.swift'), 'WidgetSnapshot'),
-    b: snapshotKeys,
-  },
-  {
-    agree: 'Edit Widget offers each metric the engine writes an entry for, in the picker’s order',
-    mode: 'equal',
-    atLeast: 10,
-    a: () => {
-      const swift = read('widget/ios/VeloqWidget/WidgetMetricIntent.swift');
-      const body = /enum SummaryMetric: String, AppEnum \{([^}]*)\}/.exec(swift)?.[1] ?? '';
-      return [...body.matchAll(/^\s*case (\w+)/gm)].map((m) => m[1]);
-    },
-    b: () => {
-      const rust = read(`${RUST}/widget_snapshot.rs`);
-      const body = /const SUMMARY_METRIC_IDS: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)?.[1] ?? '';
-      return [...body.matchAll(/"(\w+)"/g)].map((m) => m[1]);
-    },
-  },
-  {
-    agree: 'every widget snapshot field Kotlin reads is one the engine writes',
-    mode: 'within',
-    a: () =>
-      [...read('widget/android/java/WidgetSnapshot.kt').matchAll(/\broot\.\w+\("(\w+)"/g)].map(
-        (m) => m[1]
-      ),
-    b: snapshotKeys,
-  },
-  {
-    agree: 'every text the widget Swift localises is a key of the generated catalogue',
-    mode: 'equal',
-    atLeast: 20,
-    a: swiftLocalisedLiterals,
-    b: () => nativeStrings.APPLE_STRINGS.map((entry: { key: string }) => entry.key),
-  },
-  {
-    agree: 'every text the push extension Swift localises is a key of its generated catalogue',
-    mode: 'equal',
-    atLeast: 1,
-    a: () =>
-      walk(path.join(ROOT, PUSH), '.swift').flatMap((file) =>
-        [...readAbs(file).matchAll(/String\(localized:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1])
-      ),
-    b: () => nativeStrings.PUSH_EXTENSION_STRINGS.map((entry: { key: string }) => entry.key),
-  },
-  {
-    agree: 'every Siri phrase the Swift declares is a key of the generated phrase catalogue',
-    mode: 'equal',
-    atLeast: 5,
-    a: swiftShortcutPhrases,
-    b: () => nativeStrings.APP_SHORTCUT_PHRASES.map((entry: { key: string }) => entry.key),
-  },
-  {
-    agree: 'every string resource the widget and the channel poster read is one prebuild generates',
-    mode: 'equal',
-    atLeast: 5,
-    a: androidStringReads,
-    b: () => nativeStrings.ANDROID_STRINGS.map((entry: { name: string }) => entry.name),
-  },
-  {
-    agree: 'the kinds the Android Insights widget offers are the categories the app ranks',
-    mode: 'equal',
-    atLeast: 11,
-    a: androidInsightKinds,
-    b: insightCategories,
-  },
-  {
-    agree: 'the kinds the iOS Insights widget filters on are the categories the app ranks',
-    mode: 'equal',
-    atLeast: 11,
-    a: () => iosInsightKinds().model,
-    b: insightCategories,
-  },
-  {
-    agree:
-      'the kinds the iOS Insights widget offers in Edit Widget are the categories the app ranks',
-    mode: 'equal',
-    atLeast: 11,
-    a: () => iosInsightKinds().picker,
-    b: insightCategories,
-  },
-  {
-    agree: 'the windows the iOS Strength widget reads are the windows the engine writes',
-    mode: 'equal',
-    atLeast: 1,
-    a: iosStrengthWindows,
-    b: engineStrengthWindows,
-  },
-  {
-    agree: 'every category the app ranks has a name in the Android Insights picker',
-    mode: 'within',
-    atLeast: 11,
-    a: () => insightCategories().map((kind) => `widget_insight_kind_${kind}`),
-    b: () => nativeStrings.ANDROID_STRINGS.map((entry: { name: string }) => entry.name),
   },
   {
     agree: 'every word the engine writes on the widget is one the app hands it',
@@ -2440,13 +2060,6 @@ const SETS: SetContract[] = [
     atLeast: 11,
     a: muscleSlugsInRust,
     b: () => Object.keys(MUSCLE_NAME_KEYS),
-  },
-  {
-    agree: 'every EngineObserver callback Rust declares is in the committed bindings',
-    mode: 'within',
-    atLeast: 6,
-    a: observerMethodsInRust,
-    b: observerMethodsInBindings,
   },
   // The Jest stub for the binding cannot import the generated module, so it
   // carries its own copy of each enum, held here member for member and value
@@ -2559,45 +2172,6 @@ const SETS: SetContract[] = [
       ...HELPERS,
       ...[...engine.members.keys()].map((m) => `engine.${m}`),
     ],
-  },
-  ...(
-    [
-      // The engine's `samples` is the joined shape, which the reader no longer sends, the
-      // store holds no zone offset for a workout's end, and a lap's distance is worked out
-      // by the engine from the series.
-      ['HealthSessionPayload', 'HealthSession', ['samples', 'endUtcOffsetSecs']],
-      ['HealthDevicePayload', 'HealthDevice', []],
-      ['HealthRoutePointPayload', 'HealthRoutePoint', []],
-      ['HealthReadingPayload', 'HealthReading', []],
-      ['HealthCadencePayload', 'HealthCadenceReading', []],
-      ['HealthDistancePayload', 'HealthDistance', []],
-      ['HealthLapPayload', 'HealthLap', ['distance']],
-    ] as const
-  ).map(([swift, rust, unsent]) => ({
-    agree: `every field of the Apple Health ${swift} Swift encodes is a ${rust} field the engine reads, and every ${rust} field but ${unsent.join(', ') || 'none'} is sent`,
-    mode: 'equal' as const,
-    a: () => healthPayloadFields(swift),
-    b: () =>
-      healthSessionFields(rust).filter((field) => !(unsent as readonly string[]).includes(field)),
-  })),
-  {
-    agree: 'every sport word the Apple Health reader writes is one the engine maps to a sport',
-    mode: 'within',
-    atLeast: 10,
-    a: () => {
-      const swift = read(`${HEALTH_IOS}/HealthPageReader.swift`);
-      const body =
-        /static func kind\(of type: HKWorkoutActivityType[\s\S]*?\n {2}\}/.exec(swift)?.[0] ?? '';
-      return [...body.matchAll(/"(\w+)"/g)]
-        .map((m) => m[1])
-        .filter((word) => word !== 'other')
-        .map((word) => word.toLowerCase());
-    },
-    b: () => {
-      const rust = read(`${RUST}/persistence/health_session.rs`);
-      const body = /pub fn sport_of\(kind: &str\)[\s\S]*?\n\}/.exec(rust)?.[0] ?? '';
-      return [...body.matchAll(/"([a-z0-9]+)"(?= *(?:\||=>))/g)].map((m) => m[1]);
-    },
   },
 ];
 
@@ -3249,32 +2823,7 @@ describe("the relay command and the phone's relay setting name each other", () =
     const quoted = Object.entries(shared.labels);
     expect(quoted.map(([key]) => [key, textAt('en-GB', key)])).toEqual(quoted);
   });
-
-  vaultIt('names the command in every relay hint', () => {
-    const hints = loadableLocales()
-      .map((locale) => [locale, textAt(locale, 'remoteLink.relayHint')] as const)
-      .filter(([, hint]) => hint !== undefined);
-    expect(hints.map(([locale]) => locale)).toContain('en-GB');
-    const unnamed = hints.filter(([, hint]) => !String(hint).includes(shared.command));
-    expect(unnamed.map(([locale]) => locale)).toEqual([]);
-  });
 });
-
-vaultIt(
-  'names the Garmin host the engine calls on the privacy page and in the store record',
-  () => {
-    const root = path.resolve(__dirname, '../../..');
-    const endpoints = readAbs(
-      path.join(root, 'modules/veloqrs/rust/veloqrs/src/net/garmin/endpoints.rs')
-    );
-    const host = /BASE_URL: &str = "https:\/\/([^"]+)"/.exec(endpoints)?.[1];
-    expect(host).toBeDefined();
-    expect(readAbs(path.join(root, 'site/static/privacy/index.html'))).toContain(host);
-    expect(
-      readAbs(path.join(root, 'config/fastlane/metadata/store-privacy-declarations.json'))
-    ).toContain(host);
-  }
-);
 
 it('reads each native source file from disk once', () => {
   const repeated = [...diskReads].filter(([, n]) => n > 1).map(([file, n]) => `${file} x${n}`);

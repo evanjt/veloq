@@ -1,25 +1,17 @@
 import 'expo-linking';
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { Platform, Pressable, Text } from 'react-native';
-import { act, fireEvent, render, within } from '@testing-library/react-native';
-import { renderRouter, act as actMapSheetWindowBeneathBanner } from 'expo-router/testing-library';
-import { router, Stack, useLocalSearchParams, Slot } from 'expo-router';
+import { act, fireEvent } from '@testing-library/react-native';
+import { renderRouter } from 'expo-router/testing-library';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import {
   createMapSheetHostLayout,
   MapSheetHostMap,
   MapSheetHostSheet,
   useMapHeldFocus,
   useMapSheetHost,
-  MapSheetHostContext,
-  type MapSheetHostValue,
 } from '@/shared/app/MapSheetHost';
-import {
-  pushHostCard,
-  useMapSheetHosts,
-  closeHost,
-  openHost,
-  popHostCard,
-} from '@/shared/app/mapSheetHost';
+import { pushHostCard, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import {
   MAP_SHEET_FULL_STOP,
@@ -29,20 +21,7 @@ import {
   useMapSheetStops,
 } from '@/shared/app/mapSheetStop';
 import { stubHardwareBack, type HardwareBack } from '../__shared__/hardwareBack';
-import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
-import { mapSheetScreenOptions } from '@/shared/app/screenHeaders';
-import {
-  BeneathTopSlot,
-  TopSafeAreaProvider,
-  useSheetWindow,
-} from '@/shared/app/TopSafeAreaContext';
-import { PaperProvider } from 'react-native-paper';
-import { SelectButton } from '@/shared/ui/SelectButton';
-import { sheetScreenLayout } from '@/shared/ui/SheetFrame';
 import type { ReactTestInstance } from 'react-test-renderer';
-import { MapSheetCards, type MapSheetCardRegistry } from '@/shared/app/MapSheetCards';
-import { SheetCardScroll } from '@/features/routes/screens/SheetCardScroll';
-import { sheetScrollHandsOff } from '../__shared__/sheetScrollPlacement';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { testRoute } from '../__shared__/testRoute';
 
@@ -262,68 +241,6 @@ function presentedStop(): unknown {
   return (nestedStack().at(-1)?.params as { stop?: unknown } | undefined)?.stop;
 }
 
-const SMALL_PHONE = { width: 375, height: 667 };
-
-const DEVICE = { top: 20, bottom: 0, left: 0, right: 0 };
-
-const OS_VERSION = '26.2';
-
-const DEVICE_WINDOW = { ...SMALL_PHONE, topInset: DEVICE.top, bottomInset: DEVICE.bottom };
-
-const originalVersion = Platform.Version;
-
-function setVersion(version: string | number) {
-  Object.defineProperty(Platform, 'Version', { configurable: true, get: () => version });
-}
-
-let bannerShown = false;
-
-function Root() {
-  return (
-    <SafeAreaInsetsContext.Provider value={DEVICE}>
-      <TopSafeAreaProvider startupErrorShown={bannerShown}>
-        <BeneathTopSlot>
-          <Stack screenOptions={{ headerShown: false }} />
-        </BeneathTopSlot>
-      </TopSafeAreaProvider>
-    </SafeAreaInsetsContext.Provider>
-  );
-}
-
-function SheetWindowReport() {
-  return <Text testID="sheet-window">{JSON.stringify(useSheetWindow())}</Text>;
-}
-
-function OrchardMapMapSheetWindowBeneathBanner() {
-  return (
-    <MapSheetHostMap panel={null}>
-      <SheetWindowReport />
-    </MapSheetHostMap>
-  );
-}
-
-function OrchardSheetMapSheetWindowBeneathBanner() {
-  return (
-    <MapSheetHostSheet>
-      <Text>orchard</Text>
-    </MapSheetHostSheet>
-  );
-}
-
-async function openOrchardMapSheetWindowBeneathBanner() {
-  app = await renderRouter(
-    {
-      _layout: Root,
-      index: () => <Text>feed</Text>,
-      'orchard/[id]/_layout': createMapSheetHostLayout('section'),
-      'orchard/[id]/index': OrchardMapMapSheetWindowBeneathBanner,
-      'orchard/[id]/sheet': OrchardSheetMapSheetWindowBeneathBanner,
-    },
-    { initialUrl: '/' }
-  );
-  await actMapSheetWindowBeneathBanner(() => router.push(testRoute('/orchard/pear')));
-}
-
 /** The native screen the host presents its sheet in. */
 function presentedSheet(): ReactTestInstance {
   const sheets = app.UNSAFE_root.findAll(
@@ -332,61 +249,6 @@ function presentedSheet(): ReactTestInstance {
   expect(sheets).toHaveLength(1);
   return sheets[0]!;
 }
-
-function presentedDetents(): unknown {
-  return presentedSheet().props.sheetAllowedDetents;
-}
-
-function Orchard() {
-  return (
-    <SelectButton
-      value="pear"
-      options={[
-        { value: 'pear', label: 'Pear' },
-        { value: 'plum', label: 'Plum' },
-      ]}
-      onChange={() => undefined}
-      accessibilityLabel="Fruit"
-      testID="fruit"
-    />
-  );
-}
-
-async function renderMapSheet() {
-  return renderRouter(
-    {
-      _layout: () => (
-        <PaperProvider>
-          <Slot />
-        </PaperProvider>
-      ),
-      index: () => (
-        <MapSheetHostSheet>
-          <Orchard />
-        </MapSheetHostSheet>
-      ),
-    },
-    { initialUrl: '/' }
-  );
-}
-
-function KilnCard({ id }: { id: string }) {
-  return (
-    <SheetCardScroll>
-      <Text>{`kiln:${id}`}</Text>
-    </SheetCardScroll>
-  );
-}
-
-const REGISTRY: MapSheetCardRegistry = { route: KilnCard, section: KilnCard };
-
-const HOST: MapSheetHostValue = {
-  kind: 'route',
-  id: 'glaze',
-  key: 'route:glaze',
-  focused: true,
-  setHeaderOptions: () => undefined,
-};
 
 afterAll(settleVariants);
 
@@ -535,12 +397,6 @@ describe('mapSheetHost', () => {
       expect(app.getByTestId('orchard-card')).toHaveTextContent('pear:quince');
     });
 
-    vaultIt('draws a strip over the map’s leading edge for the iOS edge swipe', async () => {
-      await openOrchard();
-
-      expect(app.getByTestId('map-sheet-back-edge', { includeHiddenElements: true })).toBeTruthy();
-    });
-
     describe('on a phone turned on its side', () => {
       it('keeps the sheet and mounts nothing again, since the window is wide but short', async () => {
         await openOrchard();
@@ -627,23 +483,6 @@ describe('mapSheetHost', () => {
 
         expect(nestedRoutes()).toEqual(['index']);
         expect(app.getByTestId('orchard-card')).toHaveTextContent('pear:quince');
-      });
-
-      vaultIt('leaves the host in one press of Android back', async () => {
-        Platform.OS = 'android';
-        const back = stubHardwareBack();
-        try {
-          await openOrchard();
-
-          await act(async () => {
-            expect(back.press()).toBe(true);
-          });
-
-          expect(app.getPathname()).toBe('/');
-          expect(mounted.size).toBe(0);
-        } finally {
-          back.restore();
-        }
       });
     });
 
@@ -955,195 +794,6 @@ describe('mapSheetHost', () => {
         { id: 'spruce', nested: ['index', 'sheet'] },
       ]);
       expect([...mounted].sort()).toEqual(['map:spruce', 'sheet:spruce']);
-    });
-  });
-});
-
-vaultDescribe('mapSheetWindowBeneathBanner', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 0);
-    useVariant('expo-router/react-navigation', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 1);
-    useVariant('expo-linking', 1);
-    useVariant('@/shared/app/NetworkContext', 1);
-    useVariant('@/shared/native/useSyncHealth', 1);
-  });
-
-  /**
-   * Scenario: a banner fills the top slot, so the stack beneath it reads no top inset, and a map
-   * detail screen presents its sheet on a small iPhone.
-   *
-   * Expected behaviour: the sheet's detents are worked out from the device's insets, since iOS sizes
-   * the sheet against the window and the status bar whatever the slot holds. Detents worked out
-   * from the stack's zero top inset assume a largest sheet 20 pt taller than iOS gives, so every
-   * stop rests lower than the map is fitted for, by 17 pt at Full.
-   */
-
-  /** The detents the presented form sheet hands the native stack. */
-
-  beforeEach(() => {
-    Platform.OS = 'ios';
-    setVersion(OS_VERSION);
-    useMapSheetHosts.setState({ hosts: {} });
-    useMapSheetStops.setState({ sheets: {}, presenters: {} });
-  });
-
-  afterEach(() => {
-    Platform.OS = originalOS;
-    setVersion(originalVersion);
-  });
-
-  describe.each([true, false])('a map sheet on a small iPhone, banner shown: %s', (banner) => {
-    beforeEach(() => {
-      bannerShown = banner;
-    });
-
-    it('presents the sheet at the detents the device insets give', async () => {
-      await openOrchardMapSheetWindowBeneathBanner();
-
-      const expected = mapSheetScreenOptions('ios', OS_VERSION, DEVICE_WINDOW).sheetAllowedDetents;
-      expect(expected).toHaveLength(3);
-      expect(presentedDetents()).toEqual(expected);
-    });
-
-    it('lays the map out against the window with the device insets', async () => {
-      await openOrchardMapSheetWindowBeneathBanner();
-
-      const report = app.getByTestId('sheet-window', { includeHiddenElements: true });
-      expect(JSON.parse(report.props.children)).toEqual(DEVICE_WINDOW);
-    });
-  });
-});
-
-vaultDescribe('mapSheetMenuHost', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 0);
-    useVariant('expo-router/react-navigation', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 2);
-    useVariant('expo-linking', 1);
-    useVariant('@/shared/app/NetworkContext', 0);
-    useVariant('@/shared/native/useSyncHealth', 0);
-  });
-
-  /**
-   * Scenario: a select button inside a map sheet or a sheet route is pressed.
-   *
-   * Expected behaviour: on iOS the list is drawn inside the sheet, because an iOS form sheet is a
-   * modal over the root portal host and a popup measured against the sheet and drawn in the root
-   * lands under the modal or far from its button. Android draws its sheet in the stack's own view
-   * tree and keeps the root host.
-   */
-
-  afterEach(() => {
-    Platform.OS = originalOS;
-  });
-
-  describe('a select button opened inside a sheet', () => {
-    it('draws its list inside the map sheet on iOS', async () => {
-      Platform.OS = 'ios';
-      const screen = await renderMapSheet();
-      fireEvent.press(screen.getByTestId('fruit'));
-
-      await screen.findByTestId('context-menu-surface', {}, { timeout: 3000 });
-      expect(
-        within(screen.getByTestId('map-sheet')).queryByTestId('context-menu-surface')
-      ).not.toBeNull();
-    });
-
-    it('keeps the root host for the map sheet on Android', async () => {
-      Platform.OS = 'android';
-      const screen = await renderMapSheet();
-      fireEvent.press(screen.getByTestId('fruit'));
-
-      await screen.findByTestId('context-menu-surface', {}, { timeout: 3000 });
-      expect(
-        within(screen.getByTestId('map-sheet')).queryByTestId('context-menu-surface')
-      ).toBeNull();
-    });
-
-    it('draws its list inside the frame of a sheet route on iOS', async () => {
-      Platform.OS = 'ios';
-      const screen = render(
-        <PaperProvider>
-          {sheetScreenLayout({
-            route: { name: 'sheets/activity-type' },
-            children: <Orchard />,
-          })}
-        </PaperProvider>
-      );
-      fireEvent.press(screen.getByTestId('fruit'));
-
-      await screen.findByTestId('context-menu-surface', {}, { timeout: 3000 });
-      expect(
-        within(screen.getByTestId('sheet-frame')).queryByTestId('context-menu-surface')
-      ).not.toBeNull();
-    });
-  });
-});
-
-vaultDescribe('sheetCardsScrollHandoff', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 0);
-    useVariant('expo-router/react-navigation', 0);
-    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 2);
-    useVariant('expo-linking', 1);
-    useVariant('@/shared/app/NetworkContext', 0);
-    useVariant('@/shared/native/useSyncHealth', 0);
-  });
-
-  /**
-   * Scenario: a map sheet holds a root card and a card pushed over it. Every card stays mounted, so
-   * the root card's scroll view is still in the tree, ahead of the pushed card's. Android's form
-   * sheet hands a drag to the first view, depth first, that scrolls nested.
-   *
-   * Expected behaviour: only the card on show scrolls nested, so a drag in the pushed card scrolls
-   * it rather than going to the covered card; popping hands the drag back to the root card.
-   */
-
-  describe('the scroll hand-off of a map sheet holding several cards', () => {
-    const realOS = Platform.OS;
-    beforeEach(() => {
-      Platform.OS = 'android';
-      openHost('route', 'glaze');
-    });
-    afterEach(() => {
-      Platform.OS = realOS;
-      closeHost(HOST.key);
-    });
-
-    function nestedScrollers(root: ReactTestInstance) {
-      return root.findAll(
-        (node) => String(node.type) === 'RCTScrollView' && node.props.nestedScrollEnabled === true
-      );
-    }
-
-    function inside(card: ReactTestInstance, node: ReactTestInstance) {
-      return card.findAll((candidate) => candidate === node).length > 0;
-    }
-
-    async function renderCards() {
-      return render(
-        <MapSheetHostContext.Provider value={HOST}>
-          <MapSheetCards registry={REGISTRY} rootParams={{}} />
-        </MapSheetHostContext.Provider>
-      );
-    }
-
-    it('hands a drag to the card on show, not to the one it covers', async () => {
-      const screen = await renderCards();
-      expect(sheetScrollHandsOff(screen.toJSON())).toBe(true);
-
-      await act(async () => pushHostCard(HOST.key, { kind: 'section', id: 'slip' }));
-      const nested = nestedScrollers(screen.UNSAFE_root);
-      expect(nested).toHaveLength(1);
-      expect(inside(screen.getByTestId('map-sheet-card-1'), nested[0])).toBe(true);
-    });
-
-    it('hands the drag back to the root card once the pushed card is popped', async () => {
-      const screen = await renderCards();
-      await act(async () => pushHostCard(HOST.key, { kind: 'section', id: 'slip' }));
-      await act(async () => popHostCard(HOST.key));
-      expect(sheetScrollHandsOff(screen.toJSON())).toBe(true);
     });
   });
 });

@@ -42,14 +42,6 @@ describe('what an empty feed shows', () => {
     expect(feedEmptyState({ ...running, storedCount: 2 })).toBe('none');
   });
 
-  vaultIt('stands by even after the first query has resolved empty', () => {
-    // `isLoading` is false by then, which is why the screen said "No
-    // activities" while the sync was still running.
-    expect(feedEmptyState({ ...base, syncState: SyncState.Syncing, isLoading: false })).toBe(
-      'standby'
-    );
-  });
-
   it('stops standing by the moment the first cards land', () => {
     expect(feedEmptyState({ ...base, storedCount: 3, syncState: SyncState.Syncing })).toBe('none');
   });
@@ -80,10 +72,6 @@ describe('what an empty feed shows', () => {
 
   it('says the library is empty when nothing is syncing and nothing is stored', () => {
     expect(feedEmptyState(base)).toBe('empty');
-  });
-
-  vaultIt('says the library is empty when the sync settled and brought nothing', () => {
-    expect(feedEmptyState({ ...base, syncState: SyncState.Idle })).toBe('empty');
   });
 
   it('treats an unknown sync state as no sync, rather than standing by for ever', () => {

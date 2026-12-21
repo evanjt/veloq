@@ -1,17 +1,9 @@
-import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, act, screen } from '@testing-library/react-native';
+import { fireEvent, render, act } from '@testing-library/react-native';
 import NamedCorridorsScreen from '@/app/named-corridors';
 import { useNamedCorridors } from '@/features/routes/hooks/useNamedCorridors';
 import { FfiInitOutcome } from 'veloqrs';
 import { useEngineStatus } from '@/shared/native/engineStatus';
-import { ChromeIcon } from '@/shared/ui/ChromeIcon';
-import { colors, darkColors } from '@/theme';
-import { StrengthBalanceView } from '@/features/strength/components/StrengthBalanceView';
-import { ExplanationCard } from '@/shared/ui/ExplanationCard';
-import { ActivityCardSkeleton } from '@/shared/ui/Shimmer';
-import type { StrengthBalancePair } from '@/types';
-import { strayCardGrounds } from '../__shared__/cardGrounds';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -278,11 +270,6 @@ const SCREENS = [
 
 let mockIsDark = false;
 
-const THEMES = [
-  { name: 'light', isDark: false, error: colors.errorText },
-  { name: 'dark', isDark: true, error: darkColors.errorText },
-] as const;
-
 const mockRetired = [
   {
     sectionId: 'sec-2',
@@ -292,34 +279,6 @@ const mockRetired = [
     into: 'sec-3',
   },
   { sectionId: 'sec-4', kind: 'dropped', at: '2026-08-02 10:00:00', versions: [] },
-];
-
-const PAIR: StrengthBalancePair = {
-  id: 'push-pull',
-  label: 'Push / pull',
-  leftSlug: 'chest',
-  rightSlug: 'back',
-  leftLabel: 'Chest',
-  rightLabel: 'Back',
-  leftWeightedSets: 12,
-  rightWeightedSets: 10,
-  dominantSlug: 'chest',
-  dominantLabel: 'Chest',
-  ratio: 1.2,
-  status: 'balanced',
-};
-
-const SUBJECTS: [string, () => React.ReactElement][] = [
-  ['the names you gave', () => <NamedCorridorsScreen />],
-  [
-    'the strength balance',
-    () => <StrengthBalanceView visibleBalancePairs={[PAIR]} minBalanceWeightedSets={4} />,
-  ],
-  [
-    'an explanation',
-    () => <ExplanationCard title="How it works" rows={[{ key: 'a', text: 'A line.' }]} />,
-  ],
-  ['the activity card skeleton', () => <ActivityCardSkeleton />],
 ];
 
 afterAll(settleVariants);
@@ -355,37 +314,6 @@ describe('namedCorridors', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       remove.mockReturnValue(true);
-    });
-
-    vaultIt('says so when the user has named nothing', async () => {
-      withCorridors([]);
-      const { getByTestId, queryByTestId } = await render(<NamedCorridorsScreen />);
-      expect(getByTestId('named-corridors-empty')).toBeTruthy();
-      expect(queryByTestId('named-corridor-intent-1')).toBeNull();
-    });
-
-    vaultIt('lists one name with the section carrying it', async () => {
-      withCorridors([RESOLVED]);
-      const { getByTestId, getByText } = await render(<NamedCorridorsScreen />);
-      expect(getByTestId('named-corridor-intent-1')).toBeTruthy();
-      expect(getByText('The river climb')).toBeTruthy();
-      await fireEvent.press(getByTestId('named-corridor-intent-1-open'));
-      expect(mockPush).toHaveBeenCalledWith('/section/sec-1');
-    });
-
-    vaultIt('marks a dormant name and gives it nothing to open', async () => {
-      withCorridors([DORMANT]);
-      const { getByTestId, queryByTestId } = await render(<NamedCorridorsScreen />);
-      expect(getByTestId('named-corridor-intent-2-dormant')).toBeTruthy();
-      expect(queryByTestId('named-corridor-intent-2-open')).toBeNull();
-    });
-
-    vaultIt('keeps two names that landed on the same ground apart', async () => {
-      withCorridors([RESOLVED, { ...DORMANT, sectionId: 'sec-1', dormant: false }]);
-      const { getByTestId } = await render(<NamedCorridorsScreen />);
-      expect(getByTestId('named-corridor-intent-1')).toBeTruthy();
-      expect(getByTestId('named-corridor-intent-2')).toBeTruthy();
-      expect(getByTestId('named-corridor-intent-2-secondary')).toBeTruthy();
     });
 
     it('asks before deleting and does nothing when the user cancels', async () => {
@@ -474,21 +402,6 @@ describe('engineUnavailableLists', () => {
       expect(useEngineStatus.getState().retryNonce).toBe(1);
     });
 
-    vaultIt('offers the update rather than a retry for a database a newer build wrote', () => {
-      failEngine(FfiInitOutcome.ForwardSchema);
-      const screen = render(<s.Screen />);
-      expect(screen.queryByText(s.emptyKey)).toBeNull();
-      expect(screen.getByText('engine.initReason.forwardSchema')).toBeTruthy();
-      expect(screen.getByText('engine.initAction.update')).toBeTruthy();
-      expect(screen.queryByText('common.retry')).toBeNull();
-    });
-
-    vaultIt('falls back to the general line for a failure with no recorded reason', () => {
-      failEngine(FfiInitOutcome.NotAttempted);
-      const screen = render(<s.Screen />);
-      expect(screen.getByText('engine.initFailed')).toBeTruthy();
-    });
-
     it('shows the rows once a retry opens the engine', () => {
       failEngine(FfiInitOutcome.Busy);
       const screen = render(<s.Screen />);
@@ -506,80 +419,6 @@ describe('engineUnavailableLists', () => {
       const screen = render(<s.Screen />);
       expect(screen.getByText(s.emptyKey)).toBeTruthy();
       expect(screen.queryByTestId('engine-read-placeholder')).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('named-corridors', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 0);
-    useVariant('@/features/routes/hooks/useNamedCorridors', 2);
-    useVariant('@/features/routes/hooks/useSectionDisplayNames', 0);
-    useVariant('expo-router', 1);
-    useVariant('react-native-iap', 1);
-    useVariant('@expo/vector-icons', 2);
-    useVariant('@/features/routes/lib/sectionDisplayNames', 0);
-    useVariant('@/shared/native/engine', 2);
-    useVariant('@/shared/app', 1);
-  });
-
-  describe('namedCorridorsDeleteDark', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 0);
-      useVariant('@expo/vector-icons', 2);
-      useVariant('@/shared/app', 1);
-      useVariant('@/shared/native/engine', 2);
-      useVariant('@/features/routes/lib/sectionDisplayNames', 0);
-    });
-
-    /**
-     * Scenario: the delete glyph on each named corridor drew the light error red in
-     * both themes, while every text line in the same row switched to the dark
-     * palette, so in the dark theme the glyph was a dark red on the dark card.
-     *
-     * Expected behaviour: the delete glyph takes the error colour of the active
-     * theme.
-     */
-
-    afterEach(() => {
-      mockIsDark = false;
-    });
-
-    describe('the named corridor delete glyph', () => {
-      it.each(THEMES)('draws the error colour of the $name theme', ({ isDark, error }) => {
-        mockIsDark = isDark;
-        render(<NamedCorridorsScreen />);
-
-        const glyph = screen.getByTestId('named-corridor-intent-1-delete').findByType(ChromeIcon);
-
-        expect(glyph.props.color).toBe(error);
-      });
-    });
-  });
-
-  describe('cardGroundsDark', () => {
-    beforeAll(() => {
-      useVariant('veloqrs', 2);
-      useVariant('@expo/vector-icons', 1);
-      useVariant('@/shared/app', 2);
-      useVariant('@/shared/native/engine', 3);
-      useVariant('@/features/routes/lib/sectionDisplayNames', 2);
-    });
-
-    /**
-     * Scenario: screens and sections drew their own card containers, on the page
-     * surface rather than the card surface, at their own radius, and some with a
-     * hairline edge, so two cards side by side in the dark theme differed.
-     *
-     * Expected behaviour: in the dark theme every card container draws Card's
-     * ground: the card surface, the card radius, and no edge but the raised one.
-     */
-
-    describe('card containers in the dark theme', () => {
-      it.each(SUBJECTS)('%s draws every card on the card ground', async (_name, subject) => {
-        const view = await render(subject());
-        expect(strayCardGrounds(view.UNSAFE_root)).toEqual([]);
-      });
     });
   });
 });

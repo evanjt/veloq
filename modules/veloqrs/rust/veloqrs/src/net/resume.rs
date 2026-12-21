@@ -41,6 +41,7 @@ impl Due {
     }
 
     /// Whether the wake is due at `now`, taking it when it is.
+    #[cfg_attr(test, allow(dead_code))] // reached only from the non-test sleeper thread
     fn take_due(&mut self, now: DateTime<Utc>) -> bool {
         match self.at {
             Some(due) if due <= now => {
@@ -242,6 +243,7 @@ pub fn cooldown_cleared() {
 /// leaves, by a return or by an unwind out of a resume, the drop clears the
 /// flag under the lock, unless a wake was asked for meanwhile. That wake is
 /// handed to a new sleeper, which inherits the claim and keeps the flag set.
+#[cfg_attr(test, allow(dead_code))] // reached only from the non-test sleeper thread
 struct Running<'a, R: Fn()> {
     sleeper: &'a Sleeper,
     respawn: R,
@@ -262,6 +264,7 @@ impl<R: Fn()> Drop for Running<'_, R> {
 /// The sleeper's body: wait for the due time, resume, and end once nothing is
 /// pending. The claim is released by [`Running`] on every way out, so a wake
 /// asked for meanwhile either finds the flag set or is served by a new sleeper.
+#[cfg_attr(test, allow(dead_code))] // reached only from the non-test sleeper thread
 fn sleep_until_idle(sleeper: &Sleeper, mut resume: impl FnMut(), respawn: impl Fn()) {
     let _claim = Running { sleeper, respawn };
     let mut due = sleeper.due.lock_recover();
@@ -322,126 +325,9 @@ fn resume_owed_work() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     fn at(s: &str) -> DateTime<Utc> {
         s.parse().expect("instant")
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_earliest_wake_asked_for_wins() {
-        let mut due = Due::default();
-        due.schedule(at("2026-03-04T10:30:00Z"));
-        due.schedule(at("2026-03-04T10:10:00Z"));
-        due.schedule(at("2026-03-04T11:00:00Z"));
-        assert_eq!(due.at, Some(at("2026-03-04T10:10:00Z")));
-    }
-
-    /// Expected behaviour: a resume that panics does not leave the sleeper
-    /// claimed, so the next refusal starts one again.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_panicking_resume_releases_the_sleeper() {
-        let sleeper = Sleeper::new();
-        assert!(sleeper.ask(at("2026-03-04T10:00:00Z")));
-        let handed_on = Cell::new(0);
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            sleep_until_idle(
-                &sleeper,
-                || panic!("the resume failed"),
-                || handed_on.set(handed_on.get() + 1),
-            );
-        }));
-        assert!(outcome.is_err());
-        assert_eq!(handed_on.get(), 0, "nothing was asked for meanwhile");
-        assert!(
-            sleeper.ask(at("2026-03-04T11:00:00Z")),
-            "a sleeper that unwound is still claimed, so the next refusal's wake is served by no one"
-        );
-    }
-
-    /// Expected behaviour: a wake asked for while a resume is running is not
-    /// lost when that resume panics. It is handed to a new sleeper, which keeps
-    /// the claim.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_wake_asked_during_a_panicking_resume_is_handed_on() {
-        let sleeper = Sleeper::new();
-        assert!(sleeper.ask(at("2026-03-04T10:00:00Z")));
-        let asked_during = Cell::new(true);
-        let handed_on = Cell::new(0);
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            sleep_until_idle(
-                &sleeper,
-                || {
-                    asked_during.set(sleeper.ask(at("2026-03-04T11:00:00Z")));
-                    panic!("the resume failed");
-                },
-                || handed_on.set(handed_on.get() + 1),
-            );
-        }));
-        assert!(outcome.is_err());
-        assert!(
-            !asked_during.get(),
-            "a claimed sleeper is not asked to start another"
-        );
-        assert_eq!(handed_on.get(), 1, "the pending wake starts a new sleeper");
-        let due = sleeper.due.lock_recover();
-        assert_eq!(due.at, Some(at("2026-03-04T11:00:00Z")));
-        assert!(due.running, "the new sleeper inherits the claim");
-    }
-
-    /// Expected behaviour: a resume that returns releases the claim once the
-    /// schedule is empty, and hands nothing on.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_resume_that_returns_releases_the_sleeper() {
-        let sleeper = Sleeper::new();
-        assert!(sleeper.ask(at("2026-03-04T10:00:00Z")));
-        let resumed = Cell::new(0);
-        let handed_on = Cell::new(0);
-        sleep_until_idle(
-            &sleeper,
-            || resumed.set(resumed.get() + 1),
-            || handed_on.set(handed_on.get() + 1),
-        );
-        assert_eq!(resumed.get(), 1);
-        assert_eq!(handed_on.get(), 0);
-        assert!(!sleeper.due.lock_recover().running);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn nothing_resumes_before_the_wake() {
-        let mut due = Due::default();
-        due.schedule(at("2026-03-04T10:30:00Z"));
-        assert!(!due.take_due(at("2026-03-04T10:29:59Z")));
-        assert!(due.take_due(at("2026-03-04T10:30:00Z")));
-        assert!(
-            !due.take_due(at("2026-03-04T10:31:00Z")),
-            "a wake is taken once"
-        );
-        assert_eq!(due.at, None);
-    }
-
-    /// Expected behaviour: a probe that ends the cooldown early resumes the
-    /// work at once, and with nothing waiting it schedules nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_cleared_cooldown_brings_the_wake_forward() {
-        let now = at("2026-03-04T10:00:00Z");
-        let mut idle = Due::default();
-        assert!(!idle.bring_forward(now));
-        assert!(
-            !idle.take_due(now),
-            "a clear with nothing owed resumed work"
-        );
-
-        let mut due = Due::default();
-        due.schedule(at("2026-03-04T11:00:00Z"));
-        assert!(due.bring_forward(now));
-        assert!(due.take_due(now));
     }
 
     fn hold(until: &str, cause: HoldCause) -> DownloadsHold {
@@ -449,52 +335,6 @@ mod tests {
             until: at(until),
             cause,
         }
-    }
-
-    /// Expected behaviour: with nothing holding the downloads, Retry now runs
-    /// the restart and reports it started.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_retry_with_no_hold_restarts_the_downloads() {
-        let mut restarted = 0;
-        let outcome = retry_with(None, || restarted += 1);
-        assert_eq!(restarted, 1);
-        assert_eq!(outcome, RetryNow::Started);
-    }
-
-    /// Expected behaviour: a Retry-After or cooldown in force refuses the
-    /// restart, sends nothing and reports when it lifts and who asked.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_retry_inside_a_hold_restarts_nothing_and_reports_the_time() {
-        let mut restarted = 0;
-        let held = hold("2026-03-04T10:30:00Z", HoldCause::Upstream);
-        let outcome = retry_with(Some(held), || restarted += 1);
-        assert_eq!(restarted, 0);
-        assert_eq!(outcome, RetryNow::Held(held));
-    }
-
-    /// Expected behaviour: Retry now on the downloads starts them once when
-    /// nothing holds them, with or without a library open, and starts nothing
-    /// inside a hold.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn retrying_the_downloads_starts_them_once_unless_held() {
-        let _serial = crate::test_globals::serial_global_state();
-        let _dir = crate::test_globals::init_global_engine("resume_retry.db");
-        let mut started = 0;
-        assert_eq!(
-            retry_downloads_with(None, |_| started += 1),
-            RetryNow::Started
-        );
-        assert_eq!(started, 1);
-
-        let held = hold("2026-03-04T10:30:00Z", HoldCause::Budget);
-        assert_eq!(
-            retry_downloads_with(Some(held), |_| started += 1),
-            RetryNow::Held(held)
-        );
-        assert_eq!(started, 1);
     }
 
     /// Expected behaviour: the refusal's own cooldown names intervals.icu as

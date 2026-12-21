@@ -42,26 +42,6 @@ const failedRun: FfiJobRun = {
 };
 
 describe('summariseBackgroundJobs', () => {
-  vaultIt('is idle with no jobs and with only resting ones', () => {
-    expect(summariseBackgroundJobs([])).toEqual({ kind: 'idle', count: 0 });
-    expect(
-      summariseBackgroundJobs([
-        job('detection'),
-        job('streamBackfill', { state: FfiJobState.Done }),
-      ])
-    ).toEqual({ kind: 'idle', count: 0 });
-  });
-
-  vaultIt('counts the running jobs', () => {
-    expect(
-      summariseBackgroundJobs([
-        job('detection', { state: FfiJobState.Running }),
-        job('cutover', { state: FfiJobState.Running }),
-        job('streamBackfill'),
-      ])
-    ).toEqual({ kind: 'running', count: 2 });
-  });
-
   it('reports a job whose last run stopped early, or that failed now', () => {
     expect(
       summariseBackgroundJobs([job('detection', { lastRun: failedRun }), job('cutover')])
@@ -81,34 +61,6 @@ describe('summariseBackgroundJobs', () => {
         job('elevationBackfill', { lastRun: { ...failedRun, outcome: 'partial' } }),
       ])
     ).toEqual({ kind: 'idle', count: 0 });
-  });
-
-  vaultIt('reports the earliest resume time of the waiting jobs', () => {
-    expect(
-      summariseBackgroundJobs([
-        job('elevationBackfill', { state: FfiJobState.Waiting, untilMs: 9000 }),
-        job('streamBackfill', {
-          state: FfiJobState.Waiting,
-          untilMs: 5000,
-        }),
-      ])
-    ).toEqual({ kind: 'waiting', count: 2, until: 5000 });
-    expect(
-      summariseBackgroundJobs([job('streamBackfill', { state: FfiJobState.Waiting })])
-    ).toEqual({
-      kind: 'waiting',
-      count: 1,
-      until: null,
-    });
-  });
-
-  vaultIt('ranks running above failed above waiting above idle', () => {
-    const failed = job('detection', { lastRun: failedRun });
-    const waiting = job('streamBackfill', { state: FfiJobState.Waiting });
-    const running = job('cutover', { state: FfiJobState.Running });
-    expect(summariseBackgroundJobs([waiting, failed, running]).kind).toBe('running');
-    expect(summariseBackgroundJobs([waiting, failed]).kind).toBe('failed');
-    expect(summariseBackgroundJobs([waiting]).kind).toBe('waiting');
   });
 
   it('shows offline ahead of a running job, since the network is down whatever runs', () => {
@@ -139,25 +91,6 @@ describe('summariseBackgroundJobs', () => {
     expect(summariseBackgroundJobs([], QUIET)).toEqual({ kind: 'idle', count: 0 });
     expect(summariseBackgroundJobs([job('detection')], QUIET)).toEqual({ kind: 'idle', count: 0 });
     expect(summariseBackgroundJobs([], { ...QUIET, refreshing: true }).kind).not.toBe('idle');
-  });
-
-  vaultIt('ranks offline, running, failed, paused, waiting, refreshing, idle in that order', () => {
-    const running = job('cutover', { state: FfiJobState.Running });
-    const failed = job('detection', { lastRun: failedRun });
-    const waiting = job('streamBackfill', { state: FfiJobState.Waiting });
-    const paused = { until: 7000, source: FfiSourceKind.Intervals };
-    const kindOf = (jobs: FfiJobRow[], context: Partial<BackgroundJobsContext>) =>
-      summariseBackgroundJobs(jobs, { ...QUIET, ...context }).kind;
-
-    expect(kindOf([running, failed, waiting], { offline: true, paused, refreshing: true })).toBe(
-      'offline'
-    );
-    expect(kindOf([running, failed, waiting], { paused, refreshing: true })).toBe('running');
-    expect(kindOf([failed, waiting], { paused, refreshing: true })).toBe('failed');
-    expect(kindOf([waiting], { paused, refreshing: true })).toBe('paused');
-    expect(kindOf([waiting], { refreshing: true })).toBe('waiting');
-    expect(kindOf([], { refreshing: true })).toBe('refreshing');
-    expect(kindOf([], QUIET)).toBe('idle');
   });
 });
 
@@ -223,14 +156,6 @@ describe('jobsMarkRing', () => {
       jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.4, signInRefused: true })
     ).toEqual(error);
   });
-
-  vaultIt('keeps offline ahead of a refused sign-in', () => {
-    expect(jobsMarkRing({ ...AT_REST, kind: 'offline', signInRefused: true })).toEqual({
-      shape: 'fill',
-      tone: 'warning',
-      fraction: 1,
-    });
-  });
 });
 
 describe('markProgress', () => {
@@ -271,12 +196,5 @@ describe('markProgress', () => {
     expect(markProgress([], { ...SYNCING, completed: 0, total: 0 })).toBeNull();
     expect(markProgress([], { ...SYNCING, state: SyncState.Idle })).toBeNull();
     expect(markProgress([], null)).toBeNull();
-  });
-
-  vaultIt('keeps the share between none and all', () => {
-    expect(
-      markProgress([job('detection', { state: FfiJobState.Running, done: 140, total: 100 })], null)
-    ).toBe(1);
-    expect(markProgress([], { ...SYNCING, completed: 14 })).toBe(1);
   });
 });

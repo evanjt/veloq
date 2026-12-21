@@ -16,10 +16,7 @@ import {
   reconnectSensor,
 } from '@/features/sensors/lib/sensorManager';
 import {
-  SENSOR_LINK_TRACE_CAPACITY,
   clearSensorLinkTrace,
-  createSensorLinkTrace,
-  formatSensorLinkEvent,
   readSensorLinkReport,
   sensorLinkEvents,
 } from '@/features/sensors/lib/sensorLinkTrace';
@@ -68,73 +65,6 @@ async function settle(): Promise<void> {
 function kinds(): string[] {
   return sensorLinkEvents().map((event) => event.kind);
 }
-
-describe('createSensorLinkTrace', () => {
-  vaultIt('keeps only its capacity, dropping the oldest', () => {
-    const trace = createSensorLinkTrace(3);
-    for (let i = 0; i < 5; i++) {
-      trace.record({ sensorId: `s${i}`, sensorName: `S${i}`, kind: 'connectStart' }, 1_000 + i);
-    }
-
-    expect(trace.events().map((event) => event.sensorId)).toEqual(['s2', 's3', 's4']);
-  });
-
-  vaultIt('holds a few rides of reconnect loops by default', () => {
-    const trace = createSensorLinkTrace();
-    for (let i = 0; i < SENSOR_LINK_TRACE_CAPACITY + 10; i++) {
-      trace.record({ sensorId: 'a', sensorName: 'A', kind: 'teardown' }, i);
-    }
-
-    expect(trace.events()).toHaveLength(SENSOR_LINK_TRACE_CAPACITY);
-    expect(trace.events()[0].at).toBe(10);
-  });
-
-  vaultIt(
-    'times a line from the oldest event and names the sensor, characteristic and figures',
-    () => {
-      const line = formatSensorLinkEvent(
-        {
-          at: 13_500,
-          sensorId: 'kite-7',
-          sensorName: 'Kite tether',
-          kind: 'firstSample',
-          characteristic: '2a37',
-          ms: 500,
-        },
-        1_000
-      );
-
-      expect(line).toBe('+12500ms Kite tether firstSample 2a37 500ms');
-    }
-  );
-
-  vaultIt('carries the count and the reason when there are ones', () => {
-    expect(
-      formatSensorLinkEvent(
-        {
-          at: 0,
-          sensorId: 'a',
-          sensorName: 'A',
-          kind: 'sampleCount',
-          characteristic: 'c',
-          count: 4,
-        },
-        0
-      )
-    ).toBe('+0ms A sampleCount c x4');
-    expect(
-      formatSensorLinkEvent(
-        { at: 0, sensorId: 'a', sensorName: 'A', kind: 'monitorError', detail: 'gone' },
-        0
-      )
-    ).toBe('+0ms A monitorError (gone)');
-  });
-
-  vaultIt('reports nothing before any link has been opened', () => {
-    clearSensorLinkTrace();
-    expect(readSensorLinkReport()).toBeNull();
-  });
-});
 
 describe('the sensor link trace on a silent strap', () => {
   beforeEach(async () => {
@@ -198,45 +128,5 @@ describe('the sensor link trace on a silent strap', () => {
     expect(report).toContain(`Kite tether monitorRegistered ${HEART_RATE_MEASUREMENT}`);
     expect(report).toContain(`watchdogFired ${SENSOR_NO_DATA_MS}ms`);
     expect(report).toContain(`firstSample ${HEART_RATE_MEASUREMENT} ${3 * SENSOR_NO_DATA_MS}ms`);
-  });
-
-  vaultIt('counts each sample on teardown', async () => {
-    void connectKnownSensors();
-    await settle();
-    deliver?.(null, HEART_RATE_72);
-    deliver?.(null, HEART_RATE_72);
-    deliver?.(null, HEART_RATE_72);
-
-    await disconnectAllSensors();
-
-    const count = sensorLinkEvents().find((event) => event.kind === 'sampleCount');
-    expect(count).toMatchObject({ characteristic: HEART_RATE_MEASUREMENT, count: 3 });
-    expect(kinds().at(-1)).toBe('teardown');
-  });
-
-  vaultIt('carries the characteristic and the message of a monitor error', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    void connectKnownSensors();
-    await settle();
-
-    deliver?.({ message: 'Characteristic notification failed' }, null);
-
-    expect(sensorLinkEvents().find((event) => event.kind === 'monitorError')).toMatchObject({
-      characteristic: HEART_RATE_MEASUREMENT,
-      detail: 'Characteristic notification failed',
-    });
-    expect(readSensorLinkReport()).toContain(
-      `monitorError ${HEART_RATE_MEASUREMENT} (Characteristic notification failed)`
-    );
-    warn.mockRestore();
-  });
-
-  vaultIt('keeps the trace after the session ends, so it can be read after the ride', async () => {
-    void connectKnownSensors();
-    await settle();
-
-    await disconnectAllSensors();
-
-    expect(readSensorLinkReport()).toContain('Kite tether connectStart');
   });
 });

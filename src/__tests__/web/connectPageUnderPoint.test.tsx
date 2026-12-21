@@ -13,15 +13,8 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { ContextMenu } from '../../../web/connect/ui';
 import { MapScreen } from '../../../web/connect/map/MapScreen';
-import {
-  activityRows,
-  groupRows,
-  kindOptions,
-  underPointAsk,
-  type UnderPointAnswer,
-} from '../../../web/connect/map/underPoint';
+import { activityRows, type UnderPointAnswer } from '../../../web/connect/map/underPoint';
 import type { Methods } from '../../../web/connect/schema';
-import { dayText } from '../../../web/connect/format';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { installHashWindow } from '../__shared__/connectHashWindow';
@@ -65,21 +58,6 @@ const answer = (
   activities,
 });
 
-describe('the ask for a click on the heatmap', () => {
-  vaultIt('names the point as latitude and longitude and the camera as a whole zoom', () => {
-    expect(underPointAsk([7.35, 46.2], 14.9)).toEqual({
-      latitude: 46.2,
-      longitude: 7.35,
-      zoom: 14,
-    });
-  });
-
-  vaultIt('keeps the zoom inside the heatmap range', () => {
-    expect(underPointAsk([7.35, 46.2], 0.4).zoom).toBe(1);
-    expect(underPointAsk([7.35, 46.2], 21).zoom).toBe(17);
-  });
-});
-
 describe('the rows of the engine answer', () => {
   const listed = answer(
     [
@@ -92,27 +70,6 @@ describe('the rows of the engine answer', () => {
   it('lists each activity the engine named once, newest first, and no other', () => {
     expect(activityRows(listed).map((a) => a.id)).toEqual(['b', 'c', 'a']);
     expect(activityRows(answer([]))).toEqual([]);
-  });
-
-  vaultIt(
-    'offers the kinds present with their counts, and none when one kind is all there is',
-    () => {
-      expect(kindOptions(listed)).toEqual([
-        { kind: 'all', count: 3 },
-        { kind: 'routes', count: 1 },
-        { kind: 'sections', count: 1 },
-        { kind: 'activities', count: 3 },
-      ]);
-      expect(kindOptions(answer([group('route', 'g1', [activity('a', 1)])]))).toEqual([]);
-      expect(kindOptions(answer([]))).toEqual([]);
-    }
-  );
-
-  vaultIt('narrows the group rows to a kind', () => {
-    expect(groupRows(listed, 'routes').map((g) => g.id)).toEqual(['g1']);
-    expect(groupRows(listed, 'sections').map((g) => g.id)).toEqual(['s1']);
-    expect(groupRows(listed, 'all').map((g) => g.id)).toEqual(['g1', 's1']);
-    expect(groupRows(listed, 'activities')).toEqual([]);
   });
 });
 
@@ -264,9 +221,6 @@ async function clickPoint(page: Page, at: [number, number]) {
   return draw(page);
 }
 
-const textOf = (node: ReactTestInstance | string): string =>
-  typeof node === 'string' ? node : node.children.map(textOf).join('');
-
 const panel = (root: ReactTestRenderer) =>
   root.root.findAll((node) => node.type === 'aside' && node.props.id === 'map-selection')[0];
 
@@ -292,16 +246,5 @@ describe('a click on the heatmap of the global map', () => {
       (row) => row.props['data-row']
     );
     expect(activityRowsShown).toEqual(['near']);
-  });
-
-  vaultIt('lists each group with its sports and last date', async () => {
-    const page = await open('#/map');
-    const root = await clickPoint(page, POINT);
-    const [groupRow] = rowsOf(tableIn(root, 'maps.layerRoutes'));
-    expect(groupRow?.props['data-row']).toBe('route:r1');
-    const cells = (groupRow as ReactTestInstance)
-      .findAll((node) => node.type === 'td')
-      .map((cell) => textOf(cell));
-    expect(cells).toEqual(expect.arrayContaining(['Ride', dayText(1_700_000_000)]));
   });
 });

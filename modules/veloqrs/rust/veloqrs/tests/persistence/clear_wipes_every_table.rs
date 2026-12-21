@@ -195,47 +195,6 @@ fn a_logout_keeps_the_recordings_whose_fit_files_stay_on_disk() {
     );
 }
 
-/// Scenario: the athlete leaves demo mode, which clears the library, then
-/// signs in with a real account without a restart. Left behind, the demo
-/// marker would call the real library demo, and the next sign-in would clear
-/// it without asking.
-///
-/// Expected behaviour: a clear takes the demo marker with the library it
-/// describes, a second clear finds nothing to trip on, and every other setting
-/// survives.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn clear_forgets_that_the_library_was_demo() {
-    let dir = TempDir::new().expect("tempdir");
-    let path = dir.path().join("clear.db");
-    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-    engine.set_setting("__demo_library", "1").expect("marker");
-    engine
-        .set_setting("unit_system", "metric")
-        .expect("preference");
-
-    engine.clear().expect("clear");
-
-    assert_eq!(
-        engine.get_setting("__demo_library").expect("read"),
-        None,
-        "the demo marker outlived the library it describes"
-    );
-    assert_eq!(
-        engine.get_setting("unit_system").expect("read").as_deref(),
-        Some("metric"),
-        "a device setting went with the demo marker"
-    );
-
-    engine.clear().expect("a second clear");
-
-    assert_eq!(engine.get_setting("__demo_library").expect("read"), None);
-    assert_eq!(
-        engine.get_setting("unit_system").expect("read").as_deref(),
-        Some("metric")
-    );
-}
-
 /// Scenario: athlete A restores a record that owes activities and still holds
 /// records waiting for their ground, then signs out and deletes their data.
 ///

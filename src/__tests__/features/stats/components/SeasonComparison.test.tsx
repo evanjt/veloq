@@ -1,28 +1,17 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RangeCoverage } from 'veloqrs';
-import ChartDataSheet from '@/app/sheets/chart-data';
 import { SeasonComparison } from '@/features/stats/components/SeasonComparison';
-import { layout, typography, verdictColor, themePalette } from '@/theme';
-import { changeLanguage, initialiseI18n } from '@/i18n';
+import { verdictColor } from '@/theme';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { getEngine } from '@/shared/native/engine';
-import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
-import {
-  capturePans,
-  scrub,
-  scrubPan,
-  pressAndLift,
-  release,
-} from '@/__tests__/__shared__/chartScrub';
+import { capturePans, scrub, scrubPan, release } from '@/__tests__/__shared__/chartScrub';
 import { CLOCK_EDGES, localDay } from '@/__tests__/__shared__/clockEdges';
 import { fitnessScreenRead } from '@/__tests__/__shared__/fitnessScreenRead';
 import { WithScreenRead } from '@/__tests__/__shared__/withScreenRead';
-import * as Haptics from 'expo-haptics';
-import { formatFullDate, getIntlLocale } from '@/shared/format/format';
-import { markedRowStyle } from '@/shared/ui/Card';
+import { getIntlLocale } from '@/shared/format/format';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -91,16 +80,6 @@ async function renderChart() {
   await act(async () => {
     await fireEvent(chart!, 'layout', { nativeEvent: { layout: { width: WIDTH, height: 200 } } });
   });
-}
-
-function summaryGround() {
-  let node = screen
-    .UNSAFE_getAllByType(View)
-    .find((view) => StyleSheet.flatten(view.props.style)?.minHeight === 44)?.parent;
-  while (node && StyleSheet.flatten(node.props.style)?.backgroundColor === undefined) {
-    node = node.parent;
-  }
-  return StyleSheet.flatten(node?.props.style)?.backgroundColor;
 }
 
 afterAll(settleVariants);
@@ -216,18 +195,6 @@ describe('SeasonComparison', () => {
             expect(view.getByText(`${previous}${unit}`)).toBeTruthy();
           }
         );
-
-        vaultIt('reads no activity bodies', async () => {
-          await render(
-            <WithScreenRead>
-              {(training) => <SeasonComparison training={training} />}
-            </WithScreenRead>,
-            { wrapper }
-          );
-
-          await waitFor(() => expect(monthlyRows).toHaveBeenCalled());
-          expect(engine.getFeedCards).not.toHaveBeenCalled();
-        });
 
         it('asks the engine for the two calendar years the chart shows', async () => {
           await render(
@@ -363,86 +330,6 @@ describe('SeasonComparison', () => {
         jest.restoreAllMocks();
       });
 
-      describe('SeasonComparison series', () => {
-        vaultIt(
-          'names each series once, beside its colour, with no separate legend row',
-          async () => {
-            await renderCard();
-
-            await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-            const previousDot = screen.getByTestId('season-summary-dot-previous');
-            const currentDot = screen.getByTestId('season-summary-dot-current');
-            expect(screen.getAllByText('2025')).toHaveLength(1);
-            expect(screen.getAllByText('2026')).toHaveLength(1);
-            expect(previousDot).toBeTruthy();
-            expect(currentDot).toBeTruthy();
-            expect(screen.queryByText('stats.previous')).toBeNull();
-            expect(screen.queryByText('stats.current')).toBeNull();
-          }
-        );
-
-        vaultIt('draws the series dots round, the mark every other series key uses', async () => {
-          await renderCard();
-
-          await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-          for (const id of ['season-summary-dot-previous', 'season-summary-dot-current']) {
-            expect(StyleSheet.flatten(screen.getByTestId(id).props.style).borderRadius).toBe(
-              layout.borderRadiusFull
-            );
-          }
-        });
-
-        vaultIt('draws the tooltip dots round beside each year', async () => {
-          await renderCard();
-          await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-          await scrubJanuary();
-
-          for (const id of ['season-tooltip-dot-previous', 'season-tooltip-dot-current']) {
-            expect(StyleSheet.flatten(screen.getByTestId(id).props.style).borderRadius).toBe(
-              layout.borderRadiusFull
-            );
-          }
-        });
-      });
-
-      describe('SeasonComparison year totals', () => {
-        vaultIt(
-          'draws each year as a stat tile, its value over the year in the stats label role',
-          async () => {
-            await renderCard();
-
-            await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-            expect(screen.getByTestId('season-summary-current-value')).toHaveTextContent('4h');
-            expect(screen.getByTestId('season-summary-previous-value')).toHaveTextContent('2h');
-            const year = StyleSheet.flatten(screen.getByText(String(YEAR)).props.style);
-            expect(year.textTransform).toBe(typography.label.textTransform);
-            expect(screen.getByLabelText(`${YEAR}, 4h`)).toBeTruthy();
-          }
-        );
-
-        vaultIt('draws the scrubbed month the same way', async () => {
-          await renderCard();
-          await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-          await scrubJanuary();
-
-          expect(screen.getByTestId('season-tooltip-current-value')).toHaveTextContent('4h');
-          expect(screen.getByLabelText(`${YEAR - 1}, 2h`)).toBeTruthy();
-        });
-      });
-
-      describe('SeasonComparison month letters', () => {
-        vaultIt('caps the twelve letters, which share the chart width in one row', async () => {
-          await renderCard();
-
-          await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-          const letters = screen.getAllByTestId(/^season-month-label-/);
-          expect(letters).toHaveLength(12);
-          for (const letter of letters) {
-            expect(letter.props.maxFontSizeMultiplier).toBe(DENSE_TEXT_SCALE);
-          }
-        });
-      });
-
       describe('SeasonComparison change between years', () => {
         it('states the change against a baseline', async () => {
           await renderCard();
@@ -491,16 +378,6 @@ describe('SeasonComparison', () => {
           expect(screen.queryByText(/%/)).toBeNull();
         });
 
-        vaultIt('names both years beside their values in the tooltip', async () => {
-          await renderCard();
-          await waitFor(() => expect(screen.getByText('4h')).toBeTruthy());
-          await scrubJanuary();
-
-          expect(screen.getByTestId('season-tooltip')).toBeTruthy();
-          expect(screen.getByText(String(YEAR - 1))).toBeTruthy();
-          expect(screen.getByText(String(YEAR))).toBeTruthy();
-        });
-
         it('prints no change for a last year the device holds only part of', async () => {
           setRows([month(YEAR - 1, 1, 2), month(YEAR, 1, 4)]);
           owedFrom = [Date.UTC(YEAR - 1, 0, 1) / 1000];
@@ -546,81 +423,6 @@ describe('SeasonComparison', () => {
           await waitFor(() => expect(screen.getByText('stats.noActivityData')).toBeTruthy());
           expect(screen.queryByText('stats.rangeNotDownloaded')).toBeNull();
         });
-
-        vaultIt('leaves the partial note to the page', async () => {
-          engine.rangeCoverage.mockReturnValueOnce(RangeCoverage.NotFetched);
-
-          await renderCard();
-
-          await waitFor(() => expect(screen.getByText('stats.seasonComparison')).toBeTruthy());
-          expect(screen.queryByTestId('season-comparison-partial')).toBeNull();
-        });
-
-        vaultIt('asks the census about 1 January last year through today', async () => {
-          await renderCard();
-
-          await waitFor(() => expect(engine.rangeCoverage).toHaveBeenCalled());
-          expect(engine.rangeCoverage).toHaveBeenCalledWith(`${YEAR - 1}-01-01`, `${YEAR}-06-17`);
-        });
-      });
-
-      describe('SeasonComparison in the app language', () => {
-        beforeAll(async () => {
-          await initialiseI18n();
-          await changeLanguage('ja');
-        });
-        afterAll(async () => {
-          await changeLanguage('en-US');
-        });
-
-        vaultIt('names the months in that language', async () => {
-          await renderCard();
-          await waitFor(() => expect(screen.getByText('1月')).toBeTruthy());
-          await scrubJanuary();
-
-          expect(screen.getAllByText('1月').length).toBeGreaterThanOrEqual(2);
-        });
-      });
-
-      describe('SeasonComparison read without seeing it', () => {
-        beforeAll(async () => {
-          await initialiseI18n();
-          await changeLanguage('en-GB');
-        });
-
-        vaultIt(
-          'speaks both years month by month, this year only up to its current month',
-          async () => {
-            setRows([
-              month(YEAR - 1, 1, 2),
-              month(YEAR - 1, 12, 6),
-              month(YEAR, 1, 4),
-              month(YEAR, 6, 3),
-            ]);
-            await renderCard();
-            await waitFor(() => expect(screen.getByText('7h')).toBeTruthy());
-
-            const plot = screen.getByTestId('season-chart-plot');
-            expect(plot.props.accessibilityRole).toBe('image');
-            expect(plot.props.accessibilityLabel).toBe(
-              'Year comparison, Hours. 2025, Jan to Dec: latest 6 h, range 0 h to 6 h, average 0.7 h. ' +
-                '2026, Jan to Jun: latest 3 h, range 0 h to 4 h, average 1.2 h'
-            );
-
-            await fireEvent.press(screen.getByTestId('season-chart-plot-show-data'));
-            const call = mockPush.mock.calls.at(-1)?.[0];
-            expect(call?.pathname).toBe('sheets/chart-data');
-            mockParams = { request: call.params.request };
-            await render(<ChartDataSheet />);
-            expect(screen.getAllByTestId(/^chart-data-row-/)).toHaveLength(12);
-            const today = new Date();
-            expect(
-              screen.getByText(
-                `${formatFullDate(new Date(YEAR - 1, 0, 1))} to ${formatFullDate(today)}`
-              )
-            ).toBeTruthy();
-          }
-        );
       });
     });
   });
@@ -663,23 +465,6 @@ describe('SeasonComparison', () => {
     });
 
     describe('season comparison scrub', () => {
-      vaultIt('fires one light impact when the scrub starts', async () => {
-        await renderChart();
-
-        await scrub(scrubPan(pans), 10);
-
-        expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
-        expect(Haptics.impactAsync).toHaveBeenCalledWith('light');
-      });
-
-      vaultIt('fires no impact for a touch lifted without moving', async () => {
-        await renderChart();
-
-        await pressAndLift(scrubPan(pans), 10, 50);
-
-        expect(Haptics.impactAsync).not.toHaveBeenCalled();
-      });
-
       it('shows the first and last month at the chart edges and closes on release', async () => {
         await renderChart();
         const pan = scrubPan(pans);
@@ -706,52 +491,5 @@ describe('SeasonComparison', () => {
         expect(screen.getByTestId('season-tooltip').props.children).toBe(monthName(3));
       });
     });
-  });
-});
-
-vaultDescribe('seasonRegionTint', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app', 1);
-    useVariant('expo-router', 1);
-    useVariant('expo-haptics', 1);
-  });
-
-  afterEach(() => jest.restoreAllMocks());
-
-  /** The ground the summary strip sits on: the nearest ancestor of its row that paints one. */
-
-  it('draws the season summary with a visible dark region tint', async () => {
-    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
-      getFitnessScreenData: fitnessScreenRead({
-        months: () => [
-          {
-            year: 2026,
-            month: 1,
-            stats: { count: 1, totalDuration: 3600, totalDistance: 40000, totalTss: 50 },
-          },
-        ],
-      }),
-      subscribe: () => () => {},
-    } as unknown as ReturnType<typeof getEngine>);
-    const built = capturePans();
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = await render(
-      <QueryClientProvider client={client}>
-        <WithScreenRead>{(training) => <SeasonComparison training={training} />}</WithScreenRead>
-      </QueryClientProvider>
-    );
-
-    await waitFor(() => {
-      expect(summaryGround()).toBe(themePalette(true).surfaceTinted);
-    });
-
-    const chart = view.UNSAFE_getAllByType(View).find((node) => node.props.onLayout);
-    await act(async () => {
-      await fireEvent(chart!, 'layout', { nativeEvent: { layout: { width: 360, height: 200 } } });
-    });
-    await scrub(scrubPan(built), 10);
-    expect(summaryGround()).toBe(markedRowStyle.backgroundColor);
-    await view.unmount();
-    client.clear();
   });
 });

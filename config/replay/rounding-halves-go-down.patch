@@ -1,0 +1,15 @@
+# bug: a half second rounds down, so a duration or pace reads a second short
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib units::
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/units.rs b/modules/veloqrs/rust/veloqrs/src/units.rs
+--- a/modules/veloqrs/rust/veloqrs/src/units.rs
++++ b/modules/veloqrs/rust/veloqrs/src/units.rs
+@@ -8,7 +8,7 @@
+ /// `Math.round`: halves go up, so -2.5 is -2, which is what the app printed.
+ pub(crate) fn js_round(v: f64) -> f64 {
+     let floor = v.floor();
+-    if v - floor >= 0.5 { floor + 1.0 } else { floor }
++    if v - floor > 0.5 { floor + 1.0 } else { floor }
+ }
+ 
+ /// "1:01:05" from an hour, "45:30" under one.

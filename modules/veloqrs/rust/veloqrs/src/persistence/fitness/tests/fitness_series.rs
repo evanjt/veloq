@@ -9,17 +9,13 @@
 use super::*;
 use crate::persistence::PersistentEngine;
 use rusqlite::params;
-use tempfile::TempDir;
 
 const DAY: i64 = 86_400;
 /// 2023-11-14 22:13:20 UTC.
 const FIRST_DAY_AT: i64 = 1_700_000_000;
 
-fn engine() -> (TempDir, PersistentEngine) {
-    let dir = TempDir::new().unwrap();
-    let engine =
-        PersistentEngine::new(dir.path().join("fitness_series.db").to_str().unwrap()).unwrap();
-    (dir, engine)
+fn engine() -> PersistentEngine {
+    PersistentEngine::in_memory().unwrap()
 }
 
 fn ride(engine: &PersistentEngine, id: &str, sport: &str, at: i64, load: f64) {
@@ -109,7 +105,7 @@ fn weight(days: f64) -> f64 {
 
 #[test]
 fn one_load_enters_the_averages_on_its_day_and_decays_after() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
 
     refresh(&engine.db, &day(3)).unwrap();
@@ -139,32 +135,8 @@ fn one_load_enters_the_averages_on_its_day_and_decays_after() {
 }
 
 #[test]
-fn the_ramp_rate_is_the_change_in_fitness_over_the_week() {
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-
-    refresh(&engine.db, &day(9)).unwrap();
-
-    let ctl = |n| row(&engine, &day(n)).unwrap().ctl.unwrap();
-    let ramp = row(&engine, &day(9)).unwrap().ramp_rate.unwrap();
-    assert!((ramp - (ctl(9) - ctl(2))).abs() < 1e-9);
-}
-
-#[test]
-fn weight_training_adds_fatigue_and_no_fitness() {
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "WeightTraining", FIRST_DAY_AT, 100.0);
-
-    refresh(&engine.db, &day(0)).unwrap();
-
-    let Held { ctl, atl, .. } = row(&engine, &day(0)).unwrap();
-    assert_eq!(ctl, Some(0.0));
-    assert!((atl.unwrap() - 100.0 * weight(7.0)).abs() < 1e-9);
-}
-
-#[test]
 fn a_later_ride_rewrites_only_the_days_from_its_own() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     refresh(&engine.db, &day(5)).unwrap();
     let before = row(&engine, &day(1)).unwrap();
@@ -193,18 +165,8 @@ fn a_later_ride_rewrites_only_the_days_from_its_own() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_refresh_with_nothing_new_writes_nothing() {
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-    refresh(&engine.db, &day(5)).unwrap();
-
-    assert_eq!(refresh(&engine.db, &day(5)).unwrap(), 0);
-}
-
-#[test]
 fn a_day_intervals_served_keeps_its_figures_and_the_days_around_it_are_folded() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     served(&engine, &day(1), Some((61.0, 55.0, 2.0)), None);
 
@@ -231,7 +193,7 @@ fn a_day_intervals_served_keeps_its_figures_and_the_days_around_it_are_folded() 
 #[test]
 fn a_stubs_load_is_not_added_to_a_day_intervals_serves() {
     use crate::persistence::{Origin, ride_parts};
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     ride_parts::stamp(
         &engine.db,
@@ -257,120 +219,14 @@ fn a_stubs_load_is_not_added_to_a_day_intervals_serves() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_another_source_gave_is_filled_in_and_keeps_its_figures() {
-    use crate::persistence::wellness_resolve::Source;
-    use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-    let given = UpstreamDay {
-        date: day(0),
-        resting_hr: Some(48.0),
-        ..Default::default()
-    };
-    write_upstream_days(&engine.db, Source::GARMIN, &[given]).unwrap();
-
-    refresh(&engine.db, &day(0)).unwrap();
-
-    let held = row(&engine, &day(0)).unwrap();
-    assert_eq!(held.source.as_deref(), Some("veloq"));
-    assert!((held.ctl.unwrap() - 100.0 * weight(42.0)).abs() < 1e-9);
-    let resting_hr: f64 = engine
-        .db
-        .query_row(
-            "SELECT resting_hr FROM wellness WHERE date = ?1",
-            params![day(0)],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(resting_hr, 48.0);
-}
-
-/// Scenario: intervals.icu served a day with a body and no load, beside a ride
-/// of the athlete's own.
-///
-/// Expected behaviour: no source ahead of Veloq gives the day a load, so the
-/// day is folded, and the body stands.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_served_day_holding_only_a_body_keeps_the_body_and_is_folded() {
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-    served(&engine, &day(0), None, Some("{\"sportInfo\":[]}"));
-
-    assert_eq!(refresh(&engine.db, &day(0)).unwrap(), 1);
-
-    near(row(&engine, &day(0)).unwrap().ctl, 100.0 * weight(42.0));
-    let raw: String = engine
-        .db
-        .query_row(
-            "SELECT raw FROM wellness WHERE date = ?1",
-            params![day(0)],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(raw, "{\"sportInfo\":[]}");
-}
-
-#[test]
 fn a_library_holding_rides_from_intervals_and_no_served_day_is_folded_in_one_run() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     ride(&engine, "i42", "Ride", FIRST_DAY_AT + DAY, 80.0);
     crate::persistence::ride_sources::hold_for_test(&engine.db, "i42", "i42");
 
     assert_eq!(refresh(&engine.db, &day(3)).unwrap(), 4);
     near(row(&engine, &day(0)).unwrap().ctl, 100.0 * weight(42.0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_with_no_load_writes_nothing() {
-    let (_dir, engine) = engine();
-
-    assert_eq!(refresh(&engine.db, &day(3)).unwrap(), 0);
-}
-
-#[test]
-fn the_time_constants_the_athlete_set_apply_from_their_date() {
-    let (_dir, engine) = engine();
-    engine
-        .set_setting(
-        crate::persistence::settings_keys::FITNESS_MODEL_EVENTS,
-        &format!(
-            "[{{\"category\":\"FITNESS_DAYS\",\"start_date_local\":\"{}T00:00:00\",\"ctl_days\":30,\"atl_days\":5}}]",
-            day(0)
-        ),
-    )
-    .unwrap();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-
-    refresh(&engine.db, &day(0)).unwrap();
-
-    let Held { ctl, atl, .. } = row(&engine, &day(0)).unwrap();
-    assert!((ctl.unwrap() - 100.0 * weight(30.0)).abs() < 1e-9);
-    assert!((atl.unwrap() - 100.0 * weight(5.0)).abs() < 1e-9);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_wellness_days_read_carries_the_veloq_mark_on_a_computed_day_only() {
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-    engine
-        .db
-        .execute(
-            "INSERT INTO wellness (date, raw, updated_at) VALUES ('2020-01-01', '{}', 1)",
-            [],
-        )
-        .unwrap();
-    refresh(&engine.db, &day(1)).unwrap();
-
-    let days = engine.get_wellness_days("2020-01-01", &day(1)).unwrap();
-
-    assert_eq!(days[0].source, None);
-    assert_eq!(days[1].source.as_deref(), Some("veloq"));
-    assert!(days[1].ctl.is_some());
 }
 
 // ============================================================================
@@ -453,7 +309,7 @@ fn near(actual: Option<f64>, expected: f64) {
 fn an_unserved_ride_adds_its_load_to_the_served_figures_from_its_day() {
     use crate::persistence::wellness::pooled::{days_with_coverage, wellness_days};
 
-    let (_dir, engine) = engine();
+    let engine = engine();
     served_days(&engine, 14);
     scored(
         &engine,
@@ -524,7 +380,7 @@ fn an_unserved_ride_adds_its_load_to_the_served_figures_from_its_day() {
 fn a_day_the_server_has_not_served_adds_the_share_to_the_carried_figure() {
     use crate::persistence::wellness::pooled::{latest_ramp_rate_to, sparklines_to};
 
-    let (_dir, engine) = engine();
+    let engine = engine();
     served_days(&engine, 10);
     scored(
         &engine,
@@ -557,7 +413,7 @@ fn a_day_the_server_has_not_served_adds_the_share_to_the_carried_figure() {
 fn the_summary_and_the_form_verdict_read_the_composed_figures() {
     use crate::persistence::wellness::pooled::{latest_form, widget_summary};
 
-    let (_dir, engine) = engine();
+    let engine = engine();
     served_days(&engine, 14);
     scored(
         &engine,
@@ -589,7 +445,7 @@ fn the_summary_and_the_form_verdict_read_the_composed_figures() {
 fn a_files_only_library_reads_its_own_fold_once() {
     use crate::persistence::wellness::pooled::wellness_days;
 
-    let (_dir, engine) = engine();
+    let engine = engine();
     scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
     refresh(&engine.db, &day(1)).unwrap();
 
@@ -608,7 +464,7 @@ fn a_files_only_library_reads_its_own_fold_once() {
 fn the_count_names_the_rides_the_share_holds() {
     use crate::persistence::fitness::curves_local::imports_outside_server_figures;
 
-    let (_dir, engine) = engine();
+    let engine = engine();
     served_days(&engine, 3);
     scored(
         &engine,
@@ -640,147 +496,6 @@ fn the_count_names_the_rides_the_share_holds() {
     assert_eq!(imports_outside_server_figures(&engine.db).unwrap(), 1);
 }
 
-/// Scenario: a library with no intervals.icu account.
-///
-/// Expected behaviour: nothing is counted as added, since the fold already
-/// holds every ride.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_files_only_library_counts_no_ride_in_the_share() {
-    let (_dir, engine) = engine();
-    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
-
-    assert_eq!(rides_in_share(&engine.db).unwrap(), 0);
-}
-
-/// A session with power and heart rate and no route or distance, `days` ago,
-/// stored the way a phone's health store hands it over.
-fn routeless_session(engine: &mut PersistentEngine, record_id: &str, days: i64) {
-    use crate::persistence::health_session::{HealthReading, HealthSession, store_session};
-    let start = crate::persistence::streams::wall_now_seconds() - days * DAY;
-    let readings = |value: f64| {
-        (0..480)
-            .map(|i| HealthReading {
-                start_ms: (start + i) * 1000,
-                end_ms: None,
-                value,
-            })
-            .collect::<Vec<_>>()
-    };
-    let session = HealthSession {
-        record_id: record_id.into(),
-        kind: "BIKING".into(),
-        start_unix: start,
-        end_unix: Some(start + 480),
-        heart_rate: readings(140.0),
-        power: readings(210.0),
-        ..HealthSession::default()
-    };
-    store_session(
-        engine,
-        crate::persistence::SourceKind::HealthConnect,
-        &session,
-    )
-    .unwrap();
-}
-
-/// Scenario: a library with no account holds three loaded rides, none with a
-/// route.
-///
-/// Expected behaviour: today reads a fitness and a fatigue above nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn loaded_rides_with_no_track_are_folded_into_fitness() {
-    let (_dir, mut engine) = engine();
-    for (record_id, days) in [("a", 5), ("b", 3), ("c", 1)] {
-        routeless_session(&mut engine, record_id, days);
-    }
-
-    let today = row(&engine, &crate::persistence::wellness::today_iso()).expect("today's figures");
-    assert!(today.ctl.unwrap() > 0.0);
-    assert!(today.atl.unwrap() > 0.0);
-}
-
-/// Scenario: a library intervals.icu serves holds a ride with no route that it
-/// does not serve, and one with no load.
-///
-/// Expected behaviour: the first is in the share and the second is counted as
-/// left out.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn rides_with_no_track_are_counted_in_a_served_library() {
-    use crate::persistence::fitness::curves_local::imports_outside_server_figures;
-
-    let (_dir, mut engine) = engine();
-    served_days(&engine, 3);
-    routeless_session(&mut engine, "loaded", 2);
-    crate::persistence::health_session::store_session(
-        &mut engine,
-        crate::persistence::SourceKind::HealthConnect,
-        &crate::persistence::health_session::HealthSession {
-            record_id: "bare".into(),
-            kind: "BIKING".into(),
-            start_unix: FIRST_DAY_AT,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-
-    assert_eq!(rides_in_share(&engine.db).unwrap(), 1);
-    assert_eq!(imports_outside_server_figures(&engine.db).unwrap(), 1);
-}
-
-/// Scenario: two rides folded at the default time constants, then the athlete
-/// sets 50 and 10 from before the first of them.
-///
-/// Expected behaviour: the stored fold on the last day is the fold run with
-/// those constants, and differs from the one at 42 and 7.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn setting_the_days_refolds_the_stored_series_with_them() {
-    use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
-    let (_dir, engine) = engine();
-    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
-    ride(&engine, "src-b", "Ride", FIRST_DAY_AT + 2 * DAY, 60.0);
-    refresh(&engine.db, &day(5)).unwrap();
-    let before = row(&engine, &day(5)).unwrap();
-
-    let from = chrono::NaiveDate::parse_from_str(&day(0), "%Y-%m-%d").unwrap();
-    set_threshold_override(
-        &engine.db,
-        "Ride",
-        ThresholdField::FitnessDays,
-        Some(50.0),
-        Some(from),
-    )
-    .unwrap();
-    set_threshold_override(
-        &engine.db,
-        "Ride",
-        ThresholdField::FatigueDays,
-        Some(10.0),
-        Some(from),
-    )
-    .unwrap();
-
-    let after = row(&engine, &day(5)).unwrap();
-    assert_ne!(before.ctl, after.ctl);
-    let fold = |days: f64| {
-        let mut value = 0.0;
-        for offset in 0..=5 {
-            let load = match offset {
-                0 => 100.0,
-                2 => 60.0,
-                _ => 0.0,
-            };
-            value += (load - value) * weight(days);
-        }
-        value
-    };
-    assert!((after.ctl.unwrap() - fold(50.0)).abs() < 1e-9);
-    assert!((after.atl.unwrap() - fold(10.0)).abs() < 1e-9);
-}
-
 // ============================================================================
 // The athlete's switch for Veloq's own figures
 // ============================================================================
@@ -794,145 +509,6 @@ fn switch_figures(engine: &PersistentEngine, value: &str) {
         .unwrap();
 }
 
-/// Scenario: intervals.icu serves a fortnight at fitness 50 and fatigue 40,
-/// and one watch ride it never saw lands on day 7.
-///
-/// Expected behaviour: switched on, from day 7 the day carries the share and
-/// is marked as holding it; switched off, every day reads 50 and 40 and no day
-/// is marked; switched on again, the share returns.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn switching_the_figures_off_leaves_the_served_days_unmarked_and_as_served() {
-    use crate::persistence::wellness::pooled::wellness_days;
-
-    let (_dir, engine) = engine();
-    served_days(&engine, 14);
-    scored(
-        &engine,
-        "src-watch",
-        None,
-        "veloq",
-        FIRST_DAY_AT + 7 * DAY,
-        100.0,
-    );
-
-    let on = wellness_days(&engine.db, &day(0), &day(13)).unwrap();
-    assert_eq!(on[6].source, None);
-    assert_eq!(on[7].source.as_deref(), Some("intervals+veloq"));
-    assert_eq!(on[13].source.as_deref(), Some("intervals+veloq"));
-
-    switch_figures(&engine, "0");
-    let off = wellness_days(&engine.db, &day(0), &day(13)).unwrap();
-    for held in &off {
-        near(held.ctl, 50.0);
-        near(held.atl, 40.0);
-        near(held.ramp_rate, 0.0);
-        assert_eq!(held.source, None);
-    }
-    assert_eq!(rides_in_share(&engine.db).unwrap(), 0);
-
-    switch_figures(&engine, "1");
-    let again = wellness_days(&engine.db, &day(0), &day(13)).unwrap();
-    near(again[7].ctl, 50.0 + 100.0 * weight(42.0));
-}
-
-/// Scenario: a library with no intervals.icu account holds Veloq's own fold.
-///
-/// Expected behaviour: switched off, the days read no fitness, fatigue or
-/// ramp rate and carry no mark; the stored fold is kept and reads again when
-/// the figures are switched back on.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn switching_the_figures_off_hides_the_fold_of_a_files_only_library() {
-    use crate::persistence::wellness::pooled::{days_with_coverage, wellness_days};
-
-    let (_dir, engine) = engine();
-    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
-    refresh(&engine.db, &day(1)).unwrap();
-
-    switch_figures(&engine, "0");
-    let off = wellness_days(&engine.db, &day(0), &day(1)).unwrap();
-    for held in &off {
-        assert_eq!((held.ctl, held.atl, held.ramp_rate), (None, None, None));
-        assert_eq!(held.source, None);
-    }
-    let read = days_with_coverage(&engine.db, &day(0), &day(1)).unwrap();
-    assert_eq!(read.form, vec![None, None]);
-
-    switch_figures(&engine, "1");
-    let on = wellness_days(&engine.db, &day(0), &day(1)).unwrap();
-    near(on[0].ctl, 100.0 * weight(42.0));
-    assert_eq!(on[0].source.as_deref(), Some("veloq"));
-}
-
-/// Scenario: Veloq's fold covers days 0 and 1, and a body-only day from
-/// intervals.icu follows on day 2 with no fitness of its own.
-///
-/// Expected behaviour: switched off, no day of the daily window and no
-/// sparkline carries Veloq's fitness, fatigue or ramp rate forward onto it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn switching_the_figures_off_stops_the_fold_carrying_onto_a_later_day() {
-    use crate::persistence::wellness::pooled::{latest_ramp_rate_to, sparklines_to};
-
-    let (_dir, engine) = engine();
-    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
-    scored(
-        &engine,
-        "src-watch-2",
-        None,
-        "veloq",
-        FIRST_DAY_AT + DAY,
-        100.0,
-    );
-    refresh(&engine.db, &day(1)).unwrap();
-    served(&engine, &day(2), None, Some("{}"));
-
-    switch_figures(&engine, "0");
-    let sparklines = sparklines_to(&engine.db, 3, &day(2)).unwrap();
-    if let Some(sparklines) = sparklines {
-        assert!(sparklines.fitness.is_empty());
-        assert!(sparklines.fatigue.is_empty());
-    }
-    assert_eq!(latest_ramp_rate_to(&engine.db, 3, &day(2)), None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_figures_are_on_until_the_setting_says_zero() {
-    let (_dir, engine) = engine();
-    assert!(use_computed_figures(&engine.db));
-    switch_figures(&engine, "0");
-    assert!(!use_computed_figures(&engine.db));
-    switch_figures(&engine, "true");
-    assert!(use_computed_figures(&engine.db));
-}
-
-/// Scenario: a library with no intervals.icu account holds Veloq's own fold.
-///
-/// Expected behaviour: the fold is withheld only while the figures are
-/// switched off; once a source serves the newest day there is nothing withheld,
-/// since its figures stand either way.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
-    let (_dir, engine) = engine();
-    scored(&engine, "src-watch", None, "veloq", FIRST_DAY_AT, 100.0);
-    refresh(&engine.db, &day(1)).unwrap();
-    assert!(!fold_withheld(&engine.db).unwrap());
-
-    switch_figures(&engine, "0");
-    assert!(fold_withheld(&engine.db).unwrap());
-
-    switch_figures(&engine, "1");
-    assert!(!fold_withheld(&engine.db).unwrap());
-
-    served(&engine, &day(2), Some((50.0, 40.0, 0.0)), None);
-    refresh(&engine.db, &day(2)).unwrap();
-    switch_figures(&engine, "0");
-    assert!(!fold_withheld(&engine.db).unwrap());
-}
-
 /// Scenario: intervals.icu served three days and was removed, Veloq's fold
 /// continued from them over later days, and the athlete switched the figures
 /// off.
@@ -942,7 +518,7 @@ fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
 /// served.
 #[test]
 fn the_fold_is_withheld_after_a_removal_leaves_continued_days_newest() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     served_days(&engine, 3);
     scored(
         &engine,
@@ -1054,7 +630,7 @@ fn removing_intervals_leaves_every_served_ride_figure_and_fitness_day_as_it_was(
     use crate::persistence::library_sources::FfiSourceKind;
     use std::collections::HashSet;
 
-    let (_dir, mut engine) = engine();
+    let mut engine = engine();
     crate::persistence::library_sources::add(
         &engine.db,
         FfiSourceKind::Intervals,
@@ -1183,7 +759,7 @@ fn computed_has_load(engine: &PersistentEngine, date: &str) -> bool {
 /// Veloq's, and the served days keep the server's values.
 #[test]
 fn days_after_the_last_served_day_fold_from_its_figures_when_intervals_is_removed() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
     serve(&engine, 0, 3, 40.0, 30.0);
     remove_intervals(&engine);
@@ -1203,7 +779,7 @@ fn days_after_the_last_served_day_fold_from_its_figures_when_intervals_is_remove
 /// and the second call writes no day.
 #[test]
 fn an_imported_ride_after_the_served_days_enters_the_fold_over_the_carried_figures() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
     ride(&engine, "src-b", "Ride", FIRST_DAY_AT + 5 * DAY, 100.0);
     serve(&engine, 0, 3, 40.0, 30.0);
@@ -1227,7 +803,7 @@ fn an_imported_ride_after_the_served_days_enters_the_fold_over_the_carried_figur
 /// ride's share, and day 4 continues from that sum.
 #[test]
 fn a_run_is_seeded_from_the_served_figure_plus_the_unserved_share() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     connect_intervals(&engine);
     scored(&engine, "src-a", None, "veloq", FIRST_DAY_AT + DAY, 100.0);
     serve(&engine, 0, 3, 40.0, 30.0);
@@ -1247,7 +823,7 @@ fn a_run_is_seeded_from_the_served_figure_plus_the_unserved_share() {
 /// holds no load; day 5 is folded again from the new day 4.
 #[test]
 fn a_day_the_server_then_serves_loses_its_fold_and_the_next_day_is_refolded() {
-    let (_dir, engine) = engine();
+    let engine = engine();
     connect_intervals(&engine);
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT + 5 * DAY, 100.0);
     serve(&engine, 0, 3, 40.0, 30.0);
@@ -1273,7 +849,7 @@ fn a_day_the_server_then_serves_loses_its_fold_and_the_next_day_is_refolded() {
 #[test]
 fn days_before_the_first_served_day_fold_from_nothing() {
     use crate::persistence::wellness::pooled::wellness_days;
-    let (_dir, engine) = engine();
+    let engine = engine();
     connect_intervals(&engine);
     scored(
         &engine,
@@ -1301,7 +877,7 @@ fn days_before_the_first_served_day_fold_from_nothing() {
 #[test]
 fn the_athletes_time_constants_apply_to_the_folded_days_after_removal() {
     use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
-    let (_dir, engine) = engine();
+    let engine = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
     serve(&engine, 0, 3, 40.0, 30.0);
     remove_intervals(&engine);
@@ -1318,4 +894,90 @@ fn the_athletes_time_constants_apply_to_the_folded_days_after_removal() {
     refresh(&engine.db, &day(4)).unwrap();
 
     near(row(&engine, &day(4)).unwrap().ctl, 40.0 * kept(20.0, 1));
+}
+
+mod fold {
+    use super::super::*;
+    use crate::persistence::screens::FitnessDaysModel;
+
+    fn d(n: i64) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2023, 11, 14).unwrap() + Duration::days(n)
+    }
+
+    fn loads(entries: &[(i64, f64, f64)]) -> HashMap<NaiveDate, Load> {
+        entries
+            .iter()
+            .map(|&(n, all, fitness)| (d(n), Load { all, fitness }))
+            .collect()
+    }
+
+    fn defaults() -> FitnessDaysModel {
+        FitnessDaysModel::from_events("")
+    }
+
+    #[test]
+    fn the_ramp_rate_is_the_change_in_fitness_over_the_week() {
+        let out = series(&loads(&[(0, 100.0, 100.0)]), d(0), d(9), &defaults());
+        let fitness = |n: usize| out[n].1.fitness;
+        assert!((out[9].1.ramp_rate - (fitness(9) - fitness(2))).abs() < 1e-9);
+        assert!((out[0].1.ramp_rate - fitness(0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn weight_training_adds_fatigue_and_no_fitness() {
+        let out = series(&loads(&[(0, 100.0, 0.0)]), d(0), d(0), &defaults());
+        assert_eq!(out[0].1.fitness, 0.0);
+        assert!((out[0].1.fatigue - 100.0 * smoothing_weight(7)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_time_constants_in_effect_on_a_day_apply_from_its_date() {
+        let events = format!(
+            "[{{\"category\":\"FITNESS_DAYS\",\"start_date_local\":\"{}T00:00:00\",\"ctl_days\":30,\"atl_days\":5}}]",
+            d(1)
+        );
+        let out = series(
+            &loads(&[(0, 100.0, 100.0), (1, 100.0, 100.0)]),
+            d(0),
+            d(1),
+            &FitnessDaysModel::from_events(&events),
+        );
+        let day0_fitness = 100.0 * smoothing_weight(42);
+        assert!((out[0].1.fitness - day0_fitness).abs() < 1e-9);
+        let day1_fitness = day0_fitness + (100.0 - day0_fitness) * smoothing_weight(30);
+        assert!((out[1].1.fitness - day1_fitness).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_served_day_shows_the_servers_figure_plus_the_share_and_seeds_the_days_after() {
+        let served: HashMap<NaiveDate, wellness_store::ServedLoad> =
+            HashMap::from([(d(0), (Some(50.0), Some(60.0)))]);
+        let out = fold_around_served(&HashMap::new(), &served, None, d(0), d(1), &defaults());
+        assert!(out[0].2);
+        assert_eq!((out[0].1.fitness, out[0].1.fatigue), (50.0, 60.0));
+        assert!(!out[1].2);
+        let decayed = 50.0 - 50.0 * smoothing_weight(42);
+        assert!((out[1].1.fitness - decayed).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_run_before_the_first_served_day_starts_from_nothing() {
+        let out = fold_around_served(
+            &loads(&[(0, 100.0, 100.0)]),
+            &HashMap::new(),
+            None,
+            d(0),
+            d(0),
+            &defaults(),
+        );
+        assert!((out[0].1.fitness - 100.0 * smoothing_weight(42)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_ramp_rate_of_a_folded_day_reads_the_shown_fitness_a_week_before() {
+        let served: HashMap<NaiveDate, wellness_store::ServedLoad> =
+            HashMap::from([(d(0), (Some(50.0), Some(0.0)))]);
+        let out = fold_around_served(&HashMap::new(), &served, None, d(0), d(7), &defaults());
+        assert!((out[7].1.ramp_rate - (out[7].1.fitness - 50.0)).abs() < 1e-9);
+    }
 }

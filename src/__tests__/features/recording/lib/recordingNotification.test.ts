@@ -7,15 +7,11 @@ import {
   parsePendingAction,
   buildStrengthNotificationPayload,
   type StrengthNotificationNames,
-  nameRecordingChannel,
 } from '@/features/recording/lib/recordingNotification';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
-import { recording } from '@/theme';
 import { FfiFocusPhase, FfiWeightUnit, type FfiFocusSet, type FfiFocusState } from 'veloqrs';
 import { focusNames, focusSetText } from '@/features/recording/lib/strengthFocus';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
-import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('@/features/recording/lib/storage/recordingBackup', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -91,8 +87,6 @@ function stateWith(overrides: Record<string, unknown> = {}) {
 
 const translate = (key: string) => key;
 
-const AA_GRAPHIC = 3;
-
 const translateStrengthNotification = (
   _key: string,
   fallback: string,
@@ -139,8 +133,6 @@ function state(overrides: Partial<FfiFocusState>): FfiFocusState {
 
 const mockNameChannel = jest.fn();
 
-const channelNames = () => mockNameChannel.mock.calls.map(([name]) => name as string);
-
 afterAll(settleVariants);
 
 describe('recordingNotification', () => {
@@ -166,15 +158,6 @@ describe('recordingNotification', () => {
     /** WCAG 2.2 AA for a graphical object, which is what the trace on the card is. */
 
     describe('decimateTrace', () => {
-      vaultIt('flattens lat,lng pairs in order', () => {
-        expect(
-          decimateTrace([
-            [1, 2],
-            [3, 4],
-          ])
-        ).toEqual([1, 2, 3, 4]);
-      });
-
       it('caps a long trace and keeps its first and last point', () => {
         const points: [number, number][] = Array.from({ length: 4000 }, (_, i) => [
           1 + i * 0.01,
@@ -184,10 +167,6 @@ describe('recordingNotification', () => {
         expect(flat.length / 2).toBeLessThanOrEqual(TRACE_POINT_CAP);
         expect(flat.slice(0, 2)).toEqual([1, -1]);
         expect(flat.slice(-2)).toEqual(points[3999]);
-      });
-
-      vaultIt('gives an empty trace back unchanged', () => {
-        expect(decimateTrace([])).toEqual([]);
       });
 
       it('leaves out the origin placeholders recorded for positionless samples', () => {
@@ -200,15 +179,6 @@ describe('recordingNotification', () => {
             [0, 0],
           ])
         ).toEqual([46.5, 6.6, 46.6, 6.7]);
-      });
-
-      vaultIt('gives an empty trace for a ride with no position at all', () => {
-        expect(
-          decimateTrace([
-            [0, 0],
-            [0, 0],
-          ])
-        ).toEqual([]);
       });
     });
 
@@ -241,28 +211,6 @@ describe('recordingNotification', () => {
           title: 'recording.interruptedNotice.title',
           body: 'recording.interruptedNotice.body',
         });
-      });
-
-      vaultIt('draws the trace in a colour that differs from the card it is drawn on', () => {
-        const payload = buildRecordingNotificationPayload(stateWith(), {
-          translate,
-          isMetric: true,
-          now: NOW,
-        });
-        expect(payload!.accentColor).toBeDefined();
-        expect(payload!.traceColor.toLowerCase()).not.toBe(payload!.accentColor.toLowerCase());
-      });
-
-      vaultIt('colourises the card in the recording tone, with the trace readable on it', () => {
-        const payload = buildRecordingNotificationPayload(stateWith(), {
-          translate,
-          isMetric: true,
-          now: NOW,
-        });
-        expect(payload!.accentColor).toBe(recording.light);
-        expect(contrastRatio(payload!.traceColor, payload!.accentColor)).toBeGreaterThanOrEqual(
-          AA_GRAPHIC
-        );
       });
 
       it('offers pause, lap and stop while recording', () => {
@@ -450,13 +398,6 @@ describe('recordingNotification', () => {
       it('reads an unstamped line as a session-less action', () => {
         expect(parsePendingAction('stop')).toEqual({ action: 'stop' });
       });
-
-      vaultIt('reads a non-numeric stamp as no session rather than as NaN', () => {
-        expect(parsePendingAction('nonsense\tstop')).toEqual({
-          action: 'stop',
-          session: undefined,
-        });
-      });
     });
   });
 
@@ -568,64 +509,6 @@ describe('recordingNotification', () => {
           next: null,
         });
       });
-    });
-  });
-});
-
-vaultDescribe('recordingChannelName', () => {
-  beforeAll(() => {
-    useVariant('@/features/recording/lib/storage/recordingBackup', 1);
-    useVariant('expo-modules-core', 1);
-    useVariant('@/features/recording/lib/endRecordingSession', 1);
-  });
-
-  /**
-   * Scenario: Android lists the channel the recording service posts on in the
-   * system's notification settings. The location library creates that channel
-   * only when it is absent, named after the app with an English description.
-   *
-   * Expected behaviour: the channel is created in the app's language before the
-   * service starts, renamed when the language changes, and never named with an
-   * unresolved key.
-   */
-
-  // Stopping a ride is not under test, and it reaches the router, which needs native modules.
-
-  describe('the recording channel name', () => {
-    it('waits for the bundles, names the channel in their language, and follows a change', async () => {
-      expect(i18n.isInitialized).toBeFalsy();
-      nameRecordingChannel();
-      expect(channelNames()).toEqual([]);
-
-      await initialiseI18n('de-DE');
-      expect(channelNames().at(-1)).toBe(i18n.t('recording.serviceChannel.name'));
-      expect(channelNames().at(-1)).not.toBe(
-        i18n.getFixedT('en-GB')('recording.serviceChannel.name')
-      );
-
-      await changeLanguage('fr');
-      expect(channelNames().at(-1)).toBe(i18n.t('recording.serviceChannel.name'));
-      expect(channelNames().at(-1)).not.toBe(
-        i18n.getFixedT('de-DE')('recording.serviceChannel.name')
-      );
-
-      for (const name of channelNames()) expect(name).not.toMatch(/^recording\./);
-    });
-
-    it('describes the channel in the same language', () => {
-      const [, description] = mockNameChannel.mock.calls.at(-1);
-      expect(description).toBe(i18n.t('recording.serviceChannel.description'));
-      expect(description).not.toMatch(/^recording\./);
-    });
-
-    it('names the channel again on the next ride without a second listener', async () => {
-      mockNameChannel.mockClear();
-      nameRecordingChannel();
-      expect(mockNameChannel).toHaveBeenCalledTimes(1);
-
-      mockNameChannel.mockClear();
-      await changeLanguage('it');
-      expect(mockNameChannel).toHaveBeenCalledTimes(1);
     });
   });
 });

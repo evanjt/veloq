@@ -47,22 +47,6 @@ fn backdate(path: &std::path::Path, key: &str) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn writing_the_same_value_again_does_not_commit() {
-    let (engine, _dir, path) = engine();
-    engine.set_setting(KEY, "abc123").expect("first write");
-    backdate(&path, KEY);
-
-    engine.set_setting(KEY, "abc123").expect("repeat write");
-
-    assert_eq!(
-        stamp(&path, KEY),
-        1,
-        "an unchanged value must not cost a durable commit"
-    );
-}
-
-#[test]
 fn writing_a_different_value_commits() {
     let (engine, _dir, path) = engine();
     engine.set_setting(KEY, "abc123").expect("first write");
@@ -87,22 +71,6 @@ fn a_first_write_of_a_key_commits() {
         engine.get_setting(KEY).expect("read"),
         Some("abc123".to_string())
     );
-}
-
-/// An empty string is a value, not an absent key, so writing it over a stored
-/// one is a change and writing it twice is not.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_value_is_a_value() {
-    let (engine, _dir, path) = engine();
-    engine.set_setting(KEY, "abc123").expect("first write");
-
-    engine.set_setting(KEY, "").expect("clear it");
-    assert_eq!(engine.get_setting(KEY).expect("read"), Some(String::new()));
-
-    backdate(&path, KEY);
-    engine.set_setting(KEY, "").expect("clear it again");
-    assert_eq!(stamp(&path, KEY), 1);
 }
 
 /// A deleted key is not an unchanged one: the next write of the same value has

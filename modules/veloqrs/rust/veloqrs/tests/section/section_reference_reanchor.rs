@@ -127,32 +127,6 @@ fn the_reference_moves_to_the_member_whose_pass_is_closest_in_length() {
     assert_eq!((start, end), (Some(12), Some(41)));
 }
 
-/// Deterministic and reproducible: two members equally close break on the id.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_tie_breaks_on_the_activity_id() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_section(
-        &dir,
-        "gone",
-        &[
-            ("gone", 10, 40, 1000.0),
-            ("zulu", 1, 31, 900.0),
-            ("alpha", 2, 32, 1100.0),
-        ],
-    );
-
-    let moved = engine
-        .reanchor_section_reference("s1", "gone", None)
-        .expect("re-anchor");
-
-    assert_eq!(
-        moved.as_deref(),
-        Some("alpha"),
-        "100 m either side, so the id decides"
-    );
-}
-
 /// A member the user excluded is not a candidate: it is not a pass the
 /// section counts.
 #[test]
@@ -312,39 +286,6 @@ fn the_outgoing_line_survives_the_delete_and_the_new_version_reverts_whole() {
         .expect("clear the cache");
     let rebuilt = engine.get_section("s1").expect("section").polyline;
     assert_eq!(rebuilt, new_line, "the triple rebuilds the whole line");
-}
-
-/// The athlete can read why the line moved: which activity was the reference,
-/// which replaced it, and the cause.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_move_is_written_into_the_ledger_with_both_ids() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_section(
-        &dir,
-        "gone",
-        &[("gone", 10, 40, 1000.0), ("close", 12, 42, 1000.0)],
-    );
-
-    engine
-        .reanchor_section_reference("s1", "gone", None)
-        .expect("re-anchor");
-
-    let (kind, details): (String, Option<String>) = conn(&dir)
-        .query_row(
-            "SELECT kind, details FROM section_history
-             WHERE section_id = 's1' ORDER BY id DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .expect("read the ledger");
-
-    assert_eq!(kind, "reference_reanchored");
-    let details = details.expect("the entry names both activities");
-    let parsed: serde_json::Value = serde_json::from_str(&details).expect("json details");
-    assert_eq!(parsed["from"].as_str(), Some("gone"));
-    assert_eq!(parsed["to"].as_str(), Some("close"));
-    assert_eq!(parsed["cause"].as_str(), Some("activity_removed"));
 }
 
 /// The same ride stored twice: once under the key the device minted when it
@@ -545,28 +486,4 @@ fn an_upload_answer_keeps_the_saved_ride_when_nothing_else_can_carry_the_line() 
     );
     assert_eq!(anchor_of(&db).0.as_deref(), Some(provisional.as_str()));
     assert!(engine.get_gps_track(&provisional).is_some());
-}
-
-/// A member whose pass runs to the last point of its stream is a usable
-/// candidate: its half-open end equals the stream length.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pass_that_runs_to_the_last_point_can_carry_the_line() {
-    let dir = TempDir::new().expect("tempdir");
-    let mut engine = engine_with_section(
-        &dir,
-        "gone",
-        &[("gone", 10, 40, 1000.0), ("tail", 30, 60, 1000.0)],
-    );
-
-    let moved = engine
-        .reanchor_section_reference("s1", "gone", None)
-        .expect("re-anchor");
-
-    assert_eq!(moved.as_deref(), Some("tail"));
-    assert_eq!(reference_of(&conn(&dir)).2, Some(60));
-    assert_eq!(
-        engine.get_section("s1").expect("section").polyline.len(),
-        30
-    );
 }

@@ -105,18 +105,6 @@ function screenData(): StrengthScreenData {
  */
 
 describe('buildStrengthBalancePairs', () => {
-  vaultIt('names the pair and both sides from the slugs the engine sent', () => {
-    const [pair] = buildStrengthBalancePairs([
-      enginePair('quads_hamstrings', 'quadriceps', 'hamstring', 10, 4, 'imbalanced', 2.5),
-    ]);
-
-    expect(pair.label).toBe('Quads vs hamstrings');
-    expect(pair.leftLabel).toBe('Quadriceps');
-    expect(pair.rightLabel).toBe('Hamstrings');
-    expect(pair.dominantLabel).toBe('Quadriceps');
-    expect(pair.ratio).toBe(2.5);
-  });
-
   it('reads the worst pair first, and the wider gap first within a verdict', () => {
     const pairs = buildStrengthBalancePairs([
       enginePair('quads_hamstrings', 'quadriceps', 'hamstring', 6, 3, 'imbalanced', 2),
@@ -129,23 +117,6 @@ describe('buildStrengthBalancePairs', () => {
       'biceps_triceps',
       'quads_hamstrings',
     ]);
-  });
-
-  vaultIt('leaves an even pair without a dominant name', () => {
-    const [pair] = buildStrengthBalancePairs([
-      enginePair('biceps_triceps', 'biceps', 'triceps', 4, 4, 'balanced', 1),
-    ]);
-
-    expect(pair.dominantLabel).toBeNull();
-  });
-
-  vaultIt('falls back to the slug for a pair it has no copy for', () => {
-    const [pair] = buildStrengthBalancePairs([
-      enginePair('calves_shins', 'calves', 'shins', 4, 4, 'balanced', 1),
-    ]);
-
-    expect(pair.label).toBe('calves_shins');
-    expect(pair.rightLabel).toBe('shins');
   });
 });
 

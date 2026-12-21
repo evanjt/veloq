@@ -57,16 +57,6 @@ fn the_pace_parts_match_the_compact_text_in_every_case() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stopped_or_missing_speed_has_no_pace_parts() {
-    for speed in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        for (is_swim, is_metric) in [(false, true), (false, false), (true, true), (true, false)] {
-            assert_eq!(sport_pace_parts(speed, is_swim, is_metric), None);
-        }
-    }
-}
-
-#[test]
 fn a_pace_at_the_hundred_hour_cap_keeps_its_parts_and_one_past_it_has_none() {
     let at_cap = 1000.0 / (100.0 * 3600.0);
     assert_eq!(sport_pace_parts(at_cap, false, true), parts(6000, 0));

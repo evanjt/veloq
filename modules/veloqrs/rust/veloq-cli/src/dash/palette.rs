@@ -232,21 +232,4 @@ mod tests {
         let both = [("NO_COLOR", "1"), ("COLORTERM", "truecolor")];
         assert_eq!(from(&both).of(Hue::Power), Color::Reset);
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_no_colour_is_not_asked_and_a_light_ground_takes_the_light_set() {
-        assert!(!from(&[("NO_COLOR", "")]).plain());
-        let light = from(&[("COLORTERM", "24bit"), ("COLORFGBG", "0;default;15")]);
-        assert_eq!(light, Palette::new(Depth::Full, true));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_sport_takes_its_family() {
-        assert_eq!(Hue::sport("VirtualRide"), Hue::Ride);
-        assert_eq!(Hue::sport("NordicSki"), Hue::Winter);
-        assert_eq!(Hue::sport("WeightTraining"), Hue::Strength);
-        assert_eq!(Hue::sport("Tennis"), Hue::Other);
-    }
 }

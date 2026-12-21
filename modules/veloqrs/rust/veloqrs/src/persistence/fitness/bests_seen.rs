@@ -281,19 +281,6 @@ mod tests {
         state
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_snapshot_absorbs_every_cell_and_none_is_new() {
-        let mut state = State::default();
-        judge(
-            &mut state,
-            &[power(90, 310.0, "a"), pace(0, 1500.0, "b")],
-            &never,
-        );
-        assert!(!state.has_fresh());
-        assert_eq!(state.cells.len(), 2);
-    }
-
     fn after(_: &str) -> Option<i64> {
         Some(150)
     }

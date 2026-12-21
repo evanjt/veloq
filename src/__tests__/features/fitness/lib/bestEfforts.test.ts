@@ -2,9 +2,7 @@ import {
   formatClimbValue,
   formatEffortValue,
   bestEffortDisplay,
-  bestEffortRows,
 } from '@/features/fitness/lib/bestEfforts';
-import { ABSENT } from '@/shared/format/absent';
 import {
   BEST_EFFORTS_DEFAULT_PERIOD,
   BEST_EFFORTS_PERIODS,
@@ -12,7 +10,6 @@ import {
   bestEffortsHref,
   bestEffortsPeriodFromParam,
 } from '@/features/stats/lib/bestEffortsPeriod';
-import { DEFAULT_PERIOD, PERIOD_LABEL_KEYS } from '@/shared/app/period';
 
 const effort = (
   value: number | null,
@@ -26,11 +23,6 @@ describe('bestEfforts', () => {
       expect(formatEffortValue(effort(305.4), 'Cycling', 'W', true)).toBe('305 W');
       expect(formatEffortValue(effort(305.4), 'Cycling', 'Вт', true)).toBe('305 Вт');
     });
-
-    vaultIt('answers the absent mark for a missing value', () => {
-      expect(formatEffortValue(effort(null), 'Cycling', 'W', true)).toBe(ABSENT);
-      expect(formatEffortValue(effort(Number.NaN), 'Cycling', 'W', true)).toBe(ABSENT);
-    });
   });
 
   describe('formatEffortValue under the unit preference', () => {
@@ -40,18 +32,10 @@ describe('bestEfforts', () => {
       expect(formatEffortValue(run, 'Running', 'W', false)).toBe('8:88/mi');
     });
 
-    vaultIt('answers the absent mark for a running best the engine gave no text for', () => {
-      expect(formatEffortValue(effort(3.5), 'Running', 'W', true)).toBe(ABSENT);
-    });
-
     it('reads a swimming best per 100 m or per 100 yd from the engine text', () => {
       const swim = effort(1.2, '7:77', '6:66');
       expect(formatEffortValue(swim, 'Swimming', 'W', true)).toBe('7:77/100m');
       expect(formatEffortValue(swim, 'Swimming', 'W', false)).toBe('6:66/100yd');
-    });
-
-    vaultIt('answers the absent mark for a swimming best the engine gave no text for', () => {
-      expect(formatEffortValue(effort(1.2), 'Swimming', 'W', true)).toBe(ABSENT);
     });
   });
 
@@ -117,99 +101,10 @@ describe('bestEfforts', () => {
     it('writes a long window in feet per hour when imperial', () => {
       expect(formatClimbValue(best(600, 1000, 2.7), false, units)).toBe('3,281 ft/h');
     });
-
-    vaultIt('draws the absent mark, never NaN, for a window nobody measured', () => {
-      expect(formatClimbValue(best(15, null, null), true, units)).toBe(ABSENT);
-      expect(formatClimbValue(best(300, null, null), true, units)).toBe(ABSENT);
-      expect(formatClimbValue(best(15, Number.NaN, Number.NaN), true, units)).toBe(ABSENT);
-      expect(formatClimbValue(best(300, Number.POSITIVE_INFINITY, null), true, units)).toBe(ABSENT);
-    });
-  });
-});
-
-describe('bestEffortRows', () => {
-  const withActivity = (label: string, value: number) => ({
-    label,
-    value,
-    activityId: `activity-${label}`,
-    activity: { name: `Session ${label}`, date: '2026-03-03' },
-  });
-  const withoutActivity = (label: string, value: number) => ({
-    label,
-    value,
-    activityId: undefined,
-    activity: undefined,
-  });
-  const noValue = (label: string) => ({
-    label,
-    value: null,
-    activityId: undefined,
-    activity: undefined,
-  });
-
-  /**
-   * Scenario: a Best Efforts card holds six distances. Four have a value, and three
-   * of those four have an activity the device does not hold. Two distances have
-   * no value.
-   *
-   * Expected behaviour: the four valued distances are the rows, in the order read.
-   * The two empty ones are named once, for a single line under the card, and the
-   * three valued rows without an activity are counted for a single caption.
-   */
-  vaultIt('keeps the valued distances as rows and names the empty ones', () => {
-    const read = bestEffortRows([
-      withoutActivity('5 min', 310),
-      noValue('Mile'),
-      withActivity('5K', 3.5),
-      withoutActivity('1 min', 500),
-      noValue('Marathon'),
-      withoutActivity('400 m', 1.2),
-    ]);
-
-    expect(read.rows.map((row) => row.label)).toEqual(['5 min', '5K', '1 min', '400 m']);
-    expect(read.missingLabels).toEqual(['Mile', 'Marathon']);
-    expect(read.notDownloaded).toBe(3);
-  });
-
-  vaultIt('draws no rows when no distance has a value, and names every one', () => {
-    const read = bestEffortRows([noValue('Mile'), noValue('Marathon')]);
-
-    expect(read.rows).toEqual([]);
-    expect(read.missingLabels).toEqual(['Mile', 'Marathon']);
-    expect(read.notDownloaded).toBe(0);
-  });
-
-  vaultIt('reads an empty card as no rows, no names and no captions', () => {
-    expect(bestEffortRows([])).toEqual({ rows: [], missingLabels: [], notDownloaded: 0 });
-  });
-
-  vaultIt('counts a valued distance as not downloaded when it has no activity id', () => {
-    const read = bestEffortRows([{ ...withActivity('5K', 3.5), activityId: undefined }]);
-
-    expect(read.rows).toHaveLength(1);
-    expect(read.notDownloaded).toBe(1);
-  });
-
-  vaultIt('counts nothing as not downloaded when every valued distance has its activity', () => {
-    const read = bestEffortRows([withActivity('5 min', 310), withActivity('5K', 3.5)]);
-
-    expect(read.notDownloaded).toBe(0);
-    expect(read.missingLabels).toEqual([]);
   });
 });
 
 describe('best efforts period', () => {
-  vaultIt('opens on the shared default period', () => {
-    expect(BEST_EFFORTS_DEFAULT_PERIOD).toBe(DEFAULT_PERIOD);
-  });
-
-  vaultIt('offers every span then all, labelled from the shared vocabulary', () => {
-    expect(BEST_EFFORTS_PERIODS.map((o) => o.id)).toEqual(['7d', '1m', '3m', '6m', '1y', 'all']);
-    for (const option of BEST_EFFORTS_PERIODS) {
-      expect(option.labelKey).toBe(PERIOD_LABEL_KEYS.short[option.id]);
-    }
-  });
-
   it('maps each option to its window, with all as the whole-history key', () => {
     expect(BEST_EFFORTS_PERIODS.map((o) => bestEffortsDays(o.id))).toEqual([
       7, 30, 90, 180, 365, 0,

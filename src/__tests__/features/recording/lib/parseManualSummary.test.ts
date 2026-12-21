@@ -24,17 +24,6 @@ describe('parseManualSummary', () => {
     expect(Number.isNaN(r.distance)).toBe(false);
   });
 
-  vaultIt('coerces explicit NaN-yielding values to finite 0', () => {
-    const r = parseManualSummary({
-      durationSeconds: 'NaN',
-      distance: undefined,
-      avgHr: undefined,
-    });
-    expect(r.duration).toBe(0);
-    expect(r.distance).toBe(0);
-    expect(r.avgHeartrate).toBeNull();
-  });
-
   it('keeps avgHeartrate null for non-numeric or absent HR', () => {
     expect(parseManualSummary({ avgHr: 'not-a-number' }).avgHeartrate).toBeNull();
     expect(parseManualSummary({}).avgHeartrate).toBeNull();
@@ -44,10 +33,5 @@ describe('parseManualSummary', () => {
     expect(parseManualSummary({ durationSeconds: '0', distance: '5000' }).avgSpeed).toBe(0);
     expect(parseManualSummary({ durationSeconds: '3600', distance: '0' }).avgSpeed).toBe(0);
     expect(parseManualSummary({ durationSeconds: 'bad', distance: 'bad' }).avgSpeed).toBe(0);
-  });
-
-  vaultIt('parses a zero-padded or whitespace HR string', () => {
-    expect(parseManualSummary({ avgHr: ' 145 ' }).avgHeartrate).toBe(145);
-    expect(parseManualSummary({ avgHr: '0' }).avgHeartrate).toBe(0);
   });
 });

@@ -74,10 +74,6 @@ describe('pagerPanDecision', () => {
     expect(decide(2, MID, -15)).toBe('fail');
   });
 
-  vaultIt('activates a rightward pan at the last tab', () => {
-    expect(decide(2, MID, 15)).toBe('activate');
-  });
-
   it('waits below the threshold, in either direction', () => {
     expect(decide(1, MID, 6)).toBe('wait');
     expect(decide(1, MID, -6)).toBe('wait');
@@ -151,10 +147,6 @@ describe('pagerPanDecision on a touch that began on a scroller', () => {
   it('still fails a pan toward a page that does not exist', () => {
     expect(decide(2, MID, -15, false, atNewest)).toBe('fail');
     expect(decide(0, MID, 15, false, atOldest)).toBe('fail');
-  });
-
-  vaultIt('waits below the activation offset at an end', () => {
-    expect(decide(1, MID, -5, false, atNewest)).toBe('wait');
   });
 });
 

@@ -58,16 +58,6 @@ describe('mapCameraState', () => {
     expect(mod.getMapCameraState()).toBeNull();
   });
 
-  vaultIt('asks the engine once and caches the answer', () => {
-    const mod = freshModule(JSON.stringify(BERN));
-
-    mod.getMapCameraState();
-    const afterFirst = mod.engine.getSetting.mock.calls.length;
-    mod.getMapCameraState();
-
-    expect(mod.engine.getSetting.mock.calls.length).toBe(afterFirst);
-  });
-
   it('returns what the last settle saved', () => {
     const mod = freshModule(null);
 

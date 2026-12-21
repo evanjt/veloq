@@ -1,0 +1,16 @@
+# bug: the terrain pose table loses its cascade from the activity, so a removed activity leaves its pose row
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::activity::tests::removing_an_activity_removes_its_terrain_pose
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/migrations/m20261220_103025_terrain_pose_window_class.sql b/modules/veloqrs/rust/veloqrs/src/migrations/m20261220_103025_terrain_pose_window_class.sql
+index 73b26a0877..8f078f0263 100644
+--- a/modules/veloqrs/rust/veloqrs/src/migrations/m20261220_103025_terrain_pose_window_class.sql
++++ b/modules/veloqrs/rust/veloqrs/src/migrations/m20261220_103025_terrain_pose_window_class.sql
+@@ -6,7 +6,7 @@
+ -- `sheet` class and are kept. A class with no row is chosen on first need.
+ 
+ CREATE TABLE activity_terrain_pose_by_class (
+-    activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
++    activity_id TEXT NOT NULL,
+ 
+     -- `sheet` or `panel`: the frames the pose was picked over.
+     window_class TEXT NOT NULL DEFAULT 'sheet' CHECK (window_class IN ('sheet', 'panel')),

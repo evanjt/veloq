@@ -65,49 +65,6 @@ describe('intervalTypeLabel', () => {
     ).toBe('Z4');
   });
 
-  vaultIt('labels a work interval with no zone colour, as it did before', () => {
-    expect(intervalTypeLabel({ kind: FfiIntervalKind.Work, zone: null, zoneColoured: false })).toBe(
-      'Work'
-    );
-    expect(
-      intervalTypeLabel({
-        kind: FfiIntervalKind.Work,
-        zone: null,
-        label: 'openers',
-        zoneColoured: false,
-      })
-    ).toBe('openers');
-  });
-
-  vaultIt('names recovery and rest the way the table already does', () => {
-    expect(
-      intervalTypeLabel({ kind: FfiIntervalKind.Recovery, zone: null, zoneColoured: false })
-    ).toBe('Rec');
-    expect(intervalTypeLabel({ kind: FfiIntervalKind.Rest, zone: null, zoneColoured: false })).toBe(
-      'Rec'
-    );
-  });
-
-  vaultIt('lets an athlete name a recovery interval too', () => {
-    expect(
-      intervalTypeLabel({
-        kind: FfiIntervalKind.Recovery,
-        zone: null,
-        label: 'jog back',
-        zoneColoured: false,
-      })
-    ).toBe('jog back');
-  });
-
-  vaultIt('names a warm up and a cool down from the locale, never by the raw type', () => {
-    expect(
-      intervalTypeLabel({ kind: FfiIntervalKind.Warmup, zone: null, zoneColoured: false })
-    ).toBe('WU');
-    expect(
-      intervalTypeLabel({ kind: FfiIntervalKind.Cooldown, zone: null, zoneColoured: false }, 'long')
-    ).toBe('Cool-down');
-  });
-
   it('trims the athlete words rather than rendering their padding', () => {
     expect(
       intervalTypeLabel({

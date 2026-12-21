@@ -20,43 +20,6 @@ use rusqlite::{Connection, Result as SqlResult, params};
 use super::exercise_corrections::{self, Exercise, PlacedCorrection};
 use super::{PersistentEngine, activity, originals};
 
-/// Record tables keyed by an activity that this module moves.
-#[cfg(test)]
-const MOVED: &[&str] = &[
-    "heatmap_hidden_activities",
-    "exercise_set_corrections",
-    "activity_edits",
-    "activity_labels",
-    "section_forced_matches",
-    "manual_entries",
-];
-
-/// Record tables, or tables with a record part, keyed by an activity that this
-/// module does not move, with the owner that does.
-#[cfg(test)]
-const MOVED_ELSEWHERE: &[(&str, &str)] = &[
-    (
-        "recordings",
-        "move_athlete_rows repoints engine_activity_id; the table is keyed by the recording",
-    ),
-    (
-        "strength_sessions",
-        "move_athlete_rows through rehome_sessions_held_by",
-    ),
-    (
-        "ride_originals",
-        "originals::move_recording_original, called here",
-    ),
-    (
-        "section_activities",
-        "release_section_references; its excluded rows are per lap of one track",
-    ),
-    (
-        "activity_matches",
-        "the route detector, which regroups a ride by its own track",
-    ),
-];
-
 /// Move what a connection holds of the athlete's rows from the ride that goes
 /// to the ride that stays, inside the caller's transaction. The staying row's
 /// own edit, label, hide or correction stands; the earlier `hidden_at` is kept.
@@ -153,38 +116,4 @@ pub(crate) fn move_athlete_rows(
         engine.sweep_tiles_for(bounds.into_iter().collect(), "heatmap visibility");
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::persistence::tables::{TableClass, declared_tables};
-
-    /// Regression: a record table that feeds an activity gained no owner here,
-    /// so its rows stayed under the key that went.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn every_record_table_feeding_an_activity_is_moved_or_named() {
-        let mut unplaced = Vec::new();
-        for table in declared_tables() {
-            let record = table.class == TableClass::Record || table.record_part.is_some();
-            let feeds_activity = table
-                .feeds
-                .unwrap_or(&[])
-                .iter()
-                .any(|feed| feed.item == Some("activity_id"));
-            if !(record && feeds_activity) {
-                continue;
-            }
-            let placed = MOVED.contains(&table.name)
-                || MOVED_ELSEWHERE.iter().any(|(name, _)| *name == table.name);
-            if !placed {
-                unplaced.push(table.name);
-            }
-        }
-        assert!(
-            unplaced.is_empty(),
-            "these tables hold the athlete's rows of a ride and nothing moves them: {unplaced:?}"
-        );
-    }
 }

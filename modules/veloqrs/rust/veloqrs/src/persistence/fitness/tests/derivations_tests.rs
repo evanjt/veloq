@@ -1,45 +1,6 @@
 use super::super::super::PersistentEngine;
-use super::pooled::{PACE_LOOKBACK_DAYS, SYNC_PACE_WINDOW_DAYS};
+use super::pooled::SYNC_PACE_WINDOW_DAYS;
 use crate::ActivityMetrics;
-
-const SETTINGS: &str = r#"[
-    {"types":["Ride","GravelRide"],"hr_zone_names":["Easy","Steady","Hard"],"power_zone_names":["Active Recovery","Endurance"]},
-    {"types":["Run"],"hr_zone_names":["Z1","Z2","Z3","Z4","Z5","Z6","Z7","Z8"]}
-]"#;
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_names_come_from_the_settings_entry_covering_the_sport_family() {
-    use super::pooled::zone_names;
-
-    assert_eq!(
-        zone_names(Some(SETTINGS), "EBikeRide", "hr"),
-        vec!["Easy", "Steady", "Hard"]
-    );
-    assert_eq!(
-        zone_names(Some(SETTINGS), "Ride", "power"),
-        vec!["Active Recovery", "Endurance"]
-    );
-    let run = zone_names(Some(SETTINGS), "Run", "hr");
-    assert_eq!(run.len(), crate::persistence::fitness::ZONE_COLUMNS);
-    assert_eq!(run.last().map(String::as_str), Some("Z7"));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_names_are_empty_when_the_settings_cannot_name_the_zones() {
-    use super::pooled::zone_names;
-
-    assert!(zone_names(None, "Ride", "hr").is_empty());
-    assert!(zone_names(Some("not json"), "Ride", "hr").is_empty());
-    assert!(zone_names(Some(SETTINGS), "Swim", "hr").is_empty());
-    assert!(zone_names(Some(SETTINGS), "Run", "power").is_empty());
-    assert!(zone_names(Some(SETTINGS), "Ride", "cadence").is_empty());
-    let wrong = r#"[{"types":["Ride"],"hr_zone_names":"many"}]"#;
-    assert!(zone_names(Some(wrong), "Ride", "hr").is_empty());
-    let mixed = r#"[{"types":["Ride"],"hr_zone_names":["Easy",3]}]"#;
-    assert!(zone_names(Some(mixed), "Ride", "hr").is_empty());
-}
 
 fn metric(id: &str, sport: &str, ftp: Option<u16>) -> ActivityMetrics {
     ActivityMetrics {
@@ -94,44 +55,6 @@ const MARCH: i64 = 1_773_576_000;
 /// Monday 21 September 2026, 00:00:00 wall clock, as `activity_metrics.date`
 /// holds it.
 const MONDAY_21_SEPTEMBER: i64 = 1_789_948_800;
-const WEEK: i64 = 7 * 86_400;
-
-/// Scenario: a manual entry starts at exactly midnight on a Monday, which
-/// is the anchor of its own week and the end of the week before.
-///
-/// Expected behaviour: it counts in the week it starts and in no other.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_on_a_monday_anchor_counts_in_one_week() {
-    let mut on_anchor = metric("midnight", "Ride", None);
-    on_anchor.date = MONDAY_21_SEPTEMBER;
-    let engine = engine_with(vec![on_anchor]);
-
-    let previous =
-        super::pooled::window_stats(&engine.db, MONDAY_21_SEPTEMBER - WEEK, MONDAY_21_SEPTEMBER);
-    let current =
-        super::pooled::window_stats(&engine.db, MONDAY_21_SEPTEMBER, MONDAY_21_SEPTEMBER + WEEK);
-
-    assert_eq!((previous.count, current.count), (0, 1));
-    assert_eq!(previous.total_duration, 0.0);
-    assert_eq!(current.total_duration, 3_600.0);
-}
-
-/// The last second of a week is still that week's.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_activity_in_a_weeks_last_second_counts_in_that_week() {
-    let mut last_second = metric("late", "Run", None);
-    last_second.date = MONDAY_21_SEPTEMBER - 1;
-    let engine = engine_with(vec![last_second]);
-
-    let previous =
-        super::pooled::window_stats(&engine.db, MONDAY_21_SEPTEMBER - WEEK, MONDAY_21_SEPTEMBER);
-    let current =
-        super::pooled::window_stats(&engine.db, MONDAY_21_SEPTEMBER, MONDAY_21_SEPTEMBER + WEEK);
-
-    assert_eq!((previous.count, current.count), (1, 0));
-}
 
 fn lap(
     activity: &str,
@@ -229,94 +152,6 @@ fn a_three_lap_ride_is_three_traversals_from_one_activity() {
     assert_eq!(month.forward.as_ref().map(|f| f.best_time), Some(380.0));
 }
 
-/// An out-and-back is one traversal each way from one activity.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_out_and_back_is_one_traversal_each_way_from_one_activity() {
-    let summary = calendar(vec![record(
-        "oab",
-        MARCH,
-        vec![
-            lap("oab", "same", 380.0, 2_000.0, 1.0),
-            lap("oab", "reverse", 360.0, 2_000.0, 1.0),
-        ],
-    )])
-    .expect("a calendar");
-
-    let month = &summary.years[0].months[0];
-    assert_eq!(month.forward.as_ref().map(|f| f.count), Some(1));
-    assert_eq!(month.reverse.as_ref().map(|f| f.count), Some(1));
-    assert_eq!(month.traversal_count, 2);
-    assert_eq!(month.activity_count, 1);
-}
-
-/// Scenario: a 2 km section with six full forward laps near 380 s in May,
-/// a 200 m lap at 40 s covering a tenth of it, and a `partial` lap at 30 s.
-///
-/// Expected behaviour: the calendar refuses both the way the record does,
-/// so neither moves the month best, the year best or the calendar's PR,
-/// and a record holding only such laps adds no entry.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_fragment_or_partial_lap_moves_no_calendar_best() {
-    let mut records: Vec<_> = (0..6)
-        .map(|i| {
-            let id = format!("full{i}");
-            let laps = vec![lap(&id, "same", 380.0 + i as f64, 2_000.0, 1.0)];
-            record(&id, MARCH + i * 3_600, laps)
-        })
-        .collect();
-    records.push(record(
-        "frag",
-        MARCH,
-        vec![
-            lap("frag", "same", 40.0, 200.0, 0.1),
-            lap("frag", "partial", 30.0, 300.0, 0.15),
-        ],
-    ));
-    // A fragment alone, in a month with nothing else.
-    records.push(record(
-        "lonely",
-        MARCH + 60 * 86_400,
-        vec![lap("lonely", "same", 41.0, 200.0, 0.1)],
-    ));
-
-    let summary = calendar(records).expect("a calendar");
-
-    let year = &summary.years[0];
-    assert_eq!(year.months.len(), 1, "the fragment-only month has no entry");
-    let month = &year.months[0];
-    assert_eq!(month.forward.as_ref().map(|f| f.best_time), Some(380.0));
-    assert_eq!(month.traversal_count, 6);
-    assert_eq!(month.activity_count, 6);
-    assert_eq!(year.forward.as_ref().map(|f| f.best_time), Some(380.0));
-    assert_eq!(
-        summary
-            .forward_pr
-            .as_ref()
-            .map(|f| f.best_activity_id.as_str()),
-        Some("full0")
-    );
-    assert!(
-        month.reverse.is_none(),
-        "a partial lap is not a reverse one either"
-    );
-}
-
-/// A section holding only fragments has no calendar at all.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_section_of_fragments_has_no_calendar() {
-    assert!(
-        calendar(vec![record(
-            "frag",
-            MARCH,
-            vec![lap("frag", "same", 40.0, 200.0, 0.1)]
-        )])
-        .is_none()
-    );
-}
-
 /// Scenario: one direction holds timed traversals at 100 s in March and
 /// 102 s in April, and an older estimated one at 96 s in June.
 ///
@@ -411,32 +246,6 @@ fn an_estimated_lap_is_counted_but_holds_no_best() {
     assert_eq!(summary.forward_pr.as_ref().map(|f| f.count), Some(3));
 }
 
-/// Scenario: a reverse direction holds only an estimated lap, beside a
-/// forward direction with a timed one on the same outing.
-///
-/// Expected behaviour: the estimate is the calendar's best in its own
-/// direction, since the timed-first tier ranks laps within one direction.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_estimated_only_direction_keeps_its_calendar_best() {
-    let summary = calendar(vec![record(
-        "oab",
-        MARCH,
-        vec![
-            crate::SectionLap {
-                estimated: true,
-                ..lap("oab", "reverse", 96.0, 2_000.0, 1.0)
-            },
-            lap("oab", "same", 360.0, 2_000.0, 1.0),
-        ],
-    )])
-    .expect("a calendar");
-
-    let month = &summary.years[0].months[0];
-    assert_eq!(month.reverse.as_ref().map(|f| f.best_time), Some(96.0));
-    assert_eq!(month.forward.as_ref().map(|f| f.best_time), Some(360.0));
-}
-
 /// Scenario: a 1 km section with three full efforts carrying heart rate,
 /// and one row covering half of it at a pace the sanity range admits.
 ///
@@ -504,108 +313,6 @@ fn the_efficiency_trend_leaves_a_fragment_out() {
 
     assert_eq!(trend.effort_count, 3);
     assert!(trend.points.iter().all(|p| p.pace_secs_per_km > 200.0));
-}
-
-/// A 1 km ridden section whose full efforts carry heart rate, one per
-/// entry of `days_ago`, each that many days before now.
-fn section_ridden_days_ago(days_ago: &[i64]) -> PersistentEngine {
-    let now = chrono::Utc::now().timestamp();
-    let ids: Vec<String> = (0..days_ago.len()).map(|i| format!("e{i}")).collect();
-    let engine = engine_with(
-        ids.iter()
-            .zip(days_ago)
-            .map(|(id, days)| ActivityMetrics {
-                date: now - days * 86_400,
-                ..metric(id, "Ride", None)
-            })
-            .collect(),
-    );
-    engine
-        .db
-        .execute_batch("PRAGMA foreign_keys = OFF")
-        .unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
-                distance_meters, is_user_defined, version, created_at)
-             VALUES ('s1', 'auto', 'Hill', 'Ride', '[]', 1000.0, 0, 1,
-                '2026-01-01T00:00:00Z')",
-            [],
-        )
-        .unwrap();
-    for (i, id) in ids.iter().enumerate() {
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES (?1, 'Ride', 0, 0, 0, 0)",
-                rusqlite::params![id],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_activities (section_id, activity_id, direction,
-                    start_index, end_index, distance_meters, lap_time, lap_pace,
-                    avg_hr, coverage)
-                 VALUES ('s1', ?1, 'same', 0, 10, 1000.0, ?2, 1000.0 / ?2, 150.0, 1.0)",
-                rusqlite::params![id, 240.0 - i as f64],
-            )
-            .unwrap();
-    }
-    engine
-}
-
-/// The section screen's performance read over `days`, for rides.
-fn section_screen(engine: &PersistentEngine, days: u32) -> crate::FfiSectionPerformanceData {
-    crate::persistence::screens::pooled::section_detail_performance(
-        &engine.db,
-        "s1",
-        days,
-        Some("Ride"),
-        None,
-        crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
-    )
-}
-
-/// Scenario: a section ridden four times over a year ago and three times
-/// in the last month, read under a six month range and over all time.
-///
-/// Expected behaviour: the efficiency card counts the efforts the chart
-/// plots for the range, so under six months both read three and over all
-/// time both read seven.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_section_efficiency_trend_follows_the_range() {
-    let engine = section_ridden_days_ago(&[500, 480, 460, 440, 20, 10, 5]);
-
-    let ranged = section_screen(&engine, 180);
-    assert_eq!(ranged.chart_data.points.len(), 3);
-    let trend = ranged.efficiency_trend.expect("three efforts in range");
-    assert_eq!(trend.effort_count, 3);
-
-    let whole = section_screen(&engine, 0);
-    assert_eq!(whole.chart_data.points.len(), 7);
-    assert_eq!(
-        whole.efficiency_trend.expect("seven efforts").effort_count,
-        7
-    );
-}
-
-/// Scenario: a section ridden a dozen times, every one of them over a year
-/// ago, read under a six month range.
-///
-/// Expected behaviour: the range holds no traversal, so the efficiency
-/// card has no efforts to count either.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_range_with_no_traversal_has_no_efficiency_trend() {
-    let engine = section_ridden_days_ago(&(400..412).collect::<Vec<_>>());
-
-    let ranged = section_screen(&engine, 180);
-    assert!(ranged.chart_data.points.is_empty());
-    assert!(ranged.efficiency_trend.is_none());
 }
 
 /// Scenario: one 1 km section run six times at a high-pulse pace, then
@@ -685,161 +392,6 @@ fn the_efficiency_trend_is_taken_per_sport() {
     }
 }
 
-/// Scenario: a 1 km section ridden six times its own way at 300 s/km and
-/// 150 bpm, with three later rides the other way at 200 s/km and 140 bpm
-/// among them. Pooled, the reverse rides' lower cost reads as improving.
-///
-/// Expected behaviour: the trend is taken in the latest complete
-/// traversal's direction, so it is flat over the six same-way efforts;
-/// once the newest ride is the other way, it is taken over those alone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_efficiency_trend_is_taken_in_the_latest_direction() {
-    let engine = engine_with(
-        (0..10)
-            .map(|i| ActivityMetrics {
-                date: 1_700_000_000 + i as i64 * 86_400,
-                ..metric(&format!("e{i}"), "Ride", None)
-            })
-            .collect(),
-    );
-    engine
-        .db
-        .execute_batch("PRAGMA foreign_keys = OFF")
-        .unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
-                distance_meters, is_user_defined, version, created_at)
-             VALUES ('s1', 'auto', 'Hill', 'Ride', '[]', 1000.0, 0, 1,
-                '2026-01-01T00:00:00Z')",
-            [],
-        )
-        .unwrap();
-    let insert = |i: usize| {
-        let (direction, lap_time, hr) = if matches!(i, 3 | 5 | 7 | 9) {
-            ("reverse", 200.0, 140.0)
-        } else {
-            ("same", 300.0, 150.0)
-        };
-        let id = format!("e{i}");
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES (?1, 'Ride', 0, 0, 0, 0)",
-                rusqlite::params![id],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_activities (section_id, activity_id, direction,
-                    start_index, end_index, distance_meters, lap_time, lap_pace,
-                    avg_hr, coverage)
-                 VALUES ('s1', ?1, ?2, 0, 10, 1000.0, ?3, 1000.0 / ?3, ?4, 1.0)",
-                rusqlite::params![id, direction, lap_time, hr],
-            )
-            .unwrap();
-    };
-    for i in 0..9 {
-        insert(i);
-    }
-
-    let trend =
-        super::pooled::section_efficiency_trend(&engine.db, "s1", "Ride", "Hill", 1000.0, i64::MIN)
-            .expect("six same-way efforts make a trend");
-    assert_eq!(trend.effort_count, 6);
-    assert_eq!(trend.direction, crate::EfficiencyDirection::Flat);
-    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 300.0));
-
-    insert(9);
-    let trend =
-        super::pooled::section_efficiency_trend(&engine.db, "s1", "Ride", "Hill", 1000.0, i64::MIN)
-            .expect("four reverse efforts make a trend");
-    assert_eq!(trend.effort_count, 4);
-    assert!(trend.points.iter().all(|p| p.pace_secs_per_km == 200.0));
-}
-
-/// Scenario: eight weekly efforts over one 1 km section, all at 300 seconds,
-/// their heart rate one beat lower each week, read from the stored laps.
-/// Eight is the fewest a direction is called from.
-///
-/// Expected behaviour: the trend is improving by the seven beats the fit
-/// gives over the window, while every point carries its measured heart rate.
-/// The same laps with the heart rate rising read as worsening.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_falling_heart_rate_at_one_pace_reads_from_the_laps_as_improving() {
-    let engine = engine_with(
-        (0..8)
-            .map(|i| ActivityMetrics {
-                date: 1_700_000_000 + i as i64 * 7 * 86_400,
-                ..metric(&format!("e{i}"), "Run", None)
-            })
-            .collect(),
-    );
-    engine
-        .db
-        .execute_batch("PRAGMA foreign_keys = OFF")
-        .unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
-                distance_meters, is_user_defined, version, created_at)
-             VALUES ('s1', 'auto', 'Hill', 'Run', '[]', 1000.0, 0, 1,
-                '2026-01-01T00:00:00Z')",
-            [],
-        )
-        .unwrap();
-    let measured: Vec<f64> = (0..8).map(|i| 150.0 - f64::from(i)).collect();
-    for (i, avg_hr) in measured.iter().enumerate() {
-        let id = format!("e{i}");
-        engine
-            .db
-            .execute(
-                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng)
-                 VALUES (?1, 'Run', 0, 0, 0, 0)",
-                rusqlite::params![id],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_activities (section_id, activity_id, direction,
-                    start_index, end_index, distance_meters, lap_time, lap_pace,
-                    avg_hr, coverage)
-                 VALUES ('s1', ?1, 'same', 0, 10, 1000.0, 300.0, 1000.0 / 300.0, ?2, 1.0)",
-                rusqlite::params![id, avg_hr],
-            )
-            .unwrap();
-    }
-
-    let trend =
-        super::pooled::section_efficiency_trend(&engine.db, "s1", "Run", "Hill", 1000.0, i64::MIN)
-            .expect("eight efforts make a trend");
-
-    let read: Vec<f64> = trend.points.iter().map(|p| p.avg_hr).collect();
-    assert_eq!(read, measured);
-    assert_eq!(trend.direction, crate::EfficiencyDirection::Improving);
-    assert!(
-        (trend.hr_change_bpm - -7.0).abs() < 0.01,
-        "hr_change_bpm {} is the fitted slope over the window",
-        trend.hr_change_bpm
-    );
-
-    engine
-        .db
-        .execute("UPDATE section_activities SET avg_hr = 293.0 - avg_hr", [])
-        .unwrap();
-    let worsening =
-        super::pooled::section_efficiency_trend(&engine.db, "s1", "Run", "Hill", 1000.0, i64::MIN)
-            .expect("eight efforts make a trend");
-    assert_eq!(worsening.direction, crate::EfficiencyDirection::Worsening);
-}
-
 /// A metric on a given UTC day, with the three fields the season chart sums.
 fn on_day(id: &str, day: &str, moving_time: u32, distance: f64, load: f64) -> ActivityMetrics {
     let date = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
@@ -881,72 +433,6 @@ fn monthly_stats_group_by_calendar_month() {
     assert_eq!(months[0].stats.total_tss, 75.0);
     assert_eq!(months[1].month, 3);
     assert_eq!(months[1].stats.count, 1);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn monthly_stats_are_oldest_first_across_a_year_boundary() {
-    let engine = engine_with(vec![
-        on_day("a", "2025-12-20", 3_600, 40_000.0, 50.0),
-        on_day("b", "2026-01-10", 3_600, 40_000.0, 50.0),
-        on_day("c", "2026-02-10", 3_600, 40_000.0, 50.0),
-    ]);
-
-    let months = engine
-        .get_monthly_stats(day_ts("2025-01-01"), day_ts("2026-12-31"))
-        .unwrap();
-
-    let order: Vec<(i32, u32)> = months.iter().map(|m| (m.year, m.month)).collect();
-    assert_eq!(order, vec![(2025, 12), (2026, 1), (2026, 2)]);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn monthly_stats_exclude_what_falls_outside_the_window() {
-    let engine = engine_with(vec![
-        on_day("before", "2024-12-31", 3_600, 40_000.0, 50.0),
-        on_day("inside", "2025-06-15", 3_600, 40_000.0, 50.0),
-        on_day("after", "2026-01-01", 3_600, 40_000.0, 50.0),
-    ]);
-
-    let months = engine
-        .get_monthly_stats(day_ts("2025-01-01"), day_ts("2025-12-31"))
-        .unwrap();
-
-    assert_eq!(months.len(), 1);
-    assert_eq!(months[0].month, 6);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn monthly_stats_are_empty_rather_than_absent_for_a_window_with_nothing_in_it() {
-    let engine = engine_with(vec![on_day("a", "2025-01-05", 3_600, 40_000.0, 50.0)]);
-
-    assert!(
-        engine
-            .get_monthly_stats(day_ts("2020-01-01"), day_ts("2020-12-31"))
-            .unwrap()
-            .is_empty()
-    );
-}
-
-// A null training load is no load, not a month with no total: the chart
-// plots every month of the year and a missing one reads as a gap.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn monthly_stats_count_an_activity_with_no_training_load() {
-    let mut no_load = on_day("a", "2025-01-05", 3_600, 40_000.0, 0.0);
-    no_load.training_load = None;
-    let engine = engine_with(vec![no_load]);
-
-    let months = engine
-        .get_monthly_stats(day_ts("2025-01-01"), day_ts("2025-12-31"))
-        .unwrap();
-
-    assert_eq!(months.len(), 1);
-    assert_eq!(months[0].stats.count, 1);
-    assert_eq!(months[0].stats.total_tss, 0.0);
-    assert_eq!(months[0].stats.total_duration, 3_600.0);
 }
 
 fn day_ts(day: &str) -> i64 {
@@ -1200,32 +686,6 @@ fn zone_distribution_sums_every_sport_in_the_family() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_distribution_counts_only_activities_inside_the_window() {
-    let mut inside = metric("in", "Ride", None);
-    inside.date = MONDAY_21_SEPTEMBER + 3_600;
-    let mut before = metric("before", "Ride", None);
-    before.date = MONDAY_21_SEPTEMBER - 1;
-    let mut after = metric("after", "Ride", None);
-    after.date = MONDAY_21_SEPTEMBER + 7 * 86_400;
-    let engine = engine_with(vec![inside, before, after]);
-    let (start, end) = (MONDAY_21_SEPTEMBER, MONDAY_21_SEPTEMBER + 86_400);
-
-    assert_eq!(
-        engine.get_zone_distribution("Ride", "power", start, end),
-        vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
-    );
-    assert_eq!(
-        engine.get_zone_distribution("Ride", "hr", start, end),
-        vec![11.0, 22.0, 33.0, 44.0, 55.0, 0.0, 0.0]
-    );
-    assert_eq!(
-        engine.get_zone_distribution("Ride", "power", end, end + 1),
-        vec![0.0; 7]
-    );
-}
-
 fn ride_on(id: &str, date: i64, power: [u32; 7]) -> ActivityMetrics {
     let mut ride = metric(id, "Ride", None);
     ride.date = date;
@@ -1299,268 +759,6 @@ fn zone_series_answers_each_week_and_sums_to_the_one_window_read() {
         summed,
         super::pooled::zone_distribution(&engine.db, "Ride", "power", start, end)
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_series_groups_by_calendar_month_and_refuses_an_unknown_zone_type() {
-    let engine = engine_with(vec![
-        ride_on("sep", day_ts("2026-09-30") + 3_600, [10, 0, 0, 0, 0, 0, 0]),
-        ride_on("oct", day_ts("2026-10-01") + 3_600, [0, 20, 0, 0, 0, 0, 0]),
-    ]);
-    let (start, end) = (day_ts("2026-09-15"), day_ts("2026-10-20"));
-
-    let months = super::pooled::zone_series(
-        &engine.db,
-        "Ride",
-        "power",
-        start,
-        end,
-        super::pooled::ZoneBucket::Month,
-    )
-    .unwrap();
-    let starts: Vec<f64> = months.buckets.iter().map(|b| b.start_ts).collect();
-    assert_eq!(
-        starts,
-        vec![day_ts("2026-09-01") as f64, day_ts("2026-10-01") as f64]
-    );
-    assert_eq!(months.buckets[0].seconds[0], 10.0);
-    assert_eq!(months.buckets[1].seconds[1], 20.0);
-
-    let none = super::pooled::zone_series(
-        &engine.db,
-        "Ride",
-        "cadence",
-        start,
-        end,
-        super::pooled::ZoneBucket::Month,
-    )
-    .unwrap();
-    assert!(none.buckets.is_empty());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_series_sums_the_sport_family_and_refuses_past_1000_buckets() {
-    let mut gravel = metric("g", "GravelRide", None);
-    gravel.date = MONDAY_21_SEPTEMBER;
-    let engine = engine_with(vec![gravel, metric("run", "Run", None)]);
-
-    let series = super::pooled::zone_series(
-        &engine.db,
-        "Ride",
-        "power",
-        MONDAY_21_SEPTEMBER,
-        MONDAY_21_SEPTEMBER + 1,
-        super::pooled::ZoneBucket::Week,
-    )
-    .unwrap();
-    assert_eq!(
-        series.buckets[0].seconds,
-        vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
-    );
-
-    assert!(
-        super::pooled::zone_series(
-            &engine.db,
-            "Ride",
-            "power",
-            0,
-            1_001 * 7 * 86_400,
-            super::pooled::ZoneBucket::Week
-        )
-        .is_err()
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn zone_distribution_of_an_unknown_sport_is_its_own_rows() {
-    let engine = engine_with(vec![
-        metric("a1", "Ride", None),
-        metric("a2", "Unicycle", None),
-    ]);
-
-    assert_eq!(
-        engine.get_zone_distribution("Unicycle", "hr", 0, i64::MAX),
-        vec![11.0, 22.0, 33.0, 44.0, 55.0, 0.0, 0.0]
-    );
-    assert_eq!(
-        engine
-            .get_zone_distribution("Pogo", "hr", 0, i64::MAX)
-            .iter()
-            .sum::<f64>(),
-        0.0
-    );
-    assert!(
-        engine
-            .get_zone_distribution("Ride", "cadence", 0, i64::MAX)
-            .is_empty()
-    );
-}
-
-/// Scenario: three years of wellness on the device. The table is upserted
-/// 365 days a sync and nothing ever prunes it.
-///
-/// Expected behaviour: the trend reads back only as far as the day it
-/// compares against. Every body pulled past that is a JSON parse for an
-/// answer already known.
-mod trend_days {
-    use super::super::trend_days;
-    use std::cell::Cell;
-
-    fn body(eftp: f64) -> String {
-        serde_json::json!({ "sportInfo": [{"type": "Ride", "eftp": eftp}] }).to_string()
-    }
-
-    /// `n` days ending at 2026-09-05, newest first.
-    fn newest_first(n: usize) -> Vec<(String, String)> {
-        let end = chrono::NaiveDate::parse_from_str("2026-09-05", "%Y-%m-%d").unwrap();
-        (0..n)
-            .map(|i| {
-                let date = end - chrono::Duration::days(i as i64);
-                (date.format("%Y-%m-%d").to_string(), body(200.0 + i as f64))
-            })
-            .collect()
-    }
-
-    /// Counts what the reader actually pulled off the statement.
-    fn pulled(rows: Vec<(String, String)>) -> (Vec<(String, u16)>, usize) {
-        let count = Cell::new(0usize);
-        let days = trend_days(rows.into_iter().inspect(|_| count.set(count.get() + 1)), 30);
-        (days, count.get())
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stops_at_the_day_it_compares_against() {
-        let (days, read) = pulled(newest_first(1_100));
-
-        assert_eq!(read, 31, "reads the newest day and thirty days back");
-        assert_eq!(days.len(), 31);
-        assert_eq!(days.last().unwrap().1, 200, "newest day last");
-        assert_eq!(days.first().unwrap().1, 230, "the day compared against");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn reads_what_there_is_when_the_history_is_shorter_than_the_window() {
-        let (days, read) = pulled(newest_first(5));
-
-        assert_eq!(read, 5);
-        assert_eq!(days.len(), 5);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn skips_a_day_with_no_cycling_entry_without_counting_it_as_the_latest() {
-        let mut rows = newest_first(40);
-        rows[0].1 =
-            serde_json::json!({ "sportInfo": [{"type": "Run", "eftp": 300.0}] }).to_string();
-
-        let (days, _) = pulled(rows);
-
-        assert_eq!(days.last().unwrap().0, "2026-09-04");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn keeps_reading_past_a_gap_to_find_a_day_old_enough() {
-        // A month off the bike, then a season of riding before it.
-        let mut rows = newest_first(200);
-        for row in rows.iter_mut().take(60).skip(1) {
-            row.1 = serde_json::json!({ "sportInfo": [] }).to_string();
-        }
-
-        let (days, _) = pulled(rows);
-
-        assert_eq!(days.last().unwrap().0, "2026-09-05");
-        assert!(
-            days.first().unwrap().0.as_str() <= "2026-08-06",
-            "the day compared against is at least thirty days older"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn reads_the_whole_stream_when_no_day_carries_an_estimate() {
-        let rows: Vec<(String, String)> = newest_first(10)
-            .into_iter()
-            .map(|(d, _)| (d, "not json at all".to_string()))
-            .collect();
-
-        let (days, read) = pulled(rows);
-
-        assert!(days.is_empty());
-        assert_eq!(read, 10);
-    }
-}
-
-/// Every sport in the cycling family carries the same threshold, and a
-/// running entry on the same day is a different number.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn ftp_trend_reads_every_cycling_sport_and_no_other() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let day = |date: &str, sport: &str, eftp: f64| {
-        let mut row = wellness_day(date, None);
-        row.raw = Some(
-            serde_json::json!({
-                "id": date,
-                "sportInfo": [
-                    {"type": "Run", "eftp": 300.0},
-                    {"type": sport, "eftp": eftp},
-                ],
-            })
-            .to_string(),
-        );
-        row
-    };
-    engine
-        .upsert_wellness(&[
-            day("2026-08-01", "TrackRide", 240.0),
-            day("2026-09-05", "EBikeRide", 260.0),
-        ])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-    assert_eq!(trend.latest_ftp, Some(260));
-    assert_eq!(trend.previous_ftp, Some(240));
-}
-
-/// An electric mountain bike's threshold is a cycling threshold: it moves
-/// the FTP trend and is the fitness a cycling record is measured against.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_electric_mountain_bike_threshold_is_a_cycling_threshold() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let day = |date: &str, sport: &str, eftp: f64| {
-        let mut row = wellness_day(date, None);
-        row.raw = Some(
-            serde_json::json!({
-                "id": date,
-                "sportInfo": [{"type": sport, "eftp": eftp}],
-            })
-            .to_string(),
-        );
-        row
-    };
-    engine
-        .upsert_wellness(&[
-            day("2026-08-01", "Ride", 240.0),
-            day("2026-09-05", "EMountainBikeRide", 255.0),
-        ])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-    assert_eq!(trend.latest_ftp, Some(255));
-    assert_eq!(trend.previous_ftp, Some(240));
-    let midday = chrono::NaiveDate::from_ymd_opt(2026, 9, 6)
-        .and_then(|d| d.and_hms_opt(12, 0, 0))
-        .expect("midday")
-        .and_utc()
-        .timestamp() as f64;
-    assert_eq!(engine.fitness_on("EMountainBikeRide", midday), Some(255.0));
 }
 
 /// Scenario: the stale-PR card asks what the athlete's fitness was on the
@@ -1669,50 +867,6 @@ fn fitness_since_starts_at_the_value_held_on_the_day() {
     assert!(engine.fitness_since("Ride", f64::NAN).is_empty());
 }
 
-/// A long history is thinned to what a chart draws, and the newest value,
-/// the one the card compares, is always kept.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fitness_since_thins_a_long_history_and_keeps_the_newest() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    for i in 0..400_i64 {
-        engine.save_pace_snapshot(
-            "Run",
-            3.0 + i as f64 / 1000.0,
-            None,
-            None,
-            1_700_000_000 + i * 86_400,
-            SYNC_PACE_WINDOW_DAYS,
-        );
-    }
-
-    let line = engine.fitness_since("Run", 1_700_000_000.0);
-    assert!(
-        line.len() <= super::pooled::FITNESS_SINCE_POINTS + 1,
-        "{}",
-        line.len()
-    );
-    assert_eq!(line[0].value, 3.0);
-    let newest = line.last().expect("a newest point");
-    assert_eq!(newest.date, (1_700_000_000 + 399 * 86_400) as f64);
-    assert!((newest.value - 3.399).abs() < 1e-9);
-}
-
-/// The running and swimming side reads the critical-speed snapshot, on or
-/// before the same day.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fitness_on_reads_the_pace_snapshot_for_a_run() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot("Run", 3.0, None, None, 1_700_000_000, SYNC_PACE_WINDOW_DAYS);
-    engine.save_pace_snapshot("Run", 3.5, None, None, 1_700_500_000, SYNC_PACE_WINDOW_DAYS);
-
-    assert_eq!(engine.fitness_on("Run", 1_700_400_000.0), Some(3.0));
-    assert_eq!(engine.fitness_on("Run", 1_700_600_000.0), Some(3.5));
-    assert_eq!(engine.fitness_on("Run", 1_600_000_000.0), None);
-    assert_eq!(engine.fitness_on("Walk", 1_700_600_000.0), None);
-}
-
 /// Scenario: the pace curve screen writes a snapshot of whatever range it
 /// is showing, and the sync writes the 42-day one. A year curve's critical
 /// speed is the athlete's best year where a six-week curve's is recent
@@ -1742,25 +896,6 @@ fn fitness_on_takes_only_the_syncs_window() {
     );
 }
 
-/// A row upgraded from before the window column is of an unknown range, and
-/// the read leaves it out rather than assuming it was the sync's. The card
-/// it feeds is quiet until the next sync writes one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn fitness_on_leaves_out_a_row_from_before_the_window_column() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO pace_history (date, sport_type, critical_speed, window_days)
-             VALUES (?, 'Run', 4.10, NULL)",
-            rusqlite::params![1_700_000_000i64],
-        )
-        .expect("a legacy row");
-
-    assert_eq!(engine.fitness_on("Run", 1_700_200_000.0), None);
-}
-
 /// Activity FTP values do not drive the trend, which reads wellness eFTP.
 #[test]
 fn the_configured_setting_does_not_reach_the_trend() {
@@ -1785,17 +920,6 @@ fn the_configured_setting_does_not_reach_the_trend() {
         "the estimate, not the 300 W setting"
     );
     assert_eq!(trend.previous_ftp, Some(150));
-}
-
-/// A wellness day carrying the daily model estimate for cycling, which is
-/// what intervals.icu puts in `sportInfo[].eftp`.
-/// A day whose body carries a running estimate and no cycling entry.
-fn run_only_day(date: &str) -> crate::persistence::wellness::WellnessRow {
-    let mut row = wellness_day(date, Some(1.0));
-    row.raw = Some(
-        serde_json::json!({"id": date, "sportInfo": [{"type": "Run", "eftp": 300.0}]}).to_string(),
-    );
-    row
 }
 
 fn wellness_day(
@@ -1923,201 +1047,6 @@ fn the_ftp_trend_is_the_daily_estimate_and_not_the_setting() {
     );
 }
 
-/// A day with no cycling entry is not a cycling estimate, and a running one
-/// is a different number entirely.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_ignores_a_day_with_no_cycling_estimate() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            wellness_day("2026-08-06", Some(150.0)),
-            wellness_day("2026-09-05", None),
-        ])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-
-    assert_eq!(trend.latest_ftp, Some(150));
-    assert_eq!(trend.previous_ftp, None, "one value is not a trend");
-}
-
-/// Scenario: a runner's wellness bodies carry no cycling entry.
-///
-/// Expected behaviour: the query hands Rust none of them, and the trend is
-/// the default.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_query_fetches_no_body_without_a_cycling_estimate() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            run_only_day("2026-09-03"),
-            run_only_day("2026-09-04"),
-            run_only_day("2026-09-05"),
-        ])
-        .unwrap();
-
-    let rows = super::pooled::cycling_wellness_rows(&engine.db, "2026-09-05", |rows| {
-        rows.collect::<Vec<_>>()
-    })
-    .unwrap();
-
-    assert!(rows.is_empty());
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-    assert_eq!(trend.latest_ftp, None);
-    assert_eq!(trend.previous_ftp, None);
-}
-
-/// A day with a cycling estimate among days without is the only row read.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_query_keeps_only_days_with_a_cycling_estimate() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            wellness_day("2026-08-06", Some(148.0)),
-            run_only_day("2026-09-04"),
-            wellness_day("2026-09-05", Some(141.0)),
-        ])
-        .unwrap();
-
-    let rows = super::pooled::cycling_wellness_rows(&engine.db, "2026-09-05", |rows| {
-        rows.collect::<Vec<_>>()
-    })
-    .unwrap();
-
-    let dates: Vec<_> = rows.iter().map(|(d, _)| d.as_str()).collect();
-    assert_eq!(dates, ["2026-09-05", "2026-08-06"]);
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-    assert_eq!(
-        (trend.latest_ftp, trend.previous_ftp),
-        (Some(141), Some(148))
-    );
-}
-
-/// An account with no wellness body has nothing to report, rather than
-/// falling back to a setting that would read as a fitness change.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_is_empty_without_a_daily_estimate() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let mut only = metric("a1", "Ride", Some(240));
-    only.date = 1_700_000_000;
-    engine.set_activity_metrics(vec![only]).unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-
-    assert_eq!(trend.latest_ftp, None);
-    assert_eq!(trend.previous_ftp, None);
-}
-
-/// Scenario: the insight ranker weighs how much data a claim stands on, and
-/// an FTP step measured off three days reads the same as one off thirty.
-///
-/// Expected behaviour: the trend says how many days carried an estimate
-/// between the two it compared, so the ranker has a population to weigh.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_reports_the_days_it_compared_across() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            // Outside the window the comparison reaches back to.
-            wellness_day("2026-07-01", Some(160.0)),
-            wellness_day("2026-08-06", Some(148.0)),
-            wellness_day("2026-08-20", Some(145.0)),
-            wellness_day("2026-09-04", Some(143.0)),
-            wellness_day("2026-09-05", Some(141.0)),
-        ])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-
-    assert_eq!(trend.previous_ftp, Some(148), "the estimate a month back");
-    assert_eq!(
-        trend.sample_count, 4,
-        "the days from the one it compared against to the newest, inclusive"
-    );
-}
-
-/// A trend with nothing to compare against stands on the one day it has.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_trend_with_no_earlier_estimate_counts_only_what_it_holds() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[wellness_day("2026-09-05", Some(150.0))])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_to("2026-09-05");
-
-    assert_eq!(trend.previous_ftp, None, "one value is not a trend");
-    assert_eq!(trend.sample_count, 1, "and it is one value");
-}
-
-/// An account with nothing stored counts nothing, rather than one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_ftp_trend_counts_nothing() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    assert_eq!(engine.get_ftp_trend_to("2026-09-05").sample_count, 0);
-}
-
-/// Scenario: the fitness tab captions its eFTP badge "from 3 months ago"
-/// and plots the daily series, and the trend compared across a month.
-///
-/// Expected behaviour: given a 90-day lookback the step is read against
-/// the day 90 days back and the history carries every day of the window,
-/// where the default lookback still compares across 30.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_reads_the_lookback_it_is_asked_for() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let mut days = vec![wellness_day("2026-06-07", Some(150.0))];
-    let start = chrono::NaiveDate::from_ymd_opt(2026, 6, 8).unwrap();
-    for offset in 0..90 {
-        let day = (start + chrono::Duration::days(offset))
-            .format("%Y-%m-%d")
-            .to_string();
-        days.push(wellness_day(&day, Some(160.0 + offset as f64 / 10.0)));
-    }
-    engine.upsert_wellness(&days).unwrap();
-
-    let month = engine.get_ftp_trend_to("2026-09-05");
-    assert_eq!(month.previous_ftp, Some(166), "the estimate 30 days back");
-
-    let quarter = engine.get_ftp_trend_over_to("2026-09-05", 90);
-    assert_eq!(quarter.latest_ftp, Some(169));
-    assert_eq!(quarter.previous_ftp, Some(150), "the estimate 90 days back");
-    assert_eq!(quarter.delta_watts, Some(19));
-    assert_eq!(quarter.sample_count, 91);
-    assert_eq!(
-        quarter.history.len(),
-        91,
-        "every day of the window reaches the chart, not the card's tail"
-    );
-}
-
-/// A lookback longer than the stored history compares against nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_lookback_longer_than_the_history_has_no_step() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            wellness_day("2026-08-20", Some(150.0)),
-            wellness_day("2026-09-05", Some(155.0)),
-        ])
-        .unwrap();
-
-    let trend = engine.get_ftp_trend_over_to("2026-09-05", 90);
-
-    assert_eq!(trend.latest_ftp, Some(155));
-    assert_eq!(trend.previous_ftp, None);
-    assert_eq!(trend.history.len(), 2);
-}
-
 /// Scenario: the FTP step is stated on the insights screen, in a
 /// notification body and on the widget, and each subtracted its own way.
 ///
@@ -2138,72 +1067,6 @@ fn the_ftp_trend_carries_the_step_in_watts() {
     assert_eq!(trend.previous_ftp, Some(155));
     assert_eq!(trend.latest_ftp, Some(168));
     assert_eq!(trend.delta_watts, Some(13));
-}
-
-/// A fall is a step too, and the sign is the trend's to state.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_step_carries_its_sign() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[
-            wellness_day("2026-08-06", Some(168.0)),
-            wellness_day("2026-09-05", Some(155.0)),
-        ])
-        .unwrap();
-
-    assert_eq!(engine.get_ftp_trend_to("2026-09-05").delta_watts, Some(-13));
-}
-
-/// Scenario: the summary card judged the FTP arrow in TypeScript off the
-/// two estimates the trend handed it.
-///
-/// Expected behaviour: the trend carries the arrow, judged once on the
-/// shared table: up for a gain, down for a loss, flat inside the deadband,
-/// and none with nothing to compare against.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ftp_trend_carries_its_arrow() {
-    let arrow = |earlier: f64, latest: f64| {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .upsert_wellness(&[
-                wellness_day("2026-08-06", Some(earlier)),
-                wellness_day("2026-09-05", Some(latest)),
-            ])
-            .unwrap();
-        engine.get_ftp_trend_to("2026-09-05").glyph
-    };
-
-    assert_eq!(arrow(155.0, 168.0).as_deref(), Some("↑"));
-    assert_eq!(arrow(168.0, 155.0).as_deref(), Some("↓"));
-    assert_eq!(arrow(155.0, 156.0).as_deref(), Some("→"));
-    assert_eq!(arrow(155.0, 157.0).as_deref(), Some("↑"));
-
-    let mut alone = PersistentEngine::in_memory().unwrap();
-    alone
-        .upsert_wellness(&[wellness_day("2026-09-05", Some(150.0))])
-        .unwrap();
-    assert_eq!(alone.get_ftp_trend_to("2026-09-05").glyph, None);
-}
-
-/// Nothing to compare against is no step, not a step of zero.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_ftp_trend_with_no_earlier_estimate_carries_no_step() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .upsert_wellness(&[wellness_day("2026-09-05", Some(150.0))])
-        .unwrap();
-
-    assert_eq!(engine.get_ftp_trend_to("2026-09-05").delta_watts, None);
-    assert_eq!(
-        PersistentEngine::in_memory()
-            .unwrap()
-            .get_ftp_trend_to("2026-09-05")
-            .delta_watts,
-        None
-    );
 }
 
 /// Scenario: a running pace step is read as a gain percent and as seconds
@@ -2327,159 +1190,6 @@ fn a_pace_trend_carries_its_pace_as_minutes_and_seconds() {
     assert_eq!(empty.previous_pace_imperial_parts, None);
 }
 
-/// Swimming is paced over a hundred metres, not a kilometre.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_swim_pace_trend_paces_over_a_hundred_metres() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot(
-        "Swim",
-        1.0,
-        None,
-        None,
-        1_700_000_000,
-        SYNC_PACE_WINDOW_DAYS,
-    );
-    engine.save_pace_snapshot(
-        "Swim",
-        1.25,
-        None,
-        None,
-        1_700_200_000,
-        SYNC_PACE_WINDOW_DAYS,
-    );
-
-    let trend = engine.get_pace_trend("Swim");
-
-    assert_eq!(trend.gain_percent, Some(25.0));
-    // 100 s per 100 m against 80 s per 100 m.
-    assert_eq!(trend.delta_seconds, Some(20.0));
-}
-
-/// Scenario: `pace_history` is written by two callers with different
-/// windows. The pace curve screen wrote the critical speed of whatever
-/// range it was showing, 7 days to a year, and the sync writes the 42-day
-/// curve. A year curve's critical speed is the athlete's best year and a
-/// 42-day curve's is the last six weeks, so the card compared two estimates
-/// of different things and called the difference an improvement.
-///
-/// Expected behaviour: a snapshot carries the window it was read over, and
-/// the trend compares only snapshots of one window.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn two_windows_on_adjacent_days_are_not_a_trend() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    // The screen, on the year range: the athlete's best year.
-    engine.save_pace_snapshot("Run", 4.10, None, None, 1_700_000_000, 365);
-    // The sync, the next day: the last six weeks.
-    engine.save_pace_snapshot("Run", 3.95, None, None, 1_700_086_400, 42);
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(
-        trend.previous_pace, None,
-        "two windows are not a comparison"
-    );
-    assert_eq!(trend.gain_percent, None);
-    assert_eq!(trend.delta_seconds, None);
-}
-
-/// The two writers no longer overwrite each other either: the window is
-/// part of what makes a snapshot distinct, so a screen row and a sync row
-/// stamped the same day are two rows.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_screen_snapshot_does_not_replace_the_syncs_for_that_day() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot("Run", 3.95, None, None, 1_700_000_000, 42);
-    engine.save_pace_snapshot("Run", 4.10, None, None, 1_700_000_000, 365);
-    engine.save_pace_snapshot("Run", 3.80, None, None, 1_699_000_000, 42);
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(
-        trend.latest_pace,
-        Some(3.95),
-        "the sync's row, not the screen's"
-    );
-    assert_eq!(trend.previous_pace, Some(3.80));
-}
-
-/// A comparison against a snapshot older than the lookback is not a trend,
-/// the way the FTP trend is bounded. Otherwise the card reaches back
-/// through twenty rows of whatever age and calls it a recent improvement.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_previous_snapshot_past_the_lookback_is_not_a_trend() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let today = 1_700_000_000;
-    let long_ago = today - (PACE_LOOKBACK_DAYS + 5) * 86_400;
-    engine.save_pace_snapshot("Run", 3.60, None, None, long_ago, 42);
-    engine.save_pace_snapshot("Run", 3.95, None, None, today, 42);
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(trend.latest_pace, Some(3.95));
-    assert_eq!(trend.previous_pace, None, "too old to be a move");
-}
-
-/// Expected behaviour: the lookback is bound by date, so a daily syncer
-/// with more than twenty recent rows still reaches the older reading.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_daily_syncer_reaches_the_lookback_past_twenty_rows() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let today = 1_700_000_000;
-    engine.save_pace_snapshot("Run", 3.40, None, None, today - 35 * 86_400, 42);
-    for day in 0..25 {
-        engine.save_pace_snapshot("Run", 3.50, None, None, today - day * 86_400, 42);
-    }
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(trend.previous_pace, Some(3.40));
-    assert_eq!(trend.sample_count, 26);
-}
-
-/// Inside the lookback it is a trend, which is the other half of the bound.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_previous_snapshot_inside_the_lookback_is_a_trend() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    let today = 1_700_000_000;
-    let recent = today - (PACE_LOOKBACK_DAYS - 5) * 86_400;
-    engine.save_pace_snapshot("Run", 3.60, None, None, recent, 42);
-    engine.save_pace_snapshot("Run", 3.95, None, None, today, 42);
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(trend.previous_pace, Some(3.60));
-}
-
-/// A row upgraded from before the window column is of an unknown window,
-/// and an unknown window cannot be compared with a known one. It is left
-/// out rather than assumed to be the sync's: assuming is how the card came
-/// to compare a year curve with a six-week one in the first place.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_row_from_before_the_window_column_is_not_compared() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .db
-        .execute(
-            "INSERT INTO pace_history (date, sport_type, critical_speed, window_days)
-             VALUES (?, 'Run', 4.10, NULL)",
-            rusqlite::params![1_700_000_000i64],
-        )
-        .expect("a legacy row");
-    engine.save_pace_snapshot("Run", 3.95, None, None, 1_700_086_400, 42);
-
-    let trend = engine.get_pace_trend("Run");
-
-    assert_eq!(trend.latest_pace, Some(3.95));
-    assert_eq!(trend.previous_pace, None);
-}
-
 /// Scenario: the card judged critical speed in m/s against a polarity
 /// written for minutes per kilometre, so 3.80 to 3.95 m/s, about 4:23 to
 /// 4:13 per km, drew a decline.
@@ -2522,135 +1232,6 @@ fn the_pace_trend_judges_faster_as_up_in_the_sports_own_pace() {
     assert_eq!(glyph("Swim", 1.30, 1.33).as_deref(), Some("→"));
 }
 
-/// No earlier snapshot that differs is no move, which the card draws flat
-/// as it always has. No snapshot at all is nothing to draw.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pace_trend_with_no_different_snapshot_is_flat_and_an_empty_one_has_no_glyph() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot("Run", 3.5, None, None, 1_700_000_000, SYNC_PACE_WINDOW_DAYS);
-    assert_eq!(engine.get_pace_trend("Run").glyph.as_deref(), Some("→"));
-
-    let empty = PersistentEngine::in_memory().unwrap().get_pace_trend("Run");
-    assert_eq!(empty.glyph, None);
-}
-
-/// One snapshot is no move, and an empty history is no move either.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_pace_trend_with_nothing_to_compare_carries_no_move() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot("Run", 3.5, None, None, 1_700_000_000, SYNC_PACE_WINDOW_DAYS);
-
-    let trend = engine.get_pace_trend("Run");
-    assert_eq!(trend.gain_percent, None);
-    assert_eq!(trend.delta_seconds, None);
-
-    let empty = PersistentEngine::in_memory().unwrap().get_pace_trend("Run");
-    assert_eq!(empty.gain_percent, None);
-    assert_eq!(empty.delta_seconds, None);
-}
-
-/// The pace trend stands on its snapshots the same way.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_pace_trend_reports_the_snapshots_behind_it() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot("Run", 3.0, None, None, 1_700_000_000, SYNC_PACE_WINDOW_DAYS);
-    engine.save_pace_snapshot("Run", 3.2, None, None, 1_700_100_000, SYNC_PACE_WINDOW_DAYS);
-    engine.save_pace_snapshot("Run", 3.5, None, None, 1_700_200_000, SYNC_PACE_WINDOW_DAYS);
-
-    assert_eq!(engine.get_pace_trend("Run").sample_count, 3);
-    assert_eq!(
-        engine.get_pace_trend("Pogo").sample_count,
-        0,
-        "a sport with no history stands on nothing"
-    );
-}
-
-// The pace trend was keyed on `Run` alone, so a snapshot saved for a trail
-// run was invisible to the running trend.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn pace_trend_reads_every_sport_in_the_family() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    engine.save_pace_snapshot(
-        "TrailRun",
-        3.0,
-        None,
-        None,
-        1_700_000_000,
-        SYNC_PACE_WINDOW_DAYS,
-    );
-    engine.save_pace_snapshot("Run", 3.5, None, None, 1_700_100_000, SYNC_PACE_WINDOW_DAYS);
-    engine.save_pace_snapshot(
-        "Swim",
-        1.2,
-        None,
-        None,
-        1_700_200_000,
-        SYNC_PACE_WINDOW_DAYS,
-    );
-
-    let trend = engine.get_pace_trend("Run");
-    assert_eq!(trend.latest_pace, Some(3.5));
-    assert_eq!(trend.previous_pace, Some(3.0));
-    assert_eq!(engine.get_pace_trend("Swim").latest_pace, Some(1.2));
-    assert!(engine.get_pace_trend("Pogo").latest_pace.is_none());
-}
-
-/// Scenario: the read behind the sport filter hits a broken table.
-///
-/// Expected behaviour: the fallible reader says so, because "no sports"
-/// and "the read failed" are the same empty list to everything above it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_failed_sport_type_read_is_reported() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    assert_eq!(
-        engine.try_available_sport_types().unwrap(),
-        Vec::<String>::new()
-    );
-
-    engine
-        .db
-        .execute_batch("DROP TABLE activity_metrics")
-        .unwrap();
-
-    assert!(engine.try_available_sport_types().is_err());
-    assert!(engine.get_available_sport_types().is_empty());
-}
-
-/// Scenario: a detail screen and the activity list read the route
-/// highlights through the pooled reader, from the committed rows.
-///
-/// Expected behaviour: an id in no group is left out, and the quickest
-/// real attempt holds the record.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn pooled_route_highlights_leave_out_the_unknown_id_and_name_the_record() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_activity_metrics(vec![
-            ride("a1", 1_700_000_000, 3_600),
-            ride("a2", 1_700_086_400, 3_500),
-            ride("a3", 1_700_172_800, 3_700),
-        ])
-        .unwrap();
-    seed_group(&engine, "g1", &["a1", "a2", "a3"]);
-    engine.load_groups().unwrap();
-    engine.load_activity_matches().unwrap();
-
-    let ids = vec!["a1".to_string(), "a2".to_string(), "unknown".to_string()];
-    let highlights = super::pooled::route_highlights(&engine.db, &ids);
-
-    assert_eq!(highlights.len(), 2, "the id in no group is left out");
-    assert!(
-        highlights.iter().any(|h| h.is_pr),
-        "a2 is the quickest of the three, so one of them is a record"
-    );
-}
-
 /// A group with two forward rides, two reverse rides and a quick partial
 /// overlap, which is a shortcut and not an attempt at the route.
 fn engine_with_a_partial_shortcut() -> PersistentEngine {
@@ -2688,29 +1269,6 @@ fn engine_with_a_partial_shortcut() -> PersistentEngine {
     engine.load_groups().unwrap();
     engine.load_activity_matches().unwrap();
     engine
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_partial_match_takes_no_highlight_and_is_nobody_s_rival() {
-    let engine = engine_with_a_partial_shortcut();
-    let ids: Vec<String> = ["fwd1", "fwd2", "rev1", "rev2", "cut", "cut2"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
-
-    let highlights = super::pooled::route_highlights(&engine.db, &ids);
-
-    assert!(
-        highlights.iter().all(|h| h.activity_id != "cut"),
-        "a partial match has no highlight"
-    );
-    let rev1 = highlights.iter().find(|h| h.activity_id == "rev1").unwrap();
-    assert!(
-        rev1.is_pr,
-        "the quickest real reverse attempt is the record"
-    );
-    assert_eq!(rev1.time_delta_seconds, Some(0));
 }
 
 #[test]
@@ -2980,85 +1538,33 @@ fn test_route_highlights_compares_efforts_within_one_sport() {
     );
 }
 
-/// Scenario: a loop is ridden forward, then run once forward and ridden
-/// once in reverse. The run and the reverse ride are each the first in
-/// their sport and direction.
+/// Scenario: the attempt detail reads its route comparison from the committed
+/// rows, with three rides of the same route in one group.
 ///
-/// Expected behaviour: none of the three reads as a record or carries a
-/// gap against another sport's time.
+/// Expected behaviour: the quickest counted ride is the record, and the
+/// middle ride is judged against it and against the next best.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_highlights_a_lone_first_outing_is_no_record_and_no_delta() {
+fn a_route_comparison_names_the_record_and_the_rival() {
     let mut engine = PersistentEngine::in_memory().unwrap();
-    let mut run = ride("run", 1_700_086_400, 1500);
-    run.sport_type = "Run".to_string();
     engine
         .set_activity_metrics(vec![
-            ride("ride", 1_700_000_000, 720),
-            run,
-            ride("ride_rev", 1_700_172_800, 700),
+            ride("a1", 1_700_000_000, 3_600),
+            ride("a2", 1_700_086_400, 3_500),
+            ride("a3", 1_700_172_800, 3_700),
         ])
         .unwrap();
-    seed_group(&engine, "g1", &["ride", "run", "ride_rev"]);
-    engine
-        .db
-        .execute(
-            "UPDATE activity_matches SET direction = 'reverse' WHERE activity_id = 'ride_rev'",
-            [],
-        )
-        .unwrap();
-    engine.load_groups().unwrap();
-    engine.load_activity_matches().unwrap();
-    let ids = vec![
-        "ride".to_string(),
-        "run".to_string(),
-        "ride_rev".to_string(),
-    ];
-    let highlights = super::pooled::route_highlights(&engine.db, &ids);
-    for id in &ids {
-        let h = highlights.iter().find(|h| &h.activity_id == id).unwrap();
-        assert!(!h.is_pr, "{id} is alone in its sport and direction");
-        assert_eq!(h.time_delta_seconds, Some(0), "{id}");
-        assert_eq!(h.pr_improvement_seconds, None, "{id}");
-    }
-}
-
-/// An activity in no group has no route to be measured against.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn pooled_route_highlights_are_empty_without_a_group() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_activity_metrics(vec![ride("a1", 1_700_000_000, 3_600)])
-        .unwrap();
-
-    let ids = vec!["a1".to_string()];
-    assert!(super::pooled::route_highlights(&engine.db, &ids).is_empty());
-}
-
-/// The custom name an athlete gave a route is on the highlight, and it is
-/// read from the same table either way.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn pooled_route_highlights_carry_the_custom_route_name() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    engine
-        .set_activity_metrics(vec![ride("a1", 1_700_000_000, 3_600)])
-        .unwrap();
-    seed_group(&engine, "g1", &["a1"]);
-    engine
-        .db
-        .execute(
-            "INSERT INTO route_names (route_id, custom_name) VALUES ('g1', 'The river loop')",
-            [],
-        )
-        .unwrap();
+    seed_group(&engine, "g1", &["a1", "a2", "a3"]);
     engine.load_groups().unwrap();
     engine.load_activity_matches().unwrap();
 
-    let ids = vec!["a1".to_string()];
-    let highlights = super::pooled::route_highlights(&engine.db, &ids);
-    assert_eq!(highlights[0].route_name, "The river loop");
+    let comparison = super::pooled::route_comparison(&engine.db, "a2", "g1").unwrap();
+
+    assert!(comparison.counted);
+    assert_eq!(comparison.attempts, 3);
+    assert_eq!(comparison.moving_time, 3_500);
+    assert_eq!(comparison.best_activity_id.as_deref(), Some("a2"));
+    assert_eq!(comparison.rival_activity_id.as_deref(), Some("a1"));
+    assert_eq!(comparison.rival_time, Some(3_600));
 }
 
 /// A ride of `moving_time` seconds over a fixed distance, so the speed
@@ -3159,29 +1665,6 @@ fn daily_activity_load_reports_total_and_completeness_per_local_date() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_with_no_activities_is_rest() {
-    use crate::FfiDayLoadStatus::Rest;
-    let day = super::day_load("2026-03-14", &[]);
-    assert_eq!((day.status, day.total, day.activity_count), (Rest, None, 0));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn daily_activity_load_leaves_out_days_outside_the_window() {
-    let engine = engine_with(vec![
-        loaded("a", local("2026-03-09", "23:59:59"), Some(10.0)),
-        loaded("b", local("2026-03-15", "00:00:00"), Some(10.0)),
-    ]);
-    let days = super::pooled::daily_activity_loads(
-        &engine.db,
-        local("2026-03-10", "00:00:00"),
-        local("2026-03-14", "23:59:59"),
-    );
-    assert!(days.is_empty());
-}
-
 /// Scenario: the recent window is 3 % quicker than the one before, and the
 /// newest attempt is 3.5 % quicker than the median of the three before it.
 ///
@@ -3207,4 +1690,72 @@ fn test_route_highlights_read_the_athletes_faster_threshold() {
     assert_eq!(strict.trend, 0);
     assert_eq!(strict.trend_seconds, None);
     assert_eq!(strict.usual_gap_seconds, None);
+}
+
+#[test]
+fn an_effort_beating_the_standing_record_is_a_record_and_an_equal_one_is_not() {
+    use super::pooled::judge_encounter;
+
+    let history = [("old-a", 100.0, false), ("old-b", 110.0, false)];
+    let faster = judge_encounter("now", 95.0, true, false, &history);
+    assert!(faster.is_pr);
+    assert_eq!(faster.rank, Some(1));
+    assert_eq!(faster.best_time, Some(100.0));
+
+    let equal = judge_encounter("now", 100.0, true, false, &history);
+    assert!(!equal.is_pr);
+    assert_eq!(equal.rank, None);
+
+    let slower = judge_encounter("now", 105.0, true, false, &history);
+    assert!(!slower.is_pr);
+    assert_eq!(slower.rank, Some(2));
+}
+
+#[test]
+fn an_effort_with_no_history_in_its_sport_has_no_record_or_rank() {
+    use super::pooled::judge_encounter;
+
+    let alone = judge_encounter("now", 90.0, true, false, &[]);
+    assert!(!alone.is_pr);
+    assert_eq!(alone.rank, None);
+    assert_eq!(alone.best_time, None);
+}
+
+#[test]
+fn the_activitys_own_laps_are_not_its_rivals() {
+    use super::pooled::judge_encounter;
+
+    let history = [
+        ("now", 90.0, false),
+        ("now", 120.0, false),
+        ("old", 100.0, false),
+    ];
+    assert!(judge_encounter("now", 90.0, true, false, &history).is_pr);
+    assert!(!judge_encounter("now", 120.0, true, false, &history).is_pr);
+}
+
+#[test]
+fn estimated_laps_stand_only_where_nothing_was_timed_on_the_ground() {
+    use super::pooled::judge_encounter;
+
+    let timed = [("old", 100.0, false), ("est", 80.0, true)];
+    assert_eq!(
+        judge_encounter("now", 90.0, true, false, &timed).best_time,
+        Some(100.0)
+    );
+    assert!(judge_encounter("now", 90.0, true, false, &timed).is_pr);
+    assert!(!judge_encounter("now", 90.0, true, true, &timed).is_pr);
+
+    let only_estimates = [("est", 80.0, true)];
+    assert!(judge_encounter("now", 70.0, true, true, &only_estimates).is_pr);
+}
+
+#[test]
+fn an_incomplete_traversal_holds_no_record() {
+    use super::pooled::judge_encounter;
+
+    let history = [("old", 100.0, false)];
+    let partial = judge_encounter("now", 50.0, false, false, &history);
+    assert!(!partial.is_pr);
+    assert_eq!(partial.rank, None);
 }

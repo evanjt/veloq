@@ -5906,7 +5906,9 @@
         "planNotDone": "En plan indeholder intet gennemført, så den er ikke et gennemført pas.",
         "activityFile": "Filen er en registreret aktivitet, ikke et træningspas. Importér den som aktivitet.",
         "unmatchedNames": "Ingen øvelse passer til: {{names}}. Importér filen på telefonen for at vælge dem."
-      }
+      },
+      "wellnessDays": "Dage med velvære: {{count}}",
+      "wellnessDaysAdded": "Dage med velvære tilføjet: {{count}}"
     },
     "export": {
       "title": "Eksportér bibliotek",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "Intet blev tilføjet",
     "resultFeed": "Se dem i feedet",
     "copyFailures": "Kopiér fejl",
-    "noReason": "Ingen årsag registreret"
+    "noReason": "Ingen årsag registreret",
+    "wellnessDays_one": "Velvære for {{count}} dag",
+    "wellnessDays_other": "Velvære for {{count}} dage",
+    "resultWellnessDays_one": "Velvære tilføjet for {{count}} dag",
+    "resultWellnessDays_other": "Velvære tilføjet for {{count}} dage"
   },
   "filesSource": {
     "authLabel": "Kun filer",

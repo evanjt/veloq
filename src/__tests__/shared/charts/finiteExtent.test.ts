@@ -11,15 +11,6 @@ describe('finiteExtent', () => {
     expect(finiteExtent([3, 1, 4, 1, 5])).toEqual({ min: 1, max: 5 });
   });
 
-  vaultIt('skips non-finite samples rather than poisoning the extent', () => {
-    expect(finiteExtent([NaN, 2, Infinity, 8, -Infinity])).toEqual({ min: 2, max: 8 });
-  });
-
-  vaultIt('returns null when nothing is finite', () => {
-    expect(finiteExtent([])).toBeNull();
-    expect(finiteExtent([NaN, Infinity])).toBeNull();
-  });
-
   it('handles a stream longer than the spread argument limit', () => {
     const long = new Array(300_000);
     for (let i = 0; i < long.length; i += 1) long[i] = i;

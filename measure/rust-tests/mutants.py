@@ -12,6 +12,12 @@ result), `run` runs each module's own lib tests once per mutant and records the
 tests that fail.
 
     python3 mutants.py plan  CRATE_DIR OUT.json PER_MODULE SEED module/path ...
+
+With the environment variable COMPARISONS set to N, each chosen function also
+gets up to N faults that negate one `if` comparison in its body (`<` for `>=`,
+`==` for `!=`), written as `if (a < b) != crate::mutant_on(M) {` under the same
+switch.
+
     python3 mutants.py apply CRATE_DIR OUT.json
     python3 mutants.py run   CRATE_DIR OUT.json RESULTS.json
 """
@@ -169,6 +175,22 @@ def sites(path):
     return found
 
 
+CMP = re.compile(r"^(\s*(?:\}\s*else\s+)?if\s+)(?!let\b)(?P<cond>[^{}|&!]*?\S\s(?:<=|>=|==|!=|<|>)\s\S[^{}|&]*?)(\s*\{\s*)$")
+
+
+def comparisons(text, start, end):
+    """Single-line `if` conditions in text[start:end] holding one plain comparison."""
+    found, pos = [], start
+    for line in text[start:end].split("\n"):
+        m = CMP.match(line)
+        ops = re.findall(r" (?:<=|>=|==|!=|<|>) ", m.group("cond")) if m else []
+        cond = m.group("cond") if m else ""
+        if m and len(ops) == 1 and "->" not in cond and "::<" not in cond and "=>" not in cond:
+            found.append({"cond_start": pos + m.start("cond"), "cond_end": pos + m.end("cond"), "cond": cond.strip()})
+        pos += len(line) + 1
+    return found
+
+
 def plan(crate, out, per_module, seed, modules):
     rng = random.Random(int(seed))
     mutants, n = [], 1
@@ -191,9 +213,19 @@ def plan(crate, out, per_module, seed, modules):
         rng.shuffle(candidates)
         chosen = candidates[: int(per_module)]
         for s in chosen:
-            s.update({"id": n, "module": mod.replace("/", "::")})
+            s.update({"id": n, "module": mod.replace("/", "::"), "kind": "constant"})
             n += 1
             mutants.append(s)
+        per_fn = int(os.environ.get("COMPARISONS", "0"))
+        for s in chosen if per_fn else []:
+            text = Path(s["file"]).read_text()
+            sites_ = comparisons(text, s["offset"], match_brace(text, s["offset"]))
+            rng.shuffle(sites_)
+            for c in sites_[:per_fn]:
+                mutants.append(
+                    {**c, "id": n, "module": s["module"], "file": s["file"], "fn": s["fn"], "offset": c["cond_start"], "kind": "comparison", "replacement": f"negate `{c['cond']}`"}
+                )
+                n += 1
         print(f"{mod}: {len(candidates)} eligible, {len(chosen)} chosen", file=sys.stderr)
     Path(out).write_text(json.dumps(mutants, indent=1))
 
@@ -206,6 +238,10 @@ def apply(crate, plan_file):
     for f, ms in by_file.items():
         text = Path(f).read_text()
         for m in sorted(ms, key=lambda m: -m["offset"]):
+            if m.get("kind") == "comparison":
+                cond = text[m["cond_start"] : m["cond_end"]]
+                text = text[: m["cond_start"]] + f"({cond}) != crate::mutant_on({m['id']})" + text[m["cond_end"] :]
+                continue
             o = m["offset"] + 1
             text = text[:o] + f" if crate::mutant_on({m['id']}) {{ {m['replacement']} }}" + text[o:]
         Path(f).write_text(text)

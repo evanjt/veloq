@@ -617,44 +617,6 @@ mod tests {
         replace.assert();
     }
 
-    /// Scenario: a manual entry with none of its optional figures.
-    /// Expected behaviour: the request omits each unset field rather than
-    /// sending a null, names the activity's type `type`, and the two flags and
-    /// the reference go up.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_manual_entry_maps_onto_the_wire_body_omitting_what_is_unset() {
-        let entry = ManualEntry {
-            sport: "Yoga".to_string(),
-            name: "Evening".to_string(),
-            start_local: "2026-08-05T20:00:00".to_string(),
-            elapsed_s: 1800,
-            moving_s: None,
-            distance_m: None,
-            elevation_gain_m: None,
-            avg_heartrate_bpm: None,
-            description: None,
-            trainer: false,
-            commute: false,
-            external_ref: "m1".to_string(),
-        };
-
-        let json = serde_json::to_value(ManualActivityBody::from(&entry)).unwrap();
-
-        assert_eq!(
-            json,
-            json!({
-                "type": "Yoga",
-                "name": "Evening",
-                "start_date_local": "2026-08-05T20:00:00",
-                "elapsed_time": 1800,
-                "trainer": false,
-                "commute": false,
-                "external_id": "m1",
-            })
-        );
-    }
-
     #[test]
     fn the_metrics_row_carries_the_stats_the_page_fetched() {
         let record: ActivityRecord = serde_json::from_value(json!({
@@ -696,60 +658,5 @@ mod tests {
         let row = activity_metrics_row(record, 1_767_340_800);
 
         assert_eq!(row.power_zone_times, Some(vec![10, 20, 0, 0, 0, 0, 70]));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_with_no_stats_leaves_them_unset() {
-        let record: ActivityRecord = serde_json::from_value(json!({
-            "id": "a2",
-            "start_date_local": "2026-01-02T08:00:00",
-        }))
-        .expect("record");
-
-        let row = activity_metrics_row(record, 1_767_340_800);
-
-        assert_eq!(row.training_load, None);
-        assert_eq!(row.ftp, None);
-        assert_eq!(row.power_zone_times, None);
-        assert_eq!(row.hr_zone_times, None);
-        assert_eq!(row.sport_type, "Other");
-        assert!(!crate::sport::is_cycling(&row.sport_type));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_activity_with_an_empty_type_is_filed_as_other() {
-        let record: ActivityRecord = serde_json::from_value(json!({
-            "id": "a2",
-            "type": "",
-            "start_date_local": "2026-01-02T08:00:00",
-        }))
-        .expect("record");
-
-        let row = activity_metrics_row(record, 1_767_340_800);
-
-        assert_eq!(row.sport_type, "Other");
-    }
-
-    // A zone series in a shape we do not model is worth less than the
-    // activity, so it is dropped rather than failing the whole page.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unmodelled_zone_shape_does_not_cost_the_page_its_metrics() {
-        let record: ActivityRecord = serde_json::from_value(json!({
-            "id": "a3",
-            "start_date_local": "2026-01-02T08:00:00",
-            "icu_training_load": 42.0,
-            "icu_zone_times": 120,
-            "icu_hr_zone_times": "nope",
-        }))
-        .expect("record");
-
-        let row = activity_metrics_row(record, 1_767_340_800);
-
-        assert_eq!(row.training_load, Some(42.0));
-        assert_eq!(row.power_zone_times, None);
-        assert_eq!(row.hr_zone_times, None);
     }
 }

@@ -1,0 +1,20 @@
+# bug: a save that takes sensor means from the stored series overwrites a mean the last write stored when its series is gone
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::sections::catalogue_write_peak_tests
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/sections/catalogue.rs b/modules/veloqrs/rust/veloqrs/src/persistence/sections/catalogue.rs
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/sections/catalogue.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/sections/catalogue.rs
+@@ -650,11 +650,11 @@
+                 for &(id, _, _) in chunk {
+                     let per_span = means.get_mut(id).expect("every wanted id has spans");
+                     for (&(start, end), taken) in per_span.iter_mut() {
+-                        if taken.heart_rate.is_none() {
++                        {
+                             taken.heart_rate =
+                                 mean_over_traversal(heart.get(id).map(Vec::as_slice), start, end);
+                         }
+-                        if taken.power.is_none() {
++                        {
+                             taken.power =
+                                 mean_over_traversal(power.get(id).map(Vec::as_slice), start, end);
+                         }

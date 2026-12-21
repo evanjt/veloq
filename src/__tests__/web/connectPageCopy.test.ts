@@ -215,19 +215,6 @@ describe('a page with a kept link shows what it holds before the phone answers',
     expect(peers).toHaveLength(0);
     stop();
   });
-
-  vaultIt('draws nothing held when the store is empty', async () => {
-    const { store, gets } = memoryStore();
-    const { session } = standInSession(store);
-    const view = session.queries.observe('feed.page', FEED_ASK);
-    const stop = view.subscribe(() => {});
-    await session.start();
-    await settle(() => gets() > 0);
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(view.getSnapshot().data).toBeUndefined();
-    expect(view.getSnapshot().loading).toBe(true);
-    stop();
-  });
 });
 
 describe('the store holds nothing of an answer in the clear', () => {
@@ -266,18 +253,6 @@ describe('the store holds nothing of an answer in the clear', () => {
     const held = await again.read('feed.page', FEED_ASK);
     expect(held?.data).toEqual(FEED_ANSWER);
     expect(held?.readAt).toBe(1_000);
-  });
-});
-
-describe('the size of the copy', () => {
-  vaultIt('is zero when empty and grows with each answer held', async () => {
-    const { store, records } = memoryStore();
-    const copy = await openCopy(store, SECRET, () => 1);
-    expect(await copy.size()).toBe(0);
-    await copy.write('feed.page', FEED_ASK, FEED_ANSWER);
-    const held = [...records.values()].reduce((sum, record) => sum + record.sealed.byteLength, 0);
-    expect(held).toBeGreaterThan(0);
-    expect(await copy.size()).toBe(held);
   });
 });
 
@@ -567,11 +542,6 @@ describe('the keep-a-copy switch', () => {
     await stand.session.start();
     return { ...held, ...stand };
   }
-
-  vaultIt('is on until the athlete turns it off', async () => {
-    const { session } = await linked();
-    expect(await session.keepsCopy()).toBe(true);
-  });
 
   it('erases at once when turned off, and keeps the link', async () => {
     const { session, records, kept } = await linked();

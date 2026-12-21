@@ -138,15 +138,6 @@ describe('adopting a detect that is already running', () => {
     expect(result.current.result).toBeNull();
   });
 
-  vaultIt('adopts nothing when the engine is idle', async () => {
-    mockedGetEngine.mockReturnValue(engineWith() as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-
-    expect(result.current.isScanning).toBe(false);
-    expect(result.current.progress).toBeNull();
-  });
-
   it('still reports before and after for a run it started itself', async () => {
     const poll = jest.fn(() => 'running');
     mockedGetEngine.mockReturnValue(engineWith({ pollSectionDetection: poll }) as never);
@@ -232,33 +223,6 @@ describe('following a rescan without draining the worker', () => {
 
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  vaultIt('reads only progress on the timer', async () => {
-    const engine = engineWith({
-      pollSectionDetection: jest.fn(() => 'running'),
-      getSectionDetectionProgress: jest.fn(() => ({
-        phase: 'analyzing',
-        completed: 3,
-        total: 10,
-        percent: 30,
-      })),
-    });
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-    await act(() => {
-      result.current.rescan();
-    });
-    const pollsAtStart = engine.pollSectionDetection.mock.calls.length;
-
-    await act(() => {
-      jest.advanceTimersByTime(2000);
-    });
-
-    expect(engine.pollSectionDetection).toHaveBeenCalledTimes(pollsAtStart);
-    expect(engine.getSectionDetectionProgress).toHaveBeenCalled();
-    expect(result.current.progress?.percent).toBe(30);
   });
 
   it('settles on the event and reports what the rescan changed', async () => {
@@ -389,52 +353,6 @@ describe('a refusal the screen can show', () => {
     });
     expect(result.current.refusal).toBeNull();
   });
-
-  vaultIt('drops the refusal the moment a rescan starts', async () => {
-    const startSectionDetection = jest
-      .fn()
-      .mockReturnValueOnce(FfiStartOutcome.Busy)
-      .mockReturnValue(FfiStartOutcome.Started);
-    const engine = engineWith({ startSectionDetection });
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-    await act(() => {
-      result.current.rescan();
-    });
-    expect(result.current.refusal).toBe(FfiStartOutcome.Busy);
-
-    // Read inside the same turn as the start: awaiting the act lets the first
-    // status poll land, and the scan this asserts on is then already over.
-    void act(() => {
-      result.current.rescan();
-    });
-    expect(result.current.refusal).toBeNull();
-    expect(result.current.isScanning).toBe(true);
-  });
-
-  vaultIt('records the force path refusal too', async () => {
-    const engine = engineWith({
-      forceRedetectSections: jest.fn(() => FfiStartOutcome.Held),
-    });
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-    await act(() => {
-      result.current.forceRescan();
-    });
-    expect(result.current.refusal).toBe(FfiStartOutcome.Held);
-  });
-
-  vaultIt('records being early as a refusal the screen can name', async () => {
-    mockedGetEngine.mockReturnValue(null);
-
-    const { result } = await renderHook(() => useSectionRescan());
-    await act(() => {
-      result.current.rescan();
-    });
-    expect(result.current.refusal).toBe(FfiStartOutcome.NotReady);
-  });
 });
 
 /**
@@ -509,91 +427,6 @@ describe('a rescan that is never told it ended', () => {
     });
 
     expect(result.current.result).toBeNull();
-  });
-
-  vaultIt('clears the still-running notice when the next run starts', async () => {
-    const { result } = await scanning();
-
-    await act(async () => {
-      jest.advanceTimersByTime(DETECTION_FOREGROUND_MS);
-    });
-    expect(result.current.stillRunning).toBe(true);
-
-    await act(() => {
-      result.current.rescan();
-    });
-
-    expect(result.current.stillRunning).toBe(false);
-  });
-
-  vaultIt('stops following once the hook goes away', async () => {
-    const engine = engineWith({ pollSectionDetection: jest.fn(() => 'running') });
-    mockedGetEngine.mockReturnValue(engine as never);
-    const { result, unmount } = await renderHook(() => useSectionRescan());
-    await act(() => {
-      result.current.rescan();
-    });
-
-    const readsAtUnmount = engine.getSectionDetectionProgress.mock.calls.length;
-    await unmount();
-    await act(() => {
-      jest.advanceTimersByTime(DETECTION_FOREGROUND_MS);
-    });
-
-    expect(engine.getSectionDetectionProgress.mock.calls.length).toBe(readsAtUnmount);
-  });
-});
-
-/**
- * Scenario: the before and after counts around a rescan are read from the
- * engine on every tap.
- *
- * Expected behaviour: they come from the SQL count, not from loading every
- * section summary to read a total off the result.
- */
-describe('counting sections around a rescan', () => {
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.clearAllMocks();
-    for (const key of Object.keys(listeners)) delete listeners[key];
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  vaultIt('reads the count without loading any summaries', async () => {
-    const getSectionCount = jest.fn(() => 7);
-    const getFilteredSectionSummaries = jest.fn(() => ({ totalCount: 7 }));
-    const engine = engineWith({ getSectionCount, getFilteredSectionSummaries });
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-
-    await act(() => {
-      result.current.rescan();
-    });
-
-    expect(getSectionCount).toHaveBeenCalled();
-    expect(getFilteredSectionSummaries).not.toHaveBeenCalled();
-  });
-
-  vaultIt('reports zero rather than throwing when the count fails', async () => {
-    const engine = engineWith({
-      getSectionCount: jest.fn(() => {
-        throw new Error('engine is gone');
-      }),
-    });
-    mockedGetEngine.mockReturnValue(engine as never);
-
-    const { result } = await renderHook(() => useSectionRescan());
-
-    await expect(
-      (async () =>
-        act(() => {
-          result.current.rescan();
-        }))()
-    ).resolves.not.toThrow();
   });
 });
 

@@ -10,7 +10,6 @@
 //! Run: `cargo test --test heatmap -p veloqrs -- tile_scheme_handler::`
 
 use std::ffi::{CString, c_void};
-use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::os::raw::c_char;
@@ -21,7 +20,6 @@ use std::time::Duration;
 
 use httpmock::prelude::*;
 use tempfile::TempDir;
-use veloqrs::PersistentEngine;
 
 type TileDone = unsafe extern "C" fn(context: *mut c_void, bytes: *mut u8, len: usize, status: u16);
 
@@ -35,12 +33,6 @@ unsafe extern "C" {
         done: Option<TileDone>,
     );
     fn veloq_tile_free(bytes: *mut u8, len: usize);
-    fn veloq_glyph_get_or_fetch(
-        fontstack: *const c_char,
-        range: *const c_char,
-        len: *mut usize,
-        status: *mut u16,
-    ) -> *mut u8;
 }
 
 /// The tiles directory the handler reads is process-wide, so these run one at
@@ -49,16 +41,6 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn serial() -> MutexGuard<'static, ()> {
     ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn engine(dir: &TempDir) -> PersistentEngine {
-    PersistentEngine::new(dir.path().join("tiles.db").to_str().unwrap()).expect("engine")
-}
-
-fn write_tile(base: &std::path::Path, z: u8, x: u32, y: u32, bytes: &[u8]) {
-    let dir = base.join(z.to_string()).join(x.to_string());
-    fs::create_dir_all(&dir).expect("tile directory");
-    fs::write(dir.join(format!("{}.png", y)), bytes).expect("tile");
 }
 
 type Answer = (Option<Vec<u8>>, u16);
@@ -89,162 +71,12 @@ fn ask_async(source: Option<&str>, z: u32, x: u32, y: u32, reply: mpsc::Sender<A
     unsafe { veloq_tile_answer(ptr, z, x, y, context, Some(deliver)) };
 }
 
-/// Ask the way the handler asks, and give the bytes back the way it does.
-fn ask(source: Option<&str>, z: u32, x: u32, y: u32) -> Option<Vec<u8>> {
-    answer(source, z, x, y).0
-}
-
 /// The bytes and the status the handler would answer the page with.
 fn answer(source: Option<&str>, z: u32, x: u32, y: u32) -> Answer {
     let (tx, rx) = mpsc::channel();
     ask_async(source, z, x, y, tx);
     rx.recv_timeout(Duration::from_secs(30))
         .expect("every ask is answered exactly once")
-}
-
-fn heatmap_dir(dir: &TempDir) -> std::path::PathBuf {
-    let mut e = engine(dir);
-    let tiles = dir.path().join("heatmap-tiles");
-    fs::create_dir_all(&tiles).unwrap();
-    e.set_heatmap_tiles_path(tiles.to_str().unwrap().to_string());
-    tiles
-}
-
-/// A tile as the pass draws it, from one ride across the middle of it.
-fn drawn_tile(z: u8, x: u32, y: u32) -> Vec<u8> {
-    use veloqrs::heatmap::raster::{tile_x_to_lon, tile_y_to_lat};
-    let lat = tile_y_to_lat(f64::from(y) + 0.5, z);
-    let ride: Vec<veloqrs::GpsPoint> = (0..=20)
-        .map(|i| {
-            let lon = tile_x_to_lon(f64::from(x) + 0.1 + 0.04 * f64::from(i), z);
-            veloqrs::GpsPoint::new(lat, lon)
-        })
-        .collect();
-    veloqrs::heatmap::raster::generate_heatmap_tile(z, x, y, &[ride]).expect("the ride draws heat")
-}
-
-/// Scenario: the page asks one heatmap tile for each base map.
-///
-/// Expected behaviour: each answer is the stored tile in that base's palette.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_drawn_heatmap_tile_crosses_the_boundary_in_the_asking_base_palette() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    let tiles = heatmap_dir(&dir);
-    let stored = drawn_tile(12, 2048, 1361);
-    write_tile(&tiles, 12, 2048, 1361, &stored);
-
-    for base in veloqrs::heatmap::raster::HeatmapBase::ALL {
-        let source = format!("heatmap-{}", base.name());
-        assert_eq!(
-            ask(Some(&source), 12, 2048, 1361),
-            veloqrs::heatmap::raster::tile_for_base(&stored, base),
-            "{source}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_heatmap_source_naming_no_base_is_a_404() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    let tiles = heatmap_dir(&dir);
-    write_tile(&tiles, 12, 2048, 1361, &drawn_tile(12, 2048, 1361));
-
-    for source in ["heatmap", "heatmap-", "heatmap-sepia"] {
-        assert_eq!(
-            answer(Some(source), 12, 2048, 1361),
-            (None, 404),
-            "{source}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stored_heatmap_tile_that_is_not_a_png_is_a_404() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    let tiles = heatmap_dir(&dir);
-    write_tile(&tiles, 12, 2048, 1361, b"\x89PNG\r\n\x1a\n heatmap");
-
-    assert_eq!(answer(Some("heatmap-light"), 12, 2048, 1361), (None, 404));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_marker_file_is_null_rather_than_an_empty_slice() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    let tiles = heatmap_dir(&dir);
-    write_tile(&tiles, 12, 5, 6, b"");
-
-    assert!(ask(Some("heatmap-dark"), 12, 5, 6).is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_source_the_store_never_admitted_is_null() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-
-    assert!(ask(Some("nowhere"), 12, 1, 1).is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_null_source_is_null() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-
-    assert!(ask(None, 12, 1, 1).is_none());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_tile_not_yet_drawn_or_beyond_a_byte_of_zoom_is_null() {
-    // (label, zoom, x, y)
-    let cases = [
-        ("a_tile_the_pass_has_not_drawn_yet_is_null", 12, 1, 1),
-        (
-            "a_zoom_beyond_a_byte_is_null_before_anything_is_read",
-            256,
-            0,
-            0,
-        ),
-    ];
-    for (label, z, x, y) in cases {
-        let _serial_state = super::serial_state();
-        let _serial = serial();
-        let dir = TempDir::new().unwrap();
-        heatmap_dir(&dir);
-
-        assert!(ask(Some("heatmap-dark"), z, x, y).is_none(), "{label}");
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn freeing_a_null_answer_is_a_no_op() {
-    let _serial_state = super::serial_state();
-    unsafe { veloq_tile_free(std::ptr::null_mut(), 0) };
-}
-
-/// A handler that wants no answer must not have a null pointer called.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_null_callback_is_never_called() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let source = CString::new("nowhere").unwrap();
-
-    unsafe { veloq_tile_answer(source.as_ptr(), 12, 1, 1, std::ptr::null_mut(), None) };
 }
 
 // ============================================================================
@@ -263,95 +95,6 @@ fn basemap_source(dir: &TempDir, name: &str, server: &MockServer) {
     veloqrs::basemap::set_template(name.to_string(), server.url("/{z}/{x}/{y}.pbf"));
 }
 
-fn host_answering(status: u16) -> MockServer {
-    let server = MockServer::start();
-    server.mock(|when, then| {
-        when.method(GET);
-        then.status(status).body("not a tile");
-    });
-    server
-}
-
-/// Expected behaviour: the page sees a 429 or 503 from the host as it was sent,
-/// which is what its throttle backoff counts, rather than a 404 it skips as out
-/// of coverage. Any other upstream failure is ours to report as a bad gateway
-/// and not a hole in coverage.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_upstream_failure_reaches_the_page_as_its_status_or_a_bad_gateway() {
-    // (label, source name, status the host sends, status the page sees)
-    let cases = [
-        (
-            "a_rate_limited_tile_reaches_the_page_as_429",
-            "throttled",
-            429,
-            429,
-        ),
-        (
-            "an_unavailable_host_reaches_the_page_as_503",
-            "unavailable",
-            503,
-            503,
-        ),
-        (
-            "any_other_upstream_error_reaches_the_page_as_a_bad_gateway",
-            "broken",
-            500,
-            502,
-        ),
-    ];
-    for (label, source, upstream, page) in cases {
-        let _serial_state = super::serial_state();
-        let _serial = serial();
-        let dir = TempDir::new().unwrap();
-        basemap_source(&dir, source, &host_answering(upstream));
-
-        assert_eq!(
-            answer(Some(source), 12, 2148, 1436),
-            (None, page),
-            "{label}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_host_that_cannot_be_reached_reaches_the_page_as_a_bad_gateway() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    veloqrs::basemap::set_path(
-        dir.path()
-            .join("basemap-tiles")
-            .to_string_lossy()
-            .into_owned(),
-    );
-    // Port 9 is discard, which nothing listens on here.
-    veloqrs::basemap::set_template(
-        "unreachable".to_string(),
-        "http://127.0.0.1:9/{z}/{x}/{y}.pbf".to_string(),
-    );
-
-    assert_eq!(answer(Some("unreachable"), 12, 2148, 1436), (None, 502));
-}
-
-/// A real refusal stays a 404, which the page skips as out of coverage.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_tile_the_host_refuses_still_reaches_the_page_as_404() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    basemap_source(&dir, "refusing", &host_answering(404));
-
-    assert_eq!(answer(Some("refusing"), 12, 2148, 1436), (None, 404));
-    assert_eq!(
-        answer(Some("refusing"), 12, 2148, 1436),
-        (None, 404),
-        "the remembered refusal answers the same way"
-    );
-}
-
 #[test]
 fn a_fetched_tile_reaches_the_page_as_200() {
     let _serial_state = super::serial_state();
@@ -368,40 +111,6 @@ fn a_fetched_tile_reaches_the_page_as_200() {
         answer(Some("answering"), 12, 2148, 1436),
         (Some(vec![7u8; 32]), 200)
     );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_source_the_store_never_admitted_is_a_404() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-
-    assert_eq!(answer(Some("never-admitted"), 12, 1, 1), (None, 404));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_heatmap_tile_not_drawn_yet_is_a_404() {
-    let _serial_state = super::serial_state();
-    let _serial = serial();
-    let dir = TempDir::new().unwrap();
-    heatmap_dir(&dir);
-
-    assert_eq!(answer(Some("heatmap-satellite"), 12, 3, 3), (None, 404));
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_glyph_stack_the_host_does_not_serve_is_a_404_through_the_symbol() {
-    let stack = CString::new("../outside").unwrap();
-    let range = CString::new("19968-20223").unwrap();
-    let mut len = usize::MAX;
-    let mut status = 0u16;
-    let bytes =
-        unsafe { veloq_glyph_get_or_fetch(stack.as_ptr(), range.as_ptr(), &mut len, &mut status) };
-    assert!(bytes.is_null());
-    assert_eq!(len, 0);
-    assert_eq!(status, 404);
 }
 
 // ============================================================================

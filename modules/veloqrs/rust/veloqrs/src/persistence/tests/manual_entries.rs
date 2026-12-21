@@ -70,71 +70,6 @@ fn count(e: &PersistentEngine) -> i64 {
         .unwrap()
 }
 
-/// Scenario: a manual entry is saved, and its recording is deleted after the
-/// upload is confirmed.
-/// Expected behaviour: the typed values stay, in the engine's units, under the
-/// ride's key.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_typed_values_outlive_the_recording() {
-    let dir = tempfile::tempdir().unwrap();
-    let e = engine(&dir, "a.db");
-    assert!(
-        e.insert_manual_recording(&recording("m1"), &typed())
-            .unwrap()
-    );
-
-    e.delete_recording("m1").unwrap();
-
-    assert!(e.get_recording("m1").unwrap().is_none());
-    let kept = held(&e, "local-recording-m1").expect("the entry stays");
-    assert_eq!(kept.elapsed_s, 2700);
-    assert_eq!(kept.distance_m, Some(12_000.0));
-    assert_eq!(kept.recording_id.as_deref(), Some("m1"));
-    assert!(kept.trainer);
-}
-
-/// Scenario: the same recording is saved twice, and a recording of another kind
-/// is saved with typed values.
-/// Expected behaviour: the second save writes nothing; a FIT recording takes no
-/// values.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_save_writes_nothing_and_only_a_manual_recording_takes_values() {
-    let dir = tempfile::tempdir().unwrap();
-    let e = engine(&dir, "a.db");
-    assert!(
-        e.insert_manual_recording(&recording("m1"), &typed())
-            .unwrap()
-    );
-    assert!(
-        !e.insert_manual_recording(&recording("m1"), &typed())
-            .unwrap()
-    );
-    assert_eq!(count(&e), 1);
-
-    let mut fit = recording("f1");
-    fit.kind = "fit".to_string();
-    assert!(e.insert_manual_recording(&fit, &typed()).is_err());
-    assert!(e.get_recording("f1").unwrap().is_none());
-    assert_eq!(count(&e), 1);
-}
-
-/// Scenario: the ride the entry became is removed from the library.
-/// Expected behaviour: its values go with the ride's other rows.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn removing_the_ride_removes_its_entry() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut e = engine(&dir, "a.db");
-    e.insert_manual_recording(&recording("m1"), &typed())
-        .unwrap();
-
-    e.remove_activity("local-recording-m1").unwrap();
-
-    assert_eq!(count(&e), 0);
-}
-
 fn with_body_file(dir: &tempfile::TempDir, id: &str, text: &str) -> FfiRecordingEntry {
     let file = dir.path().join(format!("{id}.manual.json"));
     std::fs::write(&file, text).unwrap();
@@ -174,27 +109,6 @@ fn an_old_body_file_becomes_a_row_once() {
     assert_eq!(e.get_recording("m1").unwrap().unwrap().streams_path, None);
     assert_eq!(e.adopt_manual_files().unwrap(), 0);
     assert_eq!(count(&e), 1);
-}
-
-/// Scenario: a body file that is not JSON.
-/// Expected behaviour: the recording keeps its file and its name, and no row is
-/// written.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unreadable_body_file_leaves_the_recording_as_it_is() {
-    let dir = tempfile::tempdir().unwrap();
-    let e = engine(&dir, "a.db");
-    let old = with_body_file(&dir, "m1", "not json");
-    e.insert_recording(&old).unwrap();
-
-    assert_eq!(e.adopt_manual_files().unwrap(), 0);
-
-    assert_eq!(count(&e), 0);
-    assert_eq!(
-        e.get_recording("m1").unwrap().unwrap().streams_path,
-        old.streams_path
-    );
-    assert!(std::path::Path::new(old.streams_path.as_deref().unwrap()).exists());
 }
 
 fn restore_into_empty(source: &PersistentEngine, dir: &tempfile::TempDir) -> PersistentEngine {

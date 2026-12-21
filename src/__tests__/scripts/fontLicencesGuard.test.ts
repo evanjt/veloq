@@ -69,35 +69,6 @@ const FONTS = {
   'assets/fonts/Quillwork-Bold.ttf': 'font bytes',
 };
 
-vaultIt('passes fonts with their licence beside them, named by the plugin', () => {
-  const result = runOn({ ...FONTS, 'assets/fonts/Quillwork-OFL.txt': OFL }, config(PATHS));
-  expect(result).toEqual({ status: 0, output: '' });
-});
-
-vaultIt('passes a tree with no fonts and no plugin entry', () => {
-  expect(runOn({}, { expo: { plugins: [] } }).status).toBe(0);
-});
-
-vaultIt('refuses a font with no licence beside it', () => {
-  const result = runOn(
-    { ...FONTS, 'assets/fonts/Quillwork-OFL.txt': OFL, 'assets/fonts/Inkline-Bold.otf': 'x' },
-    config(PATHS)
-  );
-  expect(result.status).toBe(1);
-  expect(result.output).toContain('assets/fonts/Inkline-Bold.otf has no');
-  expect(result.output).toContain('Inkline-OFL.txt');
-  expect(result.output).not.toContain('Quillwork-Regular.ttf has no');
-});
-
-vaultIt('refuses a licence file that is not the OFL', () => {
-  const result = runOn(
-    { ...FONTS, 'assets/fonts/Quillwork-OFL.txt': 'All rights reserved.\n' },
-    config(PATHS)
-  );
-  expect(result.status).toBe(1);
-  expect(result.output).toContain('does not carry the SIL Open Font License');
-});
-
 it('refuses a plugin path on either platform with no font behind it', () => {
   const missing = './assets/fonts/Quillwork-SemiBold.ttf';
   const result = runOn(

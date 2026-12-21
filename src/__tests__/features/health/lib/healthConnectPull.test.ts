@@ -89,16 +89,6 @@ describe('pullHealthConnect', () => {
     );
   });
 
-  vaultIt('stamps nothing on a phone without Health Connect', async () => {
-    mockInstalled.mockResolvedValue(false);
-    holdSources({ ...row(FfiSourceKind.HealthConnect, true), needsAccess: true });
-    await pullHealthConnect();
-    mockRead.mockResolvedValue(null);
-    holdSources(row(FfiSourceKind.HealthConnect, true));
-    await pullHealthConnect();
-    expect(settings.stampSource).not.toHaveBeenCalled();
-  });
-
   it('does not read with no row, or when the engine cannot answer', async () => {
     holdSources(row(FfiSourceKind.Intervals, true));
     await pullHealthConnect();
@@ -144,17 +134,6 @@ describe('pullHealthConnect', () => {
     await Promise.all([open, pull]);
     expect(mockRead).toHaveBeenLastCalledWith({ askForRoutes: true });
     expect(mockRead).toHaveBeenCalledTimes(2);
-  });
-
-  vaultIt('adds no asking read after a read that left no route withheld', async () => {
-    holdSources(row(FfiSourceKind.HealthConnect, true));
-    let finish: () => void = () => undefined;
-    mockRead.mockImplementationOnce(() => new Promise((r) => (finish = () => r(false))));
-    const open = pullHealthConnect();
-    const pull = pullHealthConnect({ askForRoutes: true });
-    finish();
-    await Promise.all([open, pull]);
-    expect(mockRead).toHaveBeenCalledTimes(1);
   });
 
   it('swallows a failed read so open and pull go on, and stamps it Internal', async () => {

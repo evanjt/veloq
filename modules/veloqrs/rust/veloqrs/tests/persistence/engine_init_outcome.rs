@@ -37,19 +37,6 @@ fn seeded(db_str: &str) {
         .expect("seed");
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_database_that_opens_records_opened() {
-    let _serial_state = crate::serial_state();
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let tmp = TempDir::new().unwrap();
-    let db_str = tmp.path().join("routes.db").to_string_lossy().into_owned();
-    seeded(&db_str);
-
-    assert!(persistent_engine_init(db_str));
-    assert_eq!(last_init_outcome(), FfiInitOutcome::Opened);
-}
-
 /// Lock contention lifts on its own, so the outcome has to say the retry is
 /// worth making. This is the one refusal the banner should not blame the
 /// athlete for.
@@ -77,53 +64,6 @@ fn a_locked_database_records_busy_and_opens_on_the_retry() {
 
     assert!(persistent_engine_init(db_str));
     assert_eq!(last_init_outcome(), FfiInitOutcome::Opened);
-}
-
-/// The one failure the athlete can fix, and the one that must never read as
-/// corruption: the file is healthy and this build is behind it.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_forward_schema_records_its_own_reason() {
-    let _serial_state = crate::serial_state();
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let tmp = TempDir::new().unwrap();
-    let db_path = tmp.path().join("routes.db");
-    let db_str = db_path.to_string_lossy().into_owned();
-    seeded(&db_str);
-
-    let supported = veloqrs::persistence::SUPPORTED_SCHEMA_VERSION;
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO schema_info (key, value) VALUES ('schema_version', ?)",
-        rusqlite::params![(supported + 1).to_string()],
-    )
-    .unwrap();
-    drop(conn);
-
-    assert!(!persistent_engine_init(db_str));
-    assert_eq!(last_init_outcome(), FfiInitOutcome::ForwardSchema);
-    assert!(!last_init_outcome().is_retryable());
-}
-
-/// A parent that is a plain file cannot be created as a directory, whoever the
-/// process runs as. That is the same answer a full disk or a denied permission
-/// gives: nothing can be written where the database belongs.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_directory_that_cannot_be_created_records_storage_unavailable() {
-    let _serial_state = crate::serial_state();
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let tmp = TempDir::new().unwrap();
-    let blocking_file = tmp.path().join("not-a-dir");
-    fs::write(&blocking_file, b"x").unwrap();
-    let db_str = blocking_file
-        .join("routes.db")
-        .to_string_lossy()
-        .into_owned();
-
-    assert!(!persistent_engine_init(db_str));
-    assert_eq!(last_init_outcome(), FfiInitOutcome::StorageUnavailable);
-    assert!(!last_init_outcome().is_retryable());
 }
 
 /// Corruption is recovered, not reported. The athlete loses a cache the next

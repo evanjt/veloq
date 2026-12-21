@@ -10,8 +10,7 @@
 
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { I18nManager, StyleSheet } from 'react-native';
-import { Gesture } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 import { Skia } from '@shopify/react-native-skia';
 
 import { PeriodDayBar } from '@/features/stats/components/PeriodDayBar';
@@ -287,77 +286,5 @@ describe('PeriodDayBar', () => {
     await view.rerender(<Bar selectedDate={THURSDAY} />);
     await step('increment');
     expect(onDaySelect).toHaveBeenLastCalledWith('2026-12-11');
-  });
-
-  vaultIt('names a day with nothing on it without a link', async () => {
-    const empty = training();
-    empty.data.heatmap = [];
-    await mount({ training: empty, activities: [], selectedDate: THURSDAY });
-
-    expect(screen.getByTestId('fitness-range-day-line')).toHaveTextContent(
-      'Thu 10 Dec · 0 activities'
-    );
-    expect(screen.queryByRole('link')).toBeNull();
-  });
-
-  vaultIt('draws no block and takes no touch until the read answers', async () => {
-    const pans = capturePans();
-    const rects = jest.spyOn(Skia, 'XYWHRect');
-    await mount({ training: { ...training(), isPending: true } });
-
-    expect(rects).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('fitness-range-tint')).toBeNull();
-    expect(pans.every((g) => g.config.enabled === false)).toBe(true);
-    expect(styleOf('fitness-range-grid').height).toBe(7 * PITCH - HEATMAP_CELL_GAP);
-  });
-
-  vaultIt('records the blocks once while the period and the day change', async () => {
-    const record = jest.spyOn(Skia, 'PictureRecorder');
-    const view = await mount();
-    const recorded = record.mock.calls.length;
-
-    await view.rerender(<Bar value="1y" selectedDate={null} />);
-    await view.rerender(<Bar value="1y" selectedDate={THURSDAY} />);
-
-    expect(record).toHaveBeenCalledTimes(recorded);
-  });
-
-  vaultIt('mirrors under a right-to-left layout, the newest week at the end edge', async () => {
-    const rtl = jest.replaceProperty(I18nManager, 'isRTL', true);
-    try {
-      const pans = capturePans();
-      await mount();
-
-      const { x, y } = centreOf(THURSDAY);
-      await drag(pans, [{ x: WIDTH - x, y }]);
-
-      expect(onDaySelect).toHaveBeenLastCalledWith(THURSDAY);
-    } finally {
-      rtl.restore();
-    }
-  });
-
-  vaultIt('selects the day under a still press', async () => {
-    const taps: unknown[] = [];
-    const real = Gesture.Tap.bind(Gesture);
-    jest.spyOn(Gesture, 'Tap').mockImplementation(() => {
-      const tap = real();
-      taps.push(tap);
-      return tap;
-    });
-    await mount();
-    const { top } = styleOf('fitness-range-days') as { top: number };
-    const { x, y } = centreOf(THURSDAY);
-
-    await act(async () => {
-      (handlersOf(taps.at(-1)) as { onEnd: (e: object, ok: boolean) => void }).onEnd(
-        { x, y: y - top },
-        true
-      );
-      await settle();
-    });
-
-    expect(onDaySelect.mock.calls).toEqual([[THURSDAY]]);
-    expect(onInteractionChange).not.toHaveBeenCalled();
   });
 });

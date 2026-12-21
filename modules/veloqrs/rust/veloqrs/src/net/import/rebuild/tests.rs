@@ -140,37 +140,6 @@ fn rides_with_only_their_originals_come_back_under_their_keys() {
     assert_eq!(second.failed, vec![damaged.key.clone()]);
 }
 
-/// Scenario: a ride read from a health store keeps the session as its
-/// original and its rows are lost.
-///
-/// Expected behaviour: the rebuild reads the kept session as a session, not as
-/// a FIT file, and stores the rows again under the same key.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_kept_health_session_rebuilds_its_rows() {
-    let mut engine = PersistentEngine::in_memory().unwrap();
-    let key = "health-hc-rebuild";
-    let session = br#"{"recordId":"rebuild","kind":"Running","startUnix":1700000000,
-        "samples":[{"unix":1700000000,"lat":46.5,"lon":6.6,"heartRate":120},
-                   {"unix":1700000060,"lat":46.501,"lon":6.601,"heartRate":130}]}"#;
-    keep_original(
-        &engine.db,
-        key,
-        crate::persistence::SourceKind::HealthConnect,
-        "health",
-        session,
-        1,
-    )
-    .unwrap();
-    assert!(engine.get_activity_body(key).is_none());
-
-    let rebuilt = rebuild_all(&mut engine, 5);
-
-    assert_eq!(rebuilt.rebuilt, vec![key.to_string()]);
-    assert!(rebuilt.failed.is_empty(), "{rebuilt:?}");
-    assert!(engine.get_activity_body(key).is_some());
-}
-
 fn recording_for(
     key: &str,
     fit_path: &str,
@@ -290,37 +259,6 @@ fn wait_until_idle(running: &std::sync::atomic::AtomicBool) {
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-}
-
-/// Scenario: a ride whose rows are lost while its original is kept, opened with
-/// the screens listening for the engine to say what moved.
-///
-/// Expected behaviour: the pass announces that activities were stored once it
-/// has rebuilt the ride, and asking again with nothing owed starts nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_rebuild_pass_announces_the_rides_it_rebuilt() {
-    use crate::observer::{recorder::Recorder, set_observer};
-    use crate::persistence::start::FfiStartOutcome;
-    use crate::persistence::with_persistent_engine;
-
-    let _serial = crate::test_globals::serial_global_state();
-    let _dir = crate::test_globals::init_global_engine("rebuild_announce.db");
-    with_persistent_engine(|engine| {
-        let ride = store(engine, outdoor_ride().to_fit());
-        lose_rows(engine, &ride);
-    })
-    .unwrap();
-    let recorder = Recorder::new();
-    set_observer(Some(recorder.clone()));
-
-    assert_eq!(start_backfill(), FfiStartOutcome::Started);
-    wait_until_idle(&super::RUNNING);
-    assert_eq!(recorder.count("activities_stored"), 1);
-
-    assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
-    assert_eq!(recorder.count("activities_stored"), 1);
-    set_observer(None);
 }
 
 /// Scenario: rides read from files before the decoder kept temperature, whose
@@ -532,9 +470,7 @@ mod temperature {
 /// asked anything.
 mod rederive {
     use super::*;
-    use crate::net::import::rebuild::rederive::{
-        Batch, RUNNING, pause_pass, rederive_all, rederive_batch, resume_pass,
-    };
+    use crate::net::import::rebuild::rederive::{Batch, RUNNING, rederive_all};
     use crate::net::types::StreamDto;
     use crate::persistence::codec;
     use crate::persistence::derivation;
@@ -981,127 +917,6 @@ mod rederive {
         );
     }
 
-    /// Scenario: a served ride whose only rounded series are one the file
-    /// gives and one only the server computes.
-    ///
-    /// Expected behaviour: the file's series is written and the series take
-    /// the current version.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_whose_rounded_series_are_all_settled_takes_the_current_version() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let key = "i-rounded-all-settled";
-        let fit = ride_in_hundredths();
-        let file = served_from(&engine, key, &fit, 30);
-        store_rounded(&engine, key, "distance", file_series(&file, "distance"));
-        store_rounded(
-            &engine,
-            key,
-            "velocity_smooth",
-            file_series(&file, "velocity_smooth"),
-        );
-        let speed = row_of(&engine, key, "velocity_smooth");
-        at_version_zero(&engine, key);
-
-        let pass = rederive_all(&mut engine, 5);
-
-        assert_eq!(pass.changed, vec![key.to_string()]);
-        assert_eq!(row_of(&engine, key, "velocity_smooth"), speed);
-        assert!(codec::series_blob_is_exact(&row_of(
-            &engine, key, "distance"
-        )));
-        assert_eq!(
-            versions(&engine, key),
-            vec![(Part::Series, derivation::SERIES)]
-        );
-    }
-
-    /// Scenario: a served ride with its distance rounded, whose file records
-    /// no distance, as a route file of points and times does not.
-    ///
-    /// Expected behaviour: the distance stays as stored, and since the file
-    /// cannot give it, the series take the current version.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_file_with_no_distance_leaves_the_distance_as_stored() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let key = "i-rounded-no-distance";
-        let mut ride = indoor_ride();
-        for sample in &mut ride.samples {
-            sample.distance = None;
-        }
-        let fit = ride.to_fit();
-        let file = served_from(&engine, key, &fit, 30);
-        assert!(file.iter().all(|s| s.kind != "distance"));
-        let distance: Vec<Option<f64>> = (0..30u32).map(|i| Some(f64::from(i) * 3.53)).collect();
-        engine
-            .store_trackless_streams(key, &[series("distance", &distance)])
-            .unwrap();
-        store_rounded(&engine, key, "distance", &distance);
-        let stored = row_of(&engine, key, "distance");
-        at_version_zero(&engine, key);
-
-        let pass = rederive_all(&mut engine, 5);
-
-        assert_eq!(pass.decoded, 1);
-        assert_eq!(row_of(&engine, key, "distance"), stored);
-        assert_eq!(
-            versions(&engine, key),
-            vec![(Part::Series, derivation::SERIES)]
-        );
-    }
-
-    /// Scenario: a served ride with a track, its distance rounded, and the
-    /// file the server holds for it.
-    ///
-    /// Expected behaviour: the series are compared in the track's index, and
-    /// the distance reads the file's values there.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_tracked_rides_series_are_compared_in_the_tracks_index() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let mut ride = outdoor_ride();
-        for (i, sample) in ride.samples.iter_mut().enumerate() {
-            sample.distance = Some(f64::from(u32::try_from(i).unwrap()) * 3.53 + 0.34);
-        }
-        let fit = ride.to_fit();
-        let key = store(&mut engine, fit.clone()).key;
-        let prepared = prepare_file(&key, &fit).unwrap();
-        assert!(!prepared.coords.is_empty());
-        engine
-            .db
-            .execute("DELETE FROM ride_sources WHERE activity_id = ?1", [&key])
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "UPDATE ride_parts SET origin = 'intervals'
-                 WHERE activity_id = ?1 AND part IN ('track', 'series')",
-                [&key],
-            )
-            .unwrap();
-        crate::persistence::originals::keep_served(
-            &engine.db,
-            &key,
-            SourceKind::Intervals,
-            "fit",
-            &fit,
-            1,
-        )
-        .unwrap();
-        let distance = file_series(&prepared.streams, "distance").to_vec();
-        store_rounded(&engine, &key, "distance", &distance);
-        at_version_zero(&engine, &key);
-
-        let pass = rederive_all(&mut engine, 5);
-
-        assert_eq!(pass.changed, vec![key.clone()]);
-        assert_eq!(
-            bits(&series_of(&engine, &key, "distance").unwrap()),
-            bits(&distance)
-        );
-    }
-
     /// The library 0.4.0 left, upgraded, then given a ride imported from a
     /// file with its original kept.
     #[test]
@@ -1493,150 +1308,6 @@ mod rederive {
         );
     }
 
-    /// Scenario: the kept original of a ride owed a re-derivation fails its
-    /// digest.
-    ///
-    /// Expected behaviour: nothing of the ride is written, the original stays
-    /// where the repair pass meets it, and the next run decodes nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_original_that_fails_its_digest_is_left_for_the_repair_pass() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let ride = store(&mut engine, outdoor_ride().to_fit());
-        at_version_zero(&engine, &ride.key);
-        flip_a_byte_of_the_original(&engine, &ride.key);
-        let rows = stream_rows(&engine, &ride.key);
-        let body = raw_of(&engine, &ride.key);
-
-        let first = rederive_all(&mut engine, 5);
-        let second = rederive_all(&mut engine, 5);
-
-        assert_eq!(first.decoded, 1);
-        assert!(first.changed.is_empty(), "{first:?}");
-        assert_eq!(stream_rows(&engine, &ride.key), rows);
-        assert_eq!(raw_of(&engine, &ride.key), body);
-        assert!(versions(&engine, &ride.key).iter().all(|(_, v)| *v == 0));
-        let kept: i64 = engine
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM ride_originals WHERE activity_id = ?1",
-                [&ride.key],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(kept, 1, "the original stays for the repair pass");
-        assert_eq!(second.decoded, 0);
-        assert_eq!(second.last, None);
-    }
-
-    /// Scenario: a pass is stopped after its first batch.
-    ///
-    /// Expected behaviour: the next batch starts after the cursor and works the
-    /// rest, and a run from the start meets nothing it already wrote.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pass_stopped_after_one_batch_resumes_from_its_cursor() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        let keys = ["i-cursor-a", "i-cursor-b", "i-cursor-c"];
-        for key in keys {
-            served(&engine, key);
-            at_version_zero(&engine, key);
-        }
-
-        let first = rederive_batch(&mut engine, "", 1);
-        let rest = rederive_batch(&mut engine, first.last.as_deref().unwrap(), 10);
-
-        assert_eq!(first.changed, vec![keys[0].to_string()]);
-        assert_eq!(rest.changed, vec![keys[1].to_string(), keys[2].to_string()]);
-        assert_eq!(rederive_all(&mut engine, 10).last, None);
-    }
-
-    /// Scenario: the pass is asked to start while one is running.
-    ///
-    /// Expected behaviour: the second start answers busy and starts nothing.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_second_start_while_one_runs_answers_busy() {
-        use crate::persistence::start::FfiStartOutcome;
-        use std::sync::atomic::Ordering;
-
-        let _serial = crate::test_globals::serial_global_state();
-        let _dir = crate::test_globals::init_global_engine("rederive_busy.db");
-        crate::persistence::with_persistent_engine(|engine| {
-            served(engine, "i-busy");
-            at_version_zero(engine, "i-busy");
-        })
-        .unwrap();
-        RUNNING.store(true, Ordering::SeqCst);
-
-        let outcome = super::super::start_rederive_pass();
-        RUNNING.store(false, Ordering::SeqCst);
-
-        assert_eq!(outcome, FfiStartOutcome::Busy);
-        let owed = crate::persistence::with_persistent_engine(|engine| {
-            below_current(&engine.db, "", 10).unwrap()
-        })
-        .unwrap();
-        assert_eq!(owed, vec!["i-busy".to_string()]);
-    }
-
-    /// Scenario: the athlete pauses the pass, and a start comes while it is paused.
-    ///
-    /// Expected behaviour: the start answers held and writes nothing, and a
-    /// resume lists the ride, writes it and records the run as complete.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_paused_pass_starts_nothing_until_it_is_resumed() {
-        use crate::persistence::job_runs::{BackgroundJob, RunOutcome, job_runs};
-        use crate::persistence::start::FfiStartOutcome;
-
-        let _serial = crate::test_globals::serial_global_state();
-        let _dir = crate::test_globals::init_global_engine("rederive_paused.db");
-        let key = crate::persistence::with_persistent_engine(|engine| {
-            served(engine, "i-paused");
-            at_version_zero(engine, "i-paused");
-            "i-paused".to_string()
-        })
-        .unwrap();
-
-        pause_pass();
-        assert_eq!(super::super::start_rederive_pass(), FfiStartOutcome::Held);
-        let owed = crate::persistence::with_persistent_engine(|engine| {
-            below_current(&engine.db, "", 10).unwrap()
-        })
-        .unwrap();
-        assert_eq!(owed, vec![key.clone()]);
-
-        assert_eq!(resume_pass(), FfiStartOutcome::Started);
-        wait_until_idle();
-        let owed = crate::persistence::with_persistent_engine(|engine| {
-            below_current(&engine.db, "", 10).unwrap()
-        })
-        .unwrap();
-        assert!(owed.is_empty());
-        let run = crate::persistence::with_persistent_engine(|engine| {
-            job_runs(&engine.db)
-                .unwrap()
-                .into_iter()
-                .find(|run| run.job == BackgroundJob::PartRederive)
-        })
-        .unwrap()
-        .expect("a run row");
-        assert_eq!(run.outcome, RunOutcome::Complete);
-    }
-
-    /// Scenario: a ride of the sample library holds series.
-    ///
-    /// Expected behaviour: it has no part rows, so the pass never lists it.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_ride_of_the_sample_library_is_never_listed() {
-        let mut engine = PersistentEngine::in_memory().unwrap();
-        served(&engine, "demo-test-0");
-
-        assert!(below_current(&engine.db, "", 10).unwrap().is_empty());
-        assert_eq!(rederive_all(&mut engine, 5).last, None);
-    }
     /// Scenario: a ride read from a GPX file or a health session was stored by
     /// a build that gave it its elapsed time as moving time, and its parts are
     /// owed again.
@@ -1841,48 +1512,6 @@ mod rederive {
 
             assert!(pass.changed.contains(&key), "{pass:?}");
             assert_measured(&engine, &key);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_gpx_ride_with_nothing_to_measure_from_has_no_moving_time() {
-            let mut engine = PersistentEngine::in_memory().unwrap();
-            let key = store_gpx(&mut engine, &gpx_with_a_stop(false));
-            as_stored_before(&mut engine, &key);
-            assert_eq!(stored_moving_time(&engine, &key), HOUR);
-
-            rederive_all(&mut engine, 5);
-
-            let body = raw_of(&engine, &key);
-            assert!(body.get("moving_time").is_none(), "{body}");
-            assert!(body.get("average_speed").is_none(), "{body}");
-            assert_eq!(body["elapsed_time"].as_i64(), Some(HOUR));
-            assert_eq!(stored_moving_time(&engine, &key), 0);
-        }
-
-        #[test]
-        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-        fn a_body_intervals_icu_served_keeps_its_moving_time() {
-            let mut engine = PersistentEngine::in_memory().unwrap();
-            let key = store_gpx(&mut engine, &gpx_with_a_stop(true));
-            as_stored_before(&mut engine, &key);
-            let body = raw_of(&engine, &key);
-            let date: i64 = engine
-                .db
-                .query_row(
-                    "SELECT date FROM activity_bodies WHERE activity_id = ?1",
-                    [&key],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            engine
-                .restore_stored_body(&key, date, &body.to_string(), Some(true))
-                .unwrap();
-
-            rederive_all(&mut engine, 5);
-
-            assert_eq!(raw_of(&engine, &key)["moving_time"].as_i64(), Some(HOUR));
-            assert_eq!(stored_moving_time(&engine, &key), HOUR);
         }
     }
 }

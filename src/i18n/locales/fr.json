@@ -6027,7 +6027,9 @@
         "planNotDone": "Un plan ne contient rien de réalisé, ce n’est donc pas une séance réalisée.",
         "activityFile": "Ce fichier est une activité enregistrée, pas un entraînement. Importez-le comme activité.",
         "unmatchedNames": "Aucun exercice ne correspond à : {{names}}. Importez ce fichier sur le téléphone pour les choisir."
-      }
+      },
+      "wellnessDays": "Jours de bien-être : {{count}}",
+      "wellnessDaysAdded": "Jours de bien-être ajoutés : {{count}}"
     },
     "export": {
       "title": "Exporter la bibliothèque",
@@ -8194,7 +8196,11 @@
     "resultNothingAdded": "Rien n'a été ajouté",
     "resultFeed": "Les voir dans le fil",
     "copyFailures": "Copier les échecs",
-    "noReason": "Aucune raison enregistrée"
+    "noReason": "Aucune raison enregistrée",
+    "wellnessDays_one": "Bien-être sur {{count}} jour",
+    "wellnessDays_other": "Bien-être sur {{count}} jours",
+    "resultWellnessDays_one": "Bien-être ajouté sur {{count}} jour",
+    "resultWellnessDays_other": "Bien-être ajouté sur {{count}} jours"
   },
   "filesSource": {
     "authLabel": "Fichiers seulement",

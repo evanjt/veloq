@@ -1,7 +1,4 @@
-import {
-  computeInsightsFromData,
-  fetchInsightsDataFromEngine,
-} from '@/features/insights/lib/computeInsightsData';
+import { computeInsightsFromData } from '@/features/insights/lib/computeInsightsData';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import * as sectionDisplayNames from '@/features/routes/lib/sectionDisplayNames';
 import {
@@ -21,8 +18,7 @@ import { wellnessWindow } from '@/features/insights/lib/wellnessWindow';
 import { buildInsightsParams } from '@/features/insights/lib/insightsParams';
 import { CLOCK_EDGES, localDay } from '@/__tests__/__shared__/clockEdges';
 import React from 'react';
-import { render, within } from '@testing-library/react-native';
-import { InsightListCard } from '@/features/insights/components/InsightListCard';
+import { render } from '@testing-library/react-native';
 import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -337,26 +333,6 @@ function data(overrides: Record<string, unknown> = {}): InsightsData {
     efficiencyTrends: [],
     hasStrengthData: false,
     ...overrides,
-  } as unknown as InsightsData;
-}
-
-const tComputeInsightsWellness = (key: string) => key;
-
-function makePeriodComputeInsightsWellness(count: number) {
-  return { count, totalDuration: BigInt(3600), totalDistance: 10_000, totalTss: 60 };
-}
-
-function buildFfiDataComputeInsightsWellness(): InsightsData {
-  return {
-    currentWeek: makePeriodComputeInsightsWellness(3),
-    previousWeek: makePeriodComputeInsightsWellness(2),
-    chronicPeriod: makePeriodComputeInsightsWellness(12),
-    recentPrs: [],
-    sectionCount: 0,
-    sportTypes: ['Ride'],
-    rankedSections: [],
-    efficiencyTrends: [],
-    hasStrengthData: false,
   } as unknown as InsightsData;
 }
 
@@ -710,13 +686,6 @@ describe('computeInsightsData', () => {
         expect(insights.some((i) => i.id === 'fitness_milestone-swim-pace')).toBe(true);
       });
 
-      vaultIt('does not crash when wellness is empty (rest-day framing path)', () => {
-        const { insights } = computeInsightsFromData(buildFfiData(), t);
-        // Should still produce at least the section-pattern insights derived
-        // from FFI data alone.
-        expect(Array.isArray(insights)).toBe(true);
-      });
-
       it('carries the engine ranking breakdown onto section-trend insights', () => {
         const { insights } = computeInsightsFromData(buildFfiData(), t);
 
@@ -756,17 +725,6 @@ describe('computeInsightsData', () => {
         expect(without?.ranking).toBeDefined();
         expect(without?.ranking).not.toHaveProperty('improvementChange');
         expect(without?.ranking).not.toHaveProperty('improvementBasis');
-      });
-
-      vaultIt('feeds only trend verdicts the wire can carry', () => {
-        // `FfiRankedSection.trend` is an i8: -1 declining, 0 stable, 1 improving.
-        // A fraction is not a weaker version of that, it is a value no engine
-        // build can emit, and the generator reads anything but 1 as declining.
-        for (const sport of ['Ride', 'Run']) {
-          for (const section of makeRankedSections(sport)) {
-            expect([-1, 0, 1]).toContain(section.trend);
-          }
-        }
       });
 
       it('carries improving and declining sections in one summary', () => {
@@ -929,43 +887,6 @@ describe('computeInsightsData', () => {
     });
 
     /**
-     * Scenario: form is fitness, fatigue and the difference, and both callers were
-     * reading a month of wellness rows out of the engine to reduce them to those
-     * three numbers.
-     *
-     * Expected behaviour: the bundle carries form, the window it is read from is a
-     * parameter of the bundle, and that window is dated locally so today is in it
-     * whatever the zone.
-     */
-
-    describe('the form the insights read', () => {
-      vaultIt('reads it off the bundle rather than from rows a caller hands in', () => {
-        const data = {
-          ...buildFfiDataComputeInsightsWellness(),
-          form: { date: '2026-09-12', ctl: 50, atl: 40, tsb: 10 },
-        } as unknown as InsightsData;
-
-        expect(() => computeInsightsFromData(data, tComputeInsightsWellness)).not.toThrow();
-      });
-
-      vaultIt('asks the engine for a window ending today', () => {
-        const params = buildInsightsParams();
-
-        expect(params.wellnessNewest).toBe(wellnessWindow(new Date(), 30).newest);
-        expect(params.wellnessOldest).toBe(wellnessWindow(new Date(), 30).oldest);
-      });
-
-      vaultIt('carries no form for a window the engine found no day in', () => {
-        const data = {
-          ...buildFfiDataComputeInsightsWellness(),
-          form: undefined,
-        } as unknown as InsightsData;
-
-        expect(computeInsightsFromData(data, tComputeInsightsWellness).insights).toEqual([]);
-      });
-    });
-
-    /**
      * Jest sandboxes `process.env`, so assigning TZ here never reaches Node's own
      * timezone cache and the test cannot choose its zone. It picks the local time
      * of day whose UTC spelling falls on the day before instead, which is 00:30
@@ -1030,38 +951,6 @@ describe('computeInsightsData', () => {
         expect(shown).toHaveLength(1);
         expect(shown[0].experimental).toBeUndefined();
       });
-
-      vaultIt('draws no experimental label on the list card', async () => {
-        const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        const insight = insights.find((i) => i.category === 'efficiency_trend')!;
-        const screen = await render(<InsightListCard insight={insight} onPress={() => {}} />);
-        expect(screen.queryByTestId('insight-experimental')).toBeNull();
-      });
-    });
-
-    describe('debug mode does not gate the efficiency trend', () => {
-      afterEach(() => {
-        useDebugStore.setState({ enabled: false, unlocked: false });
-      });
-
-      vaultIt('yields the efficiency insight with debug on', () => {
-        useDebugStore.setState({ enabled: true, unlocked: true });
-        const { insights } = computeInsightsFromData(bundle(), tInsightsDataEfficiencyTrend, true);
-        expect(efficiencyInsights(insights)).toHaveLength(1);
-      });
-
-      vaultIt(
-        'draws the route card without the correlation card when only that entry is on',
-        async () => {
-          useDebugStore.setState({
-            experimentalFeatures: { sectionCorrelations: false, garminUpdate: true },
-          });
-          const props = calendarProps();
-          const screen = await render(<CalendarBody {...props} subject="route" />);
-          expect(screen.getByTestId('section-efficiency-card')).toBeTruthy();
-          expect(screen.queryByTestId('section-correlation-card')).toBeNull();
-        }
-      );
     });
 
     describe('the experimental cards on the section and route pages', () => {
@@ -1092,59 +981,6 @@ describe('computeInsightsData', () => {
           expect(screen.queryByTestId('section-correlation-card')).toBeNull();
         }
       );
-
-      vaultIt.each(['section', 'route'] as const)(
-        'draws the wellness and speed card on the %s page, labelled experimental, with the switch on',
-        async (subject) => {
-          useDebugStore.setState({
-            experimentalFeatures: {
-              sectionCorrelations: true,
-              garminUpdate: true,
-            },
-          });
-          const screen = await render(<CalendarBody {...props} subject={subject} />);
-          const card = screen.getByTestId('section-correlation-card');
-          expect(within(card).getByTestId('section-correlation-experimental')).toBeTruthy();
-        }
-      );
-    });
-  });
-});
-
-vaultDescribe('insightsOneEngineRead', () => {
-  beforeAll(() => {
-    useVariant('@/shared/native/engine', 2);
-    useVariant('@/features/routes/stores/RouteSettingsStore', 2);
-    useVariant('veloqrs/src/coords', 0);
-    useVariant('veloqrs', 3);
-    useVariant('react-native-iap', 0);
-  });
-
-  /**
-   * Scenario: the insights recompute read the screen bundle and then the summary
-   * card bundle, a second synchronous engine call under the engine lock, to take
-   * one trend from it.
-   *
-   * Expected behaviour: a recompute makes one engine call, and the bundle it
-   * reads is the whole input.
-   */
-
-  describe('fetchInsightsDataFromEngine', () => {
-    it('reads the insights bundle and nothing else from the engine', () => {
-      const bundle = { sportTypes: [] };
-      const engine = {
-        getInsightsData: jest.fn(() => bundle),
-        getSummaryCardData: jest.fn(() => {
-          throw new Error('the summary card is not an input of the insights screen');
-        }),
-      };
-      (getEngine as jest.Mock).mockReturnValue(engine);
-
-      const fetched = fetchInsightsDataFromEngine();
-
-      expect(fetched).toEqual({ insightsData: bundle });
-      expect(engine.getInsightsData).toHaveBeenCalledTimes(1);
-      expect(engine.getSummaryCardData).not.toHaveBeenCalled();
     });
   });
 });

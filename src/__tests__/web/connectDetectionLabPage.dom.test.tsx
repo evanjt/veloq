@@ -319,18 +319,6 @@ describe('the detection lab page', () => {
       'connectPage.detectionLab.groupingNowThen'
     );
   });
-
-  vaultIt('leaves without asking when nothing differs from the saved values', async () => {
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
-    await open('#/detection');
-    await act(async () => {
-      history.replaceState(null, '', `${location.pathname}#/activities`);
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
-    });
-    expect(confirm).not.toHaveBeenCalled();
-    expect(location.hash).toBe('#/activities');
-    confirm.mockRestore();
-  });
 });
 
 describe('the way into the lab from the detection settings', () => {

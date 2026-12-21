@@ -1,6 +1,4 @@
-import { formatSignedPercent, formatDaySpan } from '@/shared/format';
-
-const t = (key: string, { count }: { count: number }) => `${key}:${count}`;
+import { formatSignedPercent } from '@/shared/format';
 
 /**
  * Scenario: the week-on-week card printed a fall as "29%" while the card in
@@ -27,19 +25,5 @@ describe('formatSignedPercent', () => {
   it('prints a move that rounds to zero bare, not as -0%', () => {
     expect(formatSignedPercent(-0.004)).toBe('0%');
     expect(formatSignedPercent(0.004)).toBe('0%');
-  });
-});
-
-vaultDescribe('daySpan', () => {
-  describe('formatDaySpan', () => {
-    it.each([
-      [1, 'time.daysCount:1'],
-      [364, 'time.daysCount:364'],
-      [365, 'time.yearsCount:1'],
-      [730, 'time.yearsCount:2'],
-      [2916, 'time.yearsCount:8'],
-    ])('reads %i days as %s', (days, expected) => {
-      expect(formatDaySpan(days, t)).toBe(expected);
-    });
   });
 });

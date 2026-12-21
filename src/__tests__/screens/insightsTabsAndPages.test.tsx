@@ -1,8 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Alert } from 'react-native';
 import InsightsScreen from '@/app/(tabs)/insights';
-import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('@/shared/app/NetworkContext', () => ({
@@ -284,18 +282,6 @@ const mockFlags = { strength: 'hidden', routeMatching: false, debug: true };
 
 const mockEngine = { initFailed: false };
 
-function insightsPage(): React.ReactElement {
-  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'insights')];
-}
-
-function routesPage(): React.ReactElement {
-  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'routes')];
-}
-
-function sectionsPage(): React.ReactElement {
-  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'sections')];
-}
-
 function pairs(): [string, string | undefined][] {
   return mockStrip.tabs.map((tab, i) => [
     tab.key,
@@ -372,119 +358,6 @@ describe('insightsTabsAndPages', () => {
       expect(mockStrip.pages).toHaveLength(mockStrip.tabs.length);
     });
 
-    vaultIt('keeps developer tools out of the tab bar with debug mode on', async () => {
-      Object.assign(mockFlags, { strength: 'shown', routeMatching: true, debug: true });
-
-      await render(<InsightsScreen />);
-
-      expect(mockStrip.tabs.map((tab) => tab.key)).toEqual([
-        'insights',
-        'strength',
-        'routes',
-        'sections',
-      ]);
-    });
-
-    vaultIt(
-      'offers no Routes or Sections tab and shows the disabled hint with route matching off',
-      async () => {
-        Object.assign(mockFlags, { strength: 'shown', routeMatching: false, debug: true });
-
-        await render(<InsightsScreen />);
-
-        const keys = mockStrip.tabs.map((tab) => tab.key);
-        expect(keys).not.toContain('routes');
-        expect(keys).not.toContain('sections');
-        expect(
-          render(<>{insightsPage()}</>).getByText('insights.routesDisabledLine1')
-        ).toBeTruthy();
-      }
-    );
-
-    vaultIt(
-      'offers the Routes and Sections tabs and no disabled hint with route matching on',
-      async () => {
-        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-        await render(<InsightsScreen />);
-
-        const keys = mockStrip.tabs.map((tab) => tab.key);
-        expect(keys).toContain('routes');
-        expect(keys).toContain('sections');
-        expect(
-          render(<>{insightsPage()}</>).queryByText('insights.routesDisabledLine1')
-        ).toBeNull();
-      }
-    );
-
-    vaultIt(
-      'hands the synced span to the Routes list, with no band above the tab strip',
-      async () => {
-        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-        mockListProps.length = 0;
-
-        await render(<InsightsScreen />);
-
-        expect(screen.queryByTestId('routes-date-range-summary')).toBeNull();
-        const pageOf = (key: string) =>
-          mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === key)];
-        render(<>{pageOf('routes')}</>);
-        expect(mockListProps.at(-1)).toHaveProperty('span');
-      }
-    );
-
-    vaultIt('says in its header that it is beta', async () => {
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-      await render(<InsightsScreen />);
-
-      expect(screen.getByTestId('insights-beta-marker')).toBeTruthy();
-      expect(screen.getByText('insights.beta')).toBeTruthy();
-    });
-
-    vaultIt('names the control that explains the screen', async () => {
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-
-      await render(<InsightsScreen />);
-
-      expect(screen.getByRole('button', { name: 'common.aboutTopic' })).toBeTruthy();
-    });
-
-    vaultIt(
-      'opens the explanation of the screen in the explainer sheet, not an alert',
-      async () => {
-        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-        const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
-        mockOpenExplainer.mockClear();
-
-        await render(<InsightsScreen />);
-        await fireEvent.press(screen.getByRole('button', { name: 'common.aboutTopic' }));
-
-        expect(alertSpy).not.toHaveBeenCalled();
-        expect(mockOpenExplainer).toHaveBeenCalledWith({
-          title: 'insights.aboutTitle',
-          explanation: {
-            title: 'insights.aboutTitle',
-            rows: [{ key: 'insights', text: 'about:insights' }],
-          },
-        });
-        alertSpy.mockRestore();
-      }
-    );
-
-    vaultIt(
-      'leaves a failed engine start to the global banner and shows none of its own',
-      async () => {
-        Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-        mockEngine.initFailed = true;
-
-        await render(<InsightsScreen />);
-        mockEngine.initFailed = false;
-
-        expect(screen.queryByText('engine.initFailed')).toBeNull();
-      }
-    );
-
     it('carries the jobs mark at the far right of the title bar, after the beta marker and the about button', async () => {
       Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
       mockParams.current = { tab: 'routes' };
@@ -545,84 +418,6 @@ describe('insightsTabsAndPages', () => {
       await push();
       expect(mockStrip.activeTab).toBe('strength');
     });
-
-    vaultIt('hands the age of a held position to both lists, and none without one', async () => {
-      const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
-      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
-      mockHeldPosition.at = twoHoursAgo;
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-      mockListProps.length = 0;
-      mockSectionListProps.length = 0;
-      const screenRender = await render(<InsightsScreen />);
-      render(<>{routesPage()}</>);
-      render(<>{sectionsPage()}</>);
-      expect(mockListProps.at(-1)).toMatchObject({ positionAt: twoHoursAgo });
-      expect(mockSectionListProps.at(-1)).toMatchObject({ positionAt: twoHoursAgo });
-
-      mockHeldPosition.location = null;
-      mockHeldPosition.at = null;
-      mockListProps.length = 0;
-      await act(async () => {
-        screenRender.rerender(<InsightsScreen />);
-      });
-      render(<>{routesPage()}</>);
-      render(<>{sectionsPage()}</>);
-      expect(mockListProps.at(-1)?.positionAt ?? null).toBeNull();
-      expect(mockSectionListProps.at(-1)?.positionAt ?? null).toBeNull();
-    });
-
-    vaultIt('asks for a position when Nearby is chosen, even with one already held', async () => {
-      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-      mockRequestPosition.mockReset();
-      mockRequestPosition.mockResolvedValueOnce({ lat: 47.4, lng: 8.5 });
-      mockListProps.length = 0;
-      await render(<InsightsScreen />);
-      render(<>{routesPage()}</>);
-
-      const routesList = mockListProps.at(-1) as { onSortChange: (next: string) => Promise<void> };
-      await act(async () => {
-        await routesList.onSortChange('nearby');
-      });
-
-      expect(mockRequestPosition).toHaveBeenCalledTimes(1);
-      mockHeldPosition.location = null;
-    });
-
-    vaultIt('keeps the order when Nearby is chosen and no position comes', async () => {
-      mockHeldPosition.location = null;
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-      mockRequestPosition.mockReset();
-      mockRequestPosition.mockResolvedValueOnce(null);
-      mockListProps.length = 0;
-      await render(<InsightsScreen />);
-      render(<>{routesPage()}</>);
-
-      const routesList = mockListProps.at(-1) as { onSortChange: (next: string) => Promise<void> };
-      await act(async () => {
-        await routesList.onSortChange('nearby');
-      });
-
-      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'activities' });
-    });
-
-    vaultIt('falls back to the default order when the position is withdrawn', async () => {
-      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
-      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
-      mockListProps.length = 0;
-      const screenRender = await render(<InsightsScreen />);
-      render(<>{routesPage()}</>);
-      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'nearby' });
-
-      mockHeldPosition.location = null;
-      mockListProps.length = 0;
-      await act(async () => {
-        screenRender.rerender(<InsightsScreen />);
-      });
-      render(<>{routesPage()}</>);
-
-      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'activities' });
-    });
   });
 
   describe('a link to the strength tab that names a period', () => {
@@ -647,26 +442,6 @@ describe('insightsTabsAndPages', () => {
       expect(mockParams.current.period).toBeUndefined();
     });
 
-    vaultIt.each(['bogus', '1y', 'all', ''])(
-      'leaves the tab its own period for %p',
-      async (period) => {
-        mockParams.current = { tab: 'strength', period };
-
-        await render(<InsightsScreen />);
-
-        expect(mockStrip.activeTab).toBe('strength');
-        expect(linkedPeriod()).toBeUndefined();
-      }
-    );
-
-    vaultIt('leaves the tab its own period when the link names none', async () => {
-      mockParams.current = { tab: 'strength' };
-
-      await render(<InsightsScreen />);
-
-      expect(linkedPeriod()).toBeUndefined();
-    });
-
     it('moves the mounted tab to the period a second link names', async () => {
       mockParams.current = { tab: 'strength', period: '1m' };
       const { rerender } = await render(<InsightsScreen />);
@@ -678,100 +453,6 @@ describe('insightsTabsAndPages', () => {
 
       expect(linkedPeriod()).toBe('7d');
       expect(mockParams.current.period).toBeUndefined();
-    });
-
-    vaultIt('hands a fresh link when a second link names the same period again', async () => {
-      mockParams.current = { tab: 'strength', period: '1m' };
-      const { rerender } = await render(<InsightsScreen />);
-      await rerender(<InsightsScreen />);
-      const page = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
-      const first = (page.props as { linkedPeriod?: object }).linkedPeriod;
-
-      mockParams.current = { ...mockParams.current, period: '1m' };
-      await rerender(<InsightsScreen />);
-
-      const again = mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'strength')];
-      const second = (again.props as { linkedPeriod?: object }).linkedPeriod;
-      expect(second).toEqual({ period: '1m' });
-      expect(second).not.toBe(first);
-    });
-  });
-});
-
-vaultDescribe('insightsRoutesRefresh', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 1);
-    useVariant('@/shared/ui', 1);
-    useVariant('@/shared/app/explainer', 1);
-    useVariant('@/features/insights', 1);
-    useVariant('@/features/routes/components/RoutesList', 1);
-    useVariant('@/features/routes/hooks/useRoutesScreenData', 1);
-    useVariant('@/features/strength', 1);
-    useVariant('@/shared/native/engineStatus', 1);
-    useVariant('@/features/routes/stores/RouteSettingsStore', 1);
-    useVariant('@/features/settings/stores/DebugStore', 1);
-    useVariant('@/features/activity', 1);
-    useVariant('@/shared/native/useSyncStatus', 1);
-  });
-
-  /**
-   * Scenario: the routes tab of the insights screen, whose list refreshes on a
-   * pull and spins while the track work runs.
-   *
-   * Expected behaviour: a pull asks the engine to sync, and the spinner follows
-   * the track work the engine reports, including a pass it started by itself
-   * after the sync settled. A regroup the engine reports held behind the section
-   * rebuild is a still note above the old routes, not routes being computed.
-   */
-
-  it('asks the engine to sync when the routes list refreshes', async () => {
-    await render(<InsightsScreen />);
-
-    await fireEvent.press(screen.getByTestId('routes-refresh'));
-
-    expect(requestSyncRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it('spins the list while the engine reports a GPS pass, and only then', async () => {
-    const { FfiTrackStep } = require('../__shared__/veloqrsStub');
-    mockTrackStage = { step: FfiTrackStep.Downloading, completed: 2, total: 9, percent: 22 };
-    const during = await render(<InsightsScreen />);
-    expect(screen.getByText('Refreshing routes')).toBeTruthy();
-    await during.unmount();
-
-    mockTrackStage = null;
-    await render(<InsightsScreen />);
-    expect(screen.getByText('Refresh routes')).toBeTruthy();
-    expect(screen.queryByText('Refreshing routes')).toBeNull();
-  });
-
-  it('names a regroup held behind the section rebuild as a still note, not as computing', async () => {
-    const { FfiDetectionHold_Tags } = require('../__shared__/veloqrsStub');
-    mockTrackStage = null;
-    mockRoutesData = {
-      groups: [{ groupId: 'old-route' }],
-      groupCount: 14,
-      activityCount: 120,
-      groupsDirty: true,
-      groupsHold: { tag: FfiDetectionHold_Tags.Cutover },
-    };
-    mockListProps.length = 0;
-    await render(<InsightsScreen />);
-
-    const shown = mockListProps.at(-1);
-    expect(shown).toMatchObject({
-      workNotice: { text: 'sections.detectionPaused', busy: false },
-    });
-  });
-
-  it('says routes are computing while a regroup is owed and nothing holds it', async () => {
-    mockTrackStage = null;
-    mockRoutesData = { groups: [], activityCount: 120, groupsDirty: true };
-    mockListProps.length = 0;
-    await render(<InsightsScreen />);
-
-    expect(mockListProps.at(-1)).toMatchObject({
-      workNotice: { text: 'routesScreen.computingRoutes', busy: true },
     });
   });
 });

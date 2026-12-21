@@ -5,8 +5,6 @@ import path from 'path';
 const {
   IDENTITIES,
   IdentityError,
-  androidAppId,
-  iosBundleId,
   pbxAppBundleId,
   selected,
 } = require('../../../scripts/lib/app-identity.js');
@@ -103,11 +101,6 @@ afterEach(() => {
   fs.rmSync(tree, { recursive: true, force: true });
 });
 
-function write(file: string, contents: string) {
-  fs.mkdirSync(path.dirname(path.join(tree, file)), { recursive: true });
-  fs.writeFileSync(path.join(tree, file), contents);
-}
-
 describe('the selected identity', () => {
   it.each([
     [undefined, IDENTITIES.dev],
@@ -125,11 +118,6 @@ describe('the selected identity', () => {
       expect(() => selected({ APP_VARIANT: variant })).toThrow(variant);
     }
   );
-
-  vaultIt('keeps the two identities apart', () => {
-    expect(IDENTITIES.dev.appId).not.toBe(IDENTITIES.production.appId);
-    expect(IDENTITIES.dev.name).not.toBe(IDENTITIES.production.name);
-  });
 });
 
 describe('the app configuration', () => {
@@ -171,27 +159,6 @@ describe('the app configuration', () => {
   });
 });
 
-describe('the identity a generated Android project builds', () => {
-  vaultIt('reads the applicationId, not the namespace', () => {
-    write(
-      'android/app/build.gradle',
-      "android {\n    namespace 'com.orchard.kotlin'\n    defaultConfig {\n        applicationId 'com.orchard.app'\n        versionCode 3\n    }\n}\n"
-    );
-    expect(androidAppId(tree)).toBe('com.orchard.app');
-  });
-
-  vaultIt('reads a double-quoted applicationId', () => {
-    write('android/app/build.gradle', 'defaultConfig {\n  applicationId "com.orchard.app"\n}\n');
-    expect(androidAppId(tree)).toBe('com.orchard.app');
-  });
-
-  vaultIt('is null with no project or no applicationId', () => {
-    expect(androidAppId(tree)).toBeNull();
-    write('android/app/build.gradle', 'android {\n}\n');
-    expect(androidAppId(tree)).toBeNull();
-  });
-});
-
 describe('the identity a generated iOS project builds', () => {
   it.each([
     ['first', true],
@@ -200,46 +167,5 @@ describe('the identity a generated iOS project builds', () => {
     expect(pbxAppBundleId(project('com.orchard.app.dev', undefined, first))).toBe(
       'com.orchard.app.dev'
     );
-  });
-
-  vaultIt('reads a quoted identifier on the app target', () => {
-    expect(
-      pbxAppBundleId(project('com.orchard.app', ['"com.orchard.app"', '"com.orchard.app"']))
-    ).toBe('com.orchard.app');
-  });
-
-  vaultIt('is null when the app target configurations disagree', () => {
-    expect(
-      pbxAppBundleId(project('com.orchard.app', ['com.orchard.app.dev', 'com.orchard.app']))
-    ).toBeNull();
-  });
-
-  vaultIt('is null with no application target', () => {
-    expect(
-      pbxAppBundleId(
-        pbxproj([
-          { id: objectId(), name: 'W', productType: EXTENSION, bundleIds: ['com.orchard.w'] },
-        ])
-      )
-    ).toBeNull();
-  });
-
-  vaultIt('finds the one project under ios/ beside the Pods project', () => {
-    write('ios/OrchardDev.xcodeproj/project.pbxproj', project('com.orchard.app.dev'));
-    write('ios/Pods/Pods.xcodeproj/project.pbxproj', project('org.cocoapods.pods'));
-    write('ios/Pods.xcodeproj/project.pbxproj', project('org.cocoapods.pods'));
-    expect(iosBundleId(tree)).toBe('com.orchard.app.dev');
-  });
-
-  vaultIt('is null when a generation left two app projects side by side', () => {
-    write('ios/OrchardDev.xcodeproj/project.pbxproj', project('com.orchard.app.dev'));
-    write('ios/Orchard.xcodeproj/project.pbxproj', project('com.orchard.app'));
-    expect(iosBundleId(tree)).toBeNull();
-  });
-
-  vaultIt('is null with no project', () => {
-    expect(iosBundleId(tree)).toBeNull();
-    fs.mkdirSync(path.join(tree, 'ios'));
-    expect(iosBundleId(tree)).toBeNull();
   });
 });

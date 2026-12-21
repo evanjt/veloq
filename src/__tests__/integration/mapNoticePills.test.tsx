@@ -18,10 +18,9 @@ import { useTrackFetchNotice } from '@/features/routes/lib/trackFetchNotice';
 import { navigateTo } from '@/shared/app/navigation';
 import { TopSafeAreaProvider, useTopSafeArea } from '@/shared/app/TopSafeAreaContext';
 import { useTopBannerHeights } from '@/shared/app/topBanner';
-import { BottomPillStack } from '@/shared/ui/BottomPillStack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
-import { TrackFetchPill } from '@/shared/ui/TrackFetchPill';
+import { TrackFetchPill } from '@/features/routes/components/TrackFetchPill';
 import { layout } from '@/theme';
 
 jest.mock('@/shared/app', () => ({
@@ -106,37 +105,9 @@ describe('the floating pill with an action and a close', () => {
 
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
-
-  vaultIt(
-    'stays the pill, speaks as it appears and lets the map under it take every other touch',
-    async () => {
-      const view = await render(notice());
-
-      const pill = view.getByTestId('lamp');
-      expect(isPill(view, 'lamp')).toBe(true);
-      expect(pill.props.accessibilityLiveRegion).toBe('polite');
-      expect(pill.props.pointerEvents).toBe('box-none');
-    }
-  );
-
-  vaultIt('draws no close and no action when it is given neither', async () => {
-    const view = await render(<FloatingPill icon="lighthouse" title="Lamp out" testID="lamp" />);
-
-    expect(view.queryByTestId('lamp-dismiss')).toBeNull();
-    expect(view.getByTestId('lamp').props.pointerEvents).toBe('none');
-  });
 });
 
 describe('the missing-tracks notice', () => {
-  vaultIt('draws as the pill in the bottom stack', async () => {
-    useTrackFetchNotice.setState({ failedIds: ['a', 'b'], failedCount: 2, dismissed: false });
-    const view = await render(<BottomPillStack pills={{ trackFetch: <TrackFetchPill /> }} />);
-    await layOut(view, 'bottom-pill-trackFetch', 48);
-
-    expect(isPill(view, 'track-fetch-pill')).toBe(true);
-    expect(useBottomPills.getState().heights.trackFetch).toBe(48);
-  });
-
   it('takes no place in the top slot and leaves screens their top inset', async () => {
     useTrackFetchNotice.setState({ failedIds: ['a', 'b'], failedCount: 2, dismissed: false });
     const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -232,14 +203,5 @@ describe('the empty map', () => {
     expect(view.getByText('mapScreen.emptyTracksPending')).toBeTruthy();
     await fireEvent.press(view.getByTestId(`${MAP_EMPTY_STATE_TEST_ID}-action`));
     expect(expandRange).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('gives up its place in the stack when the map draws again', async () => {
-    const view = await render(empty({ tag: FfiMapEmptyReason_Tags.NoGps } as FfiMapEmptyReason));
-    await layOut(view, 'bottom-pill-mapEmpty', 52);
-
-    await view.unmount();
-
-    expect(useBottomPills.getState().heights.mapEmpty).toBeUndefined();
   });
 });

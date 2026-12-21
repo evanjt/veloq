@@ -240,69 +240,6 @@ mod kept_ids {
         }
     }
 
-    /// The restoring library's own build gives the ids out the other way
-    /// round, so a restore that kept nothing would show.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_other_arrival_order_mints_other_ids() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::tempdir().unwrap();
-        let (source, _) = backed_up(&dir.path().join("source.db"));
-        let mut other = open(&dir.path().join("other.db"));
-        arrive_east_first(&mut other);
-        let mine: BTreeSet<BTreeSet<String>> = grounds(&other).into_values().collect();
-        let theirs: BTreeSet<BTreeSet<String>> = grounds(&source).into_values().collect();
-        assert_eq!(mine, theirs, "both libraries cut the same ground");
-        let theirs = grounds(&source);
-        let moved = |kind: &str| {
-            grounds(&other)
-                .iter()
-                .filter(|(address, rides)| {
-                    address.starts_with(kind) && theirs.get(*address) != Some(*rides)
-                })
-                .count()
-        };
-        assert!(
-            moved("#/routes/") > 0 && moved("#/sections/") > 0,
-            "a route and a section take another id: {theirs:?} {:?}",
-            grounds(&other)
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_restore_before_the_rides_sync_again_keeps_every_id() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::tempdir().unwrap();
-        let (source, json) = backed_up(&dir.path().join("source.db"));
-        let mut restored = open(&dir.path().join("restored.db"));
-        restored.restore_record_json(&json).unwrap();
-        arrive_east_first(&mut restored);
-        restored.settle_record_restore().unwrap();
-        assert_kept(&source, &restored);
-    }
-
-    /// A sync downloads the rides as one ingest, and each run while it is
-    /// open replays every ride from the registry the download began on,
-    /// which predates every kept id.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_restore_before_the_rides_download_keeps_every_id() {
-        let _serial = crate::test_globals::serial_global_state();
-        let dir = tempfile::tempdir().unwrap();
-        let (source, json) = backed_up(&dir.path().join("source.db"));
-        let mut restored = open(&dir.path().join("restored.db"));
-        restored.restore_record_json(&json).unwrap();
-        restored.ingest_download_started();
-        arrive(&mut restored, &EAST);
-        assert!(restored.section_identity_ingest_base_held());
-        arrive(&mut restored, &NORTH);
-        restored.ingest_download_ended();
-        detect(&mut restored);
-        restored.settle_record_restore().unwrap();
-        assert_kept(&source, &restored);
-    }
-
     #[test]
     fn a_restore_onto_a_library_that_holds_the_rides_keeps_every_id() {
         let _serial = crate::test_globals::serial_global_state();

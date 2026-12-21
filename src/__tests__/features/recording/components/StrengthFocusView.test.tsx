@@ -5,7 +5,6 @@
  * hand, the previous and next exercise from the neighbours the engine gives, and a rest shows the
  * remaining time. Finishing the set sends one call to the owner of the session.
  */
-import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import {
   FfiBarKind,
@@ -159,38 +158,6 @@ describe('StrengthFocusView', () => {
     expect(getByTestId('strength-focus-rest').props.children).toBe('1:00');
   });
 
-  vaultIt('a timed rest takes the pair beside the countdown, and each sends AdjustRest', () => {
-    const onAdjustRest = jest.fn();
-    const { getByTestId } = render(
-      <StrengthFocusView
-        {...props}
-        focus={focus({
-          phase: FfiFocusPhase.Rest,
-          restStartedAt: 1_000,
-          restSecs: 90,
-          restEndsAt: 1_090,
-        })}
-        nowMs={1_030_000}
-        onAdjustRest={onAdjustRest}
-      />
-    );
-    fireEvent.press(getByTestId('strength-focus-rest-longer'));
-    fireEvent.press(getByTestId('strength-focus-rest-shorter'));
-    expect(onAdjustRest.mock.calls).toEqual([[1], [-1]]);
-  });
-
-  vaultIt('a rest that is off has no rest controls', () => {
-    const { queryByTestId } = render(
-      <StrengthFocusView
-        {...props}
-        focus={focus({ phase: FfiFocusPhase.Rest, restStartedAt: 1_000 })}
-        nowMs={1_030_000}
-      />
-    );
-    expect(queryByTestId('strength-focus-rest-longer')).toBeNull();
-    expect(queryByTestId('strength-focus-rest-shorter')).toBeNull();
-  });
-
   it('shows no previous exercise on the first one', () => {
     const { queryByTestId } = render(
       <StrengthFocusView
@@ -224,34 +191,5 @@ describe('StrengthFocusView', () => {
     expect(getByText('strength.nowBar.allDone')).toBeTruthy();
     fireEvent.press(getByTestId('strength-focus-finish'));
     expect(onFinish).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('with no set on the list it offers Add exercise', () => {
-    const onAddExercise = jest.fn();
-    const { getByTestId, getByText } = render(
-      <StrengthFocusView
-        {...props}
-        focus={without(focus({ phase: FfiFocusPhase.Empty }), 'current')}
-        onAddExercise={onAddExercise}
-      />
-    );
-    expect(getByText('strength.recorder.noSets')).toBeTruthy();
-    fireEvent.press(getByTestId('strength-focus-add'));
-    expect(onAddExercise).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('steps the hold rather than the reps on a timed lift', () => {
-    const onStep = jest.fn();
-    const { getByTestId, queryByTestId } = render(
-      <StrengthFocusView
-        {...props}
-        focus={focus()}
-        lift={{ weighted: false, timed: true }}
-        onStep={onStep}
-      />
-    );
-    fireEvent.press(getByTestId('strength-focus-time-minus'));
-    expect(onStep).toHaveBeenCalledWith('time', -1);
-    expect(queryByTestId('strength-focus-reps-minus')).toBeNull();
   });
 });

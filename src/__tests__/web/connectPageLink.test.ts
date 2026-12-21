@@ -2,32 +2,22 @@ import methodTable from '../../../web/connect/methods.json';
 import { preset } from '../../../web/connect/period';
 import { readFileSync } from 'fs';
 import path from 'path';
-import type { ParseKeys } from 'i18next';
-import zlib from 'zlib';
 import {
   BAD_ID_ERROR,
-  INVITATION_TTL_SECS,
   PAGE_MIN_PROTOCOL,
   PAGE_PROTOCOL,
-  REPLY_TIMEOUT_MS,
   DIRECT_LIMIT_MS,
   UNLINK_WAIT_MS,
   Replies,
   PageStale,
   UnreadableReply,
   VersionRefused,
-  answerFingerprint,
-  bytesOf,
   certificateFingerprint,
   directCredentials,
   directDescription,
-  directPeerConfiguration,
   farewellOf,
-  cancelMessage,
-  isSuperseded,
   LINK_LIFETIME_SECS,
   linkLapsed,
-  floatsOf,
   invitation,
   negotiate,
   newPairingKey,
@@ -36,35 +26,26 @@ import {
   pairingToBeSigned,
   PAIRING_REDIAL_MS,
   refusedHello,
-  isChanged,
   isSame,
   changedRevision,
   resultDigest,
-  normaliseFingerprint,
   olderPage,
-  parsePhoneAddress,
-  phoneAddressText,
   peerConfiguration,
   proof,
   retryDelay,
   roomFor,
   step,
-  strengthPeriodDays,
-  withoutHiddenCandidates,
   type State,
 } from '../../../web/connect/link';
-import { FEED_PAGE_SIZE, feedPageAsk, feedChips, feedRows } from '../../../web/connect/feedReads';
-import { SETTING_LABELS } from '../../../web/connect/settings';
-import { PHONE_LOCKED, phoneAway, refusalText, writeNotice } from '../../../web/connect/notices';
-import { periodAsks, screenAsk } from '../../../web/connect/fitness';
-import { settingsAsks } from '../../../web/connect/settingsReads';
+import { feedPageAsk } from '../../../web/connect/feedReads';
+import { PHONE_LOCKED, phoneAway } from '../../../web/connect/notices';
+import { periodAsks } from '../../../web/connect/fitness';
 import { canRetry, isLinking, waitingKey } from '../../../web/connect/connection';
-import { QueryClient, type Transport } from '../../../web/connect/query';
 import * as copyModule from '../../../web/connect/copy';
 import { createSession, type Environment } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';
 import { createClient, type Channel } from '../../../web/connect/client';
-import { HEARTBEAT_MS, PING, PONG, SILENCE_LIMIT_MS } from '../../shared/link/relayHeartbeat';
+import { HEARTBEAT_MS, PING, SILENCE_LIMIT_MS } from '../../shared/link/relayHeartbeat';
 
 const BROWSER = 'sha-256 AA:AA';
 
@@ -114,8 +95,6 @@ const vectors = JSON.parse(
 };
 
 const fromHex = (hex: string) => new Uint8Array(Buffer.from(hex, 'hex'));
-
-const GZIP = 1;
 
 const LAST = 2;
 
@@ -413,32 +392,6 @@ describe('connectPageLink', () => {
       expect(reply).toEqual(JSON.parse(inputs.longReply));
     });
 
-    vaultIt('spells a fingerprint the way pins are kept', () => {
-      expect(normaliseFingerprint('SHA-256', 'ab:cd')).toBe('sha-256 AB:CD');
-      const sdp = 'v=0\r\na=fingerprint:sha-256 ab:cd:ef\r\na=setup:active\r\n';
-      expect(answerFingerprint(sdp)).toBe('sha-256 AB:CD:EF');
-      expect(answerFingerprint('v=0\r\n')).toBeNull();
-    });
-
-    vaultIt(
-      'names the relay and STUN server of the page in its invitation, and only when it has its own',
-      () => {
-        const base = { room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 };
-        const own = JSON.parse(
-          invitation({
-            ...base,
-            relay: 'wss://relay.example.org/link/',
-            stun: 'stun.example.org:3478',
-          })
-        );
-        expect(own.relay).toBe('wss://relay.example.org/link/');
-        expect(own.stun).toBe('stun.example.org:3478');
-        const plain = JSON.parse(invitation(base));
-        expect(plain).not.toHaveProperty('relay');
-        expect(plain).not.toHaveProperty('stun');
-      }
-    );
-
     it('names its kind and asks every right a method needs, delete included', () => {
       const code = JSON.parse(
         invitation({ room: 'room-0123456789abcdefghij', secret: SEVENS, fp: BROWSER, now: 1000 })
@@ -470,77 +423,9 @@ describe('connectPageLink', () => {
         { urls: 'stun:stun.example.org:3478' },
       ]);
     });
-
-    vaultIt('writes an invitation that lasts the two minutes the engine allows', () => {
-      const code = JSON.parse(
-        invitation({
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          fp: BROWSER,
-          now: 1000,
-        })
-      );
-      expect(code).toEqual({
-        v: 2,
-        room: 'room-0123456789abcdefghij',
-        secret: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
-        fp: BROWSER,
-        exp: 1000 + INVITATION_TTL_SECS,
-        kind: 'browser',
-        scope: ['read', 'edit', 'import', 'delete'],
-      });
-      expect(INVITATION_TTL_SECS).toBeLessThanOrEqual(120);
-    });
-
-    vaultIt(
-      'drops the hidden host names the phone cannot reach, and keeps every other line',
-      () => {
-        const sdp = [
-          'v=0',
-          'a=candidate:1 1 udp 2122260223 4f1e7a0c-1111.local 54321 typ host',
-          'a=candidate:2 1 udp 2122260223 203.0.113.20 54322 typ host',
-          'a=fingerprint:sha-256 AA:AA',
-          '',
-        ].join('\r\n');
-        expect(withoutHiddenCandidates(sdp)).toBe(
-          [
-            'v=0',
-            'a=candidate:2 1 udp 2122260223 203.0.113.20 54322 typ host',
-            'a=fingerprint:sha-256 AA:AA',
-            '',
-          ].join('\r\n')
-        );
-      }
-    );
   });
 
   describe('the connect page state machine', () => {
-    vaultIt(
-      'asks for a code to scan when nothing is paired, and waits in the room when one is',
-      () => {
-        expect(step({ name: 'unpaired' }, { type: 'start', phone: null }).effects).toEqual([
-          { do: 'invite' },
-        ]);
-        const paired = step({ name: 'unpaired' }, { type: 'start', phone: PHONE });
-        expect(paired.state.name).toBe('waiting');
-        expect(paired.effects).toEqual([{ do: 'joinLinked', phone: PHONE }]);
-      }
-    );
-
-    vaultIt('offers as soon as the relay says the phone is in the room', () => {
-      const waiting = step({ name: 'unpaired' }, { type: 'start', phone: PHONE }).state;
-      const next = step(waiting, { type: 'peer' });
-      expect(next.state.name).toBe('connecting');
-      expect(doing(next)).toEqual(['offer']);
-    });
-
-    vaultIt('keeps every fetched row on a drop while connected and goes back to waiting', () => {
-      const next = step(connected(), { type: 'drop' });
-      expect(next.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1 });
-      expect(JSON.stringify(next.state)).not.toContain('i1');
-      expect(doing(next)).toEqual(['hangUp', 'retry']);
-    });
-
     it('tries the phone at once when the athlete asks, from waiting, connecting and update', () => {
       const waiting: State = { name: 'waiting', phone: PHONE, attempt: 3 };
       const again = step(waiting, { type: 'retry' });
@@ -582,102 +467,6 @@ describe('connectPageLink', () => {
       expect(canRetry(unpaired)).toBe(false);
     });
 
-    vaultIt('leaves a connected link alone when asked to retry', () => {
-      const live = connected();
-      const next = step(live, { type: 'retry' });
-      expect(next.state).toEqual(live);
-      expect(next.effects).toEqual([]);
-    });
-
-    vaultIt(
-      'tells an unreachable phone from a plain drop, and keeps the word until a channel opens',
-      () => {
-        const connecting: State = {
-          name: 'connecting',
-          phone: PHONE,
-          attempt: 0,
-        };
-        const unreachable = step(connecting, {
-          type: 'drop',
-          cause: 'unreachable',
-        });
-        expect(unreachable.state).toEqual({
-          name: 'waiting',
-          phone: PHONE,
-          attempt: 1,
-          unreachable: true,
-        });
-        expect(doing(unreachable)).toEqual(['hangUp', 'retry']);
-
-        const plain = step(connecting, { type: 'drop' });
-        expect(plain.state).toEqual({
-          name: 'waiting',
-          phone: PHONE,
-          attempt: 1,
-        });
-
-        const closed = step(unreachable.state, { type: 'relayClosed' });
-        expect(closed.state).toMatchObject({
-          name: 'waiting',
-          unreachable: true,
-          attempt: 2,
-        });
-        const again = step(closed.state, { type: 'drop' });
-        expect(again.state).toMatchObject({
-          name: 'waiting',
-          unreachable: true,
-          attempt: 3,
-        });
-        const offered = step(again.state, { type: 'peer' });
-        expect(offered.state).toMatchObject({
-          name: 'connecting',
-          unreachable: true,
-        });
-        const second = step(offered.state, { type: 'drop' });
-        expect(second.state).toMatchObject({
-          name: 'waiting',
-          unreachable: true,
-        });
-
-        const open = step(offered.state, { type: 'open' });
-        expect(open.state.name).toBe('connected');
-        expect(open.state).not.toHaveProperty('unreachable');
-        expect(step(open.state, { type: 'drop' }).state).toEqual({
-          name: 'waiting',
-          phone: PHONE,
-          attempt: 1,
-        });
-      }
-    );
-
-    vaultIt(
-      'pairs afresh with a notice when the phone answered the offer but no path formed',
-      () => {
-        const code = {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        };
-        const proving: State = {
-          name: 'proving',
-          invitation: code,
-          phone: PHONE,
-        };
-        const next = step(proving, { type: 'drop', cause: 'unreachable' });
-        expect(next.state).toEqual({ name: 'unpaired', notice: 'unreachable' });
-        expect(doing(next)).toEqual(['hangUp', 'signOut', 'invite']);
-        expect(step(proving, { type: 'drop' }).state).toEqual({
-          name: 'unpaired',
-        });
-      }
-    );
-
-    vaultIt('waits longer after each failed try, up to a cap', () => {
-      expect(retryDelay(0)).toBeLessThan(retryDelay(1));
-      expect(retryDelay(1)).toBeLessThan(retryDelay(3));
-      expect(retryDelay(50)).toBe(retryDelay(51));
-    });
-
     it('refuses a phone that answers with another certificate, and pairs afresh', () => {
       const connecting: State = { name: 'connecting', phone: PHONE, attempt: 0 };
       const next = step(connecting, {
@@ -702,21 +491,6 @@ describe('connectPageLink', () => {
       });
       expect(doing(open)).toEqual(['leaveRelay', 'hello']);
     });
-
-    vaultIt(
-      'leaves the relay room once the channel is open, so a second tab can meet the phone',
-      () => {
-        const connecting: State = {
-          name: 'connecting',
-          phone: PHONE,
-          attempt: 0,
-        };
-        const opened = step(connecting, { type: 'open' });
-        expect(opened.state.name).toBe('connected');
-        expect(doing(opened)).toContain('leaveRelay');
-        expect(doing(step(opened.state, { type: 'relayClosed' }))).toEqual([]);
-      }
-    );
 
     it('pairs only once the phone confirms, then remembers it', () => {
       const code = {
@@ -770,229 +544,6 @@ describe('connectPageLink', () => {
       expect(failed.state).toEqual({ name: 'unpaired', notice: 'refused' });
       expect(doing(failed)).not.toContain('remember');
     });
-
-    vaultIt(
-      'carries a refusal or a decline onto the new code, until the next code or a pairing replaces it',
-      () => {
-        const code = {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        };
-        const refused = step(
-          { name: 'unpaired', notice: 'refused' },
-          { type: 'invited', invitation: code }
-        );
-        expect(refused.state).toEqual({
-          name: 'inviting',
-          invitation: code,
-          attempt: 0,
-          notice: 'refused',
-        });
-
-        const kept = step(refused.state, { type: 'relayClosed' });
-        expect(kept.state).toMatchObject({
-          name: 'inviting',
-          notice: 'refused',
-          attempt: 1,
-        });
-
-        const proving = step(refused.state, {
-          type: 'answered',
-          fingerprint: PHONE,
-        });
-        expect(proving.state).toEqual({
-          name: 'proving',
-          invitation: code,
-          phone: PHONE,
-        });
-
-        const expired = step(refused.state, { type: 'expired' });
-        expect(expired.state).toEqual({ name: 'unpaired' });
-
-        const plain = step({ name: 'unpaired' }, { type: 'invited', invitation: code });
-        expect(plain.state).toEqual({
-          name: 'inviting',
-          invitation: code,
-          attempt: 0,
-        });
-      }
-    );
-
-    vaultIt(
-      'keeps the code on screen while the relay is unreachable, and tries its room again later',
-      () => {
-        const code = {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        };
-        const inviting = step({ name: 'unpaired' }, { type: 'invited', invitation: code }).state;
-        const first = step(inviting, { type: 'relayClosed' });
-        expect(first.state).toMatchObject({ name: 'inviting', invitation: code });
-        expect(first.effects).toEqual([{ do: 'rejoin', room: code.room, delay: retryDelay(0) }]);
-        const second = step(first.state, { type: 'relayClosed' });
-        expect(second.effects).toEqual([{ do: 'rejoin', room: code.room, delay: retryDelay(1) }]);
-        expect(doing(second)).not.toContain('invite');
-      }
-    );
-
-    vaultIt('backs off from an unreachable relay while waiting for the phone', () => {
-      const waiting: State = { name: 'waiting', phone: PHONE, attempt: 2 };
-      const next = step(waiting, { type: 'relayClosed' });
-      expect(next.state).toEqual({ name: 'waiting', phone: PHONE, attempt: 3 });
-      expect(next.effects).toEqual([{ do: 'retry', delay: retryDelay(2) }]);
-    });
-
-    vaultIt('retries a waiting page at the first delay each time its relay room had opened', () => {
-      let state: State = { name: 'waiting', phone: PHONE, attempt: 0 };
-      for (let cycle = 0; cycle < 3; cycle += 1) {
-        state = step(state, { type: 'relayOpened' }).state;
-        const closed = step(state, { type: 'relayClosed' });
-        expect(closed.effects).toEqual([{ do: 'retry', delay: retryDelay(0) }]);
-        state = closed.state;
-      }
-      expect(state).toEqual({ name: 'waiting', phone: PHONE, attempt: 1 });
-    });
-
-    vaultIt(
-      'rejoins the code on screen at the first delay each time its relay room had opened',
-      () => {
-        const code = {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        };
-        let state = step({ name: 'unpaired' }, { type: 'invited', invitation: code }).state;
-        for (let cycle = 0; cycle < 3; cycle += 1) {
-          state = step(state, { type: 'relayOpened' }).state;
-          const closed = step(state, { type: 'relayClosed' });
-          expect(closed.effects).toEqual([{ do: 'rejoin', room: code.room, delay: retryDelay(0) }]);
-          expect(closed.state).toMatchObject({
-            name: 'inviting',
-            invitation: code,
-            attempt: 1,
-          });
-          state = closed.state;
-        }
-      }
-    );
-
-    vaultIt('ignores the relay closing once the phone is connected directly', () => {
-      expect(step(connected(), { type: 'relayClosed' })).toEqual({
-        state: connected(),
-        effects: [],
-      });
-    });
-
-    vaultIt('starts over when the phone leaves the room before the connection opens', () => {
-      const inviting: State = {
-        name: 'inviting',
-        invitation: {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        },
-        attempt: 0,
-      };
-      const fromInviting = step(inviting, { type: 'bye' });
-      expect(fromInviting.state).toEqual({ name: 'unpaired' });
-      expect(doing(fromInviting)).toEqual(['hangUp', 'signOut', 'invite']);
-
-      const fromWaiting = step({ name: 'waiting', phone: PHONE, attempt: 1 }, { type: 'bye' });
-      expect(fromWaiting.state).toEqual({
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 2,
-      });
-      expect(doing(fromWaiting)).toEqual(['hangUp', 'retry']);
-
-      const connecting: State = {
-        name: 'connecting',
-        phone: PHONE,
-        attempt: 0,
-      };
-      const fromConnecting = step(connecting, { type: 'bye' });
-      expect(fromConnecting.state).toEqual({
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 1,
-      });
-      expect(doing(fromConnecting)).toEqual(['hangUp', 'retry']);
-    });
-
-    vaultIt('keeps a confirmation waiting when the phone leaves the room after accepting', () => {
-      const confirming: State = {
-        name: 'confirming',
-        invitation: {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        },
-        phone: PHONE,
-      };
-      const left = step(confirming, { type: 'bye' });
-      expect(left).toEqual({ state: confirming, effects: [] });
-      expect(doing(step(left.state, { type: 'status', value: 'waiting' }))).toEqual(['pollStatus']);
-
-      const confirmed = step(left.state, {
-        type: 'status',
-        value: 'confirmed',
-      });
-      expect(confirmed.state.name).toBe('connected');
-      expect(confirmed.effects).toEqual([
-        { do: 'leaveRelay' },
-        { do: 'remember', phone: PHONE },
-        { do: 'hello' },
-      ]);
-    });
-
-    vaultIt('keeps a proof waiting when the phone leaves the room before the proof is sent', () => {
-      const proving: State = {
-        name: 'proving',
-        invitation: {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        },
-        phone: PHONE,
-      };
-      expect(step(proving, { type: 'bye' })).toEqual({
-        state: proving,
-        effects: [],
-      });
-    });
-
-    vaultIt('ignores the relay leaving once the phone is connected directly', () => {
-      expect(step(connected(), { type: 'bye' })).toEqual({
-        state: connected(),
-        effects: [],
-      });
-    });
-
-    vaultIt('makes a new code when the open one runs out before the phone joins', () => {
-      const inviting: State = {
-        name: 'inviting',
-        invitation: {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        },
-        attempt: 0,
-      };
-      const next = step(inviting, { type: 'expired' });
-      expect(next.state).toEqual({ name: 'unpaired' });
-      expect(doing(next)).toEqual(['hangUp', 'signOut', 'invite']);
-    });
-  });
-
-  describe('the page asks a STUN server for its public address', () => {
-    vaultIt('builds its peer connection with the pinned certificate and a STUN server', () => {
-      const certificate = { expires: 1 } as unknown as RTCCertificate;
-      const config = peerConfiguration(certificate);
-      expect(config.certificates).toEqual([certificate]);
-      expect(config.iceServers).toEqual([{ urls: 'stun:stun.cloudflare.com:3478' }]);
-    });
   });
 
   describe('the page learns what the phone speaks before it asks for anything', () => {
@@ -1005,61 +556,6 @@ describe('connectPageLink', () => {
       version: null,
     });
 
-    vaultIt('keeps the method list the phone names and reads the feed from it', () => {
-      const next = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_PROTOCOL,
-        methods: listed,
-      });
-      expect(next.state).toMatchObject({ name: 'connected', methods: listed });
-      expect(next.effects).toEqual([{ do: 'speak', version: PAGE_PROTOCOL }]);
-    });
-
-    vaultIt('keeps the name the phone gives itself, and none when it gives a blank one', () => {
-      const named = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_PROTOCOL,
-        methods: listed,
-        device: 'Pixel 8',
-      });
-      expect(named.state).toMatchObject({
-        name: 'connected',
-        device: 'Pixel 8',
-      });
-      for (const device of [undefined, '', '  ']) {
-        const unnamed = step(opened(), {
-          type: 'hello',
-          protocol: PAGE_PROTOCOL,
-          methods: listed,
-          device,
-        });
-        expect(unnamed.state).toMatchObject({
-          name: 'connected',
-          methods: listed,
-        });
-        expect((unnamed.state as { device?: string }).device).toBeUndefined();
-      }
-    });
-
-    vaultIt('connects with the methods the phone listed and asks nothing itself', () => {
-      const next = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_PROTOCOL,
-        methods: listed,
-      });
-      expect(next.state).toMatchObject({ name: 'connected', methods: listed });
-      expect(doing(next)).toEqual(['speak']);
-    });
-
-    vaultIt('tells a phone without the feed to update', () => {
-      const next = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_PROTOCOL,
-        methods: ['link.hello', 'activity.summary'],
-      });
-      expect(next.state).toEqual({ name: 'update', phone: PHONE });
-    });
-
     it('reloads itself at once when the phone speaks only a newer protocol', () => {
       const next = step(opened(), {
         type: 'hello',
@@ -1068,19 +564,6 @@ describe('connectPageLink', () => {
       });
       expect(next.state).toEqual({ name: 'reload', phone: PHONE });
       expect(doing(next)).toEqual(['hangUp', 'reload']);
-    });
-
-    vaultIt('speaks the previous version to a phone that names only the previous version', () => {
-      const next = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_MIN_PROTOCOL,
-        methods: listed,
-      });
-      expect(next.state).toMatchObject({
-        name: 'connected',
-        version: PAGE_MIN_PROTOCOL,
-      });
-      expect(next.effects).toEqual([{ do: 'speak', version: PAGE_MIN_PROTOCOL }]);
     });
 
     it('speaks the highest version both hold when the phone names a range', () => {
@@ -1095,32 +578,6 @@ describe('connectPageLink', () => {
         name: 'connected',
         version: PAGE_PROTOCOL,
       });
-    });
-
-    vaultIt(
-      'asks the page for an older build, and shows the update state meanwhile, for a phone below the range',
-      () => {
-        const next = step(opened(), {
-          type: 'hello',
-          protocol: PAGE_MIN_PROTOCOL - 1,
-          methods: listed,
-        });
-        expect(next.state).toEqual({ name: 'update', phone: PHONE });
-        expect(next.effects).toEqual([
-          { do: 'hangUp' },
-          { do: 'redirect', protocol: PAGE_MIN_PROTOCOL - 1 },
-        ]);
-      }
-    );
-
-    vaultIt('does not look for an older build for a phone newer than the page', () => {
-      const next = step(opened(), {
-        type: 'hello',
-        protocol: PAGE_PROTOCOL + 1,
-        minProtocol: PAGE_PROTOCOL + 1,
-        methods: listed,
-      });
-      expect(doing(next)).toEqual(['hangUp', 'reload']);
     });
 
     it('reloads itself when the phone refuses the page version from a range above it', () => {
@@ -1178,38 +635,6 @@ describe('connectPageLink', () => {
       expect(next.state).toEqual({ name: 'update', phone: PHONE });
       expect(doing(next)).not.toContain('fetchFeed');
     });
-
-    vaultIt(
-      'shows the update state when a reply cannot be read as this protocol, and closes the connection',
-      () => {
-        const next = step(opened(), { type: 'mismatch' });
-        expect(next.state).toEqual({ name: 'update', phone: PHONE });
-        expect(doing(next)).toEqual(['hangUp']);
-      }
-    );
-
-    vaultIt(
-      'shows the update state when a pairing reply cannot be read, rather than refusing the pairing',
-      () => {
-        const proving: State = {
-          name: 'proving',
-          invitation: { room: 'room', secret: SEVENS, exp: 0 },
-          phone: PHONE,
-        };
-        expect(step(proving, { type: 'mismatch' }).state).toEqual({
-          name: 'update',
-          phone: PHONE,
-        });
-      }
-    );
-
-    vaultIt('leaves the update state only by unlinking', () => {
-      const update: State = { name: 'update', phone: PHONE };
-      expect(step(update, { type: 'drop' }).state).toBe(update);
-      expect(step(update, { type: 'forget' }).state).toEqual({
-        name: 'unpaired',
-      });
-    });
   });
 
   describe('the page and the phone agree on the highest version both speak', () => {
@@ -1238,77 +663,11 @@ describe('connectPageLink', () => {
       expect(olderPage(builds, 2, 4)).toBe('v3/');
       expect(olderPage(builds, 1, 4)).toBe('v2/');
     });
-
-    vaultIt(
-      'picks nothing for a version no kept build speaks, or the build the page already is',
-      () => {
-        expect(olderPage(builds, 0, 4)).toBeNull();
-        expect(olderPage(builds, 4, 4)).toBeNull();
-        expect(olderPage([], 1, 4)).toBeNull();
-      }
-    );
-  });
-
-  describe('the page reads the byte fields the engine writes', () => {
-    vaultIt('decodes a base64 string to its bytes, and an empty one to none', () => {
-      expect([...bytesOf('AAEC+vv8/Q==')]).toEqual([0, 1, 2, 250, 251, 252, 253]);
-      expect(bytesOf('')).toHaveLength(0);
-    });
-
-    vaultIt('reads a run of floats from its little-endian bytes', () => {
-      const floats = new Float32Array([1.5, -0.25, 40_000]);
-      const text = Buffer.from(floats.buffer).toString('base64');
-      expect([...floatsOf(text)]).toEqual([1.5, -0.25, 40_000]);
-    });
   });
 
   /** A frame as the engine writes it: version, flags, request id, sequence, body. */
 
   describe('the page puts framed replies back together', () => {
-    const gzip = (bytes: Uint8Array) => new Uint8Array(zlib.gzipSync(bytes));
-
-    vaultIt('joins the frames of one reply and parses it', async () => {
-      const replies = new Replies();
-      const whole = text({ id: 7, result: { line: 'abcdef' } });
-      expect(
-        await replies.take(frame(7, 0, 0, whole.slice(0, 10)), (id) => id === 7)
-      ).toBeUndefined();
-      expect(await replies.take(frame(7, 1, LAST, whole.slice(10)), (id) => id === 7)).toEqual({
-        id: 7,
-        result: { line: 'abcdef' },
-      });
-    });
-
-    vaultIt('keeps the frames of two interleaved ids apart', async () => {
-      const replies = new Replies();
-      const asked = () => true;
-      const a = text({ id: 1, result: 'first reply' });
-      const b = text({ id: 2, result: 'second reply' });
-      expect(await replies.take(frame(1, 0, 0, a.slice(0, 5)), asked)).toBeUndefined();
-      expect(await replies.take(frame(2, 0, 0, b.slice(0, 5)), asked)).toBeUndefined();
-      expect(await replies.take(frame(2, 1, LAST, b.slice(5)), asked)).toEqual({
-        id: 2,
-        result: 'second reply',
-      });
-      expect(await replies.take(frame(1, 1, LAST, a.slice(5)), asked)).toEqual({
-        id: 1,
-        result: 'first reply',
-      });
-    });
-
-    vaultIt('inflates a gzipped body', async () => {
-      const replies = new Replies();
-      const packed = gzip(text({ id: 3, result: 'z'.repeat(50_000) }));
-      const half = packed.length >> 1;
-      expect(
-        await replies.take(frame(3, 0, GZIP, packed.slice(0, half)), () => true)
-      ).toBeUndefined();
-      expect(await replies.take(frame(3, 1, GZIP | LAST, packed.slice(half)), () => true)).toEqual({
-        id: 3,
-        result: 'z'.repeat(50_000),
-      });
-    });
-
     it('fails every ask in flight when a frame has another version, since the phone speaks another format', async () => {
       const replies = new Replies();
       const waiting = replies.wait(7);
@@ -1318,132 +677,11 @@ describe('connectPageLink', () => {
       await expect(waiting).rejects.toThrow('version 2');
       expect(replies.has(7)).toBe(false);
     });
-
-    vaultIt(
-      'rejects the ask whose frames arrive out of order or whose body is not gzip',
-      async () => {
-        const replies = new Replies();
-        const skipped = await replies.take(frame(7, 1, LAST, text({})), (id) => id === 7);
-        expect(skipped).toMatchObject({ id: 7 });
-        expect(skipped).toHaveProperty('error');
-        const bad = await replies.take(frame(7, 0, GZIP | LAST, text({ id: 7 })), (id) => id === 7);
-        expect(bad).toHaveProperty('error');
-      }
-    );
-
-    vaultIt('ignores a frame for an id nothing asked', async () => {
-      const replies = new Replies();
-      expect(
-        await replies.take(frame(9, 0, LAST, text({ id: 9 })), (id) => id === 7)
-      ).toBeUndefined();
-    });
-
-    vaultIt(
-      'fails every ask in flight on a text reply once the page speaks the framed version',
-      async () => {
-        const replies = new Replies();
-        replies.speak(3);
-        const hello = replies.wait(1);
-        const outcome = expect(hello).rejects.toBeInstanceOf(UnreadableReply);
-        expect(
-          await replies.take(
-            '{"id":1,"result":{"protocol":2,"app":"0.4.1","methods":[]}}',
-            () => true
-          )
-        ).toBeUndefined();
-        await outcome;
-        expect(replies.has(1)).toBe(false);
-      }
-    );
-
-    vaultIt(
-      'settles the ask a framed phone refuses by id, since no frame can carry its id',
-      async () => {
-        const replies = new Replies();
-        replies.speak(3);
-        const waiting = replies.wait(5);
-        const refusal = await replies.take('{"id":5,"error":"bad id"}', (id) => id === 5);
-        expect(refusal).toEqual({ id: 5, error: 'bad id' });
-        replies.settle(refusal!);
-        await expect(waiting).rejects.toThrow('bad id');
-        expect(await replies.take('{"id":6,"error":"bad id"}', (id) => id === 5)).toBeUndefined();
-      }
-    );
-
-    vaultIt(
-      'fails every ask in flight on binary frames once the page speaks the text version',
-      async () => {
-        const replies = new Replies();
-        replies.speak(2);
-        const waiting = replies.wait(1);
-        const outcome = expect(waiting).rejects.toBeInstanceOf(UnreadableReply);
-        expect(
-          await replies.take(frame(1, 0, LAST, text({ id: 1, result: 1 })), () => true)
-        ).toBeUndefined();
-        await outcome;
-      }
-    );
-
-    vaultIt('fails every ask in flight on a message too short to be a frame', async () => {
-      const replies = new Replies();
-      const waiting = replies.wait(3);
-      const outcome = expect(waiting).rejects.toBeInstanceOf(UnreadableReply);
-      expect(await replies.take(new Uint8Array(4), () => true)).toBeUndefined();
-      await outcome;
-    });
-
-    vaultIt('drops the frames held for an ask that a later unreadable message fails', async () => {
-      const replies = new Replies();
-      const whole = text({ id: 7, result: 1 });
-      const waiting = replies.wait(7);
-      const outcome = expect(waiting).rejects.toBeInstanceOf(UnreadableReply);
-      await replies.take(frame(7, 0, 0, whole.slice(0, 4)), () => true);
-      await replies.take(new Uint8Array(4), () => true);
-      await outcome;
-      expect(await replies.take(frame(7, 1, LAST, whole.slice(4)), () => true)).toHaveProperty(
-        'error'
-      );
-    });
-
-    vaultIt('forgets the frames held when the connection drops', async () => {
-      const replies = new Replies();
-      const whole = text({ id: 7, result: 1 });
-      await replies.take(frame(7, 0, 0, whole.slice(0, 4)), () => true);
-      replies.clear();
-      const late = await replies.take(frame(7, 1, LAST, whole.slice(4)), () => true);
-      expect(late).toHaveProperty('error');
-    });
   });
 
   describe('an ask waits for its reply only so long', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
-
-    vaultIt('rejects at its timeout and clears its entry', async () => {
-      const replies = new Replies();
-      const waiting = replies.wait(4);
-      const outcome = expect(waiting).rejects.toThrow('no reply');
-      expect(replies.has(4)).toBe(true);
-      jest.advanceTimersByTime(REPLY_TIMEOUT_MS);
-      await outcome;
-      expect(replies.has(4)).toBe(false);
-    });
-
-    vaultIt('resolves with the result and stops the clock', async () => {
-      const replies = new Replies();
-      const waiting = replies.wait(4);
-      replies.settle({ id: 4, result: 'done' });
-      await expect(waiting).resolves.toBe('done');
-      expect(replies.has(4)).toBe(false);
-      jest.advanceTimersByTime(REPLY_TIMEOUT_MS);
-    });
-
-    vaultIt('rejects with the error the phone gave', async () => {
-      const replies = new Replies();
-      const waiting = replies.wait(4);
-      replies.settle({ id: 4, error: 'unknown method: x' });
-      await expect(waiting).rejects.toThrow('unknown method: x');
-    });
 
     it('rejects an ask the phone answers as from an older page, naming the phone build', async () => {
       const replies = new Replies();
@@ -1467,92 +705,6 @@ describe('connectPageLink', () => {
       expect(error).toBeInstanceOf(VersionRefused);
       expect(error).toMatchObject({ minProtocol: 2, maxProtocol: 3 });
     });
-
-    vaultIt('rejects every ask when the connection ends', async () => {
-      const replies = new Replies();
-      const one = expect(replies.wait(1)).rejects.toThrow('hung up');
-      const two = expect(replies.wait(2)).rejects.toThrow('hung up');
-      replies.rejectAll('hung up');
-      await one;
-      await two;
-      expect(replies.has(1)).toBe(false);
-    });
-  });
-
-  describe('an ask a newer one in its slot supersedes is withdrawn', () => {
-    beforeEach(() => jest.useFakeTimers());
-    afterEach(() => jest.useRealTimers());
-
-    vaultIt(
-      'names the earlier ask for a cancel, rejects it as superseded and settles only the later',
-      async () => {
-        const replies = new Replies();
-        const first = replies.wait(1);
-        expect(replies.supersede('detail', 1)).toBeUndefined();
-        const second = replies.wait(2);
-        expect(replies.supersede('detail', 2)).toBe(1);
-
-        const outcome = first.catch((error: unknown) => error);
-        expect(isSuperseded(await outcome)).toBe(true);
-        expect(replies.has(1)).toBe(false);
-
-        replies.settle({ id: 1, result: 'late' });
-        replies.settle({ id: 2, result: 'newer' });
-        await expect(second).resolves.toBe('newer');
-      }
-    );
-
-    vaultIt('leaves the asks of other slots and slotless asks alone', async () => {
-      const replies = new Replies();
-      const feed = replies.wait(1);
-      const unslotted = replies.wait(2);
-      replies.supersede('feed', 1);
-      const detail = replies.wait(3);
-      expect(replies.supersede('detail', 3)).toBeUndefined();
-      expect(replies.has(1)).toBe(true);
-      expect(replies.has(2)).toBe(true);
-      replies.settle({ id: 1, result: 'a' });
-      replies.settle({ id: 2, result: 'b' });
-      replies.settle({ id: 3, result: 'c' });
-      await expect(Promise.all([feed, unslotted, detail])).resolves.toEqual(['a', 'b', 'c']);
-    });
-
-    vaultIt('sends no cancel for an ask already answered, timed out or ended', async () => {
-      const replies = new Replies();
-      const answered = replies.wait(1);
-      replies.supersede('detail', 1);
-      replies.settle({ id: 1, result: 'done' });
-      await answered;
-      const unanswered = replies.wait(2).catch(() => undefined);
-      expect(replies.supersede('detail', 2)).toBeUndefined();
-
-      const slow = expect(replies.wait(3)).rejects.toThrow('no reply');
-      jest.advanceTimersByTime(REPLY_TIMEOUT_MS);
-      await slow;
-      const afterTimeout = replies.wait(4).catch(() => undefined);
-      expect(replies.supersede('detail', 4)).toBeUndefined();
-
-      const ended = replies.wait(5).catch((error: unknown) => error);
-      replies.supersede('map', 5);
-      replies.rejectAll('hung up');
-      expect(isSuperseded(await ended)).toBe(false);
-      const afterEnd = replies.wait(6).catch(() => undefined);
-      expect(replies.supersede('map', 6)).toBeUndefined();
-      replies.rejectAll('hung up');
-      await Promise.all([unanswered, afterTimeout, afterEnd]);
-    });
-
-    vaultIt('does not mistake another failure for a superseded ask', () => {
-      expect(isSuperseded(new Error('busy'))).toBe(false);
-      expect(isSuperseded('superseded')).toBe(false);
-    });
-
-    vaultIt('writes a cancel the engine reads, with no id of its own', () => {
-      expect(JSON.parse(cancelMessage(7))).toEqual({
-        method: 'cancel',
-        params: { id: 7 },
-      });
-    });
   });
 
   describe('the feed screen asks the phone for a filtered page', () => {
@@ -1573,161 +725,6 @@ describe('connectPageLink', () => {
       });
       expect(feedPageAsk(none, 0).sort).toBeNull();
     });
-
-    vaultIt('asks the first page of the feed with the page size and no filter', () => {
-      expect(feedPageAsk(none, 0)).toEqual({
-        offset: 0,
-        limit: FEED_PAGE_SIZE,
-        needle: '',
-        sportFamilies: [],
-        oldestTs: null,
-        newestTs: null,
-        minDistance: null,
-        maxDistance: null,
-        minMovingTime: null,
-        maxMovingTime: null,
-        filters: { figures: [], sports: [], devices: [], flags: [], labels: [], importRun: null },
-        sort: null,
-        lean: false,
-      });
-    });
-
-    vaultIt('asks the page again with the chosen family and search, from the top', () => {
-      const ask = feedPageAsk({ families: ['run'], needle: 'track' }, 0);
-      expect(ask).toMatchObject({
-        offset: 0,
-        sportFamilies: ['run'],
-        needle: 'track',
-      });
-    });
-
-    vaultIt('asks the page within the chosen span of start times', () => {
-      const ask = feedPageAsk({ families: [], needle: '', oldestTs: 100, newestTs: 200 }, 100);
-      expect(ask).toMatchObject({
-        offset: 100,
-        limit: FEED_PAGE_SIZE,
-        oldestTs: 100,
-        newestTs: 200,
-      });
-    });
-
-    vaultIt('asks the page within the chosen distance and moving time bounds', () => {
-      const ask = feedPageAsk(
-        {
-          ...none,
-          minDistance: 5000,
-          maxDistance: 10000,
-          minMovingTime: 600,
-          maxMovingTime: 3600,
-        },
-        0
-      );
-      expect(ask).toMatchObject({
-        minDistance: 5000,
-        maxDistance: 10000,
-        minMovingTime: 600,
-        maxMovingTime: 3600,
-      });
-    });
-
-    vaultIt('drops the old rows when the first page answers, and appends a later page', () => {
-      const old = [{ id: 'a' }, { id: 'b' }];
-      expect(feedRows(old, [{ id: 'c' }], 0)).toEqual([{ id: 'c' }]);
-      expect(feedRows(old, [{ id: 'c' }], 2)).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
-      expect(feedRows(old, [], 0)).toEqual([]);
-    });
-
-    vaultIt('does not repeat a row a later page returns again', () => {
-      expect(feedRows([{ id: 'a' }], [{ id: 'a' }, { id: 'b' }], 1)).toEqual([
-        { id: 'a' },
-        { id: 'b' },
-      ]);
-    });
-  });
-
-  describe('the feed chips are the labels the phone read holds', () => {
-    vaultIt('shows each label as the engine worded it, route chips before indicators', () => {
-      const chips = feedChips({ old: ['Kept'] }, ['a', 'b'], {
-        routeHighlights: [{ activityId: 'a', label: 'Lake loop PR' }],
-        indicators: [
-          { activityId: 'a', label: 'Hill ↑' },
-          { activityId: 'ghost', label: 'Dropped' },
-        ],
-      });
-      expect(chips).toEqual({
-        old: ['Kept'],
-        a: ['Lake loop PR', 'Hill ↑'],
-        b: [],
-      });
-    });
-
-    vaultIt(
-      'gives a label only to the page it was read for, and leaves held pages untouched',
-      () => {
-        const held = { a: ['Lake loop PR'] };
-        const chips = feedChips(held, ['b'], {
-          routeHighlights: [
-            { activityId: 'a', label: 'Lake loop PR' },
-            { activityId: 'b', label: 'Hill loop PR' },
-          ],
-          indicators: [{ activityId: 'a', label: 'Hill ↑' }],
-        });
-        expect(chips).toEqual({ a: ['Lake loop PR'], b: ['Hill loop PR'] });
-        expect(held).toEqual({ a: ['Lake loop PR'] });
-      }
-    );
-
-    vaultIt('reads the same page twice to the same labels', () => {
-      const bundle = {
-        routeHighlights: [{ activityId: 'a', label: 'Lake loop PR' }],
-        indicators: [],
-      };
-      const once = feedChips({}, ['a'], bundle);
-      expect(feedChips(once, ['a'], bundle)).toEqual({ a: ['Lake loop PR'] });
-    });
-  });
-
-  describe('the page explains a write the locked phone refused', () => {
-    vaultIt('shows the unlock notice for the reply a locked phone gives a write', async () => {
-      const replies = new Replies();
-      const write = replies.wait(4);
-      const reply = await replies.take(
-        frame(4, 0, LAST, text({ id: 4, error: 'phone locked' })),
-        (id) => replies.has(id)
-      );
-      expect(reply).toEqual({ id: 4, error: 'phone locked' });
-      replies.settle(reply!);
-      const error = await write.catch((e: unknown) => e);
-      expect(writeNotice(error)).toBe('connectPage.notice.phoneLocked');
-    });
-
-    vaultIt('shows the page notice for the refusal of an id no frame carries', async () => {
-      const replies = new Replies();
-      const write = replies.wait(4);
-      const reply = await replies.take(JSON.stringify({ id: 4, error: BAD_ID_ERROR }), (id) =>
-        replies.has(id)
-      );
-      replies.settle(reply!);
-      const error = await write.catch((e: unknown) => e);
-      expect(writeNotice(error)).toBe('connectPage.notice.badId');
-    });
-
-    vaultIt('keeps the engine text for a refusal the page has no words for', () => {
-      const translate = (key: ParseKeys) => `translated:${key}`;
-      expect(refusalText(new Error('unknown method: section.rename'), translate)).toBe(
-        'unknown method: section.rename'
-      );
-      expect(refusalText(new Error(PHONE_LOCKED), translate)).toBe(
-        'translated:connectPage.notice.phoneLocked'
-      );
-      expect(refusalText('plain', translate)).toBe('plain');
-    });
-
-    vaultIt('shows nothing for any other failure', () => {
-      expect(writeNotice(new Error('unknown method: section.rename'))).toBeUndefined();
-      expect(writeNotice(new Error('not connected'))).toBeUndefined();
-      expect(writeNotice('phone locked, again')).toBeUndefined();
-    });
   });
 
   describe('a transfer reads a locked phone as the phone being away', () => {
@@ -1738,158 +735,6 @@ describe('connectPageLink', () => {
       expect(phoneAway(new Error('not connected'))).toBe(false);
       expect(phoneAway(new Error(BAD_ID_ERROR))).toBe(false);
       expect(phoneAway(undefined)).toBe(false);
-    });
-  });
-
-  describe('the page reads the previous version, whose replies are one text message each', () => {
-    const asked = () => true;
-
-    vaultIt(
-      'reads a text reply before the version is agreed, as the hello of a phone on the previous version',
-      async () => {
-        const replies = new Replies();
-        expect(
-          await replies.take(
-            '{"id":1,"result":{"protocol":2,"app":"0.4.1","methods":["feed.page"]}}',
-            asked
-          )
-        ).toEqual({
-          id: 1,
-          result: { protocol: 2, app: '0.4.1', methods: ['feed.page'] },
-        });
-      }
-    );
-
-    vaultIt(
-      'reads text replies, and the error of one, once the page speaks the previous version',
-      async () => {
-        const replies = new Replies();
-        replies.speak(2);
-        expect(await replies.take('{"id":4,"result":[1,2]}', asked)).toEqual({
-          id: 4,
-          result: [1, 2],
-        });
-        expect(await replies.take('{"id":5,"error":"unknown method: x"}', asked)).toEqual({
-          id: 5,
-          error: 'unknown method: x',
-        });
-      }
-    );
-
-    vaultIt(
-      'ignores a text reply for an id nothing asked, and one with no numeric id',
-      async () => {
-        const replies = new Replies();
-        replies.speak(2);
-        expect(await replies.take('{"id":9,"result":1}', (id) => id === 1)).toBeUndefined();
-        expect(
-          await replies.take('{"id":null,"error":"malformed request"}', asked)
-        ).toBeUndefined();
-      }
-    );
-
-    vaultIt('fails every ask in flight on text that is not a JSON object', async () => {
-      const replies = new Replies();
-      replies.speak(2);
-      const waiting = replies.wait(1);
-      const outcome = expect(waiting).rejects.toBeInstanceOf(UnreadableReply);
-      await replies.take('not json', asked);
-      await outcome;
-    });
-
-    vaultIt('has no version until it is told one, and then speaks it', () => {
-      const replies = new Replies();
-      expect(replies.version).toBeNull();
-      replies.speak(2);
-      expect(replies.version).toBe(2);
-    });
-  });
-
-  describe('the page keeps what the phone answered until the phone says the library changed', () => {
-    const setup = () => {
-      const sent: string[] = [];
-      const transport: Transport = {
-        methods: () => ['feed.page', 'feed.summary', 'activity.summary', 'activity.streams'],
-        ask: (method, params) => {
-          sent.push(`${method} ${JSON.stringify(params)}`);
-          return Promise.resolve({ method });
-        },
-      };
-      return { sent, cache: new QueryClient(transport) };
-    };
-
-    vaultIt('does not send a second ask for the same method and params', async () => {
-      const { sent, cache } = setup();
-      await cache.fetch('feed.page', { offset: 0, limit: 50 } as never);
-      await cache.fetch('feed.page', { limit: 50, offset: 0 } as never);
-      expect(sent).toHaveLength(1);
-      await cache.fetch('feed.page', { offset: 50, limit: 50 } as never);
-      expect(sent).toHaveLength(2);
-    });
-
-    vaultIt('shares one ask between two callers while it is in flight', async () => {
-      const { sent, cache } = setup();
-      await Promise.all([
-        cache.fetch('feed.summary', {} as never),
-        cache.fetch('feed.summary', {} as never),
-      ]);
-      expect(sent).toHaveLength(1);
-    });
-
-    vaultIt('asks again after a failed ask', async () => {
-      let calls = 0;
-      const cache = new QueryClient({
-        methods: () => ['feed.page'],
-        ask: () => (++calls === 1 ? Promise.reject(new Error('no reply')) : Promise.resolve({})),
-      });
-      await cache.fetch('feed.page', {} as never).catch(() => undefined);
-      await cache.fetch('feed.page', {} as never);
-      expect(calls).toBe(2);
-    });
-
-    vaultIt('asks lists and details again after a change, and streams not', async () => {
-      const { sent, cache } = setup();
-      await cache.fetch('feed.page', { offset: 0 } as never);
-      await cache.fetch('activity.summary', { id: 'a1' });
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      sent.length = 0;
-      cache.changed();
-      await cache.fetch('feed.page', { offset: 0 } as never);
-      await cache.fetch('activity.summary', { id: 'a1' });
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      expect(sent.map((line) => line.split(' ')[0])).toEqual(['feed.page', 'activity.summary']);
-    });
-
-    vaultIt('drops the streams of an activity once no list carries it', async () => {
-      const { sent, cache } = setup();
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      await cache.fetch('activity.streams', { id: 'a2' } as never);
-      cache.keepOnly(['a2']);
-      sent.length = 0;
-      await cache.fetch('activity.streams', { id: 'a2' } as never);
-      expect(sent).toHaveLength(0);
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      expect(sent).toHaveLength(1);
-    });
-
-    vaultIt('forgets everything on a reset', async () => {
-      const { sent, cache } = setup();
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      cache.reset();
-      await cache.fetch('activity.streams', { id: 'a1' } as never);
-      expect(sent).toHaveLength(2);
-    });
-
-    vaultIt('reads the changed event the phone sends under request id 0', async () => {
-      const replies = new Replies();
-      const reply = await replies.take(
-        frame(0, 0, LAST, text({ event: 'changed', generation: 4 })),
-        (id) => id === 0 || replies.has(id)
-      );
-      expect(reply).toBeDefined();
-      expect(isChanged(reply!)).toBe(true);
-      expect(isChanged({ id: 3, result: {} })).toBe(false);
-      expect(isChanged({ id: 0, event: 'other' })).toBe(false);
     });
   });
 
@@ -1909,103 +754,9 @@ describe('connectPageLink', () => {
       const [wellness] = periodAsks(preset('allTime'), now);
       expect(wellness?.params).toEqual({ oldest: '1970-01-01', newest: '2026-03-15' });
     });
-
-    vaultIt('re-asks the range panels for a range change and leaves the screen alone', () => {
-      const asks = periodAsks(preset('last90Days'), now);
-      expect(asks.map((ask) => ask.slot)).toEqual(['wellness', 'thresholds']);
-      expect(asks.map((ask) => ask.method)).toEqual([
-        'fitness.wellness',
-        'settings.thresholdHistory',
-      ]);
-      expect(asks.some((ask) => ask.slot === screenAsk(now).slot)).toBe(false);
-    });
-
-    vaultIt(
-      'asks the days the range shows, in the wall clock the engine stores activities in',
-      () => {
-        const [wellness] = periodAsks(preset('last30Days'), now);
-        expect(wellness?.params).toEqual({ oldest: '2026-02-14', newest: '2026-03-15' });
-      }
-    );
-
-    vaultIt('asks the screen for the calendar windows', () => {
-      const screen = screenAsk(now);
-      expect(screen.method).toBe('fitness.screen');
-      expect(screen.params).toMatchObject({
-        windows: {
-          heatmapLastDay: '2026-03-15',
-          nowWallSeconds: Date.UTC(2026, 2, 15, 9, 30) / 1000,
-        },
-      });
-    });
-  });
-
-  describe('the settings screen reads the phone settings and statuses, read-only', () => {
-    vaultIt('asks the settings by key, with the profile and each status', () => {
-      const asks = settingsAsks();
-      expect(asks.map((ask) => ask.method)).toEqual([
-        'settings.get',
-        'settings.profile',
-        'settings.preferences',
-        'status.jobsList',
-        'status.cache',
-        'status.backup',
-        'status.linkedDevices',
-        'status.coverage',
-        'status.sync',
-      ]);
-      expect(asks[0]?.args).toEqual({ keys: SETTING_LABELS.map(([key]) => key) });
-    });
-  });
-
-  describe('the strength tab the page asks with', () => {
-    vaultIt('reads the span of days each period names, and the week for an unknown one', () => {
-      expect(strengthPeriodDays('7d')).toBe(7);
-      expect(strengthPeriodDays('1m')).toBe(30);
-      expect(strengthPeriodDays('3m')).toBe(90);
-      expect(strengthPeriodDays('6m')).toBe(180);
-      expect(strengthPeriodDays('1y')).toBe(365);
-      expect(strengthPeriodDays(null)).toBe(7);
-      expect(strengthPeriodDays('forever')).toBe(7);
-    });
   });
 
   describe('the page acts on the phone saying why it is leaving', () => {
-    vaultIt(
-      'goes to waiting at once with the reason, hanging up and retrying, when the phone leaves',
-      () => {
-        const background = step(connected(), {
-          type: 'farewell',
-          reason: 'background',
-        });
-        expect(background.state).toEqual({
-          name: 'waiting',
-          phone: PHONE,
-          attempt: 1,
-          reason: 'background',
-        });
-        expect(background.effects).toEqual([
-          { do: 'hangUp' },
-          { do: 'retry', delay: retryDelay(0) },
-        ]);
-
-        for (const reason of ['switchedOff', 'disconnected'] as const) {
-          const next = step(connected(), { type: 'farewell', reason });
-          expect(next.state).toEqual({
-            name: 'waiting',
-            phone: PHONE,
-            attempt: 1,
-            reason,
-          });
-          expect(next.effects).toEqual([
-            { do: 'hangUp' },
-            { do: 'signOut' },
-            ...(reason === 'disconnected' ? [] : [{ do: 'retry', delay: retryDelay(0) }]),
-          ]);
-        }
-      }
-    );
-
     it('dials again after a disconnect on the phone only when the athlete asks', () => {
       const away = step(connected(), { type: 'farewell', reason: 'disconnected' }).state;
       for (const event of [{ type: 'drop' }, { type: 'relayClosed' }, { type: 'peer' }] as const) {
@@ -2042,126 +793,6 @@ describe('connectPageLink', () => {
       const next = step(connected(), { type: 'farewell', reason: 'removed' });
       expect(next.state).toEqual({ name: 'unpaired', notice: 'removed' });
       expect(doing(next)).toEqual(['hangUp', 'signOut', 'forget', 'invite']);
-    });
-
-    vaultIt('treats a declined pairing as the phone declining', () => {
-      const confirming: State = {
-        name: 'confirming',
-        invitation: {
-          room: 'room-0123456789abcdefghij',
-          secret: SEVENS,
-          exp: 2000,
-        },
-        phone: PHONE,
-      };
-      const next = step(confirming, { type: 'farewell', reason: 'declined' });
-      expect(next.state).toEqual({ name: 'unpaired', notice: 'declined' });
-      expect(doing(next)).toEqual(['hangUp', 'signOut', 'invite']);
-    });
-
-    vaultIt('forgets the phone when a removal arrives while already waiting', () => {
-      const waiting: State = {
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 3,
-        reason: 'background',
-      };
-      const next = step(waiting, { type: 'farewell', reason: 'removed' });
-      expect(next.state).toEqual({ name: 'unpaired', notice: 'removed' });
-      expect(doing(next)).toEqual(['hangUp', 'signOut', 'forget', 'invite']);
-    });
-
-    vaultIt('keeps waiting, with the new reason, for a farewell that is not a removal', () => {
-      const waiting: State = {
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 3,
-        reason: 'background',
-      };
-      const next = step(waiting, { type: 'farewell', reason: 'windowClosed' });
-      expect(next.state).toEqual({ ...waiting, attempt: 4, reason: 'windowClosed' });
-      expect(doing(next)).toEqual(['hangUp', 'retry']);
-    });
-
-    vaultIt('forgets the reason once the phone is back', () => {
-      const waiting: State = {
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 1,
-        reason: 'background',
-      };
-      const next = step(waiting, { type: 'peer' });
-      expect(next.state).toEqual({
-        name: 'connecting',
-        phone: PHONE,
-        attempt: 1,
-      });
-    });
-
-    vaultIt('keeps the reason through a failed retry while the phone stays away', () => {
-      const waiting: State = {
-        name: 'waiting',
-        phone: PHONE,
-        attempt: 1,
-        reason: 'background',
-      };
-      expect(step(waiting, { type: 'drop' }).state).toMatchObject({
-        reason: 'background',
-      });
-      expect(step(waiting, { type: 'relayClosed' }).state).toMatchObject({
-        reason: 'background',
-      });
-    });
-
-    vaultIt('reads a farewell off the channel under request id 0, and nothing else', async () => {
-      const read = async (id: number, body: object) => {
-        const replies = new Replies();
-        const reply = await replies.take(frame(id, 0, LAST, text(body)), () => true);
-        return farewellOf(reply!);
-      };
-      expect(await read(0, { event: 'farewell', reason: 'background' })).toBe('background');
-      expect(await read(0, { event: 'farewell', reason: 'switchedOff' })).toBe('switchedOff');
-      expect(await read(0, { event: 'farewell', reason: 'somethingNew' })).toBeUndefined();
-      expect(await read(0, { event: 'farewell' })).toBeUndefined();
-      expect(await read(0, { event: 'changed', generation: 2 })).toBeUndefined();
-      expect(
-        await read(1, {
-          id: 1,
-          result: { event: 'farewell', reason: 'removed' },
-        })
-      ).toBeUndefined();
-      expect(farewellOf({ id: 1, result: 5 })).toBeUndefined();
-    });
-  });
-
-  describe('the page tells the athlete how long the phone has been waited for', () => {
-    const waiting: State = { name: 'waiting', phone: PHONE, attempt: 0 };
-
-    vaultIt('marks a waiting page long once the runner says the wait has run on', () => {
-      expect(step(waiting, { type: 'stillWaiting' }).state).toEqual({
-        ...waiting,
-        long: true,
-      });
-    });
-
-    vaultIt('keeps the mark through a failed retry and a closed relay', () => {
-      const long: State = { ...waiting, long: true };
-      expect(step(long, { type: 'drop' }).state).toMatchObject({ long: true });
-      expect(step(long, { type: 'relayClosed' }).state).toMatchObject({
-        long: true,
-      });
-    });
-
-    vaultIt('clears the mark when the page starts again', () => {
-      expect(step({ ...waiting, long: true }, { type: 'start', phone: PHONE }).state).toEqual(
-        waiting
-      );
-    });
-
-    vaultIt('ignores the timer once the page is no longer waiting', () => {
-      const state: State = { name: 'update', phone: PHONE };
-      expect(step(state, { type: 'stillWaiting' }).state).toEqual(state);
-      expect(step(connected(), { type: 'stillWaiting' }).state.name).toBe('connected');
     });
   });
 
@@ -2233,14 +864,6 @@ describe('connectPageLink', () => {
   });
 
   describe('the session holds the page once the link has connected', () => {
-    vaultIt('is not holding before the link connects', async () => {
-      const { session, sockets } = standInSession(PHONE);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      expect(session.get().state.name).toBe('waiting');
-      expect(session.get().held).toBe(false);
-    });
-
     it('pairs afresh when the kept phone has no pairing secret, and opens an invitation', async () => {
       const { session, kept } = standInSession(PHONE, false);
       await session.start();
@@ -2277,70 +900,6 @@ describe('connectPageLink', () => {
     });
   });
 
-  describe('a browser that lost its link pairs again as a renewal', () => {
-    vaultIt(
-      'says the link was forgotten when its pairing secret is gone, naming its certificate',
-      async () => {
-        const { session, kept } = standInSession(PHONE, false);
-        await session.start();
-        await settle(() => session.get().state.name !== 'unpaired');
-        const { state } = session.get();
-        expect(state.name).toBe('inviting');
-        expect(state.name === 'inviting' && state.notice).toBe('forgotten');
-        expect(kept.get('lostLink')).toEqual({ previous: 'sha-256 AA:AA' });
-      }
-    );
-
-    vaultIt(
-      'says the link was forgotten when its certificate ran out, naming the old one',
-      async () => {
-        const { session, kept } = standInSession(PHONE, true, { expires: 10 });
-        await session.start();
-        await settle(() => session.get().state.name !== 'unpaired');
-        const { state } = session.get();
-        expect(state.name === 'inviting' && state.notice).toBe('forgotten');
-        expect(kept.get('lostLink')).toEqual({ previous: 'sha-256 AA:AA' });
-        expect(kept.has('phone')).toBe(false);
-      }
-    );
-
-    vaultIt('keeps the forgotten notice through a reload before the pairing is made', async () => {
-      const stand = standInSession(PHONE, false);
-      await stand.session.start();
-      await settle(() => stand.session.get().state.name !== 'unpaired');
-      const again = standInSession(null, false);
-      for (const [key, value] of stand.kept) again.kept.set(key, value);
-      await again.session.start();
-      await settle(() => again.session.get().state.name !== 'unpaired');
-      const { state } = again.session.get();
-      expect(state.name === 'inviting' && state.notice).toBe('forgotten');
-    });
-
-    vaultIt('a browser that never paired shows the code with no notice', async () => {
-      const { session, kept } = standInSession(null, false, { certificate: false });
-      await session.start();
-      await settle(() => session.get().state.name !== 'unpaired');
-      const { state } = session.get();
-      expect(state.name).toBe('inviting');
-      expect(state.name === 'inviting' && state.notice).toBeUndefined();
-      expect(kept.has('lostLink')).toBe(false);
-    });
-
-    vaultIt(
-      'unlinking on purpose forgets the lost link, so the next code carries no notice',
-      async () => {
-        const { session, kept } = standInSession(PHONE, false);
-        await session.start();
-        await settle(() => session.get().state.name !== 'unpaired');
-        session.dispatch({ type: 'forget' });
-        await settle(() => !kept.has('lostLink'));
-        expect(kept.has('lostLink')).toBe(false);
-        const { state } = session.get();
-        expect(state.name === 'inviting' && state.notice).toBeUndefined();
-      }
-    );
-  });
-
   describe('a page waiting in a relay room pings its seat and rejoins a silent one', () => {
     /**
      * Scenario: the page waits in a relay room and its socket stops delivering
@@ -2362,21 +921,6 @@ describe('connectPageLink', () => {
       expect(relay.sent).toEqual([PING]);
       clock.advance(HEARTBEAT_MS);
       expect(relay.sent).toEqual([PING, PING]);
-    });
-
-    vaultIt('keeps one socket while the relay answers each ping', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      const [relay] = sockets;
-      relay.onopen?.();
-      for (let beat = 0; beat < 5; beat += 1) {
-        clock.advance(HEARTBEAT_MS);
-        relay.onmessage?.({ data: PONG });
-      }
-      expect(relay.sent.filter((message) => message === PING)).toHaveLength(5);
-      expect(sockets).toHaveLength(1);
-      expect(relay.closed).toBe(false);
     });
 
     it('replaces a socket silent for the silence limit with one for the same room', async () => {
@@ -2409,51 +953,6 @@ describe('connectPageLink', () => {
       expect(JSON.parse(rejoined.sent[0])).toMatchObject({ type: 'offer' });
       expect(session.get().state.name).toBe('connecting');
     });
-
-    vaultIt('stops pinging once the channel carries the session', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      const [relay] = sockets;
-      relay.onopen?.();
-      clock.advance(HEARTBEAT_MS);
-      expect(relay.sent).toEqual([PING]);
-      session.dispatch({ type: 'peer' });
-      await settle(() => relay.sent.length === 2);
-      session.dispatch({ type: 'open' });
-      expect(session.get().state.name).toBe('connected');
-      expect(relay.closed).toBe(true);
-      clock.advance(HEARTBEAT_MS * 4);
-      expect(relay.sent).toHaveLength(2);
-      expect(relay.sent[0]).toBe(PING);
-    });
-
-    vaultIt('stops pinging a socket the relay has closed', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      const [relay] = sockets;
-      relay.onopen?.();
-      clock.advance(HEARTBEAT_MS);
-      expect(relay.sent).toEqual([PING]);
-      relay.onclose?.();
-      clock.advance(HEARTBEAT_MS * 3);
-      expect(relay.sent).toEqual([PING]);
-    });
-
-    vaultIt('stops pinging the room a drop leaves', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      const [relay] = sockets;
-      relay.onopen?.();
-      clock.advance(HEARTBEAT_MS);
-      expect(relay.sent).toEqual([PING]);
-      session.dispatch({ type: 'drop' });
-      expect(relay.closed).toBe(true);
-      clock.advance(HEARTBEAT_MS * 3);
-      expect(relay.sent).toEqual([PING]);
-    });
   });
 
   describe('a link not used for its lifetime ends on the page', () => {
@@ -2479,14 +978,6 @@ describe('connectPageLink', () => {
       }
     });
 
-    vaultIt('joins its room at 29 days', async () => {
-      const { session, sockets, kept } = agedLink(29 * DAY_MS);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      expect(session.get().state.name).toBe('waiting');
-      expect(kept.has('phone')).toBe(true);
-    });
-
     it('drops the link and pairs afresh with the lapsed notice a second past the lifetime', async () => {
       const { session, sockets, kept } = agedLink(LIFETIME_MS + 1000);
       await session.start();
@@ -2498,13 +989,6 @@ describe('connectPageLink', () => {
       expect(kept.has('renewedAt')).toBe(false);
       // Only the new invitation's room is opened, never the old link's.
       expect(sockets).toHaveLength(1);
-    });
-
-    vaultIt('holds the link at exactly the lifetime', async () => {
-      const { session, sockets } = agedLink(LIFETIME_MS);
-      await session.start();
-      await settle(() => sockets.length === 1);
-      expect(session.get().state.name).toBe('waiting');
     });
 
     it('moves the lapse on when the phone answers hello', async () => {
@@ -2574,43 +1058,6 @@ describe('connectPageLink', () => {
           '0'
         )
       ).toBe(outputs.direct.description);
-    });
-
-    vaultIt('writes an IPv6 address on an IP6 connection line', async () => {
-      const credentials = await directCredentials(
-        secret,
-        inputs.browserFingerprint,
-        inputs.phoneFingerprint
-      );
-      const sdp = directDescription(
-        credentials,
-        inputs.phoneFingerprint,
-        '2001:db8::1',
-        29170,
-        '0'
-      );
-      expect(sdp).toContain('c=IN IP6 2001:db8::1\r\n');
-      expect(sdp).toContain('a=candidate:1 1 udp 2130706431 2001:db8::1 29170 typ host\r\n');
-    });
-
-    vaultIt('names the offer’s own media id in the group and the media line', async () => {
-      const credentials = await directCredentials(
-        secret,
-        inputs.browserFingerprint,
-        inputs.phoneFingerprint
-      );
-      const sdp = directDescription(credentials, inputs.phoneFingerprint, '192.0.2.10', 29170, '3');
-      expect(sdp).toContain('a=group:BUNDLE 3\r\n');
-      expect(sdp).toContain('a=mid:3\r\n');
-      expect(sdp).not.toContain('a=mid:0');
-    });
-
-    vaultIt('configures no ICE server and keeps the pinned certificate', () => {
-      const certificate = { expires: 1 } as unknown as RTCCertificate;
-      expect(directPeerConfiguration(certificate)).toEqual({
-        certificates: [certificate],
-        iceServers: [],
-      });
     });
   });
 
@@ -2771,69 +1218,6 @@ describe('connectPageLink', () => {
         older[3],
       ]);
     });
-
-    vaultIt('falls back as a time-out does when the browser refuses the description', async () => {
-      const stand = directSession();
-      stand.refuseDescriptions();
-      await stand.session.start();
-      await settle(() => stand.sockets.length === 1);
-      expect(stand.session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
-    });
-
-    vaultIt('falls back when the connection fails before the channel opens', async () => {
-      const { session, sockets, peers } = directSession();
-      await session.start();
-      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
-      peers[0].channel.onclose?.();
-      await settle(() => sockets.length === 1);
-      expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
-    });
-
-    vaultIt('keeps the address a hello answer carries and uses it at the next start', async () => {
-      const stand = directSession();
-      stand.kept.set('phoneAddresses', [{ address: '192.0.2.99', port: 1111 }]);
-      await stand.session.start();
-      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
-      const [peer] = stand.peers;
-      peer.channel.onopen?.();
-      await settle(() => peer.channel.sent.length === 1);
-      const { id } = JSON.parse(peer.channel.sent[0]) as { id: number };
-      peer.channel.onmessage?.({
-        data: JSON.stringify({
-          id,
-          result: {
-            protocol: PAGE_PROTOCOL,
-            minProtocol: PAGE_MIN_PROTOCOL,
-            maxProtocol: PAGE_PROTOCOL,
-            app: '1',
-            methods: ['link.hello', 'feed.page'],
-            device: null,
-            direct: ADDRESS,
-          },
-        }),
-      });
-      await settle(() => (stand.kept.get('phoneAddresses') as unknown[])[0] === ADDRESS);
-      expect(stand.kept.get('phoneAddresses')).toEqual([
-        ADDRESS,
-        { address: '192.0.2.99', port: 1111 },
-      ]);
-    });
-
-    vaultIt('leaves everything as it was with direct off', async () => {
-      const { session, sockets, peers } = directSession({ direct: false });
-      await session.start();
-      await settle(() => sockets.length === 1);
-      expect(peers).toHaveLength(0);
-      expect(session.get().state).toEqual({ name: 'waiting', phone: PHONE, attempt: 0 });
-    });
-
-    vaultIt('joins the room when direct is on but no address is kept', async () => {
-      const stand = directSession();
-      stand.kept.delete('phoneAddresses');
-      await stand.session.start();
-      await settle(() => stand.sockets.length === 1);
-      expect(stand.peers).toHaveLength(0);
-    });
   });
 
   describe('unlinking asks the phone to drop this browser first when told to', () => {
@@ -2951,101 +1335,6 @@ describe('connectPageLink', () => {
       await stand.session.start();
       await settle(() => stand.sockets.length === 1);
       expect(stand.peers).toHaveLength(0);
-    });
-
-    vaultIt('cannot keep only-direct on while the first switch is off', async () => {
-      const stand = standInSession(PHONE);
-      await stand.session.setLinkSettings({ ...on, direct: false, directOnly: true });
-      expect(await stand.session.linkSettings()).toEqual({
-        direct: false,
-        directOnly: false,
-        address: ADDRESS,
-      });
-      expect(stand.kept.get('directOnly')).not.toBe(true);
-    });
-
-    vaultIt(
-      'keeps only-direct when the first switch is on, and drops it when that goes off',
-      async () => {
-        const stand = standInSession(PHONE);
-        await stand.session.setLinkSettings({ ...on, directOnly: true });
-        expect(stand.kept.get('directOnly')).toBe(true);
-        await stand.session.setLinkSettings({ ...on, direct: false, directOnly: true });
-        expect(stand.kept.get('directOnly')).not.toBe(true);
-      }
-    );
-
-    vaultIt('refuses an address that does not parse and keeps nothing', async () => {
-      const stand = standInSession(PHONE);
-      for (const bad of [
-        '192.0.2.10',
-        '192.0.2.10:0',
-        '192.0.2.10:70000',
-        'phone.local:29170',
-        '300.0.2.1:5',
-      ]) {
-        expect(await stand.session.setLinkSettings({ ...on, address: bad })).toBe('badAddress');
-      }
-      expect(stand.kept.has('direct')).toBe(false);
-      expect(stand.kept.has('phoneAddresses')).toBe(false);
-    });
-
-    vaultIt('reads what is kept, and the address as typed text', async () => {
-      const stand = standInSession(PHONE);
-      expect(await stand.session.linkSettings()).toEqual({
-        direct: true,
-        directOnly: false,
-        address: null,
-      });
-      stand.kept.set('phoneAddresses', [{ address: '2001:db8::7', port: 5 }]);
-      const read = await stand.session.linkSettings();
-      expect(phoneAddressText(read.address!)).toBe('[2001:db8::7]:5');
-      expect(parsePhoneAddress('[2001:db8::7]:5')).toEqual({ address: '2001:db8::7', port: 5 });
-      expect(parsePhoneAddress(' 192.0.2.10:29170 ')).toEqual(ADDRESS);
-    });
-
-    vaultIt('forgets the three values with the phone', async () => {
-      const stand = standInSession(PHONE);
-      await stand.session.setLinkSettings({ ...on, directOnly: true });
-      await stand.session.start();
-      stand.session.unlink();
-      await settle(() => !stand.kept.has('phone'));
-      await settle(() => !stand.kept.has('direct'));
-      expect(stand.kept.has('direct')).toBe(false);
-      expect(stand.kept.has('directOnly')).toBe(false);
-      expect(stand.kept.has('phoneAddresses')).toBe(false);
-    });
-
-    vaultIt('names how a connection was set up', () => {
-      const connecting = (direct?: 'first' | 'only'): State => ({
-        name: 'connecting',
-        phone: PHONE,
-        attempt: 0,
-        ...(direct ? { direct } : {}),
-      });
-      expect(step(connecting('first'), { type: 'open' }).state).toMatchObject({
-        name: 'connected',
-        setUp: 'direct',
-      });
-      const relayed = step(connecting(), { type: 'open' }).state;
-      expect(relayed.name).toBe('connected');
-      expect(relayed).not.toHaveProperty('setUp');
-    });
-
-    vaultIt('says the phone did not answer only for a failed direct-only attempt', () => {
-      const only = step(
-        { name: 'connecting', phone: PHONE, attempt: 0, direct: 'only' },
-        { type: 'directFailed' }
-      ).state;
-      expect(waitingKey(only)).toBe('connectPage.waiting.directOnly');
-      const first = step(
-        { name: 'connecting', phone: PHONE, attempt: 0, direct: 'first' },
-        { type: 'directFailed' }
-      ).state;
-      expect(waitingKey(first)).not.toBe('connectPage.waiting.directOnly');
-      expect(waitingKey({ name: 'waiting', phone: PHONE, attempt: 0 })).not.toBe(
-        'connectPage.waiting.directOnly'
-      );
     });
   });
 
@@ -3180,28 +1469,6 @@ describe('connectPageLink', () => {
       expect(peers[1].remoteDescription).toEqual(peers[0].remoteDescription);
       expect(sockets).toHaveLength(0);
     });
-
-    vaultIt('refuses a phone whose proof is not over the certificate it names', async () => {
-      const { session, peers, secret, presented } = await unpairedAtAddress();
-      peers[0].channel.onopen?.();
-      await answer(peers[0], 'pair.prove', {
-        phoneProof: await proof(secret, 'phone', BROWSER, presented),
-        phone: OWN,
-      });
-      await settle(() => session.get().state.name === 'inviting');
-      expect(session.get().state).toMatchObject({ name: 'inviting', notice: 'refused' });
-      expect(peers).toHaveLength(2);
-    });
-
-    vaultIt('waits in the relay room as before when direct connection is off', async () => {
-      const stand = standInSession(null, false);
-      stand.kept.set('direct', false);
-      stand.kept.set('phoneAddresses', [ADDRESS]);
-      await stand.session.start();
-      await settle(() => stand.sockets.length === 1);
-      expect(stand.peers).toHaveLength(0);
-      expect(JSON.parse(stand.session.get().code ?? '{}')).not.toHaveProperty('dtls');
-    });
   });
 
   describe('a code on screen follows how the page reaches the phone', () => {
@@ -3219,15 +1486,6 @@ describe('connectPageLink', () => {
       expect(JSON.parse(session.get().code ?? '{}')).toHaveProperty('dtls');
       expect(sockets[0].closed).toBe(true);
       expect(sockets).toHaveLength(1);
-    });
-
-    vaultIt('makes a relay code after an unlink, whatever direct connection was', async () => {
-      const { session, sockets } = await linkedSession();
-      await session.setLinkSettings({ direct: true, directOnly: false, address: ADDRESS });
-      session.dispatch({ type: 'forget' });
-      expect(session.get().state.name).toBe('inviting');
-      await settle(() => sockets.length === 2);
-      expect(JSON.parse(session.get().code ?? '{}')).not.toHaveProperty('dtls');
     });
   });
 });

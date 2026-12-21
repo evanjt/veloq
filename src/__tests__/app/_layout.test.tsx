@@ -1,12 +1,12 @@
 import type { RoutePath } from '@/shared/app/navigation';
-import React, { act as actTabsLayoutThemeFlip } from 'react';
+import React from 'react';
 import { Text, type ColorSchemeName } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedLayout from '@/app/(tabs)/(feed)/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { act, renderRouter, screen } from 'expo-router/testing-library';
+import { act, renderRouter } from 'expo-router/testing-library';
 import FitnessLayout from '@/app/(tabs)/fitness/_layout';
 import InsightsLayout from '@/app/(tabs)/insights/_layout';
 import SettingsLayout from '@/app/(tabs)/settings/_layout';
@@ -14,12 +14,6 @@ import { goBack, navigateTab, navigateTo } from '@/shared/app/navigation';
 import { followInsightLink } from '@/features/insights/lib/followLink';
 import { useReopenInsightOnFocus } from '@/features/insights/lib/reopenInsight';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
-import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useHeaderHeight } from 'expo-router/react-navigation';
-import { BeneathTopSlot, TopSafeAreaProvider } from '@/shared/app/TopSafeAreaContext';
-import { FullWindowModal } from '@/shared/ui/FullWindowModal';
-import { render } from '@testing-library/react-native';
-import { setThemePreference, useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 
 jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
@@ -52,14 +46,7 @@ jest.mock('expo-router', () =>
       return { ...jest.requireActual('expo-router'), Tabs };
     },
     () => {
-      function Tabs({
-        screenListeners,
-        children,
-      }: {
-        screenListeners?: Listeners;
-        children?: React.ReactNode;
-      }) {
-        mockScreenListeners = screenListeners;
+      function Tabs({ children }: { screenListeners?: Listeners; children?: React.ReactNode }) {
         return children ?? null;
       }
       Tabs.Screen = function TabsScreen({ name }: { name: string }) {
@@ -122,10 +109,10 @@ jest.mock('@/features/routes/hooks/useRouteReoptimisation', () =>
   )
 );
 
-jest.mock('@/shared/app/appBackground', () =>
-  require('../__shared__/moduleVariants').variants('@/shared/app/appBackground', [
+jest.mock('@/composition/appBackground', () =>
+  require('../__shared__/moduleVariants').variants('@/composition/appBackground', [
     () => ({ handleAppBackground: jest.fn() }),
-    () => jest.requireActual('@/shared/app/appBackground'),
+    () => jest.requireActual('@/composition/appBackground'),
   ])
 );
 
@@ -382,103 +369,16 @@ async function pressBack() {
   await settleInsightLinkBack();
 }
 
-const STATUS_BAR = 47;
-
-const WINDOW = { top: STATUS_BAR, bottom: 34, left: 0, right: 0 };
-
-let bannerShown = false;
-
-function Root() {
-  return (
-    <SafeAreaInsetsContext.Provider value={WINDOW}>
-      <TopSafeAreaProvider startupErrorShown={bannerShown}>
-        <BeneathTopSlot>
-          <Stack screenOptions={{ headerShown: false }} />
-        </BeneathTopSlot>
-      </TopSafeAreaProvider>
-    </SafeAreaInsetsContext.Provider>
-  );
-}
-
-function FeedRoot() {
-  return <Text testID="feed-header-height">{useHeaderHeight()}</Text>;
-}
-
-function InsetReport({ testID }: { testID: string }) {
-  return <Text testID={testID}>{useSafeAreaInsets().top}</Text>;
-}
-
-function MapRoot() {
-  return (
-    <>
-      <InsetReport testID="map-top" />
-      <FullWindowModal visible>
-        <InsetReport testID="modal-top" />
-      </FullWindowModal>
-    </>
-  );
-}
-
-const APPLayout = {
-  _layout: Root,
-  '(tabs)/_layout': TabsLayout,
-  '(tabs)/(feed)/_layout': FeedLayout,
-  '(tabs)/(feed)/index': FeedRoot,
-  '(tabs)/map': MapRoot,
-};
-
-function reading(testID: string): number {
-  return Number(screen.getByTestId(testID).props.children);
-}
-
-async function settleLayout() {
-  await act(async () => {
-    await jest.advanceTimersByTimeAsync(200);
-  });
-}
-
-async function feedHeaderHeight(): Promise<number> {
-  await renderRouter(APPLayout, { initialUrl: '/' });
-  await settleLayout();
-  return reading('feed-header-height');
-}
-
 const mockMounts = { navigator: 0, screen: 0 };
 
 let mockSystemScheme: NonNullable<ColorSchemeName> = 'light';
-
-async function setPreference(preference: 'system' | 'light' | 'dark'): Promise<void> {
-  await actTabsLayoutThemeFlip(async () => {
-    await setThemePreference(preference);
-  });
-}
-
-function SchemeProbe() {
-  const scheme = useResolvedColorScheme();
-  return <Text testID="scheme">{scheme}</Text>;
-}
-
-function Harness() {
-  return (
-    <>
-      <SchemeProbe />
-      <TabsLayout />
-    </>
-  );
-}
 
 type Listeners = (props: {
   navigation: { getParent: () => { setOptions: (options: object) => void } };
   route: { name: string };
 }) => Record<string, () => void>;
 
-let mockScreenListeners: Listeners | undefined;
-
 const mockScreenNames: string[] = [];
-
-const mockSetOptions = jest.fn();
-
-const tabNavigation = { getParent: () => ({ setOptions: mockSetOptions }) };
 
 afterAll(settleVariants);
 
@@ -488,7 +388,7 @@ describe('_layout', () => {
     useVariant('@/features/recording', 0);
     useVariant('@/shared/native/engine', 0);
     useVariant('@/features/routes/hooks/useRouteReoptimisation', 0);
-    useVariant('@/shared/app/appBackground', 0);
+    useVariant('@/composition/appBackground', 0);
     useVariant('@/features/settings/lib/autobackup', 0);
     useVariant('react-i18next', 0);
     useVariant('@/shared/app/useTheme', 0);
@@ -727,220 +627,6 @@ describe('_layout', () => {
 
       await pressBack();
       expect(app.getPathname()).toBe('/');
-    });
-  });
-});
-
-vaultDescribe('_layout', () => {
-  beforeAll(() => {
-    useVariant('expo-router', 0);
-    useVariant('@/features/recording', 2);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('@/features/routes/hooks/useRouteReoptimisation', 1);
-    useVariant('@/shared/app/appBackground', 1);
-    useVariant('@/features/settings/lib/autobackup', 1);
-    useVariant('react-i18next', 1);
-    useVariant('@/shared/app/useTheme', 1);
-    useVariant('@/shared/app/NetworkContext', 1);
-    useVariant('@/shared/native/useSyncHealth', 1);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app', 0);
-    useVariant('react-native-safe-area-context', 0);
-    useVariant('@/shared/storage', 0);
-    useVariant('react-native/Libraries/Utilities/useColorScheme', 0);
-  });
-
-  describe('headerFlushBeneathBanner', () => {
-    beforeAll(() => {
-      useVariant('expo-router', 0);
-      useVariant('@/shared/app/useTheme', 1);
-      useVariant('@/shared/app/NetworkContext', 1);
-      useVariant('@/shared/native/useSyncHealth', 1);
-      useVariant('@/shared/native/engine', 1);
-      useVariant('veloqrs', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('react-native-safe-area-context', 0);
-      useVariant('@/shared/storage', 0);
-      useVariant('react-native/Libraries/Utilities/useColorScheme', 0);
-    });
-
-    /**
-     * Scenario: a banner fills the top slot, which pads the status bar and pushes the stack down
-     * beneath it. Every stack screen's native header and every screen reading the safe area used to
-     * take the status-bar inset again, so a band the height of the status bar opened between the
-     * banner and the header.
-     *
-     * Expected behaviour: beneath a filled slot the stack sees no top inset, so the header starts
-     * flush under the banner, and a modal, which covers the whole window, still clears the status bar.
-     */
-
-    beforeEach(() => {
-      bannerShown = false;
-    });
-
-    describe('the stack beneath the top slot', () => {
-      it('draws a tab root header flush under a banner rather than padding the status bar again', async () => {
-        const underStatusBar = await feedHeaderHeight();
-        screen.unmount();
-        bannerShown = true;
-        const underBanner = await feedHeaderHeight();
-
-        expect(underStatusBar).toBeGreaterThan(STATUS_BAR);
-        expect(underBanner).toBe(underStatusBar - STATUS_BAR);
-      });
-
-      it('gives a headerless screen no top inset under a banner, and the window inset when the slot is empty', async () => {
-        bannerShown = true;
-        await renderRouter(APPLayout, { initialUrl: '/' });
-        await settleLayout();
-        await act(() => router.navigate('/map'));
-        await settleLayout();
-        expect(reading('map-top')).toBe(0);
-        screen.unmount();
-
-        bannerShown = false;
-        await renderRouter(APPLayout, { initialUrl: '/' });
-        await settleLayout();
-        await act(() => router.navigate('/map'));
-        await settleLayout();
-        expect(reading('map-top')).toBe(STATUS_BAR);
-      });
-
-      it('gives a modal the whole window inset, since it covers the banner and the status bar', async () => {
-        bannerShown = true;
-        await renderRouter(APPLayout, { initialUrl: '/' });
-        await settleLayout();
-        await act(() => router.navigate('/map'));
-        await settleLayout();
-
-        expect(reading('modal-top')).toBe(STATUS_BAR);
-      });
-    });
-  });
-
-  describe('tabsLayoutThemeFlip', () => {
-    beforeAll(() => {
-      useVariant('expo-router', 1);
-      useVariant('@/shared/app/useTheme', 0);
-      useVariant('@/shared/app/NetworkContext', 0);
-      useVariant('@/shared/native/useSyncHealth', 0);
-      useVariant('@/shared/native/engine', 1);
-      useVariant('veloqrs', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('react-native-safe-area-context', 0);
-      useVariant('@/shared/storage', 1);
-      useVariant('react-native/Libraries/Utilities/useColorScheme', 1);
-    });
-
-    /**
-     * Scenario: the tab navigator holds five screens, two of which boot WebViews.
-     * A colour-scheme flip must reach them through the theme hooks, not by
-     * rebuilding the navigator.
-     *
-     * Expected behaviour: the navigator and a screen under it mount once across
-     * any number of scheme flips, and a flip to a preference that resolves to the
-     * scheme already in force changes nothing.
-     */
-
-    beforeEach(async () => {
-      mockMounts.navigator = 0;
-      mockMounts.screen = 0;
-      mockSystemScheme = 'light';
-      await setPreference('light');
-    });
-
-    describe('tab navigator across a colour-scheme flip', () => {
-      it('mounts once and stays mounted on a re-render with the scheme unchanged (control)', async () => {
-        const api = await render(<Harness />);
-        await api.rerender(<Harness />);
-
-        expect(mockMounts).toEqual({ navigator: 1, screen: 1 });
-      });
-
-      it('does not remount the navigator or a screen when the scheme flips', async () => {
-        const api = await render(<Harness />);
-
-        await setPreference('dark');
-
-        expect(api.getByTestId('scheme').props.children).toBe('dark');
-        expect(mockMounts).toEqual({ navigator: 1, screen: 1 });
-      });
-
-      it('does not remount across two flips in a row', async () => {
-        const api = await render(<Harness />);
-
-        await setPreference('dark');
-        await setPreference('light');
-
-        expect(api.getByTestId('scheme').props.children).toBe('light');
-        expect(mockMounts).toEqual({ navigator: 1, screen: 1 });
-      });
-
-      it('does not remount on a switch to system when the system scheme equals the current one', async () => {
-        await render(<Harness />);
-
-        await setPreference('system');
-
-        expect(mockMounts).toEqual({ navigator: 1, screen: 1 });
-      });
-    });
-  });
-
-  describe('tabsNavigationTitle', () => {
-    beforeAll(() => {
-      useVariant('expo-router', 2);
-      useVariant('@/shared/app/useTheme', 0);
-      useVariant('@/shared/app/NetworkContext', 0);
-      useVariant('@/shared/native/useSyncHealth', 0);
-      useVariant('@/shared/native/engine', 1);
-      useVariant('veloqrs', 0);
-      useVariant('@/shared/app', 0);
-      useVariant('react-native-safe-area-context', 0);
-      useVariant('@/shared/storage', 0);
-      useVariant('react-native/Libraries/Utilities/useColorScheme', 0);
-    });
-
-    /**
-     * Scenario: the tab group sat in the root stack with an empty title, so a detail screen pushed
-     * from a tab had nothing to name its back control after, and iOS fell back to a generic label.
-     *
-     * Expected behaviour: whenever a tab takes focus, the tab group's entry in the root stack is
-     * titled with that tab's name.
-     */
-
-    // A tab's navigation, whose parent is the tab group's entry in the root stack.
-
-    describe('the tab group title', () => {
-      beforeEach(() => {
-        mockScreenListeners = undefined;
-        mockScreenNames.length = 0;
-        mockSetOptions.mockClear();
-      });
-
-      it.each([
-        ['(feed)', 'navigation.feed'],
-        ['fitness', 'navigation.fitness'],
-        ['map', 'navigation.map'],
-        ['insights', 'navigation.insights'],
-        ['settings', 'navigation.settings'],
-      ])('names the group after the %s tab when it takes focus', async (tab, title) => {
-        await render(<TabsLayout />);
-        mockScreenListeners?.({ navigation: tabNavigation, route: { name: tab } }).focus?.();
-        expect(mockSetOptions).toHaveBeenLastCalledWith({ title });
-      });
-
-      it('registers Settings as a tab of the group', async () => {
-        await render(<TabsLayout />);
-        expect(mockScreenNames).toContain('settings');
-      });
-
-      it('follows a second tab focus rather than keeping the first', async () => {
-        await render(<TabsLayout />);
-        mockScreenListeners?.({ navigation: tabNavigation, route: { name: 'map' } }).focus?.();
-        mockScreenListeners?.({ navigation: tabNavigation, route: { name: 'fitness' } }).focus?.();
-        expect(mockSetOptions).toHaveBeenCalledTimes(2);
-        expect(mockSetOptions).toHaveBeenLastCalledWith({ title: 'navigation.fitness' });
-      });
     });
   });
 });

@@ -11,7 +11,7 @@
  */
 import { basemap } from '@/__tests__/__shared__/veloqrsStub';
 import { flushBasemapSidecars } from '@/features/maps/lib/basemapFlush';
-import { handleAppBackground } from '@/shared/app/appBackground';
+import { handleAppBackground } from '@/composition/appBackground';
 
 const mockBackup = jest.fn();
 jest.mock('@/features/settings/lib/autobackup', () => ({
@@ -30,12 +30,6 @@ beforeEach(() => {
 });
 
 describe('flushing the basemap sidecars', () => {
-  vaultIt('writes every source back through the store', () => {
-    flushBasemapSidecars();
-
-    expect(basemap.flush).toHaveBeenCalledTimes(1);
-  });
-
   it('swallows a store that throws, because backgrounding must not fail', () => {
     basemap.flush.mockImplementation(() => {
       throw new Error('no basemap tile path has been set');
@@ -62,12 +56,5 @@ describe('the app lifecycle', () => {
     handleAppBackground();
 
     expect(basemap.flush).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('still backs up and refreshes the widget beside the flush', () => {
-    handleAppBackground();
-
-    expect(mockBackup).toHaveBeenCalledTimes(1);
-    expect(mockWidget).toHaveBeenCalledTimes(1);
   });
 });

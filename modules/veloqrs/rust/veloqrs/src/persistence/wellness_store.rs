@@ -174,6 +174,61 @@ pub(crate) fn write_upstream_days(
     })
 }
 
+/// Store the days an export's files gave, under files. A day already held
+/// from files keeps each figure the new day does not give, since a later
+/// export may hold only part of what an earlier one did. Answers the dates
+/// whose shown day changed.
+pub(crate) fn write_file_days(conn: &Connection, days: &[UpstreamDay]) -> SqlResult<Vec<String>> {
+    let mut held = conn.prepare_cached(
+        "SELECT hrv, hrv_method, resting_hr, weight, sleep_secs, sleep_score, steps, vo2max,
+                body_fat
+         FROM wellness_upstream WHERE date = ?1 AND source = ?2",
+    )?;
+    let mut merged = Vec::with_capacity(days.len());
+    for day in days {
+        let stored = held
+            .query_row(params![day.date, Source::FILES.as_str()], |r| {
+                Ok(UpstreamDay {
+                    date: day.date.clone(),
+                    hrv: r.get(0)?,
+                    hrv_method: r.get(1)?,
+                    resting_hr: r.get(2)?,
+                    weight: r.get(3)?,
+                    sleep_secs: r.get(4)?,
+                    sleep_score: r.get(5)?,
+                    steps: r.get(6)?,
+                    vo2max: r.get(7)?,
+                    body_fat: r.get(8)?,
+                    raw: None,
+                })
+            })
+            .optional()?;
+        let Some(stored) = stored else {
+            merged.push(day.clone());
+            continue;
+        };
+        let (hrv, hrv_method) = if day.hrv.is_some() {
+            (day.hrv, day.hrv_method.clone())
+        } else {
+            (stored.hrv, stored.hrv_method)
+        };
+        merged.push(UpstreamDay {
+            date: day.date.clone(),
+            hrv,
+            hrv_method,
+            resting_hr: day.resting_hr.or(stored.resting_hr),
+            weight: day.weight.or(stored.weight),
+            sleep_secs: day.sleep_secs.or(stored.sleep_secs),
+            sleep_score: day.sleep_score.or(stored.sleep_score),
+            steps: day.steps.or(stored.steps),
+            vo2max: day.vo2max.or(stored.vo2max),
+            body_fat: day.body_fat.or(stored.body_fat),
+            raw: None,
+        });
+    }
+    write_upstream_days(conn, Source::FILES, &merged)
+}
+
 /// Store the figures Veloq worked out, each replacing the same figure of that
 /// day and leaving the day's other computed figure as it is, and resolve them.
 /// Answers the dates whose shown day changed.

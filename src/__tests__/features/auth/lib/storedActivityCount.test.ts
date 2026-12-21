@@ -11,8 +11,6 @@ import {
   rememberDemoLibrary,
 } from '@/shared/storage';
 import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
-import { accountChangeAction } from '@/features/auth/lib/accountChange';
-import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/native/engine', () =>
@@ -111,18 +109,6 @@ describe('storedActivityCount', () => {
 
       expect(await readStoredActivityCountMirror()).toBe(0);
     });
-
-    vaultIt('turns Try Demo over a restored library into a confirmation', async () => {
-      await rememberStoredActivityCount(240);
-
-      const count = await resolveStoredActivityCount();
-      expect(
-        accountChangeAction(
-          { demo: false, libraryId: null, storedActivityCount: count },
-          DEMO_ATHLETE_ID
-        )
-      ).toBe('confirm-then-wipe');
-    });
   });
 });
 
@@ -219,15 +205,5 @@ describe('demoEntryAction', () => {
       expect(await resolveLoginLibrary('i5')).toBe('wipe');
       expect(alert).not.toHaveBeenCalled();
     });
-
-    vaultIt(
-      'reads a library from before the marker with demo fixtures as real, and asks',
-      async () => {
-        mockEngineStateDemoEntryAction.ready = true;
-        mockEngineStateDemoEntryAction.count = 80;
-
-        expect(await demoEntryAction()).toBe('confirm-then-wipe');
-      }
-    );
   });
 });

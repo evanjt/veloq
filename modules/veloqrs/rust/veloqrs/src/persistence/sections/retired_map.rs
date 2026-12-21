@@ -591,17 +591,6 @@ pub(crate) fn levelling() -> bool {
     *LEVEL_SLOT.0.lock_recover()
 }
 
-/// Wait until no level is in flight, and say whether that happened within `limit`.
-#[cfg(test)]
-pub(crate) fn wait_for_level(limit: Duration) -> bool {
-    let held = LEVEL_SLOT.0.lock_recover();
-    let (_held, wait) = LEVEL_SLOT
-        .1
-        .wait_timeout_while(held, limit, |held| *held)
-        .unwrap_or_else(|e| e.into_inner());
-    !wait.timed_out()
-}
-
 fn level_logged(install: u64, path: &str) {
     match level_at(install, path) {
         Ok(passes) if passes > 0 => {

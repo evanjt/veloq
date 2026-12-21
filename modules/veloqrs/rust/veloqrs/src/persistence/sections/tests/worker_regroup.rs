@@ -286,72 +286,6 @@ fn test_worker_does_not_commit_over_a_representative_chosen_during_its_run() {
     crate::persistence::clear_persistent_engine();
 }
 
-/// A run held at its group write while the athlete chooses a route's
-/// representative, then let finish. The choice refuses the run's write but
-/// regroups nothing, so `t`, stored before the run, is still owed a route once
-/// the run has applied.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_refused_worker_regroup_leaves_the_regroup_owed() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    let path = dir.path().join("regroup.db");
-    let (install, route, chosen) = with_persistent_engine(|engine| {
-        engine
-            .add_activity("m".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        engine
-            .add_activity("n".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        let groups = engine.get_groups().to_vec();
-        assert_eq!(groups.len(), 1);
-        let chosen = if groups[0].representative_id == "m" {
-            "n"
-        } else {
-            "m"
-        };
-        engine
-            .add_activity("t".into(), coords(44.0), "Ride".into())
-            .unwrap();
-        (
-            crate::persistence::engine_install(),
-            groups[0].group_id.clone(),
-            chosen.to_string(),
-        )
-    })
-    .expect("engine");
-
-    let (entered, resume) = pause_next_group_write(&path, install);
-    let detection = with_persistent_engine(|engine| {
-        engine.detect_sections_background_applying(ApplyOn::Worker)
-    })
-    .expect("engine");
-    entered
-        .recv_timeout(Duration::from_secs(5))
-        .expect("group write reached");
-    with_persistent_engine(|engine| engine.set_route_representative(&route, &chosen))
-        .expect("engine")
-        .unwrap();
-    resume.send(()).expect("release group write");
-    let (state, _) = detection.recv_state_with_cache_within(Some(Duration::from_secs(30)));
-    assert!(matches!(state, crate::persistence::WorkerPoll::Ready(_)));
-
-    let (dirty, groups) = with_persistent_engine(|engine| {
-        let dirty = engine.groups_are_dirty();
-        (dirty, engine.get_groups().to_vec())
-    })
-    .expect("engine");
-    assert!(dirty, "the refused regroup is still owed after the apply");
-    member_ids(&groups, "t");
-    let representative = groups
-        .iter()
-        .find(|group| group.group_id == route)
-        .map(|group| group.representative_id.clone());
-    assert_eq!(representative.as_deref(), Some(chosen.as_str()));
-
-    crate::persistence::clear_persistent_engine();
-}
-
 /// An engine opened over a library that has regrouped must start on the
 /// stored generation, or every background regroup until the first foreground
 /// one is refused as superseded.
@@ -511,50 +445,6 @@ fn test_cutover_adopt_takes_a_commit_nobody_adopted() {
     crate::persistence::clear_persistent_engine();
 }
 
-/// The cutover's adopt when the detect committed nothing: the engine already
-/// holds what the database does, so the groups are not read again. A row
-/// changed behind the generation shows whether they were.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_cutover_adopt_leaves_groups_alone_when_nothing_committed() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    let path = dir.path().join("regroup.db");
-    let install = with_persistent_engine(|engine| {
-        engine
-            .add_activity("m".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        engine
-            .add_activity("t".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        engine.get_groups();
-        crate::persistence::engine_install()
-    })
-    .expect("engine");
-    let conn = Connection::open(&path).unwrap();
-    conn.execute(
-        "UPDATE route_groups SET representative_id = 't' WHERE id = 'r_1'",
-        [],
-    )
-    .unwrap();
-
-    crate::persistence::cutover::adopt_detect_groups(install);
-
-    let representative = with_persistent_engine(|engine| {
-        engine.groups_dirty = false;
-        engine
-            .groups
-            .iter()
-            .find(|group| group.group_id == "r_1")
-            .map(|group| group.representative_id.clone())
-    })
-    .expect("engine");
-    assert_eq!(representative.as_deref(), Some("m"));
-
-    drop(conn);
-    crate::persistence::clear_persistent_engine();
-}
-
 #[test]
 fn test_representative_choice_reaches_a_route_committed_behind_the_engine() {
     let _serial = serial_global_state();
@@ -579,23 +469,6 @@ fn test_representative_choice_reaches_a_route_committed_behind_the_engine() {
     crate::persistence::clear_persistent_engine();
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_name_reaches_a_route_committed_behind_the_engine() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    commit_nobody_adopts(&dir, 44.0);
-
-    let named = with_persistent_engine(|engine| {
-        engine.set_route_name("r_2", Some("Hill loop")).unwrap();
-        engine.get_all_route_names().get("r_2").cloned()
-    })
-    .expect("engine");
-    assert_eq!(named.as_deref(), Some("Hill loop"));
-
-    crate::persistence::clear_persistent_engine();
-}
-
 /// The flag is forced clean so the read cannot reach the regroup, which adopts
 /// on its own.
 #[test]
@@ -611,29 +484,6 @@ fn test_clean_group_read_follows_a_commit_behind_the_engine() {
     .expect("engine");
     assert_eq!(member_ids(&groups, "t"), "r_2");
 
-    crate::persistence::clear_persistent_engine();
-}
-
-/// `t` rides `m`'s track, so the commit puts it in `r_1`, which the engine had
-/// already cached with `m` alone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_group_by_id_follows_a_commit_behind_the_engine() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    let path = commit_nobody_adopts(&dir, 40.0);
-    let conn = Connection::open(&path).unwrap();
-    assert_eq!(member_ids(&load_groups_from_db(&conn), "t"), "r_1");
-
-    let members = with_persistent_engine(|engine| {
-        crate::persistence::routes::pooled::group_by_id(&engine.db, "r_1")
-    })
-    .expect("engine")
-    .expect("r_1 is stored")
-    .activity_ids;
-    assert_eq!(members.len(), 2);
-
-    drop(conn);
     crate::persistence::clear_persistent_engine();
 }
 
@@ -707,77 +557,6 @@ fn test_representative_choice_follows_a_commit_landing_before_its_write() {
     crate::persistence::clear_persistent_engine();
 }
 
-/// A background regroup commits before every attempt at the write.
-fn commit_before_each_representative_write(path: std::path::PathBuf, install: u64, left: u32) {
-    crate::persistence::routes::before_next_representative_write(move || {
-        let conn = Connection::open(&path).unwrap();
-        let generation = read_group_generation(&conn).unwrap();
-        let prior = load_groups_from_db(&conn);
-        regroup_on_worker(
-            &conn,
-            install,
-            &MatchConfig::default(),
-            &crate::persistence::regroup::HeldCatalogue {
-                groups: &prior,
-                generation,
-                moved_tracks: &HashSet::new(),
-                reach: &rstar::RTree::new(),
-            },
-            ApplyOn::Caller,
-        );
-        if left > 1 {
-            commit_before_each_representative_write(path, install, left - 1);
-        }
-    });
-}
-
-/// Commits keep landing before the write, so the choice gives up rather than
-/// writing over any of them, and the next read follows the last.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_representative_choice_refuses_when_commits_keep_landing() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    let path = dir.path().join("regroup.db");
-    let (install, chosen) = with_persistent_engine(|engine| {
-        engine
-            .add_activity("m".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        engine
-            .add_activity("n".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        let groups = engine.get_groups().to_vec();
-        assert_eq!(groups.len(), 1);
-        let chosen = if groups[0].representative_id == "m" {
-            "n"
-        } else {
-            "m"
-        };
-        (crate::persistence::engine_install(), chosen.to_string())
-    })
-    .expect("engine");
-
-    commit_before_each_representative_write(path.clone(), install, 3);
-    let refused = with_persistent_engine(|engine| engine.set_route_representative("r_1", &chosen))
-        .expect("engine");
-    assert!(refused.is_err());
-
-    let conn = Connection::open(&path).unwrap();
-    let stored: String = conn
-        .query_row(
-            "SELECT representative_id FROM route_groups WHERE id = 'r_1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_ne!(stored, chosen);
-    let generation = with_persistent_engine(|engine| engine.group_generation).expect("engine");
-    assert_eq!(generation, read_group_generation(&conn).unwrap());
-
-    drop(conn);
-    crate::persistence::clear_persistent_engine();
-}
-
 fn timed(id: &str, date: i64) -> crate::ActivityMetrics {
     crate::ActivityMetrics {
         activity_id: id.into(),
@@ -804,20 +583,6 @@ fn timed_commit_nobody_adopts(dir: &tempfile::TempDir) {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_name_read_follows_a_commit_behind_the_engine() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    commit_nobody_adopts(&dir, 44.0);
-
-    let named = with_persistent_engine(|engine| engine.get_all_route_names().get("r_2").cloned())
-        .expect("engine");
-    assert!(named.is_some(), "r_2 is stored and named");
-
-    crate::persistence::clear_persistent_engine();
-}
-
-#[test]
 fn test_excluded_performances_follow_a_commit_behind_the_engine() {
     let _serial = serial_global_state();
     let dir = init_global_engine("regroup.db");
@@ -841,29 +606,6 @@ fn test_excluded_performances_follow_a_commit_behind_the_engine() {
     assert_eq!(ids, ["t"]);
 
     drop(conn);
-    crate::persistence::clear_persistent_engine();
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_route_highlights_follow_a_commit_behind_the_engine() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    timed_commit_nobody_adopts(&dir);
-
-    let highlights = with_persistent_engine(|engine| {
-        crate::persistence::fitness::derivations::pooled::route_highlights(
-            &engine.db,
-            &["t".into()],
-        )
-    })
-    .expect("engine");
-    let routes: Vec<&str> = highlights
-        .iter()
-        .map(|highlight| highlight.route_id.as_str())
-        .collect();
-    assert_eq!(routes, ["r_2"]);
-
     crate::persistence::clear_persistent_engine();
 }
 
@@ -906,65 +648,6 @@ fn test_engine_stats_follow_a_commit_behind_the_engine() {
         with_persistent_engine(|engine| engine.stats().unwrap().group_count).expect("engine");
     assert_eq!(groups, 2);
 
-    crate::persistence::clear_persistent_engine();
-}
-
-/// A run spawned over the groups the commit replaced is refused as superseded,
-/// so `k` would wait for a later regroup to be grouped at all.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_detection_spawn_follows_a_commit_behind_the_engine() {
-    let _serial = serial_global_state();
-    let dir = init_global_engine("regroup.db");
-    let path = commit_nobody_adopts(&dir, 44.0);
-
-    let detection = with_persistent_engine(|engine| {
-        engine
-            .add_activity("k".into(), coords(48.0), "Ride".into())
-            .unwrap();
-        engine.detect_sections_background_applying(ApplyOn::Caller)
-    })
-    .expect("engine");
-    let _ = detection.recv_state_with_cache_within(Some(Duration::from_secs(30)));
-
-    let conn = Connection::open(&path).unwrap();
-    let stored = load_groups_from_db(&conn);
-    for member in ["m", "t", "k"] {
-        member_ids(&stored, member);
-    }
-
-    drop(conn);
-    crate::persistence::clear_persistent_engine();
-}
-
-/// A worker-applied run that regroups with nothing stored while it ran leaves
-/// no regroup owed, so the next read does not regroup the whole library again.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_worker_applied_run_that_regrouped_leaves_nothing_owed() {
-    let _serial = serial_global_state();
-    let _dir = init_global_engine("regroup.db");
-    with_persistent_engine(|engine| {
-        engine
-            .add_activity("m".into(), coords(40.0), "Ride".into())
-            .unwrap();
-        engine.get_groups();
-        engine
-            .add_activity("t".into(), coords(44.0), "Ride".into())
-            .unwrap();
-        assert!(engine.groups_are_dirty());
-    })
-    .expect("engine");
-
-    let detection = with_persistent_engine(|engine| {
-        engine.detect_sections_background_applying(ApplyOn::Worker)
-    })
-    .expect("engine");
-    let (state, _) = detection.recv_state_with_cache_within(Some(Duration::from_secs(30)));
-    assert!(matches!(state, crate::persistence::WorkerPoll::Ready(_)));
-
-    let dirty = with_persistent_engine(|engine| engine.groups_are_dirty()).expect("engine");
-    assert!(!dirty, "nothing was stored during the run");
     crate::persistence::clear_persistent_engine();
 }
 

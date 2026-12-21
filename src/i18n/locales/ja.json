@@ -5906,7 +5906,9 @@
         "planNotDone": "プランには実施した内容がないため、実施済みセッションにはできません。",
         "activityFile": "このファイルはワークアウトではなく記録されたアクティビティです。アクティビティとして読み込んでください。",
         "unmatchedNames": "一致する種目がありません：{{names}}。このファイルはスマートフォンで取り込んで選んでください。"
-      }
+      },
+      "wellnessDays": "ウェルネスの日数: {{count}}",
+      "wellnessDaysAdded": "追加したウェルネスの日数: {{count}}"
     },
     "export": {
       "title": "ライブラリをエクスポート",
@@ -8072,7 +8074,11 @@
     "resultNothingAdded": "追加されたものはありません",
     "resultFeed": "フィードで見る",
     "copyFailures": "失敗をコピー",
-    "noReason": "理由は記録されていません"
+    "noReason": "理由は記録されていません",
+    "wellnessDays_one": "{{count}}日分のウェルネス",
+    "wellnessDays_other": "{{count}}日分のウェルネス",
+    "resultWellnessDays_one": "{{count}}日分のウェルネスを追加しました",
+    "resultWellnessDays_other": "{{count}}日分のウェルネスを追加しました"
   },
   "filesSource": {
     "authLabel": "ファイルのみ",

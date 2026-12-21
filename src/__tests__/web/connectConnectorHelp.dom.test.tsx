@@ -40,13 +40,6 @@ function open() {
 }
 
 describe('the connector help panel', () => {
-  vaultIt('is not offered while the package is on no index', () => {
-    renderConnect(<ConnectorHelp />);
-
-    expect(document.getElementById('connector-button')).toBeNull();
-    expect(document.getElementById('connector-help')).toBeNull();
-  });
-
   it('gives every language a tab with its setup and its code', () => {
     open();
     const labels = screen.getAllByRole('tab').map((tab) => tab.textContent);

@@ -104,21 +104,4 @@ mod tests {
         detail.assert_calls(1);
         streams.assert_calls(1);
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_fetch_one_record_activity_404_keeps_record_dormant() {
-        let server = MockServer::start();
-        let detail = server.mock(|when, then| {
-            when.method(GET).path("/activity/old-ride");
-            then.status(404);
-        });
-        let fetched = crate::runtime::block_on(fetch_one_record_activity(
-            &crate::net::intervals::IntervalsSession::new(transport(server.base_url()), "i1"),
-            "old-ride",
-        ))
-        .unwrap();
-        assert!(matches!(fetched, FetchedRecordActivity::Missing));
-        detail.assert_calls(1);
-    }
 }

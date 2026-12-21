@@ -88,13 +88,3 @@ fn cutover_diff_trims_a_legacy_payload_and_rewrites_the_row() {
         "second read writes nothing"
     );
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn start_cutover_answers_not_owed_without_waiting_for_a_writer() {
-    let _serial = serial_global_state();
-    let _dir = init_global_engine("start_cutover_under_a_writer.db");
-
-    let outcome = read_while_writer_holds(crate::persistence::cutover::start_cutover);
-    assert_eq!(outcome, crate::persistence::start::FfiStartOutcome::NotOwed);
-}

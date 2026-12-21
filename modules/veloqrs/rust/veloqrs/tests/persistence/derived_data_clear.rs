@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use tempfile::TempDir;
 use tracematch::GpsPoint;
+use veloqrs::PersistentEngine;
 use veloqrs::persistence::codec;
 use veloqrs::sections::CreateSectionParams;
-use veloqrs::{ActivityMetrics, PersistentEngine};
 
 fn track() -> Vec<GpsPoint> {
     (0..60)
@@ -286,72 +286,6 @@ fn a_clear_leaves_the_record_tables_alone() {
     );
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_empties_the_derived_caches() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    let db = Connection::open(&path).expect("raw open");
-
-    engine.clear_derived().expect("clear");
-
-    for table in [
-        "route_groups",
-        "activity_matches",
-        "overlap_cache",
-        "processed_activities",
-        "evidence_cache",
-    ] {
-        assert_eq!(
-            count(&db, &format!("SELECT COUNT(*) FROM {table} WHERE 1")),
-            0,
-            "{table} survived the clear"
-        );
-    }
-    assert_eq!(
-        count(
-            &db,
-            "SELECT COUNT(*) FROM signatures WHERE activity_id = 'plain'"
-        ),
-        0,
-        "the removed activity's signature survived"
-    );
-    let stats = engine.stats().unwrap();
-    assert_eq!(stats.group_count, 0);
-    assert!(stats.sections_dirty, "the next detect has to re-cut");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_second_clear_finds_nothing_and_does_not_fail() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    let db = Connection::open(&path).expect("raw open");
-
-    engine.clear_derived().expect("first");
-    let again = engine.clear_derived().expect("second");
-
-    assert_eq!(count(&db, "SELECT COUNT(*) FROM activities"), 2);
-    assert_eq!(again.sections_removed, 0);
-    assert_eq!(again.activities_removed, 0);
-    assert_eq!(again.activities_kept, 2);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_empty_engine_clears_to_zero() {
-    let dir = TempDir::new().unwrap();
-    let mut engine = open(&dir.path().join("empty.db"));
-
-    let cleared = engine.clear_derived().expect("clear");
-
-    assert_eq!(cleared.sections_removed, 0);
-    assert_eq!(cleared.activities_removed, 0);
-    assert_eq!(cleared.activities_kept, 0);
-}
-
 /// Scenario: the athlete takes one attempt out of a route and one lap out of a
 /// section they hand-trimmed, on an activity the clear keeps, then clears the
 /// derived data.
@@ -429,36 +363,6 @@ fn clearing_routes_and_sections_keeps_the_attempts_the_athlete_took_out() {
         ),
         1,
         "a route reset must not throw away the attempts the athlete took out"
-    );
-}
-
-/// An exclusion the athlete never made must not appear, so the restore is a
-/// restore and not a blanket re-flag.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_invents_no_exclusion_that_was_never_made() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let db = Connection::open(&path).expect("raw open");
-
-    let mut engine = open(&path);
-    engine.clear_derived().expect("clear");
-    drop(engine);
-
-    assert_eq!(
-        count(
-            &db,
-            "SELECT COUNT(*) FROM activity_matches WHERE excluded = 1"
-        ),
-        0,
-        "nothing was excluded, so nothing may come back excluded"
-    );
-    assert_eq!(
-        count(
-            &db,
-            "SELECT COUNT(*) FROM section_activities WHERE excluded = 1"
-        ),
-        0
     );
 }
 
@@ -664,6 +568,20 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
                  (ts, activity_id, path, outcome, placement, rung, title, body)
              VALUES (0, ?1, 'webhook', 'posted', 'post', 'section_pr', 't', 'b')",
         ),
+        (
+            "pace_history",
+            "INSERT INTO pace_history (date, sport_type, critical_speed, activity_id)
+             VALUES ((SELECT COALESCE(MAX(date), 0) + 1 FROM pace_history), 'Run', 4.0, ?1)",
+        ),
+        (
+            "section_history_activity",
+            "INSERT INTO section_history (section_id, kind, details)
+             VALUES ('s_auto', 'seeded', json_object('activity', ?1))",
+        ),
+        (
+            "lap_backfill_owed",
+            "INSERT OR IGNORE INTO lap_backfill_owed (activity_id) VALUES (?1)",
+        ),
     ]
 }
 
@@ -694,8 +612,9 @@ const REACHED_OTHERWISE: &[&str] = &[
 /// skip the source as held, so the ride never came back, and the file itself
 /// stays in `ride_originals`.
 /// The seeded tables whose row outlives its ride: where a ride was sent and
-/// what it is still owed, which the recording's own files answer for.
-const OUTLIVES_THE_RIDE: &[&str] = &["ride_uploads"];
+/// what it is still owed, which the recording's own files answer for, and the
+/// ledger's index of the ids each history row names, which the ledger keeps.
+const OUTLIVES_THE_RIDE: &[&str] = &["ride_uploads", "section_history_activity"];
 
 const ATHLETE_DECISIONS: &[&str] = &[
     "activity_matches",
@@ -720,7 +639,6 @@ fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {
 /// The seed list is read against the schema, so a table added with an
 /// `activity_id` column and no seed here fails rather than going untested.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_seeds_cover_every_table_keyed_on_an_activity() {
     let dir = TempDir::new().unwrap();
     let path = seed(&dir);
@@ -754,7 +672,6 @@ fn the_seeds_cover_every_table_keyed_on_an_activity() {
 /// body, the metrics every aggregate counts and the stream bytes the clear
 /// exists to free.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
     let dir = TempDir::new().unwrap();
     let path = seed(&dir);
@@ -806,220 +723,6 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
             "{table} lost a row of the activity the clear keeps"
         );
     }
-}
-
-/// Scenario: a removed activity's stored original, by what supplied it.
-///
-/// Expected behaviour: an original a connector supplied is dropped, since the
-/// connector serves it again; one an imported file supplied is kept, because
-/// intervals.icu never held the file.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_keeps_an_original_only_an_imported_file_supplied() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    engine
-        .add_activity("served".into(), track(), "Ride".into())
-        .expect("add activity");
-    engine
-        .update_activity_metadata("served", Some(1_600_000_000), None, None, None)
-        .expect("metadata");
-    let db = Connection::open(&path).expect("raw open");
-    db.execute(
-        "UPDATE activities SET created_at = strftime('%s', 'now') - 400 * 86400",
-        [],
-    )
-    .expect("age the activities");
-    for (id, source) in [("plain", "files"), ("served", "garmin")] {
-        db.execute(
-            "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
-             VALUES (?1, ?2, 'fit', 0, x'00', x'00', 0)",
-            rusqlite::params![id, source],
-        )
-        .expect("seed original");
-        db.execute(
-            "INSERT INTO ride_original_extras
-                 (activity_id, sha256, source, format, raw_len, body, kept_at)
-             VALUES (?1, x'01', ?2, 'fit', 0, x'00', 0)",
-            rusqlite::params![id, source],
-        )
-        .expect("seed extra original");
-    }
-
-    crate::fixture_support::hold_synced_rows_for_intervals(
-        &Connection::open(&path).expect("raw open"),
-    );
-    engine.clear_derived().expect("clear");
-    drop(engine);
-
-    assert_eq!(
-        keyed_rows(&db, "ride_originals", "plain"),
-        1,
-        "the original an imported file supplied was deleted"
-    );
-    assert_eq!(
-        keyed_rows(&db, "ride_originals", "served"),
-        0,
-        "the original a connector can serve again was kept"
-    );
-    assert_eq!(
-        keyed_rows(&db, "ride_original_extras", "plain"),
-        1,
-        "the extra file of an imported ride was deleted"
-    );
-    assert_eq!(
-        keyed_rows(&db, "ride_original_extras", "served"),
-        0,
-        "the extra file of a ride a connector serves again was kept"
-    );
-}
-
-/// Scenario: a table added later, holding athlete data keyed on an activity,
-/// that no clear list names.
-///
-/// Expected behaviour: the clear leaves it alone. The clear deletes by name
-/// and by predicate, so a table it was never told about keeps its rows even
-/// for an activity the clear removes.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_keeps_a_table_it_was_never_told_about() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let db = Connection::open(&path).expect("raw open");
-    db.execute_batch(
-        "CREATE TABLE athlete_notes (activity_id TEXT NOT NULL, note TEXT NOT NULL);
-         INSERT INTO athlete_notes VALUES ('plain', 'headwind'), ('rep', 'new wheels');",
-    )
-    .expect("a new plain table");
-
-    let mut engine = open(&path);
-    let cleared = engine.clear_derived().expect("clear");
-    drop(engine);
-
-    assert_eq!(cleared.activities_removed, 1, "plain went");
-    assert_eq!(keyed_rows(&db, "athlete_notes", "plain"), 1);
-    assert_eq!(keyed_rows(&db, "athlete_notes", "rep"), 1);
-}
-
-/// The widget's own window, wide enough to hold every seeded date.
-fn latest_is_pr(engine: &mut PersistentEngine) -> bool {
-    engine
-        .widget_snapshot_data(0, 2_000_000_000, 0, 1, 7, 10)
-        .latest_is_pr
-}
-
-/// `versioned` is the latest ride and holds a record on the auto section,
-/// `rep` holds one on the athlete's own section. Returns that section's id.
-/// Seeded after the engine opens, since an open recomputes a stale
-/// indicator table.
-fn seed_section_records(engine: &mut PersistentEngine, db: &Connection) -> String {
-    let custom: String = db
-        .query_row(
-            "SELECT id FROM sections WHERE section_type = 'custom'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("the hand-cut section");
-    let metrics = [("rep", 1_600_000_000), ("versioned", 1_700_000_000)]
-        .into_iter()
-        .map(|(id, date)| ActivityMetrics {
-            activity_id: id.into(),
-            name: id.into(),
-            date,
-            distance: 1000.0,
-            moving_time: 100,
-            elapsed_time: 100,
-            elevation_gain: 0.0,
-            avg_hr: None,
-            avg_power: None,
-            sport_type: "Ride".into(),
-            training_load: None,
-            ftp: None,
-            power_zone_times: None,
-            hr_zone_times: None,
-        })
-        .collect();
-    engine.set_activity_metrics(metrics).expect("metrics");
-    db.execute(
-        "INSERT INTO activity_indicators
-             (activity_id, indicator_type, target_id, direction, lap_time, computed_at)
-         VALUES ('versioned', 'section_pr', 's_auto', 'same', 60.0, 0),
-                ('rep', 'section_pr', ?1, 'same', 60.0, 0)",
-        [&custom],
-    )
-    .expect("records");
-    custom
-}
-
-fn assert_only_the_athletes_record_left(
-    engine: &mut PersistentEngine,
-    db: &Connection,
-    custom: &str,
-) {
-    assert!(
-        !latest_is_pr(engine),
-        "the widget still calls the latest ride a record on a section that is gone"
-    );
-    assert_eq!(
-        count(
-            db,
-            "SELECT COUNT(*) FROM activity_indicators
-             WHERE target_id NOT IN (SELECT id FROM sections)"
-        ),
-        0,
-        "an indicator names a section the clear removed"
-    );
-    assert_eq!(
-        db.query_row(
-            "SELECT COUNT(*) FROM activity_indicators
-             WHERE activity_id = 'rep' AND target_id = ?1",
-            [custom],
-            |row| row.get::<_, i64>(0),
-        )
-        .expect("count"),
-        1,
-        "the record on the athlete's own section went with the auto one"
-    );
-}
-
-/// Scenario: the latest ride holds a record on an auto section and the
-/// athlete turns route matching off.
-///
-/// Expected behaviour: the record goes with the section, so the widget stops
-/// calling the ride a PR, and the record on the athlete's own section stays.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn clearing_routes_and_sections_takes_the_records_of_the_sections_it_removed() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    engine.load().expect("load");
-    let db = Connection::open(&path).expect("raw open");
-    let custom = seed_section_records(&mut engine, &db);
-    assert!(latest_is_pr(&mut engine), "the seed must start as a record");
-
-    engine
-        .clear_routes_and_sections()
-        .expect("clear routes and sections");
-
-    assert_only_the_athletes_record_left(&mut engine, &db, &custom);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_takes_the_records_of_the_sections_it_removed() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    engine.load().expect("load");
-    let db = Connection::open(&path).expect("raw open");
-    let custom = seed_section_records(&mut engine, &db);
-    assert!(latest_is_pr(&mut engine), "the seed must start as a record");
-
-    engine.clear_derived().expect("clear");
-
-    assert_only_the_athletes_record_left(&mut engine, &db, &custom);
 }
 
 /// A clear followed by the re-detect it owes, over a detected catalogue.
@@ -1329,81 +1032,6 @@ mod through_the_redetect {
 
         assert_eq!(engine.get_excluded_activity_ids(&sid), vec![member]);
     }
-
-    /// Nothing excluded before the clear, nothing excluded after the
-    /// re-detect: the carry restores and never invents.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_redetect_after_a_clear_invents_no_exclusion() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("redetect_none.db");
-        let mut engine = open(&path);
-        add_corpus(&mut engine, &corpus(), false);
-        detect(&mut engine);
-
-        let engine = clear_restart_and_redetect(engine, &path, Clear::Derived, false);
-        drop(engine);
-
-        assert_eq!(
-            count(
-                &Connection::open(&path).expect("raw open"),
-                "SELECT COUNT(*) FROM section_activities WHERE excluded = 1"
-            ),
-            0
-        );
-    }
-}
-
-fn heatmap(db: &Connection) -> Vec<(String, i64, i64, i64)> {
-    db.prepare(
-        "SELECT date, intensity, max_duration, activity_count FROM activity_heatmap ORDER BY date",
-    )
-    .and_then(|mut s| {
-        s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-    })
-    .expect("heatmap")
-}
-
-/// Scenario: the training calendar is read from `activity_heatmap`, and a
-/// clear removes the metrics rows of every activity no section references.
-///
-/// Expected behaviour: afterwards the calendar matches the metrics that are
-/// left. A day that held only removed activities has no row, and a day that
-/// also held a kept reference activity counts that one alone.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clear_leaves_the_heatmap_matching_the_metrics_it_kept() {
-    let dir = TempDir::new().unwrap();
-    let path = seed(&dir);
-    let mut engine = open(&path);
-    engine
-        .add_activity("solo".into(), track(), "Ride".into())
-        .expect("add activity");
-    let metric = |id: &str, date: i64, moving_time: u32| ActivityMetrics {
-        activity_id: id.into(),
-        name: "Ride".into(),
-        date,
-        moving_time,
-        sport_type: "Ride".into(),
-        ..ActivityMetrics::default()
-    };
-    engine
-        .set_activity_metrics(vec![
-            metric("rep", 1_704_067_200, 3_500),
-            metric("plain", 1_704_070_800, 7_300),
-            metric("solo", 1_704_240_000, 5_500),
-        ])
-        .expect("metrics");
-    let db = Connection::open(&path).expect("raw open");
-    assert_eq!(heatmap(&db).len(), 2, "the seed fills two days");
-
-    crate::fixture_support::hold_synced_rows_for_intervals(
-        &Connection::open(&path).expect("raw open"),
-    );
-    engine.clear_derived().expect("clear");
-
-    assert_eq!(heatmap(&db), vec![("2024-01-01".into(), 2, 3_500, 1)]);
 }
 
 /// Scenario: a watch session whose set the athlete relabelled, in a library

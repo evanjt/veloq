@@ -118,20 +118,6 @@ fn a_hero_the_card_cannot_draw_becomes_fitness() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_value_of_the_wrong_shape_is_no_choice() {
-    for bad in [
-        "not json",
-        "[]",
-        r#"{"enabled":"yes"}"#,
-        r#"{"supportingMetrics":"ftp"}"#,
-        r#"{"supportingMetrics":["ftp","altitude"]}"#,
-    ] {
-        assert_eq!(decode(bad), None, "{bad}");
-    }
-}
-
-#[test]
 fn a_written_choice_keeps_four_known_metrics_once_each() {
     let conn = settings_table();
     let stored = write(

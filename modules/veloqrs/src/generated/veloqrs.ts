@@ -25861,6 +25861,11 @@ export type FfiImportResult = {
    * Unit: count.
    */
   skipped: number;
+  /**
+   * The days of wellness stored from the collection's export files.
+   * Unit: count.
+   */
+  wellnessDays: number;
 };
 
 /**
@@ -25901,6 +25906,7 @@ const FfiConverterTypeFfiImportResult = (() => {
         failures:
           FfiConverterSequenceTypeFfiImportFailureGroup.readFromCursor(c),
         skipped: FfiConverterUInt32.readFromCursor(c),
+        wellnessDays: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -25922,6 +25928,7 @@ const FfiConverterTypeFfiImportResult = (() => {
         c,
       );
       FfiConverterUInt32.writeIntoCursor(value.skipped, c);
+      FfiConverterUInt32.writeIntoCursor(value.wellnessDays, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -25941,7 +25948,8 @@ const FfiConverterTypeFfiImportResult = (() => {
         FfiConverterSequenceTypeFfiImportFailureGroup.allocationSize(
           value.failures,
         ) +
-        FfiConverterUInt32.allocationSize(value.skipped)
+        FfiConverterUInt32.allocationSize(value.skipped) +
+        FfiConverterUInt32.allocationSize(value.wellnessDays)
       );
     }
   }
@@ -26214,6 +26222,11 @@ export type FfiImportSummary = {
    * The refused files by reason, the commonest first.
    */
   refusals: Array<FfiImportRefusal>;
+  /**
+   * The days of wellness the collection's export files hold.
+   * Unit: count.
+   */
+  wellnessDays: number;
 };
 
 /**
@@ -26250,6 +26263,7 @@ const FfiConverterTypeFfiImportSummary = (() => {
         years: FfiConverterSequenceTypeFfiImportYear.readFromCursor(c),
         undated: FfiConverterTypeFfiImportPeriod.readFromCursor(c),
         refusals: FfiConverterSequenceTypeFfiImportRefusal.readFromCursor(c),
+        wellnessDays: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -26268,6 +26282,7 @@ const FfiConverterTypeFfiImportSummary = (() => {
         value.refusals,
         c,
       );
+      FfiConverterUInt32.writeIntoCursor(value.wellnessDays, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -26282,7 +26297,10 @@ const FfiConverterTypeFfiImportSummary = (() => {
         FfiConverterSequenceTypeFfiImportSport.allocationSize(value.sports) +
         FfiConverterSequenceTypeFfiImportYear.allocationSize(value.years) +
         FfiConverterTypeFfiImportPeriod.allocationSize(value.undated) +
-        FfiConverterSequenceTypeFfiImportRefusal.allocationSize(value.refusals)
+        FfiConverterSequenceTypeFfiImportRefusal.allocationSize(
+          value.refusals,
+        ) +
+        FfiConverterUInt32.allocationSize(value.wellnessDays)
       );
     }
   }

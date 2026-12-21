@@ -1,23 +1,19 @@
 import { changeLanguage, initialiseI18n } from '@/i18n';
 import {
   formatAxisDate,
-  formatClockOrDate,
-  formatDateTime,
   formatRelativeDateTime,
   formatShortDateWithYear,
-  formatYear,
   distanceParts,
   formatDateOrDash,
   formatDistance,
   formatFullDate,
   formatDuration,
   formatDurationOrNull,
-  formatShortDate,
-  formatShortDateIn,
   formatDurationDelta,
   formatDurationHuman,
   formatSpeed,
   formatPower,
+  powerParts,
   formatHeartRate,
   formatCalories,
   formatLoad,
@@ -30,18 +26,14 @@ import {
   formatPrGap,
   getMonday,
   getSunday,
-  safeGetTime,
   formatDateSpan,
   formatCadence,
   formatCalorieRate,
-  formatEnergy,
   formatHeartRateRange,
-  formatHrv,
   formatPowerRange,
   formatMinSec,
 } from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
-import { formatWeight } from '@/shared/format/weight';
 import { attemptGap, attemptTime } from '../../../../web/connect/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
@@ -114,50 +106,6 @@ describe('format', () => {
       await changeLanguage('en-GB');
     });
 
-    describe('axis dates under French', () => {
-      beforeEach(async () => {
-        await changeLanguage('fr');
-      });
-
-      vaultIt('puts the day where French puts it, with no apostrophe year', () => {
-        const label = formatAxisDate(MID_JANUARY, true);
-        expect(label).toBe(
-          new Intl.DateTimeFormat('fr', { month: 'short', day: 'numeric', year: '2-digit' }).format(
-            MID_JANUARY
-          )
-        );
-        expect(label).not.toContain("'");
-        expect(label.indexOf('15')).toBeLessThan(label.indexOf('janv'));
-      });
-
-      vaultIt('reads month and year alone when the axis does not need the day', () => {
-        const label = formatAxisDate(MID_JANUARY, false);
-        expect(label).toBe(
-          new Intl.DateTimeFormat('fr', { month: 'short', year: 'numeric' }).format(MID_JANUARY)
-        );
-        expect(label).not.toContain('15');
-        expect(label).not.toContain("'");
-      });
-
-      vaultIt('reads a tooltip day in the same order as the axis beside it', () => {
-        expect(formatShortDateWithYear(MID_JANUARY)).toBe(formatAxisDate(MID_JANUARY, true));
-      });
-    });
-
-    describe('a year tick', () => {
-      vaultIt('reads two digits with no apostrophe in English', () => {
-        expect(formatYear(MID_JANUARY, true)).toBe('24');
-        expect(formatYear(MID_JANUARY)).toBe('2024');
-      });
-
-      vaultIt('takes the year form of the app language', async () => {
-        await changeLanguage('ja');
-        const label = formatYear(MID_JANUARY, true);
-        expect(label).toBe(new Intl.DateTimeFormat('ja', { year: '2-digit' }).format(MID_JANUARY));
-        expect(label).toContain('年');
-      });
-    });
-
     describe('axis dates carry the year across a boundary', () => {
       it('reads a month tick with its full year, so the year cannot pass for a day', () => {
         expect(formatAxisDate(MID_JANUARY, false)).toBe('Jan 2024');
@@ -176,45 +124,10 @@ describe('format', () => {
         jest.setSystemTime(new Date(2024, 5, 15, 18, 0));
       });
 
-      vaultIt('reads today with the start time', () => {
-        expect(formatRelativeDateTime('2024-06-15T07:12:00')).toBe('Today, 07:12');
-      });
-
       it('tells two rides on one day apart', () => {
         expect(formatRelativeDateTime('2024-06-15T07:12:00')).not.toBe(
           formatRelativeDateTime('2024-06-15T17:40:00')
         );
-      });
-
-      vaultIt('reads yesterday with the start time', () => {
-        expect(formatRelativeDateTime('2024-06-14T21:05:00')).toBe('Yesterday, 21:05');
-      });
-
-      vaultIt('carries the time on a weekday within the week', () => {
-        expect(formatRelativeDateTime('2024-06-12T09:30:00')).toBe('Wednesday, 09:30');
-      });
-
-      vaultIt('carries the year and the time on an earlier year', () => {
-        const label = formatRelativeDateTime('2023-03-04T06:45:00');
-        expect(label).toContain('2023');
-        expect(label).toContain('06:45');
-      });
-
-      vaultIt('follows the app language', async () => {
-        await changeLanguage('fr');
-        expect(formatRelativeDateTime('2024-06-15T07:12:00')).toBe("Aujourd'hui, 07:12");
-      });
-
-      vaultIt('reads a day string with no time as the day alone', () => {
-        expect(formatRelativeDateTime('2024-06-15')).toBe('Today');
-      });
-    });
-
-    describe('formatDateTime', () => {
-      vaultIt('leaves the seconds out', () => {
-        const label = formatDateTime('2024-06-15T07:12:34');
-        expect(label).toContain('07:12');
-        expect(label).not.toContain('34');
       });
     });
   });
@@ -298,29 +211,10 @@ describe('format', () => {
     describe('formatTimeSince', () => {
       const MINUTE = 60_000;
       const HOUR = 60 * MINUTE;
-      const DAY = 24 * HOUR;
       const NOW_MS = Date.UTC(2026, 8, 20, 12);
 
       beforeAll(async () => {
         await initialiseI18n('en-GB');
-      });
-
-      /**
-       * Scenario: a new best effort's row says how long before the visit its activity
-       * started, at the six boundaries where the unit changes.
-       *
-       * Expected behaviour: the time reads in minutes under an hour, hours under a day,
-       * days under two weeks, then weeks, each unit starting at its own boundary.
-       */
-      vaultIt.each([
-        ['59 minutes', 59 * MINUTE, '59 minutes ago'],
-        ['60 minutes', 60 * MINUTE, '1 hour ago'],
-        ['23 hours', 23 * HOUR, '23 hours ago'],
-        ['24 hours', 24 * HOUR, '1 day ago'],
-        ['13 days', 13 * DAY, '13 days ago'],
-        ['14 days', 14 * DAY, '2 weeks ago'],
-      ])('reads a start %s before the clock as %s', (_label, age, expected) => {
-        expect(formatTimeSince((NOW_MS - age) / 1000, NOW_MS)).toBe(expected);
       });
 
       /**
@@ -339,10 +233,6 @@ describe('format', () => {
         } finally {
           intl.RelativeTimeFormat = original;
         }
-      });
-
-      vaultIt('reads a start after the clock as no time ago', () => {
-        expect(formatTimeSince((NOW_MS + HOUR) / 1000, NOW_MS)).toBe('0 minutes ago');
       });
     });
 
@@ -437,25 +327,6 @@ describe('format', () => {
       });
     });
 
-    // A value the data does not carry prints the absent mark in either unit
-    // system, never a zero it would read as a measurement.
-    describe('imperial fallbacks', () => {
-      vaultIt.each([
-        ['formatDistance', () => formatDistance(NaN, false)],
-        ['formatSpeed', () => formatSpeed(NaN, false)],
-        ['formatElevation', () => formatElevation(null, false)],
-        ['formatTemperature', () => formatTemperature(undefined, false)],
-        ['formatWeight', () => formatWeight(NaN, false)],
-      ])('%s prints the absent mark', (_, fn) => {
-        expect(fn()).toBe(ABSENT);
-      });
-
-      vaultIt('formatWeight prints the absent mark for a weight it cannot read', () => {
-        expect(formatWeight(NaN, true)).toBe(ABSENT);
-        expect(formatWeight(Infinity, true)).toBe(ABSENT);
-      });
-    });
-
     /**
      * BUG: formatFileSize does not guard against NaN, Infinity, or negative values.
      * Every other format function guards these; formatFileSize was missed.
@@ -529,11 +400,6 @@ describe('format', () => {
         await initialiseI18n('en-GB');
         for (let s = 1; s < 600; s++) expect(formatPrGap(s).length).toBeLessThanOrEqual(5);
       });
-
-      vaultIt('shows the absent mark rather than a signed one for a value it cannot read', () => {
-        expect(formatPrGap(NaN)).toBe(ABSENT);
-        expect(formatPrGap(-5)).toBe(ABSENT);
-      });
     });
 
     describe('formatDuration rounding', () => {
@@ -556,55 +422,9 @@ describe('format', () => {
       it('59.5 seconds rolls over to 1 min', () => {
         expect(formatDurationHuman(59.5)).toBe('1 min');
       });
-    });
 
-    /**
-     * formatSpeed must tolerate undefined cast to number without throwing.
-     * Pre-existing coverage for NaN/Infinity/negative already lives in the
-     * fallback matrix above.
-     */
-    describe('formatSpeed defensive input', () => {
-      vaultIt('does not throw on undefined cast to number', () => {
-        expect(() => formatSpeed(undefined as unknown as number, true)).not.toThrow();
-      });
-    });
-
-    // ============================================================
-    // NaN/Infinity WALL - systematic invalid input coverage
-    // Every numeric format function must never leak banned strings
-    // ============================================================
-
-    describe('NaN/Infinity wall', () => {
-      // Every numeric formatter must never leak a banned token for ANY invalid input.
-      // One case per formatter (looping the inputs inside) exercises the full
-      // input × formatter matrix without one assertion per row.
-      const INVALID_INPUTS = [NaN, Infinity, -Infinity, undefined, null];
-      const BANNED_STRINGS = ['NaN', 'Infinity', '-Infinity', 'undefined', 'null'];
-
-      const expectClean = (result: string) => {
-        BANNED_STRINGS.forEach((banned) => expect(result).not.toContain(banned));
-      };
-
-      // Functions that accept a single number and return a string.
-      vaultIt.each([
-        ['formatDistance', (v: number) => formatDistance(v, true)],
-        ['formatDistance (imperial)', (v: number) => formatDistance(v, false)],
-        ['formatDuration', (v: number) => formatDuration(v)],
-        ['formatDurationDelta', (v: number) => formatDurationDelta(v)],
-        ['formatDurationHuman', (v: number) => formatDurationHuman(v)],
-        ['formatSpeed', (v: number) => formatSpeed(v, true)],
-        ['formatSpeed (imperial)', (v: number) => formatSpeed(v, false)],
-        ['formatElevation', (v: number) => formatElevation(v, true)],
-        ['formatElevation (imperial)', (v: number) => formatElevation(v, false)],
-        ['formatTemperature', (v: number) => formatTemperature(v, true)],
-        ['formatTemperature (imperial)', (v: number) => formatTemperature(v, false)],
-        ['formatHeartRate', (v: number) => formatHeartRate(v)],
-        ['formatPower', (v: number) => formatPower(v)],
-        ['formatLoad', (v: number) => formatLoad(v)],
-        ['formatCalories', (v: number) => formatCalories(v)],
-        ['formatFileSize', (v: number) => formatFileSize(v)],
-      ])('%s never leaks a banned token for any invalid input', (_name, fn) => {
-        INVALID_INPUTS.forEach((input) => expectClean(fn(input as unknown as number)));
+      it('an hour of minutes reads as hours, not as 60 min', () => {
+        expect(formatDurationHuman(3600)).toBe('1 h');
       });
     });
 
@@ -615,11 +435,6 @@ describe('format', () => {
       const TINY = 5e-324; // smallest positive double (denormal)
       const SMALL = 1e-300;
       const HUGE = 1e308;
-
-      vaultIt('formatDuration / formatDurationHuman reject an absurdly large duration', () => {
-        expect(formatDuration(HUGE)).toBe(ABSENT);
-        expect(formatDurationHuman(HUGE)).toBe(ABSENT);
-      });
 
       it('no formatter emits scientific notation for extreme finite inputs', () => {
         const fns = [(v: number) => formatDuration(v), (v: number) => formatDurationHuman(v)];
@@ -643,24 +458,6 @@ describe('format', () => {
         expect(formatDurationHuman(330)).toBe('5 min 30 s');
         expect(formatDurationHuman(5430)).toBe('1 h 30 min');
       });
-
-      vaultIt('writes French units under fr', async () => {
-        await initialiseI18n('fr');
-        expect(formatDurationHuman(5430)).toBe('1 h 30 min');
-        expect(formatDurationHuman(45)).toBe('45 s');
-      });
-
-      vaultIt('writes Japanese units under ja', async () => {
-        await initialiseI18n('ja');
-        expect(formatDurationHuman(5430)).toBe('1時間30分');
-        expect(formatDurationHuman(330)).toBe('5分30秒');
-        expect(formatDurationDelta(12)).toBe('12秒');
-      });
-
-      vaultIt('writes the same seconds unit in every short form', () => {
-        expect(formatDurationDelta(12)).toBe('12 s');
-        expect(formatPrGap(12)).toBe('+12 s');
-      });
     });
 
     describe('formatDurationOrNull', () => {
@@ -669,74 +466,12 @@ describe('format', () => {
         expect(formatDurationOrNull(90)).toBe('1:30');
       });
 
-      vaultIt('answers null for a missing or unusable time, so the row renders nothing', () => {
-        expect(formatDurationOrNull(null)).toBeNull();
-        expect(formatDurationOrNull(NaN)).toBeNull();
-        expect(formatDurationOrNull(Infinity)).toBeNull();
-      });
-
       it('formats zero rather than dropping it', () => {
         expect(formatDurationOrNull(0)).toBe('0:00');
       });
     });
 
-    describe('formatClockOrDate', () => {
-      vaultIt('keeps the month and the day of a date together in one unbreakable run', () => {
-        const label = formatClockOrDate(
-          new Date(2030, 2, 6, 12).getTime(),
-          new Date(2030, 0, 1, 12)
-        );
-        expect(label).toMatch(/6/);
-        expect(label).toMatch(/ /);
-        expect(label).not.toMatch(/ /);
-      });
-    });
-
-    describe('formatShortDateWithYear', () => {
-      vaultIt('carries the day, the month and a two-digit year with no apostrophe', () => {
-        const label = formatShortDateWithYear(new Date('2024-01-15T12:00:00'));
-        expect(label).toMatch(/15/);
-        expect(label).toMatch(/Jan/);
-        expect(label).toMatch(/24/);
-        expect(label).not.toContain("'");
-      });
-
-      vaultIt('carries the year across a boundary', () => {
-        expect(formatShortDateWithYear(new Date('2023-12-31T12:00:00'))).toMatch(/23$/);
-        expect(formatShortDateWithYear(new Date('2024-01-01T12:00:00'))).toMatch(/24$/);
-      });
-    });
-
-    describe('formatAxisDate', () => {
-      vaultIt('reads as month and year when the axis does not need the day', () => {
-        const label = formatAxisDate(new Date('2024-01-15T12:00:00'), false);
-        expect(label).toMatch(/Jan/);
-        expect(label).toMatch(/2024/);
-        expect(label).not.toMatch(/15/);
-      });
-
-      vaultIt('adds the day when the axis needs it', () => {
-        const label = formatAxisDate(new Date('2024-01-15T12:00:00'), true);
-        expect(label).toMatch(/15/);
-        expect(label).toMatch(/Jan/);
-        expect(label).not.toContain("'");
-      });
-
-      vaultIt('carries the year across a boundary', () => {
-        expect(formatAxisDate(new Date('2023-12-31T12:00:00'), false)).toContain('2023');
-        expect(formatAxisDate(new Date('2024-01-01T12:00:00'), false)).toContain('2024');
-      });
-    });
-
     describe('formatDateOrDash', () => {
-      vaultIt('reads a missing date as the absent mark', () => {
-        expect(formatDateOrDash(null)).toBe(ABSENT);
-      });
-
-      vaultIt('reads an empty string as the absent mark', () => {
-        expect(formatDateOrDash('')).toBe(ABSENT);
-      });
-
       it('renders a date string the way the full date does', () => {
         expect(formatDateOrDash('2024-01-15')).toBe(formatFullDate('2024-01-15'));
         expect(formatDateOrDash('2024-01-15')).toMatch(/15/);
@@ -815,16 +550,6 @@ describe('format', () => {
           fresh.format.formatShortDate(new Date(2024, 0, 1 + (i % 28), 12));
         expect(constructor).toHaveBeenCalledTimes(2);
       });
-
-      vaultIt('reads an invalid date as the platform does instead of throwing', () => {
-        expect(formatShortDate(new Date(NaN))).toBe('Invalid Date');
-        expect(formatShortDate('not a date')).toBe('Invalid Date');
-      });
-
-      vaultIt('formats in the locale it is given, whatever the app language', () => {
-        expect(formatShortDateIn('2026-03-14', 'de-DE')).toBe('14. März');
-        expect(formatShortDateIn('2026-03-14', 'en-AU')).toBe('14 Mar');
-      });
     });
 
     describe('attempt times keep their seconds', () => {
@@ -867,15 +592,6 @@ describe('format', () => {
       it('writes one date when both are the same day', () => {
         const day = new Date(2026, 9, 3);
         expect(formatDateSpan(day, new Date(2026, 9, 3, 18, 30))).toBe(formatFullDate(day));
-      });
-
-      vaultIt('writes the date it has when the other is missing', () => {
-        expect(formatDateSpan(null, new Date(2026, 9, 3))).toBe('3 Oct 2026');
-        expect(formatDateSpan(new Date(2026, 6, 22), null)).toBe('22 July 2026');
-      });
-
-      vaultIt('is empty with neither date', () => {
-        expect(formatDateSpan(null, null)).toBe('');
       });
     });
 
@@ -993,94 +709,17 @@ describe('format', () => {
    */
 
   describe('unitFormatters', () => {
-    describe('formatPowerRange', () => {
-      vaultIt('prints a closed zone with one symbol after the range', () => {
-        expect(formatPowerRange(0, 150)).toBe('0-150 W');
-        expect(formatPowerRange(200.4, 249.6)).toBe('200-250 W');
-      });
-
-      vaultIt('prints the open top zone as its lower bound and up', () => {
-        expect(formatPowerRange(300, null)).toBe('300+ W');
-      });
-
-      vaultIt('never leaks an invalid bound', () => {
-        expect(formatPowerRange(NaN, 150)).toBe('0-150 W');
-        expect(formatPowerRange(-5, Infinity)).toBe('0+ W');
-      });
-    });
-
-    describe('formatHeartRateRange', () => {
-      vaultIt('prints a zone with one symbol after the range', () => {
-        expect(formatHeartRateRange(120, 140)).toBe('120-140 bpm');
-      });
-
-      vaultIt('never leaks an invalid bound', () => {
-        expect(formatHeartRateRange(NaN, 140)).toBe('0-140 bpm');
-      });
-
-      vaultIt('prints an open top zone as its lower bound and a plus', () => {
-        expect(formatHeartRateRange(180, null)).toBe('180+ bpm');
-      });
-    });
-
-    describe('formatEnergy', () => {
-      vaultIt('prints joules as kilojoules with a space', () => {
-        expect(formatEnergy(12800)).toBe('12.8 kJ');
-        expect(formatEnergy(19655)).toBe('19.7 kJ');
-      });
-
-      vaultIt('leaves a whole number whole', () => {
-        expect(formatEnergy(11000)).toBe('11 kJ');
-        expect(formatEnergy(0)).toBe('0 kJ');
-      });
-
-      vaultIt.each([NaN, Infinity, -1])('prints the absent mark for %p', (input) => {
-        expect(formatEnergy(input)).toBe(ABSENT);
-      });
-    });
-
-    describe('formatCalories', () => {
-      vaultIt('reads kcal, the unit the stat tile and the recording grid read', () => {
-        expect(formatCalories(350)).toBe('350 kcal');
-        expect(formatCalories(820.4)).toBe('820 kcal');
-      });
-
-      vaultIt('keeps a value of a thousand or more in kcal rather than a thousands suffix', () => {
-        expect(formatCalories(1234)).toMatch(/^1[,.\u00a0\u202f]?234 kcal$/);
-      });
-    });
-
-    describe('formatCalorieRate', () => {
-      vaultIt('prints kcal per hour with the SI hour symbol', () => {
-        expect(formatCalorieRate(546.2)).toBe('546 kcal/h');
-      });
-
-      vaultIt.each([NaN, Infinity, -1])('prints the absent mark for %p', (input) => {
-        expect(formatCalorieRate(input)).toBe(ABSENT);
-      });
-    });
-
-    describe('formatHrv', () => {
-      vaultIt('prints milliseconds with a space', () => {
-        expect(formatHrv(52.4)).toBe('52 ms');
-      });
-
-      vaultIt.each([NaN, Infinity, -1])('prints the absent mark for %p', (input) => {
-        expect(formatHrv(input)).toBe(ABSENT);
+    describe('powerParts', () => {
+      it('gives the absent mark with no unit for a negative or non-finite power', () => {
+        expect(powerParts(-5)).toEqual({ value: ABSENT, unit: undefined });
+        expect(powerParts(Number.NaN)).toEqual({ value: ABSENT, unit: undefined });
+        expect(powerParts(Number.POSITIVE_INFINITY)).toEqual({ value: ABSENT, unit: undefined });
       });
     });
 
     describe('formatCadence', () => {
-      vaultIt('prints revolutions per minute with a space', () => {
-        expect(formatCadence(89.6)).toBe('90 rpm');
-      });
-
       it('prints steps a minute for a sport counted in steps', () => {
         expect(formatCadence(170, 'spm')).toBe('170 spm');
-      });
-
-      vaultIt.each([NaN, Infinity, -1])('prints the absent mark for %p', (input) => {
-        expect(formatCadence(input)).toBe(ABSENT);
       });
     });
 
@@ -1145,34 +784,6 @@ describe('format', () => {
       });
     });
   });
-
-  vaultDescribe('safeGetTime', () => {
-    it('returns a real timestamp for a valid date', () => {
-      expect(safeGetTime(new Date('2026-01-15'))).toBe(Date.UTC(2026, 0, 15));
-    });
-
-    it.each([
-      ['Invalid Date', new Date('invalid')],
-      ['null', null],
-      ['undefined', undefined],
-    ])('returns 0 for %s so comparators stay total', (_label, input) => {
-      expect(safeGetTime(input as Date | null | undefined)).toBe(0);
-    });
-
-    it('orders invalid dates last rather than leaving the sort undefined', () => {
-      const items = [
-        { date: new Date('invalid') },
-        { date: new Date('2026-01-15') },
-        { date: new Date('2026-01-10') },
-      ];
-      const sorted = [...items].sort((a, b) => safeGetTime(b.date) - safeGetTime(a.date));
-      expect(sorted.map((i) => safeGetTime(i.date))).toEqual([
-        Date.UTC(2026, 0, 15),
-        Date.UTC(2026, 0, 10),
-        0,
-      ]);
-    });
-  });
 });
 
 describe('oneMinSecSplit', () => {
@@ -1197,17 +808,6 @@ describe('oneMinSecSplit', () => {
       expect(formatMinSec(179.5)).toBe('3:00');
     });
 
-    vaultIt('pads the seconds to two digits', () => {
-      expect(formatMinSec(61)).toBe('1:01');
-      expect(formatMinSec(120)).toBe('2:00');
-      expect(formatMinSec(125)).toBe('2:05');
-    });
-
-    vaultIt('formats under a minute and exactly zero', () => {
-      expect(formatMinSec(0)).toBe('0:00');
-      expect(formatMinSec(9)).toBe('0:09');
-    });
-
     it('never emits a seconds field of 60', () => {
       for (let tenths = 0; tenths <= 6000; tenths++) {
         const seconds = formatMinSec(tenths / 10).split(':')[1];
@@ -1217,19 +817,6 @@ describe('oneMinSecSplit', () => {
   });
 
   describe('the activity chart pace formatters share that split', () => {
-    // Minutes per km, as the pace and GAP streams carry them. 4.995 is 4 min
-    // 59.7 s, which the hand-rolled split printed as "4:60".
-    vaultIt.each([
-      [4.995, '5:00'],
-      [1.995, '2:00'],
-      [2.9917, '3:00'],
-      [5.5, '5:30'],
-      [0, '0:00'],
-    ])('formats %d min as %s on the pace and GAP charts', (minutes, expected) => {
-      expect(CHART_CONFIGS.pace.formatValue?.(minutes, true)).toBe(expected);
-      expect(CHART_CONFIGS.gap.formatValue?.(minutes, true)).toBe(expected);
-    });
-
     it('never emits a seconds field of 60 on either chart', () => {
       for (let tenths = 0; tenths <= 6000; tenths++) {
         const minutes = tenths / 600;

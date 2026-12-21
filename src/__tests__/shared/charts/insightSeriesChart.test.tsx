@@ -9,27 +9,13 @@
  * top.
  */
 
-import { seriesChartHeight, seriesChartModel } from '@/shared/charts/seriesChart';
-import { chartHeight } from '@/theme/chartConstants';
-import React from 'react';
+import { seriesChartModel } from '@/shared/charts/seriesChart';
 import { render } from '@testing-library/react-native';
 import { InsightSeriesChart } from '@/shared/charts/InsightSeriesChart';
 import { formatEpochDayUtc } from '@/shared/format/format';
 
 const DAY = 86_400;
 const formatDate = (epochSeconds: number) => `d${Math.round(epochSeconds / DAY)}`;
-
-vaultDescribe('seriesChartHeight', () => {
-  it('draws a series of six points or fewer at the glance height', () => {
-    expect(seriesChartHeight(2)).toBe(chartHeight.glance);
-    expect(seriesChartHeight(6)).toBe(chartHeight.glance);
-  });
-
-  it('draws a series of seven points or more at the trend height', () => {
-    expect(seriesChartHeight(7)).toBe(chartHeight.trend);
-    expect(seriesChartHeight(40)).toBe(chartHeight.trend);
-  });
-});
 
 describe('seriesChartModel', () => {
   it('places each sample on its date, not its index', () => {

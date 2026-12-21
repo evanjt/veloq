@@ -1,4 +1,3 @@
-import React from 'react';
 import { fireEvent, render, act } from '@testing-library/react-native';
 import { NotificationSection } from '@/features/settings/components/NotificationSection';
 import { NotificationRecordsPage } from '@/features/settings/components/NotificationRecordsPage';
@@ -17,25 +16,12 @@ import { useNotificationPreferences } from '@/features/settings/stores/Notificat
 import { NotificationsCard } from '@/features/settings/components/NotificationsCard';
 import { useNotificationPrompt } from '@/features/settings/stores/NotificationPromptStore';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
-import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { openLaunchSession } from '@/__tests__/__shared__/launchSession';
 import { Alert, Linking, type AlertButton, AppState, type AppStateStatus } from 'react-native';
-import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import * as fs from 'fs';
-import * as path from 'path';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
-import {
-  notificationAvailability,
-  notificationLine,
-} from '@/features/settings/lib/notifications/notificationAvailability';
-import {
-  FfiNotifyTiming,
-  FfiSportFamily,
-  Preset,
-  settings,
-  type FfiSportFamilyChoice,
-} from 'veloqrs';
+import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
+import { FfiSportFamily, Preset, settings, type FfiSportFamilyChoice } from 'veloqrs';
 import { sourceFor } from '@/shared/app/source';
 import {
   isActivityChannelBlocked,
@@ -235,35 +221,6 @@ function lastAlert() {
   return { title, body, buttons, options };
 }
 
-const LOCALES_DIR = path.join(__dirname, '../../../../i18n/locales');
-
-const locales = fs
-  .readdirSync(LOCALES_DIR)
-  .filter((f) => f.endsWith('.json'))
-  .map((f) => f.replace('.json', ''));
-
-const NO_PERSONAL_DATA = [
-  /no personal data/i,
-  /ingen personlige data/i,
-  /kei persönlichi date/i,
-  /keine persönlichen daten/i,
-  /no se almacenan datos personales/i,
-  /aucune donnée personnelle/i,
-  /nessun dato personale/i,
-  /個人データは保存されません/,
-  /geen persoonlijke gegevens/i,
-  /żadne dane osobowe/i,
-  /nenhum dado pessoal/i,
-  /不存储个人数据/,
-];
-
-function briefOf(locale: string): string {
-  const notifications = resolvedLocale(locale).notifications as unknown as {
-    privacy: { brief: string };
-  };
-  return notifications.privacy.brief;
-}
-
 const changeListeners: ((state: AppStateStatus) => void)[] = [];
 
 async function flush() {
@@ -346,16 +303,6 @@ describe('NotificationSection', () => {
     });
 
     describe('the notification category switches', () => {
-      vaultIt('offers one for each flag once notifications are on', async () => {
-        givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
-        const { getByTestId } = await render(<NotificationSection />);
-        expect(getByTestId('settings-notifications-sectionPr')).toBeTruthy();
-        expect(getByTestId('settings-notifications-fitnessMilestone')).toBeTruthy();
-        expect(getByTestId('settings-notifications-fasterThanUsual')).toBeTruthy();
-        expect(getByTestId('settings-notifications-strengthSession')).toBeTruthy();
-        expect(getByTestId('settings-notifications-footnote')).toBeTruthy();
-      });
-
       describe('a kind muted in the system settings', () => {
         afterEach(() => {
           jest.mocked(isActivityChannelBlocked).mockResolvedValue(false);
@@ -449,35 +396,6 @@ describe('NotificationSection', () => {
         expect(setCategoryEnabled).toHaveBeenLastCalledWith('fitnessMilestone', false);
       });
 
-      vaultIt('reads the flags rather than holding its own copy', async () => {
-        givenPreferences(true, { sectionPr: false, fitnessMilestone: true });
-        const { getByTestId } = await render(<NotificationSection />);
-        expect(getByTestId('settings-notifications-sectionPr')).not.toBeChecked();
-        expect(getByTestId('settings-notifications-fitnessMilestone')).toBeChecked();
-      });
-
-      vaultIt('names every switch, the two categories apart', async () => {
-        givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
-        const { getAllByRole, getByRole } = await render(<NotificationSection />);
-
-        expect(getAllByRole('switch')).toHaveLength(5);
-        expect(getByRole('switch', { name: 'notifications.settings.enable' })).toBeTruthy();
-        expect(getByRole('switch', { name: 'notifications.settings.sectionPr' })).toBeTruthy();
-        expect(
-          getByRole('switch', { name: 'notifications.settings.fitnessMilestone' })
-        ).toBeTruthy();
-      });
-
-      vaultIt('turns a category off from a tap on its name', async () => {
-        givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
-        const { getByText } = await render(<NotificationSection />);
-
-        await fireEvent.press(getByText('notifications.settings.sectionPr'));
-
-        expect(setCategoryEnabled).toHaveBeenCalledTimes(1);
-        expect(setCategoryEnabled).toHaveBeenCalledWith('sectionPr', false);
-      });
-
       describe('the presets row', () => {
         /**
          * Scenario: the athlete picks Big news only, then edits a switch, then
@@ -522,16 +440,6 @@ describe('NotificationSection', () => {
           expect(applyPreset).not.toHaveBeenCalled();
         });
       });
-
-      vaultIt(
-        'is not drawn while notifications are off, so a switch cannot promise a push',
-        async () => {
-          givenPreferences(false, { sectionPr: true, fitnessMilestone: true });
-          const { queryByTestId } = await render(<NotificationSection />);
-          expect(queryByTestId('settings-notifications-sectionPr')).toBeNull();
-          expect(queryByTestId('settings-notifications-fitnessMilestone')).toBeNull();
-        }
-      );
     });
   });
 
@@ -647,20 +555,6 @@ describe('NotificationSection', () => {
     afterEach(() => alertSpy.mockRestore());
 
     describe('the notification privacy notice', () => {
-      vaultIt('is an alert with the privacy strings and the decline button first', async () => {
-        await turnOn(await render(<NotificationSection />));
-
-        expect(alertSpy).toHaveBeenCalledTimes(1);
-        const { title, body, buttons } = lastAlert();
-        expect(title).toBe('notifications.privacy.title');
-        expect(body).toBe('notifications.privacy.brief');
-        expect(buttons.map((b) => b.text)).toEqual([
-          'common.cancel',
-          'notifications.privacy.accept',
-        ]);
-        expect(buttons[0].style).toBe('cancel');
-      });
-
       it('is not shown again once the privacy notice has been accepted', async () => {
         useNotificationPreferences.setState({ privacyAccepted: true } as never);
         await turnOn(await render(<NotificationSection />));
@@ -711,25 +605,6 @@ describe('NotificationSection', () => {
         await fireEvent.press(tree.getByText('common.openSettings'));
         expect(openSettings).toHaveBeenCalledTimes(1);
         openSettings.mockRestore();
-      });
-    });
-
-    /**
-     * The notification privacy notice is the consent given before a push token
-     * leaves the device. It says the athlete ID and the token are kept on the
-     * server, so it must not also claim that no personal data is kept: an
-     * identifier stored to route a push is personal data.
-     */
-
-    /** Each language's form of the claim, so a locale that has the notice cannot carry it. */
-
-    vaultDescribe('notification privacy notice', () => {
-      it.each(locales)('%s does not claim that no personal data is stored', (locale) => {
-        const brief = briefOf(locale);
-        expect(brief).toBeTruthy();
-        for (const claim of NO_PERSONAL_DATA) {
-          expect(brief).not.toMatch(claim);
-        }
       });
     });
   });
@@ -791,15 +666,6 @@ describe('NotificationSection', () => {
       expect(getByTestId('settings-notifications-blocked-settings')).toBeTruthy();
     });
 
-    vaultIt('offers the dialog while the system will still show it', async () => {
-      mockGetPermissions.mockResolvedValue({ status: 'denied', canAskAgain: true });
-      const { getByTestId } = await render(<NotificationSection />);
-      await flush();
-
-      expect(useNotificationPreferences.getState().enabled).toBe(true);
-      expect(getByTestId('settings-notifications-blocked-allow')).toBeTruthy();
-    });
-
     it('drops the notice on the return after a re-grant', async () => {
       mockGetPermissions.mockResolvedValue({ status: 'denied', canAskAgain: false });
       const { getByTestId, queryByTestId } = await render(<NotificationSection />);
@@ -813,73 +679,6 @@ describe('NotificationSection', () => {
       expect(queryByTestId('settings-notifications-blocked')).toBeNull();
       expect(getByTestId('settings-notifications-toggle')).toBeChecked();
       expect(useNotificationPreferences.getState().enabled).toBe(true);
-    });
-
-    vaultIt('shows no notice while both are on', async () => {
-      mockGetPermissions.mockResolvedValue({ status: 'granted', canAskAgain: true });
-      const { queryByTestId } = await render(<NotificationSection />);
-      await flush();
-
-      expect(queryByTestId('settings-notifications-blocked')).toBeNull();
-    });
-
-    vaultIt('shows no notice before the athlete has asked when notifications are off', async () => {
-      useNotificationPreferences.setState({ enabled: false });
-      mockGetPermissions.mockResolvedValue({ status: 'denied', canAskAgain: false });
-      const { queryByTestId } = await render(<NotificationSection />);
-      await flush();
-
-      expect(queryByTestId('settings-notifications-blocked')).toBeNull();
-    });
-  });
-});
-
-vaultDescribe('sourceScreens', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app', 1);
-    useVariant('@/shared/app/AuthStore', 2);
-    useVariant('expo-notifications', 3);
-    useVariant('@/shared/storage', 0);
-    useVariant('@/shared/native/engineStatus', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app/TopSafeAreaContext', 1);
-    useVariant('@tanstack/react-query', 1);
-  });
-
-  /**
-   * Scenario: the notification switch and the account card read the auth state
-   * to say which source the athlete is signed in to.
-   *
-   * Expected behaviour: the switch is live for an OAuth session alone, and the
-   * card names a demo and no other sign-in method.
-   */
-
-  beforeEach(() => {
-    useNotificationPreferences.setState({ enabled: false, isLoaded: true });
-  });
-
-  describe.each<[AuthMethod, boolean, boolean, string | null]>([
-    ['oauth', false, true, null],
-    ['apiKey', false, false, null],
-    ['demo', true, false, 'settings.authDemo'],
-    [null, false, false, null],
-    ['oauth', true, false, null],
-  ])('%s, demo flag %s', (authMethod, isDemoMode, toggleEnabled, cardLine) => {
-    beforeEach(() => {
-      useAuthStore.setState({ authMethod, isDemoMode, athleteId: 'i1' });
-    });
-
-    it('enables the notification switch only for a live OAuth session', async () => {
-      const tree = await render(<NotificationSection />);
-      const toggle = tree.getByTestId('settings-notifications-toggle');
-      if (toggleEnabled) expect(toggle).toBeEnabled();
-      else expect(toggle).toBeDisabled();
-    });
-
-    it('names no sign-in method on the profile card', async () => {
-      const tree = await render(<ProfileAccountSection athlete={{ name: 'Rider' }} />);
-      if (cardLine) expect(tree.getByText(cardLine)).toBeTruthy();
-      else expect(tree.queryByText(/settings\.auth|intervals\.icu/)).toBeNull();
     });
   });
 });
@@ -937,14 +736,6 @@ describe('local notifications without a push token', () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  vaultIt('says beneath the Garmin switch that alerts come when the app opens', async () => {
-    useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
-    const { getByTestId, getByText } = await render(<NotificationSection />);
-
-    expect(getByTestId('settings-notifications-timing')).toBeTruthy();
-    expect(getByText('login.compareNotifyOnOpen')).toBeTruthy();
-  });
-
   it('leaves the files switch disabled and says alerts come with a source that sends rides', async () => {
     useAuthStore.setState({ authMethod: 'files', isDemoMode: false, athleteId: null });
     const { getByTestId } = await render(<NotificationSection />);
@@ -999,234 +790,6 @@ describe('local notifications without a push token', () => {
     await flush();
 
     expect(register).toHaveBeenCalledWith('i1');
-  });
-});
-
-vaultDescribe('notificationAvailability', () => {
-  /**
-   * Scenario: the settings card asks whether push is possible for the source it
-   * is signed in to, and why not when it is not.
-   *
-   * Expected behaviour: demo gets the sign-in reason with its one action, a
-   * personal API key gets the OAuth reason with no action, and the categories
-   * are drawn only when push is possible and notifications are on.
-   */
-
-  vaultIt('gives the sign-in reason and its action in demo, and no categories', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: null, isDemoMode: true }),
-        canEnable: false,
-        enabled: false,
-        intervalsOrigin: true,
-      })
-    ).toEqual({
-      notice: 'notifications.settings.requiresSignIn',
-      action: 'signIn',
-      showCategories: false,
-    });
-  });
-
-  vaultIt('gives the OAuth reason with no action for a personal API key', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: 'apiKey' }),
-        canEnable: false,
-        enabled: true,
-        intervalsOrigin: true,
-      })
-    ).toEqual({
-      notice: 'notifications.settings.requiresOAuth',
-      action: null,
-      showCategories: false,
-    });
-  });
-
-  vaultIt('gives the OAuth reason for a personal API key whatever the library reads', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: 'apiKey' }),
-        canEnable: false,
-        enabled: false,
-        intervalsOrigin: false,
-      })
-    ).toMatchObject({ notice: 'notifications.settings.requiresOAuth' });
-  });
-
-  vaultIt('says a library with no intervals.icu account needs one to be connected', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: null }),
-        canEnable: false,
-        enabled: false,
-        intervalsOrigin: false,
-      })
-    ).toEqual({
-      notice: 'notifications.settings.requiresIntervals',
-      action: null,
-      showCategories: false,
-    });
-  });
-
-  vaultIt('draws no reason and no categories when push is possible but off', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: 'oauth' }),
-        canEnable: true,
-        enabled: false,
-        intervalsOrigin: true,
-      })
-    ).toEqual({ notice: null, action: null, showCategories: false });
-  });
-
-  vaultIt('draws the categories and no reason once push is possible and on', () => {
-    expect(
-      notificationAvailability({
-        source: sourceFor({ authMethod: 'oauth' }),
-        canEnable: true,
-        enabled: true,
-        intervalsOrigin: true,
-      })
-    ).toEqual({ notice: null, action: null, showCategories: true });
-  });
-});
-
-vaultDescribe('notification card with push impossible', () => {
-  beforeAll(() => {
-    useVariant('@/shared/app', 1);
-    useVariant('@/shared/app/AuthStore', 2);
-    useVariant('expo-notifications', 3);
-    useVariant('@/shared/storage', 0);
-    useVariant('@/shared/native/engineStatus', 0);
-    useVariant('veloqrs', 0);
-    useVariant('@/shared/app/TopSafeAreaContext', 1);
-    useVariant('@tanstack/react-query', 1);
-  });
-
-  /**
-   * Scenario: a demo session opens notification settings with the categories
-   * still stored as the athlete left them.
-   *
-   * Expected behaviour: the reason and its Sign in action are the card's first
-   * line, no category switch is drawn, and the stored choices are not rewritten,
-   * so turning notifications on later shows them as they were.
-   */
-
-  it('shows the sign-in reason and its action in demo, and draws no category switch', async () => {
-    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, athleteId: 'demo' });
-    givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
-    const { getByTestId, queryByTestId } = await render(<NotificationSection />);
-
-    expect(getByTestId('settings-notifications-unavailable')).toBeTruthy();
-    expect(getByTestId('settings-notifications-sign-in')).toBeTruthy();
-    expect(queryByTestId('settings-notifications-sectionPr')).toBeNull();
-    expect(queryByTestId('settings-notifications-fitnessMilestone')).toBeNull();
-  });
-
-  it('keeps the stored choices and shows them once notifications can be on', async () => {
-    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, athleteId: 'demo' });
-    givenPreferences(false, { sectionPr: false, fitnessMilestone: true });
-    const tree = await render(<NotificationSection />);
-    expect(tree.queryByTestId('settings-notifications-sectionPr')).toBeNull();
-
-    await act(async () => {
-      useAuthStore.setState({ authMethod: 'oauth', isDemoMode: false, athleteId: 'i1' });
-      useNotificationPreferences.setState({ enabled: true } as never);
-    });
-
-    expect(useNotificationPreferences.getState().categories).toEqual({
-      sectionPr: false,
-      fitnessMilestone: true,
-    });
-    expect(tree.getByTestId('settings-notifications-sectionPr')).not.toBeChecked();
-    expect(tree.getByTestId('settings-notifications-fitnessMilestone')).toBeChecked();
-    expect(tree.queryByTestId('settings-notifications-unavailable')).toBeNull();
-  });
-});
-
-/**
- * Scenario: a notification surface says why alerts come when they do, read from
- * the library's sources and not from the sign-in method alone.
- *
- * Expected behaviour: a personal API key that cannot announce is told to sign in
- * with OAuth, not to sign in; a library whose alerts come when the app opens says
- * so; demo and a signed-out session are told to sign in.
- */
-vaultDescribe('notificationLine', () => {
-  vaultIt('tells an API key library to sign in with OAuth, not to sign in', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: 'apiKey' }),
-        canNotify: false,
-        timing: FfiNotifyTiming.None,
-      })
-    ).toBe('needsOAuth');
-  });
-
-  vaultIt('says a Garmin library alerts when the app opens', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: 'garmin' }),
-        canNotify: true,
-        timing: FfiNotifyTiming.OnOpen,
-      })
-    ).toBe('onOpen');
-  });
-
-  vaultIt('says an API key beside a Garmin connection alerts when the app opens', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: 'apiKey' }),
-        canNotify: true,
-        timing: FfiNotifyTiming.OnOpen,
-      })
-    ).toBe('onOpen');
-  });
-
-  vaultIt('says a library that pushes alerts as changes happen', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: 'oauth' }),
-        canNotify: true,
-        timing: FfiNotifyTiming.Push,
-      })
-    ).toBe('push');
-  });
-
-  vaultIt('says a files library needs a source that sends activities', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: 'files' }),
-        canNotify: false,
-        timing: FfiNotifyTiming.None,
-      })
-    ).toBe('needsSource');
-  });
-
-  vaultIt(
-    'says a Garmin library with nothing announcing needs a source that sends activities',
-    () => {
-      expect(
-        notificationLine({
-          source: sourceFor({ authMethod: 'garmin' }),
-          canNotify: false,
-          timing: FfiNotifyTiming.None,
-        })
-      ).toBe('needsSource');
-    }
-  );
-
-  vaultIt('says demo and a signed-out session need a sign-in', () => {
-    expect(
-      notificationLine({
-        source: sourceFor({ authMethod: null, isDemoMode: true }),
-        canNotify: false,
-        timing: FfiNotifyTiming.None,
-      })
-    ).toBe('needsSignIn');
-    expect(notificationLine({ source: null, canNotify: false, timing: FfiNotifyTiming.None })).toBe(
-      'needsSignIn'
-    );
   });
 });
 

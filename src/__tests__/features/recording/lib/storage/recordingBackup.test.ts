@@ -992,6 +992,13 @@ describe('reviewDraft', () => {
       expect(await loadRecordingBackup()).toBeNull();
     });
 
+    it('is not written when the stopped ride has no start time to back up', async () => {
+      stoppedRide();
+      useRecordingStore.setState({ startTime: null });
+      expect(await writeReviewedRideBackup()).toBe(false);
+      expect(await loadRecordingBackup()).toBeNull();
+    });
+
     it('drops a malformed field and keeps the ride and the rest', async () => {
       stoppedRide();
       useRecordingStore.getState().editReview(EDITS);

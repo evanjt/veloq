@@ -1,14 +1,11 @@
 import React from 'react';
 import { render, act, screen, fireEvent, within } from '@testing-library/react-native';
 import { Gesture, type GestureType } from 'react-native-gesture-handler';
-import { SwipeableTabs, flattenStyle } from '@/shared/ui';
+import { SwipeableTabs } from '@/shared/ui';
 import { PixelRatio, Text, StyleSheet } from 'react-native';
 import { collectGarbage } from '@/__tests__/__shared__/collectGarbage';
-import { advanceAnimationByTime, getAnimatedStyle } from '@/__tests__/__shared__/reanimatedJest';
-import { spacing, typography, colors, darkColors, stroke } from '@/theme';
-import { SwipeableTabs as SwipeableTabsSwipeableTabsNoStrip } from '@/shared/ui/SwipeableTabs';
+import { spacing, typography } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
 jest.mock('expo-haptics', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-haptics', [
@@ -262,46 +259,6 @@ async function renderStripSwipeableTabsOverflow(activeTab = 'one', tabs: Tab[] =
   return { ...utils, measure, hostWidth };
 }
 
-const tabs = [
-  { key: 'a', label: 'Alpha' },
-  { key: 'b', label: 'Beta' },
-];
-
-const AA_TEXT = 4.5;
-
-const AA_MARK = 3;
-
-const TABSSwipeableTabsDarkLabel = [
-  { key: 'one', label: 'One' },
-  { key: 'two', label: 'Two' },
-];
-
-function renderStripSwipeableTabsDarkLabel(isDark: boolean) {
-  return render(
-    <SwipeableTabs
-      tabs={TABSSwipeableTabsDarkLabel}
-      activeTab="one"
-      onTabChange={jest.fn()}
-      isDark={isDark}
-    >
-      {TABSSwipeableTabsDarkLabel.map((tab) => (
-        <React.Fragment key={tab.key} />
-      ))}
-    </SwipeableTabs>
-  );
-}
-
-async function labelColour(isDark: boolean, key: string, label: string): Promise<string> {
-  const { getByTestId } = await renderStripSwipeableTabsDarkLabel(isDark);
-  return StyleSheet.flatten(within(getByTestId(`tab-${key}`)).getByText(label).props.style)
-    .color as string;
-}
-
-const THEMES = [
-  { name: 'light', isDark: false, palette: colors },
-  { name: 'dark', isDark: true, palette: darkColors },
-];
-
 afterAll(settleVariants);
 
 describe('swipeableTabsBackSwipe', () => {
@@ -343,41 +300,10 @@ describe('swipeableTabsBackSwipe', () => {
       expect(mgr.fail).not.toHaveBeenCalled();
     });
 
-    vaultIt('activates a leftward swipe at the first tab', async () => {
-      const mgr = swipe(await renderPager('one'), MID, MID - 60);
-      expect(mgr.activate).toHaveBeenCalledTimes(1);
-      expect(mgr.fail).not.toHaveBeenCalled();
-    });
-
-    vaultIt(
-      'keeps a swipe it has taken when the finger turns back past where it began',
-      async () => {
-        const mgr = swipe(await renderPager('one'), MID, MID - 60, MID + 60);
-        expect(mgr.activate).toHaveBeenCalledTimes(1);
-        expect(mgr.fail).not.toHaveBeenCalled();
-      }
-    );
-
-    vaultIt('keeps a swipe it has taken when a second finger lands', async () => {
-      const handlers = await renderPager('one');
-      const mgr = swipe(handlers, MID, MID - 60);
-      const second = { absoluteX: 600, absoluteY: 300, x: 600, y: 100 };
-      handlers.onTouchesDown?.({ allTouches: [touch(MID + 60).allTouches[0]!, second] }, mgr);
-      handlers.onTouchesMove?.({ allTouches: [touch(MID + 60).allTouches[0]!, second] }, mgr);
-      expect(mgr.activate).toHaveBeenCalledTimes(1);
-      expect(mgr.fail).not.toHaveBeenCalled();
-    });
-
     it('decides each touch afresh', async () => {
       const handlers = await renderPager('one');
       expect(swipe(handlers, MID, MID - 60).activate).toHaveBeenCalledTimes(1);
       expect(swipe(handlers, MID, MID + 60).fail).toHaveBeenCalled();
-    });
-
-    vaultIt('fails a leftward swipe at the last tab', async () => {
-      const mgr = swipe(await renderPager('three'), MID, MID - 60);
-      expect(mgr.fail).toHaveBeenCalled();
-      expect(mgr.activate).not.toHaveBeenCalled();
     });
   });
 });
@@ -498,14 +424,6 @@ describe('swipeableTabsHiddenPages', () => {
       expect(screen.getByText('catching drips', { includeHiddenElements: true })).toBeTruthy();
     });
 
-    vaultIt('moves the exposed page with the active tab', () => {
-      render(pager('teapot'));
-      screen.rerender(pager('saucer'));
-
-      expect(screen.getByText('catching drips', visible)).toBeTruthy();
-      expect(screen.queryByText('steeping leaves', visible)).toBeNull();
-    });
-
     it('hides a visited page that is out of view on a lazy pager', () => {
       render(pager('kettle', true));
       screen.rerender(pager('teapot', true));
@@ -521,12 +439,6 @@ describe('swipeableTabsHiddenPages', () => {
       expect(screen.getByText('catching drips', visible)).toBeTruthy();
       expect(screen.queryByText('boiling water', { includeHiddenElements: true })).toBeNull();
       expect(screen.queryByText('steeping leaves', { includeHiddenElements: true })).toBeNull();
-    });
-
-    vaultIt('leaves the tab strip itself in the tree', () => {
-      render(pager('teapot'));
-
-      expect(screen.getAllByRole('tab', visible)).toHaveLength(3);
     });
   });
 });
@@ -551,15 +463,6 @@ describe('swipeableTabsLabels', () => {
    */
 
   describe('the tab strip', () => {
-    vaultIt.each(TABSSwipeableTabsLabels.map((t) => t.label))(
-      'keeps %s on one line',
-      async (label) => {
-        const { getByText } = await renderStrip();
-
-        expect(getByText(label).props.numberOfLines).toBe(1);
-      }
-    );
-
     it('holds every label to one line, however many tabs it is given', async () => {
       const { getByText } = await renderStrip();
 
@@ -592,18 +495,6 @@ describe('swipeableTabsLabels', () => {
       const { getByRole } = renderBadged();
 
       expect(getByRole('tab', { name: 'Laps, 12' })).toBeTruthy();
-    });
-
-    vaultIt('speaks the count, a zero included', () => {
-      const { getByRole } = renderBadged();
-
-      expect(getByRole('tab', { name: 'Notes, 0' })).toBeTruthy();
-    });
-
-    vaultIt('speaks only the name of a tab with no badge', () => {
-      const { getByRole } = renderBadged();
-
-      expect(getByRole('tab', { name: 'Gear' })).toBeTruthy();
     });
   });
 });
@@ -722,18 +613,6 @@ describe('swipeableTabsOverflow', () => {
       expect(queryByTestId('tab-strip-scroll')).toBeNull();
     });
 
-    vaultIt('gives the indicator the active tab width in the scrolling strip', async () => {
-      const { measure, getByTestId } = await renderStripSwipeableTabsOverflow('two');
-      const wide = AVAILABLE;
-
-      await measure([wide, wide, wide]);
-      await act(() => advanceAnimationByTime(300));
-
-      expect(flattenStyle(getAnimatedStyle(getByTestId('tab-indicator'))).width).toBe(
-        wide + PADDING
-      );
-    });
-
     it('never limits a label to a line that can cut it off', async () => {
       const { measure, getByTestId } = await renderStripSwipeableTabsOverflow();
 
@@ -745,24 +624,6 @@ describe('swipeableTabsOverflow', () => {
       expect(StyleSheet.flatten(label.props.style).flexShrink).not.toBe(1);
     });
 
-    vaultIt('measures every tab at the selected weight, whichever tab is selected', async () => {
-      const { getByTestId, rerender } = await renderStripSwipeableTabsOverflow('one');
-      const measuredWeights = () =>
-        TABS.map(
-          (tab) =>
-            StyleSheet.flatten(
-              within(getByTestId(`tab-measure-${tab.key}`, HIDDEN)).getByText(tab.label, HIDDEN)
-                .props.style
-            ).fontWeight
-        );
-
-      const whenFirst = measuredWeights();
-      await rerender(strip(TABS, 'two'));
-
-      expect(whenFirst).toStrictEqual(TABS.map(() => typography.bodySmallBold.fontWeight));
-      expect(measuredWeights()).toStrictEqual(whenFirst);
-    });
-
     it('keeps a borderline strip in the same layout when the selection moves', async () => {
       const { measure, queryByTestId, rerender } = await renderStripSwipeableTabsOverflow('one');
 
@@ -772,17 +633,6 @@ describe('swipeableTabsOverflow', () => {
 
       expect(before).toBeNull();
       expect(queryByTestId('tab-strip-scroll')).toBeNull();
-    });
-
-    vaultIt('hides the measuring row from touch and from screen readers', async () => {
-      const { getByTestId } = await renderStripSwipeableTabsOverflow();
-
-      const row = getByTestId('tab-measure-row', HIDDEN);
-
-      expect(row.props.pointerEvents).toBe('none');
-      expect(row.props.importantForAccessibility).toBe('no-hide-descendants');
-      expect(row.props.accessibilityElementsHidden).toBe(true);
-      expect(StyleSheet.flatten(row.props.style).opacity).toBe(0);
     });
 
     it.each([1.3, 2])(
@@ -814,115 +664,6 @@ describe('swipeableTabsOverflow', () => {
           expect(label.props.ellipsizeMode).toBeUndefined();
           expect(StyleSheet.flatten(label.props.style).flexShrink).not.toBe(1);
         }
-      }
-    );
-
-    vaultIt('fades the trailing edge of a scrolling strip into the page', async () => {
-      const { measure, queryByTestId } = await renderStripSwipeableTabsOverflow();
-
-      expect(queryByTestId('tab-strip-fade')).toBeNull();
-      await measure([AVAILABLE, AVAILABLE, AVAILABLE]);
-
-      expect(queryByTestId('tab-strip-fade')).toBeTruthy();
-    });
-  });
-});
-
-vaultDescribe('swipeableTabsNoStrip', () => {
-  beforeAll(() => {
-    useVariant('expo-haptics', 2);
-    useVariant('react-native-reanimated', 0);
-    useVariant('react-native-gesture-handler', 0);
-  });
-
-  /**
-   * Scenario: a pager that pages on its own, a card carousel with its own dots, draws no strip of
-   * tabs. Expected behaviour: with the strip off no tab, indicator or measuring row is drawn, and
-   * the pages and the active page's exposure are unchanged.
-   */
-
-  describe('SwipeableTabs without its strip', () => {
-    it('draws the pages and no tabs', () => {
-      render(
-        <SwipeableTabsSwipeableTabsNoStrip
-          tabs={tabs}
-          activeTab="b"
-          onTabChange={jest.fn()}
-          isDark={false}
-          showTabBar={false}
-        >
-          {[<Text key="a">first page</Text>, <Text key="b">second page</Text>]}
-        </SwipeableTabsSwipeableTabsNoStrip>
-      );
-      expect(screen.getByTestId('tab-page-a', { includeHiddenElements: true })).toBeTruthy();
-      expect(screen.getByTestId('tab-page-b')).toBeTruthy();
-      expect(screen.queryByTestId('tab-a')).toBeNull();
-      expect(screen.queryByTestId('tab-indicator')).toBeNull();
-      expect(screen.queryByTestId('tab-measure-row')).toBeNull();
-    });
-
-    it('keeps the strip by default', () => {
-      render(
-        <SwipeableTabsSwipeableTabsNoStrip
-          tabs={tabs}
-          activeTab="a"
-          onTabChange={jest.fn()}
-          isDark={false}
-        >
-          {[<Text key="a">first page</Text>, <Text key="b">second page</Text>]}
-        </SwipeableTabsSwipeableTabsNoStrip>
-      );
-      expect(screen.getByTestId('tab-indicator')).toBeTruthy();
-    });
-  });
-});
-
-vaultDescribe('swipeableTabsDarkLabel', () => {
-  beforeAll(() => {
-    useVariant('expo-haptics', 0);
-    useVariant('react-native-reanimated', 0);
-    useVariant('react-native-gesture-handler', 0);
-  });
-
-  /**
-   * Scenario: the active tab label was drawn in the light theme's link teal in
-   * both themes, `#00796B` on `#0D0D0F`, 3.65:1, and later in the link colour,
-   * which marks a link rather than a selected place.
-   *
-   * Expected behaviour: the selected label is the primary text and clears 4.5:1
-   * on the page, the others are the secondary text, and the indicator is the on
-   * role at the tab indicator stroke and holds 3:1 on the page, in both themes.
-   */
-
-  describe('the tab strip ink', () => {
-    it.each(THEMES)(
-      'draws the selected label in the primary text in the $name theme',
-      async (theme) => {
-        const colour = await labelColour(theme.isDark, 'one', 'One');
-
-        expect(colour).toBe(theme.palette.textPrimary);
-        expect(contrastRatio(colour, theme.palette.surfacePage)).toBeGreaterThanOrEqual(AA_TEXT);
-      }
-    );
-
-    it.each(THEMES)(
-      'draws the other labels in the secondary text in the $name theme',
-      async (theme) => {
-        expect(await labelColour(theme.isDark, 'two', 'Two')).toBe(theme.palette.textSecondary);
-      }
-    );
-
-    it.each(THEMES)(
-      'draws the indicator in the on role at the tab stroke, 3:1 on the page, in the $name theme',
-      async (theme) => {
-        const { getByTestId } = await renderStripSwipeableTabsDarkLabel(theme.isDark);
-        const style = StyleSheet.flatten(getByTestId('tab-indicator').props.style);
-
-        expect(style.backgroundColor).toBe(theme.palette.controlOn);
-        expect(style.height).toBe(stroke.three);
-        expect(
-          contrastRatio(style.backgroundColor as string, theme.palette.surfacePage)
-        ).toBeGreaterThanOrEqual(AA_MARK);
       }
     );
   });

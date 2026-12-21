@@ -188,7 +188,7 @@ export function ActionLink({
       component="a"
       data-kit="button"
       data-variant={variant}
-      {...(href === null ? { 'aria-disabled': true, 'data-disabled': true } : { href })}
+      {...(href === null ? { 'aria-disabled': true } : { href })}
       {...(hint === undefined ? {} : { title: hint })}
     >
       {children}

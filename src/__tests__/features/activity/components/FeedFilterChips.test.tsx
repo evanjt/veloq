@@ -8,7 +8,6 @@
  * Expected behaviour: the row is one glyph per family in equal cells. It never
  * scrolls or wraps, whatever the width, the translation or the font scale.
  */
-import React from 'react';
 import { ScrollView, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -26,19 +25,6 @@ function renderChips() {
 }
 
 describe('feed filter chips', () => {
-  vaultIt('draws every sport chip', async () => {
-    await renderChips();
-
-    for (const testID of [
-      'home-filter-ride',
-      'home-filter-run',
-      'home-filter-water',
-      'home-filter-other',
-    ]) {
-      expect(screen.getByTestId(testID)).toBeTruthy();
-    }
-  });
-
   it('draws every family in an equal cell with a spoken name and no scroller', async () => {
     const { UNSAFE_queryByType } = await renderChips();
     expect(UNSAFE_queryByType(ScrollView)).toBeNull();

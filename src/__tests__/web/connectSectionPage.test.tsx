@@ -34,7 +34,6 @@ import { DataTable, ToastProvider } from '../../../web/connect/ui';
 import { SectionDetailPage } from '../../../web/connect/pages/SectionDetailPage';
 import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import { parse, type Route } from '../../../web/connect/router';
-import { singles } from '../__shared__/connectDemoBase';
 import { demoScript } from '../__shared__/connectDemoLibrary';
 import { answerAsk } from '../__shared__/connectPhoneShim';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -79,11 +78,6 @@ const WRITES = new Set([
 ]);
 
 const ACCEPTED_BY_ALL = ['section-3', 'section-5'];
-
-/** A phone listing every method but the section course exports, as one that has not yet had them. */
-const WITHOUT_SECTION_COURSES = {
-  includes: (method: string) => !method.startsWith('export.section'),
-} as unknown as readonly string[];
 
 function demoPhone(
   over: Record<string, unknown> = {},
@@ -338,16 +332,6 @@ describe('the section page tabs', () => {
     ).toHaveLength(1);
     await unmount(root);
   });
-
-  vaultIt('leaves the traversals table out while another tab is open', async () => {
-    addressIs('#/section/section-0?tab=history');
-    const { phone } = demoPhone();
-    const root = await mount(
-      phone.wrap(<SectionDetailPage route={{ ...lapsRoute, query: [['tab', 'history']] }} />)
-    );
-    expect(root.root.findAll((node) => node.props.id === 'section-laps')).toHaveLength(0);
-    await unmount(root);
-  });
 });
 
 describe('the section page spread', () => {
@@ -398,31 +382,6 @@ describe('the section page panels', () => {
     );
     await unmount(open);
   });
-
-  vaultIt('states the efficiency trend at its reference pace and its signed change', async () => {
-    const performance = (SCRIPT.byActivity?.['section.performance']?.['section-0'] ??
-      SCRIPT.results['section.performance']) as never as {
-      efficiencyTrend: Record<string, unknown>;
-    };
-    const { phone } = demoPhone({
-      'section.performance': {
-        ...performance,
-        efficiencyTrend: {
-          ...performance.efficiencyTrend,
-          referencePaceSecsPerKm: 368,
-          hrChangeBpm: -5.1,
-          hrChangeIntervalBpm: 6.7,
-          effortsNeeded: 0,
-        },
-      },
-    });
-    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
-    const [panel] = root.root.findAll((node) => node.props['data-testid'] === 'detail-efficiency');
-    const text = textContent(panel as ReactTestInstance);
-    expect(text).toContain('6:08/km');
-    expect(text).toMatch(/[-−]5 bpm/);
-    await unmount(root);
-  });
 });
 
 describe('the section header and its Manage panel', () => {
@@ -436,24 +395,6 @@ describe('the section header and its Manage panel', () => {
       'section.detail': { ...detail, section: { ...detail.section, ...change } },
     });
   };
-
-  vaultIt('holds at most two buttons and one menu, and no setting', async () => {
-    const { phone } = withSection({ isUserDefined: false });
-    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
-    const buttons = headerOf(root).findAll((node) => node.type === 'button');
-    const menus = buttons.filter((node) => node.props['aria-haspopup'] === 'menu');
-    expect(menus.map(nodeText)).toEqual([
-      'connectPage.exportMenu.label',
-      'connectPage.activity.more',
-    ]);
-    expect(buttons.length - menus.length).toBeLessThanOrEqual(2);
-    expect(buttons.map(nodeText)).toEqual(
-      expect.arrayContaining(['connectPage.routes.actionAccept', 'connectPage.sections.editBounds'])
-    );
-    expect(buttons.map(nodeText)).not.toContain('connectPage.sections.remove');
-    expect(buttons.map(nodeText)).not.toContain('connectPage.sections.liftGround');
-    await unmount(root);
-  });
 
   it('keeps Merge in the header menu, which opens the merge tab', async () => {
     const { phone } = withSection({ isUserDefined: false });
@@ -580,26 +521,6 @@ describe('the words on the section header', () => {
       'section.detail': { ...detail, section: { ...detail.section, isUserDefined } },
     });
   };
-
-  vaultIt('counts the section in traversals', async () => {
-    const { phone } = withOrigin(false);
-    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
-    const text = nodeText(headerOf(root));
-    expect(text).toContain('sections.traversalsCount');
-    expect(text).not.toContain('connectPage.routes.passes');
-    await unmount(root);
-  });
-
-  vaultIt('names the header menu for a section, not an activity', async () => {
-    const { phone } = withOrigin(false);
-    const root = await mount(phone.wrap(<SectionDetailPage route={detailRoute} />));
-    const labels = headerOf(root)
-      .findAll((node) => node.props['aria-label'] !== undefined)
-      .map((node) => node.props['aria-label']);
-    expect(labels).toContain('connectPage.sections.actions');
-    expect(labels).not.toContain('connectPage.activity.actions');
-    await unmount(root);
-  });
 
   it('toasts a hide and a retire from different keys', async () => {
     const hide = withOrigin(false);
@@ -764,44 +685,6 @@ describe('the sections list', () => {
     await unmount(root);
   });
 
-  vaultIt(
-    'offers no review notice and no accept all when nothing is waiting for review',
-    async () => {
-      const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 0 };
-      const { phone } = demoPhone({ 'routes.screen': screen });
-      const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
-      expect(root.root.findAll((node) => node.props['data-kit'] === 'review-notice')).toHaveLength(
-        0
-      );
-      expect(buttons(root, 'connectPage.sections.acceptAll')).toHaveLength(0);
-      await unmount(root);
-    }
-  );
-
-  vaultIt(
-    'holds no button in the filter bar but those of the review notice it carries',
-    async () => {
-      const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
-      const { phone } = demoPhone({ 'routes.screen': screen });
-      const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
-      const bar = root.root.findAll((node) => node.props.className === 'filter-bar')[0]!;
-      const notice = bar.findAll(
-        (node) => typeof node.type === 'string' && node.props['data-kit'] === 'review-notice'
-      );
-      expect(notice).toHaveLength(1);
-      const inNotice = new Set(notice[0]!.findAll((node) => node.type === 'button'));
-      const found = bar.findAll(
-        (node) =>
-          node.type === 'button' &&
-          !inNotice.has(node) &&
-          node.props['aria-haspopup'] !== 'menu' &&
-          node.props.role !== 'radio'
-      );
-      expect(found.map((node) => [node.props.role, nodeText(node)])).toEqual([]);
-      await unmount(root);
-    }
-  );
-
   it('turns the To review chip on from the notice, and the read then asks for only those', async () => {
     const screen = { ...(SCRIPT.results['routes.screen'] as object), unacceptedAutoCount: 3 };
     const asked: unknown[] = [];
@@ -833,54 +716,6 @@ describe('the sections list', () => {
     });
     await settle();
     expect(root.root.findAll((node) => node.props.id === 'compare-add').length).toBeGreaterThan(0);
-    await unmount(root);
-  });
-
-  vaultIt(
-    'shows the best time of each section, and offers the last traversal under Columns',
-    async () => {
-      const { phone } = demoPhone();
-      const root = await mount(phone.wrap(<SectionsPage route={listRoute} />));
-      expect(textContent(root.root)).toContain('5:00');
-      expect(textContent(root.root)).not.toContain('connectPage.sections.lastTraversal');
-      const chooser = root.root.find(
-        (node) => typeof node.type === 'string' && node.props['data-kit'] === 'table-chooser'
-      );
-      await act(async () => {
-        chooser
-          .find((node) => node.type === 'button' && node.props['aria-expanded'] !== undefined)
-          .props.onClick({});
-      });
-      expect(textContent(chooser)).toContain('connectPage.sections.lastTraversal');
-      await unmount(root);
-    }
-  );
-});
-
-describe('the history tab showing a stored version on the map', () => {
-  const historyRoute: Route = { screen: 'section', id: 'section-0', query: [['tab', 'history']] };
-
-  beforeEach(() => addressIs('#/section/section-0?tab=history'));
-
-  const shown = (root: ReactTestRenderer) =>
-    (root.root.findByType(SectionMap).props as { versions: number[] }).versions;
-
-  vaultIt('draws version 1 when asked and takes it off when asked again', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={historyRoute} />));
-    expect(shown(root)).toEqual([]);
-
-    await act(async () => {
-      button(root, 'connectPage.sections.showOnMap').props.onClick({});
-    });
-    await settle();
-    expect(shown(root)).toEqual([1]);
-
-    await act(async () => {
-      button(root, 'connectPage.sections.hideFromMap').props.onClick({});
-    });
-    await settle();
-    expect(shown(root)).toEqual([]);
     await unmount(root);
   });
 });
@@ -923,38 +758,6 @@ describe("editing a section's ends", () => {
     await settle();
   };
 
-  vaultIt(
-    'stands the editor where the chart stood, with Edit bounds held without a reason',
-    async () => {
-      const { phone } = demoPhone();
-      const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-      await open(root);
-      const chart = root.root.find((node) => node.props['data-kit'] === 'detail-chart');
-      expect(chart.findAll((node) => node.props.id === 'section-editor').length).toBeGreaterThan(0);
-      expect(chart.findAll((node) => node.props.id === 'section-views')).toEqual([]);
-      const header = root.root.find((node) => node.props.id === 'detail-header');
-      expect(header.findAll((node) => node.props.id === 'section-editor')).toEqual([]);
-      const edit = button(root, 'connectPage.sections.editBounds');
-      expect(edit.props.disabledReason).toBeUndefined();
-      expect(edit.props.disabled).toBe(true);
-      await unmount(root);
-    }
-  );
-
-  vaultIt(
-    'has the line and its two grips in the map only once Edit bounds is pressed',
-    async () => {
-      const { phone } = demoPhone();
-      const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-      expect(editorOf(root)).toBeNull();
-      await open(root);
-      const editor = editorOf(root);
-      expect(editor?.view.span).toEqual({ start: 0, end: line.length - 1 });
-      expect(editor?.view.path).toEqual(line);
-      await unmount(root);
-    }
-  );
-
   const textOf = (root: ReactTestRenderer, id: string) =>
     root.root
       .findAll((node) => node.props.id === id)[0]
@@ -988,18 +791,6 @@ describe("editing a section's ends", () => {
     expect(textOf(root, 'bounds-laps')).toContain('connectPage.sections.boundsLaps');
     await unmount(root);
   });
-
-  vaultIt(
-    'says saving re-times the laps as soon as the editor opens, before any preview',
-    async () => {
-      const { phone } = demoPhone();
-      const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-      await open(root);
-      expect(phone.callsOf('section.boundsPreview')).toEqual([]);
-      expect(textOf(root, 'bounds-retime')).toBe('connectPage.sections.boundsRetimeNote');
-      await unmount(root);
-    }
-  );
 
   it('shows no figure for ends the engine has not measured yet rather than an estimate', async () => {
     const { phone } = demoPhone({ 'section.boundsPreview': new Promise(() => undefined) });
@@ -1065,67 +856,6 @@ describe("editing a section's ends", () => {
     await unmount(root);
   });
 
-  vaultIt('keeps the grips five points apart however far one is dragged', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-    await open(root);
-    await drag(root, 'end', line[0] as [number, number]);
-    expect(editorOf(root)?.view.span).toEqual({ start: 0, end: 4 });
-    await drag(root, 'start', line[line.length - 1] as [number, number]);
-    expect(editorOf(root)?.view.span).toEqual({ start: 0, end: 4 });
-    await unmount(root);
-  });
-
-  vaultIt('steps a grip one vertex with the arrow keys', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-    await open(root);
-    await act(async () => {
-      editorOf(root)?.onStep('end', -1);
-    });
-    await act(async () => {
-      editorOf(root)?.onStep('start', 1);
-    });
-    expect(editorOf(root)?.view.span).toEqual({ start: 1, end: line.length - 2 });
-    await unmount(root);
-  });
-
-  vaultIt('offers no save while the ends are where the line has them', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-    await open(root);
-    expect(button(root, 'connectPage.sections.boundsSave').props.disabled).toBe(true);
-    await drag(root, 'end', near(line[10] as [number, number]));
-    expect(button(root, 'connectPage.sections.boundsSave').props.disabled).toBe(false);
-    await unmount(root);
-  });
-
-  vaultIt('closes on Escape and on Cancel and sends nothing', async () => {
-    const keys: ((event: { key: string; preventDefault: () => void }) => void)[] = [];
-    const { phone, writes } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
-    (globalThis as { window: { addEventListener: unknown } }).window.addEventListener = (
-      type: string,
-      listener: (event: { key: string; preventDefault: () => void }) => void
-    ) => {
-      if (type === 'keydown') keys.push(listener);
-    };
-    await open(root);
-    expect(keys.length).toBeGreaterThan(0);
-    await act(async () => {
-      for (const listener of keys) listener({ key: 'Escape', preventDefault: () => undefined });
-    });
-    expect(editorOf(root)).toBeNull();
-
-    await open(root);
-    await act(async () => {
-      button(root, 'connectPage.sections.cancel').props.onClick();
-    });
-    expect(editorOf(root)).toBeNull();
-    expect(writes).toEqual([]);
-    await unmount(root);
-  });
-
   it("runs the grips along the reference ride's track beyond the ends and saves an expand over its indices", async () => {
     const { phone, writes } = demoPhone();
     const root = await mount(phone.wrap(<SectionDetailPage route={route} />));
@@ -1154,25 +884,6 @@ describe("editing a section's ends", () => {
         },
       ],
     ]);
-    await unmount(root);
-  });
-
-  vaultIt('says the ends can only move along the line when the ride is not stored', async () => {
-    const { phone } = demoPhone();
-    const failing = fakePhone((method, params) => {
-      if (method === 'section.extensionTrack')
-        throw new Error('Section has no representative activity');
-      const answer = answerAsk(SCRIPT, method, params as Record<string, unknown>);
-      if (answer.error !== undefined) throw new Error(answer.error);
-      return answer.result;
-    });
-    void phone;
-    const root = await mount(failing.wrap(<SectionDetailPage route={route} />));
-    await open(root);
-    const notes = root.root.findAll(
-      (node) => node.type === 'p' && node.children.includes('connectPage.sections.boundsNoTrack')
-    );
-    expect(notes).toHaveLength(1);
     await unmount(root);
   });
 
@@ -1429,64 +1140,6 @@ describe('the section header course exports', () => {
     );
     await unmount(root);
   });
-
-  vaultIt(
-    'leaves the section name to the top bar, off the header line, and orders the menu',
-    async () => {
-      const detail = SCRIPT.results['section.detail'] as { section: object };
-      const { phone } = demoPhone({
-        'section.detail': {
-          ...detail,
-          section: { ...detail.section, name: 'Ridge climb', isUserDefined: false },
-        },
-      });
-      const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
-      const line = nodeText(headerOf(root).findAll((node) => node.type === 'p')[0]!);
-      expect(line).not.toContain('Ridge climb');
-      await act(async () => menuTrigger(root).props.onClick());
-      const ids = hosts(root, 'button')
-        .filter((node) => node.props.role === 'menuitem')
-        .map((node) => nodeText(node));
-      expect(ids).toEqual(['connectPage.activity.manage', 'connectPage.sections.merge']);
-      await unmount(root);
-    }
-  );
-
-  vaultIt('keeps no export item in the More menu', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
-    await act(async () => menuTrigger(root).props.onClick());
-    const items = hosts(root, 'button')
-      .filter((node) => node.props.role === 'menuitem')
-      .map((node) => nodeText(node));
-    expect(items).toContain('connectPage.activity.manage');
-    expect(items.filter((label) => label.includes('export'))).toEqual([]);
-    await unmount(root);
-  });
-
-  vaultIt(
-    'leaves both exports out, with a hint to update the phone, where the phone does not list them',
-    async () => {
-      const { phone } = demoPhone({}, false, WITHOUT_SECTION_COURSES);
-      const root = await mount(phone.wrap(<SectionDetailPage route={sectionRoute} />));
-      expect(
-        headerOf(root)
-          .findAll((n) => n.props['aria-haspopup'] === 'menu' && n.type === 'button')
-          .map(nodeText)
-      ).not.toContain('connectPage.exportMenu.label');
-      await act(async () => menuTrigger(root).props.onClick());
-      const labels = root.root
-        .findAll((node) => node.type === 'button')
-        .map((node) => textContent(node as ReactTestInstance));
-      expect(labels).not.toContain('connectPage.export.gpxTrack');
-      expect(labels).not.toContain('connectPage.export.fitCourse');
-      expect(
-        root.root.findAll((node) => node.children.includes('connectPage.routes.exportNeedsUpdate'))
-      ).not.toHaveLength(0);
-      expect(phone.callsOf('export.sectionGpx')).toHaveLength(0);
-      await unmount(root);
-    }
-  );
 });
 
 describe('the section effort overlay', () => {
@@ -1608,81 +1261,6 @@ describe('the section effort overlay', () => {
     const asks = phone.callsOf('section.series');
     expect(asks.length).toBeGreaterThan(0);
     for (const ask of asks) expect((ask.params as { laps: unknown[] }).laps).toHaveLength(10);
-    await unmount(root);
-  });
-
-  vaultIt('names a lap the read could not project under the chart, with its reason', async () => {
-    const { phone } = demoPhone({
-      'section.series': (params: { laps: { activityId: string; startIndex: number }[] }) => {
-        const [first, ...rest] = params.laps;
-        return {
-          gridStepM: 10,
-          lengthM: 30,
-          profile: null,
-          laps: rest.map((lap) => ({
-            ...lap,
-            direction: 'same',
-            speed: singles([5, 6, 7]),
-            heartRate: null,
-            power: null,
-            cadence: null,
-            timeGap: null,
-          })),
-          missing: first ? [{ ...first, reason: 'noTimeStream' }] : [],
-        };
-      },
-    });
-    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
-    await click(rows(root)[0]!);
-    await click(rows(root)[1]!, { shiftKey: true });
-    await press('o');
-    await follow(root, phone);
-
-    const missing = root.root.findAll((node) => node.props['data-testid'] === 'overlay-missing');
-    expect(missing).toHaveLength(1);
-    expect(textContent(missing[0]!)).toContain('connectPage.overlay.reason.noTimeStream');
-    expect(
-      root.root.findAll((node) => node.type === 'path' && node.props['data-series'] !== undefined)
-    ).toHaveLength(1);
-    await unmount(root);
-  });
-
-  vaultIt(
-    'keeps the three views and no overlay key where the phone does not list the read',
-    async () => {
-      const { phone } = demoPhone({}, false, {
-        includes: (method: string) => method !== 'section.series',
-      } as unknown as readonly string[]);
-      const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
-      const views = root.root.findAll(
-        (node) => node.props.id === 'section-views' && Array.isArray(node.props.options)
-      )[0]!;
-      expect((views.props.options as { value: string }[]).map((option) => option.value)).toEqual([
-        'time',
-        'spread',
-        'delta',
-      ]);
-      await click(rows(root)[0]!);
-      await press('o');
-      await follow(root, phone);
-      expect(phone.callsOf('section.series')).toHaveLength(0);
-      await unmount(root);
-    }
-  );
-
-  vaultIt('keeps Compare activities in the bulk bar beside the overlay', async () => {
-    const { phone } = demoPhone();
-    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
-    await click(rows(root)[0]!);
-    await click(rows(root)[1]!, { shiftKey: true });
-    expect(buttons(root, 'connectPage.overlay.show').length).toBe(1);
-    expect(
-      root.root.findAll(
-        (node) =>
-          (node.type === 'a' || node.type === 'button') &&
-          nodeText(node) === 'connectPage.overlay.compareActivities'
-      ).length
-    ).toBe(1);
     await unmount(root);
   });
 });

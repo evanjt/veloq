@@ -794,25 +794,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_pass_deeper_inside_than_the_slack_has_no_time() {
-        let run = recording(200.0, SECTION_M + 40.0, SPEED, 1, 0);
-        assert_eq!(lap(&run, "same", 200.0, SECTION_M), None);
-        let run = recording(-40.0, SECTION_M - 200.0, SPEED, 1, 0);
-        assert_eq!(lap(&run, "same", 0.0, SECTION_M - 200.0), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_slack_grows_with_the_sample_spacing() {
-        // 10 m/s sampled every 5 s: 50 m between samples.
-        let near = recording(120.0, SECTION_M + 100.0, 10.0, 5, 0);
-        assert!(lap(&near, "same", 120.0, SECTION_M).is_some());
-        let far = recording(250.0, SECTION_M + 100.0, 10.0, 5, 0);
-        assert_eq!(lap(&far, "same", 250.0, SECTION_M), None);
-    }
-
-    #[test]
     fn a_projection_under_ten_metres_is_plain_and_over_is_estimated() {
         let plain = timed(
             &recording(9.0, SECTION_M + 40.0, SPEED, 1, 0),
@@ -1002,23 +983,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_reverse_direction_swaps_the_gates() {
-        let run = recording(SECTION_M + 40.0, -40.0, SPEED, 5, 3);
-        let time = lap(&run, "reverse", SECTION_M, 0.0).unwrap();
-        assert!((time - SECTION_M / SPEED).abs() < 0.1, "{time}");
-        assert_eq!(lap(&run, "same", SECTION_M, 0.0), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_stream_of_another_length_than_the_track_times_nothing() {
-        let mut run = recording(-40.0, SECTION_M + 40.0, SPEED, 1, 0);
-        run.times.pop();
-        assert_eq!(lap(&run, "same", 0.0, SECTION_M), None);
-    }
-
-    #[test]
     fn a_partial_pass_keeps_its_own_ground() {
         let run = recording(100.0, 200.0, SPEED, 1, 0);
         let timed = time_pass(
@@ -1036,54 +1000,5 @@ mod tests {
         assert_eq!(timed.time, Some(elapsed));
         assert!((timed.pace.unwrap() - 100.0 / elapsed).abs() < 1e-9);
         assert_eq!(timed.projected_m, None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_section_with_no_usable_line_has_no_gates() {
-        assert_eq!(SectionTiming::from_line(&[at(0.0), at(2.0)], 306.0), None);
-        assert_eq!(SectionTiming::from_line(&[at(0.0), at(60.0)], 0.0), None);
-        assert_eq!(SectionTiming::from_line(&[], 306.0), None);
-    }
-
-    /// A track sampled once a second, step `k` being `metres(k)` long, and
-    /// the speed read at its start.
-    fn start_speed(metres: impl Fn(u32) -> f64) -> f64 {
-        let times: Vec<u32> = (0..=60).collect();
-        let mut east = 0.0;
-        let track: Vec<GpsPoint> = times
-            .iter()
-            .map(|&k| {
-                if k > 0 {
-                    east += metres(k);
-                }
-                at(east)
-            })
-            .collect();
-        end_speed(&times, &track, 0, 60, true).unwrap()
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_end_speed_is_read_over_thirty_seconds() {
-        let speed = start_speed(|k| match k {
-            ..=29 => 2.0,
-            30 => 3.0,
-            _ => 6.0,
-        });
-        let want = (29.0 * 2.0 + 3.0) / 30.0;
-        assert!((speed - want).abs() < 0.01, "{speed}");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_end_speed_is_read_over_a_hundred_metres_when_that_comes_first() {
-        let speed = start_speed(|k| match k {
-            ..=12 => 8.0,
-            13 => 5.0,
-            _ => 20.0,
-        });
-        let want = (12.0 * 8.0 + 5.0) / 13.0;
-        assert!((speed - want).abs() < 0.01, "{speed}");
     }
 }

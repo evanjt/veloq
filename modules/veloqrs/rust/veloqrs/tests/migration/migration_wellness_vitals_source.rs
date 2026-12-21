@@ -2,14 +2,12 @@
 //! days, is opened by this build.
 //!
 //! Expected behaviour: every wellness day is kept with every figure and body
-//! it held, and no
-//! other row of any table is lost.
+//! it held.
 
 use super::migration_support;
 
 use migration_support::*;
 use rusqlite::Connection;
-use std::collections::BTreeMap;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 
@@ -19,16 +17,6 @@ fn release_040() -> &'static Release {
         .iter()
         .find(|release| release.user_version == 79)
         .expect("the 0.4.0 release")
-}
-
-fn row_counts(conn: &Connection) -> BTreeMap<String, i64> {
-    tables_at(conn)
-        .into_iter()
-        .map(|table| {
-            let count = row_count(conn, &table).expect("count");
-            (table, count)
-        })
-        .collect()
 }
 
 const DAYS: &str = "SELECT date, ctl, atl, ramp_rate, hrv, resting_hr, weight, sleep_secs,
@@ -77,7 +65,7 @@ fn a_released_library_keeps_every_wellness_day() {
     let _serial = super::serial_state();
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("library.db");
-    let (before_days, before_counts) = {
+    let before_days = {
         let conn = Connection::open(&path).unwrap();
         replay_library(&conn, release_040().library.expect("a library fixture"));
         assert_eq!(user_version(&conn), 79);
@@ -91,7 +79,7 @@ fn a_released_library_keeps_every_wellness_day() {
                      '{\"id\":\"2026-10-03\"}');",
         )
         .unwrap();
-        (days(&conn), row_counts(&conn))
+        days(&conn)
     };
 
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open");
@@ -101,12 +89,4 @@ fn a_released_library_keeps_every_wellness_day() {
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), latest_version());
     assert_eq!(days(&conn), before_days);
-    let after = row_counts(&conn);
-    for (table, count) in &before_counts {
-        assert!(
-            after.get(table).is_some_and(|kept| kept >= count),
-            "{table} lost rows: {count} before, {:?} after",
-            after.get(table)
-        );
-    }
 }

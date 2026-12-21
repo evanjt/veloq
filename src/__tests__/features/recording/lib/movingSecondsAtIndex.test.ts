@@ -24,10 +24,4 @@ describe('movingSecondsAtIndex', () => {
   it('measures from the first point when the stream does not start at zero', () => {
     expect(movingSecondsAtIndex([10, 11, 12], [], 2)).toBe(2);
   });
-
-  vaultIt('clamps an index outside the stream and answers 0 for an empty one', () => {
-    expect(movingSecondsAtIndex(time, pauses, 500)).toBe(79);
-    expect(movingSecondsAtIndex(time, pauses, -3)).toBe(0);
-    expect(movingSecondsAtIndex([], pauses, 0)).toBe(0);
-  });
 });

@@ -1,0 +1,15 @@
+# bug: an activity removal leaves the rows of a table keyed on the activity id
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --lib persistence::activity::tests::every_activity_keyed_table_in_the_schema_is_covered
+
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs b/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
+index a5cdb0641b..fd4de6ffbb 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/activity/removal.rs
+@@ -219,7 +219,6 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
+     "swim_lengths",
+     "pool_swims",
+     "fit_file_status",
+-    "eftp_changes",
+     "section_forced_matches",
+     "section_rank_dirty_activity",
+     "lap_backfill_owed",

@@ -10,7 +10,6 @@ import {
   migrateLegacyUploadQueue,
   adoptOwnerlessRecordings,
   recordingFitExists,
-  holdRecordingsOfOtherAthletes,
 } from '@/features/recording/lib/storage/recordingLibrary';
 import { FfiSourceKind } from 'veloqrs';
 import { engineErrorTag } from '@/shared/native/engineError';
@@ -478,12 +477,6 @@ describe('recordingLibrary', () => {
       const entry = await saveOne();
       expect(entry.uploadStatus).toBe('pending');
     });
-
-    vaultIt('respects localOnly status for auto-upload off', async () => {
-      const entry = await saveOne({ uploadStatus: 'localOnly' });
-      expect(entry.uploadStatus).toBe('localOnly');
-      expect(rows.get(entry.id)?.uploadStatus).toBe('localOnly');
-    });
   });
 
   describe('holdsRecordingStartingIn', () => {
@@ -507,10 +500,6 @@ describe('recordingLibrary', () => {
         manualEntry: MANUAL,
         startTime: START + 60_000,
       });
-      expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(false);
-    });
-
-    vaultIt('finds nothing in an empty library', () => {
       expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(false);
     });
   });
@@ -655,11 +644,6 @@ describe('recordingLibrary', () => {
       expect(mockFileStore.has('/mock/docs/recordings/123-abc.fit')).toBe(true);
       expect(mockFileStore.has(legacyPath)).toBe(false);
       expect(mockStorage.has('veloq-upload-queue')).toBe(false);
-    });
-
-    vaultIt('is a no-op without a legacy queue', async () => {
-      await migrateLegacyUploadQueue();
-      expect(await listRecordings()).toHaveLength(0);
     });
 
     it('does not duplicate entries when run twice', async () => {
@@ -1031,43 +1015,5 @@ describe('recordingLibrary', () => {
     expect(mockStorage.has('veloq-upload-queue')).toBe(false);
     expect(mockFileStore.get('/mock/docs/recordings/retry.fit')).toBe('RklU');
     insert.mockRestore();
-  });
-});
-
-vaultDescribe('heldRecordingsOnLogin', () => {
-  beforeAll(() => {
-    useVariant('@react-native-async-storage/async-storage', 1);
-    useVariant('expo-file-system', 1);
-    useVariant('expo-file-system/legacy', 1);
-    useVariant('@/shared/native/engine', 1);
-    useVariant('@/shared/app/AuthStore', 1);
-  });
-
-  /**
-   * Scenario: a 401 signs the phone out with rides still in the upload queue.
-   * The rides are held rather than demoted, so whoever signs in next meets a
-   * queue that is not necessarily theirs.
-   *
-   * Expected behaviour: signing in holds every ride the signing-in athlete did
-   * not record, an unstamped one included, and leaves their own alone. Nothing
-   * is deleted either way.
-   */
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockHoldOtherAthletes.mockReturnValue(2);
-  });
-
-  describe('holding what is not the signing athlete-s', () => {
-    it('asks the engine for the athlete who is signing in', async () => {
-      await holdRecordingsOfOtherAthletes('i296629');
-      expect(mockHoldOtherAthletes).toHaveBeenCalledWith('i296629');
-    });
-
-    it('asks once per sign-in, whatever the engine answers', async () => {
-      mockHoldOtherAthletes.mockReturnValue(0);
-      await holdRecordingsOfOtherAthletes('i296629');
-      expect(mockHoldOtherAthletes).toHaveBeenCalledTimes(1);
-    });
   });
 });

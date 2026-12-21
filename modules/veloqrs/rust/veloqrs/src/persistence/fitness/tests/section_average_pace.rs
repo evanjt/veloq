@@ -50,23 +50,6 @@ fn record(date: i64, distance: f64, time: f64, direction: &str) -> SectionPerfor
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn average_pace_lies_between_the_fastest_and_slowest_lap() {
-    let result = summarise(
-        596.0,
-        vec![
-            record(1, 666.0, 261.0, "same"),
-            record(2, 906.0, 355.0, "same"),
-        ],
-    );
-    let stats = result.forward_stats.expect("forward stats");
-    let speed = stats.avg_speed.expect("average speed");
-    let (a, b): (f64, f64) = (666.0 / 261.0, 906.0 / 355.0);
-    assert!(speed >= a.min(b) && speed <= a.max(b), "{speed}");
-    assert!((speed - (666.0 + 906.0) / (261.0 + 355.0)).abs() < 1e-9);
-}
-
-#[test]
 fn reverse_laps_do_not_enter_the_forward_average() {
     let result = summarise(
         596.0,

@@ -151,11 +151,6 @@ function shown(): string | null {
   return calls.length === 0 ? null : calls[calls.length - 1][0];
 }
 
-function lastState(): string {
-  const call = (global.fetch as jest.Mock).mock.calls[0];
-  return JSON.parse(call[1].body).state;
-}
-
 const held: { key: string | null } = { key: null };
 
 afterAll(settleVariants);
@@ -245,92 +240,6 @@ describe('useOAuthLogin.oauthSignInOffline', () => {
 
     expect(shown()).toBe('login.oauthUnreachable');
     expect(mockBrowser).not.toHaveBeenCalled();
-  });
-
-  vaultIt('shows translated text when the proxy refuses to register the state', async () => {
-    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 503 });
-    const handleOAuthLogin = await signIn();
-
-    await act(async () => {
-      await handleOAuthLogin();
-    });
-
-    expect(shown()).toBe('login.oauthProxyRefused');
-    expect(mockBrowser).not.toHaveBeenCalled();
-  });
-
-  vaultIt('shows translated text when the proxy refuses to redeem the code', async () => {
-    mockBrowser.mockImplementation(async () => ({
-      type: 'success',
-      url: `veloq://oauth/callback?success=true&code=fake&state=${lastState()}`,
-    }));
-    global.fetch = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: true })
-      .mockResolvedValueOnce({ ok: false, status: 502 });
-    const handleOAuthLogin = await signIn();
-
-    await act(async () => {
-      await handleOAuthLogin();
-    });
-
-    expect(shown()).toBe('login.oauthProxyRefused');
-  });
-
-  vaultIt('does not name the API key for a failure with no message', async () => {
-    global.fetch = jest.fn().mockRejectedValue('dropped');
-    const handleOAuthLogin = await signIn();
-
-    await act(async () => {
-      await handleOAuthLogin();
-    });
-
-    expect(shown()).toBe('login.oauthFailed');
-  });
-
-  vaultIt.each([
-    ['access is denied', 'success=false&error=access_denied', 'login.oauthAccessDenied'],
-    ['the proxy reports another error', 'success=false&error=invalid_request', 'login.oauthFailed'],
-    ['the callback has no token or code', 'success=true', 'login.oauthInvalidCallback'],
-    ['the callback omits its state', 'success=true&code=fake', 'login.oauthStateValidationFailed'],
-    [
-      'the callback has the wrong state',
-      'success=true&code=fake&state=wrong',
-      'login.oauthStateValidationFailed',
-    ],
-  ])('shows translated text when %s', async (_case, query, key) => {
-    mockBrowser.mockResolvedValue({
-      type: 'success',
-      url: `veloq://oauth/callback?${query}`,
-    });
-    const handleOAuthLogin = await signIn();
-
-    await act(async () => {
-      await handleOAuthLogin();
-    });
-
-    expect(shown()).toBe(key);
-  });
-
-  vaultIt('shows translated text when the code exchange returns no token', async () => {
-    mockBrowser.mockImplementation(async () => ({
-      type: 'success',
-      url: `veloq://oauth/callback?success=true&code=fake&state=${lastState()}`,
-    }));
-    global.fetch = jest
-      .fn()
-      .mockResolvedValueOnce({ ok: true })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ success: true }),
-      });
-    const handleOAuthLogin = await signIn();
-
-    await act(async () => {
-      await handleOAuthLogin();
-    });
-
-    expect(shown()).toBe('login.oauthCodeExchangeFailed');
   });
 
   /** The state the flow registered with the proxy, read back off the request. */

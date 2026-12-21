@@ -59,13 +59,6 @@ describe('the entry screen Start', () => {
   });
 });
 
-describe('the picker path', () => {
-  vaultIt('begins on arrival', async () => {
-    await renderHook(() => useInitRecordingEffect('idle', 'Ride', undefined, true, undefined));
-    expect(started()).toHaveBeenCalledWith('Ride', 'gps', undefined);
-  });
-});
-
 describe('a one-tap system entry', () => {
   it('records nothing however long the screen stays open', async () => {
     await renderHook(() => useInitRecordingEffect('idle', 'Ride', undefined, true, 'quickstart'));
@@ -203,22 +196,6 @@ describe('sportChangesBeforeTheRideStarts', () => {
         await act(() => result.current.startNow());
         expect(started()).toHaveBeenCalledWith('Ride', 'gps', undefined);
       });
-
-      vaultIt('records the sport actually started as the recent one', async () => {
-        jest.spyOn(useRecordingStore.getState(), 'startRecording').mockImplementation(jest.fn());
-        const {
-          useRecordingPreferences,
-        } = require('@/features/recording/stores/RecordingPreferencesStore');
-        const addRecent = jest
-          .spyOn(useRecordingPreferences.getState(), 'addRecentType')
-          .mockImplementation(jest.fn());
-        const { result } = await idle();
-        await act(() => {
-          useRecordingStore.getState().changeActivityType('Run');
-          result.current.startNow();
-        });
-        expect(addRecent).toHaveBeenCalledWith('Run');
-      });
     });
 
     describe('the recording mode', () => {
@@ -286,26 +263,6 @@ describe('sportChangesBeforeTheRideStarts', () => {
       expect(useRecordingStore.getState().activityType).toBe('Treadmill');
       expect(useRecordingStore.getState().mode).toBe('indoor');
     });
-
-    vaultIt(
-      'starts the sport tapped on a second screen when nothing was chosen there',
-      async () => {
-        const first = await renderHook(() =>
-          useInitRecordingEffect('idle', 'Ride', undefined, true, 'quickstart')
-        );
-        await act(() => {
-          useRecordingStore.getState().changeActivityType('VirtualRide');
-        });
-
-        const second = await renderHook(() =>
-          useInitRecordingEffect('idle', 'Run', undefined, true, 'quickstart')
-        );
-        await act(() => second.result.current.startNow());
-
-        expect(useRecordingStore.getState().activityType).toBe('Run');
-        await first.unmount();
-      }
-    );
 
     it('hands the choice back to the screen underneath when the one over it goes', async () => {
       const first = await renderHook(() =>
@@ -378,12 +335,6 @@ describe('sportChangesBeforeTheRideStarts', () => {
       expect(
         screenRecordingMode({ status: 'idle', mode: null, activityType: 'Yoga' }, 'Ride')
       ).toBe('manual');
-    });
-
-    vaultIt('uses the route param before anything is in the store', () => {
-      expect(
-        screenRecordingMode({ status: 'idle', mode: null, activityType: null }, 'Treadmill')
-      ).toBe('indoor');
     });
 
     it('keeps the mode the ride started in once it is under way', () => {

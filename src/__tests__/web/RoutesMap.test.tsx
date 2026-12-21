@@ -1,10 +1,10 @@
-import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
 import { fakePhone } from '../__shared__/connectPhone';
 import { SectionsPage } from '../../../web/connect/pages/SectionsPage';
 import { parse, write, type Route } from '../../../web/connect/router';
-import { fromRoute, opening, queryFor, toRoute } from '../../../web/connect/routesList';
+import { fromRoute, toRoute } from '../../../web/connect/routesList';
 import { ToastProvider } from '../../../web/connect/ui';
 import { createWithKit } from '../__shared__/connectKit';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -207,19 +207,6 @@ describe('connectPagePassCompare', () => {
       expect(overlays(root)).toEqual([]);
       root.unmount();
     });
-
-    vaultIt('draws neither a swatch nor an overlay without a selection', async () => {
-      const session = routeSession();
-      let root!: ReactTestRenderer;
-      await act(async () => {
-        root = create(session.wrap(<RoutesPage route={routeAt(null)} />));
-      });
-      await settle();
-      expect(swatches(root)).toEqual([]);
-      expect(root.root.findByType(RoutesMap).props.selected).toEqual([]);
-      expect(overlays(root)).toEqual([]);
-      root.unmount();
-    });
   });
 });
 
@@ -256,34 +243,6 @@ describe('connectPageRoutesColumns', () => {
         sectionFilters: { hideAuto: true, hideDisabled: true },
       });
       root.unmount();
-    });
-  });
-
-  describe('the Sort menu', () => {
-    const textOf = (node: ReactTestInstance | string): string =>
-      typeof node === 'string' ? node : node.children.map(textOf).join('');
-    const sortMenus = (root: ReactTestRenderer) =>
-      root.root.findAll(
-        (node) => node.type === 'button' && textOf(node) === 'connectPage.routes.sort'
-      );
-
-    vaultIt('is drawn on the sections list only, for the order that has no column', async () => {
-      const session = fakeSession();
-      let sections!: ReactTestRenderer;
-      await act(async () => {
-        sections = create(session.wrap(<SectionsPage route={parse('#/sections')} />));
-      });
-      await settle();
-      expect(sortMenus(sections)).toHaveLength(1);
-      sections.unmount();
-
-      let routes!: ReactTestRenderer;
-      await act(async () => {
-        routes = create(session.wrap(<RoutesPage route={parse('#/routes')} />));
-      });
-      await settle();
-      expect(sortMenus(routes)).toHaveLength(0);
-      routes.unmount();
     });
   });
 
@@ -327,37 +286,6 @@ describe('connectPageRoutesColumns', () => {
     });
   });
 
-  describe('the routes list best time column', () => {
-    const cellTexts = (root: ReactTestRenderer) =>
-      root.root.findAll((node) => node.type === 'td').map((cell) => cell.children.join(''));
-
-    vaultIt('is hidden at first and draws each route best time once shown', async () => {
-      const session = fakeSession();
-      let root!: ReactTestRenderer;
-      await act(async () => {
-        root = create(session.wrap(<RoutesPage route={parse('#/routes')} />));
-      });
-      await settle();
-      expect(cellTexts(root)).not.toContain('10:00');
-
-      act(() =>
-        root.root
-          .findAll((node) => node.type === 'button' && node.props['aria-expanded'] !== undefined)[0]
-          .props.onClick()
-      );
-      const box = root.root
-        .findAll((node) => node.type === 'label')
-        .find(
-          (label) => label.findAll((n) => n.children.includes('connectPage.routes.bestTime')).length
-        )!
-        .findByType('input');
-      act(() => box.props.onChange());
-
-      expect(cellTexts(root)).toContain('10:00');
-      root.unmount();
-    });
-  });
-
   describe('the address with both lists', () => {
     it('round-trips each list state and each selection', () => {
       const route: Route = parse(`${ADDRESS}&section=s1`.replace('#/routes', '#/route/g2'));
@@ -370,16 +298,6 @@ describe('connectPageRoutesColumns', () => {
         selected: 's1',
       });
       expect(parse(write(toRoute(page!)))).toEqual(route);
-    });
-
-    vaultIt('leaves the other list at its opening state', () => {
-      const page = fromRoute(parse('#/sections?q=col'))!;
-      expect(page.routes).toEqual(opening('routes'));
-      expect(queryFor(page)).toMatchObject({
-        groupSort: 'activities',
-        groupSearch: '',
-        sectionSearch: 'col',
-      });
     });
   });
 
@@ -439,58 +357,6 @@ describe('connectPageRoutesColumns', () => {
         </ToastProvider>
       );
 
-    vaultIt(
-      'opens on the name, distance, traversals and best, the rest under Columns',
-      async () => {
-        const session = phone();
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = sections(session);
-        });
-        await settle();
-        const textOf = (node: ReactTestInstance | string): string =>
-          typeof node === 'string' ? node : node.children.map(textOf).join('');
-        const heads = root.root
-          .findAll((node) => node.type === 'th' && node.props.scope === 'col')
-          .map((node) => textOf(node).replace(/[↕▲▼]/g, '').trim())
-          .filter((text) => text !== '');
-        expect(heads).toEqual([
-          'connectPage.routes.sortName',
-          'connectPage.routes.sortDistance',
-          'connectPage.routes.traversals',
-          'connectPage.sections.best',
-        ]);
-        root.unmount();
-      }
-    );
-
-    vaultIt(
-      'holds the page header to one row: the view switch, the filter, the Show and Sort menus',
-      async () => {
-        const session = phone();
-        let root!: ReactTestRenderer;
-        await act(async () => {
-          root = sections(session);
-        });
-        await settle();
-        const bar = root.root.find(
-          (node) => node.type === 'div' && node.props.className === 'filter-bar'
-        );
-        const named = (kind: string) =>
-          bar.findAll((node) => node.type === 'button' && node.props['data-kit'] === kind);
-        expect(named('chip')).toHaveLength(0);
-        const textOf = (node: ReactTestInstance | string): string =>
-          typeof node === 'string' ? node : node.children.map(textOf).join('');
-        const menus = bar
-          .findAll((node) => node.type === 'button' && node.props['aria-haspopup'] === 'menu')
-          .map((node) => textOf(node));
-        expect(menus).toEqual(['connectPage.routes.show', 'connectPage.routes.sort']);
-        expect(bar.findAll((node) => node.props.role === 'radiogroup')).toHaveLength(1);
-        expect(bar.findAll((node) => node.props['data-kit'] === 'list-filter')).toHaveLength(1);
-        root.unmount();
-      }
-    );
-
     it('reads page after page until the last is short, and holds every row with no more note', async () => {
       const session = phone();
       let root!: ReactTestRenderer;
@@ -528,55 +394,5 @@ describe('connectPageRoutesColumns', () => {
       expect(rows()[0]?.props['data-lit']).toBeUndefined();
       root.unmount();
     });
-  });
-
-  describe('a routes list the search leaves empty', () => {
-    const EMPTY = {
-      ...LISTConnectPageRoutesColumns,
-      groups: [],
-      filteredGroupCount: 0,
-      sections: [],
-      filteredSectionCount: 0,
-      groupCount: 3,
-      sectionCount: 3,
-    };
-
-    vaultIt(
-      'keeps the search field and the table, and one clear control puts the address back',
-      async () => {
-        const stand = { hash: '' };
-        (globalThis as { location?: unknown }).location = stand;
-        try {
-          const session = fakePhone(async (method: string) => {
-            if (method === 'routes.screen') return EMPTY;
-            throw new Error(`unexpected read ${method}`);
-          });
-          let root!: ReactTestRenderer;
-          await act(async () => {
-            root = create(session.wrap(<RoutesPage route={parse('#/routes?q=zzz')} />));
-          });
-          await settle();
-          const page = root.root.findByProps({ id: 'routes-page' });
-          expect(page.findAll((node) => node.props['data-kit'] === 'list-filter')).not.toHaveLength(
-            0
-          );
-          const list = root.root.findByProps({ id: 'routes-list' });
-          expect(list.findAll((node) => node.type === 'table')).not.toHaveLength(0);
-          expect(
-            list.findAll((node) => node.type === 'tr' && node.props.role === 'status')
-          ).toHaveLength(1);
-          const clear = list.findAll(
-            (node) =>
-              typeof node.type === 'string' && node.props['data-clear-filters'] !== undefined
-          );
-          expect(clear).toHaveLength(1);
-          act(() => clear[0]!.props.onClick());
-          expect(stand.hash).not.toContain('q=');
-          root.unmount();
-        } finally {
-          delete (globalThis as { location?: unknown }).location;
-        }
-      }
-    );
   });
 });

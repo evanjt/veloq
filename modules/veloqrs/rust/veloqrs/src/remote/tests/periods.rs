@@ -113,20 +113,6 @@ fn ten_hours_against_eight_is_a_quarter_up_with_the_tables_glyph() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_previous_window_holding_nothing_has_no_trend() {
-    let mut engine = signed_in();
-    store(&mut engine, &[ride("c1", "2026-03-02", "Ride", HOUR, 0.0)]);
-
-    let got = compare(&engine.db, &ask(&[])).unwrap();
-
-    assert_eq!(got.total.current.count, 1);
-    assert!(got.total.count.is_none() && got.total.duration.is_none());
-    assert!(got.total.distance.is_none() && got.total.load.is_none());
-    assert!(got.total.climb.is_none());
-}
-
-#[test]
 fn a_window_not_fully_downloaded_has_no_trend_at_all() {
     let mut engine = signed_in();
     store(

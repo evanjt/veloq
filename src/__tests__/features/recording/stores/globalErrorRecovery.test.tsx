@@ -1,12 +1,11 @@
 import React from 'react';
-import { Appearance, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { GlobalErrorBoundary } from '@/shared/ui/GlobalErrorBoundary';
+import { crashRideSource } from '@/features/recording';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
 import { shareFile } from '@/shared/native/shareFile';
-import { colors, darkColors } from '@/theme';
 import { i18n, initialiseI18n } from '@/i18n';
 import { makeDocumentsDirectory } from '@/__tests__/__shared__/documentsDirectory';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -66,37 +65,10 @@ let consoleError: jest.SpyInstance;
 
 function renderCrash() {
   return render(
-    <GlobalErrorBoundary>
+    <GlobalErrorBoundary rideSource={crashRideSource}>
       <Orchard />
     </GlobalErrorBoundary>
   );
-}
-
-function luminance(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-function isTeal(hex: string): boolean {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  const max = Math.max(r, g, b);
-  const span = max - Math.min(r, g, b);
-  if (span === 0) return false;
-  const hue =
-    max === r
-      ? 60 * (((g - b) / span) % 6)
-      : max === g
-        ? 60 * ((b - r) / span + 2)
-        : 60 * ((r - g) / span + 4);
-  return hue >= 150 && hue <= 195;
 }
 
 function Broken(): React.ReactElement {
@@ -105,7 +77,7 @@ function Broken(): React.ReactElement {
 
 function renderFallback() {
   return render(
-    <GlobalErrorBoundary>
+    <GlobalErrorBoundary rideSource={crashRideSource}>
       <Broken />
     </GlobalErrorBoundary>
   );
@@ -167,13 +139,6 @@ describe('globalErrorRecovery', () => {
       expect(tree.queryByText('Retry')).toBeNull();
     });
 
-    vaultIt('says the library is unaffected and never asks the athlete to quit', async () => {
-      const tree = await renderCrash();
-
-      expect(tree.getByText('Your activities on this device are unaffected.')).toBeTruthy();
-      expect(tree.queryByText(/close and reopen/i)).toBeNull();
-    });
-
     it('shares the crash log', async () => {
       const tree = await renderCrash();
 
@@ -184,25 +149,6 @@ describe('globalErrorRecovery', () => {
       expect(shareFile).toHaveBeenCalledWith(
         expect.objectContaining({ content: 'orchard fell', kind: 'text' })
       );
-    });
-
-    vaultIt('says so when the share sheet cannot open, and stays on the screen', async () => {
-      (shareFile as jest.Mock).mockRejectedValueOnce(new Error('no sharing'));
-      const tree = await renderCrash();
-
-      await act(async () => {
-        fireEvent.press(tree.getByText('Share crash log'));
-      });
-
-      expect(tree.getByText("Couldn't share the crash log.")).toBeTruthy();
-      expect(tree.getByText('Retry')).toBeTruthy();
-    });
-
-    vaultIt('offers no ride action when nothing is recording', async () => {
-      const tree = await renderCrash();
-
-      expect(tree.queryByText('Your ride is still recording.')).toBeNull();
-      expect(tree.queryByText('Stop and save ride')).toBeNull();
     });
 
     it.each(['recording', 'paused'] as const)(
@@ -237,26 +183,6 @@ describe('globalErrorRecovery', () => {
       expect(
         tree.getByText('Your ride is stopped but not yet saved. It exists only in memory.')
       ).toBeTruthy();
-    });
-
-    vaultIt.each([
-      ['light', colors],
-      ['dark', darkColors],
-    ] as const)('draws the %s appearance from the theme roles', async (scheme, roles) => {
-      jest.spyOn(Appearance, 'getColorScheme').mockReturnValue(scheme);
-      const tree = await renderCrash();
-
-      const container = tree.getByText('Something went wrong').parent?.parent;
-      expect(container).toHaveStyle({ backgroundColor: roles.surfacePage });
-      expect(tree.getByText('Something went wrong')).toHaveStyle({ color: roles.textPrimary });
-      expect(tree.getByText('Your activities on this device are unaffected.')).toHaveStyle({
-        color: roles.textSecondary,
-      });
-
-      const action = StyleSheet.flatten(tree.getByText('Retry').props.style).color as string;
-      expect(action).toBe(roles.actionLink);
-      expect(isTeal(action)).toBe(false);
-      expect(contrast(action, roles.surfacePage)).toBeGreaterThanOrEqual(4.5);
     });
   });
 

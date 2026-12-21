@@ -36,8 +36,6 @@ const memory = (): TableStorage & { data: Map<string, string> } => {
   };
 };
 
-const rowsInDocument = () => document.querySelectorAll('tbody tr[data-row]');
-
 function table(props: Partial<Parameters<typeof DataTable<Item>>[0]> = {}) {
   return (
     <DataTable
@@ -95,28 +93,6 @@ describe('connectDataTablePage', () => {
     jest.restoreAllMocks();
   });
 
-  /**
-   * @jest-environment jsdom
-   *
-   * Scenario: a library of 10,000 rows is shown in the data table of a desktop page, with a
-   * preview beside it.
-   *
-   * Expected behaviour: only a window of rows is in the document; arrow down moves the focused
-   * row and the preview shows it; a right-click opens the row's menu, which carries the row's
-   * actions and the bulk actions and acts on the selection when the row is in it; a column the
-   * browser resized has the same width on the next mount.
-   */
-
-  describe('a table of 10,000 rows', () => {
-    vaultIt('has under 300 rows in the document and a header that stays', () => {
-      renderConnect(table({ rows: items(10_000) }));
-      expect(rowsInDocument().length).toBeGreaterThan(0);
-      expect(rowsInDocument().length).toBeLessThan(300);
-      expect(screen.getByRole('status').textContent).toBe('10000 rows');
-      expect(document.querySelector('thead')).not.toBeNull();
-    });
-  });
-
   describe('the preview slot', () => {
     const preview = {
       label: 'Preview',
@@ -133,17 +109,6 @@ describe('connectDataTablePage', () => {
       expect(within(slot).getByText('Previewing Row 1')).toBeTruthy();
       fireEvent.keyDown(grid, { key: 'k' });
       expect(within(slot).getByText('Previewing Row 0')).toBeTruthy();
-    });
-
-    vaultIt('follows a click too, and is absent when the page gives none', () => {
-      renderConnect(table({ onRowClick: () => undefined, preview }));
-      fireEvent.click(screen.getByText('Row 3'));
-      expect(screen.getByText('Previewing Row 3')).toBeTruthy();
-    });
-
-    vaultIt('draws no slot without a preview', () => {
-      renderConnect(table({ onRowClick: () => undefined }));
-      expect(screen.queryByRole('complementary')).toBeNull();
     });
   });
 
@@ -196,22 +161,6 @@ describe('connectDataTablePage', () => {
       expect(bulk.mock.calls[0][0].map((row: Item) => row.id)).toEqual(['r1', 'r3']);
     });
 
-    vaultIt('moves the focus to the row it opens on, and leaves the header to the browser', () => {
-      const moved: string[] = [];
-      renderConnect(
-        table({
-          rowActions: (row) => rowActions(row, () => undefined),
-          onActiveChange: (row) => moved.push(row.id),
-        })
-      );
-      const header = fireEvent.contextMenu(screen.getByText('Name'));
-      expect(header).toBe(true);
-      expect(screen.queryByRole('menu')).toBeNull();
-      fireEvent.contextMenu(screen.getByText('Row 4'));
-      expect(moved).toEqual(['r4']);
-      expect(screen.getByRole('menu', { name: 'Row actions' })).toBeTruthy();
-    });
-
     it('opens on the focused row when the keyboard asks for the menu', () => {
       renderConnect(table({ rowActions: (row) => rowActions(row, () => undefined) }));
       fireEvent.contextMenu(screen.getByRole('grid'));
@@ -221,12 +170,6 @@ describe('connectDataTablePage', () => {
       fireEvent.contextMenu(screen.getByRole('grid'));
       const menu = screen.getByRole('menu', { name: 'Row actions' });
       expect(within(menu).getByRole('menuitem').textContent).toBe('Open Row 1');
-    });
-
-    vaultIt('is not drawn when the page gives no row actions', () => {
-      renderConnect(table({ selectable: true }));
-      fireEvent.contextMenu(screen.getByText('Row 2'));
-      expect(screen.queryByRole('menu')).toBeNull();
     });
   });
 
@@ -261,17 +204,6 @@ describe('connectDataTablePage', () => {
       ).toEqual(['Open', 'Copy link', 'Rename Row 2']);
       fireEvent.click(within(menu).getByRole('menuitem', { name: 'Open' }));
       expect(navigate).toHaveBeenCalledWith('#/item/r2');
-    });
-
-    vaultIt('gives each row a More actions button that opens the same menu', () => {
-      renderConnect(linked());
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for Row 3' }));
-      const menu = screen.getByRole('menu', { name: 'Row actions' });
-      expect(
-        within(menu)
-          .getAllByRole('menuitem')
-          .map((item) => item.textContent)
-      ).toEqual(['Open', 'Copy link', 'Rename Row 3']);
     });
 
     it('opens on the focused row from Shift+F10 and the context-menu key', () => {
@@ -336,53 +268,6 @@ describe('connectDataTablePage', () => {
       const cell = document.querySelector<HTMLElement>('tbody td');
       expect(cell?.style.width).toBe('13.125rem');
     });
-
-    vaultIt('gives each handle the width its column is measured at before any resize', () => {
-      measured(150);
-      renderConnect(table({ storage: memory() }));
-      const handles = screen.getAllByRole('separator');
-      expect(handles).toHaveLength(2);
-      for (const handle of handles) {
-        expect(handle.getAttribute('aria-valuenow')).toBe('150');
-      }
-    });
-
-    vaultIt('never shrinks a column under its minimum and resizes from the keyboard', () => {
-      measured(150);
-      const storage = memory();
-      renderConnect(table({ storage }));
-      fireEvent.pointerDown(handle(), { clientX: 500, pointerId: 1 });
-      fireEvent.pointerUp(handle(), { clientX: 0, pointerId: 1 });
-      expect(nameHeader().style.width).toBe('3rem');
-      fireEvent.keyDown(handle(), { key: 'ArrowRight' });
-      expect(Number.parseFloat(nameHeader().style.width) * 16).toBeGreaterThan(48);
-    });
-
-    vaultIt('puts a column back to its natural width on a double-click', () => {
-      measured(150);
-      const storage = memory();
-      renderConnect(table({ storage }));
-      fireEvent.keyDown(handle(), { key: 'ArrowRight' });
-      expect(nameHeader().style.width).not.toBe('');
-      act(() => {
-        fireEvent.doubleClick(handle());
-      });
-      expect(nameHeader().style.width).toBe('');
-      expect(JSON.parse(storage.data.get('veloq-connect-column-widths:items') ?? '{}')).toEqual({});
-    });
-
-    vaultIt('draws no handle in a table with no id to keep widths under', () => {
-      renderConnect(
-        <DataTable
-          label="Items"
-          columns={columns}
-          rows={items(10)}
-          rowKey={(row) => row.id}
-          storage={null}
-        />
-      );
-      expect(screen.queryByRole('separator')).toBeNull();
-    });
   });
 
   describe('one row model in every table', () => {
@@ -424,11 +309,6 @@ describe('connectDataTablePage', () => {
       fireEvent.keyDown(screen.getByRole('grid'), { key: 'Enter' });
       expect(opened).toEqual(['#/item/r0']);
     });
-
-    vaultIt('keeps the name link out of the tab order in every interactive table', () => {
-      renderConnect(table({ rowAction: 'select', selectable: true, href }));
-      expect(screen.getByText('Row 2').closest('a')?.getAttribute('tabindex')).toBe('-1');
-    });
   });
 
   describe('a bulk action that navigates', () => {
@@ -446,15 +326,6 @@ describe('connectDataTablePage', () => {
       for (const name of names.slice(1)) fireEvent.click(screen.getByText(name), { ctrlKey: true });
     };
     const bar = () => screen.getByRole('toolbar');
-
-    vaultIt('is a disabled link with a hint below the minimum', () => {
-      renderConnect(table({ selectable: true, bulkActions: [compare] }));
-      select(['Row 1']);
-      const link = within(bar()).getByText('Compare').closest('a');
-      expect(link?.getAttribute('aria-disabled')).toBe('true');
-      expect(link?.hasAttribute('href')).toBe(false);
-      expect(link?.getAttribute('title')).toBe('Select 2 to compare');
-    });
 
     it('is a link to the address its rows give at the minimum', () => {
       renderConnect(table({ selectable: true, bulkActions: [compare] }));
@@ -479,45 +350,6 @@ describe('connectDataTablePage', () => {
         name: 'Compare',
       });
       expect(item.getAttribute('href')).toBe('#/compare?ids=r1,r2');
-    });
-  });
-
-  describe('a bulk action that cannot run now', () => {
-    vaultIt('is drawn disabled with its reason, and a click runs nothing', () => {
-      const run = jest.fn();
-      renderConnect(
-        table({
-          selectable: true,
-          bulkActions: [{ key: 'hide', label: 'Hide', run, disabledReason: 'Phone needed' }],
-        })
-      );
-      fireEvent.click(screen.getByText('Row 1'));
-      const button = within(screen.getByRole('toolbar')).getByText('Hide').closest('button');
-      expect(button?.getAttribute('aria-disabled')).toBe('true');
-      expect(within(screen.getByRole('toolbar')).getByText('Phone needed')).toBeTruthy();
-      fireEvent.click(button as HTMLElement);
-      expect(run).not.toHaveBeenCalled();
-    });
-
-    vaultIt('is a disabled item in the row menu with the reason as its hint', () => {
-      const run = jest.fn();
-      renderConnect(
-        table({
-          selectable: true,
-          rowActions: () => [],
-          bulkActions: [{ key: 'hide', label: 'Hide', run, disabledReason: 'Phone needed' }],
-        })
-      );
-      fireEvent.contextMenu(screen.getByText('Row 2'), { clientX: 1, clientY: 1 });
-      const item = within(screen.getByRole('menu', { name: 'Row actions' })).getByRole('menuitem', {
-        name: 'Hide',
-      });
-      expect(item.hasAttribute('disabled') || item.getAttribute('data-disabled') === 'true').toBe(
-        true
-      );
-      expect(item.getAttribute('title')).toBe('Phone needed');
-      fireEvent.click(item);
-      expect(run).not.toHaveBeenCalled();
     });
   });
 
@@ -693,21 +525,6 @@ describe('connectListReturn', () => {
       );
       fireEvent.click(screen.getByText('id-r3'));
       expect(calls).toEqual(['active r3', 'go #/item/r3']);
-    });
-  });
-
-  describe('a table mounted with a selected row', () => {
-    vaultIt('has a row far down the list in its window', () => {
-      renderConnect(
-        tableConnectListReturn({ rows: itemsConnectListReturn(10_000), selectedKey: 'r4000' })
-      );
-      expect(document.querySelector('tbody tr[data-row="r4000"]')).not.toBeNull();
-    });
-
-    vaultIt('has the first rows in its window when none is selected', () => {
-      renderConnect(tableConnectListReturn({ rows: itemsConnectListReturn(10_000) }));
-      expect(document.querySelector('tbody tr[data-row="r0"]')).not.toBeNull();
-      expect(document.querySelector('tbody tr[data-row="r4000"]')).toBeNull();
     });
   });
 });

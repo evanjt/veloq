@@ -401,6 +401,22 @@ export const LICENSE_DATA: LicenseSection[] = [
       { name: 'lru', license: 'MIT', repository: 'https://github.com/jeromefroe/lru-rs' },
       { name: 'zip', license: 'MIT', repository: 'https://github.com/zip-rs/zip2' },
       { name: 'quick-xml', license: 'MIT', repository: 'https://github.com/tafia/quick-xml' },
+      {
+        name: 'bzip2',
+        license: 'MIT OR Apache-2.0',
+        repository: 'https://github.com/trifectatechfoundation/bzip2-rs',
+      },
+      {
+        name: 'lzma-rust2',
+        license: 'Apache-2.0',
+        repository: 'https://github.com/hasenbanck/lzma-rust2',
+      },
+      { name: 'ruzstd', license: 'MIT', repository: 'https://github.com/KillingSpark/zstd-rs' },
+      {
+        name: 'sevenz-rust2',
+        license: 'Apache-2.0',
+        repository: 'https://github.com/hasenbanck/sevenz-rust',
+      },
       { name: 'log', license: 'MIT OR Apache-2.0', repository: 'https://github.com/rust-lang/log' },
       {
         name: 'libc',

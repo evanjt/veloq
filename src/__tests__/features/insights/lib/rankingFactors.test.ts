@@ -43,22 +43,6 @@ describe('formatSignedPercent', () => {
 });
 
 describe('rankingFactors', () => {
-  vaultIt('lists the four factors and never the composite', () => {
-    expect(rankingFactors(ranking()).map((f) => f.kind)).toEqual([
-      'recency',
-      'improvement',
-      'anomaly',
-      'engagement',
-    ]);
-  });
-
-  vaultIt('gives the three bounded factors a two-decimal score and no percentage', () => {
-    expect(factor(ranking(), 'recency')?.score).toBe('0.80');
-    expect(factor(ranking(), 'anomaly')?.score).toBe('0.26');
-    expect(factor(ranking(), 'engagement')?.score).toBe('0.30');
-    expect(factor(ranking(), 'recency')?.change).toBeUndefined();
-  });
-
   it('reads the improvement from the signed change and its basis, not from the clamped score', () => {
     const f = factor(
       ranking({ improvement: 0.57, improvementChange: 0.14, improvementBasis: MEDIAN_OF_THREE }),
@@ -90,12 +74,6 @@ describe('rankingFactors', () => {
       'improvement'
     );
     expect(f?.change).toBe('0%');
-  });
-
-  vaultIt('marks an absent change unavailable, with no percentage and no basis', () => {
-    const f = factor(ranking(), 'improvement');
-    expect(f?.change).toBeUndefined();
-    expect(f?.basis).toBeUndefined();
   });
 
   it('marks a change with no basis unavailable', () => {

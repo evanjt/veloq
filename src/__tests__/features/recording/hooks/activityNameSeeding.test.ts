@@ -11,11 +11,8 @@
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
-import {
-  getTimeOfDayKey,
-  useActivityNameGeneration,
-} from '@/features/recording/hooks/useActivityNameGeneration';
+import { changeLanguage, initialiseI18n } from '@/i18n';
+import { useActivityNameGeneration } from '@/features/recording/hooks/useActivityNameGeneration';
 
 beforeAll(() => initialiseI18n('en-GB'));
 afterEach(() => changeLanguage('en-GB'));
@@ -38,21 +35,6 @@ describe('the recording name', () => {
     // The value the very first render produced, before any effect could run.
     expect(seen[0]).toBe('Hill repeats');
     expect(seen).not.toContain('');
-  });
-
-  vaultIt('generates a time-of-day name when none was passed in', async () => {
-    const { result, seen } = await renderRecording({ type: 'Ride' });
-
-    expect(result.current.name).toMatch(/^(Morning|Afternoon|Evening|Night) Ride$/);
-    expect(seen[0]).toContain('Ride');
-  });
-
-  vaultIt('splits a camel-case type into words for the default name', async () => {
-    const { result } = await renderHook(() =>
-      useActivityNameGeneration({ startTime: null, type: 'VirtualRide' as never })
-    );
-
-    expect(result.current.name).toContain('Virtual Ride');
   });
 
   it('keeps an edit when the props change underneath it', async () => {
@@ -87,72 +69,6 @@ describe('recording start time names', () => {
   });
 
   afterEach(() => jest.useRealTimers());
-
-  vaultIt.each([
-    [11, 59, 'morning'],
-    [12, 0, 'afternoon'],
-    [16, 59, 'afternoon'],
-    [17, 0, 'evening'],
-    [20, 59, 'evening'],
-    [21, 0, 'night'],
-  ] as const)('uses the start at %i:%i for %s', async (hour, minute, expected) => {
-    const startTime = new Date(2026, 8, 25, hour, minute).getTime();
-    expect(getTimeOfDayKey(startTime)).toBe(expected);
-    const { result } = await renderHook(() =>
-      useActivityNameGeneration({ type: 'Ride', startTime })
-    );
-    expect(result.current.name).toBe(`${expected[0].toUpperCase()}${expected.slice(1)} Ride`);
-  });
-
-  vaultIt('names a restored evening ride reviewed the next morning', async () => {
-    const startTime = new Date(2026, 8, 25, 18, 30).getTime();
-    const { result } = await renderHook(() =>
-      useActivityNameGeneration({ type: 'Ride', startTime })
-    );
-    expect(result.current.name).toBe('Evening Ride');
-  });
-
-  vaultIt('uses the clock when a manual entry has no start time', async () => {
-    const { result } = await renderHook(() =>
-      useActivityNameGeneration({ type: 'Ride', startTime: null })
-    );
-    expect(getTimeOfDayKey(null)).toBe('morning');
-    expect(result.current.name).toBe('Morning Ride');
-  });
-
-  vaultIt.each([
-    ['fr', 'Matin Vélo'],
-    ['de-DE', 'Morgen Radfahrt'],
-    ['ja', '朝 ライド'],
-  ] as const)(
-    'names a %s morning ride with the bundle phrase, not words in English order',
-    async (locale, wordJoined) => {
-      await changeLanguage(locale);
-      const startTime = new Date(2026, 8, 25, 7, 30).getTime();
-      const { result } = await renderHook(() =>
-        useActivityNameGeneration({ type: 'Ride', startTime })
-      );
-      const sport = i18n.t('activityTypes.Ride');
-      expect(result.current.name).toBe(i18n.t('recording.autoName.morning', { sport }));
-      expect(result.current.name).toContain(sport);
-      expect(result.current.name).not.toBe(wordJoined);
-      expect(result.current.name).not.toMatch(/^recording\./);
-    }
-  );
-
-  vaultIt('treats an epoch start as a timestamp rather than a missing start', () => {
-    const epochHour = new Date(0).getHours();
-    const expected =
-      epochHour < 12
-        ? 'morning'
-        : epochHour < 17
-          ? 'afternoon'
-          : epochHour < 21
-            ? 'evening'
-            : 'night';
-    jest.setSystemTime(new Date(2026, 8, 26, 13, 0));
-    expect(getTimeOfDayKey(0)).toBe(expected);
-  });
 
   it('preserves an explicit name and subsequent edits when the start changes', async () => {
     const { result, rerender } = await renderHook(

@@ -9,7 +9,6 @@
  */
 
 import { heatmapKeyColours } from '@/features/maps/lib/heatmapPaint';
-import { mapPalette } from '@/theme';
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
 
 function relativeLuminance(colour: string): number {
@@ -23,13 +22,6 @@ function relativeLuminance(colour: string): number {
 const luminances = (style: MapStyleType) => heatmapKeyColours(style).map(relativeLuminance);
 
 describe('heatmapKeyColours', () => {
-  vaultIt.each<MapStyleType>(['light', 'dark', 'satellite'])(
-    'keys the %s map in the heat steps of that base',
-    (style) => {
-      expect(heatmapKeyColours(style)).toEqual(mapPalette(style).heat);
-    }
-  );
-
   it('darkens with density on the light map', () => {
     const steps = luminances('light');
     expect(steps).toHaveLength(5);

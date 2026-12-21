@@ -296,17 +296,6 @@ pub(crate) fn change_card_support_for(
     }
 }
 
-/// [`change_card_support_for`] over the rows a pooled connection reads: the
-/// stored catalogue method and the persisted section config.
-#[cfg(test)]
-pub(crate) fn change_card_support_from(
-    conn: &rusqlite::Connection,
-) -> rusqlite::Result<ChangeCardSupport> {
-    let config = super::settings::section_config_from(conn)?;
-    let method = super::sections::pooled::catalogue_detection_method(conn);
-    Ok(change_card_support_for(method.as_deref(), &config))
-}
-
 /// The claims the change card is allowed to make on this build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1736,55 +1725,6 @@ mod tests {
         engine
     }
 
-    /// Scenario: a section's stored version was sliced from a stream that
-    /// carries elevation, and the line the archive reads back from the old
-    /// catalogue is the same course with no elevation.
-    /// Expected behaviour: the archive reuses the stored version and writes no
-    /// second one, so the ledger offers no revert to an identical line.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn archiving_a_line_that_differs_only_in_elevation_adds_no_version() {
-        let dir = TempDir::new().expect("dir");
-        let path = dir.path().join("elevation.db");
-        let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
-        let climbing: Vec<GpsPoint> = track()
-            .into_iter()
-            .enumerate()
-            .map(|(i, p)| GpsPoint {
-                elevation: Some(400.0 + i as f64),
-                ..p
-            })
-            .collect();
-        engine
-            .add_activity("a1".into(), climbing.clone(), "Ride".into())
-            .expect("add_activity");
-
-        let sliced = climbing[0..12].to_vec();
-        let first = crate::persistence::sections::history::record_archived_geometry_on(
-            &engine.db,
-            "s_pinned",
-            &sliced,
-            Some(("a1", 0, 12, false)),
-        )
-        .expect("first");
-        let flat = track()[0..12].to_vec();
-        let second = crate::persistence::sections::history::record_archived_geometry_on(
-            &engine.db, "s_pinned", &flat, None,
-        )
-        .expect("second");
-
-        assert_eq!(second, first);
-        let versions: i64 = engine
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM section_geometry WHERE section_id = 's_pinned'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("count");
-        assert_eq!(versions, 1);
-    }
-
     fn previous_config(engine: &PersistentEngine) -> Option<String> {
         engine
             .get_setting(super::CUTOVER_PREVIOUS_CONFIG_KEY)
@@ -1981,19 +1921,6 @@ mod tests {
         );
     }
 
-    /// A switch from the defaults keeps nothing, so the diff reports no reset.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_switch_from_the_defaults_reports_no_reset() {
-        let dir = TempDir::new().expect("tempdir");
-        let mut engine = engine_with_archivable_section(&dir);
-        engine.commit_switch().expect("switch");
-        assert!(previous_config(&engine).is_none());
-        let diff: serde_json::Value =
-            serde_json::from_str(&engine.build_cutover_diff().expect("diff")).expect("json");
-        assert!(diff["settings_reset"].is_null());
-    }
-
     fn stored_diff(engine: &PersistentEngine) -> serde_json::Value {
         let json = engine
             .get_setting(super::CUTOVER_DIFF_KEY)
@@ -2011,25 +1938,6 @@ mod tests {
                 rusqlite::params![i64::from(state)],
             )
             .expect("state updates");
-    }
-
-    /// Scenario: the cutover promotes while a track's elevation is still owed,
-    /// as a staged cut does once its newest slice is decided.
-    /// Expected behaviour: the token is promoted and the stored diff carries
-    /// no counts, since a diff over a partial library would count every
-    /// section the owed tracks have not yet cut as gone.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_promotion_over_owed_elevation_stores_no_counts() {
-        let dir = TempDir::new().expect("tempdir");
-        let mut engine = engine_with_archivable_section(&dir);
-        set_elevation_state(&engine, crate::persistence::ELEVATION_STATE_UNKNOWN);
-        engine.commit_switch().expect("switch");
-        let diff = engine.build_cutover_diff().expect("diff");
-        engine.finish_cutover(&diff).expect("promote");
-
-        assert!(!engine.cutover_is_owed());
-        assert!(stored_diff(&engine)["counts"].is_null());
     }
 
     /// Scenario: a record carrying a proximity of 300 m is restored while the

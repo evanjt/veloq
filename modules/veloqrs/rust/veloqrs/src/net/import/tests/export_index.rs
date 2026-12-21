@@ -171,3 +171,274 @@ fn a_ride_no_row_lists_keeps_its_sport_for_a_name() {
     assert_eq!(progress.failed, 0);
     assert_ne!(stored_names(install)[0].0, "Ghost");
 }
+
+mod whole_exports {
+    use super::*;
+    use crate::ffi_types::{FfiImportEntriesPage, FfiImportFilter, FfiImportFilterKind};
+    use veloq_import::testkit::{
+        ActivitiesCsvExport, DiConnectExport, ExportRide, RideFile, gpx_ride, tcx_ride,
+    };
+
+    /// Write each `(path, bytes)` under `dir`, making the folders they need.
+    fn write_all(dir: &Path, entries: &[(String, Vec<u8>)]) {
+        for (path, bytes) in entries {
+            let at = dir.join(path);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, bytes).unwrap();
+        }
+    }
+
+    const DAY: i64 = 86_400;
+
+    fn file_start(n: i64) -> i64 {
+        outdoor_ride().start_unix + n * DAY
+    }
+
+    /// A FIT whose own sport is not the one its index names, a GPX naming no
+    /// sport whose listed start is 20 s after its first point, a TCX whose
+    /// sport is the format's Other, a second GPX whose sport each layout words
+    /// its own way, and an activity entered by hand.
+    fn rides() -> Vec<ExportRide> {
+        let ride = |id, name: &str, sport: &str, start_unix, file| ExportRide {
+            id,
+            name: name.to_string(),
+            sport: sport.to_string(),
+            start_unix,
+            utc_offset_secs: 3_600,
+            elapsed_secs: 1_800.0,
+            distance_m: 12_345.6,
+            file,
+        };
+        vec![
+            ride(
+                1,
+                "Harbour spin",
+                "VirtualRide",
+                file_start(0),
+                RideFile::Fit(outdoor_ride().to_fit()),
+            ),
+            ride(
+                2,
+                "Tempo by the lake",
+                "Run",
+                file_start(1) + 20,
+                RideFile::Gpx(gpx_ride(file_start(1), 20, None)),
+            ),
+            ride(
+                3,
+                "First chair",
+                "Snowboard",
+                file_start(2),
+                RideFile::Tcx(tcx_ride(file_start(2), 20, "Other")),
+            ),
+            ride(
+                5,
+                "Crag afternoon",
+                "RockClimbing",
+                file_start(4),
+                RideFile::Gpx(gpx_ride(file_start(4), 20, None)),
+            ),
+            ride(
+                4,
+                "Gym session",
+                "WeightTraining",
+                file_start(3),
+                RideFile::Manual,
+            ),
+        ]
+    }
+
+    /// Each stored ride's name, sport and UTC start, by start.
+    fn stored(install: u64) -> Vec<(String, String, String)> {
+        let mut rows = test_engine(install, |e| {
+            e.db.prepare(
+                "SELECT json_extract(raw, '$.name'), json_extract(raw, '$.type'),
+                        json_extract(raw, '$.start_date')
+                 FROM activity_bodies WHERE activity_id LIKE 'src-file-%'",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<(String, String, String)>>()
+        })
+        .unwrap();
+        rows.sort_by(|a, b| a.2.cmp(&b.2));
+        rows
+    }
+
+    fn expected() -> Vec<(String, String, String)> {
+        [
+            ("Harbour spin", "Ride", 0),
+            ("Tempo by the lake", "Run", 1),
+            ("First chair", "Snowboard", 2),
+            ("Crag afternoon", "RockClimbing", 4),
+        ]
+        .iter()
+        .map(|(name, sport, day)| (name.to_string(), sport.to_string(), iso(file_start(*day))))
+        .collect()
+    }
+
+    /// Scenario: an `activities.csv` export holds a gzipped FIT, a GPX naming
+    /// no sport, a gzipped TCX naming Other, a row entered by hand, a row whose
+    /// file failed to export, and the account's other CSV files.
+    ///
+    /// Expected behaviour: each ride takes its name from its row and its sport
+    /// from the row when the file names none, a FIT keeps its own sport, and
+    /// nothing fails.
+    #[test]
+    fn an_activities_csv_export_gives_each_ride_its_name_sport_and_start() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("import_export_csv.db");
+        let install = crate::persistence::engine_install();
+        let files = TempDir::new().unwrap();
+        let mut broken = rides()[0].clone();
+        broken.start_unix += 10 * DAY;
+        let export = ActivitiesCsvExport::new(rides()).broken(broken);
+        let archive = files.path().join("export_1234.zip");
+        std::fs::write(&archive, export.zip()).unwrap();
+
+        let progress = run(install, &archive);
+
+        assert_eq!((progress.stored, progress.failed), (4, 0), "{progress:#?}");
+        assert_eq!(stored(install), expected());
+    }
+
+    /// Scenario: a `DI_CONNECT` export lists its rides in JSON summaries paged
+    /// across files by start, and holds the files in numbered nested archives
+    /// beside monitoring, sleep and heart rate variability files and a second
+    /// upload of the FIT, the TCX saved as `.txt` with spaces before its
+    /// declaration. Beside them sit heart recording, device and training
+    /// backup archives holding no rides.
+    ///
+    /// Expected behaviour: each summary names one stored ride, which takes its
+    /// name and sport from the summary that starts within a minute of it; the
+    /// repeat upload is the ride already stored, the FIT files that are not
+    /// rides are counted as such, and nothing fails.
+    #[test]
+    fn a_summaries_export_gives_each_ride_its_name_sport_and_start() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("import_export_summaries.db");
+        let install = crate::persistence::engine_install();
+        let files = TempDir::new().unwrap();
+        let (name, bytes) = DiConnectExport::new(rides())
+            .typed_objects()
+            .page_size(2)
+            .zip();
+        let archive = files.path().join(name);
+        std::fs::write(&archive, bytes).unwrap();
+
+        let progress = run(install, &archive);
+
+        assert_eq!(
+            (
+                progress.stored,
+                progress.already_stored,
+                progress.not_activity,
+                progress.failed
+            ),
+            (4, 1, 4, 0),
+            "{progress:#?}"
+        );
+        assert_eq!(stored(install), expected());
+    }
+
+    /// The summaries export with seventy daily wellness files that sort ahead
+    /// of the summaries.
+    fn export_with_wellness() -> DiConnectExport {
+        let mut export = DiConnectExport::new(rides());
+        for n in 0..70 {
+            export = export.entry(
+                &format!("DI_CONNECT/DI-Connect-Aggregator/UDSFile_{n:03}.json"),
+                format!(
+                    r#"[{{"calendarDate":"2026-01-{:02}","totalSteps":{n}}}]"#,
+                    n % 28 + 1
+                )
+                .into_bytes(),
+            );
+        }
+        export
+    }
+
+    /// Scenario: the export came as two archives picked together, the
+    /// summaries in the first and the rides in the second.
+    ///
+    /// Expected behaviour: the summaries in one archive name the rides in the
+    /// other.
+    #[test]
+    fn a_split_export_reads_its_summaries_across_its_archives() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("import_export_split.db");
+        let install = crate::persistence::engine_install();
+        let picked = TempDir::new().unwrap();
+        write_all(picked.path(), &export_with_wellness().split_zips());
+
+        run(install, picked.path());
+
+        assert_eq!(stored(install), expected());
+    }
+
+    /// Scenario: the export was unpacked into a folder, where seventy daily
+    /// wellness files sort ahead of the summaries.
+    ///
+    /// Expected behaviour: the summaries still name the rides, however many
+    /// other JSON files come first.
+    #[test]
+    fn an_unpacked_export_reads_its_summaries_past_other_json_files() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("import_export_unpacked.db");
+        let install = crate::persistence::engine_install();
+        let unpacked = TempDir::new().unwrap();
+        write_all(unpacked.path(), &export_with_wellness().entries());
+
+        run(install, unpacked.path());
+
+        assert_eq!(stored(install), expected());
+    }
+
+    /// Scenario: the athlete picks a `DI_CONNECT` export and looks at the
+    /// preview before importing.
+    ///
+    /// Expected behaviour: each new ride is listed by the summary's name and
+    /// with its sport, not by its file name.
+    #[test]
+    fn the_preview_lists_each_ride_by_its_listed_name_and_sport() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("import_export_preview.db");
+        let install = crate::persistence::engine_install();
+        let files = TempDir::new().unwrap();
+        let (name, bytes) = DiConnectExport::new(rides()).zip();
+        let archive = files.path().join(name);
+        std::fs::write(&archive, bytes).unwrap();
+
+        let scanned = scan_of(install, &archive, Origin::Picker);
+
+        let filter = FfiImportFilter {
+            kind: FfiImportFilterKind::New,
+            reason: None,
+        };
+        let page = test_engine(install, |e| {
+            FfiImportEntriesPage::read(&e.db, scanned.scan.run_id, &filter, 0, 50)
+        })
+        .unwrap()
+        .expect("the scanned run");
+        let mut listed: Vec<(String, Option<String>)> = page
+            .entries
+            .iter()
+            .map(|e| (e.name.clone(), e.sport.clone()))
+            .collect();
+        listed.sort();
+        assert_eq!(
+            listed,
+            vec![
+                (
+                    "Crag afternoon".to_string(),
+                    Some("RockClimbing".to_string())
+                ),
+                ("First chair".to_string(), Some("Snowboard".to_string())),
+                ("Harbour spin".to_string(), Some("Ride".to_string())),
+                ("Tempo by the lake".to_string(), Some("Run".to_string())),
+            ]
+        );
+    }
+}

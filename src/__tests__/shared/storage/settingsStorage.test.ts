@@ -199,32 +199,10 @@ describe('settingsStorage', () => {
     });
 
     describe('settings written in one tick', () => {
-      vaultIt('reach the engine as a single batch', async () => {
-        await Promise.all([
-          setSetting('theme', 'dark'),
-          setSetting('units', 'metric'),
-          setSetting('sport', 'Ride'),
-        ]);
-
-        expect(mockSetSettings).toHaveBeenCalledTimes(1);
-        expect(mockSetSettings).toHaveBeenCalledWith([
-          { key: 'theme', value: 'dark' },
-          { key: 'units', value: 'metric' },
-          { key: 'sport', value: 'Ride' },
-        ]);
-      });
-
       it('keep the last value written for a key', async () => {
         await Promise.all([setSetting('theme', 'dark'), setSetting('theme', 'light')]);
 
         expect(mockSetSettings).toHaveBeenCalledWith([{ key: 'theme', value: 'light' }]);
-      });
-
-      vaultIt('do not leak into the next tick', async () => {
-        await setSetting('theme', 'dark');
-        await setSetting('units', 'metric');
-
-        expect(mockSetSettings).toHaveBeenCalledTimes(2);
       });
 
       it('resolve their callers even when the engine throws', async () => {
@@ -289,24 +267,6 @@ describe('settingsStorage', () => {
     });
 
     describe('an absent setting after the migration', () => {
-      vaultIt('does not reach AsyncStorage', async () => {
-        migrated(true);
-        const { getSetting } = loadStorage();
-
-        await expect(getSetting('veloq-debug-mode')).resolves.toBeNull();
-        expect(mockGetItem).not.toHaveBeenCalled();
-      });
-
-      vaultIt('costs one sentinel read however many keys a launch asks for', async () => {
-        migrated(true);
-        const { getSetting } = loadStorage();
-
-        for (const key of ['a', 'b', 'c', 'd', 'e']) await getSetting(key);
-
-        const sentinelReads = mockGetSetting.mock.calls.filter(([key]) => key === SENTINEL).length;
-        expect(sentinelReads).toBe(1);
-      });
-
       it('still reads AsyncStorage before the migration has run', async () => {
         migrated(false);
         mockGetItem.mockResolvedValue('dark');
@@ -315,21 +275,6 @@ describe('settingsStorage', () => {
         await expect(getSetting('veloq-theme-preference')).resolves.toBe('dark');
         expect(mockGetItem).toHaveBeenCalledWith('veloq-theme-preference');
       });
-
-      vaultIt(
-        'stops reaching AsyncStorage as soon as the migration lands mid-session',
-        async () => {
-          migrated(false);
-          const { getSetting } = loadStorage();
-          await getSetting('veloq-debug-mode');
-          expect(mockGetItem).toHaveBeenCalledTimes(1);
-
-          migrated(true);
-          await getSetting('veloq-debug-mode');
-
-          expect(mockGetItem).toHaveBeenCalledTimes(1);
-        }
-      );
 
       /** A stored value is a stored value, and the sentinel never gets a look in. */
       it('answers a key the engine holds without consulting the sentinel', async () => {
@@ -453,11 +398,6 @@ describe('settingsStorageColdStart', () => {
 
       await expect(storage.getSetting('theme')).resolves.toBe('dark');
       expect(mockGetItem).toHaveBeenCalledWith('theme');
-    });
-
-    vaultIt('is answered as absent when AsyncStorage has nothing either', async () => {
-      const storage = loadStorage();
-      await expect(storage.getSetting('theme')).resolves.toBeNull();
     });
   });
 

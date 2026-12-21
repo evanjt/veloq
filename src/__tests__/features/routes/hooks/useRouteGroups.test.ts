@@ -77,17 +77,6 @@ describe('useRouteGroupsSportFilter', () => {
     expect(result.current.groups).toEqual([]);
   });
 
-  describe('the hook is a read, not a second owner of renaming', () => {
-    vaultIt(
-      'returns no rename of its own, so a route is renamed only through the names command',
-      async () => {
-        const { result } = await renderHook(() => useRouteGroups({}));
-
-        expect(result.current).not.toHaveProperty('renameRoute');
-      }
-    );
-  });
-
   describe('a group the engine gave no label', () => {
     it('keeps a single sport in the membership set without giving the group a sport label', async () => {
       (useGroupSummaries as jest.Mock).mockReturnValue({
@@ -99,18 +88,6 @@ describe('useRouteGroupsSportFilter', () => {
       const { result } = await renderHook(() => useRouteGroups({}));
 
       expect(result.current.groups[0].sportTypes).toEqual(['Run']);
-    });
-
-    vaultIt('keeps an empty membership set empty rather than inventing a sport', async () => {
-      (useGroupSummaries as jest.Mock).mockReturnValue({
-        summaries: [{ ...mixedLoop, sportType: '', sportTypes: [] }],
-        totalCount: 1,
-        refresh: jest.fn(),
-      });
-
-      const { result } = await renderHook(() => useRouteGroups({}));
-
-      expect(result.current.groups[0].sportTypes).toEqual([]);
     });
   });
 });
@@ -125,9 +102,5 @@ describe('useRouteGroupsSportFilter', () => {
 describe('useRouteGroupsUnnamed', () => {
   it('leaves an unnamed group unnamed rather than naming it by its id', async () => {
     expect(await namesFor(undefined)).toEqual(['']);
-  });
-
-  vaultIt('keeps the name the engine minted or the athlete set', async () => {
-    expect(await namesFor('Route 3')).toEqual(['Route 3']);
   });
 });

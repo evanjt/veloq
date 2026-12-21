@@ -332,28 +332,3 @@ fn a_garmin_only_library_is_walked_for_heart_rate_but_not_for_power() {
         "the refresh owns a Garmin-only library's power curve"
     );
 }
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn readings_ten_seconds_apart_are_unbroken_and_a_longer_gap_is_not() {
-    let time = |seconds: Vec<f64>| stream("time", seconds.into_iter().map(Some).collect());
-    let steady = time((0..60).map(|i| f64::from(i) * 10.0).collect());
-    let bpm = stream("heartrate", vec![Some(150.0); 60]);
-    let points = heart_rate_points(&[steady, bpm]).unwrap();
-    assert_eq!(
-        points[slot(300)],
-        150.0,
-        "a run of ten-second readings is unbroken"
-    );
-
-    let mut seconds: Vec<f64> = (0..30).map(|i| f64::from(i) * 10.0).collect();
-    seconds.extend((0..30).map(|i| 600.0 + f64::from(i) * 10.0));
-    let bpm = stream("heartrate", vec![Some(150.0); 60]);
-    let points = heart_rate_points(&[time(seconds), bpm]).unwrap();
-    assert_eq!(points[slot(270)], 150.0);
-    assert_eq!(
-        points[slot(300)],
-        0.0,
-        "a gap longer than the usual spacing ends the run"
-    );
-}

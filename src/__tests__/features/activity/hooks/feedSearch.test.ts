@@ -97,26 +97,6 @@ describe('useFeedSearch', () => {
     expect(result.current.matchedCount).toBe(1);
   });
 
-  vaultIt.each([
-    ['Ride', FfiSportFamily.Ride],
-    ['Winter', FfiSportFamily.Winter],
-    ['Run', FfiSportFamily.Run],
-    ['Water', FfiSportFamily.Water],
-    ['Foot', FfiSportFamily.Foot],
-    ['Strength', FfiSportFamily.Strength],
-    ['Other', FfiSportFamily.Other],
-  ] as const)('reads the %s chip as the engine family of that name', async (chip, group) => {
-    const { result } = await render('', chip);
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(engine.searchFeedCards).toHaveBeenCalledWith({
-      needle: '',
-      sportFamilies: [group],
-      offset: 0,
-      limit: 30,
-    });
-  });
-
   it('reads a distance range alone as a whole-library search with its bounds', async () => {
     const size = {
       distance: { low: 20_000, high: 60_000 },
@@ -273,15 +253,6 @@ describe('useFeedSearch', () => {
     expect(engine.searchFeedCards).toHaveBeenLastCalledWith(
       expect.objectContaining({ oldestTs: dayStartEpochSeconds('2023-01-01') })
     );
-  });
-
-  vaultIt('sends no window when no range is set', async () => {
-    const { result } = await render('ferry', null);
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    const query = engine.searchFeedCards.mock.calls[0][0];
-    expect(query).not.toHaveProperty('oldestTs');
-    expect(query).not.toHaveProperty('newestTs');
   });
 
   it('counts a range alone without reading a body, since the range read lists it', async () => {

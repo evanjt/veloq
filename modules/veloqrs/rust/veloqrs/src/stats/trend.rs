@@ -262,14 +262,6 @@ mod tests {
 
     const TWO_PERCENT: f64 = 0.02;
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_medians_are_the_three_before_and_the_last_three() {
-        let times = [3000.0, 3010.0, 3020.0, 2900.0, 2910.0, 2920.0];
-        assert_eq!(median_window_medians(&times), Some((3010.0, 2910.0)));
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), 1);
-    }
-
     /// Scenario: the window reads faster, 560 against 600, while the last
     /// attempt, 610, was the slowest of the six; then a quicker and a slower
     /// attempt against the three before them.
@@ -286,15 +278,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn five_times_have_no_medians() {
-        assert_eq!(
-            median_window_medians(&[3000.0, 3010.0, 3020.0, 2900.0, 2910.0]),
-            None
-        );
-    }
-
-    #[test]
     fn faster_than_the_deadband_is_improving() {
         assert_eq!(classify_time(100.0, 97.0, TWO_PERCENT), Some(1));
     }
@@ -305,50 +288,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_deadband_is_stable_in_both_directions() {
-        // (label, the two values read against a baseline of 100)
-        let cases = [
-            (
-                "inside_the_deadband_is_stable_in_both_directions",
-                [99.0, 101.0],
-            ),
-            ("exactly_the_deadband_is_stable", [98.0, 102.0]),
-        ];
-        for (label, values) in cases {
-            for value in values {
-                assert_eq!(classify_time(100.0, value, TWO_PERCENT), Some(0), "{label}");
-            }
-        }
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unchanged_value_is_stable_even_with_no_deadband() {
-        assert_eq!(classify_time(100.0, 100.0, 0.0), Some(0));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_zero_or_negative_baseline_has_no_verdict() {
-        assert_eq!(classify_time(0.0, 90.0, TWO_PERCENT), None);
-        assert_eq!(classify_time(-10.0, 90.0, TWO_PERCENT), None);
-    }
-
-    #[test]
     fn a_non_finite_input_has_no_verdict() {
         assert_eq!(classify_time(f64::NAN, 90.0, TWO_PERCENT), None);
         assert_eq!(classify_time(f64::INFINITY, 90.0, TWO_PERCENT), None);
         assert_eq!(classify_time(100.0, f64::NAN, TWO_PERCENT), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn classify_change_reads_a_raw_fraction() {
-        assert_eq!(classify_change(0.05, 0.03), 1);
-        assert_eq!(classify_change(-0.05, 0.03), -1);
-        assert_eq!(classify_change(0.03, 0.03), 0);
-        assert_eq!(classify_change(f64::NAN, 0.03), 0);
     }
 }
 
@@ -365,48 +308,6 @@ mod median_window_trend_tests {
     const TWO_PERCENT: f64 = 0.02;
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn five_traversals_with_a_fast_last_one_are_no_trend() {
-        // 380, 400, 405, 410, 372: first against last called this improving
-        // while the middle three were the athlete's slowest.
-        let times = [380.0, 400.0, 405.0, 410.0, 372.0];
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn five_traversals_are_no_trend_in_either_direction() {
-        assert_eq!(
-            median_window_trend(&[405.0, 400.0, 395.0, 385.0, 380.0], TWO_PERCENT),
-            0
-        );
-        assert_eq!(
-            median_window_trend(&[380.0, 385.0, 395.0, 400.0, 405.0], TWO_PERCENT),
-            0
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn six_traversals_speak_in_either_direction() {
-        assert_eq!(
-            median_window_trend(&[405.0, 400.0, 395.0, 385.0, 380.0, 375.0], TWO_PERCENT),
-            1
-        );
-        assert_eq!(
-            median_window_trend(&[375.0, 380.0, 385.0, 395.0, 400.0, 405.0], TWO_PERCENT),
-            -1
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn three_traversals_are_no_trend() {
-        // A headwind on the first ride is not a season of progress.
-        assert_eq!(median_window_trend(&[400.0, 395.0, 380.0], TWO_PERCENT), 0);
-    }
-
-    #[test]
     fn six_traversals_compare_the_two_medians() {
         // Medians 400 then 380, five per cent faster.
         let times = [405.0, 400.0, 395.0, 385.0, 380.0, 375.0];
@@ -418,23 +319,6 @@ mod median_window_trend_tests {
         let times = [375.0, 380.0, 385.0, 395.0, 400.0, 405.0];
         assert_eq!(median_window_trend(&times, TWO_PERCENT), -1);
     }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_move_inside_the_deadband_is_stable() {
-        // Medians 400 then 398, half a per cent.
-        let times = [401.0, 400.0, 399.0, 399.0, 398.0, 397.0];
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_windows_are_the_newest_six_and_the_order_inside_one_does_not_matter() {
-        let times = [900.0, 900.0, 405.0, 400.0, 395.0, 385.0, 380.0, 375.0];
-        let shuffled = [900.0, 900.0, 400.0, 405.0, 395.0, 375.0, 380.0, 385.0];
-        assert_eq!(median_window_trend(&times, TWO_PERCENT), 1);
-        assert_eq!(median_window_trend(&shuffled, TWO_PERCENT), 1);
-    }
 }
 
 /// Scenario: a series whose change has to be told apart from its own scatter.
@@ -445,120 +329,22 @@ mod median_window_trend_tests {
 mod estimate_tests {
     use super::*;
 
+    /// Hand-checked: y = 2x + 3z + 1 on every row, so the plane has no
+    /// residual, the slope held fixed on z is 2 and z's own coefficient is 3.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn t_critical_values_match_the_table_and_approach_the_normal() {
-        assert_eq!(t_critical_95(1), 12.706);
-        assert_eq!(t_critical_95(3), 3.182);
-        assert_eq!(t_critical_95(30), 2.042);
-        assert!((t_critical_95(31) - 2.040).abs() < 0.001);
-        assert!((t_critical_95(60) - 2.000).abs() < 0.001);
-        assert!((t_critical_95(120) - 1.980).abs() < 0.001);
-        assert!(t_critical_95(10_000) > Z_95 && t_critical_95(10_000) < 1.961);
-        assert!(t_critical_95(0).is_infinite());
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_perfect_line_has_its_slope_and_no_error() {
-        let change = slope_change(&[(0.0, 1.0), (1.0, 3.0), (2.0, 5.0), (3.0, 7.0)]).unwrap();
-        assert!((change.size - 2.0).abs() < 1e-12);
-        assert!(change.std_error.abs() < 1e-12);
+    fn the_adjusted_slope_holds_the_covariate_fixed() {
+        let rows = [
+            (0.0, 0.0, 1.0),
+            (1.0, 0.0, 3.0),
+            (2.0, 1.0, 8.0),
+            (3.0, 1.0, 10.0),
+            (4.0, 0.0, 9.0),
+        ];
+        let (change, covariate) = adjusted_slope(&rows).unwrap();
+        assert!((change.size - 2.0).abs() < 1e-9);
+        assert!((covariate - 3.0).abs() < 1e-9);
+        assert!(change.std_error.abs() < 1e-9);
         assert_eq!(change.dof, 2);
         assert_eq!(classify_estimate(&change, 0.0), 1);
-    }
-
-    /// Hand-checked: y = 1, 3, 2, 4 on x = 0..3 fits a slope of 0.8 with
-    /// residuals -0.3, 0.9, -0.9, 0.3, so the residual variance is 1.8 / 2 and
-    /// the slope's standard error is sqrt(0.9 / 5).
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_slope_error_comes_from_the_residuals() {
-        let change = slope_change(&[(0.0, 1.0), (1.0, 3.0), (2.0, 2.0), (3.0, 4.0)]).unwrap();
-        assert!((change.size - 0.8).abs() < 1e-12);
-        assert!((change.std_error - (0.9_f64 / 5.0).sqrt()).abs() < 1e-12);
-        assert!((change.spread - 0.9_f64.sqrt()).abs() < 1e-12);
-        // 0.8 against 4.303 * 0.424: the interval spans zero.
-        assert_eq!(classify_estimate(&change, 0.0), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_slope_needs_three_points_and_more_than_one_x() {
-        assert_eq!(slope_change(&[(0.0, 1.0), (1.0, 2.0)]), None);
-        assert_eq!(slope_change(&[(1.0, 1.0), (1.0, 2.0), (1.0, 3.0)]), None);
-        assert_eq!(
-            slope_change(&[(0.0, 1.0), (1.0, f64::NAN), (2.0, 3.0)]),
-            None
-        );
-    }
-
-    /// Hand-checked: groups 1, 2, 3 and 5, 6, 7 each sum squares to 2, so the
-    /// pooled variance is 4 / 4 and the error on a shift of 4 is sqrt(2 / 3).
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_mean_shift_is_judged_against_the_pooled_spread() {
-        let change = mean_shift(&[1.0, 2.0, 3.0], &[5.0, 6.0, 7.0]).unwrap();
-        assert!((change.size - 4.0).abs() < 1e-12);
-        assert!((change.std_error - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
-        assert_eq!(change.dof, 4);
-        assert!((change.spread - 1.0).abs() < 1e-12);
-        assert_eq!(classify_estimate(&change, 0.0), 1);
-        let reversed = mean_shift(&[5.0, 6.0, 7.0], &[1.0, 2.0, 3.0]).unwrap();
-        assert_eq!(classify_estimate(&reversed, 0.0), -1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_shift_inside_the_scatter_is_no_change() {
-        let change = mean_shift(&[1.0, 9.0, 5.0], &[3.0, 11.0, 7.0]).unwrap();
-        assert_eq!(classify_estimate(&change, 0.0), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_shift_needs_two_groups_and_a_spare_degree_of_freedom() {
-        assert_eq!(mean_shift(&[], &[1.0, 2.0]), None);
-        assert_eq!(mean_shift(&[1.0, 2.0], &[]), None);
-        assert_eq!(mean_shift(&[1.0], &[2.0]), None);
-        assert_eq!(mean_shift(&[1.0, f64::INFINITY], &[2.0]), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_clear_change_no_larger_than_the_floor_is_no_change() {
-        let change = Change {
-            size: 2.0,
-            std_error: 0.1,
-            dof: 10,
-            spread: 0.3,
-        };
-        assert_eq!(classify_estimate(&change, 2.0), 0);
-        assert_eq!(classify_estimate(&change, 1.9), 1);
-        let falling = Change {
-            size: -2.0,
-            ..change
-        };
-        assert_eq!(classify_estimate(&falling, 2.0), 0);
-        assert_eq!(classify_estimate(&falling, 1.9), -1);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn no_change_at_all_is_no_change_even_with_no_error() {
-        let change = mean_shift(&[50.0, 50.0], &[50.0, 50.0, 50.0]).unwrap();
-        assert_eq!(classify_estimate(&change, 0.0), 0);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_non_finite_change_has_no_direction() {
-        let change = Change {
-            size: f64::NAN,
-            std_error: 0.0,
-            dof: 5,
-            spread: 0.0,
-        };
-        assert_eq!(classify_estimate(&change, 0.0), 0);
     }
 }

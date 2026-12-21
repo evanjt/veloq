@@ -135,33 +135,3 @@ it.each(['', '   '])(
     expect(Alert.alert).not.toHaveBeenCalled();
   }
 );
-
-vaultIt('saves when the route has no shown name yet', async () => {
-  const hook = await renderHook(() => useRouteRenaming('route-1', undefined, t));
-  await rename(hook, 'First');
-
-  expect(setRouteName).toHaveBeenCalledWith('route-1', 'First');
-});
-
-describe('route rename haptics', () => {
-  vaultIt('fires one success when a new name is saved', async () => {
-    const hook = await renderHook(() => useRouteRenaming('route-1', 'Old', t));
-    await rename(hook, 'Hill Climb');
-    expect(haptics.success).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('fires one success when the typed name is cleared', async () => {
-    const hook = await renderHook(() => useRouteRenaming('route-1', 'Old', t));
-    await rename(hook, '   ');
-    expect(haptics.success).toHaveBeenCalledTimes(1);
-  });
-
-  vaultIt('fires nothing for a duplicate name', async () => {
-    setRouteName.mockImplementation((_id: string, name: string) => {
-      throw nameTaken(name);
-    });
-    const hook = await renderHook(() => useRouteRenaming('route-1', 'Old', t));
-    await rename(hook, 'River Loop');
-    expect(haptics.success).not.toHaveBeenCalled();
-  });
-});

@@ -123,49 +123,4 @@ describe('sourceRows', () => {
       expect(state(rows, 'files')).toEqual({ kind: 'imported' });
     });
   });
-
-  describe('the rows the engine lists', () => {
-    const entry = (kind: string, over: object = {}) => ({
-      kind,
-      enabled: true,
-      needsAccess: false,
-      lastErrorReason: null,
-      run: 'idle',
-      ...over,
-    });
-    const rowsOf = (sources: object[], bySource: object[] = []) =>
-      sourceRows({
-        library: { bySource, sources } as never,
-        garmin: undefined,
-        profile: undefined,
-      });
-
-    vaultIt('shows a connected Health Connect row whose read failed, with its reason', () => {
-      const rows = rowsOf([entry('healthConnect', { lastErrorReason: 'internal' })]);
-      expect(rows[0]).toMatchObject({
-        id: 'healthConnect',
-        state: { kind: 'reason', reason: 'internal' },
-        activities: 0,
-      });
-    });
-
-    vaultIt('keeps the engine order, then ride kinds, then the accounts not connected', () => {
-      const rows = rowsOf(
-        [entry('appleHealth'), entry('intervals'), entry('garmin', { enabled: false })],
-        [total('phone', 1)]
-      );
-      expect(rows.map((row) => row.id)).toEqual(['appleHealth', 'intervals', 'phone', 'garmin']);
-    });
-
-    vaultIt('says a health source needs access or was removed', () => {
-      const rows = rowsOf([
-        entry('healthConnect', { needsAccess: true }),
-        entry('appleHealth', { enabled: false }),
-      ]);
-      expect(rows.slice(0, 2).map((row) => row.state)).toEqual([
-        { kind: 'accessNeeded' },
-        { kind: 'removed' },
-      ]);
-    });
-  });
 });

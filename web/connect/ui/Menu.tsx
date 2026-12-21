@@ -128,12 +128,7 @@ export function ContextMenu(props: {
         aria-label={props.label}
       >
         <KitMenu.Target>
-          <span
-            data-context-anchor=""
-            aria-hidden="true"
-            data-kit="context-anchor"
-            style={at ?? undefined}
-          />
+          <span aria-hidden="true" data-kit="context-anchor" style={at ?? undefined} />
         </KitMenu.Target>
         <KitMenu.Dropdown aria-label={props.label}>
           <Items items={props.items} />

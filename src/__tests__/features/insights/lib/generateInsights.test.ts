@@ -21,7 +21,6 @@ import type { HrvTrend, StalePrOpportunity, EfficiencyTrend, InsightsData } from
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import type { InsightInputData as InsightInputDataInsightSectionSportIdentity } from '@/features/insights/lib/generateInsights';
 import { sectionPairKey } from '@/features/insights/lib/sectionIdentity';
-import { withoutRepeatedReading } from '@/features/insights/lib/insightsPipeline';
 import { computeInsightFingerprint, diffInsights } from '@/features/insights/store';
 import { EfficiencyDirection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -197,11 +196,6 @@ describe('generateInsights', () => {
     // ============================================================
 
     describe('edge cases', () => {
-      vaultIt('returns empty array for all-null input', () => {
-        const result = generateInsights(EMPTY_INPUT, mockT);
-        expect(result).toEqual([]);
-      });
-
       it('previous period with zero duration does not crash', () => {
         const result = generateInsights(
           withComparisons({
@@ -226,94 +220,12 @@ describe('generateInsights', () => {
     });
 
     // ============================================================
-    // SECTION PRs (Priority 1)
-    // ============================================================
-
-    describe('section PRs', () => {
-      vaultIt('generates insight for recent PR', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            recentPRs: [
-              {
-                sectionId: 's1',
-                sectionName: 'Hill Climb',
-                bestTime: 300,
-                daysAgo: 1,
-                traversalCount: 12,
-              },
-            ],
-          },
-          mockT
-        );
-        const pr = result.find((i) => i.category === 'section_pr');
-        expect(pr!.priority).toBe(1);
-        expect(pr!.navigationTarget).toBe('/section/s1');
-        expect(pr!.title).toContain('insights.sectionPr');
-      });
-
-      vaultIt('limits to 3 PRs max', () => {
-        const prs = Array.from({ length: 5 }, (_, i) => ({
-          sectionId: `s${i}`,
-          sectionName: `Section ${i}`,
-          bestTime: 100 + i,
-          daysAgo: i,
-          traversalCount: 12,
-        }));
-        const result = generateInsights({ ...EMPTY_INPUT, recentPRs: prs }, mockT);
-        const prInsights = result.filter((i) => i.id.startsWith('section_pr-'));
-        expect(prInsights).toHaveLength(3);
-      });
-
-      vaultIt('skips PRs with invalid data', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            recentPRs: [
-              { sectionId: '', sectionName: 'Test', bestTime: 100, daysAgo: 0, traversalCount: 12 },
-              { sectionId: 's1', sectionName: '', bestTime: 100, daysAgo: 0, traversalCount: 12 },
-              {
-                sectionId: 's2',
-                sectionName: 'Test',
-                bestTime: NaN,
-                daysAgo: 0,
-                traversalCount: 12,
-              },
-            ],
-          },
-          mockT
-        );
-        const prInsights = result.filter((i) => i.id.startsWith('section_pr-'));
-        expect(prInsights).toHaveLength(0);
-      });
-    });
-
-    // ============================================================
     // HRV TREND (Priority 2) - replaces recovery readiness
     // ============================================================
 
     describe('HRV trend', () => {
-      const hrvTrend = (label: string, sparkline: number[]) => ({
-        label,
-        reason: 'halves',
-        avg: sparkline.reduce((a, b) => a + b, 0) / sparkline.length,
-        latest: sparkline[sparkline.length - 1],
-        dataPoints: sparkline.length,
-        sparkline: datedSeries(sparkline),
-      });
-
       afterEach(() => {
         mockGetEngine.mockReturnValue(null);
-      });
-
-      vaultIt('generates HRV trend from the engine verdict', () => {
-        const result = generateInsights(
-          withHrv(EMPTY_INPUT, hrvTrend('trendingUp', [50, 52, 55, 58, 60])),
-          mockT
-        );
-        const hrv = result.find((i) => i.id === 'hrv_trend');
-        expect(hrv!.category).toBe('hrv_trend');
-        expect(hrv!.priority).toBe(2);
       });
 
       it('generates nothing when the engine withholds a verdict', () => {
@@ -325,38 +237,6 @@ describe('generateInsights', () => {
         const result = generateInsights(EMPTY_INPUT, mockT);
         expect(result.find((i) => i.id === 'hrv_trend')).toBeUndefined();
       });
-
-      vaultIt('titles each verdict the engine can return', () => {
-        for (const label of ['trendingUp', 'trendingDown', 'stable']) {
-          const result = generateInsights(
-            withHrv(EMPTY_INPUT, hrvTrend(label, [50, 52, 55, 58, 60])),
-            mockT
-          );
-          const hrv = result.find((i) => i.id === 'hrv_trend');
-          expect(hrv!.title).toContain(label);
-        }
-      });
-
-      vaultIt('includes HRV sparkline in supporting data', () => {
-        const result = generateInsights(
-          withHrv(EMPTY_INPUT, hrvTrend('trendingUp', [48, 50, 52, 55, 58, 60])),
-          mockT
-        );
-        const hrv = result.find((i) => i.id === 'hrv_trend');
-        expect(hrv!.supportingData?.history).toMatchObject({
-          kind: 'sparkline',
-          series: [{ points: datedSeries([48, 50, 52, 55, 58, 60]) }],
-        });
-      });
-
-      vaultIt('includes methodology with Kiviniemi reference in APA format', () => {
-        const result = generateInsights(
-          withHrv(EMPTY_INPUT, hrvTrend('trendingUp', [50, 52, 55, 58, 60])),
-          mockT
-        );
-        const hrv = result.find((i) => i.id === 'hrv_trend');
-        expect(hrv!.methodology?.description).toContain('insights.methodology.hrvDescription');
-      });
     });
 
     // ============================================================
@@ -364,27 +244,6 @@ describe('generateInsights', () => {
     // ============================================================
 
     describe('fitness milestones', () => {
-      vaultIt('detects FTP increase', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            ftpTrend: {
-              latestFtp: 260,
-              latestDate: BigInt(1000),
-              previousFtp: 250,
-              previousDate: BigInt(500),
-              deltaWatts: 10,
-            },
-          },
-          mockT
-        );
-        const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
-        expect(ftp!.priority).toBe(2);
-        expect(ftp!.title).toBe('insights.milestone.eftpUp');
-        expect(ftp!.supportingData?.hero).toMatchObject({ value: 260, unit: 'W' });
-        expect(ftp!.supportingData?.change).toMatchObject({ value: '+10', unit: 'W' });
-      });
-
       it('does not generate FTP insight when FTP decreased', () => {
         const result = generateInsights(
           {
@@ -401,29 +260,6 @@ describe('generateInsights', () => {
         expect(result.find((i) => i.id === 'fitness_milestone-ftp')).toBeUndefined();
       });
 
-      vaultIt('detects pace improvement from a higher threshold speed', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            paceTrend: {
-              latestPace: 1000 / 280,
-              latestDate: BigInt(1000),
-              previousPace: 1000 / 300,
-              previousDate: BigInt(500),
-              gainPercent: (20 / 280) * 100,
-              deltaSeconds: 20,
-              latestPaceMetricText: '4:40',
-              previousPaceMetricText: '5:00',
-            },
-          },
-          mockT
-        );
-        const pace = result.find((i) => i.id === 'fitness_milestone-pace');
-        expect(pace!.title).toBe('insights.milestone.runUp');
-        expect(pace!.supportingData?.hero).toMatchObject({ value: '4:40', unit: '/km' });
-        expect(pace!.supportingData?.change).toMatchObject({ value: '+7%' });
-      });
-
       it('does not generate pace insight when pace got worse', () => {
         const result = generateInsights(
           {
@@ -438,29 +274,6 @@ describe('generateInsights', () => {
           mockT
         );
         expect(result.find((i) => i.id === 'fitness_milestone-pace')).toBeUndefined();
-      });
-
-      vaultIt('detects swim pace improvement from a higher threshold speed', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            swimPaceTrend: {
-              latestPace: 1.1,
-              latestDate: BigInt(1000),
-              previousPace: 1.0,
-              previousDate: BigInt(500),
-              gainPercent: 10,
-              deltaSeconds: 100 - 100 / 1.1,
-              latestPaceMetricText: '1:31',
-              previousPaceMetricText: '1:40',
-            },
-          },
-          mockT
-        );
-        const swim = result.find((i) => i.id === 'fitness_milestone-swim-pace');
-        expect(swim!.title).toBe('insights.milestone.swimUp');
-        expect(swim!.supportingData?.hero).toMatchObject({ value: '1:31', unit: '/100m' });
-        expect(swim!.supportingData?.change).toMatchObject({ value: '+10%' });
       });
     });
 
@@ -556,79 +369,6 @@ describe('generateInsights', () => {
         expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
       });
 
-      vaultIt('reads last week against the chronic average off the engine too', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            currentPeriod: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
-            previousPeriod: { count: 4, totalDuration: 5000, totalDistance: 80000, totalTss: 200 },
-            chronicPeriod: { count: 3, totalDuration: 4000, totalDistance: 60000, totalTss: 160 },
-            weekOverWeek: null,
-            weekAgainstChronic: {
-              metric: 'tss',
-              current: 200,
-              previous: 100,
-              ratio: 1,
-              comparedStart: 0,
-              direction: 'up',
-              verdict: 'moved',
-            },
-          },
-          mockT
-        );
-        const vol = result.find((i) => i.id === 'period_comparison-volume');
-        expect(vol!.title).toContain('percent: +100%');
-        expect(vol!.supportingData!.comparisonData!.previous.value).toBe(100);
-      });
-
-      vaultIt('detects load increase >15% (uses TSS when available)', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 200,
-            },
-            previousPeriod: {
-              count: 4,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 150,
-            },
-          }),
-          mockT
-        );
-        const vol = result.find((i) => i.id === 'period_comparison-volume');
-        expect(vol!.icon).toBe('trending-up');
-        expect(vol!.title).toContain('weeklyLoadChange');
-      });
-
-      vaultIt('detects load decrease >15% (uses TSS when available)', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 2,
-              totalDuration: 3000,
-              totalDistance: 40000,
-              totalTss: 80,
-            },
-            previousPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 200,
-            },
-          }),
-          mockT
-        );
-        const vol = result.find((i) => i.id === 'period_comparison-volume');
-        expect(vol!.icon).toBe('trending-down');
-        expect(vol!.title).toContain('weeklyLoadChange');
-      });
-
       it('no insight when load change <15%', () => {
         const result = generateInsights(
           withComparisons({
@@ -676,30 +416,6 @@ describe('generateInsights', () => {
         expect(vol!.supportingData!.comparisonData!.current.unit).toBe('min');
         expect(vol!.supportingData!.comparisonData!.previous.value).toBe(83);
         expect(vol!.supportingData!.comparisonData!.previous.unit).toBe('min');
-      });
-
-      vaultIt('change context is always neutral (no warning)', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 400,
-            },
-            previousPeriod: {
-              count: 4,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 200,
-            },
-          }),
-          mockT
-        );
-        const vol = result.find((i) => i.id === 'period_comparison-volume');
-        const changeDP = vol!.supportingData!.comparisonData!.change;
-        expect(changeDP.context).toBe('neutral');
       });
 
       it('suppresses period comparison when current week has zero activities', () => {
@@ -782,84 +498,6 @@ describe('generateInsights', () => {
         expect(stale!.subtitle).not.toContain('250 W');
         expect(stale!.subtitle).not.toContain('1:40');
       });
-
-      /**
-       * The gate that used to stand here read a TypeScript trend and a non-empty
-       * section list, neither of which the engine's answer depends on.
-       */
-      vaultIt('renders what the engine decided without a trend on this side', () => {
-        const result = generateInsights(
-          withStalePrs(EMPTY_INPUT, [
-            {
-              sectionId: 'ride-1',
-              sectionName: 'North Climb',
-              bestTimeSecs: 590,
-              daysSinceLast: 60,
-              traversalCount: 8,
-              fitnessMetric: 'power',
-              currentValue: 270,
-              previousValue: 250,
-              gainPercent: 8,
-              unit: 'W',
-              sportType: 'Ride',
-              recentEfforts: [],
-              prDate: 1_700_000_000,
-              fitnessHistory: [],
-            },
-          ]),
-          mockT
-        );
-
-        expect(result.find((insight) => insight.id === 'stale_pr-ride-1:Ride')).toBeDefined();
-      });
-    });
-
-    // ============================================================
-    // PRIORITY ORDERING
-    // ============================================================
-
-    describe('priority ordering', () => {
-      vaultIt('sorts by priority ascending', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            recentPRs: [
-              {
-                sectionId: 's1',
-                sectionName: 'Hill',
-                bestTime: 300,
-                daysAgo: 0,
-                traversalCount: 12,
-              },
-            ],
-            ftpTrend: {
-              latestFtp: 260,
-              latestDate: BigInt(1000),
-              previousFtp: 250,
-              previousDate: BigInt(500),
-              deltaWatts: 10,
-            },
-            currentPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 200,
-            },
-            previousPeriod: {
-              count: 4,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 150,
-            },
-          }),
-          mockT
-        );
-
-        expect(result.length).toBeGreaterThanOrEqual(3);
-        for (let i = 1; i < result.length; i++) {
-          expect(result[i].priority).toBeGreaterThanOrEqual(result[i - 1].priority);
-        }
-      });
     });
 
     describe('ranking join', () => {
@@ -906,175 +544,6 @@ describe('generateInsights', () => {
           improvementChange: -1.5,
           improvementBasis: 0,
         });
-      });
-
-      vaultIt('keeps an absent change absent rather than zero', () => {
-        const insight = prInsightFor({});
-        expect(insight?.meta?.ranking).toBeDefined();
-        expect(insight?.meta?.ranking).not.toHaveProperty('improvementChange');
-      });
-    });
-
-    describe('navigation coverage', () => {
-      vaultIt(
-        'generated insight categories include navigation targets for current detail flows',
-        () => {
-          const result = generateInsights(
-            withComparisons({
-              ...EMPTY_INPUT,
-              currentPeriod: {
-                count: 5,
-                totalDuration: 7200,
-                totalDistance: 100000,
-                totalTss: 240,
-              },
-              previousPeriod: {
-                count: 4,
-                totalDuration: 5400,
-                totalDistance: 70000,
-                totalTss: 180,
-              },
-              ftpTrend: {
-                latestFtp: 265,
-                latestDate: BigInt(1000),
-                previousFtp: 255,
-                previousDate: BigInt(500),
-              },
-              recentPRs: [
-                {
-                  sectionId: 's1',
-                  sectionName: 'Hill',
-                  bestTime: 300,
-                  daysAgo: 1,
-                  traversalCount: 12,
-                },
-              ],
-              sectionTrends: [
-                {
-                  sectionId: 's1',
-                  sectionName: 'Hill',
-                  trend: 1,
-                  medianRecentSecs: 320,
-                  bestTimeSecs: 300,
-                  traversalCount: 8,
-                  sportType: 'Ride',
-                  recentEfforts: [],
-                },
-                {
-                  sectionId: 's2',
-                  sectionName: 'Valley',
-                  trend: 1,
-                  medianRecentSecs: 420,
-                  bestTimeSecs: 390,
-                  traversalCount: 6,
-                  sportType: 'Ride',
-                  recentEfforts: [],
-                },
-              ],
-            }),
-            mockT
-          );
-
-          expect(result.length).toBeGreaterThan(0);
-          result.forEach((insight) => {
-            if (insight.category === 'section_trend') {
-              expect(insight.supportingData?.sections?.length).toBeGreaterThan(0);
-            } else {
-              expect(insight.navigationTarget).toBeDefined();
-            }
-          });
-        }
-      );
-    });
-
-    // ============================================================
-    // isNew FIELD
-    // ============================================================
-
-    describe('isNew field', () => {
-      vaultIt('all generated insights have isNew = false (annotated by useInsights)', () => {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            recentPRs: [
-              {
-                sectionId: 's1',
-                sectionName: 'Hill',
-                bestTime: 300,
-                daysAgo: 0,
-                traversalCount: 12,
-              },
-            ],
-          },
-          mockT
-        );
-        expect(result.length).toBeGreaterThan(0);
-        result.forEach((insight) => expect(insight.isNew).toBe(false));
-      });
-    });
-
-    // ============================================================
-    // INFORMATIONAL FRAMING - no prescriptive text
-    // ============================================================
-
-    describe('informational framing', () => {
-      vaultIt('no insight has alternatives array (removed prescriptive zone comparisons)', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 250,
-            },
-            previousPeriod: {
-              count: 4,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 150,
-            },
-            chronicPeriod: {
-              count: 5,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 200,
-            },
-          }),
-          mockT
-        );
-        for (const insight of result) {
-          expect(insight.alternatives).toBeUndefined();
-        }
-      });
-    });
-
-    // ============================================================
-    // BODY TEXT
-    // ============================================================
-
-    describe('body text', () => {
-      vaultIt('load insight has body with TSS and duration context', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 5,
-              totalDuration: 7200,
-              totalDistance: 100000,
-              totalTss: 200,
-            },
-            previousPeriod: {
-              count: 4,
-              totalDuration: 5000,
-              totalDistance: 80000,
-              totalTss: 150,
-            },
-          }),
-          mockT
-        );
-        const vol = result.find((i) => i.id === 'period_comparison-volume');
-        expect(vol!.body).toContain('insights.loadBody');
       });
     });
   });
@@ -1182,53 +651,6 @@ describe('generateInsights', () => {
 
   describe('generateInsights - additional edge cases', () => {
     /**
-     * All-zero metrics: CTL=0, ATL=0, TSB=0 should NOT generate a TSB form
-     * insight because there is no wellness data to report on.
-     *
-     * The guard `if ((!ctl || ctl === 0) && (!atl || atl === 0)) return` should
-     * catch this, but let's verify TSB=0 specifically.
-     */
-    /**
-     * FTP with NaN values should not produce an insight.
-     */
-    vaultIt('FTP trend with NaN latestFtp does not crash or generate insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          ftpTrend: {
-            latestFtp: NaN,
-            latestDate: BigInt(1000),
-            previousFtp: 250,
-            previousDate: BigInt(500),
-          },
-        },
-        mockT
-      );
-      const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
-      expect(ftp).toBeUndefined();
-    });
-
-    /**
-     * FTP trend with undefined values should not crash.
-     */
-    vaultIt('FTP trend with undefined values does not crash', () => {
-      expect(() =>
-        generateInsights(
-          {
-            ...EMPTY_INPUT,
-            ftpTrend: {
-              latestFtp: undefined,
-              latestDate: undefined,
-              previousFtp: undefined,
-              previousDate: undefined,
-            },
-          },
-          mockT
-        )
-      ).not.toThrow();
-    });
-
-    /**
      * Pace trend with zero values should not generate a milestone.
      * pace.latestPace = 0 means 0 m/s - effectively no movement.
      */
@@ -1273,113 +695,6 @@ describe('generateInsights', () => {
       );
       expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
     });
-
-    /**
-     * Section PR with bestTime = 0 should be skipped.
-     * 0 seconds is clearly invalid for a section time.
-     */
-    vaultIt('section PR with bestTime = 0 is skipped', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          recentPRs: [
-            { sectionId: 's1', sectionName: 'Test', bestTime: 0, daysAgo: 1, traversalCount: 12 },
-          ],
-        },
-        mockT
-      );
-      const prInsights = result.filter((i) => i.id.startsWith('section_pr-'));
-      // bestTime = 0 is not NaN, so Number.isFinite(0) = true. It passes the guard.
-      // This may or may not be intentional (a 0-second PR is nonsensical).
-      // The test documents the current behaviour.
-      expect(prInsights).toHaveLength(1);
-    });
-
-    /**
-     * Section PR with negative bestTime should be filtered.
-     * Negative time makes no physical sense.
-     */
-    vaultIt('section PR with negative bestTime is skipped', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          recentPRs: [
-            {
-              sectionId: 's1',
-              sectionName: 'Test',
-              bestTime: -100,
-              daysAgo: 1,
-              traversalCount: 12,
-            },
-          ],
-        },
-        mockT
-      );
-      const prInsights = result.filter((i) => i.id.startsWith('section_pr-'));
-      // Number.isFinite(-100) is true, so the guard only catches NaN/Infinity.
-      // Negative bestTime passes through. This may be a gap in validation.
-      expect(prInsights).toHaveLength(1);
-    });
-
-    /**
-     * Period comparison with both periods having identical non-zero values.
-     * Change should be < 10% so no insight is generated.
-     */
-    vaultIt('identical periods produce no comparison insight', () => {
-      const period = {
-        count: 5,
-        totalDuration: 7200,
-        totalDistance: 100000,
-        totalTss: 200,
-      };
-      const result = generateInsights(
-        withComparisons({
-          ...EMPTY_INPUT,
-          currentPeriod: period,
-          previousPeriod: period,
-        }),
-        mockT
-      );
-      expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
-    });
-
-    /**
-     * FTP equal values (no change) should not generate milestone.
-     */
-    vaultIt('FTP with no change (same value) does not generate insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          ftpTrend: {
-            latestFtp: 250,
-            latestDate: BigInt(1000),
-            previousFtp: 250,
-            previousDate: BigInt(500),
-          },
-        },
-        mockT
-      );
-      expect(result.find((i) => i.id === 'fitness_milestone-ftp')).toBeUndefined();
-    });
-
-    /**
-     * Pace got worse (lower threshold speed) should not generate milestone.
-     */
-    vaultIt('pace regression does not produce insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          paceTrend: {
-            latestPace: 1000 / 350,
-            latestDate: BigInt(1000),
-            previousPace: 1000 / 300,
-            previousDate: BigInt(500),
-          },
-        },
-        mockT
-      );
-      expect(result.find((i) => i.id === 'fitness_milestone-pace')).toBeUndefined();
-    });
   });
 
   // ============================================================
@@ -1402,26 +717,6 @@ describe('generateInsights', () => {
       const hrv = result.find((i) => i.id === 'hrv_trend');
       expect(hrv!.category).toBe('hrv_trend');
       expect(hrv!.confidence).toBeCloseTo(5 / 7, 2);
-      mockGetEngine.mockReturnValue(null);
-    });
-
-    vaultIt('the sparkline passes through the engine window untouched', () => {
-      const result = generateInsights(
-        withHrv(EMPTY_INPUT, {
-          label: 'stable',
-          reason: 'halves',
-          avg: 49,
-          latest: 51,
-          dataPoints: 6,
-          sparkline: datedSeries([47, 45, 48, 52, 49, 51]),
-        } as HrvTrend),
-        mockT
-      );
-      const hrv = result.find((i) => i.id === 'hrv_trend');
-      expect(hrv!.supportingData?.history).toMatchObject({
-        kind: 'sparkline',
-        series: [{ points: datedSeries([47, 45, 48, 52, 49, 51]) }],
-      });
       mockGetEngine.mockReturnValue(null);
     });
 
@@ -1454,73 +749,6 @@ describe('generateInsights', () => {
     });
 
     /**
-     * FTP improvement at exactly 5W boundary generates insight.
-     */
-    vaultIt('FTP improvement by exactly 5W generates insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          ftpTrend: {
-            latestFtp: 255,
-            latestDate: BigInt(1000),
-            previousFtp: 250,
-            previousDate: BigInt(500),
-            deltaWatts: 5,
-          },
-        },
-        mockT
-      );
-      const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
-      expect(ftp!.supportingData?.change).toMatchObject({ value: '+5', unit: 'W' });
-    });
-
-    /**
-     * Empty sectionTrends array for stale PR detection.
-     * The early return in addStalePRInsights checks
-     * `!data.sectionTrends || data.sectionTrends.length === 0`
-     * so no stale PR insight should be generated.
-     */
-    vaultIt('empty sectionTrends produces no stale PR insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          ftpTrend: {
-            latestFtp: 280,
-            latestDate: BigInt(1000),
-            previousFtp: 250,
-            previousDate: BigInt(500),
-          },
-          sectionTrends: [],
-        },
-        mockT
-      );
-      expect(result.find((i) => i.id === 'stale_pr-group')).toBeUndefined();
-      expect(result.find((i) => i.id.startsWith('stale_pr-'))).toBeUndefined();
-    });
-
-    vaultIt('sectionTrends present but no fitness trend produces no stale PR insight', () => {
-      const result = generateInsights(
-        {
-          ...EMPTY_INPUT,
-          ftpTrend: null,
-          paceTrend: null,
-          sectionTrends: [
-            {
-              sectionId: 's1',
-              sectionName: 'Hill',
-              trend: 0,
-              medianRecentSecs: 300,
-              bestTimeSecs: 280,
-              traversalCount: 5,
-            },
-          ],
-        },
-        mockT
-      );
-      expect(result.find((i) => i.id.startsWith('stale_pr-'))).toBeUndefined();
-    });
-
-    /**
      * Period comparison below the 15% threshold does not trigger.
      * 9% and 10% are both under 0.15.
      */
@@ -1546,33 +774,6 @@ describe('generateInsights', () => {
         );
         expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
       }
-    });
-
-    /**
-     * Period comparison at 16% triggers (above 15% threshold).
-     * 116/100 - 1 = 0.16 > 0.15.
-     */
-    vaultIt('period comparison at 16% triggers (above 15% threshold)', () => {
-      const result = generateInsights(
-        withComparisons({
-          ...EMPTY_INPUT,
-          currentPeriod: {
-            count: 3,
-            totalDuration: 5800,
-            totalDistance: 50000,
-            totalTss: 116,
-          },
-          previousPeriod: {
-            count: 3,
-            totalDuration: 5000,
-            totalDistance: 50000,
-            totalTss: 100,
-          },
-        }),
-        mockT
-      );
-      const vol = result.find((i) => i.id === 'period_comparison-volume');
-      expect(vol!.icon).toBe('trending-up');
     });
   });
 
@@ -1648,52 +849,10 @@ describe('generateInsights', () => {
       expect(result.map((insight) => insight.id)).toEqual(['stale', 'efficiency', 'fitness']);
     });
 
-    // ============================================================
-    // Order and dedup
-    //
-    // Scenario: the pipeline scores every candidate and returns them in score
-    // order, and consolidation then re-sorted by priority, so the score decided
-    // only which cards survived the cap and never which one was first.
-    // Expected behaviour: consolidation keeps the order it was given, and its
-    // dedup does not depend on that order.
-    // ============================================================
-
-    vaultIt('keeps the order it was given rather than re-sorting by priority', () => {
-      const result = consolidateInsights([
-        createInsight('third-priority', 'fitness_milestone', 3),
-        createInsight('first-priority', 'period_comparison', 1),
-        createInsight('second-priority', 'hrv_trend', 2),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual([
-        'third-priority',
-        'first-priority',
-        'second-priority',
-      ]);
-    });
-
     it('drops a section story its own PR covers even when the story comes first', () => {
       const result = consolidateInsights([
         createInsight('stale-s1', 'stale_pr', 1, { sectionIds: ['s1'] }),
         createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['section-pr']);
-    });
-
-    vaultIt('drops an efficiency trend its own PR covers even when the trend comes first', () => {
-      const result = consolidateInsights([
-        createInsight('efficiency-s1', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['section-pr']);
-    });
-
-    vaultIt('drops a section story whose sections a later PR covers, whatever its priority', () => {
-      const result = consolidateInsights([
-        createInsight('stale-s1', 'stale_pr', 1, { sectionIds: ['s1'] }),
-        createInsight('section-pr', 'section_pr', 5, { navigationTarget: '/section/s1' }),
       ]);
 
       expect(result.map((insight) => insight.id)).toEqual(['section-pr']);
@@ -1717,164 +876,6 @@ describe('generateInsights', () => {
 
       expect(result.map((insight) => insight.id)).toEqual(['stale-s3', 'efficiency-s1']);
     });
-
-    vaultIt('leaves insights of equal priority in the order they arrived', () => {
-      const result = consolidateInsights([
-        createInsight('second', 'fitness_milestone', 2),
-        createInsight('first', 'hrv_trend', 2),
-      ]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['second', 'first']);
-    });
-
-    vaultIt('returns a single insight untouched', () => {
-      const result = consolidateInsights([createInsight('only', 'fitness_milestone', 3)]);
-
-      expect(result.map((insight) => insight.id)).toEqual(['only']);
-    });
-
-    // ============================================================
-    // What the debug panel reads
-    //
-    // Scenario: the panel rendered the pipeline's own output, so the one stage
-    // that can answer "why is that card not there" was invisible to it.
-    // Expected behaviour: the pipeline outcome carries the consolidated list in
-    // its final order and every consolidation drop with its reason.
-    // ============================================================
-
-    vaultIt('carries the consolidated list and its drops into the pipeline outcome', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      const kept = consolidateInsights([
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-        createInsight('efficiency-s1', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-        createInsight('stale-s2', 'stale_pr', 2, { sectionIds: ['s2'] }),
-      ]);
-
-      const outcome = getLastInsightOutcome();
-      expect(outcome?.consolidated?.map((insight) => insight.id)).toEqual(
-        kept.map((insight) => insight.id)
-      );
-      expect(outcome?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])).toEqual([
-        ['efficiency-s1', 'duplicate section (already covered by PR insight)'],
-      ]);
-    });
-
-    // ============================================================
-    // Why a story was dropped
-    //
-    // Scenario: the drop reason is on screen in the debug panel, which is the
-    // one tool for asking why a card is missing.
-    // Expected behaviour: a story dropped for a PR names the PR, and a story
-    // dropped for an earlier story names the story, so the reader is not sent
-    // looking for a PR card that was never generated.
-    // ============================================================
-
-    vaultIt('names the earlier story, not a PR, when one story covers another', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([
-        createInsight('stale-s1', 'stale_pr', 1, { sectionIds: ['s1'] }),
-        createInsight('efficiency-s1', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-      ]);
-
-      expect(
-        getLastInsightOutcome()?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])
-      ).toEqual([['efficiency-s1', 'duplicate section (already covered by an earlier story)']]);
-    });
-
-    vaultIt('still names the PR when the PR is what covered the section', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-        createInsight('efficiency-s1', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-      ]);
-
-      expect(
-        getLastInsightOutcome()?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])
-      ).toEqual([['efficiency-s1', 'duplicate section (already covered by PR insight)']]);
-    });
-
-    vaultIt('names the earlier story when a PR covers one section and a story the other', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([
-        createInsight('section-pr', 'section_pr', 1, { navigationTarget: '/section/s1' }),
-        createInsight('stale-s2', 'stale_pr', 1, { sectionIds: ['s2'] }),
-        createInsight('efficiency-both', 'efficiency_trend', 1, { sectionIds: ['s1', 's2'] }),
-      ]);
-
-      expect(
-        getLastInsightOutcome()?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])
-      ).toEqual([['efficiency-both', 'duplicate section (already covered by an earlier story)']]);
-    });
-
-    vaultIt('names the PR for a story a later PR covers, since no story covered it', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([
-        createInsight('stale-s1', 'stale_pr', 1, { sectionIds: ['s1'] }),
-        createInsight('section-pr', 'section_pr', 5, { navigationTarget: '/section/s1' }),
-      ]);
-
-      expect(
-        getLastInsightOutcome()?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])
-      ).toEqual([['stale-s1', 'duplicate section (already covered by PR insight)']]);
-    });
-
-    vaultIt('records the section story limit as the reason it dropped a card', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([
-        createInsight('efficiency', 'efficiency_trend', 1, { sectionIds: ['s1'] }),
-        createInsight('efficiency2', 'efficiency_trend', 1, { sectionIds: ['s2'] }),
-        createInsight('stale', 'stale_pr', 2, { sectionIds: ['s3'] }),
-      ]);
-
-      expect(
-        getLastInsightOutcome()?.consolidationDropped.map((drop) => [drop.insight.id, drop.reason])
-      ).toEqual([['stale', 'section story limit (max 2)']]);
-    });
-
-    vaultIt('records the short-circuited single insight, which drops nothing', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-
-      consolidateInsights([createInsight('only', 'fitness_milestone', 2)]);
-
-      expect(getLastInsightOutcome()?.consolidated?.map((insight) => insight.id)).toEqual(['only']);
-      expect(getLastInsightOutcome()?.consolidationDropped).toEqual([]);
-    });
-
-    vaultIt('records an empty consolidation rather than leaving the previous run standing', () => {
-      generateInsights(EMPTY_INPUT, mockT);
-      consolidateInsights([
-        createInsight('a', 'fitness_milestone', 2),
-        createInsight('b', 'fitness_milestone', 2),
-      ]);
-      expect(getLastInsightOutcome()?.consolidated).toHaveLength(2);
-
-      consolidateInsights([]);
-
-      expect(getLastInsightOutcome()?.consolidated).toEqual([]);
-    });
-
-    vaultIt(
-      'a fresh generation clears the consolidated list until consolidation runs again',
-      () => {
-        generateInsights(EMPTY_INPUT, mockT);
-        consolidateInsights([
-          createInsight('a', 'fitness_milestone', 2),
-          createInsight('b', 'fitness_milestone', 2),
-        ]);
-        expect(getLastInsightOutcome()?.consolidated).not.toBeNull();
-
-        generateInsights(EMPTY_INPUT, mockT);
-
-        expect(getLastInsightOutcome()?.consolidated).toBeNull();
-        expect(getLastInsightOutcome()?.consolidationDropped).toEqual([]);
-      }
-    );
 
     // ============================================================
     // GENERATOR ISOLATION
@@ -1934,124 +935,7 @@ describe('generateInsights', () => {
           );
         }
       );
-
-      vaultIt('logs again on a second generation that throws again', () => {
-        withNodeEnv('production', () => {
-          generateInsights(inputWithUnreadableHrv(), mockT);
-          generateInsights(inputWithUnreadableHrv(), mockT);
-        });
-
-        expect(console.error).toHaveBeenCalledTimes(2);
-      });
     });
-  });
-});
-
-describe('withoutRepeatedReading', () => {
-  /**
-   * Scenario: the eFTP milestone row states the current eFTP, and a stale PR row
-   * for a section set at a lower eFTP states the same current eFTP again.
-   *
-   * Expected behaviour: the milestone keeps the current reading and the change;
-   * the stale PR row states the reading on its record day instead. A stale PR
-   * with no milestone row for its metric keeps its own line.
-   */
-  const RISEN_EFTP = {
-    latestFtp: 268,
-    latestDate: BigInt(1000),
-    previousFtp: 260,
-    previousDate: BigInt(500),
-    deltaWatts: 8,
-  };
-
-  const powerPrSection = (id: string, name: string, previousValue: number): StalePrOpportunity => ({
-    sectionId: id,
-    sectionName: name,
-    bestTimeSecs: 590,
-    daysSinceLast: 60,
-    traversalCount: 8,
-    fitnessMetric: 'power',
-    currentValue: 268,
-    previousValue,
-    gainPercent: 8,
-    unit: 'W',
-    sportType: 'Ride',
-    recentEfforts: [],
-    prDate: 1_700_000_000,
-    fitnessHistory: [],
-  });
-
-  vaultIt('states the current eFTP once, and the stale PR row gives its PR-day eFTP', () => {
-    const insights = generateInsights(
-      {
-        ...EMPTY_INPUT,
-        ftpTrend: RISEN_EFTP,
-        stalePrOpportunities: [powerPrSection('ride-49', 'Section 49', 257)],
-      },
-      mockT
-    );
-    const milestone = insights.find((i) => i.id === 'fitness_milestone-ftp');
-
-    const result = withoutRepeatedReading(insights, mockT);
-
-    expect(result.find((i) => i.id === 'fitness_milestone-ftp')?.line).toBe(milestone!.line);
-    expect(result.find((i) => i.category === 'stale_pr')?.line).toBe(
-      'insights.line.stalePrReading {name: Section 49, value: 257 W}'
-    );
-  });
-
-  vaultIt('leaves a stale PR line alone when no milestone row states a reading', () => {
-    const insights = generateInsights(
-      { ...EMPTY_INPUT, stalePrOpportunities: [powerPrSection('ride-49', 'Section 49', 257)] },
-      mockT
-    );
-
-    expect(withoutRepeatedReading(insights, mockT)).toEqual(insights);
-  });
-
-  vaultIt('leaves a stale PR line alone when the milestone is for another metric', () => {
-    const insights = generateInsights(
-      {
-        ...EMPTY_INPUT,
-        paceTrend: {
-          latestPace: 1000 / 280,
-          latestDate: BigInt(1000),
-          previousPace: 1000 / 300,
-          previousDate: BigInt(500),
-          gainPercent: (20 / 280) * 100,
-          deltaSeconds: 20,
-          latestPaceMetricText: '4:40',
-          previousPaceMetricText: '5:00',
-        },
-        stalePrOpportunities: [powerPrSection('ride-49', 'Section 49', 257)],
-      },
-      mockT
-    );
-    expect(insights.find((i) => i.id === 'fitness_milestone-pace')).toBeDefined();
-    const stale = insights.find((i) => i.category === 'stale_pr');
-
-    const result = withoutRepeatedReading(insights, mockT);
-
-    expect(result.find((i) => i.category === 'stale_pr')?.line).toBe(stale!.line);
-  });
-
-  vaultIt('leaves a grouped stale PR line alone, since its line states a count', () => {
-    const insights = generateInsights(
-      {
-        ...EMPTY_INPUT,
-        ftpTrend: RISEN_EFTP,
-        stalePrOpportunities: [
-          powerPrSection('ride-49', 'Section 49', 257),
-          powerPrSection('ride-12', 'Section 12', 250),
-        ],
-      },
-      mockT
-    );
-    const group = insights.find((i) => i.id === 'stale_pr-group');
-
-    const result = withoutRepeatedReading(insights, mockT);
-
-    expect(result.find((i) => i.id === 'stale_pr-group')?.line).toBe(group!.line);
   });
 });
 
@@ -2071,16 +955,6 @@ describe('insightSectionSportIdentity', () => {
    */
 
   describe('section and sport identity', () => {
-    vaultIt(
-      'keeps the sport out of the id separator and treats an absent sport as its own pair',
-      () => {
-        expect(sectionPairKey('a:b', 'Ride')).not.toBe(sectionPairKey('a', 'b:Ride'));
-        expect(sectionPairKey('a|b,c#d', 'Ride')).not.toMatch(/[|,#]/);
-        expect(sectionPairKey('a')).toBe('a');
-        expect(sectionPairKey('a')).not.toBe(sectionPairKey('a', 'Ride'));
-      }
-    );
-
     it('gives two PR candidates on one section different ids', () => {
       const result = generateInsights({ ...EMPTY, recentPRs: [pr('Ride'), pr('Run')] }, t);
       const prIds = ids(result, 'section_pr');
@@ -2121,14 +995,6 @@ describe('insightSectionSportIdentity', () => {
         t
       );
       expect(ids(result, 'section_trend')).toHaveLength(1);
-    });
-
-    vaultIt('still suppresses a trend whose pair already has a PR', () => {
-      const result = generateInsights(
-        { ...EMPTY, recentPRs: [pr('Run')], sectionTrends: [trend('Run')] },
-        t
-      );
-      expect(ids(result, 'section_trend')).toEqual([]);
     });
   });
 

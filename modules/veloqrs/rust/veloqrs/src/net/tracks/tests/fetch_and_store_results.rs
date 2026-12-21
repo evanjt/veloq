@@ -62,26 +62,3 @@ fn a_result_is_read_once_and_a_run_that_never_started_reads_nothing() {
     );
     assert!(take_fetch_run_result(u64::MAX).is_none());
 }
-
-/// A caller that unmounts before reading leaves its result behind. The
-/// map is bounded so those cannot pile up for the life of the process.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn abandoned_results_are_evicted_oldest_first() {
-    let _serial = serial_global_state();
-    let mut runs = Vec::new();
-    for i in 0..12 {
-        let run = next_fetch_run();
-        store_fetch_run_result(run, result(&format!("run{i}")));
-        runs.push(run);
-    }
-
-    assert!(
-        take_fetch_run_result(runs[0]).is_none(),
-        "the oldest abandoned result is dropped rather than held for ever"
-    );
-    assert!(
-        take_fetch_run_result(*runs.last().unwrap()).is_some(),
-        "the newest is still there for the caller that is waiting on it"
-    );
-}

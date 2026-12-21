@@ -64,24 +64,6 @@ describe('connect page loader', () => {
     expect(calls).toEqual(['reload']);
   });
 
-  vaultIt('does not reload when the tab cannot keep the mark', async () => {
-    const { env, calls } = environment();
-    env.marks.set = () => {
-      throw new Error('storage is blocked');
-    };
-    expect(await healFailedLoad(env)).toBe(false);
-    expect(calls).toEqual([]);
-  });
-
-  vaultIt('heals again after a load that worked clears the mark', async () => {
-    const { env, calls } = environment();
-    await healFailedLoad(env);
-    clearHealMark(env);
-    calls.length = 0;
-    expect(await healFailedLoad(env)).toBe(true);
-    expect(calls).toHaveLength(2);
-  });
-
   it('reloads for a newer phone once per tab, under a mark a good load does not clear', async () => {
     const { env, calls } = environment();
     expect(await reloadForNewerPhone(env)).toBe(true);

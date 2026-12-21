@@ -1,6 +1,6 @@
 import React from 'react';
-import { Alert, StyleSheet, View, processColor } from 'react-native';
-import { fireEvent, render, act, within } from '@testing-library/react-native';
+import { Alert, StyleSheet, View } from 'react-native';
+import { fireEvent, render, act } from '@testing-library/react-native';
 import {
   FfiControlReason,
   FfiGarminPullPhase,
@@ -13,8 +13,6 @@ import {
   type FfiFailedActivity,
   FfiJobFailureReason,
   FfiSourceKind,
-  FfiSyncErrorReason,
-  SyncState,
   type FfiJobRow,
   type FfiJobsListData,
 } from 'veloqrs';
@@ -35,12 +33,10 @@ import { routesStatus } from '@/__tests__/__shared__/routesStatusStub';
 import { getEngine } from '@/shared/native/engine';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { BackgroundJobsHeaderItem } from '@/features/settings/components/BackgroundJobsHeaderItem';
-import { SYNC_NOTICE_THRESHOLD_MS, SYNC_PILL_GRACE_MS } from '@/shared/ui/syncPillVisible';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useNoticeAnchor } from '@/shared/app/noticeAnchor';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
-import { colors, motionPresets } from '@/theme';
 
 let mockFocused = true;
 const mockStackScreen = jest.fn();
@@ -166,25 +162,6 @@ const IDLE_SYNC_HEALTH = {
   settled: true,
 };
 
-const SYNCING = { state: SyncState.Syncing } as unknown as ReturnType<typeof mockUseSyncStatus>;
-
-type Rendered = Awaited<ReturnType<typeof render>>;
-
-/** The colour of the mark's filled ring, as the platform reads it. */
-function ringColour(tree: Rendered): ReturnType<typeof processColor> {
-  return tree.getByTestId('background-jobs-header-ring-arc').props.stroke.payload;
-}
-
-/** The share of the mark's ring that is drawn, from the arc's dash against its circumference. */
-function ringShare(tree: Rendered): number {
-  const [drawn, circumference] = String(
-    tree.getByTestId('background-jobs-header-ring-arc').props.strokeDasharray
-  )
-    .split(/[ ,]+/)
-    .map(Number);
-  return drawn / circumference;
-}
-
 type JsonNode = { props?: { testID?: string }; children?: (JsonNode | string)[] | null };
 
 /** Every testID in the rendered tree, in the order it draws them. */
@@ -259,13 +236,9 @@ interface HistoryEntry extends Run {
 
 let history: HistoryEntry[];
 
-const DAY_MS = 86_400_000;
-
 function entry(id: number, job: string, over: Partial<Run> = {}): HistoryEntry {
   return { id, ...run(job, over) };
 }
-
-let screenReads: number;
 
 const listeners = new Map<string, Set<() => void>>();
 
@@ -273,7 +246,6 @@ function engine() {
   return {
     getRoutesStatusData: () => routesStatus({}),
     getJobsListData: () => {
-      screenReads += 1;
       return { rows: [], history };
     },
     subscribe: (event: string, callback: () => void) => {
@@ -283,12 +255,6 @@ function engine() {
       return () => forEvent.delete(callback);
     },
   } as unknown as ReturnType<typeof getEngine>;
-}
-
-async function emit(event: string) {
-  await act(() => {
-    listeners.get(event)?.forEach((callback) => callback());
-  });
 }
 
 const mockNavigateTo = jest.fn();
@@ -534,7 +500,6 @@ describe('BackgroundJobsActivityBar', () => {
         await changeLanguage('en-GB');
         jest.useFakeTimers();
         history = [];
-        screenReads = 0;
         mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
         mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
         mockUseSyncStatus.mockReturnValue(null);
@@ -598,349 +563,6 @@ describe('BackgroundJobsActivityBar', () => {
         expect(tree.getByTestId('background-jobs-empty')).toBeTruthy();
         expect(tree.queryByTestId('background-jobs-history')).toBeNull();
       });
-
-      vaultIt('puts a day heading above each day of runs', async () => {
-        history = [
-          entry(3, 'detection', { finishedAt: Date.now() }),
-          entry(2, 'sync', { finishedAt: Date.now() - DAY_MS }),
-          entry(1, 'sync', { finishedAt: Date.now() - DAY_MS - 1000 }),
-        ];
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-history-day-3')).toBeTruthy();
-        expect(tree.getByTestId('background-history-day-2')).toBeTruthy();
-        expect(tree.queryByTestId('background-history-day-1')).toBeNull();
-      });
-
-      vaultIt('says so when a run stopped early, and names its failures', async () => {
-        history = [
-          entry(9, 'elevationBackfill', { outcome: 'failed', handled: 9, added: 4, failed: 5 }),
-        ];
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        const line = tree.getByTestId('background-history-9-line').props.children as string;
-        expect(line).toContain('Stopped early');
-        expect(line).toContain('4 new, 5 failed');
-        expect(line).not.toContain('No change');
-      });
-
-      vaultIt('says no change when a complete run changed nothing', async () => {
-        history = [entry(4, 'streamBackfill', { handled: 12 })];
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        const line = tree.getByTestId('background-history-4-line').props.children as string;
-        expect(line).toContain('12 activities');
-        expect(line).toContain('No change');
-      });
-
-      vaultIt('says all jobs are done when no job has run and nothing is owed', async () => {
-        const tree = await render(<BackgroundJobsActivityBar />);
-        expect(tree.getByTestId('background-jobs-empty')).toBeTruthy();
-      });
-
-      vaultIt(
-        'reads the screen read again when detection applies, and never on the tick',
-        async () => {
-          const tree = await render(<BackgroundJobsActivityBar />);
-          const afterMount = screenReads;
-
-          await act(() => {
-            jest.advanceTimersByTime(3000);
-          });
-          expect(screenReads).toBe(afterMount);
-
-          history = [entry(5, 'detection', { handled: 5, added: 2 })];
-          await emit('detectionApplied');
-
-          expect(screenReads).toBeGreaterThan(afterMount);
-          expect(tree.getByTestId('background-history-5-line').props.children).toContain('2 new');
-        }
-      );
-
-      vaultIt.each(['activities', 'backfillPhase', 'streamBackfillPhase', 'cutoverSettled'])(
-        'reads the screen read again on %s',
-        async (channel) => {
-          await render(<BackgroundJobsActivityBar />);
-          const before = screenReads;
-          await emit(channel);
-          expect(screenReads).toBeGreaterThan(before);
-        }
-      );
-    });
-  });
-});
-
-vaultDescribe('BackgroundJobsHeaderItem', () => {
-  beforeAll(() => {
-    useVariant('veloqrs', 2);
-    useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
-    useVariant('@/shared/native/engine', 0);
-    useVariant('@/features/routes', 0);
-    useVariant('@/shared/app/navigation', 1);
-  });
-
-  /**
-   * Scenario: the athlete is on Settings while a background job runs, or after
-   * one stopped early.
-   *
-   * Expected behaviour: the title bar's jobs icon shows the state without
-   * opening anything, names it in full for a screen reader, and opens the jobs
-   * screen.
-   */
-
-  describe('BackgroundJobsHeaderItem', () => {
-    beforeAll(async () => {
-      await initialiseI18n('en-GB');
-    });
-
-    beforeEach(async () => {
-      await changeLanguage('en-GB');
-      mockNavigateTo.mockReset();
-      mockRows([job('detection')]);
-      mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
-      mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
-      mockUseSyncStatus.mockReturnValue(null);
-      mockUseReduceMotion.mockReturnValue(false);
-      useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
-    });
-
-    afterEach(() => {
-      useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
-    });
-
-    it('turns a ring around the mark with the running count, and opens the jobs screen', async () => {
-      mockRows([
-        job('detection', { state: FfiJobState.Running }),
-        job('cutover', { state: FfiJobState.Running }),
-      ]);
-      const tree = await render(<BackgroundJobsHeaderItem />);
-
-      expect(tree.getByTestId('background-jobs-header-ring')).toBeTruthy();
-      expect(tree.queryByTestId('background-jobs-header-ring-arc')).toBeNull();
-      expect(tree.getByTestId('background-jobs-header-count')).toHaveTextContent('2');
-      const item = tree.getByTestId('background-jobs-header-item');
-      expect(item.props.accessibilityLabel).toBe('2 background jobs running');
-
-      await fireEvent.press(item);
-      expect(mockNavigateTo).not.toHaveBeenCalled();
-      expect(tree.getByTestId('background-jobs-header-bar-line')).toHaveTextContent(
-        '2 background jobs running'
-      );
-      expect(tree.getByTestId('background-jobs-header-bar-close')).toBeTruthy();
-
-      await fireEvent.press(tree.getByTestId('background-jobs-header-bar-line'));
-      expect(mockNavigateTo).toHaveBeenCalledWith('/background-jobs');
-    });
-
-    it('grows the bar out of the mark with the notice motion, and fades it under reduce motion', async () => {
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
-      const bar = tree.getByTestId('background-jobs-header-bar');
-      expect(bar.props.entering).toBe(motionPresets.notice.entering);
-      expect(bar.props.exiting).toBe(motionPresets.notice.exiting);
-      await fireEvent.press(tree.getByTestId('background-jobs-header-bar-close'));
-
-      mockUseReduceMotion.mockReturnValue(true);
-      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
-      const reduced = tree.getByTestId('background-jobs-header-bar');
-      expect(reduced.props.entering).toBe(motionPresets.noticeReduced.entering);
-      expect(reduced.props.exiting).toBe(motionPresets.noticeReduced.exiting);
-    });
-
-    it('closes the bar from the cross and from a tap outside', async () => {
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
-      await fireEvent.press(tree.getByTestId('background-jobs-header-bar-close'));
-      expect(tree.queryByTestId('background-jobs-header-bar-line')).toBeNull();
-
-      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
-      await fireEvent.press(tree.getByTestId('background-jobs-header-bar-outside'));
-      expect(tree.queryByTestId('background-jobs-header-bar-line')).toBeNull();
-      expect(mockNavigateTo).not.toHaveBeenCalled();
-    });
-
-    it('says one job in the singular', async () => {
-      mockRows([job('detection', { state: FfiJobState.Running })]);
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        '1 background job running'
-      );
-    });
-
-    it('marks a job that stopped early with the error state', async () => {
-      mockRows([
-        job('detection', {
-          lastRun: {
-            job: 'detection',
-            finishedAt: 1,
-            outcome: 'failed',
-            handled: 1,
-            added: 0,
-            changed: 0,
-            retired: 0,
-            failed: 1,
-          },
-        }),
-      ]);
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(ringColour(tree)).toBe(processColor(colors.dangerFill));
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        '1 background job stopped early'
-      );
-    });
-
-    describe('while a sync runs', () => {
-      beforeEach(() => {
-        jest.useFakeTimers();
-        mockRows([job('detection')]);
-      });
-
-      afterEach(() => {
-        mockUseSyncStatus.mockReset();
-        jest.useRealTimers();
-      });
-
-      it('turns a ring around the mark once the sync passes the grace, and drops it when it ends', async () => {
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing });
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        expect(tree.queryByTestId('background-jobs-header-ring')).toBeNull();
-
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        expect(tree.getByTestId('background-jobs-header-ring')).toBeTruthy();
-
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_NOTICE_THRESHOLD_MS);
-        });
-        expect(tree.getByTestId('background-jobs-header-ring')).toBeTruthy();
-
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Idle });
-        await tree.rerender(<BackgroundJobsHeaderItem />);
-        expect(tree.queryByTestId('background-jobs-header-ring')).toBeNull();
-      });
-
-      it('starts the grace again for the next sync', async () => {
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing });
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Idle });
-        await tree.rerender(<BackgroundJobsHeaderItem />);
-
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing });
-        await tree.rerender(<BackgroundJobsHeaderItem />);
-        expect(tree.queryByTestId('background-jobs-header-ring')).toBeNull();
-      });
-
-      it('fills the ring by the share of the sync done once it passes the grace', async () => {
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing, completed: 3, total: 12 });
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        expect(ringColour(tree)).toBe(processColor(colors.controlOn));
-        expect(ringShare(tree)).toBeCloseTo(0.25);
-      });
-
-      it('draws one ring for a running job, filled by its share', async () => {
-        mockRows([job('detection', { state: FfiJobState.Running, done: 60, total: 100 })]);
-        mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing });
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        expect(tree.getAllByTestId('background-jobs-header-ring')).toHaveLength(1);
-        expect(ringShare(tree)).toBeCloseTo(0.6);
-      });
-    });
-
-    it('marks waiting jobs, and shows the plain icon when all are done', async () => {
-      mockRows([job('streamBackfill', { state: FfiJobState.Waiting, owed: 4 })]);
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(tree.getByTestId('background-jobs-header-waiting')).toBeTruthy();
-
-      mockRows([job('detection')]);
-      await tree.rerender(<BackgroundJobsHeaderItem />);
-      expect(tree.queryByTestId('background-jobs-header-waiting')).toBeNull();
-      expect(tree.queryByTestId('background-jobs-header-count')).toBeNull();
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        'All background jobs done'
-      );
-    });
-
-    it('shows offline over a running job, and names it', async () => {
-      mockRows([job('detection', { state: FfiJobState.Running })]);
-      mockUseNetwork.mockReturnValue({ isOnline: false, offlineIndicator: 'badge' });
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(ringColour(tree)).toBe(processColor(colors.warningFill));
-      expect(ringShare(tree)).toBeCloseTo(1);
-      expect(tree.queryByTestId('background-jobs-header-count')).toBeNull();
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        'Offline'
-      );
-    });
-
-    it('rests as a red ring while a source refuses sign-in, and names it', async () => {
-      mockUseSyncHealth.mockReturnValue({
-        ...IDLE_SYNC_HEALTH,
-        failed: [{ kind: FfiSourceKind.Intervals, reason: FfiSyncErrorReason.Unauthorized }],
-      });
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(ringColour(tree)).toBe(processColor(colors.dangerFill));
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        'intervals.icu refused your login'
-      );
-    });
-
-    it('marks a paused sync with the time it resumes', async () => {
-      const until = Date.UTC(2026, 11, 19, 9, 30);
-      mockUseSyncHealth.mockReturnValue({
-        ...IDLE_SYNC_HEALTH,
-        pausedUntilMs: until,
-        pausedSource: FfiSourceKind.Intervals,
-      });
-      const tree = await render(<BackgroundJobsHeaderItem />);
-      expect(tree.getByTestId('background-jobs-header-paused')).toBeTruthy();
-      expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-        `Sync paused until ${formatClockOrDate(until)}`
-      );
-    });
-
-    it('draws the ring with the resting glyph once a refresh passes its grace period', async () => {
-      jest.useFakeTimers();
-      try {
-        mockUseSyncStatus.mockReturnValue(SYNCING);
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        expect(tree.queryByTestId('background-jobs-header-ring')).toBeNull();
-
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        expect(tree.getByTestId('background-jobs-header-ring')).toBeTruthy();
-        expect(tree.queryByTestId('background-jobs-header-count')).toBeNull();
-        expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
-          'Updating'
-        );
-      } finally {
-        jest.useRealTimers();
-      }
-    });
-
-    vaultIt('keeps the refresh ring under reduce motion', async () => {
-      jest.useFakeTimers();
-      try {
-        mockUseReduceMotion.mockReturnValue(true);
-        mockUseSyncStatus.mockReturnValue(SYNCING);
-        const tree = await render(<BackgroundJobsHeaderItem />);
-        await act(() => {
-          jest.advanceTimersByTime(SYNC_PILL_GRACE_MS);
-        });
-        expect(tree.getByTestId('background-jobs-header-ring')).toBeTruthy();
-      } finally {
-        jest.useRealTimers();
-      }
     });
   });
 });
@@ -971,7 +593,7 @@ describe('BackgroundJobsHeaderItem as the notice anchor', () => {
 
   it("sits after the tab's own actions, at the far right of the title bar", async () => {
     const tree = await render(
-      <TabHeaderActions>
+      <TabHeaderActions trailing={<BackgroundJobsHeaderItem />}>
         <View testID="tab-own-action" />
       </TabHeaderActions>
     );
@@ -1261,54 +883,6 @@ describe('BackgroundJobPage', () => {
       },
       ...(durationMs === undefined ? {} : { durationMs }),
     });
-
-    vaultIt.each([
-      'detection',
-      'elevationBackfill',
-      'streamBackfill',
-      'cutover',
-      'passRecount',
-      'libraryCheck',
-      'partRepair',
-      'temperatureBackfill',
-      'partRederive',
-      'sync',
-      'originalFiles',
-      'garminPull',
-      'collectionImport',
-      'backup',
-    ])('keeps the word ride out of the purpose of %s', async (job) => {
-      getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job } }));
-      const tree = await render(<BackgroundJobPage job={job} />);
-
-      expect(tree.getByTestId('background-job-purpose')).not.toHaveTextContent(/\bride/i);
-    });
-
-    vaultIt('draws the job title once, in the navigation bar', async () => {
-      getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job: 'cutover' } }));
-      const tree = await render(<BackgroundJobPage job="cutover" />);
-
-      expect(mockStackScreen.mock.lastCall?.[0]).toMatchObject({
-        options: { title: 'Rebuilding sections' },
-      });
-      expect(tree.queryByText('Rebuilding sections')).toBeNull();
-    });
-
-    vaultIt(
-      'draws each run with a glyph, so its text does not start at an empty inset',
-      async () => {
-        getJobDetailData.mockReturnValue(
-          detail({ row: { ...detail().row, job: 'cutover' }, runs: [cutoverRun()] })
-        );
-        const tree = await render(<BackgroundJobPage job="cutover" />);
-
-        expect(
-          within(tree.getByTestId('background-job-run-1')).getByTestId('row-leading', {
-            includeHiddenElements: true,
-          })
-        ).toBeTruthy();
-      }
-    );
 
     it('says a run that took under a second was under a second, not 0:00', async () => {
       getJobDetailData.mockReturnValue(

@@ -1,16 +1,27 @@
-// Prints the canary's lane table from the `<lane>.time` files in LOGS_DIR and judges it against
-// config/suite-budget.json. Usage: node scripts/gate-lane-summary.mjs LOGS_DIR START_LOAD LANE...
-// Reports only: the exit status is 0 unless the arguments are unusable. Whether a run over budget
-// fails the canary is not decided here.
+// Prints the lane table from the `<lane>.time` files in LOGS_DIR and judges it against
+// config/suite-budget.json. Usage: node scripts/gate-lane-summary.mjs [--mode gate|canary] LOGS_DIR
+// START_LOAD LANE... Exits 1 when the run is over its wall ceiling and started under the load
+// ceiling, 2 when the arguments are unusable, and 0 otherwise, including a run not judged.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatTable, judge, parseLaneTime } from './lib/suiteBudget.mjs';
 
-const [dir, load, ...names] = process.argv.slice(2);
+const args = process.argv.slice(2);
+let mode = 'canary';
+if (args[0] === '--mode') {
+  mode = args[1];
+  args.splice(0, 2);
+}
+const [dir, load, ...names] = args;
 const startLoad = Number(load);
-if (!dir || !Number.isFinite(startLoad) || names.length === 0) {
-  console.error('usage: gate-lane-summary.mjs LOGS_DIR START_LOAD LANE...');
+if (
+  !['gate', 'canary'].includes(mode) ||
+  !dir ||
+  !Number.isFinite(startLoad) ||
+  names.length === 0
+) {
+  console.error('usage: gate-lane-summary.mjs [--mode gate|canary] LOGS_DIR START_LOAD LANE...');
   process.exit(2);
 }
 const budget = JSON.parse(
@@ -24,5 +35,6 @@ for (const name of names) {
   if (record) lanes.push({ name, ...record });
   else missing.push(name);
 }
-const result = judge({ lanes, missing, startLoad, budget });
+const result = judge({ lanes, missing, startLoad, budget, mode });
 console.log(formatTable({ lanes, startLoad, result }));
+if (result.verdict === 'over') process.exit(1);

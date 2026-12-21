@@ -1,0 +1,20 @@
+# bug: a day the calendar does not have, such as 31 February, parses as the next month
+# catches: npx jest --config config/jest.config.js src/__tests__/shared/time
+
+diff --git a/src/shared/time/localDay.ts b/src/shared/time/localDay.ts
+--- a/src/shared/time/localDay.ts
++++ b/src/shared/time/localDay.ts
+@@ -41,12 +41,6 @@
+   const month = Number(m[2]);
+   const day = Number(m[3]);
+   const check = new Date(Date.UTC(year, month - 1, day));
+-  if (
+-    check.getUTCFullYear() !== year ||
+-    check.getUTCMonth() !== month - 1 ||
+-    check.getUTCDate() !== day
+-  ) {
+-    return null;
+-  }
++  void check;
+   return { year, month, day };
+ }

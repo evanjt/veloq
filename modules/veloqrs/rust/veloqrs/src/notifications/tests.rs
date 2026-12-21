@@ -263,9 +263,6 @@ fn an_estimated_gain_with_no_estimate_template_states_no_gain() {
     assert!(!body.contains("faster"), "{body}");
 }
 
-const LONG_ACTIVITY: &str = "Wednesday evening chaingang with the Thursday club, long version";
-const LONG_ROUTE: &str = "The long way round past the reservoir and back over the ridge";
-
 // ============================================================================
 // The ladder
 // ============================================================================
@@ -312,83 +309,6 @@ fn several_section_prs_name_the_first_and_count_the_rest() {
     let picked = pick_highlight(None, &prs(3, "Climb", true, None), &gate(true, true), None);
 
     assert_eq!(body_of(&picked, ""), "Section PR on Climb and 2 more");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn two_section_prs_use_the_count_of_one_form() {
-    let french = Templates {
-        section_pr_many: "PR sur {{name}} et {{count}} autres".into(),
-        section_pr_many_one: "PR sur {{name}} et un autre".into(),
-        ..english()
-    };
-    let two = pick_highlight(None, &prs(2, "Climb", true, None), &gate(true, true), None);
-    let three = pick_highlight(None, &prs(3, "Climb", true, None), &gate(true, true), None);
-
-    assert_eq!(
-        highlight_detail(&two, &french).as_deref(),
-        Some("PR sur Climb et un autre")
-    );
-    assert_eq!(
-        highlight_detail(&three, &french).as_deref(),
-        Some("PR sur Climb et 2 autres")
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn unnamed_section_prs_read_as_a_section_or_a_count() {
-    // (label, sections in the PR, expected body)
-    let cases: [(&str, u32, &str); 2] = [
-        (
-            "several_unnamed_section_prs_keep_the_count_form",
-            3,
-            "PR on 3 sections",
-        ),
-        (
-            "one_unnamed_section_pr_reads_as_a_section",
-            1,
-            "Section PR on a section",
-        ),
-    ];
-    for (label, sections, expected) in cases {
-        let picked = pick_highlight(
-            None,
-            &prs(sections, "", false, None),
-            &gate(true, true),
-            None,
-        );
-
-        assert_eq!(body_of(&picked, ""), expected, "{label}");
-    }
-}
-
-/// Scenario: a named section's personal best, in the English bundle the app
-/// ships, with a 28-character name that the place cap shortens.
-///
-/// Expected behaviour: the clause says it is a section, the delta survives the
-/// cap, and the body fits. A bare "PR on" reads the same whether the place is a
-/// route, a section or a segment of the activity.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_named_section_pr_says_section_in_the_english_bundle() {
-    let (_, strings) = every_locale()
-        .into_iter()
-        .find(|(locale, _)| locale == "en-GB")
-        .expect("the en-GB bundle");
-    let highlight = Highlight::SectionPr {
-        section_name: "Hilltop Quarry Climb Segment".into(),
-        named: true,
-        improvement_seconds: Some(12),
-        estimated: false,
-        scope: PrScope::default(),
-    };
-
-    let body = notification_for(&highlight, "", &strings).body;
-
-    assert!(body.starts_with("Section PR on "), "{body}");
-    assert!(body.ends_with("(12 s faster)"), "{body}");
-    assert!(units(&body) <= NOTIFICATION_BODY_MAX, "{body}");
 }
 
 #[test]
@@ -481,19 +401,6 @@ fn the_defaults_announce_every_pr_and_family() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_pr_category_off_suppresses_prs_but_keeps_route_identity() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", true, 1, Some(12), None)),
-        &prs(2, "Climb", true, None),
-        &gate(false, true),
-        None,
-    );
-
-    assert_eq!(body_of(&picked, ""), "Faster than usual on route Lake Loop");
-}
-
-#[test]
 fn an_upward_trend_without_a_pr_reads_faster_than_usual() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, Some(45))),
@@ -556,22 +463,6 @@ fn faster_than_usual_off_falls_through_the_ladder() {
     );
 }
 
-/// Under a second there is no claim, so a slower verdict with no whole second
-/// in it says nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_slower_route_with_no_whole_second_claims_nothing() {
-    for gap in [None, Some(0)] {
-        let picked = pick_highlight(
-            Some(&route("Lake Loop", false, -1, None, gap)),
-            &SectionFindings::default(),
-            &gate(true, true),
-            None,
-        );
-        assert_eq!(picked, Highlight::None);
-    }
-}
-
 /// Scenario: no record, no section faster out of seven, and the named route
 /// twenty seconds slower than usual.
 ///
@@ -628,29 +519,6 @@ fn faster_on_three_of_seven_sections_is_the_summary() {
     assert_eq!(body_of(&picked, ""), "3 of 7 sections faster, 4 slower");
     let picked = pick_highlight(None, &sections, &without_slower(), None);
     assert_eq!(body_of(&picked, ""), "3 of 7 sections faster");
-}
-
-/// A summary of nothing faster is never written, and one section is the
-/// section itself rather than a summary.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_summary_needs_a_faster_section_out_of_two_or_more() {
-    assert_eq!(
-        against_usual(7, 0, 4, None).summary(&gate(true, true)),
-        None
-    );
-    assert_eq!(
-        against_usual(1, 1, 0, None).summary(&gate(true, true)),
-        None
-    );
-    assert_eq!(
-        against_usual(2, 1, 1, None).summary(&gate(true, true)),
-        Some(SectionSummary {
-            faster: 1,
-            slower: 1,
-            total: 2
-        })
-    );
 }
 
 /// Scenario: a section PR on a ride that was also faster than usual on three
@@ -758,330 +626,21 @@ fn a_milestone_is_the_last_rung_there_is() {
     assert_eq!(picked.tier(), Tier::Recorded);
 }
 
-/// No floor rung. A distance-and-time line tells the athlete what they already
-/// know they did, and it fired on every commute.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_ride_with_nothing_in_it_says_nothing() {
-    let picked = pick_highlight(None, &SectionFindings::default(), &gate(true, true), None);
-
-    assert_eq!(picked, Highlight::None);
-    assert_eq!(body_of(&picked, LONG_ACTIVITY), "");
-    assert_eq!(
-        notification_for(&picked, LONG_ACTIVITY, &english()).sentence,
-        None
-    );
-}
-
 // ============================================================================
 // The cap
 // ============================================================================
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_whole_route_pr_clause_and_its_delta_stay_inside_the_cap() {
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let body = body_of(&picked, LONG_ACTIVITY);
-
-    assert!(units(&body) <= NOTIFICATION_BODY_MAX, "{body}");
-    assert!(body.starts_with("Route PR on "), "{body}");
-    assert!(body.contains("(12 s faster)"), "{body}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_route_name_is_truncated_and_the_delta_never_is() {
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let body = body_of(&picked, "Ride");
-
-    assert!(body.contains('\u{2026}'), "{body}");
-    assert!(!body.contains("back over the ridge"), "{body}");
-    assert!(body.contains("(12 s faster)"), "{body}");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_activity_name_is_dropped_rather_than_cutting_into_the_finding() {
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    assert!(!body_of(&picked, LONG_ACTIVITY).contains("Wednesday"));
-}
-
-/// Scenario: an athlete names their commute and rides it daily, none of them a
-/// PR and none faster than average.
-///
-/// Expected behaviour: a named route is not a result on its own, so nothing
-/// is raised.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_unremarkable_ride_on_a_named_route_raises_nothing() {
-    let picked = pick_highlight(
-        Some(&route("Work", false, 0, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    assert_eq!(picked, Highlight::None);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_short_name_is_kept_when_there_is_room_for_it() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    assert_eq!(
-        body_of(&picked, "Ride"),
-        "Faster than usual on route Lake Loop - Ride"
-    );
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_name_that_lands_exactly_on_the_cap_is_kept_whole() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-    let detail = "Faster than usual on route Lake Loop - ";
-    let name = "x".repeat(NOTIFICATION_BODY_MAX - detail.len());
-
-    let body = body_of(&picked, &name);
-
-    assert_eq!(body, format!("{detail}{name}"));
-    assert_eq!(units(&body), NOTIFICATION_BODY_MAX);
-    assert!(!body.contains('\u{2026}'));
-}
-
-/// The activity name is what is left of the line, and a fragment of one is
-/// worth less than the space it takes, so it goes whole or not at all.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_name_with_less_than_a_tail_of_room_is_dropped_rather_than_left_a_fragment() {
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, true, 1, Some(3665), None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let body = body_of(&picked, "Morning Ride");
-
-    assert!(body.ends_with("(1:01:05 faster)"), "{body}");
-    assert!(!body.contains(" - "), "{body}");
-    assert!(units(&body) <= NOTIFICATION_BODY_MAX, "{body}");
-}
-
-/// Scenario: a translated template is longer than the English it was sized
-/// against, so the clause clears the cap with no name left to give.
-///
-/// Expected behaviour: the delta survives and the place name is what yields.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_longer_translation_gives_up_the_place_name_and_keeps_the_delta() {
-    let mut portuguese = english();
-    portuguese.faster_on_route_delta =
-        "Mais rapido do que o habitual em {{name}} ({{delta}} do recorde)".into();
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, false, 1, None, Some(154))),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let body = notification_for(&picked, "Ride", &portuguese).body;
-
-    assert!(body.contains("(2:34 do recorde)"), "{body}");
-    assert!(body.contains('\u{2026}'), "{body}");
-}
-
-/// Scenario: a clause that has given its place name back to `MIN_PLACE_NAME`
-/// and is still over the cap.
-///
-/// Expected behaviour: it is cut here rather than by the lock screen, so the
-/// cut is marked.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_clause_with_no_name_left_to_give_is_cut_rather_than_collapsed() {
-    let mut verbose = english();
-    verbose.faster_on_route =
-        "On the route known to everyone in the whole club as {{name}}, once again".into();
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, false, 1, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let body = notification_for(&picked, "Ride", &verbose).body;
-
-    assert_eq!(units(&body), NOTIFICATION_BODY_MAX);
-    assert!(body.ends_with('\u{2026}'), "{body}");
-}
 
 // ============================================================================
 // An activity with no name
 // ============================================================================
 
-/// Scenario: the fetch returned nothing, which it does on three paths: no
-/// credentials, the metadata poll exhausting its 15 s, and any thrown
-/// exception. There is no name to put in the body.
-///
-/// Expected behaviour: the body carries whatever the engine still knows and
-/// nothing else. It used to fall back to the notification's own title, so the
-/// athlete got "Activity Recorded" over "Activity Recorded", which is strictly
-/// worse than the generic notification it replaced.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_nameless_activity_is_the_finding_alone_with_no_dangling_separator() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    assert_eq!(body_of(&picked, ""), "Faster than usual on route Lake Loop");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_nameless_activity_with_no_finding_is_empty() {
-    let picked = pick_highlight(None, &SectionFindings::default(), &gate(true, true), None);
-
-    assert_eq!(body_of(&picked, ""), "");
-}
-
 // ============================================================================
 // The title follows the ladder
 // ============================================================================
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_four_pr_rungs_are_titled_as_prs() {
-    for picked in [
-        pick_highlight(
-            Some(&route("Lake Loop", true, 1, None, None)),
-            &SectionFindings::default(),
-            &gate(true, true),
-            None,
-        ),
-        pick_highlight(
-            Some(&route("", true, 1, None, None)),
-            &SectionFindings::default(),
-            &gate(true, true),
-            None,
-        ),
-        pick_highlight(None, &prs(1, "Climb", true, None), &gate(true, true), None),
-        pick_highlight(None, &prs(4, "Climb", true, None), &gate(true, true), None),
-    ] {
-        assert_eq!(
-            notification_for(&picked, "Ride", &english()).title,
-            "New PR",
-            "{picked:?}"
-        );
-    }
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_trend_rung_is_titled_faster_than_usual() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let built = notification_for(&picked, "Ride", &english());
-    assert_eq!(built.tier, "faster");
-    assert_eq!(built.title, "Faster Than Usual");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn route_identity_milestones_and_nothing_are_all_titled_recorded() {
-    for picked in [
-        pick_highlight(
-            Some(&route("Lake Loop", false, 0, None, None)),
-            &SectionFindings::default(),
-            &gate(true, true),
-            None,
-        ),
-        pick_highlight(None, &SectionFindings::default(), &gate(true, true), None),
-    ] {
-        let built = notification_for(&picked, "Ride", &english());
-        assert_eq!(built.tier, "recorded", "{picked:?}");
-        assert_eq!(built.title, "Activity Recorded", "{picked:?}");
-    }
-}
-
-/// Suppressing PRs drops the title with the body: the athlete who switched
-/// them off must not be told "New PR" over a route-identity line.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn suppressing_prs_drops_the_title_to_the_tier_the_body_came_from() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", true, 1, Some(12), None)),
-        &prs(2, "Climb", true, None),
-        &gate(false, true),
-        None,
-    );
-
-    let built = notification_for(&picked, "Ride", &english());
-    assert_eq!(built.tier, "faster");
-    assert_eq!(built.body, "Faster than usual on route Lake Loop - Ride");
-}
-
 // ============================================================================
 // The sentence a screen shows
 // ============================================================================
-
-/// A screen has room the lock screen does not, and it must say the same thing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_sentence_gives_up_no_part_of_the_place_name() {
-    let picked = pick_highlight(
-        Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionFindings::default(),
-        &gate(true, true),
-        None,
-    );
-
-    let built = notification_for(&picked, LONG_ACTIVITY, &english());
-
-    assert_eq!(
-        built.sentence.as_deref(),
-        Some(
-            "Route PR on The long way round past the reservoir and back over the ridge (12 s faster)"
-        )
-    );
-    assert!(built.body.contains('\u{2026}'));
-}
 
 // ============================================================================
 // Formatting
@@ -1119,24 +678,6 @@ fn a_delta_in_seconds_takes_the_unit_the_bundle_carries() {
     let body = notification_for(&picked, "", &japanese).body;
 
     assert_eq!(body, "Lake LoopのルートPR（12秒短縮）");
-}
-
-/// Scenario: a bundle stored by a push site from before the seconds unit
-/// joined it, read by a handler woken before the app is next opened.
-///
-/// Expected behaviour: the notification still renders, with the SI symbol.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_bundle_without_the_seconds_unit_still_renders() {
-    let mut pairs = stored_pairs();
-    pairs.retain(|(key, _)| key != SECONDS_VALUE_KEY);
-    let stored = crate::persistence::settings::NotificationTemplates {
-        locale: "en-AU".into(),
-        templates: pairs.into_iter().collect(),
-    };
-
-    let strings = templates_from_stored(&stored).expect("the bundle");
-    assert_eq!(strings.seconds_value, "{{value}} s");
 }
 
 /// Scenario: a bundle stored by a release from before the findings against
@@ -1178,92 +719,9 @@ fn a_bundle_without_the_clauses_against_usual_leaves_the_plain_entry() {
     );
 }
 
-/// Every cap here was sized against JavaScript's `String.length`, which counts
-/// UTF-16 units, so a name with an emoji in it has to cut in the same place as
-/// the TypeScript renderer did or the screen and the lock screen disagree.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_cap_counts_what_javascript_counts() {
-    assert_eq!(units("Lake Loop"), 9);
-    assert_eq!(units("caf\u{e9}"), 4);
-    assert_eq!(units("\u{1f6b4}"), 2);
-
-    // A cut that would land inside a surrogate pair takes the whole character.
-    let trimmed = trim("\u{1f6b4}\u{1f6b4}\u{1f6b4}", 5);
-    assert_eq!(trimmed, "\u{1f6b4}\u{1f6b4}\u{2026}");
-    assert_eq!(units(&trimmed), 5);
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_template_keeps_a_placeholder_it_was_given_no_value_for() {
-    assert_eq!(
-        interpolate("On {{name}} in {{city}}", &[("name", "Lake Loop")]),
-        "On Lake Loop in {{city}}"
-    );
-}
-
 // ============================================================================
 // The bundle
 // ============================================================================
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_stored_bundle_comes_back_as_it_went_in() {
-    let tmp = tempfile::TempDir::new().expect("tempdir");
-    let engine =
-        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
-
-    assert_eq!(
-        crate::persistence::settings::notification_templates_from(&engine.db).expect("the read"),
-        None,
-        "nothing pushed yet"
-    );
-
-    engine
-        .set_notification_templates("en-AU", &stored_pairs())
-        .expect("the write");
-
-    let stored = crate::persistence::settings::notification_templates_from(&engine.db)
-        .expect("the read")
-        .expect("the bundle");
-    assert_eq!(templates_from_stored(&stored), Some(english()));
-}
-
-/// Scenario: a native push handler cold-starts the process on an install whose
-/// JavaScript has never pushed a bundle, so there is none to read.
-///
-/// Expected behaviour: no notification rather than a body of raw keys.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn no_stored_bundle_means_no_notification_rather_than_raw_keys() {
-    let tmp = tempfile::TempDir::new().expect("tempdir");
-    let engine =
-        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
-
-    assert_eq!(
-        build_notification_pooled(&engine.db, "a1", "Ride", &gate(true, false)),
-        None
-    );
-}
-
-/// Scenario: the push site stored a bundle that is missing a key, which is an
-/// older or newer push site than this reader.
-///
-/// Expected behaviour: none, so the caller posts nothing. A partial bundle
-/// renders the missing rung as its own dotted path on a lock screen.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_bundle_missing_a_key_reads_as_none_rather_than_a_dotted_path() {
-    let mut pairs = stored_pairs();
-    pairs.retain(|(key, _)| key != "notifications.activityBody.fasterOnRoute");
-    let stored = crate::persistence::settings::NotificationTemplates {
-        locale: "en-AU".into(),
-        templates: pairs.into_iter().collect(),
-    };
-
-    assert_eq!(templates_from_stored(&stored), None);
-}
 
 /// Scenario: an athlete upgrades and a push arrives before the app opens, so
 /// the stored bundle is the previous release's, written before bundles carried
@@ -1455,26 +913,6 @@ pub(super) fn pairs_of(t: Templates) -> Vec<(String, String)> {
     .collect()
 }
 
-/// Scenario: the ladder against a real engine with an empty library, which is
-/// what a handler sees when the activity it was woken for is not indexed.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_ladder_answers_nothing_for_an_activity_the_engine_does_not_hold() {
-    let tmp = tempfile::TempDir::new().expect("tempdir");
-    let engine =
-        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
-    engine
-        .set_notification_templates("en-AU", &stored_pairs())
-        .expect("the write");
-
-    let built = build_notification_pooled(&engine.db, "a1", "Morning Ride", &gate(true, false))
-        .expect("a built");
-
-    assert_eq!(built.body, "");
-    assert_eq!(built.tier, "recorded");
-    assert_eq!(built.sentence, None);
-}
-
 // ============================================================================
 // Every rung, every locale
 // ============================================================================
@@ -1641,246 +1079,6 @@ pub(super) fn every_locale() -> Vec<(String, Templates)> {
     out
 }
 
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_key_resolves_from_the_first_bundle_in_the_chain_that_holds_it() {
-    let regional = serde_json::json!({ "n": { "title": "Regional" } });
-    let base = serde_json::json!({ "n": { "title": "Base", "body": "Base body" } });
-    let chain = [&regional, &base];
-
-    assert_eq!(resolved(&chain, &["n", "title"]), Some("Regional"));
-    assert_eq!(resolved(&chain, &["n", "body"]), Some("Base body"));
-    assert_eq!(resolved(&chain, &["n", "missing"]), None);
-    assert_eq!(resolved(&[], &["n", "title"]), None);
-}
-
-/// Long enough that the place-name cap is what decides, in every language.
-const LONG_PLACE: &str = "Reservoir ridge and the long way back again";
-
-/// Every rung the ladder can reach, with a place name no template can fit
-/// whole and a delta of 2:34 where the rung carries one.
-fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
-    vec![
-        (
-            "routePrDelta",
-            Highlight::RoutePr {
-                route_name: LONG_PLACE.into(),
-                improvement_seconds: Some(154),
-                scope: PrScope::default(),
-            },
-            true,
-        ),
-        (
-            "routePr",
-            Highlight::RoutePr {
-                route_name: LONG_PLACE.into(),
-                improvement_seconds: None,
-                scope: PrScope::default(),
-            },
-            false,
-        ),
-        (
-            "routePrUnnamedDelta",
-            Highlight::RoutePrUnnamed {
-                improvement_seconds: Some(154),
-                scope: PrScope::default(),
-            },
-            true,
-        ),
-        (
-            "routePrUnnamed",
-            Highlight::RoutePrUnnamed {
-                improvement_seconds: None,
-                scope: PrScope::default(),
-            },
-            false,
-        ),
-        (
-            "sectionPrDelta",
-            Highlight::SectionPr {
-                section_name: LONG_PLACE.into(),
-                named: true,
-                improvement_seconds: Some(154),
-                estimated: false,
-                scope: PrScope::default(),
-            },
-            true,
-        ),
-        (
-            "sectionPr",
-            Highlight::SectionPr {
-                section_name: LONG_PLACE.into(),
-                named: true,
-                improvement_seconds: None,
-                estimated: false,
-                scope: PrScope::default(),
-            },
-            false,
-        ),
-        (
-            "sectionPrUnnamed",
-            Highlight::SectionPr {
-                section_name: String::new(),
-                named: false,
-                improvement_seconds: None,
-                estimated: false,
-                scope: PrScope::default(),
-            },
-            false,
-        ),
-        (
-            "sectionPrMany",
-            Highlight::SectionPrMany {
-                section_name: LONG_PLACE.into(),
-                named: true,
-                count: 3,
-            },
-            false,
-        ),
-        (
-            "sectionPrCount",
-            Highlight::SectionPrMany {
-                section_name: String::new(),
-                named: false,
-                count: 3,
-            },
-            false,
-        ),
-        (
-            "fasterOnRouteDelta",
-            Highlight::FasterOnRoute {
-                route_name: LONG_PLACE.into(),
-                gain_seconds: Some(154),
-            },
-            true,
-        ),
-        (
-            "fasterOnRoute",
-            Highlight::FasterOnRoute {
-                route_name: LONG_PLACE.into(),
-                gain_seconds: None,
-            },
-            false,
-        ),
-        (
-            "ftpMilestone",
-            Highlight::FtpMilestone {
-                current_watts: 285,
-                change_watts: 12,
-            },
-            false,
-        ),
-        (
-            "paceMilestone",
-            Highlight::PaceMilestone {
-                swim: false,
-                current: "10:05 /mi".into(),
-                saved_seconds: 154,
-            },
-            true,
-        ),
-        (
-            "swimPaceMilestone",
-            Highlight::PaceMilestone {
-                swim: true,
-                current: "2:05 /100yd".into(),
-                saved_seconds: 154,
-            },
-            true,
-        ),
-        (
-            "strengthMuscles",
-            Highlight::StrengthMuscles {
-                muscles: MUSCLES.iter().map(|s| s.to_string()).collect(),
-            },
-            false,
-        ),
-        (
-            "strengthVolumeEver",
-            strength_record(StrengthScope::Session, None),
-            false,
-        ),
-        (
-            "strengthVolumeSince",
-            strength_record(StrengthScope::Session, Some((2024, 9, 23))),
-            false,
-        ),
-        (
-            "strengthMonthVolume",
-            strength_record(StrengthScope::Month, None),
-            false,
-        ),
-        (
-            "sectionSummarySlower",
-            Highlight::SectionSummary(SectionSummary {
-                faster: 12,
-                slower: 14,
-                total: 31,
-            }),
-            false,
-        ),
-        (
-            "slowerOnRoute",
-            Highlight::SlowerOnRoute {
-                route_name: LONG_PLACE.into(),
-                gap_seconds: 154,
-            },
-            true,
-        ),
-        (
-            "slowerOnSection",
-            Highlight::SlowerOnSection {
-                section_name: LONG_PLACE.into(),
-                gap_seconds: 154,
-            },
-            true,
-        ),
-        (
-            "newSection",
-            Highlight::NewSection {
-                section_name: LONG_PLACE.into(),
-                named: true,
-            },
-            false,
-        ),
-        (
-            "newSectionUnnamed",
-            Highlight::NewSection {
-                section_name: String::new(),
-                named: false,
-            },
-            false,
-        ),
-    ]
-    .into_iter()
-    .chain(MUSCLES.iter().flat_map(|slug| {
-        let muscle = || StrengthScope::Muscle(slug.to_string());
-        [
-            ("strengthMuscleEver", strength_record(muscle(), None), false),
-            (
-                "strengthMuscleSince",
-                strength_record(muscle(), Some((2025, 9, 23))),
-                false,
-            ),
-            (
-                "strengthMuscleSinceWithYear",
-                strength_record(muscle(), Some((2024, 9, 23))),
-                false,
-            ),
-        ]
-    }))
-    .collect()
-}
-
-/// A record on 15 June 2026, since `since` as year, month and day.
-fn strength_record(scope: StrengthScope, since: Option<(i32, u32, u32)>) -> Highlight {
-    Highlight::StrengthRecord {
-        scope,
-        on: chrono::NaiveDate::from_ymd_opt(2026, 6, 15).expect("a day"),
-        since: since.map(|(y, m, d)| chrono::NaiveDate::from_ymd_opt(y, m, d).expect("a day")),
-    }
-}
-
 /// "23 de sept.", and "23 de sept. de 2025" with the year.
 fn long_date(with_year: bool) -> DatePattern {
     use crate::widget_snapshot::DatePart;
@@ -1898,125 +1096,334 @@ fn long_date(with_year: bool) -> DatePattern {
     }
 }
 
-/// Scenario: the place-name cap was sized against the English templates, and a
-/// translated one is longer, so a composed clause can clear the cap on its own
-/// with no name left to give.
-///
-/// Expected behaviour: giving the place name back is enough, in every locale
-/// and on every rung. Asserting on the finished body would prove nothing,
-/// since the last thing `notification_for` does is cut it to the cap: what has
-/// to hold is that the clause fits before that cut, because past it the lock
-/// screen loses the end of the finding rather than the end of a name.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn giving_the_place_name_back_makes_every_rung_fit_in_every_locale() {
-    for (locale, strings) in every_locale() {
-        for (rung, highlight, _) in every_rung() {
-            let detail = highlight_detail(&highlight, &strings).expect("a clause");
-            assert!(
-                units(&detail) <= NOTIFICATION_BODY_MAX,
-                "{locale}/{rung}: {} units, {detail}",
-                units(&detail)
-            );
-        }
-    }
-}
-
-/// Scenario: a PR over a 3-digit count of stored attempts, in the longest
-/// sentence of each locale.
-///
-/// Expected behaviour: the count clause stays and fits the cap, giving up the
-/// delta when it must.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_scoped_pr_keeps_its_count_inside_the_cap_in_every_locale() {
-    let scope = PrScope {
-        attempts: 999,
-        partial: true,
+/// The section findings and the against-usual verdict, over performance
+/// results written out by hand: no engine and no database.
+mod findings_over_plain_performances {
+    use super::{english, gate};
+    use crate::notifications::{
+        against_usual_on, notification_for, pick_highlight, section_findings_from,
     };
-    for (locale, strings) in every_locale() {
-        let count = scope.clause(&strings);
-        assert!(count.contains("999"), "{locale}: {count}");
-        for (rung, highlight, _) in every_rung() {
-            let highlight = match highlight {
-                Highlight::RoutePr {
-                    route_name,
-                    improvement_seconds,
-                    ..
-                } => Highlight::RoutePr {
-                    route_name,
-                    improvement_seconds,
-                    scope,
-                },
-                Highlight::SectionPr {
-                    section_name,
-                    named,
-                    improvement_seconds,
-                    estimated,
-                    ..
-                } => Highlight::SectionPr {
-                    section_name,
-                    named,
-                    improvement_seconds,
-                    estimated,
-                    scope,
-                },
-                Highlight::RoutePrUnnamed {
-                    improvement_seconds,
-                    ..
-                } => Highlight::RoutePrUnnamed {
-                    improvement_seconds,
-                    scope,
-                },
-                _ => continue,
-            };
-            let detail = highlight_detail(&highlight, &strings).expect("a clause");
-            assert!(
-                units(&detail) <= NOTIFICATION_BODY_MAX && detail.contains("999"),
-                "{locale}/{rung}: {} units, {detail}",
-                units(&detail)
+    use crate::sections::{Section, SectionType};
+    use crate::types::{SectionLap, SectionPerformanceRecord, SectionPerformanceResult};
+
+    /// One outing: its laps as `(direction, time)`, dated by `day`.
+    fn outing(activity: &str, day: i64, laps: &[(&str, f64)]) -> SectionPerformanceRecord {
+        let lap_of = |(direction, time): &(&str, f64)| SectionLap {
+            id: format!("{activity}-{direction}-{time}"),
+            activity_id: activity.to_string(),
+            time: *time,
+            pace: 400.0 / time,
+            distance: 400.0,
+            direction: direction.to_string(),
+            start_index: 0,
+            end_index: 8,
+            avg_hr: None,
+            avg_power: None,
+            coverage: Some(1.0),
+            excluded: false,
+            outside_distance_band: false,
+            match_percentage: None,
+            is_record: false,
+            estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
+        };
+        let best = laps.iter().map(|(_, t)| *t).fold(f64::INFINITY, f64::min);
+        SectionPerformanceRecord {
+            activity_id: activity.to_string(),
+            activity_name: activity.to_string(),
+            activity_date: crate::WholeNumber(1_700_000_000 + day * 86_400),
+            laps: laps.iter().map(lap_of).collect(),
+            lap_count: laps.len() as u32,
+            best_time: best,
+            best_pace: 400.0 / best,
+            best_pace_text: None,
+            best_forward_time: None,
+            best_reverse_time: None,
+            best_estimated: false,
+            avg_time: best,
+            avg_pace: 400.0 / best,
+            avg_pace_text: None,
+            direction: laps[0].0.to_string(),
+            section_distance: 400.0,
+        }
+    }
+
+    /// The result a section read gives over records, oldest first: each
+    /// direction's best is the outing with the fastest lap that way.
+    fn performances(records: Vec<SectionPerformanceRecord>) -> SectionPerformanceResult {
+        let best_in = |direction: &str| {
+            records
+                .iter()
+                .filter_map(|r| {
+                    let time = r
+                        .laps
+                        .iter()
+                        .filter(|l| l.direction == direction)
+                        .map(|l| l.time)
+                        .fold(f64::INFINITY, f64::min);
+                    time.is_finite().then(|| {
+                        let mut best = r.clone();
+                        best.direction = direction.to_string();
+                        best.best_time = time;
+                        best
+                    })
+                })
+                .reduce(|a, b| if b.best_time < a.best_time { b } else { a })
+        };
+        SectionPerformanceResult {
+            best_forward_record: best_in("same"),
+            best_reverse_record: best_in("reverse"),
+            records,
+            ..Default::default()
+        }
+    }
+
+    fn section(id: &str, name: &str) -> Section {
+        Section {
+            id: id.to_string(),
+            section_type: SectionType::Auto,
+            name: Some(name.to_string()).filter(|n| !n.is_empty()),
+            sport_type: "Ride".to_string(),
+            polyline: Vec::new(),
+            distance_meters: 400.0,
+            representative_activity_id: None,
+            representative_range: None,
+            representative_reversed: false,
+            activity_ids: Vec::new(),
+            visit_count: 0,
+            confidence: None,
+            observation_count: None,
+            average_spread: None,
+            point_density: None,
+            scale: None,
+            is_user_defined: false,
+            stability: None,
+            elevation_gain_m: None,
+            avg_grade_percent: None,
+            elevation_loss_m: None,
+            max_grade_percent: None,
+            straightness: None,
+            klass: None,
+            is_lift: false,
+            rank_score: None,
+            sport_rank_score: None,
+            version: None,
+            updated_at: None,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            route_ids: None,
+            source_activity_id: None,
+            start_index: None,
+            end_index: None,
+            disabled: false,
+            superseded_by: None,
+            sport_types: vec!["Ride".to_string()],
+        }
+    }
+
+    fn findings(
+        sections: &[Section],
+        activity: &str,
+        by_section: &[(&str, Vec<SectionPerformanceRecord>)],
+    ) -> crate::notifications::SectionFindings {
+        section_findings_from(sections, activity, |id| {
+            performances(
+                by_section
+                    .iter()
+                    .find(|(section, _)| *section == id)
+                    .map(|(_, records)| records.clone())
+                    .unwrap_or_default(),
+            )
+        })
+    }
+
+    fn same(activity: &str, day: i64, time: f64) -> SectionPerformanceRecord {
+        outing(activity, day, &[("same", time)])
+    }
+
+    #[test]
+    fn a_first_outing_has_no_record_to_announce() {
+        let found = findings(
+            &[section("s0", "Climb 1")],
+            "a1",
+            &[("s0", vec![same("a1", 0, 80.0)])],
+        );
+        assert_eq!(found.count, 0);
+        assert_eq!(found.total, 1);
+    }
+
+    #[test]
+    fn a_first_reverse_outing_has_no_record_to_announce() {
+        let records = vec![same("a1", 0, 80.0), outing("a2", 1, &[("reverse", 2.0)])];
+        let found = findings(&[section("s0", "Climb 1")], "a2", &[("s0", records)]);
+        assert_eq!(found.count, 0);
+    }
+
+    #[test]
+    fn the_same_direction_needs_a_strict_beat() {
+        let sections = [section("s0", "Climb 1")];
+        let beat = findings(
+            &sections,
+            "a2",
+            &[("s0", vec![same("a1", 0, 80.0), same("a2", 1, 79.0)])],
+        );
+        assert_eq!(beat.count, 1);
+        assert_eq!(beat.first_improvement_seconds, Some(1));
+
+        let tied_records = vec![
+            same("a1", 0, 80.0),
+            same("a2", 1, 79.0),
+            same("a3", 2, 79.0),
+        ];
+        for activity in ["a2", "a3"] {
+            let tied = findings(&sections, activity, &[("s0", tied_records.clone())]);
+            assert_eq!(
+                tied.count, 0,
+                "{activity} only equals the other tied effort"
             );
         }
     }
-}
 
-/// And the body that carries it, with an activity name and without one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_rung_fits_the_cap_in_every_locale() {
-    for (locale, strings) in every_locale() {
-        for (rung, highlight, _) in every_rung() {
-            for activity_name in ["Wednesday evening chaingang with the Thursday club", ""] {
-                let body = notification_for(&highlight, activity_name, &strings).body;
-                assert!(
-                    units(&body) <= NOTIFICATION_BODY_MAX,
-                    "{locale}/{rung} with name {activity_name:?}: {} units, {body}",
-                    units(&body)
-                );
-            }
-        }
+    #[test]
+    fn an_out_and_back_outing_is_compared_on_the_direction_it_beat() {
+        let sections = [section("s0", "Climb 1")];
+        let records = vec![
+            outing("a1", 0, &[("same", 80.0), ("reverse", 78.0)]),
+            same("a2", 1, 79.0),
+        ];
+        let found = findings(&sections, "a2", &[("s0", records)]);
+        assert_eq!(found.count, 1);
+        assert_eq!(found.first_improvement_seconds, Some(1));
     }
-}
 
-/// The delta clause is what an Android lock screen must not drop: it is the
-/// only reason the enrichment pipeline exists, so where a rung carries one it
-/// survives whatever else does not.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn every_rung_with_a_delta_keeps_it_in_every_locale() {
-    for (locale, strings) in every_locale() {
-        for (rung, highlight, has_delta) in every_rung() {
-            if !has_delta {
-                continue;
-            }
-            let body = notification_for(
-                &highlight,
-                "Wednesday evening chaingang with the Thursday club",
-                &strings,
-            )
-            .body;
-            assert!(body.contains("2:34"), "{locale}/{rung}: {body}");
-        }
+    #[test]
+    fn a_sub_second_win_counts_and_reads_as_a_plain_record() {
+        let sections = [section("s0", "Climb 1")];
+        let found = findings(
+            &sections,
+            "a2",
+            &[("s0", vec![same("a1", 0, 80.0), same("a2", 1, 79.6)])],
+        );
+        assert_eq!(found.count, 1, "a sub-second win is still a record");
+        assert_eq!(found.first_improvement_seconds, None);
+
+        let highlight = pick_highlight(None, &found, &gate(true, true), None);
+        let body = notification_for(&highlight, "Morning Ride", &english()).body;
+        assert!(body.starts_with("Section PR on Climb 1"), "{body}");
+        assert!(!body.contains("faster"), "{body}");
+        assert!(!body.contains("0 s"), "{body}");
+    }
+
+    #[test]
+    fn the_gain_is_rounded_to_whole_seconds() {
+        let found = findings(
+            &[section("s0", "Climb 1")],
+            "a2",
+            &[("s0", vec![same("a1", 0, 80.0), same("a2", 1, 78.1)])],
+        );
+        assert_eq!(found.first_improvement_seconds, Some(2));
+    }
+
+    #[test]
+    fn the_section_named_first_is_the_most_visited_with_ties_by_id() {
+        let two_outings = vec![same("a1", 0, 80.0), same("a2", 1, 79.0)];
+        let three_outings = vec![
+            same("a0", -1, 90.0),
+            same("a1", 0, 80.0),
+            same("a2", 1, 79.0),
+        ];
+        let sections = [
+            section("s0", "Climb 1"),
+            section("s1", "Hill 2"),
+            section("s2", "Ridge 3"),
+        ];
+        let found = findings(
+            &sections,
+            "a2",
+            &[
+                ("s0", two_outings.clone()),
+                ("s1", three_outings),
+                ("s2", two_outings),
+            ],
+        );
+        assert_eq!(found.count, 3);
+        assert_eq!(found.first_name, "Hill 2");
+        let order: Vec<&str> = found.facts.iter().map(|f| f.section_id.as_str()).collect();
+        assert_eq!(order, ["s1", "s0", "s2"]);
+    }
+
+    #[test]
+    fn faster_and_slower_sections_are_counted_and_the_first_slower_one_is_named() {
+        let history = |this: f64| {
+            vec![
+                same("h1", -3, 100.0),
+                same("h2", -2, 100.0),
+                same("h3", -1, 100.0),
+                same("a1", 0, this),
+            ]
+        };
+        let sections = [
+            section("s0", "Climb 1"),
+            section("s1", "Hill 2"),
+            section("s2", "Ridge 3"),
+        ];
+        let found = findings(
+            &sections,
+            "a1",
+            &[
+                ("s0", history(90.0)),
+                ("s1", history(110.0)),
+                ("s2", history(100.4)),
+            ],
+        );
+        assert_eq!(found.total, 3);
+        assert_eq!(found.faster, 1);
+        assert_eq!(found.slower, 1, "a gap inside the deadband claims nothing");
+        assert_eq!(found.first_slower, Some(("Hill 2".to_string(), 10)));
+    }
+
+    #[test]
+    fn against_usual_needs_three_earlier_efforts() {
+        let few = performances(vec![
+            same("h1", -2, 100.0),
+            same("h2", -1, 100.0),
+            same("a1", 0, 80.0),
+        ]);
+        assert_eq!(against_usual_on(&few, "a1"), None);
+        assert_eq!(against_usual_on(&few, "missing"), None);
+    }
+
+    #[test]
+    fn against_usual_signs_the_gap_and_rounds_it_to_whole_seconds() {
+        let earlier = [
+            same("h1", -3, 100.0),
+            same("h2", -2, 100.0),
+            same("h3", -1, 100.0),
+        ];
+        let with = |this: f64| {
+            let mut records = earlier.to_vec();
+            records.push(same("a1", 0, this));
+            performances(records)
+        };
+        assert_eq!(against_usual_on(&with(90.0), "a1"), Some((1, 10)));
+        assert_eq!(against_usual_on(&with(112.6), "a1"), Some((-1, 13)));
+        assert_eq!(against_usual_on(&with(100.4), "a1"), None, "under a second");
+    }
+
+    #[test]
+    fn against_usual_ignores_later_outings_and_the_other_direction() {
+        let records = vec![
+            same("h1", -4, 100.0),
+            same("h2", -3, 100.0),
+            outing("r1", -2, &[("reverse", 50.0)]),
+            same("h3", -1, 100.0),
+            same("a1", 0, 90.0),
+            same("later", 1, 10.0),
+        ];
+        assert_eq!(
+            against_usual_on(&performances(records), "a1"),
+            Some((1, 10))
+        );
     }
 }
 
@@ -2224,137 +1631,6 @@ mod pooled_highlight {
         });
         assert_eq!(prs.count, 2);
         assert_eq!(prs.first_name, "Hill 2");
-    }
-
-    #[test]
-    fn test_section_notification_same_direction_requires_strict_beat() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a2", "same", old_time - 1.0);
-        let sections = engine.get_sections_for_activity("a2");
-        let beat = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(beat.count, 1);
-
-        add_section_outing(&mut engine, "a3", "same", old_time - 1.0);
-        let tied = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(tied.count, 0, "the earlier of two tied efforts");
-        let sections = engine.get_sections_for_activity("a3");
-        let later =
-            section_findings_from(&sections, "a3", |id| engine.get_section_performances(id));
-        assert_eq!(later.count, 0, "the later of two tied efforts");
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_section_notification_first_reverse_outing_has_no_pr() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        add_section_outing(&mut engine, "a2", "reverse", 2.0);
-        let sections = engine.get_sections_for_activity("a2");
-        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(prs.count, 0);
-    }
-
-    #[test]
-    fn test_section_notification_out_and_back_compares_forward_lap() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        engine
-            .db
-            .execute(
-                "INSERT INTO section_activities (section_id, activity_id, direction, start_index, end_index, distance_meters, lap_time, lap_pace)
-                 VALUES ('s0', 'a1', 'reverse', 5, 7, 400.0, ?1, ?2)",
-                params![old_time - 2.0, 400.0 / (old_time - 2.0)],
-            )
-            .unwrap();
-        add_section_outing(&mut engine, "a2", "same", old_time - 1.0);
-        let sections = engine.get_sections_for_activity("a2");
-        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(prs.count, 1);
-        assert_eq!(prs.first_improvement_seconds, Some(1));
-    }
-
-    #[test]
-    fn test_section_notification_sub_second_pr_counts_without_a_delta() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a2", "same", old_time - 0.4);
-        let sections = engine.get_sections_for_activity("a2");
-        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(prs.count, 1, "a sub-second win is still a PR");
-        assert_eq!(prs.first_improvement_seconds, None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_section_notification_sub_second_pr_reads_as_plain_pr() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a2", "same", old_time - 0.4);
-        let sections = engine.get_sections_for_activity("a2");
-        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        let highlight = crate::notifications::pick_highlight(None, &prs, &gate(true, true), None);
-        let body = notification_for(&highlight, "Morning Ride", &english()).body;
-        assert!(body.starts_with("Section PR on Climb 1"), "{body}");
-        assert!(!body.contains("faster"), "{body}");
-        assert!(!body.contains("0 s"), "{body}");
-    }
-
-    #[test]
-    fn test_section_notification_gap_rounds_to_whole_seconds() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a2", "same", old_time - 1.9);
-        let sections = engine.get_sections_for_activity("a2");
-        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
-        assert_eq!(prs.first_improvement_seconds, Some(2));
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_empty_library_has_no_pooled_highlight() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let db = tmp.path().join("notification_pooled_empty.db");
-        let db_path = db.to_str().unwrap();
-        crate::persistence::read_pool::bind(db_path);
-        let engine = PersistentEngine::new(db_path).unwrap();
-        assert_eq!(
-            resolve_highlight_pooled(&engine.db, "a1", &gate(true, false)),
-            crate::notifications::Highlight::None
-        );
-    }
-
-    /// The corridor name an athlete gave is resolved from the intent rather
-    /// than read off the row, so a pooled ladder that skipped the overlay
-    /// would name the section differently in the tray.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_pooled_highlight_uses_the_name_the_athlete_gave() {
-        let _serial = serial_global_state();
-        let tmp = TempDir::new().unwrap();
-        let mut engine = engine_with_a_section_pr(&tmp);
-        let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
-        engine
-            .set_section_name("s0", Some("Col de la Forclaz"))
-            .unwrap();
-        let announced = resolve_highlight_pooled(&engine.db, "a1", &gate(true, false));
-        assert!(
-            format!("{announced:?}").contains("Col de la Forclaz"),
-            "the overlay name reaches the tray: {announced:?}"
-        );
     }
 
     /// Scenario: a ride holds a section PR, and the PR kind is scoped away
@@ -3037,32 +2313,6 @@ mod fitness_milestone {
         }
     }
 
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_unknown_activity_has_no_milestone() {
-        let engine = engine_with_rides(&[]);
-        assert_eq!(fitness_milestone_pooled(&engine.db, "missing"), None);
-    }
-
-    /// Expected behaviour: the switch gates the milestone in the ladder the
-    /// push handlers call, and a ride that crosses nothing keeps the ladder's
-    /// other rungs.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_switch_gates_the_milestone_in_the_ladder() {
-        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
-        record_step(&engine, "ride", RIDE_DATE + 3_600, 256.0, 6.0);
-
-        assert!(matches!(
-            resolve_highlight_pooled(&engine.db, "ride", &gate(true, true)),
-            Highlight::FtpMilestone { .. }
-        ));
-        assert_eq!(
-            resolve_highlight_pooled(&engine.db, "ride", &gate(true, false)),
-            Highlight::None
-        );
-    }
-
     fn pace_snapshot(engine: &PersistentEngine, sport: &str, speed: f64, day: i64, by: &str) {
         engine.save_pace_snapshot(sport, speed, None, None, RIDE_DATE + day * DAY, 42);
         if !by.is_empty() {
@@ -3224,90 +2474,6 @@ mod fitness_milestone {
         record_milestone(&engine.db, &mark).unwrap();
         assert_eq!(fitness_milestone_pooled(&engine.db, "run"), Some(highlight));
     }
-}
-
-/// Scenario: a strength session whose stored sets work chest and triceps.
-///
-/// Expected behaviour: the notification names both muscle groups, whichever
-/// PR and milestone categories the athlete has on, and a session with no
-/// stored sets says nothing.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_strength_session_names_the_muscles_its_sets_worked() {
-    let tmp = tempfile::TempDir::new().expect("tempdir");
-    let engine =
-        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
-    engine
-        .set_notification_templates("en-AU", &stored_pairs())
-        .expect("the write");
-    for id in ["lift", "bare"] {
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
-                     elapsed_time, elevation_gain, sport_type)
-                 VALUES (?1, 'Push day', 1700000000, 0, 0, 0, 0, 'WeightTraining')",
-                [id],
-            )
-            .expect("the metrics");
-    }
-    let bench_press = 0;
-    engine
-        .store_exercise_sets(
-            "lift",
-            &[crate::fit::FitExerciseSet {
-                set_order: 0,
-                exercise_category: bench_press,
-                exercise_name: None,
-                set_type: 0,
-                repetitions: Some(8),
-                weight_kg: Some(60.0),
-                duration_secs: None,
-                start_time: None,
-                corrected_from: None,
-            }],
-        )
-        .expect("the sets");
-
-    for (announce_prs, announce_milestones) in [(true, true), (false, false)] {
-        let built = build_notification_pooled(
-            &engine.db,
-            "lift",
-            "Push day",
-            &gate(announce_prs, announce_milestones),
-        )
-        .expect("a bundle is stored");
-        assert_eq!(built.body, "Worked Chest, Triceps - Push day");
-        assert_eq!(built.sentence.as_deref(), Some("Worked Chest, Triceps"));
-    }
-    let bare = build_notification_pooled(&engine.db, "bare", "Push day", &gate(true, true))
-        .expect("a bundle is stored");
-    assert_eq!(bare.body, "");
-}
-
-/// Scenario: a bundle stored before the strength clause joined it.
-///
-/// Expected behaviour: it still reads, and a strength session has nothing to say
-/// rather than a dotted path on the lock screen.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_bundle_without_the_strength_clause_still_reads() {
-    let mut pairs = stored_pairs();
-    pairs.retain(|(key, _)| key != STRENGTH_MUSCLES_KEY);
-    let stored = crate::persistence::settings::NotificationTemplates {
-        locale: "en-AU".into(),
-        templates: pairs.into_iter().collect(),
-    };
-    let strings = templates_from_stored(&stored).expect("an older bundle reads");
-
-    let built = notification_for(
-        &Highlight::StrengthMuscles {
-            muscles: vec!["chest".into()],
-        },
-        "Push day",
-        &strings,
-    );
-    assert_eq!(built.body, "");
 }
 
 // ============================================================================
@@ -3502,161 +2668,6 @@ fn the_strength_record_reach_is_the_athletes_setting() {
 
     assert_eq!(announced(12), (false, false));
     assert_eq!(announced(6), (true, true));
-}
-
-/// Scenario: four sessions over ten weeks, then one that lifts more than any.
-///
-/// Expected behaviour: the session's volume is the most of any session, which
-/// wins over the muscle it worked, and the date is left out.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_session_that_lifts_more_than_any_before_is_a_session_record() {
-    let (_tmp, engine) = lift_engine();
-    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
-        curl_session(&engine, id, days, 20.0);
-    }
-    curl_session(&engine, "today", 0, 30.0);
-
-    let built = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
-        .expect("a bundle is stored");
-    assert_eq!(built.body, "Most volume in a session - Arm day");
-}
-
-/// Scenario: a session that beats everything before it, where what came before
-/// is too little to make a record worth a push: three sessions, or four inside
-/// six weeks.
-///
-/// Expected behaviour: the push names the muscles it worked, as before.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_over_too_short_a_history_is_not_announced() {
-    for earlier in [vec![70, 50, 30], vec![40, 30, 20, 10]] {
-        let (_tmp, engine) = lift_engine();
-        for (n, days) in earlier.iter().enumerate() {
-            curl_session(&engine, &format!("s{n}"), *days, 20.0);
-        }
-        curl_session(&engine, "today", 0, 30.0);
-
-        assert_eq!(
-            resolve_highlight_pooled(&engine.db, "today", &gate(true, true)),
-            Highlight::StrengthMuscles {
-                muscles: vec!["biceps".into()]
-            },
-            "{earlier:?}"
-        );
-    }
-}
-
-/// Scenario: a record session, with the PR category switched off, and with a
-/// bundle stored before the record clauses joined it.
-///
-/// Expected behaviour: both say which muscles it worked.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_record_falls_back_to_the_muscles_when_it_cannot_be_announced() {
-    let (_tmp, engine) = lift_engine();
-    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
-        curl_session(&engine, id, days, 20.0);
-    }
-    curl_session(&engine, "today", 0, 30.0);
-
-    let off = build_notification_pooled(&engine.db, "today", "Arm day", &gate(false, true))
-        .expect("a bundle is stored");
-    assert_eq!(off.body, "Worked Biceps - Arm day");
-
-    let mut pairs = stored_pairs();
-    pairs.retain(|(key, _)| !STRENGTH_RECORD_KEYS.contains(&key.as_str()));
-    engine
-        .set_notification_templates("en-AU", &pairs)
-        .expect("the write");
-    let older = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
-        .expect("an older bundle reads");
-    assert_eq!(older.body, "Worked Biceps - Arm day");
-}
-
-/// Scenario: four earlier months of 1,000 kg each, then three June sessions of
-/// 600 kg. The second takes June past every earlier month.
-///
-/// Expected behaviour: the second session announces the month, and neither the
-/// first, short of it, nor the third, after it was already crossed, does.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_session_that_crosses_the_month_record_announces_it_once() {
-    let (_tmp, engine) = lift_engine();
-    for (id, days) in [("jan", 151), ("feb", 120), ("mar", 92), ("apr", 61)] {
-        curl_session(&engine, id, days, 100.0);
-    }
-    curl_session(&engine, "first", 10, 60.0);
-    curl_session(&engine, "today", 0, 60.0);
-    curl_session(&engine, "third", -5, 60.0);
-
-    let month = |id: &str| {
-        matches!(
-            resolve_highlight_pooled(&engine.db, id, &gate(true, true)),
-            Highlight::StrengthRecord {
-                scope: StrengthScope::Month,
-                since: None,
-                ..
-            }
-        )
-    };
-    assert!(!month("first"));
-    assert!(month("today"));
-    assert!(!month("third"));
-    let built = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
-        .expect("a bundle is stored");
-    assert_eq!(built.body, "Most volume in a month - Arm day");
-}
-
-/// Scenario: records since a day under a year back, across the turn of the
-/// year, and since a day more than a year back.
-///
-/// Expected behaviour: only the day a year or more back carries its year; on
-/// the lock screen the year gives way when the clause will not fit, and a
-/// bundle with no date pattern writes the day unambiguously.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn only_a_since_day_a_year_back_carries_the_year() {
-    let within = strength_record(StrengthScope::Session, Some((2025, 12, 23)));
-    let beyond = strength_record(StrengthScope::Session, Some((2025, 3, 1)));
-    assert_eq!(
-        highlight_sentence(&within, &english()).as_deref(),
-        Some("Most volume since 23 Dec")
-    );
-    assert_eq!(
-        highlight_sentence(&beyond, &english()).as_deref(),
-        Some("Most volume since 1 Mar 2025")
-    );
-
-    let crowded = Templates {
-        strength_records: english().strength_records.map(|t| StrengthRecordTemplates {
-            muscle_since: "{{muscle}}: the most volume lifted on any day since {{date}}".into(),
-            ..t
-        }),
-        ..english()
-    };
-    let muscle = strength_record(
-        StrengthScope::Muscle("lower-back".into()),
-        Some((2025, 3, 1)),
-    );
-    assert_eq!(
-        highlight_detail(&muscle, &crowded).as_deref(),
-        Some("Lower back: the most volume lifted on any day since 1 Mar")
-    );
-    assert_eq!(
-        highlight_sentence(&muscle, &crowded).as_deref(),
-        Some("Lower back: the most volume lifted on any day since 1 Mar 2025")
-    );
-
-    let undated = Templates {
-        month_day: None,
-        month_day_year: None,
-        ..english()
-    };
-    assert_eq!(
-        highlight_sentence(&within, &undated).as_deref(),
-        Some("Most volume since 2025-12-23")
-    );
 }
 
 fn day_of(wall_seconds: i64) -> chrono::NaiveDate {

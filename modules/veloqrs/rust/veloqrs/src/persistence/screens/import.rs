@@ -62,6 +62,7 @@ fn summarise(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportSummar
         years,
         undated,
         refusals: refusals(conn, run_id)?,
+        wellness_days: run.wellness_days,
     }))
 }
 
@@ -269,6 +270,7 @@ fn result_of(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportResult
         failed: counts.not_activity + counts.unreadable,
         failures,
         skipped: counts.unsupported,
+        wellness_days: run.wellness_days,
     }))
 }
 
@@ -482,7 +484,7 @@ fn entries_page(
     let last = binds.len() + 2;
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT idx, class, path, start_local, start_utc, sport, elapsed_s, distance_m,
-                adds, reason, {STORED_RIDE}, rivals
+                adds, reason, {STORED_RIDE}, rivals, listed_name
          FROM import_entries WHERE run_id = ?1 AND {condition}
          ORDER BY {ENTRY_START} IS NULL, {ENTRY_START} DESC, idx
          LIMIT ?{last} OFFSET ?{}",
@@ -508,14 +510,28 @@ fn entries_page(
                     row.get::<_, Option<String>>(9)?,
                     row.get::<_, Option<String>>(10)?,
                     row.get::<_, Option<String>>(11)?,
+                    row.get::<_, Option<String>>(12)?,
                 ))
             },
         )?
         .collect::<SqlResult<Vec<_>>>()?;
     let held = |id: &str| held_ride(conn, id);
     let mut entries = Vec::with_capacity(rows.len());
-    for (idx, class, path, local, utc, sport, elapsed, distance, adds, reason, activity, rivals) in
-        rows
+    for (
+        idx,
+        class,
+        path,
+        local,
+        utc,
+        sport,
+        elapsed,
+        distance,
+        adds,
+        reason,
+        activity,
+        rivals,
+        listed_name,
+    ) in rows
     {
         let Some(kind) = kind_of(&class) else {
             continue;
@@ -531,7 +547,8 @@ fn entries_page(
         entries.push(FfiImportListedEntry {
             index: u32::try_from(idx.max(0)).unwrap_or(u32::MAX),
             kind,
-            name: path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string(),
+            name: listed_name
+                .unwrap_or_else(|| path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string()),
             path,
             start_local: local.or(utc).map(|at| at as f64),
             sport,

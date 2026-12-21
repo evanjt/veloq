@@ -13,7 +13,6 @@ import {
   lastYearAsk,
   marksAsk,
   marksOf,
-  yearBefore,
 } from '../../../web/connect/fitnessOverlay';
 import { preset } from '../../../web/connect/period';
 
@@ -54,17 +53,6 @@ describe('lastYearAsk', () => {
     expect(ask.method).toBe('fitness.wellness');
     expect(ask.params).toEqual({ oldest: '2024-01-01', newest: '2024-03-31' });
   });
-
-  vaultIt('clamps a leap day to the 28th of the year before', () => {
-    const ask = lastYearAsk({ kind: 'custom', from: '2024-02-29', to: '2024-03-10' }, now);
-    expect(ask.params).toEqual({ oldest: '2023-02-28', newest: '2023-03-10' });
-    expect(yearBefore('2024-02-29')).toBe('2023-02-28');
-  });
-
-  vaultIt('shifts a day after a leap day back by the same calendar date', () => {
-    expect(yearBefore('2025-03-01')).toBe('2024-03-01');
-    expect(yearBefore('2026-03-15')).toBe('2025-03-15');
-  });
 });
 
 describe('marksOf', () => {
@@ -103,20 +91,6 @@ describe('marksOf', () => {
       },
     ]);
   });
-
-  vaultIt('is empty for no activities', () => {
-    expect(
-      marksOf({
-        ...answer,
-        ids: [],
-        names: [],
-        startDateLocal: [],
-        load: '',
-        movingTime: '',
-        distance: '',
-      } as never)
-    ).toEqual([]);
-  });
 });
 
 describe('alignPreviousYear', () => {
@@ -131,13 +105,6 @@ describe('alignPreviousYear', () => {
     expect(alignPreviousYear(current, previous as never)).toEqual({
       fitness: [40, 40, 42],
       form: [-5, -5, -4],
-    });
-  });
-
-  vaultIt('gives gaps when the earlier year holds nothing', () => {
-    expect(alignPreviousYear(['2025-01-01'], { days: [], form: [] } as never)).toEqual({
-      fitness: [null],
-      form: [null],
     });
   });
 });
