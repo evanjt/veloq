@@ -46,6 +46,12 @@ EOF
     ;;
 esac
 
+# A push of main runs the checks GitHub runs on it first, and a red one refuses the push.
+# A squash rewrites main in place and the push that follows it passes through here.
+./scripts/check-push-gate.sh <<EOF || exit 1
+$refs
+EOF
+
 # Check if we're pushing a tag (version release)
 # Tags look like: refs/tags/v0.0.5
 while read local_ref local_sha remote_ref remote_sha

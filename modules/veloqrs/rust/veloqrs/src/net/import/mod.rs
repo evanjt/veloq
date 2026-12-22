@@ -1000,10 +1000,11 @@ fn end_run(install: u64, run_id: i64, ended: &Result<Progress, Box<(Halt, Progre
         },
     };
     let written = write(install, |e| {
-        import_runs::end_run(&e.db, run_id, state, reason.as_deref(), now())?;
-        let started_at = import_runs::run(&e.db, run_id)?.map(|run| run.started_at * 1000);
-        record_import_run(&e.db, ended, started_at);
-        Ok::<(), rusqlite::Error>(())
+        let tx = crate::persistence::WriteTxn::begin(&e.db)?;
+        import_runs::end_run(&tx, run_id, state, reason.as_deref(), now())?;
+        let started_at = import_runs::run(&tx, run_id)?.map(|run| run.started_at * 1000);
+        record_import_run(&tx, ended, started_at);
+        tx.commit()
     });
     if let Some(Err(e)) = written {
         log::warn!("veloqrs: [import] the run's end was not written: {e}");

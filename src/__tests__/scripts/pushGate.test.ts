@@ -19,7 +19,7 @@ function write(root: string, path: string, text: string): void {
 function fixture(source: string): string {
   const root = mkdtempSync(join(tmpdir(), 'push-gate-'));
   roots.push(root);
-  for (const name of ['push-gate.sh', 'format-tree.sh', 'format-scope.sh']) {
+  for (const name of ['push-gate.sh', 'check-push-gate.sh', 'format-tree.sh', 'format-scope.sh']) {
     cpSync(join(ROOT, 'scripts', name), join(root, 'scripts', name));
   }
   cpSync(join(ROOT, '.prettierrc'), join(root, '.prettierrc'));
@@ -80,5 +80,42 @@ describe('push gate', () => {
     expect(run.status).toBe(1);
     expect(run.stdout).toContain('push-gate: two');
     expect(run.stderr).toContain('red: one three');
+  });
+
+  describe('pre-push entry', () => {
+    const zero = '0'.repeat(40);
+    const sha = 'a'.repeat(40);
+
+    function prePush(root: string, refs: string) {
+      write(root, 'steps.txt', 'format\t.\tnpm run format:check\n');
+      return spawnSync('sh', [join(root, 'scripts/check-push-gate.sh')], {
+        cwd: root,
+        encoding: 'utf8',
+        input: refs,
+        env: { ...gitFreeEnv(), VELOQ_PUSH_GATE_STEPS: join(root, 'steps.txt') },
+      });
+    }
+
+    it('refuses a push of main from an unformatted tree and names the failed step', () => {
+      const root = fixture('export const   messy   =   "b"\n');
+      const run = prePush(root, `refs/heads/main ${sha} refs/heads/main ${zero}\n`);
+      expect(run.status).toBe(1);
+      expect(run.stdout + run.stderr).toContain('push-gate: red: format');
+    });
+
+    it('lets a push of main from a formatted tree through', () => {
+      const root = fixture("export const messy = 'b';\n");
+      const run = prePush(root, `refs/heads/main ${sha} refs/heads/main ${zero}\n`);
+      expect(run.status).toBe(0);
+    });
+
+    it('runs nothing for another branch, a tag or a delete', () => {
+      const root = fixture('export const   messy   =   "b"\n');
+      const refs =
+        `refs/heads/topic ${sha} refs/heads/topic ${zero}\n` +
+        `refs/tags/v1 ${sha} refs/tags/v1 ${zero}\n` +
+        `(delete) ${zero} refs/heads/main ${sha}\n`;
+      expect(prePush(root, refs).status).toBe(0);
+    });
   });
 });
