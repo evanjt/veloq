@@ -18,8 +18,15 @@ use std::time::Instant;
 
 use super::{TileFetchError, TileFetcher, TileStore, notfound, throttle};
 use crate::heatmap::raster::tiles_for_bounds;
+use crate::persistence::read_pool::with_read_conn;
+use crate::persistence::settings::setting_from;
 use crate::poison::Recover;
+use crate::remote::preferences::{FfiLinkMapPreferences, MAP_PREFERENCES_KEY, decode_maps};
+use serde_json::Value;
 use tracematch::Bounds;
+
+/// The setting the offline budget and the keep-areas switch share.
+const TILE_CACHE_KEY: &str = "veloq-tile-cache";
 
 /// The zooms the ground pre-seed covers.
 ///
@@ -377,6 +384,64 @@ fn ground_sources() -> Vec<PreseedSource> {
         .collect()
 }
 
+/// Which background passes the athlete's choices allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BackgroundPasses {
+    pub ground: bool,
+    pub terrain: bool,
+}
+
+/// The athlete's choices, answered the same way to every pass.
+///
+/// The switch is on until it is turned off, so an install that never saw it
+/// keeps its offline maps. The terrain pass also waits while 3D terrain is off
+/// for every activity type, since its tiles would be fetched for no view.
+pub(crate) fn allowed_passes(
+    tile_cache: Option<&str>,
+    maps: &FfiLinkMapPreferences,
+) -> BackgroundPasses {
+    let keep = keep_areas_on(tile_cache);
+    BackgroundPasses {
+        ground: keep,
+        terrain: keep && terrain_in_use(maps),
+    }
+}
+
+fn keep_areas_on(tile_cache: Option<&str>) -> bool {
+    let Some(Value::Object(map)) = tile_cache.and_then(|text| serde_json::from_str(text).ok())
+    else {
+        return true;
+    };
+    map.get("keepAreas")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
+/// Whether 3D terrain is on for the default or for any activity type.
+fn terrain_in_use(maps: &FfiLinkMapPreferences) -> bool {
+    maps.terrain_mode != "off"
+        || maps.sports.iter().any(|sport| {
+            sport
+                .terrain_mode
+                .as_deref()
+                .is_some_and(|mode| mode != "off")
+        })
+}
+
+/// The choices read on the calling pass's own thread. A read that fails allows
+/// nothing, and the next trigger asks again.
+fn read_allowance() -> Option<BackgroundPasses> {
+    with_read_conn(|conn| {
+        let tile_cache = setting_from(conn, TILE_CACHE_KEY).ok()?;
+        let maps = setting_from(conn, MAP_PREFERENCES_KEY).ok()?;
+        Some(allowed_passes(
+            tile_cache.as_deref(),
+            &decode_maps(maps.as_deref()),
+        ))
+    })
+    .flatten()
+}
+
 /// Whether a pass is running. One at a time: two would fetch the same tiles
 /// twice and race each other onto one sidecar.
 static GROUND_PASS: PassSlot = PassSlot::new();
@@ -462,6 +527,14 @@ pub fn seed_terrain_background(centres: Vec<(f64, f64)>) {
     }
     crate::threads::spawn_named("veloq-dem-seed", move || {
         let _running = TerrainRunningGuard;
+        let Some(allowed) = read_allowance() else {
+            log::warn!("[basemap] DEM pre-seed could not read the map settings, so it waits");
+            return;
+        };
+        if !allowed.terrain {
+            log::info!("[basemap] DEM pre-seed is off: 3D terrain or keeping areas is off");
+            return;
+        }
         let Some(store) = super::store() else { return };
         let Some(pool_budget) = store.budget() else {
             return;
@@ -544,6 +617,14 @@ pub fn start_ground_preseed() {
 
 /// One ground pass: plan from the activity bounds, fetch, pin.
 fn run_ground_pass() {
+    let Some(allowed) = read_allowance() else {
+        log::warn!("[basemap] pre-seed could not read the map settings, so it waits");
+        return;
+    };
+    if !allowed.ground {
+        log::info!("[basemap] Ground pre-seed is off: the athlete has stopped keeping map areas");
+        return;
+    }
     let Some(store) = super::store() else { return };
     let started_at = crate::persistence::attempts::now_ms();
     let install = crate::persistence::engine_install();
@@ -648,6 +729,40 @@ pub(crate) fn record_ground_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::preferences::decode_maps;
+
+    #[test]
+    fn the_athletes_switch_and_3d_terrain_decide_which_background_passes_run() {
+        let smart = decode_maps(None);
+        let terrain_off = decode_maps(Some(r#"{"defaultStyle":"light","terrain3DMode":"off"}"#));
+        let one_ride_on = decode_maps(Some(
+            r#"{"defaultStyle":"light","terrain3DMode":"off","terrain3DModeByType":{"Ride":"always"}}"#,
+        ));
+        let both = BackgroundPasses {
+            ground: true,
+            terrain: true,
+        };
+        let ground_only = BackgroundPasses {
+            ground: true,
+            terrain: false,
+        };
+        let neither = BackgroundPasses {
+            ground: false,
+            terrain: false,
+        };
+        let cases = [
+            (None, &smart, both),
+            (Some(r#"{"budgetMb":500}"#), &smart, both),
+            (Some(r#"{"keepAreas":true}"#), &terrain_off, ground_only),
+            (Some(r#"{"keepAreas":true}"#), &one_ride_on, both),
+            (Some(r#"{"keepAreas":false}"#), &smart, neither),
+            (Some(r#"{"keepAreas":false}"#), &one_ride_on, neither),
+            (Some("not json"), &terrain_off, ground_only),
+        ];
+        for (tile_cache, maps, expected) in cases {
+            assert_eq!(allowed_passes(tile_cache, maps), expected, "{tile_cache:?}");
+        }
+    }
 
     #[test]
     fn a_trigger_during_a_pass_is_run_once_after_it_not_dropped() {

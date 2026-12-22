@@ -425,6 +425,7 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
               open
               onClose={() => setPaletteOpen(false)}
               navigate={go}
+              recents={session.recents}
               route={route}
               actions={paletteActions}
             />

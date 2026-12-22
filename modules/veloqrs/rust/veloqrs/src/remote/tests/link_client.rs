@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use veloq_link::client::Error;
 use veloq_link::endpoints::Endpoints;
-use veloq_link::pairing::direct_credentials;
+use veloq_link::pairing::{direct_credentials_answered, utc_day};
 use veloq_link_client::flow::{Settings, pair, read_library, reconnect, reconnect_kept};
 use veloq_link_client::relay::Relay;
 use veloq_link_client::saved::Saved;
@@ -159,10 +159,14 @@ impl DirectLinks for Phone {
             .lock()
             .unwrap()
             .iter()
-            .map(|client| DirectLink {
-                client: client.clone(),
-                credentials: direct_credentials(&secret, client, &phone),
-                presented: None,
+            .flat_map(|client| {
+                direct_credentials_answered(&secret, client, &phone, utc_day(now_utc())).map(
+                    |credentials| DirectLink {
+                        client: client.clone(),
+                        credentials,
+                        presented: None,
+                    },
+                )
             })
             .chain(pending)
             .collect()
@@ -239,6 +243,7 @@ fn settings() -> Settings {
         version: "test".into(),
         phone_address: None,
         discover_wait: Duration::ZERO,
+        lookup: |_, _| Vec::new(),
         direct_only: false,
         direct_wait: Duration::from_secs(3),
         endpoints: Endpoints::default(),
@@ -463,6 +468,105 @@ fn a_dead_kept_address_and_a_phone_found_by_browse_connect_with_no_relay_call() 
     assert_eq!(down.calls, 0);
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     assert_eq!(saved.phone_addresses, [listener.address(), dead]);
+    listener.close(DisconnectReason::Disconnected);
+}
+
+thread_local! {
+    /// What the name lookup of the running test was asked, and what it answers.
+    static LOOKED_UP: std::cell::RefCell<(Vec<String>, Vec<SocketAddr>)> = const {
+        std::cell::RefCell::new((Vec::new(), Vec::new()))
+    };
+}
+
+fn lookup_answering(address: SocketAddr) -> fn(&[String], Duration) -> Vec<SocketAddr> {
+    LOOKED_UP.with(|held| *held.borrow_mut() = (Vec::new(), vec![address]));
+    |names, _| {
+        LOOKED_UP.with(|held| {
+            let mut held = held.borrow_mut();
+            held.0.extend_from_slice(names);
+            held.1.clone()
+        })
+    }
+}
+
+fn asked_names() -> Vec<String> {
+    LOOKED_UP.with(|held| held.borrow().0.clone())
+}
+
+/// Scenario: the kept address is dead, nothing announces the phone, and the
+/// phone answers the private name of the day on the network.
+/// Expected behaviour: the connection opens at the answering address with no
+/// relay call, and the names asked are the three days the phone answers.
+#[test]
+fn a_dead_kept_address_and_a_phone_answering_the_days_name_connect_with_no_relay_call() {
+    let (phone, mut relay, mut saved) = paired();
+    relay
+        .peers
+        .drain(..)
+        .for_each(|p| p.stop(DisconnectReason::Disconnected));
+    let listener = listener_for(&phone, &relay, &saved);
+    let silent = std::net::UdpSocket::bind(loopback().to_string() + ":0").unwrap();
+    let dead = silent.local_addr().unwrap();
+    saved.phone_addresses = vec![dead];
+    let mut down = Down { calls: 0 };
+    let named = Settings {
+        lookup: lookup_answering(listener.address()),
+        direct_only: true,
+        ..looking()
+    };
+
+    let (_, hello) = reconnect_kept(&mut down, &named, &mut saved, &mut |_| Vec::new())
+        .expect("the phone answers its name");
+
+    assert_eq!(down.calls, 0);
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(saved.phone_addresses, [listener.address(), dead]);
+    assert_eq!(
+        asked_names(),
+        veloq_link::pairing::link_hosts(
+            &saved.secret,
+            &saved.identity.fingerprint(),
+            &saved.phone,
+            utc_day(now_utc())
+        )
+    );
+    listener.close(DisconnectReason::Disconnected);
+}
+
+/// Scenario: a first pairing is given no address, under direct only, and the
+/// phone answers the pairing name once the code is scanned.
+/// Expected behaviour: the pairing completes over the listener with no relay
+/// call, after asking for the pairing name of the invitation.
+#[test]
+fn a_first_pairing_with_no_address_finds_the_phone_by_the_pairing_name() {
+    let phone = Phone::new();
+    let listener = Listener::open_on_ports(
+        loopback(),
+        [0],
+        certificate(),
+        phone.clone(),
+        phone.clone(),
+        Duration::from_secs(15),
+    )
+    .expect("the listener binds");
+    let mut down = Down { calls: 0 };
+    let named = Settings {
+        lookup: lookup_answering(listener.address()),
+        direct_only: true,
+        ..looking()
+    };
+    let mut shown = String::new();
+
+    let (saved, _connection, hello) = pair(&mut down, &named, now_utc(), |qr| {
+        shown = qr.to_owned();
+        phone.scan(qr)
+    })
+    .expect("the client pairs over the listener it found");
+
+    assert_eq!(down.calls, 0);
+    assert!(hello.methods.iter().any(|name| name == "feed.page"));
+    assert_eq!(asked_names().len(), 1);
+    assert!(!shown.is_empty() && !saved.phone.is_empty());
     listener.close(DisconnectReason::Disconnected);
 }
 

@@ -37,11 +37,11 @@ zip = { workspace = true }
 # The stream decoders the walk opens beside gzip, each pure Rust: bzip2 on its
 # Rust backend, xz and LZMA, Zstandard, and 7z archives.
 bzip2 = "0.6"
-lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "xz"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "xz"] }
 ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"] }
-sevenz-rust2 = { version = "=0.24.0", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
+sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"] }
 
 [dev-dependencies]
 crc32fast = "1"
-lzma-rust2 = { version = "0.22", features = ["encoder"] }
-sevenz-rust2 = { version = "=0.24.0", default-features = false, features = ["compress"] }
+lzma-rust2 = { version = "0.26", features = ["encoder"] }
+sevenz-rust2 = { version = "=0.28.0", default-features = false, features = ["compress"] }

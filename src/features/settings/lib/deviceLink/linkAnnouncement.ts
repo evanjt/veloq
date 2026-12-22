@@ -1,5 +1,5 @@
 import type { FfiLinkAnnouncement } from 'veloqrs';
-import type { AnnouncedService } from '@/shared/native/serviceAnnouncer';
+import type { AnnouncedName, AnnouncedService } from '@/shared/native/serviceAnnouncer';
 
 interface AnnouncementEngine {
   /** The service the engine announces, none while the direct listener is closed. */
@@ -9,6 +9,7 @@ interface AnnouncementEngine {
 interface Announcer {
   advertise(service: AnnouncedService): void;
   stop(): void;
+  syncNames(names: AnnouncedName[]): void;
 }
 
 interface LinkAnnouncement {
@@ -41,16 +42,25 @@ export function createLinkAnnouncement({
   announcer: Announcer;
 }): LinkAnnouncement {
   let current: string | null = null;
+  let currentNames = '[]';
   return {
     sync(wanted) {
       let service: AnnouncedService | null = null;
+      let names: AnnouncedName[] = [];
       if (wanted) {
         try {
           const announced = engine.directAnnouncement();
           service = announced ? serviceOf(announced) : null;
+          names = announced ? announced.names.map(({ name, address }) => ({ name, address })) : [];
         } catch {
           service = null;
+          names = [];
         }
+      }
+      const namesKey = JSON.stringify(names);
+      if (namesKey !== currentNames) {
+        currentNames = namesKey;
+        announcer.syncNames(names);
       }
       const key = service === null ? null : JSON.stringify(service);
       if (key === current) return;

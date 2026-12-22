@@ -32,7 +32,7 @@ pub enum Error {
     BadTerminatedSubStreamsInfo,
     /// Bad terminated header.
     BadTerminatedHeader(u8),
-    /// External compression method not supported.
+    /// Header data stored in an additional stream is not supported.
     ExternalUnsupported,
     /// Unsupported compression method.
     UnsupportedCompressionMethod(String),
@@ -51,11 +51,25 @@ pub enum Error {
     MaybeBadPassword(std::io::Error),
     /// File not found.
     FileNotFound,
+    /// The archive declares more entries than the extraction limit allows.
+    EntryLimitExceeded {
+        /// Maximum allowed number of entries.
+        max: usize,
+        /// Number of entries, blocks or streams the archive declares.
+        actual: usize,
+    },
+    /// The archive declares a larger total size than the extraction limit allows.
+    TotalSizeLimitExceeded {
+        /// Maximum allowed total size in bytes.
+        max: u64,
+        /// Total size in bytes the archive declares, saturated at `u64::MAX`.
+        actual: u64,
+    },
 }
 
 impl From<std::io::Error> for Error {
     fn from(value: std::io::Error) -> Self {
-        Self::io_msg(value, "")
+        Self::limit_error(&value).unwrap_or_else(|| Self::io_msg(value, ""))
     }
 }
 
@@ -75,7 +89,22 @@ impl Error {
         Self::Io(e, msg.into())
     }
 
+    /// Returns the memory limit error or unsupported input error a decoder reports through
+    /// `e`.
+    fn limit_error(e: &std::io::Error) -> Option<Self> {
+        match e.get_ref()?.downcast_ref::<Self>()? {
+            &Self::MaxMemLimited { max_kb, actaul_kb } => {
+                Some(Self::MaxMemLimited { max_kb, actaul_kb })
+            }
+            Self::Unsupported(message) => Some(Self::Unsupported(message.clone())),
+            _ => None,
+        }
+    }
+
     pub(crate) fn bad_password(e: std::io::Error, encryped: bool) -> Self {
+        if let Some(error) = Self::limit_error(&e) {
+            return error;
+        }
         if encryped {
             Self::MaybeBadPassword(e)
         } else {

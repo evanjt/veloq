@@ -39,32 +39,67 @@ export function isFetchTimeout(error: unknown): error is FetchTimeoutError {
 type Send = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
- * `fetch`, abandoned at `ms` with a `FetchTimeoutError`.
+ * `fetch`, abandoned at `ms` with a `FetchTimeoutError`. The ceiling ends when the
+ * headers arrive, so the body is read by the caller with no ceiling. Use
+ * `readWithDeadline` for a body the caller reads.
  *
  * Built on `AbortController` rather than `AbortSignal.timeout`, which not every
  * Hermes build carries, and the timer is cleared on every path so a resolved
  * request leaves nothing pending. A signal the caller passes still aborts the
  * request, and that abort is theirs rather than a timeout.
  */
-export async function fetchWithDeadline(
+export function fetchWithDeadline(
   url: string,
   init: RequestInit = {},
   ms: number = NET_DEADLINE_MS.interactive,
   send: Send = fetch
 ): Promise<Response> {
+  return readWithDeadline(url, init, ms, async (response) => response, send);
+}
+
+/**
+ * `fetch`, and `read` of its response, both abandoned at `ms` with a
+ * `FetchTimeoutError`. The ceiling covers the body as well as the headers.
+ *
+ * `fetch` resolves when the headers arrive, so a body that stops after them
+ * would otherwise be read with no ceiling at all. The timer races the read and
+ * also aborts the request. The race is needed because an aborted read need not
+ * reject: on Android a cancelled `text()` resolves with the bytes that arrived,
+ * so the timer decides the outcome.
+ */
+export async function readWithDeadline<T>(
+  url: string,
+  init: RequestInit,
+  ms: number,
+  read: (response: Response) => Promise<T>,
+  send: Send = fetch
+): Promise<T> {
   const controller = new AbortController();
   const callerSignal = init.signal;
   const abortForCaller = () => controller.abort();
   callerSignal?.addEventListener('abort', abortForCaller);
 
   let timedOut = false;
+  let expire: (error: Error) => void = () => {};
+  const expired = new Promise<never>((_resolve, reject) => {
+    expire = reject;
+  });
+  expired.catch(() => {});
+
+  // The rejection is raised before the abort, so the timeout is the outcome
+  // whatever the aborted request settles with.
   const timer = setTimeout(() => {
     timedOut = true;
+    expire(new FetchTimeoutError(ms));
     controller.abort();
   }, ms);
 
   try {
-    return await send(url, { ...init, signal: controller.signal });
+    const response = await Promise.race([
+      send(url, { ...init, signal: controller.signal }),
+      expired,
+    ]);
+    return await Promise.race([read(response), expired]);
   } catch (error) {
     throw timedOut ? new FetchTimeoutError(ms) : error;
   } finally {

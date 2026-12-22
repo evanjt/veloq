@@ -148,6 +148,7 @@ widget-captures/
 # Tracked Markdown the repository ships, named at the root so nothing else is un-ignored.
 !/README.md
 !/CHANGELOG.md
+!/SECURITY.md
 !/THIRD_PARTY_LICENSES.md
 !/oauth-proxy/README.md
 !/.maestro/README.md

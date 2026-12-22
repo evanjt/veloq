@@ -853,6 +853,21 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
     )
     .unwrap();
     super::saved_views::save(&engine.db, "Lake rides", "#/routes?sport=Ride", now).unwrap();
+    super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::Add {
+            draft: super::week_plan::WeekPlanDraft {
+                week: "2026-01-05".into(),
+                day: Some("2026-01-07".into()),
+                sport: "Run".into(),
+                text: "Lakeside intervals".into(),
+                saved_workout_id: None,
+                copied_from_activity_id: None,
+            },
+        },
+        now,
+    )
+    .unwrap();
     super::strength::equipment::replace(
         &engine.db,
         &crate::strength::loading::EquipmentSetup::from_entered(

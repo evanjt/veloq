@@ -15,6 +15,7 @@ export {
 export { setBackfillCapLifted, downloadEveryOriginalNow } from './lib/backfillCap';
 export { useNotificationPreferences } from './stores/NotificationPreferencesStore';
 export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
+export { HeldKeyCard } from './components/HeldKeyWaiting';
 export { RestoreOfferCard } from './components/RestoreOfferCard';
 export { RestoredPacksCard } from './hooks/useRestoredPacks';
 export type { RecoveryKeySheetInput } from './lib/backup/recoveryKeySheet';

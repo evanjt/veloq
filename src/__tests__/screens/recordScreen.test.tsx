@@ -25,7 +25,7 @@ import {
   releaseSensors,
   requestBlePermissions,
 } from '@/features/sensors/lib/sensorManager';
-import { type FfiPlannedEvent } from 'veloqrs';
+import { type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import { plannedEvent } from '../__shared__/plannedEvent';
 import RecordingScreen from '@/app/recording/[type]';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
@@ -78,6 +78,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         getSetting: (key: string) => (key === '__library_id' ? 'lib-9' : undefined),
         getPlannedEvents: () => mockEvents,
+        getWeekPlan: () => mockLines,
         getNearbyPlaces: () => [],
         getRecordScreenData: () => undefined,
         getLiveFocusState: () => mockStrengthFocus,
@@ -341,6 +342,7 @@ type Listener = (payload?: unknown) => void;
 const mockListeners: Record<string, Listener[]> = {};
 
 let mockEvents: FfiPlannedEvent[] = [];
+let mockLines: FfiWeekPlanLine[] = [];
 
 const mockOpenedSheets: { route: string; input: unknown; settle: (result: unknown) => void }[] = [];
 
@@ -423,6 +425,7 @@ describe('recordEntryScreen', () => {
     mockOpenedSheets.length = 0;
     for (const key of Object.keys(mockListeners)) delete mockListeners[key];
     mockEvents = [];
+    mockLines = [];
     useRecordingStore.getState().reset();
     useRecordingPreferences.setState({
       isLoaded: true,
@@ -549,6 +552,47 @@ describe('recordEntryScreen', () => {
 
       await fireEvent.press(screen.getByTestId('record-start'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Ride?from=entry');
+    });
+  });
+
+  describe("the athlete's own lines", () => {
+    const weekLine = (patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine =>
+      ({
+        id: 'line-1',
+        week: '2026-01-05',
+        day: null,
+        sport: 'Run',
+        text: 'Easy run',
+        position: 0,
+        createdAt: 0,
+        updatedAt: 0,
+        ...patch,
+      }) as FfiWeekPlanLine;
+
+    it('starts a line with its key and no paired event', async () => {
+      mockLines = [weekLine({})];
+      await render(<RecordScreen />);
+
+      await fireEvent.press(screen.getByTestId('record-line-start-line-1'));
+      expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&lineId=line-1');
+    });
+
+    it('lists a source workout beside a line, each starting by its own key', async () => {
+      mockEvents = [planned];
+      mockLines = [weekLine({})];
+      await render(<RecordScreen />);
+
+      expect(screen.getByTestId('record-event-77')).toBeTruthy();
+      expect(screen.getByTestId('record-line-line-1')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('record-event-start-77'));
+      expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&pairedEventId=77');
+    });
+
+    it('does not offer a line already recorded from', async () => {
+      mockLines = [weekLine({ recordedActivityId: 'i1' })];
+      await render(<RecordScreen />);
+
+      expect(screen.queryByTestId('record-line-line-1')).toBeNull();
     });
   });
 

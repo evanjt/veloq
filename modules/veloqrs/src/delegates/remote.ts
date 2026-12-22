@@ -235,6 +235,27 @@ export function setDeviceName(host: DelegateHost, name: string): void {
   host.timed('setDeviceName', () => host.engine.remote().setDeviceName(name));
 }
 
+/**
+ * Hand the engine the 32-byte secret the platform keeps for this device, which
+ * seals the phone's private key. True when the engine took it.
+ */
+export function setDeviceSecret(host: DelegateHost, secret: ArrayBuffer): boolean {
+  if (!host.ready) return false;
+  host.timed('setDeviceSecret', () => host.engine.remote().setDeviceSecret(secret));
+  return true;
+}
+
+/**
+ * The platform held no secret and made a new one: the identity sealed under the
+ * old one goes with the links made under it. Call it only on a definite answer
+ * of no such key. True when the engine took it.
+ */
+export function replaceDeviceSecret(host: DelegateHost, secret: ArrayBuffer): boolean {
+  if (!host.ready) return false;
+  host.timed('replaceDeviceSecret', () => host.engine.remote().replaceDeviceSecret(secret));
+  return true;
+}
+
 /** Who is connected now, name and kind. */
 export function connectedClients(host: DelegateHost): FfiConnectedClient[] {
   if (!host.ready) return [];
@@ -272,6 +293,15 @@ export function confirmPairingGranting(
   return host.timed('confirmPairingGranting', () =>
     host.engine.remote().confirmPairingGranting(accept, granted)
   );
+}
+
+/**
+ * Accept the waiting client for one sitting, granting only the asked rights in
+ * `granted`. True when one was linked.
+ */
+export function confirmPairingOnce(host: DelegateHost, granted: string[]): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('confirmPairingOnce', () => host.engine.remote().confirmPairingOnce(granted));
 }
 
 /** Close the open pairing. */

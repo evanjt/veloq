@@ -40,6 +40,7 @@ export function StrengthReview({
   finishedAt,
   activityType,
   pairedEventId,
+  lineId,
   onBack,
 }: {
   session: FfiLiveStrengthSession;
@@ -47,6 +48,7 @@ export function StrengthReview({
   finishedAt: number;
   activityType: ActivityType;
   pairedEventId: number | undefined;
+  lineId?: string | undefined;
   onBack: () => void;
 }) {
   const { t } = useTranslation();
@@ -104,6 +106,7 @@ export function StrengthReview({
       <ManualEntry
         activityType={activityType}
         pairedEventId={pairedEventId}
+        lineId={lineId}
         prefill={prefill}
         rpe={rpe}
         unsaved

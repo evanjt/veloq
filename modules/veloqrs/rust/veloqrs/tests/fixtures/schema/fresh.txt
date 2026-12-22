@@ -455,6 +455,11 @@ table library_sources
   column removed_at type=INTEGER notnull=0 default=<none> pk=0
   column scheme type=TEXT notnull=0 default=<none> pk=0
   index auto(kind) unique=1 origin=pk partial=0 cols=[kind]
+table lift_pairs
+  column parted_at type=INTEGER notnull=0 default=<none> pk=0
+  column partner_sets type=BLOB notnull=0 default=<none> pk=0
+  column recording_id type=TEXT notnull=0 default=<none> pk=1
+  index auto(recording_id) unique=1 origin=pk partial=0 cols=[recording_id]
 table link_clock
   column epoch type=TEXT notnull=1 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
@@ -657,11 +662,28 @@ table remote_writes
   column at type=INTEGER notnull=1 default=<none> pk=0
   column device_id type=INTEGER notnull=1 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
+  column kept type=INTEGER notnull=1 default=0 pk=0
   column method type=TEXT notnull=1 default=<none> pk=0
   column summary type=TEXT notnull=1 default=<none> pk=0
   column target_id type=TEXT notnull=1 default=<none> pk=0
   index idx_remote_writes_device unique=0 origin=c partial=0 cols=[device_id,id]
   fk device_id -> linked_devices.id on_update=NO ACTION on_delete=CASCADE
+table removed_link_writes
+  column at type=INTEGER notnull=1 default=<none> pk=0
+  column id type=INTEGER notnull=0 default=<none> pk=1
+  column method type=TEXT notnull=1 default=<none> pk=0
+  column removed_id type=INTEGER notnull=1 default=<none> pk=0
+  column summary type=TEXT notnull=1 default=<none> pk=0
+  column target_id type=TEXT notnull=1 default=<none> pk=0
+  index idx_removed_link_writes_removed unique=0 origin=c partial=0 cols=[removed_id,id]
+  fk removed_id -> removed_links.id on_update=NO ACTION on_delete=CASCADE
+table removed_links
+  column id type=INTEGER notnull=0 default=<none> pk=1
+  column kind type=TEXT notnull=1 default=<none> pk=0
+  column linked_at type=INTEGER notnull=1 default=<none> pk=0
+  column name type=TEXT notnull=1 default=<none> pk=0
+  column removed_at type=INTEGER notnull=1 default=<none> pk=0
+  column removed_by type=TEXT notnull=1 default=<none> pk=0
 table retired_ground_lines
   column fingerprint type=INTEGER notnull=1 default=<none> pk=0
   column section_id type=TEXT notnull=1 default=<none> pk=1
@@ -681,6 +703,7 @@ table ride_identity
   column sport type=TEXT notnull=0 default=<none> pk=0
   column start_local type=INTEGER notnull=1 default=<none> pk=0
   column start_utc type=INTEGER notnull=0 default=<none> pk=0
+  column watch_session_id type=TEXT notnull=0 default=<none> pk=0
   index idx_ride_identity_device unique=0 origin=c partial=1 cols=[device_serial,created_unix]
   index idx_ride_identity_start unique=0 origin=c partial=0 cols=[start_local]
   index idx_ride_identity_start_utc unique=0 origin=c partial=1 cols=[start_utc]
@@ -1108,6 +1131,21 @@ table time_streams
   column times type=BLOB notnull=1 default=<none> pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
   fk activity_id -> activities.id on_update=NO ACTION on_delete=CASCADE
+table week_plan_lines
+  column copied_from_activity_id type=TEXT notnull=0 default=<none> pk=0
+  column created_at type=INTEGER notnull=1 default=0 pk=0
+  column day type=TEXT notnull=0 default=<none> pk=0
+  column id type=TEXT notnull=0 default=<none> pk=1
+  column position type=INTEGER notnull=1 default=<none> pk=0
+  column recorded_activity_id type=TEXT notnull=0 default=<none> pk=0
+  column saved_workout_id type=TEXT notnull=0 default=<none> pk=0
+  column sport type=TEXT notnull=1 default=<none> pk=0
+  column text type=TEXT notnull=1 default='' pk=0
+  column updated_at type=INTEGER notnull=1 default=0 pk=0
+  column week_start type=TEXT notnull=1 default=<none> pk=0
+  index idx_week_plan_lines_day unique=0 origin=c partial=1 cols=[day]
+  index idx_week_plan_lines_week unique=0 origin=c partial=0 cols=[week_start,position]
+  index auto(id) unique=1 origin=pk partial=0 cols=[id]
 table wellness
   column atl type=REAL notnull=0 default=<none> pk=0
   column body_fat type=REAL notnull=0 default=<none> pk=0
@@ -1229,6 +1267,7 @@ index idx_push_runs_ts :: CREATE INDEX idx_push_runs_ts ON push_runs(ts DESC, id
 index idx_recordings_athlete_id :: CREATE INDEX idx_recordings_athlete_id ON recordings(athlete_id)
 index idx_recordings_created_at :: CREATE INDEX idx_recordings_created_at ON recordings(created_at DESC)
 index idx_remote_writes_device :: CREATE INDEX idx_remote_writes_device ON remote_writes(device_id, id)
+index idx_removed_link_writes_removed :: CREATE INDEX idx_removed_link_writes_removed ON removed_link_writes(removed_id, id)
 index idx_retired_ground_pairs_current :: CREATE INDEX idx_retired_ground_pairs_current ON retired_ground_pairs(current_id)
 index idx_ride_identity_device :: CREATE INDEX idx_ride_identity_device ON ride_identity(device_serial, created_unix) WHERE device_serial IS NOT NULL
 index idx_ride_identity_start :: CREATE INDEX idx_ride_identity_start ON ride_identity(start_local)
@@ -1265,6 +1304,8 @@ index idx_stream_bodies_updated :: CREATE INDEX idx_stream_bodies_updated ON str
 index idx_strength_sessions_activity_key :: CREATE INDEX idx_strength_sessions_activity_key ON strength_sessions(activity_key)
 index idx_strength_sessions_intervals_id :: CREATE INDEX idx_strength_sessions_intervals_id ON strength_sessions(intervals_id)
 index idx_strength_signatures_group :: CREATE INDEX idx_strength_signatures_group ON strength_signatures(signature, done_at)
+index idx_week_plan_lines_day :: CREATE INDEX idx_week_plan_lines_day ON week_plan_lines(day) WHERE day IS NOT NULL
+index idx_week_plan_lines_week :: CREATE INDEX idx_week_plan_lines_week ON week_plan_lines(week_start, position)
 index idx_wellness_date_desc :: CREATE INDEX idx_wellness_date_desc ON wellness(date DESC)
 index import_entries_by_class :: CREATE INDEX import_entries_by_class ON import_entries (run_id, class, idx)
 index import_entries_by_outcome :: CREATE INDEX import_entries_by_outcome ON import_entries (run_id, outcome, idx)
@@ -1478,6 +1519,9 @@ trigger link_feed_swim_lengths_au :: CREATE TRIGGER link_feed_swim_lengths_au AF
 trigger link_feed_time_streams_ad :: CREATE TRIGGER link_feed_time_streams_ad AFTER DELETE ON time_streams BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'series', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'series', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_time_streams_ai :: CREATE TRIGGER link_feed_time_streams_ai AFTER INSERT ON time_streams BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'series', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'series', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_time_streams_au :: CREATE TRIGGER link_feed_time_streams_au AFTER UPDATE ON time_streams BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'series', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'series', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'series', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL AND OLD.activity_id IS NOT NEW.activity_id ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_week_plan_lines_ad :: CREATE TRIGGER link_feed_week_plan_lines_ad AFTER DELETE ON week_plan_lines BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'calendar', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_week_plan_lines_ai :: CREATE TRIGGER link_feed_week_plan_lines_ai AFTER INSERT ON week_plan_lines BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'calendar', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_week_plan_lines_au :: CREATE TRIGGER link_feed_week_plan_lines_au AFTER UPDATE ON week_plan_lines BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'calendar', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_wellness_ad :: CREATE TRIGGER link_feed_wellness_ad AFTER DELETE ON wellness BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'wellness', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'wellness', CAST(OLD.date AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.date IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_wellness_ai :: CREATE TRIGGER link_feed_wellness_ai AFTER INSERT ON wellness BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'wellness', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'wellness', CAST(NEW.date AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.date IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_wellness_au :: CREATE TRIGGER link_feed_wellness_au AFTER UPDATE ON wellness BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'wellness', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'wellness', CAST(NEW.date AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.date IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'wellness', CAST(OLD.date AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.date IS NOT NULL AND OLD.date IS NOT NEW.date ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
@@ -1535,4 +1579,4 @@ trigger shown_names_stamp_sections_ad :: CREATE TRIGGER shown_names_stamp_sectio
 trigger shown_names_stamp_sections_ai :: CREATE TRIGGER shown_names_stamp_sections_ai AFTER INSERT ON sections WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named') BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 trigger shown_names_stamp_sections_au :: CREATE TRIGGER shown_names_stamp_sections_au AFTER UPDATE OF name, disabled, polyline_blob ON sections WHEN OLD.name IS NOT NEW.name OR OLD.disabled IS NOT NEW.disabled OR (OLD.polyline_blob IS NOT NEW.polyline_blob AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h.kind AS source_kind, h.account_ref, h.upstream_ref, h.first_seen, h.gone_at, CASE WHEN h.gone_at IS NULL AND ls.enabled AND (h.account_ref = '' OR ls.account_ref = h.account_ref) THEN 1 ELSE 0 END AS connected FROM ride_sources h LEFT JOIN library_sources ls ON ls.kind = h.kind
-user_version 200
+user_version 204

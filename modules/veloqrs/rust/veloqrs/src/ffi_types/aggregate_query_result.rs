@@ -148,6 +148,9 @@ pub struct FfiCalendarWeek {
     /// Training load of the week's planned workouts and races.
     /// Unit: tss.
     pub planned_load: f64,
+    /// The athlete's own lines for the week that are on no day of it, in the
+    /// order they were added. A line on a day is among that day's events.
+    pub undated: Vec<crate::persistence::week_plan::WeekPlanLine>,
     /// The week's totals done against the week before, judged by the engine.
     pub comparison: FfiSummaryComparison,
 }

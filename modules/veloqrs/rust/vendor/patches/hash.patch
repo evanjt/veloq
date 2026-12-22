@@ -1,0 +1,327 @@
+diff --color -ru '--color=never' a/lzma-rust2/Cargo.toml b/lzma-rust2/Cargo.toml
+--- a/lzma-rust2/Cargo.toml	2026-12-22 11:30:04.589706172 +0100
++++ b/lzma-rust2/Cargo.toml	2026-12-22 11:30:04.593168602 +0100
+@@ -15,7 +15,6 @@
+ name = "lzma-rust2"
+ version = "0.26.1"
+ build = false
+-exclude = ["/tests/data"]
+ autolib = false
+ autobins = false
+ autoexamples = false
+@@ -51,177 +50,13 @@
+ lzip = []
+ optimization = []
+ std = []
+-xz = ["sha2"]
++xz = ["dep:veloq-link"]
+ 
+ [lib]
+ name = "lzma_rust2"
+ path = "src/lib.rs"
+ 
+-[[example]]
+-name = "lzip_reader"
+-path = "examples/lzip_reader.rs"
+-required-features = [
+-    "std",
+-    "lzip",
+-]
+-
+-[[example]]
+-name = "lzip_writer"
+-path = "examples/lzip_writer.rs"
+-required-features = [
+-    "std",
+-    "encoder",
+-    "lzip",
+-]
+-
+-[[example]]
+-name = "lzma2_reader"
+-path = "examples/lzma2_reader.rs"
+-required-features = ["std"]
+-
+-[[example]]
+-name = "lzma2_writer"
+-path = "examples/lzma2_writer.rs"
+-required-features = [
+-    "std",
+-    "encoder",
+-]
+-
+-[[example]]
+-name = "lzma_reader"
+-path = "examples/lzma_reader.rs"
+-required-features = ["std"]
+-
+-[[example]]
+-name = "lzma_writer"
+-path = "examples/lzma_writer.rs"
+-required-features = [
+-    "std",
+-    "encoder",
+-]
+-
+-[[example]]
+-name = "xz_reader"
+-path = "examples/xz_reader.rs"
+-required-features = [
+-    "std",
+-    "xz",
+-]
+-
+-[[example]]
+-name = "xz_writer"
+-path = "examples/xz_writer.rs"
+-required-features = [
+-    "std",
+-    "encoder",
+-    "xz",
+-]
+-
+-[[test]]
+-name = "bcj2"
+-path = "tests/bcj2.rs"
+-
+-[[test]]
+-name = "bcj2_memory"
+-path = "tests/bcj2_memory.rs"
+-
+-[[test]]
+-name = "bounded_workers"
+-path = "tests/bounded_workers.rs"
+-
+-[[test]]
+-name = "efficiency"
+-path = "tests/efficiency.rs"
+-
+-[[test]]
+-name = "encoder_cancellation"
+-path = "tests/encoder_cancellation.rs"
+-
+-[[test]]
+-name = "encoder_memory_usage"
+-path = "tests/encoder_memory_usage.rs"
+-
+-[[test]]
+-name = "lzip"
+-path = "tests/lzip.rs"
+-
+-[[test]]
+-name = "lzip_mt"
+-path = "tests/lzip_mt.rs"
+-
+-[[test]]
+-name = "lzip_reference"
+-path = "tests/lzip_reference.rs"
+-
+-[[test]]
+-name = "lzip_stream"
+-path = "tests/lzip_stream.rs"
+-
+-[[test]]
+-name = "lzma"
+-path = "tests/lzma.rs"
+-
+-[[test]]
+-name = "lzma2"
+-path = "tests/lzma2.rs"
+-
+-[[test]]
+-name = "lzma2_mt"
+-path = "tests/lzma2_mt.rs"
+-
+-[[test]]
+-name = "lzma2_stream"
+-path = "tests/lzma2_stream.rs"
+-
+-[[test]]
+-name = "lzma_stream"
+-path = "tests/lzma_stream.rs"
+-
+-[[test]]
+-name = "memory_usage"
+-path = "tests/memory_usage.rs"
+-
+-[[test]]
+-name = "multi_writer"
+-path = "tests/multi_writer.rs"
+-
+-[[test]]
+-name = "regression"
+-path = "tests/regression.rs"
+-
+-[[test]]
+-name = "unwind_safe"
+-path = "tests/unwind_safe.rs"
+-
+-[[test]]
+-name = "xz"
+-path = "tests/xz.rs"
+-
+-[[test]]
+-name = "xz_mt"
+-path = "tests/xz_mt.rs"
+-
+-[[test]]
+-name = "xz_reference"
+-path = "tests/xz_reference.rs"
+-
+-[[test]]
+-name = "xz_stream"
+-path = "tests/xz_stream.rs"
+-
+-[[bench]]
+-name = "comparison"
+-path = "benches/comparison.rs"
+-harness = false
+-
+-[dependencies.sha2]
+-version = "0.11"
++[dependencies.veloq-link]
++path = "../../veloq-link"
+ optional = true
+ 
+-[dev-dependencies.criterion]
+-version = "=0.7"
+-features = ["html_reports"]
+-
+-[dev-dependencies.liblzma]
+-version = "0.4"
+-features = ["static"]
+diff --color -ru '--color=never' a/lzma-rust2/src/xz.rs b/lzma-rust2/src/xz.rs
+--- a/lzma-rust2/src/xz.rs	2026-12-22 11:30:04.590475239 +0100
++++ b/lzma-rust2/src/xz.rs	2026-12-22 11:30:04.593819978 +0100
+@@ -17,7 +17,6 @@
+ pub use reader::{XzReader, XzStream};
+ #[cfg(feature = "std")]
+ pub use reader_mt::XzReaderMt;
+-use sha2::Digest;
+ #[cfg(feature = "encoder")]
+ pub use writer::{XzOptions, XzWriter};
+ #[cfg(all(feature = "encoder", feature = "std"))]
+@@ -602,7 +601,7 @@
+     None,
+     Crc32(Crc32),
+     Crc64(Crc64),
+-    Sha256(sha2::Sha256),
++    Sha256(veloq_link::digest::Sha256Stream),
+ }
+ 
+ impl ChecksumCalculator {
+@@ -611,7 +610,7 @@
+             CheckType::None => Self::None,
+             CheckType::Crc32 => Self::Crc32(Crc32::new()),
+             CheckType::Crc64 => Self::Crc64(Crc64::new()),
+-            CheckType::Sha256 => Self::Sha256(sha2::Sha256::new()),
++            CheckType::Sha256 => Self::Sha256(veloq_link::digest::Sha256Stream::new()),
+         }
+     }
+ 
+@@ -670,9 +669,9 @@
+                     return false;
+                 }
+ 
+-                let final_sha = sha.finalize();
++                let final_sha = sha.finish();
+ 
+-                &final_sha[..32] == expected
++                &final_sha[..] == expected
+             }
+         }
+     }
+@@ -683,7 +682,7 @@
+             ChecksumCalculator::None => Vec::new(),
+             ChecksumCalculator::Crc32(crc) => crc.finalize().to_le_bytes().to_vec(),
+             ChecksumCalculator::Crc64(crc) => crc.finalize().to_le_bytes().to_vec(),
+-            ChecksumCalculator::Sha256(sha) => sha.finalize().to_vec(),
++            ChecksumCalculator::Sha256(sha) => sha.finish().to_vec(),
+         }
+     }
+ }
+diff --color -ru '--color=never' a/sevenz-rust2/Cargo.toml b/sevenz-rust2/Cargo.toml
+--- a/sevenz-rust2/Cargo.toml	2026-12-22 11:30:04.590524829 +0100
++++ b/sevenz-rust2/Cargo.toml	2026-12-22 11:30:04.593864648 +0100
+@@ -48,7 +48,7 @@
+     "dep:aes",
+     "dep:cbc",
+     "dep:getrandom",
+-    "dep:sha2",
++    "dep:veloq-link",
+ ]
+ aes256_wasm = [
+     "aes256",
+@@ -136,20 +136,14 @@
+ version = "1.6"
+ optional = true
+ 
+-[dependencies.sha2]
+-version = "0.11"
++[dependencies.veloq-link]
++path = "../../veloq-link"
+ optional = true
+ 
+ [dependencies.zstd]
+ version = "0.14"
+ optional = true
+ 
+-[dev-dependencies.rand]
+-version = "0.10"
+-
+-[dev-dependencies.tempfile]
+-version = "3"
+-
+ [target.'cfg(target_arch = "wasm32")'.dependencies.js-sys]
+ version = "0.3"
+ 
+diff --color -ru '--color=never' a/sevenz-rust2/src/encryption/aes.rs b/sevenz-rust2/src/encryption/aes.rs
+--- a/sevenz-rust2/src/encryption/aes.rs	2026-12-22 11:30:04.590677370 +0100
++++ b/sevenz-rust2/src/encryption/aes.rs	2026-12-22 11:30:04.593999940 +0100
+@@ -9,7 +9,6 @@
+     Aes256,
+     cipher::{BlockModeDecrypt, KeyIvInit, array::Array},
+ };
+-use sha2::Digest;
+ 
+ use crate::Password;
+ #[cfg(feature = "compress")]
+@@ -188,12 +187,12 @@
+ const MAX_AES_CYCLES_POWER: u8 = 24;
+ 
+ fn derive_key(num_cycles_power: u8, salt: &[u8], password: &[u8]) -> [u8; 32] {
+-    let mut sha = sha2::Sha256::default();
++    let mut sha = veloq_link::digest::Sha256Stream::new();
+     let mut extra = [0u8; 8];
+     for _ in 0..(1u64 << num_cycles_power) {
+         sha.update(salt);
+         sha.update(password);
+-        sha.update(extra);
++        sha.update(&extra);
+         for item in &mut extra {
+             *item = item.wrapping_add(1);
+             if *item != 0 {
+@@ -201,7 +200,7 @@
+             }
+         }
+     }
+-    sha.finalize().into()
++    sha.finish()
+ }
+ 
+ /// Cache last derived key.
+@@ -209,11 +208,11 @@
+     static KEY_CACHE: std::sync::Mutex<Option<([u8; 32], [u8; 32])>> = std::sync::Mutex::new(None);
+ 
+     let fingerprint: [u8; 32] = {
+-        let mut sha = sha2::Sha256::default();
+-        sha.update([num_cycles_power, salt.len() as u8]);
++        let mut sha = veloq_link::digest::Sha256Stream::new();
++        sha.update(&[num_cycles_power, salt.len() as u8]);
+         sha.update(salt);
+         sha.update(password);
+-        sha.finalize().into()
++        sha.finish()
+     };
+     if let Some(key) = KEY_CACHE
+         .lock()

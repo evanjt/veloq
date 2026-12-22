@@ -14,12 +14,14 @@ import {
   forgetDemoLibraryMirror,
   forgetLegacyAthleteIdMirror,
   forgetLibraryIdMirror,
+  forgetRetiredCaches,
   forgetStoredActivityCount,
 } from './libraryMirror';
 import { deleteRecordTemporaries, platformRecordUri } from './platformRecord';
 import { basemapStore } from '@/shared/native/basemapStore';
 import { clearImageDiskCache } from '@/shared/native/imageDiskCache';
 import { deleteCachedAthleteFiles } from './cacheFiles';
+import { deleteGroupLibraryFolders } from './athleteDataFolders';
 import { LEGACY_LIBRARY_KEYS } from './migrateSettingsToSqlite';
 import { removeSetting } from './settingsStorage';
 import { lifecycle, settleAll, type WipeContext } from '@/shared/app/lifecycleSteps';
@@ -136,6 +138,8 @@ async function clearBasemapTiles(): Promise<void> {
  * - Every athlete file in the cache: the share sheet's copies (backups,
  *   activity exports, GPX, crash logs), notification route pictures, the
  *   document picker's import copies and the restore copies
+ * - The App Group folder the iOS share extension copies each shared file into,
+ *   beside the database, so a share not yet taken does not outlive the library
  * - Every notification in the tray and the schedule, which carry ride names,
  *   PRs and route pictures and would open in the next athlete's library
  * - The backup carrier: WebDAV server and password, backend, toggle, last run
@@ -217,7 +221,9 @@ export async function wipeLibrary(): Promise<void> {
     () => forgetStoredActivityCount(),
     () => forgetLibraryIdMirror(),
     () => forgetLegacyAthleteIdMirror(),
+    () => forgetRetiredCaches(),
     () => deleteCachedAthleteFiles(),
+    () => deleteGroupLibraryFolders(dbPath),
     () => {
       // Required here: the store reaches this module through the storage barrel.
       const { releasePushRegistration } =

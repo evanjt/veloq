@@ -19,6 +19,7 @@ import {
   type RestoreCheck,
 } from '@/features/settings/lib/backup/backup';
 import type { BackupBackend, BackupEntry } from '@/features/settings/lib/autobackup';
+import { holdImportWhileSignedOut } from '@/features/settings/lib/heldImport';
 import { confirmAction, inform } from '@/shared/ui/dialog';
 
 const CHECKED: RestoreCheck = {
@@ -27,7 +28,13 @@ const CHECKED: RestoreCheck = {
   names: 3,
   settings: 2,
   decisions: 4,
+  sealed: false,
 };
+
+/** The first bytes of a plain record zip, base64. */
+const ZIP_HEAD = 'UEsDBBQAAAAIAA==';
+/** The first bytes of a sealed container, "VQSEALED", base64. */
+const SEALED_HEAD = 'VlFTRUFMRUQAAAAA';
 
 const mockChecks = {
   checkRecordBackup: jest.fn(async (_uri: string) => CHECKED),
@@ -160,6 +167,12 @@ describe('a picked file', () => {
     expect(confirmed().message).toContain('backup.checkedNoAccount');
   });
 
+  it('a plain record the athlete picked is not described as coming from a destination', async () => {
+    await importBackupFile('file:///cache/picked/veloq.zip', 'veloq.zip', t);
+
+    expect(confirmed().message).not.toContain('backup.checkedPlainFromDestination');
+  });
+
   it('declined, restores nothing', async () => {
     mockAnswer.confirm = false;
 
@@ -193,7 +206,24 @@ describe('a picked file', () => {
     expect(restoreRecordBackup).not.toHaveBeenCalled();
   });
 
+  it('a zip record under a sealed name is refused before any question, and nothing is restored', async () => {
+    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(ZIP_HEAD);
+
+    const result = await importBackupFile(
+      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed',
+      'veloq-backup-2026-03-14-073005.sealed',
+      t
+    );
+
+    expect(result).toBeNull();
+    expect(confirmAction).not.toHaveBeenCalled();
+    expect(restoreRecordBackup).not.toHaveBeenCalled();
+    expect(inform).toHaveBeenCalledTimes(1);
+  });
+
   it('a sealed record is checked by the record path, never converted as a database', async () => {
+    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
+
     await importBackupFile(
       'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed',
       'veloq-backup-2026-03-14-073005.sealed',
@@ -249,5 +279,41 @@ describe('a backup a destination lists', () => {
 
     expect(await restoreBackendEntry(backend, entry, t, jest.fn())).toBe('declined');
     expect(restoreRecordBackup).not.toHaveBeenCalled();
+  });
+
+  it('a plain record is asked about as not encrypted, and as possibly changed by anyone with access', async () => {
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({ ...CHECKED, sealed: false }));
+
+    await restoreBackendEntry(backend, entry, t, jest.fn());
+
+    expect(confirmed().message).toContain('backup.checkedPlainFromDestination');
+  });
+
+  it('a sealed record is not asked about as plain', async () => {
+    const sealedEntry = { id: 'veloq-2026-10-01.sealed', timestamp: CHECKED.writtenAt } as BackupEntry;
+    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(SEALED_HEAD);
+    mockChecks.checkRecordBackup.mockImplementation(async () => ({ ...CHECKED, sealed: true }));
+
+    await restoreBackendEntry(backend, sealedEntry, t, jest.fn());
+
+    expect(confirmed().message).not.toContain('backup.checkedPlainFromDestination');
+  });
+
+  it('a sealed-named file whose content is plain is refused before any question', async () => {
+    const sealedEntry = { id: 'veloq-2026-10-01.sealed', timestamp: CHECKED.writtenAt } as BackupEntry;
+    jest.requireMock('expo-file-system/legacy').readAsStringAsync.mockResolvedValueOnce(ZIP_HEAD);
+
+    await expect(restoreBackendEntry(backend, sealedEntry, t, jest.fn())).rejects.toThrow();
+    expect(confirmAction).not.toHaveBeenCalled();
+    expect(restoreRecordBackup).not.toHaveBeenCalled();
+  });
+
+  it('a plain backup held for sign-in is asked about as not encrypted', async () => {
+    jest.mocked(holdImportWhileSignedOut).mockResolvedValueOnce(true);
+
+    const outcome = await restoreBackendEntry(backend, entry, t, jest.fn());
+
+    expect(outcome).toBe('held');
+    expect(confirmed().message).toContain('backup.checkedPlainFromDestination');
   });
 });

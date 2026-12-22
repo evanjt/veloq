@@ -1,0 +1,42 @@
+{
+  "tools": [
+    {
+      "package": "plist",
+      "lockfile": "root",
+      "reason": "reached only through xcode, which the Expo config plugins use at prebuild; the app and Connect bundles do not import it"
+    },
+    {
+      "package": "xcode",
+      "lockfile": "root",
+      "reason": "reached only through @expo/config-plugins, which runs at prebuild; the app and Connect bundles do not import it"
+    },
+    {
+      "package": "parse5",
+      "lockfile": "root",
+      "reason": "reached only through jsdom and @types/jsdom, which the test suites use"
+    },
+    {
+      "package": "wrangler",
+      "lockfile": "oauth-proxy",
+      "reason": "the auth worker's build and deploy tool; the deployed worker is its output, not wrangler"
+    },
+    {
+      "package": "miniflare",
+      "lockfile": "oauth-proxy",
+      "reason": "reached only through wrangler, the local development runtime"
+    },
+    {
+      "package": "ws",
+      "lockfile": "oauth-proxy",
+      "reason": "reached only through miniflare, which wrangler runs in development"
+    }
+  ],
+  "exceptions": [
+    {
+      "package": "maplibre-gl",
+      "id": "GHSA-jrc7-96c5-q579",
+      "reason": "the renderer stays at 5.19.0 until it moves to a patched 5.x release; every map the app and Connect construct turns the attribution control off, and the flaw needs a page that turns it on",
+      "expires": "2027-01-31"
+    }
+  ]
+}

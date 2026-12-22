@@ -4,7 +4,7 @@ use super::{HEADER_SIZE, LZIP_MAGIC, LZIP_VERSION, TRAILER_SIZE, decode_dict_siz
 use crate::{
     Action, LzmaStream, Result, Status, StreamResult,
     crc::Crc32,
-    error_eof, error_invalid_data, error_out_of_memory,
+    error_eof, error_invalid_data, error_out_of_memory, is_out_of_memory,
     lzma_reader::{get_memory_usage, speculation_memory_usage},
 };
 
@@ -49,8 +49,8 @@ fn parse_header(header: &[u8]) -> Result<u32> {
 /// Every call consumes the whole `input` slice unless the output buffer filled
 /// first or the stream ended, so the caller never has to re-present bytes.
 ///
-/// Members are decoded one after another, so a concatenation of LZIP files
-/// decodes as if it were one file.
+/// With `allow_multiple_members`, members are decoded one after another, so a
+/// concatenation of LZIP files decodes as if it were one file.
 ///
 /// [`LzipReader`]: crate::LzipReader
 /// [`process()`]: LzipStream::process
@@ -65,7 +65,7 @@ fn parse_header(header: &[u8]) -> Result<u32> {
 ///     0, 0, 0, 0, 0, 0,
 /// ];
 ///
-/// let mut stream = LzipStream::new();
+/// let mut stream = LzipStream::new(true);
 /// let mut buf = [0; 1024];
 /// let mut out = Vec::new();
 /// let mut consumed = 0;
@@ -98,34 +98,47 @@ pub struct LzipStream {
     /// Payload bytes the current member has used.
     member_compressed: u64,
     members: usize,
+    allow_multiple_members: bool,
     mem_limit_kb: u32,
+    /// What the current member needs, in KiB. `None` before the first member header.
+    mem_need_kb: Option<u32>,
     /// Bytes that belong to no member. Filled in once the stream ends.
     leftover: Vec<u8>,
     total_in: u64,
     total_out: u64,
 }
 
-impl Default for LzipStream {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl LzipStream {
     /// Creates a decompressor for the LZIP file format with no memory limit.
-    pub fn new() -> Self {
-        Self::new_mem_limit(u32::MAX)
+    ///
+    /// If `allow_multiple_members` is true, concatenated LZIP members are
+    /// decoded one after another until EOF. Otherwise [`process()`] returns
+    /// [`Status::StreamEnd`] once the first member's trailer has been verified,
+    /// and the bytes taken in past that member come back through
+    /// [`unused_input()`].
+    ///
+    /// [`process()`]: LzipStream::process
+    /// [`unused_input()`]: LzipStream::unused_input
+    pub fn new(allow_multiple_members: bool) -> Self {
+        Self::new_mem_limit(allow_multiple_members, u32::MAX)
     }
 
     /// Creates a decompressor for the LZIP file format with a memory usage
     /// limit.
+    ///
+    /// If `allow_multiple_members` is true, concatenated LZIP members are
+    /// decoded one after another until EOF. Otherwise [`process()`] returns
+    /// [`Status::StreamEnd`] once the first member's trailer has been verified,
+    /// and the bytes taken in past that member come back through
+    /// [`unused_input()`].
     /// - `mem_limit_kb` - memory usage limit in kibibytes (KiB). `u32::MAX` means no limit.
     ///
     /// Each member header is checked against the limit as it is parsed, so
     /// violations surface from [`process()`] rather than from here.
     ///
     /// [`process()`]: LzipStream::process
-    pub fn new_mem_limit(mem_limit_kb: u32) -> Self {
+    /// [`unused_input()`]: LzipStream::unused_input
+    pub fn new_mem_limit(allow_multiple_members: bool, mem_limit_kb: u32) -> Self {
         Self {
             state: LzipState::Header,
             lzma: None,
@@ -137,7 +150,9 @@ impl LzipStream {
             data_size: 0,
             member_compressed: 0,
             members: 0,
+            allow_multiple_members,
             mem_limit_kb,
+            mem_need_kb: None,
             leftover: Vec::new(),
             total_in: 0,
             total_out: 0,
@@ -171,6 +186,33 @@ impl LzipStream {
     /// Number of members that have been decoded and verified so far.
     pub fn member_count(&self) -> usize {
         self.members
+    }
+
+    /// Memory the decoder needs for the current member, in KiB.
+    ///
+    /// This is the figure checked against the limit given to
+    /// [`new_mem_limit()`]. It is read from each member header, so it changes
+    /// from one member to the next. Returns `None` before the first member
+    /// header has been parsed.
+    ///
+    /// [`new_mem_limit()`]: LzipStream::new_mem_limit
+    pub fn memory_usage(&self) -> Option<u32> {
+        self.mem_need_kb
+    }
+
+    /// The memory usage limit in KiB. `u32::MAX` means no limit.
+    pub fn mem_limit(&self) -> u32 {
+        self.mem_limit_kb
+    }
+
+    /// Changes the memory usage limit. `u32::MAX` means no limit.
+    ///
+    /// A limit error from [`process()`] does not fail the stream. Raising the
+    /// limit and calling [`process()`] again continues where it stopped.
+    ///
+    /// [`process()`]: LzipStream::process
+    pub fn set_mem_limit(&mut self, mem_limit_kb: u32) {
+        self.mem_limit_kb = mem_limit_kb;
     }
 
     /// Bytes that were absorbed from the caller but turned out not to belong to
@@ -233,7 +275,16 @@ impl LzipStream {
                         }
                     };
 
-                    self.start_member(dict_size)?;
+                    if let Err(error) = self.start_member(dict_size) {
+                        if is_out_of_memory(&error) && out_pos > 0 {
+                            return Ok(StreamResult {
+                                bytes_consumed: in_pos,
+                                bytes_produced: out_pos,
+                                status: Status::Ok,
+                            });
+                        }
+                        return Err(error);
+                    }
                 }
 
                 LzipState::LzmaData => {
@@ -249,6 +300,9 @@ impl LzipStream {
                         return Ok(result);
                     }
                     self.verify_trailer()?;
+                    if !self.allow_multiple_members {
+                        self.finish();
+                    }
                 }
             }
         }
@@ -308,6 +362,7 @@ impl LzipStream {
     fn start_member(&mut self, dict_size: u32) -> Result<()> {
         // Check the memory limit before allocating anything.
         let need_mem = get_memory_usage(dict_size, 3, 0)? + speculation_memory_usage(3, 0);
+        self.mem_need_kb = Some(need_mem);
         if self.mem_limit_kb < need_mem {
             return Err(error_out_of_memory(
                 "needed memory too big for mem_limit_kb",
@@ -348,22 +403,32 @@ impl LzipStream {
             .lzma
             .as_mut()
             .ok_or_else(|| error_invalid_data("payload decoder not set"))?;
-        let result = lzma.process(buf, &mut output[*out_pos..], action)?;
+        let before_in = lzma.total_in();
+        let before_out = lzma.total_out();
+        let result = lzma.process(buf, &mut output[*out_pos..], action);
+        let (consumed, produced) = match &result {
+            Ok(result) => (result.bytes_consumed, result.bytes_produced),
+            Err(_) => (
+                (lzma.total_in() - before_in) as usize,
+                (lzma.total_out() - before_out) as usize,
+            ),
+        };
 
         if from_caller {
-            *in_pos += result.bytes_consumed;
-            self.total_in += result.bytes_consumed as u64;
+            *in_pos += consumed;
+            self.total_in += consumed as u64;
         } else {
-            self.pending_pos += result.bytes_consumed;
+            self.pending_pos += consumed;
         }
 
-        if result.bytes_produced > 0 {
-            self.crc
-                .update(&output[*out_pos..*out_pos + result.bytes_produced]);
-            self.data_size += result.bytes_produced as u64;
-            *out_pos += result.bytes_produced;
-            self.total_out += result.bytes_produced as u64;
+        if produced > 0 {
+            self.crc.update(&output[*out_pos..*out_pos + produced]);
+            self.data_size += produced as u64;
+            *out_pos += produced;
+            self.total_out += produced as u64;
         }
+
+        let result = result?;
 
         if result.status == Status::StreamEnd {
             self.finish_payload();

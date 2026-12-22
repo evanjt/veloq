@@ -44,6 +44,9 @@ pub struct Report {
     /// Whether `activity.json` was written: the recorded strength sessions the
     /// manifest's activity object holds, in the record's form.
     pub activity_written: bool,
+    /// Whether `wellness.json` was written: the wellness rows of the library's
+    /// wellness object, as the object holds them.
+    pub wellness_written: bool,
     /// Objects that were refused, missing or contradicted the manifest. Each
     /// is a line for the athlete.
     pub problems: Vec<String>,
@@ -216,8 +219,42 @@ pub fn unseal(input: &Path, recovery_key: &str, out: &Path) -> Result<Report, Er
         });
 
     write_activity(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
+    write_wellness(&kinds, &dek, key_id, out, &mut report)?;
     write_packs(&kinds, &dek, key_id, manifest.as_ref(), out, &mut report)?;
     Ok(report)
+}
+
+/// Write the wellness object of the library as `wellness.json`, or name it as a
+/// problem when it does not open. The manifest does not list it, so a folder
+/// with none gives no problem.
+fn write_wellness(
+    kinds: &Sealed<'_>,
+    dek: &crate::seal::Dek,
+    key_id: [u8; 8],
+    out: &Path,
+    report: &mut Report,
+) -> Result<(), Error> {
+    for (object, h) in kinds {
+        if h.kind != Kind::Wellness {
+            continue;
+        }
+        if h.key_id != key_id {
+            report.problems.push(format!(
+                "{} belongs to another library and was left out",
+                object.name
+            ));
+            continue;
+        }
+        match open_with_dek(&object.bytes, dek.clone()) {
+            Ok(opened) => {
+                let path = out.join("wellness.json");
+                std::fs::write(&path, opened.plaintext).map_err(|e| io(&path, e))?;
+                report.wellness_written = true;
+            }
+            Err(e) => report.problems.push(format!("{}: {e}", object.name)),
+        }
+    }
+    Ok(())
 }
 
 /// Write the rows of the activity object the manifest lists as

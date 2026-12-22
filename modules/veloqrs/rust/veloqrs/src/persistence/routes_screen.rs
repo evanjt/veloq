@@ -66,6 +66,8 @@ pub(super) fn routes_screen_data(
         route_length_max_m: route_bounds.length_m.map(|(_, most)| most),
         route_usual_time_min_s: route_bounds.usual_time_s.map(|(least, _)| least),
         route_usual_time_max_s: route_bounds.usual_time_s.map(|(_, most)| most),
+        route_climb_per_km_min: route_bounds.climb_per_km.map(|(least, _)| least),
+        route_climb_per_km_max: route_bounds.climb_per_km.map(|(_, most)| most),
         route_sport_families: route_bounds.families,
         unaccepted_auto_count: section_page.unaccepted_auto_count,
         accepted_auto_count: section_page.accepted_auto_count,
@@ -102,6 +104,7 @@ fn section_length_bounds(conn: &Connection) -> (Option<f64>, Option<f64>) {
 pub(crate) struct RouteBounds {
     length_m: Option<(f64, f64)>,
     usual_time_s: Option<(f64, f64)>,
+    climb_per_km: Option<(f64, f64)>,
     families: Vec<crate::FfiSportFamily>,
 }
 
@@ -126,6 +129,15 @@ const CATALOGUE_ATTEMPTS: &str = "
         WHERE NOT EXISTS (SELECT 1 FROM activity_matches x
                           WHERE x.route_id = r.id AND x.activity_id = j.value
                             AND x.excluded = 1))";
+
+/// A route's climb per kilometre, read from its representative: none under a
+/// kilometre, where the figure means nothing. The filter and the bounds it is
+/// drawn over both read it here.
+fn route_climb_per_km(climb: f64, distance: Option<f64>) -> Option<f64> {
+    distance
+        .filter(|metres| *metres >= 1_000.0)
+        .map(|metres| climb / (metres / 1_000.0))
+}
 
 fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> RouteBounds {
     let range = |sql: &str| -> Option<(f64, f64)> {
@@ -153,6 +165,30 @@ fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> R
             GROUP BY route_id)
          SELECT MIN(time), MAX(time) FROM usual"
     ));
+    let climb_per_km = {
+        let representatives: Vec<String> = conn
+            .prepare(
+                "SELECT representative_id FROM route_groups
+                 WHERE COALESCE(activity_count,
+                                CASE WHEN json_valid(activity_ids)
+                                     THEN json_array_length(activity_ids) END) >= ?1",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map(params![min_group_activity_count], |row| row.get(0))
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        let ids: Vec<&str> = representatives.iter().map(String::as_str).collect();
+        let figures: Vec<f64> = routes::pooled::body_climbs(conn, &ids)
+            .into_values()
+            .filter_map(|(climb, distance)| route_climb_per_km(climb, distance))
+            .collect();
+        figures
+            .iter()
+            .copied()
+            .reduce(f64::min)
+            .zip(figures.iter().copied().reduce(f64::max))
+    };
     let sports: Vec<String> = conn
         .prepare(&format!(
             "{CATALOGUE_ATTEMPTS} SELECT DISTINCT sport_type FROM counted"
@@ -175,6 +211,7 @@ fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> R
     RouteBounds {
         length_m,
         usual_time_s,
+        climb_per_km,
         families: families
             .into_iter()
             .map(|i| crate::FfiSportFamily::ALL[i])
@@ -321,9 +358,7 @@ fn retain_in_route_ranges(
             let Some(&(climb, distance)) = climbs.get(&g.representative_id) else {
                 return false;
             };
-            let per_km = distance
-                .filter(|metres| *metres >= 1_000.0)
-                .map(|metres| climb / (metres / 1_000.0));
+            let per_km = route_climb_per_km(climb, distance);
             within(climb, filters.min_climb_m, filters.max_climb_m)
                 && (filters.min_climb_per_km.is_none() && filters.max_climb_per_km.is_none()
                     || per_km.is_some_and(|value| {

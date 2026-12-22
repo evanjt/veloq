@@ -10,6 +10,7 @@ import { InfoButton } from '@/shared/ui/InfoButton';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize } from '@/theme';
+import { HeldKeyRow } from '../HeldKeyWaiting';
 import { SettingsCard } from '../SettingsCard';
 import { settingsStyles } from '../settingsStyles';
 import { backupStyles as styles } from './backupStyles';
@@ -83,6 +84,7 @@ export function BackupRestoreView({ restore }: { restore: BackupRestoreState }) 
           </Row>
         </>
       ) : null}
+      <HeldKeyRow />
       {fetchingActivities ? (
         <>
           {divider}

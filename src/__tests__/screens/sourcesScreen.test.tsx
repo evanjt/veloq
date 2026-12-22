@@ -28,6 +28,7 @@ import { SourceDetail, SourcesList } from '@/features/settings/components/Source
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { registerHealthPullers } from '@/shared/native/pullSources';
+import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import * as health from '@/features/health';
 import { colors } from '@/theme';
 import { useUploadPermissionStore } from '@/features/recording/light';
@@ -56,6 +57,17 @@ jest.mock('@/features/settings/hooks/useGarminOffer', () => ({
 const mockStartOAuth = jest.fn(async () => undefined);
 jest.mock('@/features/auth', () => ({
   useOAuthLogin: () => ({ handleOAuthLogin: mockStartOAuth, isLoading: false }),
+  switchToApiKeySignIn: (deps: unknown) =>
+    jest.requireActual('@/features/auth/lib/signOut').switchToApiKeySignIn(deps),
+}));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ cancelQueries: jest.fn(async () => {}) }),
+}));
+jest.mock('@/shared/storage', () => ({
+  ...jest.requireActual('@/shared/storage'),
+  clearAuthOnly: jest.fn(async () => {}),
+  clearAccountData: jest.fn(async () => {}),
 }));
 
 const mockNavigate = jest.fn();
@@ -251,6 +263,58 @@ it('starts the OAuth flow from an API-key source without ending the session', as
   expect(mockStartOAuth).toHaveBeenCalledTimes(1);
   expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: true, authMethod: 'apiKey' });
   expect(removeSource).not.toHaveBeenCalled();
+});
+
+/**
+ * Scenario: an athlete signed in to intervals.icu with OAuth opens the
+ * intervals.icu source on the Sources page and presses Use an API key.
+ *
+ * Expected behaviour: the session ends through the API key switch, which clears
+ * the stored credential and the push registration and opens the API key form on
+ * the login screen. The files-mode exit is not used. A Garmin session keeps that
+ * exit, since its sign-out would disconnect Garmin.
+ */
+describe('using an API key from an intervals.icu source', () => {
+  const clearCredentials = jest.fn(async () => {});
+  const exitFilesMode = jest.fn(async () => {});
+
+  beforeEach(() => {
+    useAuthStore.setState({ clearCredentials, exitFilesMode });
+    library = [
+      intervals({
+        scheme: FfiSourceScheme.Oauth,
+        actions: [FfiProviderAction.PullNow, FfiProviderAction.UseApiKey, FfiProviderAction.Remove],
+      }),
+      library[1]!,
+    ];
+  });
+
+  it('ends an OAuth session through the API key switch and opens the key form', async () => {
+    useAuthStore.setState({ authMethod: 'oauth' });
+    render(<Sources />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+    });
+
+    await waitFor(() => expect(clearCredentials).toHaveBeenCalledTimes(1));
+    expect(exitFilesMode).not.toHaveBeenCalled();
+    expect(takeLoginEntrySection()).toBe('apiKey');
+    expect(removeSource).not.toHaveBeenCalled();
+  });
+
+  it('keeps the files exit for a Garmin session, whose sign-out would disconnect Garmin', async () => {
+    useAuthStore.setState({ authMethod: 'garmin' });
+    render(<Sources />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('source-use-key-intervals'));
+    });
+
+    await waitFor(() => expect(exitFilesMode).toHaveBeenCalledTimes(1));
+    expect(clearCredentials).not.toHaveBeenCalled();
+    expect(takeLoginEntrySection()).toBe('apiKey');
+  });
 });
 
 /**

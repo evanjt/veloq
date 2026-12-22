@@ -562,7 +562,8 @@ webhook relay, and the web links in `src/shared/app/constants.ts`.
 
 ## Contributing
 
-Open an issue or a PR on [GitHub](https://github.com/evanjt/veloq). Before committing, run what
+Open an issue or a PR on [GitHub](https://github.com/evanjt/veloq). A security problem goes to
+the private address in [SECURITY.md](SECURITY.md), not an issue. Before committing, run what
 the hooks run (`npm run prepare` installs them):
 
 ```bash

@@ -33,6 +33,8 @@ veloq_refuse_if_not_test_device with-device-lock || exit 2
 
 if ! command -v flock >/dev/null 2>&1; then
   echo "with-device-lock: no flock, running without the local lock" >&2
+  VELOQ_DEVICE_LOCK_HELD=1
+  export VELOQ_DEVICE_LOCK_HELD
   exec "$(dirname "$0")/device-lock-handset.sh" "$@"
 fi
 

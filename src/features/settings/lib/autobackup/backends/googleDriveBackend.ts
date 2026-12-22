@@ -17,7 +17,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { NET_DEADLINE_MS, fetchWithDeadline } from '@/shared/net/fetchWithDeadline';
+import { NET_DEADLINE_MS, readWithDeadline } from '@/shared/net/fetchWithDeadline';
 import {
   GOOGLE_SIGN_IN_CANCELLED,
   GOOGLE_SIGN_IN_NEEDED,
@@ -134,8 +134,11 @@ async function request(
   ms: number = NET_DEADLINE_MS.transfer
 ): Promise<{ status: number; ok: boolean; body: string }> {
   try {
-    const res = await fetchWithDeadline(url, init, ms);
-    return { status: res.status, ok: res.ok, body: await res.text() };
+    return await readWithDeadline(url, init, ms, async (res) => ({
+      status: res.status,
+      ok: res.ok,
+      body: await res.text(),
+    }));
   } catch (error) {
     throw transportFailure(operation, error);
   }

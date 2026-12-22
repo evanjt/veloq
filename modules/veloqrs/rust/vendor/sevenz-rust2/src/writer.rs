@@ -165,9 +165,18 @@ impl<W: Write + Seek> ArchiveWriter<W> {
     /// ```
     pub fn push_archive_entry<R: Read>(
         &mut self,
-        mut entry: ArchiveEntry,
+        entry: ArchiveEntry,
         reader: Option<R>,
     ) -> Result<&ArchiveEntry> {
+        let position = self.output.stream_position()?;
+        if let Err(error) = self.encode_entry(entry, reader) {
+            self.output.seek(std::io::SeekFrom::Start(position))?;
+            return Err(error);
+        }
+        Ok(self.files.last().unwrap())
+    }
+
+    fn encode_entry<R: Read>(&mut self, mut entry: ArchiveEntry, reader: Option<R>) -> Result<()> {
         if !entry.is_directory
             && let Some(mut r) = reader
         {
@@ -223,14 +232,14 @@ impl<W: Write + Seek> ArchiveWriter<W> {
                 .add(self.content_methods.clone(), sizes, crc);
 
             self.files.push(entry);
-            return Ok(self.files.last().unwrap());
+            return Ok(());
         }
         entry.has_stream = false;
         entry.size = 0;
         entry.compressed_size = 0;
         entry.has_crc = false;
         self.files.push(entry);
-        Ok(self.files.last().unwrap())
+        Ok(())
     }
 
     /// Append a block compressed elsewhere by [`prepare_block`].
@@ -268,7 +277,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
             methods,
             sizes,
             crc,
-            entries.len() as u64,
+            sub_stream_sizes.len() as u64,
             sub_stream_sizes,
             sub_stream_crcs,
         );
@@ -414,9 +423,22 @@ impl<W: Write + Seek> ArchiveWriter<W> {
         entries: Vec<ArchiveEntry>,
         reader: Vec<SourceReader<R>>,
     ) -> Result<&mut Self> {
+        assert_eq!(reader.len(), entries.len());
+        let position = self.output.stream_position()?;
+        if let Err(error) = self.encode_entries(entries, reader) {
+            self.output.seek(std::io::SeekFrom::Start(position))?;
+            return Err(error);
+        }
+        Ok(self)
+    }
+
+    fn encode_entries<R: Read>(
+        &mut self,
+        entries: Vec<ArchiveEntry>,
+        reader: Vec<SourceReader<R>>,
+    ) -> Result<()> {
         let mut entries = entries;
         let mut r = SeqReader::new(reader);
-        assert_eq!(r.reader_len(), entries.len());
         let mut compressed_len = 0;
         let mut compressed = CompressWrapWriter::new(&mut self.output, &mut compressed_len);
         let content_methods = &self.content_methods;
@@ -464,17 +486,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
             (w.crc_value(), write_len)
         };
         let compressed_crc = compressed.crc_value();
-        let mut sub_stream_crcs = Vec::with_capacity(entries.len());
-        let mut sub_stream_sizes = Vec::with_capacity(entries.len());
-        for i in 0..entries.len() {
-            let entry = &mut entries[i];
-            let ri = &r[i];
-            entry.crc = ri.crc_value() as u64;
-            entry.size = ri.read_count() as u64;
-            sub_stream_crcs.push(entry.crc as u32);
-            sub_stream_sizes.push(entry.size);
-            entry.has_crc = true;
-        }
+        let (sub_stream_sizes, sub_stream_crcs) = sub_streams(&mut entries, &r)?;
 
         self.pack_info
             .add_stream(compressed_len as u64, Some(compressed_crc));
@@ -487,13 +499,13 @@ impl<W: Write + Seek> ArchiveWriter<W> {
             content_methods.clone(),
             sizes,
             crc,
-            entries.len() as u64,
+            sub_stream_sizes.len() as u64,
             sub_stream_sizes,
             sub_stream_crcs,
         );
 
         self.files.extend(entries);
-        Ok(self)
+        Ok(())
     }
 
     fn create_writer<'a, O: Write + 'a>(
@@ -622,8 +634,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
         header.write_u8(K_ENCODED_HEADER)?;
 
         pack_info.write_to(header)?;
-        unpack_info.write_to(header)?;
-        unpack_info.write_substreams(header)?;
+        unpack_info.write_to(header, true)?;
 
         header.write_u8(K_END)?;
 
@@ -633,7 +644,7 @@ impl<W: Write + Seek> ArchiveWriter<W> {
     fn write_streams_info<H: Write>(&mut self, header: &mut H) -> std::io::Result<()> {
         if self.pack_info.len() > 0 {
             self.pack_info.write_to(header)?;
-            self.unpack_info.write_to(header)?;
+            self.unpack_info.write_to(header, false)?;
         }
         self.unpack_info.write_substreams(header)?;
 
@@ -680,10 +691,15 @@ impl<W: Write + Seek> ArchiveWriter<W> {
         Ok(())
     }
 
+    fn empty_stream_count(&self) -> usize {
+        self.files.iter().filter(|entry| !entry.has_stream).count()
+    }
+
     fn write_file_empty_files<H: Write>(&self, header: &mut H) -> std::io::Result<()> {
         let mut has_empty = false;
         let mut empty_stream_counter = 0;
-        let mut bitset = BitSet::new();
+        // Readers read one bit for every entry without a stream.
+        let mut bitset = BitSet::with_capacity(self.empty_stream_count());
         for entry in self.files.iter() {
             if !entry.has_stream {
                 let is_dir = entry.is_directory();
@@ -708,7 +724,8 @@ impl<W: Write + Seek> ArchiveWriter<W> {
     fn write_file_anti_items<H: Write>(&self, header: &mut H) -> std::io::Result<()> {
         let mut has_anti = false;
         let mut counter = 0;
-        let mut bitset = BitSet::new();
+        // Readers read one bit for every entry without a stream.
+        let mut bitset = BitSet::with_capacity(self.empty_stream_count());
         for entry in self.files.iter() {
             if !entry.has_stream {
                 let is_anti = entry.is_anti_item();
@@ -870,6 +887,38 @@ impl PreparedBlock {
     }
 }
 
+/// Sizes and CRCs of the sub-streams of a solid block, one for each entry with a stream, in
+/// order. Sets the size and CRC of every entry from the data its reader returned. An entry
+/// without a stream has no sub-stream, and its reader must return no data.
+fn sub_streams<R>(
+    entries: &mut [ArchiveEntry],
+    readers: &[SourceReader<R>],
+) -> Result<(Vec<u64>, Vec<u32>)> {
+    let mut sizes = Vec::with_capacity(entries.len());
+    let mut crcs = Vec::with_capacity(entries.len());
+    for (entry, reader) in entries.iter_mut().zip(readers) {
+        if !entry.has_stream {
+            if reader.read_count() != 0 {
+                return Err(Error::other(format!(
+                    "entry '{}' has no stream, but its reader returned {} bytes",
+                    entry.name,
+                    reader.read_count()
+                )));
+            }
+            entry.crc = 0;
+            entry.size = 0;
+            entry.has_crc = false;
+            continue;
+        }
+        entry.crc = reader.crc_value() as u64;
+        entry.size = reader.read_count() as u64;
+        entry.has_crc = true;
+        sizes.push(entry.size);
+        crcs.push(entry.crc as u32);
+    }
+    Ok((sizes, crcs))
+}
+
 /// Compress `entries` into one solid block using `methods`, without a writer.
 ///
 /// Mirrors the encoding half of [`ArchiveWriter::push_archive_entries`], writing into memory instead
@@ -948,17 +997,7 @@ pub fn prepare_block<R: Read>(
         (crc, size, compressed.crc_value())
     };
 
-    let mut sub_stream_crcs = Vec::with_capacity(entries.len());
-    let mut sub_stream_sizes = Vec::with_capacity(entries.len());
-    for i in 0..entries.len() {
-        let entry = &mut entries[i];
-        let ri = &r[i];
-        entry.crc = ri.crc_value() as u64;
-        entry.size = ri.read_count() as u64;
-        sub_stream_crcs.push(entry.crc as u32);
-        sub_stream_sizes.push(entry.size);
-        entry.has_crc = true;
-    }
+    let (sub_stream_sizes, sub_stream_crcs) = sub_streams(&mut entries, &r)?;
 
     let mut sizes = Vec::with_capacity(more_sizes.len() + 1);
     sizes.extend(more_sizes.iter().map(|s| s.get() as u64));

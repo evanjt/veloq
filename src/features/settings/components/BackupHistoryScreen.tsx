@@ -14,7 +14,7 @@ import { useImportDatabaseBackup } from '@/features/settings/hooks/exportIndex';
 import {
   folderBackend,
   getBackupFolderName,
-  getWebdavConfig,
+  useWebdavConfigState,
   icloudBackend,
   isIcloudSupported,
   isSharedBackupFolder,
@@ -63,13 +63,16 @@ export function BackupHistoryScreen() {
     [t]
   );
 
+  // A WebDAV server that settles after the screen opened is listed when it does,
+  // so the list is read again then.
+  const webdavSet = useWebdavConfigState().config !== null;
   useEffect(() => {
     let active = true;
     (async () => {
       const icloudSupported = isIcloudSupported();
       const driveAccount = isGoogleDriveSupported() ? await loadGoogleDriveAccount() : null;
       const candidates: RestorePointCandidate[] = [
-        ...(getWebdavConfig() !== null ? [{ backend: webdavBackend, quiet: false }] : []),
+        ...(webdavSet ? [{ backend: webdavBackend, quiet: false }] : []),
         ...(getBackupFolderName() ? [{ backend: folderBackend, quiet: false }] : []),
         ...(driveAccount ? [{ backend: googleDriveBackend, quiet: false }] : []),
         // The backups an earlier build wrote to iCloud Drive are still there, read only.
@@ -94,7 +97,7 @@ export function BackupHistoryScreen() {
     return () => {
       active = false;
     };
-  }, [t, describeBackupError, restoreGeneration]);
+  }, [t, describeBackupError, restoreGeneration, webdavSet]);
 
   const handleRestoreEntry = useCallback(
     async (backend: RestoreSource, entry: BackupEntry) => {

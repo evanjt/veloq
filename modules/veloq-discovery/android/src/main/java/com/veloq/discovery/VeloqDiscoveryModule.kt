@@ -3,17 +3,25 @@ package com.veloq.discovery
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 /**
  * Announces one DNS-SD service at a time through Network Service Discovery. A
  * new announcement replaces the one before it. The system answers queries for
- * the app, so no multicast socket is held here and no multicast lock is needed.
+ * the service, so announcing holds no multicast socket.
+ *
+ * The engine answers the phone's private network names on a multicast socket
+ * of its own while the link's listener is open, and many Wi-Fi drivers drop
+ * multicast to an app that holds no multicast lock. So the lock is held for
+ * as long as the app says the listener is open, and let go when it closes or
+ * the module goes.
  */
 class VeloqDiscoveryModule : Module() {
   private val lock = Any()
   private var registered: NsdManager.RegistrationListener? = null
+  private var multicast: WifiManager.MulticastLock? = null
 
   override fun definition() = ModuleDefinition {
     Name("VeloqDiscovery")
@@ -26,8 +34,43 @@ class VeloqDiscoveryModule : Module() {
       stop()
     }
 
+    // The engine answers the private names itself on Android.
+    Function("syncNames") { _: List<Map<String, String>> ->
+    }
+
+    Function("holdMulticast") { hold: Boolean ->
+      holdMulticast(hold)
+    }
+
     OnDestroy {
       stop()
+      holdMulticast(false)
+    }
+  }
+
+  /**
+   * Hold the Wi-Fi multicast lock, or let it go. Holding twice is holding once.
+   * A phone that refuses the lock leaves the names to the helper server.
+   */
+  private fun holdMulticast(hold: Boolean) {
+    synchronized(lock) {
+      val held = multicast
+      if (!hold) {
+        multicast = null
+        if (held?.isHeld == true) held.release()
+        return
+      }
+      if (held?.isHeld == true) return
+      val wifi = appContext.reactContext?.applicationContext
+        ?.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+      try {
+        val made = wifi.createMulticastLock("veloq-link-names")
+        made.setReferenceCounted(false)
+        made.acquire()
+        multicast = made
+      } catch (_: RuntimeException) {
+        multicast = null
+      }
     }
   }
 

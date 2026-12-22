@@ -4,6 +4,7 @@
  * Separated from autoBackup.ts to avoid circular dependency with webdavBackend.ts.
  */
 
+import { useEffect, useSyncExternalStore } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
 import {
@@ -42,7 +43,24 @@ export function webdavUrlProblem(url: string): WebdavUrlProblem | null {
   return 'not-http';
 }
 
-/** Whether an address sends the password and record archive unencrypted. */
+/**
+ * The addresses to try for a typed server, in order. An http address, or one with
+ * no scheme, comes first in its https form, on the same port when it names one and
+ * on the default port otherwise (port 80 is the default, so it is dropped). The
+ * typed address follows, and is tried only when https does not answer. An https
+ * address, or another scheme, is its own only candidate.
+ */
+export function webdavCandidates(url: string): string[] {
+  const typed = url.trim();
+  if (!typed) return [typed];
+  if (/^https:\/\//i.test(typed)) return [typed];
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) && !/^http:\/\//i.test(typed)) return [typed];
+  const plain = /^http:\/\//i.test(typed) ? typed : `http://${typed}`;
+  const secure = plain.replace(/^http:\/\/([^/?#]*?)(?::80)?(?=[/?#]|$)/i, 'https://$1');
+  return [secure, plain];
+}
+
+/** Whether an address sends the password unencrypted. */
 export function isPlainHttp(url: string): boolean {
   return /^\s*http:/i.test(url);
 }
@@ -53,6 +71,27 @@ export function isPlainHttp(url: string): boolean {
 let _webdavCache: WebdavConfig | null = null;
 let _webdavRead = false;
 let _readInFlight: Promise<void> | null = null;
+let _webdavVersion = 0;
+const _webdavListeners = new Set<() => void>();
+
+/**
+ * Records a settled state (a read that answered, a save, a clear) and tells every
+ * subscriber, so a screen that drew the state before it landed draws it again.
+ */
+function settleWebdavConfig(config: WebdavConfig | null): void {
+  _webdavCache = config;
+  _webdavRead = true;
+  _webdavVersion += 1;
+  for (const listener of _webdavListeners) listener();
+}
+
+/** Calls `listener` each time the stored config settles: a late read, a save or a clear. */
+export function subscribeWebdavConfig(listener: () => void): () => void {
+  _webdavListeners.add(listener);
+  return () => {
+    _webdavListeners.delete(listener);
+  };
+}
 
 /** Whether the stored config has not been read yet, or the last read failed. */
 export function isWebdavConfigUnread(): boolean {
@@ -62,6 +101,20 @@ export function isWebdavConfigUnread(): boolean {
 /** Get WebDAV config (synchronous from cache, call initWebdavConfig first). */
 export function getWebdavConfig(): WebdavConfig | null {
   return _webdavCache;
+}
+
+/**
+ * The stored config as a rendered screen reads it. `unread` is a state of its own:
+ * a screen shows a pending server while it is set, never "not set up". The screen
+ * re-renders when the state settles, and a screen that mounts while it is unread
+ * asks for the read again, so one opened before the foreground read still settles.
+ */
+export function useWebdavConfigState(): { config: WebdavConfig | null; unread: boolean } {
+  useSyncExternalStore(subscribeWebdavConfig, () => _webdavVersion);
+  useEffect(() => {
+    void ensureWebdavConfigRead();
+  }, []);
+  return { config: _webdavCache, unread: !_webdavRead };
 }
 
 /**
@@ -84,8 +137,7 @@ async function readWebdavConfig(): Promise<void> {
     ]);
     // A save or clear that settled the state while this read was in flight wins.
     if (_webdavRead) return;
-    _webdavCache = url && username && password ? { url, username, password } : null;
-    _webdavRead = true;
+    settleWebdavConfig(url && username && password ? { url, username, password } : null);
   } catch {
     // Unread, not absent: a later call reads again.
   }
@@ -127,8 +179,7 @@ export async function setWebdavConfig(
     SecureStore.setItemAsync(WEBDAV_USERNAME_KEY, username, opts),
     SecureStore.setItemAsync(WEBDAV_PASSWORD_KEY, password, opts),
   ]);
-  _webdavCache = { url, username, password };
-  _webdavRead = true;
+  settleWebdavConfig({ url, username, password });
 }
 
 /**
@@ -137,8 +188,7 @@ export async function setWebdavConfig(
  * attempted, and the first failure is thrown once all of them have settled.
  */
 export async function clearWebdavConfig(): Promise<void> {
-  _webdavCache = null;
-  _webdavRead = true;
+  settleWebdavConfig(null);
   const results = await Promise.allSettled(
     [WEBDAV_URL_KEY, WEBDAV_USERNAME_KEY, WEBDAV_PASSWORD_KEY, LEGACY_PLAIN_LAN_KEY].map((key) =>
       Promise.resolve().then(() => SecureStore.deleteItemAsync(key))

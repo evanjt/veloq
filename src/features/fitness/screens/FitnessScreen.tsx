@@ -26,6 +26,7 @@ import {
   SportToggleSelector,
   BestEffortsHeaderButton,
   WellnessTrendsCard,
+  WeekPlanCard,
   useFitnessRefresh,
   useFitnessPlace,
   useFitnessScreenData,
@@ -37,6 +38,7 @@ import {
   editableFitnessBlocks,
   type PrimarySport,
 } from '@/features/fitness';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
@@ -501,8 +503,18 @@ function FitnessScreenContent() {
 
   // The week and the year comparison paint their own periods from the screen
   // read. The pinned bar's grid is the calendar card's day selection.
-  const calendarCards: Record<'week' | 'calendar' | 'season', (stage: number) => React.ReactNode> =
-    {
+  const calendarCards: Record<
+    'plan' | 'week' | 'calendar' | 'season',
+    (stage: number) => React.ReactNode
+  > = {
+      plan: (stage) =>
+        stage >= WEEK_STAGE ? (
+          <View key="plan" style={styles.frame}>
+            <Card variant="flat">
+              <WeekPlanCard today={formatLocalDate(new Date())} activities={loadDots} />
+            </Card>
+          </View>
+        ) : null,
       week: (stage) =>
         stage >= WEEK_STAGE ? (
           <View

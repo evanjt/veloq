@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { remote, type FfiPairingAsk, type FfiPairingRoom } from 'veloqrs';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { PairingAnswer } from '../components/PairingAskSheet';
+import { requestDeviceApproval, type DeviceApproval } from '../lib/deviceApproval';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 
 /**
@@ -43,15 +44,27 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
   // The code the athlete typed for the pairing in progress; null for a scan or a link.
   const typed = useRef<string | null>(null);
 
-  const scan = useCallback(() => setPhase('scanning'), []);
+  // The device lock's approval for the pairing in progress. One approval covers one pairing, and
+  // it is held here so it outlives the lock's own screen taking the app to the background.
+  const approval = useRef<DeviceApproval | null>(null);
 
-  const read = useCallback((qr: string) => {
+  /** Asks the device lock, then opens the camera. A refusal leaves the screen as it was. */
+  const scan = useCallback(async () => {
+    const approved = await requestDeviceApproval('pairing');
+    if (approved === null) return;
+    approval.current = approved;
+    setPhase('scanning');
+  }, []);
+
+  const begin = useCallback((qr: string, approved: DeviceApproval | null) => {
+    if (approved === null) return false;
     let opened: FfiPairingRoom;
     try {
       opened = remote.beginPairing(qr);
     } catch {
       return false;
     }
+    approval.current = null;
     typed.current = null;
     room.current = opened.room;
     setKind(opened.kind);
@@ -60,15 +73,18 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     return true;
   }, []);
 
-  /** Pairs from a code the athlete typed: the engine reads it as it reads a scan. */
+  /** Reads a scanned code under the approval `scan` took. */
+  const read = useCallback((qr: string) => begin(qr, approval.current), [begin]);
+
+  /** Pairs from a code the athlete typed, under an approval taken before it was read. */
   const readTyped = useCallback(
-    (text: string) => {
+    (text: string, approved: DeviceApproval | null) => {
       const code = text.trim();
-      if (code === '' || !read(code)) return false;
+      if (code === '' || !begin(code, approved)) return false;
       typed.current = code;
       return true;
     },
-    [read]
+    [begin]
   );
 
   // The opening link's invitation is read once, when the screen first mounts.
@@ -76,11 +92,16 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
   useEffect(() => {
     if (invited.current) return;
     invited.current = true;
-    pairFromLink(inviteCode, read);
+    if (inviteCode) {
+      void requestDeviceApproval('pairing').then((approved) => {
+        if (room.current === null) pairFromLink(inviteCode, (code) => begin(code, approved));
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
   }, []);
 
   const cancel = useCallback(() => {
+    approval.current = null;
     if (room.current) remote.cancelPairing();
     leaveRoom();
     setPhase('idle');
@@ -90,7 +111,8 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     (answered: PairingAnswer) => {
       // The screen left mid-ask has already cancelled the pairing and left the room.
       if (room.current === null) return;
-      remote.confirmPairingGranting(answered.accept, answered.accept ? answered.granted : []);
+      if (answered.accept && answered.once) remote.confirmPairingOnce(answered.granted);
+      else remote.confirmPairingGranting(answered.accept, answered.accept ? answered.granted : []);
       leaveRoom();
       setPhase('idle');
       if (answered.accept) onLinked();

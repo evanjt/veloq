@@ -1,0 +1,106 @@
+// The writes the calendar makes to the athlete's own week plan, and the writes that take each back.
+// The engine owns the list: each ask here is one of its commands, and an undo is read off what the
+// engine answered, so a line put back is the line it held. Pure, so a test drives it.
+
+import type { WeekLine } from './calendarPage';
+import type { Write } from './useBatch';
+import type { Methods } from './schema';
+
+export type LineDraft = Methods['calendar.weekAdd']['params']['draft'];
+type Change = Methods['calendar.weekAdd']['result'];
+
+/** The draft a line would be written from, with `changes` applied. */
+export function draftOf(line: WeekLine, changes: Partial<LineDraft> = {}): LineDraft {
+  return {
+    week: line.week,
+    day: line.day,
+    sport: line.sport,
+    text: line.text,
+    savedWorkoutId: line.savedWorkoutId,
+    copiedFromActivityId: line.copiedFromActivityId,
+    ...changes,
+  };
+}
+
+/** A line the athlete types: a day or none, a sport and what to do. */
+export function typedDraft(
+  week: string,
+  day: string | null,
+  sport: string,
+  text: string
+): LineDraft {
+  return {
+    week,
+    day,
+    sport: sport.trim(),
+    text: text.trim(),
+    savedWorkoutId: null,
+    copiedFromActivityId: null,
+  };
+}
+
+/** What a batch of writes does and the writes that take it back, read off the answers. */
+export type LineEdit = {
+  writes: readonly Write[];
+  undo: (answers: readonly unknown[]) => readonly Write[];
+};
+
+const changeOf = (answers: readonly unknown[]): Change | undefined =>
+  answers[0] as Change | undefined;
+
+/** Adds a line at the end of its week; its undo removes the line the engine made. */
+export function addLine(draft: LineDraft): LineEdit {
+  return {
+    writes: [{ method: 'calendar.weekAdd', params: { draft } }],
+    undo: (answers) =>
+      (changeOf(answers)?.after ?? []).map((line) => ({
+        method: 'calendar.weekRemove' as const,
+        params: { id: line.id },
+      })),
+  };
+}
+
+/** Writes a line again; its undo writes it as it stood. */
+export function editLine(line: WeekLine, changes: Partial<LineDraft>): LineEdit {
+  return {
+    writes: [
+      { method: 'calendar.weekEdit', params: { id: line.id, draft: draftOf(line, changes) } },
+    ],
+    undo: (answers) =>
+      (changeOf(answers)?.before ?? []).map((before) => ({
+        method: 'calendar.weekEdit' as const,
+        params: { id: before.id, draft: draftOf(before) },
+      })),
+  };
+}
+
+/** Puts a line on a day of its week, or on none. */
+export const placeLine = (line: WeekLine, day: string | null): LineEdit => editLine(line, { day });
+
+/**
+ * Moves a dated line by `days`, and with `withLater` the dated lines after it. Its undo moves the
+ * line back by as many days, which the engine does for the same lines.
+ */
+export function moveLine(line: WeekLine, days: number, withLater: boolean): LineEdit {
+  return {
+    writes: [{ method: 'calendar.weekMove', params: { id: line.id, days, withLater } }],
+    undo: () => [{ method: 'calendar.weekMove', params: { id: line.id, days: -days, withLater } }],
+  };
+}
+
+/** Takes a line off its week. Asked for only after the athlete confirms. */
+export function removeLine(line: WeekLine): Write {
+  return { method: 'calendar.weekRemove', params: { id: line.id } };
+}
+
+/** Adds the lines a fill offered; its undo removes the lines the engine made. */
+export function acceptFill(week: string, drafts: readonly LineDraft[]): LineEdit {
+  return {
+    writes: [{ method: 'calendar.weekFillAccept', params: { week, drafts: [...drafts] } }],
+    undo: (answers) =>
+      (changeOf(answers)?.after ?? []).map((line) => ({
+        method: 'calendar.weekRemove' as const,
+        params: { id: line.id },
+      })),
+  };
+}

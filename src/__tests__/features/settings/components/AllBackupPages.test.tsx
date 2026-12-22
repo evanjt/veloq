@@ -30,6 +30,7 @@ import {
   resumeRecordImport,
 } from '@/features/settings/lib/backup/backup';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { bumpWebdavConfig } from '@/__tests__/__shared__/webdavConfigVersion';
 import { router } from 'expo-router';
 import { inform, confirmAction } from '@/shared/ui/dialog';
 import { jobPath } from '@/features/settings/components/BackgroundJobsActivityBar';
@@ -445,6 +446,15 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       },
       getWebdavConfig: () =>
         mockWebdavUrl ? { url: mockWebdavUrl, username: 'athlete', password: 'secret' } : null,
+      useWebdavConfigState: () => {
+        require('@/__tests__/__shared__/webdavConfigVersion').useWebdavConfigVersion();
+        return {
+          config: mockWebdavUrl
+            ? { url: mockWebdavUrl, username: 'athlete', password: 'secret' }
+            : null,
+          unread: mockWebdavUnread,
+        };
+      },
       setWebdavConfig: jest.fn(),
       testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
@@ -470,6 +480,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       localBackend: { id: 'local', name: 'Local' },
       webdavBackend: { id: 'webdav', name: 'WebDAV' },
       getWebdavConfig: () => null,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => null),
       setWebdavConfig: jest.fn(),
       testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
@@ -499,6 +511,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       localBackend: { id: 'local', name: 'Local' },
       webdavBackend: { id: 'webdav', name: 'WebDAV' },
       getWebdavConfig: () => null,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => null),
       setWebdavConfig: jest.fn(),
       testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
@@ -525,6 +539,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       failureMessageKey: () => 'backup.backupFailedMessage',
       performBackup: jest.fn(),
       getWebdavConfig: () => null,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => null),
       isIcloudSupported: () => false,
       isIcloudSwitchOn: () => true,
       setIcloudSwitch: jest.fn(),
@@ -653,6 +669,7 @@ let mockGeneration = 0;
 let mockImporting = false;
 
 let mockWebdavUrl: string | null = null;
+let mockWebdavUnread = false;
 
 let mockFolderName: string | null = null;
 
@@ -807,6 +824,8 @@ const mockStatus = {
   ridesTotal: 12,
   ridesBackedUp: 12,
   monthsPending: 0,
+  monthsTotal: 10,
+  resealing: false,
   wellnessWrittenAt: null,
   wellnessUnprotected: [],
   scopes: [FfiBackupScope.Metadata, FfiBackupScope.Activity],
@@ -883,6 +902,7 @@ describe('BackupSection', () => {
       mockGeneration = 0;
       mockImporting = false;
       mockWebdavUrl = null;
+      mockWebdavUnread = false;
       mockFolderName = null;
       mockSharedFolder = false;
       mockStopFolder.mockClear();
@@ -1572,6 +1592,26 @@ describe('BackupSection', () => {
     });
 
     describe('the history screen', () => {
+      vaultIt(
+        'lists the WebDAV server once a late read of its config lands while the history is open',
+        async () => {
+          mockWebdavUnread = true;
+          await openHistory();
+          expect(screen.queryByTestId('backup-group-webdav')).toBeNull();
+
+          await act(async () => {
+            mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+            mockWebdavUnread = false;
+            bumpWebdavConfig();
+          });
+          for (let turn = 0; turn < 5; turn++) {
+            await act(async () => {});
+          }
+
+          expect(screen.getByTestId('backup-group-webdav')).toBeTruthy();
+        }
+      );
+
       it('lists three restore points under two carrier names, newest first in each', async () => {
         mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
         mockListBackups.mockResolvedValueOnce([
@@ -1649,6 +1689,36 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-carrier-folder')).toBeTruthy();
       });
 
+      vaultIt(
+        'shows WebDAV as pending, with no Set up action, until the stored server is read',
+        async () => {
+          mockWebdavUnread = true;
+
+          await render(<BackupSection part="destinations" />);
+
+          expect(screen.getByTestId('backup-webdav-status')).toHaveTextContent(
+            /^backupDestinations\.webdavChecking/
+          );
+          expect(screen.queryByTestId('backup-webdav-setup')).toBeNull();
+        }
+      );
+
+      it('shows WebDAV as set up once a late read of the server lands, without a remount', async () => {
+        mockWebdavUnread = true;
+        await render(<BackupSection part="destinations" />);
+
+        await act(async () => {
+          mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+          mockWebdavUnread = false;
+          bumpWebdavConfig();
+        });
+
+        expect(screen.queryByTestId('backup-webdav-status')).toBeNull();
+        expect(screen.getByTestId('backup-webdav-setup')).toHaveTextContent(
+          'backupDestinations.webdavEdit'
+        );
+      });
+
       it('shows WebDAV as one row with no fields, a status line and a Set up action', async () => {
         await render(<BackupSection part="destinations" />);
 
@@ -1673,6 +1743,7 @@ describe('BackupSection', () => {
         it('opens the WebDAV sheet from the action and reads the stored server when it closes', async () => {
           mockOpenSheet.mockReset().mockImplementation(async () => {
             mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+            bumpWebdavConfig();
             return { kind: 'selected', value: undefined };
           });
           await render(<BackupSection part="destinations" />);
@@ -1692,6 +1763,7 @@ describe('BackupSection', () => {
           mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
           mockOpenSheet.mockReset().mockImplementation(async () => {
             mockWebdavUrl = null;
+            bumpWebdavConfig();
             return { kind: 'cancelled' };
           });
           await render(<BackupSection part="destinations" />);
@@ -2070,6 +2142,49 @@ describe('BackupSection', () => {
         await render(<BackupSection part="summary" />);
 
         expect(screen.queryByTestId('backup-last-run-text-behind-webdav')).toBeNull();
+      });
+    });
+
+    describe('the months still to send', () => {
+      const showStatus = (extra: Record<string, unknown>) =>
+        mockScreen.mockImplementation(() => ({ ...mockStatus, ...extra }));
+
+      it('reads a key change as months encrypted again, counting those every destination holds', async () => {
+        showStatus({ monthsTotal: 60, monthsPending: 48, resealing: true });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.getByTestId('backup-last-run-text-months-label')).toHaveTextContent(
+          'backup.statusResealing'
+        );
+        expect(screen.getByTestId('backup-last-run-text-months-counts')).toHaveTextContent(
+          'backup.statusMonthsSent:{"done":12,"total":60}'
+        );
+      });
+
+      it('names months owed with no key change plainly, while no run is going', async () => {
+        showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.getByTestId('backup-last-run-text-months-label')).toHaveTextContent(
+          'backup.statusMonthsOwed'
+        );
+        expect(screen.getByTestId('backup-last-run-text-months-counts')).toHaveTextContent(
+          'backup.statusMonthsSent:{"done":21,"total":24}'
+        );
+      });
+
+      it('shows no progress once every month is held', async () => {
+        showStatus({ monthsTotal: 24, monthsPending: 0, resealing: false });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.queryByTestId('backup-last-run-text-months-label')).toBeNull();
+      });
+
+      it('shows no progress before the first backup while no run is going', async () => {
+        showStatus({ lastBackupAt: undefined, monthsTotal: 24, monthsPending: 24 });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.queryByTestId('backup-last-run-text-months-label')).toBeNull();
       });
     });
 

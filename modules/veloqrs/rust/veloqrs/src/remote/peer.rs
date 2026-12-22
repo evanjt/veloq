@@ -246,6 +246,7 @@ impl Transport for Sockets {
 }
 
 /// How an empty datagram reaches a connection's read, to end it at once.
+#[derive(Clone)]
 pub(super) enum Wake {
     /// An empty datagram to the connection's own socket.
     Socket(SocketAddr),
@@ -304,18 +305,55 @@ pub enum Refusal {
     Engine(String),
 }
 
+/// How a connection is ended from outside its own thread: the flag its loop
+/// reads, the reason the browser is told, and the wake that ends its read.
+#[derive(Clone)]
+pub(super) struct Ending {
+    stop: Arc<AtomicBool>,
+    reason: Arc<Mutex<Option<DisconnectReason>>>,
+    wake: Wake,
+}
+
+impl Ending {
+    /// Ask the connection to end with `reason` without waiting for its thread.
+    /// The thread ends on its own, and the peer that holds it is dropped later.
+    fn signal(&self, reason: DisconnectReason) {
+        *self.reason.lock_recover() = Some(reason);
+        self.stop.store(true, Ordering::Relaxed);
+        self.wake();
+    }
+
+    /// An empty datagram ends the thread's read now; the loop drops it.
+    fn wake(&self) {
+        match &self.wake {
+            Wake::Socket(address) => {
+                if let Ok(waker) = UdpSocket::bind(SocketAddr::new(
+                    if address.is_ipv4() {
+                        IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
+                    } else {
+                        IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+                    },
+                    0,
+                )) {
+                    let _ = waker.send_to(&[], address);
+                }
+            }
+            Wake::Queue(queue) => {
+                let _ = queue.try_send((Vec::new(), SocketAddr::from(([0, 0, 0, 0], 0))));
+            }
+        }
+    }
+}
+
 /// A served connection. Dropping it leaves the thread running until the peer
 /// leaves; `stop` ends it now.
 pub struct Peer {
     /// Names this connection to the gate and to whoever ends it.
     id: u32,
-    stop: Arc<AtomicBool>,
-    reason: Arc<Mutex<Option<DisconnectReason>>>,
+    ending: Ending,
     /// Set once the connection is admitted. Before that it is a pending setup.
     up: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
-    /// How the connection's read is woken.
-    wake: Wake,
 }
 
 /// The address a datagram sent to a socket bound to `bound` reaches: an
@@ -345,7 +383,7 @@ impl Peer {
     /// End the connection and wait for its thread. The browser is told
     /// `reason` on the open channel first, within a bounded time.
     pub fn stop(self, reason: DisconnectReason) {
-        *self.reason.lock_recover() = Some(reason);
+        *self.ending.reason.lock_recover() = Some(reason);
         self.end();
     }
 
@@ -356,25 +394,8 @@ impl Peer {
     }
 
     fn end(mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        // An empty datagram ends the thread's read now; the loop drops it.
-        match &self.wake {
-            Wake::Socket(address) => {
-                if let Ok(waker) = UdpSocket::bind(SocketAddr::new(
-                    if address.is_ipv4() {
-                        IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED)
-                    } else {
-                        IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
-                    },
-                    0,
-                )) {
-                    let _ = waker.send_to(&[], address);
-                }
-            }
-            Wake::Queue(queue) => {
-                let _ = queue.try_send((Vec::new(), SocketAddr::from(([0, 0, 0, 0], 0))));
-            }
-        }
+        self.ending.stop.store(true, Ordering::Relaxed);
+        self.ending.wake();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -402,11 +423,13 @@ impl Peer {
         let reason = Arc::new(Mutex::new(None));
         let peer = Peer {
             id: next_id(),
-            stop,
-            reason: Arc::clone(&reason),
+            ending: Ending {
+                stop,
+                reason: Arc::clone(&reason),
+                wake: Wake::Socket(SocketAddr::from(([127, 0, 0, 1], 9))),
+            },
             up: Arc::new(AtomicBool::new(true)),
             thread: Some(thread),
-            wake: Wake::Socket(SocketAddr::from(([127, 0, 0, 1], 9))),
         };
         (peer, reason)
     }
@@ -541,16 +564,19 @@ pub(super) fn spawn<T: Transport>(
     } = terms;
     let local_fingerprint = own.unwrap_or_else(|| local_fingerprint(&mut rtc));
     let pool = Pool::shared().map_err(|error| Refusal::Network(error.to_string()))?;
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
-    let reason = Arc::new(Mutex::new(None));
+    let ending = Ending {
+        stop: Arc::new(AtomicBool::new(false)),
+        reason: Arc::new(Mutex::new(None)),
+        wake,
+    };
     let up = Arc::new(AtomicBool::new(false));
     let came_up = Arc::clone(&up);
-    let said = Arc::clone(&reason);
     let id = next_id();
+    let thread_ending = ending.clone();
     let thread = std::thread::Builder::new()
         .name("remote-peer".into())
         .spawn(move || {
+            let _registered = Registration(id);
             serve(
                 id,
                 rtc,
@@ -558,8 +584,7 @@ pub(super) fn spawn<T: Transport>(
                 gate,
                 &pool,
                 &local_fingerprint,
-                &flag,
-                &said,
+                &thread_ending,
                 stun_server,
                 poll,
                 setup,
@@ -571,12 +596,84 @@ pub(super) fn spawn<T: Transport>(
         .map_err(|error| Refusal::Network(error.to_string()))?;
     Ok(Peer {
         id,
-        stop,
-        reason,
+        ending,
         up,
         thread: Some(thread),
-        wake,
     })
+}
+
+/// Established connections one linked device may hold at once. Its browser
+/// tabs share its certificate, so a few are allowed.
+pub(crate) const MAX_ESTABLISHED: usize = 4;
+
+/// An admitted connection, held until its thread ends.
+struct Established {
+    id: u32,
+    fingerprint: String,
+    ending: Ending,
+}
+
+/// The admitted connections, oldest first, from the relayed link and every
+/// direct listener alike, since both are served by [`serve`].
+static ESTABLISHED: Mutex<Vec<Established>> = Mutex::new(Vec::new());
+
+/// Record connection `id` of `fingerprint` as admitted, and end the oldest
+/// connections of that fingerprint beyond [`MAX_ESTABLISHED`] with
+/// `Disconnected`. Called when a connection comes up, so a connection still
+/// being set up cannot end one that works.
+fn admit(id: u32, fingerprint: &str, ending: Ending) {
+    let ended = admit_into(
+        &mut ESTABLISHED.lock_recover(),
+        Established {
+            id,
+            fingerprint: fingerprint.to_owned(),
+            ending,
+        },
+    );
+    for ending in ended {
+        ending.signal(DisconnectReason::Disconnected);
+    }
+}
+
+/// Add `next` to `held` and take out the oldest entries of its fingerprint
+/// that exceed the cap, returning how each ended.
+fn admit_into(held: &mut Vec<Established>, next: Established) -> Vec<Ending> {
+    let fingerprint = next.fingerprint.clone();
+    held.push(next);
+    let over = held
+        .iter()
+        .filter(|entry| entry.fingerprint == fingerprint)
+        .count()
+        .saturating_sub(MAX_ESTABLISHED);
+    held.extract_if(.., |entry| entry.fingerprint == fingerprint)
+        .take(over)
+        .map(|entry| entry.ending)
+        .collect()
+}
+
+/// Forget connection `id` once its thread has ended.
+fn release(id: u32) {
+    ESTABLISHED.lock_recover().retain(|entry| entry.id != id);
+}
+
+/// Holds a connection's place in [`ESTABLISHED`] for as long as its thread
+/// runs, so a panic on the thread releases it too.
+struct Registration(u32);
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        release(self.0);
+    }
+}
+
+/// Established connections of `fingerprint`, for the tests of the cap.
+#[cfg(test)]
+pub(crate) fn established_for(fingerprint: &str) -> usize {
+    ESTABLISHED
+        .lock_recover()
+        .iter()
+        .filter(|entry| entry.fingerprint == fingerprint)
+        .count()
 }
 
 /// A peer whose certificate was pinned when the connection came up.
@@ -609,8 +706,7 @@ fn serve<T: Transport>(
     gate: Arc<dyn Gate>,
     pool: &Pool,
     fingerprint: &str,
-    stop: &AtomicBool,
-    reason: &Mutex<Option<DisconnectReason>>,
+    ending: &Ending,
     stun_server: Option<SocketAddr>,
     poll: Duration,
     setup: Duration,
@@ -627,7 +723,7 @@ fn serve<T: Transport>(
     let mut buf = vec![0u8; 2000];
     let mut last_source = first;
     let mut local = transport.local();
-    while rtc.is_alive() && !stop.load(Ordering::Relaxed) {
+    while rtc.is_alive() && !ending.stop.load(Ordering::Relaxed) {
         if admitted.is_some() {
             up.store(true, Ordering::Relaxed);
         } else if begun.elapsed() >= setup {
@@ -656,6 +752,7 @@ fn serve<T: Transport>(
                 if let Event::ChannelOpen(id, _) = &event {
                     channel = Some(*id);
                 }
+                let was_admitted = admitted.is_some();
                 if !on_event(
                     id,
                     &mut rtc,
@@ -668,6 +765,9 @@ fn serve<T: Transport>(
                     &mut outbox,
                 ) {
                     break;
+                }
+                if !was_admitted && let Some(admitted) = &admitted {
+                    admit(id, &admitted.fingerprint, ending.clone());
                 }
                 if admitted.is_some() && stamp.is_none() {
                     stamp = gate.changed();
@@ -736,7 +836,7 @@ fn serve<T: Transport>(
             break;
         }
     }
-    let reason = *reason.lock_recover();
+    let reason = *ending.reason.lock_recover();
     if let Some(reason) = reason
         && let Some(channel) = channel
         && rtc.is_alive()

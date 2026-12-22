@@ -3,6 +3,7 @@ import {
   clearWebdavConfig,
   getWebdavConfig,
   setWebdavConfig,
+  webdavCandidates,
   webdavUrlProblem,
   initWebdavConfig,
 } from '@/features/settings/lib/autobackup/webdavConfig';
@@ -351,6 +352,43 @@ describe('plainHttpTransport', () => {
       });
     });
 
+    describe('webdavCandidates', () => {
+      it('puts the https form of an http address first, then the typed address', () => {
+        expect(webdavCandidates('http://nas.example/dav')).toEqual([
+          'https://nas.example/dav',
+          'http://nas.example/dav',
+        ]);
+      });
+
+      it('gives a bare address with no scheme the https form first', () => {
+        expect(webdavCandidates('nas.example/dav')).toEqual([
+          'https://nas.example/dav',
+          'http://nas.example/dav',
+        ]);
+      });
+
+      it('keeps an explicit port on the https form', () => {
+        expect(webdavCandidates('http://nas.example:5005/dav')).toEqual([
+          'https://nas.example:5005/dav',
+          'http://nas.example:5005/dav',
+        ]);
+        expect(webdavCandidates('nas.example:5005/dav')[0]).toBe('https://nas.example:5005/dav');
+      });
+
+      it('moves port 80 to the default https port, since https on 80 is not a server', () => {
+        expect(webdavCandidates('http://nas.example:80/dav')[0]).toBe('https://nas.example/dav');
+      });
+
+      it('tries only the typed address when it is already https', () => {
+        expect(webdavCandidates('https://nas.example/dav')).toEqual(['https://nas.example/dav']);
+        expect(webdavCandidates('HTTPS://nas.example/dav')).toEqual(['HTTPS://nas.example/dav']);
+      });
+
+      it('tries no https form for another scheme', () => {
+        expect(webdavCandidates('ftp://nas.example/dav')).toEqual(['ftp://nas.example/dav']);
+      });
+    });
+
     describe('setWebdavConfig', () => {
       it('refuses an address that is neither http nor https and stores nothing', async () => {
         await expect(
@@ -452,6 +490,27 @@ describe('plainHttpTransport', () => {
 
         expect(config.isWebdavConfigUnread()).toBe(false);
       });
+
+      it('tells a subscriber when a late read lands, a save, or a clear, and no more once it unsubscribes', async () => {
+        const { config, store } = freshModule();
+        await store.setItemAsync(keys[0], 'https://cloud.example.com/dav');
+        await store.setItemAsync(keys[1], 'athlete');
+        await store.setItemAsync(keys[2], 'pw');
+        (store.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('locked'));
+        await config.initWebdavConfig();
+        const listener = jest.fn();
+        const unsubscribe = config.subscribeWebdavConfig(listener);
+
+        await config.ensureWebdavConfigRead();
+        expect(listener).toHaveBeenCalledTimes(1);
+
+        await config.clearWebdavConfig();
+        expect(listener).toHaveBeenCalledTimes(2);
+
+        unsubscribe();
+        await config.setWebdavConfig('https://cloud.example.com/dav', 'athlete', 'pw');
+        expect(listener).toHaveBeenCalledTimes(2);
+      });
     });
 
     describe('a config stored before 0.4.0', () => {
@@ -490,7 +549,11 @@ describe('plainHttpTransport', () => {
       }
 
       it('names each server answer as a kind, never prose', async () => {
-        expect(await outcomeFor(207)).toEqual({ kind: 'ok' });
+        expect(await outcomeFor(207)).toEqual({
+          kind: 'ok',
+          url: 'https://nas.example/dav',
+          viaHttps: true,
+        });
         expect(await outcomeFor(401)).toEqual({ kind: 'unauthorised' });
         expect(await outcomeFor(405)).toEqual({ kind: 'methodNotAllowed' });
         expect(await outcomeFor(503)).toEqual({ kind: 'status', code: 503 });

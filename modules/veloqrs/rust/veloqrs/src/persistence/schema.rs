@@ -226,8 +226,12 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261222_070000_link_only_direct.sql"),
     include_str!("../migrations/m20261222_071000_job_run_end.sql"),
     include_str!("../migrations/m20261222_074524_strength_file_replace_owed.sql"),
+    include_str!("../migrations/m20261222_083857_week_plan_lines.sql"),
     include_str!("../migrations/m20261222_084303_watch_file_sets.sql"),
     include_str!("../migrations/m20261222_084304_lift_pairs.sql"),
+    include_str!("../migrations/m20261222_100932_watch_file_session.sql"),
+    include_str!("../migrations/m20261222_103500_removed_links.sql"),
+    include_str!("../migrations/m20261222_112500_link_once.sql"),
 ];
 
 /// The migration that drops the cutover archive tables, counted from one. The

@@ -291,9 +291,17 @@ fn fold_around_served(
     out
 }
 
+/// The earliest day a load can fall on and be folded. A date before it comes
+/// from a file's unset or broken clock, and folding from it would write
+/// hundreds of thousands of days ahead of the real history.
+fn earliest_fitness_day() -> NaiveDate {
+    NaiveDate::from_ymd_opt(1970, 1, 1).unwrap_or(NaiveDate::MIN)
+}
+
 /// Fold the daily loads into Veloq's computed wellness figures from the first
 /// day with a load or a served figure through `today`, in a library with a
-/// load, and answer how many days were written or
+/// load. A load dated after `today` or before 1970 is not folded, and a
+/// computed day outside the folded range is removed, and answer how many days were written or
 /// cleared.
 ///
 /// Owns the computed load figures. A day a source ahead of Veloq serves holds
@@ -308,11 +316,17 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
     let recent_from = NaiveDate::parse_from_str(today, "%Y-%m-%d")
         .ok()
         .map(|today| today - Duration::days(FITNESS_FTP_LOOKBACK_DAYS));
-    let loads = daily_loads(conn, ALL_FROM_WHERE)?;
+    let today_date = NaiveDate::parse_from_str(today, "%Y-%m-%d").ok();
+    let in_window = |date: &NaiveDate| {
+        *date >= earliest_fitness_day() && today_date.is_none_or(|today| *date <= today)
+    };
+    let mut loads = daily_loads(conn, ALL_FROM_WHERE)?;
+    loads.retain(|date, _| in_window(date));
     if loads.is_empty() {
         return Ok(0);
     }
-    let served = wellness_store::served_load(conn)?;
+    let mut served = wellness_store::served_load(conn)?;
+    served.retain(|date, _| in_window(date));
     let Some(first) = loads.keys().chain(served.keys()).min().copied() else {
         return Ok(0);
     };
@@ -322,8 +336,7 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
         .max()
         .copied()
         .unwrap_or(first);
-    let last =
-        NaiveDate::parse_from_str(today, "%Y-%m-%d").map_or(newest, |today| today.max(newest));
+    let last = today_date.map_or(newest, |today| today.max(newest));
     let share = UnservedShare::read(conn, &last.to_string())?;
     let days = fold_around_served(
         &loads,
@@ -361,6 +374,11 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
         }
     }
     wellness_store::write_computed_days(conn, &owed)?;
+    now_served.extend(wellness_store::computed_load_outside(
+        conn,
+        &first.to_string(),
+        &last.to_string(),
+    )?);
     wellness_store::clear_computed_load(conn, &now_served)?;
     record_source_change(conn, &moved)?;
     Ok(owed.len() + now_served.len())

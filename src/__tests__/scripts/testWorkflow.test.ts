@@ -96,6 +96,25 @@ jobs:
         run: cargo audit --deny warnings
 `;
 
+const NPM_ADVISORIES_YML = `name: npm Advisories
+on:
+  workflow_call:
+  pull_request:
+  schedule:
+    - cron: "30 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Judge the lockfiles
+        run: node scripts/npm-advisories.mjs judge report.json
+`;
+
 const BUILD_YML = `name: Build
 on:
   push:
@@ -237,6 +256,7 @@ const CLEAN: Record<string, string> = {
   '.github/workflows/build.yml': BUILD_YML,
   '.github/workflows/coverage.yml': COVERAGE_YML,
   '.github/workflows/rust-advisories.yml': ADVISORIES_YML,
+  '.github/workflows/npm-advisories.yml': NPM_ADVISORIES_YML,
   '.github/actions/npm-ci/action.yml': NPM_ACTION,
   '.nvmrc': '24\n',
   'package.json': JSON.stringify({ engines: { node: '^24.3.0' } }),
@@ -443,5 +463,148 @@ ${permissions}    steps:
     expect(runGuard(fixture(publish)).status).toBe(0);
     const build = WITH(JOB('    permissions:\n      contents: read\n', 'run: npm ci'));
     expect(runGuard(fixture(build)).status).toBe(0);
+  });
+});
+
+describe('a scheduled npm advisory scan', () => {
+  it('refuses a tree where no scheduled workflow judges the npm lockfiles', () => {
+    const { '.github/workflows/npm-advisories.yml': _unused, ...withoutNpmScan } = CLEAN;
+
+    const output = refused(withoutNpmScan);
+
+    expect(output).toContain('npm-advisories.mjs judge');
+  });
+
+  it('refuses an npm scan that only runs on pull requests', () => {
+    const pullRequestOnly = NPM_ADVISORIES_YML.replace(
+      /  schedule:\n    - cron: "30 5 \* \* 1"\n/,
+      ''
+    );
+
+    const output = refused({ ...CLEAN, '.github/workflows/npm-advisories.yml': pullRequestOnly });
+
+    expect(output).toContain('schedule');
+  });
+
+  it('passes a tree whose scheduled workflow judges the npm lockfiles', () => {
+    expect(runGuard(fixture(CLEAN)).status).toBe(0);
+  });
+});
+
+describe('a release attests every file it attaches', () => {
+  const WITH = (job: string, top = 'permissions:\n  contents: read\n'): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/release.yml': `name: Release
+on:
+  workflow_dispatch:
+${top}jobs:
+${job}
+`,
+  });
+
+  const JOB = (permissions: string, steps: string) => `  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+${permissions}    steps:
+${steps}`;
+
+  const ATTEST = (subject: string) => `      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${subject}
+`;
+
+  const RELEASE = `      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+        with:
+          files: release/*
+`;
+
+  const HOLDS = `    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+`;
+  const NO_ATTESTATIONS = `    permissions:
+      contents: write
+      id-token: write
+`;
+  const NO_ID_TOKEN = `    permissions:
+      contents: write
+      attestations: write
+`;
+
+  it('refuses a release that attaches files it does not attest', () => {
+    const output = refused(WITH(JOB(HOLDS, RELEASE)));
+    expect(output).toContain('.github/workflows/release.yml (job release)');
+    expect(output).toContain('release/*');
+  });
+
+  it('refuses an attestation over fewer files than the release attaches', () => {
+    const output = refused(
+      WITH(JOB(HOLDS, `${ATTEST('release/veloq-connect-*.zip')}${RELEASE}`))
+    );
+    expect(output).toContain('release/*');
+  });
+
+  it('refuses an attestation written after the release is created', () => {
+    const output = refused(WITH(JOB(HOLDS, `${RELEASE}${ATTEST('release/*')}`)));
+    expect(output).toContain('release/*');
+  });
+
+  it('refuses an attestation in a job without attestations: write', () => {
+    const output = refused(WITH(JOB(NO_ATTESTATIONS, `${ATTEST('release/*')}${RELEASE}`)));
+    expect(output).toContain('attestations: write');
+  });
+
+  it('refuses an attestation in a job without id-token: write', () => {
+    const output = refused(WITH(JOB(NO_ID_TOKEN, `${ATTEST('release/*')}${RELEASE}`)));
+    expect(output).toContain('id-token: write');
+  });
+
+  it('passes a release that attests the same files it attaches before creating the release', () => {
+    expect(runGuard(fixture(WITH(JOB(HOLDS, `${ATTEST('release/*')}${RELEASE}`)))).status).toBe(0);
+  });
+});
+
+describe('a workflow a release tag starts takes no cache from main', () => {
+  const TAGGED = (header: string): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/ship.yml': `name: Ship
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+${header}jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-main-gates.mjs "\${{ github.sha }}"
+  pack:
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo packed
+`,
+  });
+
+  it('refuses a tag workflow with no cache-mode', () => {
+    const output = refused(TAGGED(''));
+    expect(output).toContain('.github/workflows/ship.yml');
+    expect(output).toContain('cache-mode: none');
+  });
+
+  it('refuses a tag workflow whose cache-mode lets it read or write', () => {
+    expect(refused(TAGGED('cache-mode: read\n'))).toContain('cache-mode: none');
+  });
+
+  it('passes a tag workflow that sets cache-mode: none', () => {
+    expect(runGuard(fixture(TAGGED('cache-mode: none\n'))).status).toBe(0);
+  });
+
+  it('does not ask a workflow no tag starts for the setting', () => {
+    expect(runGuard(fixture(CLEAN)).status).toBe(0);
   });
 });

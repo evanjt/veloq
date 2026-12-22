@@ -2,6 +2,7 @@ import { FfiSourceKind, type FfiLibrarySourceEntry, settings } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { isEngineReady } from '@/shared/native/engine';
 import { readLibraryId } from '@/shared/native/libraryId';
+import { readLibraryIdMirror } from '@/shared/storage/libraryMirror';
 
 interface OwnerInputs {
   authMethod: string | null;
@@ -50,6 +51,20 @@ export function connectedIntervalsAccount(): string | null {
 
 export function recordingOwnerId(): string | null {
   return recordingOwnerFor(useAuthStore.getState());
+}
+
+/**
+ * The owner for a runtime that renders no layout, where nothing has opened the
+ * engine: the library id the open engine holds, else the mirror written where it
+ * was open. Null when nobody is signed in or no library id is known.
+ */
+export async function resolveRecordingOwner(): Promise<string | null> {
+  const owner = recordingOwnerId();
+  if (owner) return owner;
+  const { authMethod, athleteId } = useAuthStore.getState();
+  if (!athleteId && authMethod !== 'files') return null;
+  if (isEngineReady()) return null;
+  return readLibraryIdMirror();
 }
 
 /** The signed-in recording owner, re-read when the session changes. */

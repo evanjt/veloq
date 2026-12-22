@@ -30,6 +30,7 @@ pub(crate) fn move_record_rows(conn: &Connection, from: &str, to: &str) -> SqlRe
     }
     activity::edits::rehome(conn, from, to)?;
     activity::labels::rehome(conn, from, to)?;
+    super::week_plan::rehome(conn, from, to)?;
     originals::move_recording_original(conn, from, to)?;
     conn.execute(
         "INSERT INTO heatmap_hidden_activities (activity_id, hidden_at)

@@ -2,7 +2,8 @@
  * Asks for the recovery key when a restore opens a sealed backup that no key
  * on this phone opens. A wrong key says so under the field and the sheet stays
  * open with what was typed, so a slip can be corrected. Cancel refuses the
- * restore.
+ * restore. "I don't have this key" says where the key may still be, and that a
+ * lost key opens nothing, then Cancel refuses the restore the same way.
  */
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -12,7 +13,8 @@ import { useTranslation } from 'react-i18next';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { goBack } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
-import { SheetActions, SheetHeader, TextField } from '@/shared/ui';
+import { VELOQ_LOST_PHONE_URL } from '@/shared/app/supportLinks';
+import { Button, ExternalLinkRow, SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
@@ -23,9 +25,10 @@ function RecoveryKeySheetContent() {
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [lost, setLost] = useState(false);
   if (!input) return null;
 
-  const canOpen = text.trim() !== '' && !opening;
+  const canOpen = text.trim() !== '' && !opening && !lost;
 
   const open = async () => {
     if (!canOpen) return;
@@ -50,16 +53,41 @@ function RecoveryKeySheetContent() {
     },
   };
 
+  const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
+
+  if (lost) {
+    return (
+      <View testID="recovery-key-sheet" style={styles.sheet}>
+        <SheetHeader title={t('backup.recoveryKeyPromptTitle')} {...actions} />
+        <View style={styles.body}>
+          <Text testID="recovery-key-lost-steps" style={[styles.intro, { color: secondary }]}>
+            {t('backup.recoveryKeyLostSteps')}
+          </Text>
+          <Text testID="recovery-key-lost-final" style={[styles.intro, { color: secondary }]}>
+            {t('backup.recoveryKeyLostFinal')}
+          </Text>
+          <ExternalLinkRow
+            testID="recovery-key-lost-guide"
+            url={VELOQ_LOST_PHONE_URL}
+            label={t('backup.recoveryKeyLostGuide')}
+            icon="open-in-new"
+          />
+          <Button
+            testID="recovery-key-lost-back"
+            label={t('common.back')}
+            variant="ghost"
+            onPress={() => setLost(false)}
+          />
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View testID="recovery-key-sheet" style={styles.sheet}>
       <SheetHeader title={t('backup.recoveryKeyPromptTitle')} {...actions} />
       <View style={styles.body}>
-        <Text
-          style={[
-            styles.intro,
-            { color: isDark ? darkColors.textSecondary : colors.textSecondary },
-          ]}
-        >
+        <Text style={[styles.intro, { color: secondary }]}>
           {t('backup.recoveryKeyPromptBody')}
         </Text>
         <TextField
@@ -77,6 +105,12 @@ function RecoveryKeySheetContent() {
           autoComplete="off"
           autoFocus
           error={wrong ? t('backup.recoveryKeyWrong') : null}
+        />
+        <Button
+          testID="recovery-key-lost"
+          label={t('backup.recoveryKeyNoKey')}
+          variant="ghost"
+          onPress={() => setLost(true)}
         />
       </View>
       <SheetActions {...actions} />

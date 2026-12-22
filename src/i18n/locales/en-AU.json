@@ -294,6 +294,8 @@
     "streamBackfillRefusedBusy": "A download's already running.",
     "streamBackfillRefusedFailed": "The download couldn't get going.",
     "tileCacheLimitHint": "Bump it up to keep more map tiles for offline and local browsing.",
+    "tileCacheKeepAreas": "Keep maps for my areas",
+    "tileCacheKeepAreasHint": "After a sync, also keep map and elevation tiles around the areas your activities cover, so maps work offline.",
     "cutoverFailed": "The section rebuild didn't finish. Your sections are unchanged and it has another go next launch.",
     "previewFailed": "The preview couldn't finish.",
     "runSlow": "This is taking a bit longer than usual. It's still going.",

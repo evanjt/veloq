@@ -13,19 +13,24 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import type { RefObject } from 'react';
 import {
+  AppState,
   findNodeHandle,
   Platform,
   Share,
+  type AppStateStatus,
   type ShareContent,
   type ShareOptions,
   type ViewInstance,
 } from 'react-native';
 
 import { i18n } from '@/i18n';
+import { debug } from '@/shared/debug/debug';
 import { saveToDevice } from '@/shared/native/backupFolder';
-import { exportFileUri } from '@/shared/storage/cacheFiles';
+import { EXPORTS_DIR, exportFileUri } from '@/shared/storage/cacheFiles';
 import { chooseAction } from '@/shared/ui/dialog';
 import { SharingUnavailableError } from '@/shared/ui/shareFailure';
+
+const log = debug.create('ShareFile');
 
 function getSharing(): typeof import('expo-sharing') {
   return require('expo-sharing');
@@ -195,14 +200,27 @@ export async function shareExistingFile(
   kind: ShareKind,
   options: ShareExistingFileOptions = {}
 ): Promise<void> {
+  await sendExistingFile(fileUri, kind, options);
+}
+
+/**
+ * The same as `shareExistingFile`, and says where the file went: `save` when it
+ * was copied to the device, `share` when a share sheet took it, and `null` when
+ * the athlete backed out of the choice.
+ */
+async function sendExistingFile(
+  fileUri: string,
+  kind: ShareKind,
+  options: ShareExistingFileOptions
+): Promise<Destination> {
   const { mimeType } = SHARE_KINDS[kind];
   const name = options.name ?? fileUri.slice(fileUri.lastIndexOf('/') + 1);
   if (Platform.OS === 'android') {
     const destination = await askDestination(name);
-    if (destination === null) return;
+    if (destination === null) return null;
     if (destination === 'save') {
       await saveToDevice(fileUri, name, mimeType);
-      return;
+      return 'save';
     }
   }
   const Sharing = getSharing();
@@ -213,6 +231,133 @@ export async function shareExistingFile(
     dialogTitle: name,
     ...(anchor && { anchor }),
   });
+  return 'share';
+}
+
+/**
+ * How long a secret file a share handed over is kept before the next time the
+ * app is in front may delete it. The share returns before its target has read
+ * the file, so deleting at once could cut a target off.
+ */
+export const SECRET_SHARE_GRACE_MS = 60 * 1000;
+
+/** The prefix of each folder a secret file is written into, followed by a random name. */
+const SECRET_FOLDER_PREFIX = 'secret-';
+
+/**
+ * Plain names a secret was written under before each one had a folder of its own.
+ * The launch sweep removes them, since a phone that holds one still holds the secret.
+ */
+const LEGACY_SECRET_NAMES = ['veloq-recovery-key.txt'];
+
+/**
+ * The secret folders this process has written and not yet deleted, keyed by the
+ * folder's uri. A value is the time the folder was handed to a share, or `null`
+ * while it is still being written or sent. The launch sweep leaves these alone.
+ */
+const liveSecretFolders = new Map<string, number | null>();
+
+let foregroundSubscription: { remove(): void } | null = null;
+
+function randomFolderName(): string {
+  return `${SECRET_FOLDER_PREFIX}${Math.random().toString(36).slice(2, 12)}`;
+}
+
+async function deleteSecretFolder(folder: string): Promise<void> {
+  liveSecretFolders.delete(folder);
+  try {
+    await FileSystem.deleteAsync(folder, { idempotent: true });
+  } catch (error) {
+    log.warn('Could not delete a secret export:', error);
+  }
+}
+
+/** Once the app is in front, delete each secret folder whose grace has passed. */
+function onAppStateChange(state: AppStateStatus): void {
+  if (state !== 'active') return;
+  const now = Date.now();
+  for (const [folder, sharedAt] of liveSecretFolders) {
+    if (sharedAt === null || now - sharedAt < SECRET_SHARE_GRACE_MS) continue;
+    void deleteSecretFolder(folder);
+  }
+  if (![...liveSecretFolders.values()].some((sharedAt) => sharedAt !== null)) {
+    foregroundSubscription?.remove();
+    foregroundSubscription = null;
+  }
+}
+
+function keepUntilForeground(folder: string): void {
+  liveSecretFolders.set(folder, Date.now());
+  foregroundSubscription ??= AppState.addEventListener('change', onAppStateChange);
+}
+
+interface ShareSecretTextParams {
+  content: string;
+  /** The file name, with or without the `.txt` extension. */
+  name: string;
+  anchor?: ShareAnchor | undefined;
+}
+
+/**
+ * Share a secret as a text file, such as the recovery key. The file goes in a
+ * folder of its own under a random name, so a grant another app kept for one
+ * file never matches the next. Saving to the device, or backing out of the
+ * choice, deletes the folder at once. A share keeps it until the app is next in
+ * front after `SECRET_SHARE_GRACE_MS`. A failed share deletes it at once.
+ */
+export async function shareSecretText({
+  content,
+  name,
+  anchor,
+}: ShareSecretTextParams): Promise<void> {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) throw new Error('Device storage not available');
+  const folder = `${cacheDir}${EXPORTS_DIR}${randomFolderName()}/`;
+  const fileUri = `${folder}${fileNameFor(readableFileName(name), 'text')}`;
+  liveSecretFolders.set(folder, null);
+  let destination: Destination;
+  try {
+    await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+    await FileSystem.writeAsStringAsync(fileUri, content, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    destination = await sendExistingFile(fileUri, 'text', { anchor });
+  } catch (error) {
+    await deleteSecretFolder(folder);
+    throw error;
+  }
+  if (destination === 'share') keepUntilForeground(folder);
+  else await deleteSecretFolder(folder);
+}
+
+/**
+ * The launch sweep for secret files. A folder this process is still holding is
+ * left alone. Any other is from a run that ended before it was deleted, and goes,
+ * with the plain-name file older builds wrote at the exports root.
+ */
+export async function sweepSecretExports(): Promise<void> {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (!cacheDir) return;
+  const exportsDir = `${cacheDir}${EXPORTS_DIR}`;
+  let names: string[];
+  try {
+    names = await FileSystem.readDirectoryAsync(exportsDir);
+  } catch (error) {
+    log.warn('Could not list secret exports:', error);
+    return;
+  }
+  for (const name of names) {
+    if (name.startsWith(SECRET_FOLDER_PREFIX)) {
+      const folder = `${exportsDir}${name}/`;
+      if (!liveSecretFolders.has(folder)) await deleteSecretFolder(folder);
+    } else if (LEGACY_SECRET_NAMES.includes(name)) {
+      try {
+        await FileSystem.deleteAsync(`${exportsDir}${name}`, { idempotent: true });
+      } catch (error) {
+        log.warn('Could not delete an older secret export:', error);
+      }
+    }
+  }
 }
 
 const MAX_NAME_LENGTH = 128;

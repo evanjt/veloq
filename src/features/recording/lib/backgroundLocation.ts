@@ -5,7 +5,7 @@ import { AppState } from 'react-native';
 import { debug } from '@/shared/debug/debug';
 import { recording } from '@/theme';
 import { ensureCredentialsHydrated, useAuthStore } from '@/shared/app/AuthStore';
-import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
+import { resolveRecordingOwner } from '@/features/recording/lib/recordingOwner';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import type { AutoPauseDetector } from './autoPause';
@@ -84,11 +84,12 @@ function batchDrivesAutoPause(): boolean {
  */
 async function restoreSessionFromBackup(): Promise<number | null> {
   await ensureCredentialsHydrated();
-  const backup = await loadRecordingBackup();
+  const owner = await resolveRecordingOwner();
+  if (!owner) return null;
+  const backup = await loadRecordingBackup(owner);
   if (!backup) return null;
   const auth = useAuthStore.getState();
-  if (!auth.isAuthenticated || !backup.athleteId || backup.athleteId !== recordingOwnerId())
-    return null;
+  if (!auth.isAuthenticated || !backup.athleteId || backup.athleteId !== owner) return null;
   if (backup.status !== 'recording' && backup.status !== 'paused') return null;
 
   // Auto-pause reads the rider's preferences, and a fresh runtime has only the

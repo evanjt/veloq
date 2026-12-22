@@ -15,6 +15,9 @@ pub fn last_backup_at(
 }
 
 const LAST_BACKUP_KEY: &str = "__last_auto_backup";
+/// Written with the stamp: `"1"` when the record it stamped was sealed. Absent
+/// on a stamp an older build left, which therefore reads as plain.
+const LAST_RECORD_SEALED_KEY: &str = "__last_auto_backup_sealed";
 
 /// The scopes a backup carries beside the metadata record.
 pub fn backup_scopes(
@@ -69,6 +72,7 @@ pub fn backup_screen_data_with(
         last_backup_at: status.last_backup_at,
         destinations: status.destinations,
         sealed: status.sealed,
+        record_sealed: status.record_sealed,
         scopes: scopes.into_iter().map(Into::into).collect(),
         rides_total: status.rides_total,
         rides_backed_up: if sending_packs {
@@ -81,6 +85,12 @@ pub fn backup_screen_data_with(
         } else {
             0
         },
+        months_total: if sending_packs {
+            status.months_total
+        } else {
+            0
+        },
+        resealing: sending_packs && status.resealing,
         wellness_unprotected: if scopes_hold_wellness && wellness_written_at.is_some() {
             Vec::new()
         } else {
@@ -176,14 +186,18 @@ pub(super) struct BackupStatus {
     last_backup_at: Option<f64>,
     destinations: Vec<crate::FfiBackupDestination>,
     sealed: bool,
+    record_sealed: bool,
     rides_total: u32,
     rides_backed_up: u32,
     months_pending: u32,
+    months_total: u32,
+    resealing: bool,
 }
 
 /// The one line the backup screen shows: the stamp the last backup left, the
-/// destinations that took one with the rides each holds sealed, and how much
-/// of the library every destination a run reached holds sealed.
+/// destinations that took one with the rides each holds sealed, how much of
+/// the library every destination a run reached holds sealed, and whether a
+/// destination still holds months under a key the library has left.
 pub(super) fn backup_status(
     conn: &rusqlite::Connection,
 ) -> Result<BackupStatus, crate::error::VeloqError> {
@@ -191,6 +205,7 @@ pub(super) fn backup_status(
     let setting =
         |key: &str| crate::persistence::settings::setting_from(conn, key).map_err(database);
     let last_backup_at = setting(LAST_BACKUP_KEY)?.and_then(|raw| raw.parse::<f64>().ok());
+    let record_sealed = setting(LAST_RECORD_SEALED_KEY)?.as_deref() == Some("1");
     let held =
         crate::persistence::seal::pack_run::rides_held_by_destination(conn).map_err(database)?;
     let destinations = setting(crate::persistence::seal::pack_run::DESTINATION_STAMPS_KEY)?
@@ -220,6 +235,10 @@ pub(super) fn backup_status(
             .map_err(database)
     };
     let rides_total = count("SELECT COUNT(*) FROM activity_bodies")?;
+    let months_total =
+        count("SELECT COUNT(DISTINCT strftime('%Y-%m', date, 'unixepoch')) FROM activity_bodies")?;
+    let resealing = crate::persistence::seal::pack_run::some_destination_holds_a_retired_key(conn)
+        .map_err(database)?;
     let sealed = count("SELECT COUNT(*) FROM pack_state")? > 0;
     let held_by_all = crate::persistence::seal::pack_run::months_held_by_every_destination(conn)
         .map_err(database)?;
@@ -266,9 +285,12 @@ pub(super) fn backup_status(
         last_backup_at,
         destinations,
         sealed,
+        record_sealed,
         rides_total,
         rides_backed_up,
         months_pending,
+        months_total,
+        resealing,
     })
 }
 

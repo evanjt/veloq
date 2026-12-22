@@ -120,6 +120,7 @@ function makeState(overrides: Partial<Parameters<typeof buildRecordingBackup>[0]
     streams: makeStreams(),
     laps: [],
     pairedEventId: null,
+    lineId: null,
     _pauseStart: null,
     ...overrides,
   };
@@ -192,6 +193,20 @@ describe('recordingBackup', () => {
       expect(backup!.stopTime).toBeNull();
       expect(backup!.streams.time).toHaveLength(3);
       expect(backup!.savedAt).toBeGreaterThan(0);
+    });
+
+    it('carries a week plan line, and none when the ride started from none', () => {
+      expect(buildRecordingBackup(makeState({ lineId: 'line-1' }))).toMatchObject({
+        lineId: 'line-1',
+      });
+      expect(buildRecordingBackup(makeState())).not.toHaveProperty('lineId');
+    });
+
+    it('loads a line back, and a backup written before lines carries none', async () => {
+      await saveRecordingBackup(buildRecordingBackup(makeState({ lineId: 'line-1' }))!);
+      expect((await loadRecordingBackup())?.lineId).toBe('line-1');
+      await saveRecordingBackup(buildRecordingBackup(makeState())!);
+      expect((await loadRecordingBackup())?.lineId).toBeUndefined();
     });
 
     it('carries the fix clock offset, and none when the clocks agree', () => {

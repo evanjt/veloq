@@ -44,3 +44,13 @@ export function extensionOfBytes(head: string): BackupExtension | null {
 export function hasMagic(head: string, extension: BackupExtension): boolean {
   return extensionOfBytes(head) === extension;
 }
+
+/**
+ * Whether a head of base64 bytes is consistent with the name it came under. A
+ * `.sealed` name must carry the sealed magic, since the backup row shows that
+ * name as encrypted. Any other name is read by its content, so an archive
+ * renamed `.zip` still opens, and is not refused here.
+ */
+export function headFitsName(name: string, head: string): boolean {
+  return !isSealedBackupName(name) || hasMagic(head, '.sealed');
+}

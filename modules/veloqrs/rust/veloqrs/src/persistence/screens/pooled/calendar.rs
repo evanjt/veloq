@@ -90,7 +90,7 @@ pub fn calendar_screen_data(
     let events = crate::persistence::calendar::pooled::planned_events(conn, span_start, span_end)?;
     let paired: HashMap<&str, f64> = events
         .iter()
-        .filter_map(|event| Some((event.paired_activity_id.as_deref()?, event.id)))
+        .filter_map(|event| Some((event.paired_activity_id.as_deref()?, event.id?)))
         .collect();
     let mut activities: HashMap<String, Vec<crate::FfiCalendarActivity>> = HashMap::new();
     if with_activities {
@@ -169,6 +169,13 @@ pub fn calendar_screen_data(
         date += Duration::days(1);
     }
 
+    let mut undated: HashMap<String, Vec<crate::persistence::week_plan::WeekPlanLine>> =
+        HashMap::new();
+    for line in
+        crate::persistence::week_plan::undated_between(conn, &iso(first_week), &iso(last_week))?
+    {
+        undated.entry(line.week.clone()).or_default().push(line);
+    }
     let mut weeks = Vec::new();
     let mut monday = first_week;
     while monday <= last_week {
@@ -184,12 +191,16 @@ pub fn calendar_screen_data(
             conn,
             (start, through, start - 7 * DAY, previous_through),
         )?;
+        // The athlete's own lines carry no planned time or load, and the week's
+        // totals are the source's plan alone.
         let planned = events.iter().filter(|event| {
-            matches!(
-                event.category,
-                crate::persistence::calendar::FfiPlannedCategory::Workout
-                    | crate::persistence::calendar::FfiPlannedCategory::Race
-            ) && event.day.as_str() >= iso(monday).as_str()
+            event.owner == crate::persistence::calendar::FfiPlanOwner::Source
+                && matches!(
+                    event.category,
+                    crate::persistence::calendar::FfiPlannedCategory::Workout
+                        | crate::persistence::calendar::FfiPlannedCategory::Race
+                )
+                && event.day.as_str() >= iso(monday).as_str()
                 && event.day.as_str() <= iso(sunday).as_str()
         });
         let (planned_duration, planned_load) = planned.fold((0.0, 0.0), |(time, load), event| {
@@ -199,6 +210,7 @@ pub fn calendar_screen_data(
             )
         });
         weeks.push(crate::FfiCalendarWeek {
+            undated: undated.remove(&iso(monday)).unwrap_or_default(),
             start: iso(monday),
             end: iso(sunday),
             partial,

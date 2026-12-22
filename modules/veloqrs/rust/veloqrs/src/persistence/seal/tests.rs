@@ -231,3 +231,134 @@ fn a_secret_keeps_its_surrounding_whitespace() {
     assert_eq!(open(&archive, b" 1234 ").unwrap().plaintext, b"payload");
     assert_eq!(open(&archive, b"1234").unwrap_err(), SealError::WrongSecret);
 }
+
+/// The frozen object each kind is read from. The match is exhaustive, so a kind
+/// added to `Kind` does not compile until it names the object that freezes it.
+fn frozen_object(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Record => "v1/archive.sealed",
+        Kind::Pack => "pack-v1/pack.sealed",
+        Kind::Manifest => "pack-v1/manifest.sealed",
+        Kind::Wellness => "wellness-v1/wellness.sealed",
+        Kind::Activity => "activity-v1/activity.sealed",
+    }
+}
+
+#[test]
+fn every_kind_has_a_frozen_object_of_that_kind() {
+    for kind in [
+        Kind::Record,
+        Kind::Pack,
+        Kind::Manifest,
+        Kind::Wellness,
+        Kind::Activity,
+    ] {
+        let path = fixtures().join(frozen_object(kind));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert_eq!(header(&bytes).unwrap().kind, kind, "{}", path.display());
+    }
+}
+
+/// The key a fixture under a version 1 directory of the bare kinds is sealed
+/// under: the data key, its id and the derivation, and no wrap.
+fn bare_sealing(dir: &Path) -> Sealing {
+    Sealing {
+        dek: Dek::from_bytes(unhex(&text(dir, "dek.hex")).try_into().unwrap()),
+        key_id: unhex(&text(dir, "key_id.hex")).try_into().unwrap(),
+        kdf: KdfParams {
+            alg: KdfAlg::Argon2id,
+            version: 19,
+            m_kib: KDF_M_KIB,
+            t: KDF_T,
+            p: KDF_P,
+            salt: unhex(&text(dir, "salt.hex")).try_into().unwrap(),
+        },
+        wraps: Vec::new(),
+    }
+}
+
+/// Scenario: a wellness object and an activity object sealed in version 1 are
+/// read by a later release, which must still open them to the same rows.
+///
+/// Expected behaviour: each fixture opens under its data key to its fixed
+/// plaintext, and the current writer seals that plaintext to the same bytes.
+#[test]
+fn wellness_and_activity_vectors_open_and_the_writer_reproduces_them() {
+    for (dir, file, plain, kind) in [
+        (
+            "wellness-v1",
+            "wellness.sealed",
+            "plaintext.json",
+            Kind::Wellness,
+        ),
+        (
+            "activity-v1",
+            "activity.sealed",
+            "plaintext.zip",
+            Kind::Activity,
+        ),
+    ] {
+        let dir = fixtures().join(dir);
+        let sealing = bare_sealing(&dir);
+        let archive = read(&dir, file);
+        let plaintext = read(&dir, plain);
+        let opened = open_with_dek(&archive, sealing.dek.clone())
+            .unwrap_or_else(|e| panic!("{file} does not open: {e}"));
+        assert_eq!(opened.kind, kind, "{file}");
+        assert_eq!(opened.plaintext, plaintext, "{file}");
+        let nonces = unhex(&text(&dir, "nonces.hex"));
+        let written = seal(&plaintext, kind, &sealing, &mut Stream::new(nonces)).unwrap();
+        assert!(
+            written == archive,
+            "the writer no longer produces {file}'s bytes"
+        );
+    }
+}
+
+/// Scenario: a record sealed with only the platform's key wrapped in it is
+/// restored on a phone that still holds that key.
+///
+/// Expected behaviour: the fixture opens under the fixed platform key to the
+/// fixed record, carries no wrap but the platform one, and the writer seals it
+/// to the same bytes.
+#[test]
+fn a_record_under_the_platform_key_opens_and_the_writer_reproduces_it() {
+    let dir = fixtures().join("platform-v1");
+    let key = PlatformKey::from_slice(&unhex(&text(&dir, "platform.key.hex"))).unwrap();
+    let archive = read(&dir, "archive.sealed");
+    let plaintext = read(&dir, "plaintext.bin");
+    let opened = open_with_platform_key(&archive, &key)
+        .unwrap_or_else(|e| panic!("the platform fixture does not open: {e}"));
+    assert_eq!(opened.kind, Kind::Record);
+    assert_eq!(opened.plaintext, plaintext);
+    let wraps: Vec<WrapBy> = header(&archive)
+        .unwrap()
+        .wraps
+        .iter()
+        .map(|wrap| wrap.by)
+        .collect();
+    assert_eq!(wraps, [WrapBy::Platform]);
+
+    let mut sealing = bare_sealing(&dir);
+    let nonces = unhex(&text(&dir, "nonces.hex"));
+    sealing.wraps.push(
+        wrap_platform(
+            &sealing.dek,
+            &sealing.key_id,
+            &key,
+            &mut Stream::new(nonces[..12].to_vec()),
+        )
+        .unwrap(),
+    );
+    let written = seal(
+        &plaintext,
+        Kind::Record,
+        &sealing,
+        &mut Stream::new(nonces[12..].to_vec()),
+    )
+    .unwrap();
+    assert!(
+        written == archive,
+        "the writer no longer produces the platform fixture's bytes"
+    );
+}

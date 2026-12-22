@@ -27,3 +27,19 @@ describe('the background jobs docs page', () => {
     expect(page?.body.toLowerCase()).not.toMatch(/\brides?\b/);
   });
 });
+
+describe('the lost-phone docs page', () => {
+  const pages = readPages(ROOT);
+  const page = pages.find(
+    (candidate) =>
+      candidate.path === 'site/src/content/docs/backup-and-privacy/if-your-phone-is-lost.md'
+  );
+  const topic = pages.find(
+    (candidate) => candidate.path === 'site/src/content/docs/backup-and-privacy/index.md'
+  );
+
+  vaultIt('exists, and the backup topic links to it', () => {
+    expect(page).toBeDefined();
+    expect(topic?.body).toMatch(/\]\(if-your-phone-is-lost\/\)/);
+  });
+});

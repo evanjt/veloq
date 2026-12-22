@@ -1,0 +1,12 @@
+{
+  "paths": [
+    { "path": "files/routes.db", "reason": "the emptied library database the next sign-in opens" },
+    { "path": "files/routes.db-wal", "reason": "the write-ahead sidecar of the database" },
+    { "path": "files/routes.db-shm", "reason": "the shared-memory sidecar of the database" },
+    { "path": "files/routes.db.init.lock", "reason": "an empty file the init takes a lock on, holding no data" }
+  ],
+  "keys": [
+    { "key": "schema_version", "reason": "a format stamp, no athlete data" }
+  ],
+  "markerExempt": []
+}

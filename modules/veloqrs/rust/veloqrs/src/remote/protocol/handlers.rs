@@ -18,7 +18,7 @@ pub fn is_write(name: &str) -> bool {
 
 /// Whether the write is one on a spool, which runs without the engine lock.
 pub fn is_spool(name: &str) -> bool {
-    method(name).is_some_and(|method| matches!(method.run, Run::Spool(_) | Run::SpoolRaw(_)))
+    method(name).is_some_and(|method| matches!(method.run, Run::Spool(..) | Run::SpoolRaw(..)))
 }
 
 /// Whether the method changes the link of the browser that asks.
@@ -66,7 +66,7 @@ pub fn garmin_key_of(ask: Value) -> Result<String, String> {
 
 /// Whether the method is a spool method whose answer is raw bytes.
 pub fn is_spool_bytes(name: &str) -> bool {
-    method(name).is_some_and(|method| matches!(method.run, Run::SpoolRaw(_)))
+    method(name).is_some_and(|method| matches!(method.run, Run::SpoolRaw(..)))
 }
 
 /// The text of `web/connect/methods.json`: the newest and oldest version and
@@ -1378,6 +1378,128 @@ pub(super) fn calendar_screen(conn: &Connection, ask: Value) -> Result<Value, St
     }
 }
 
+/// One write to the athlete's own week plan, the one the phone makes through
+/// `week_plan::apply`, answered as the lines before and after.
+fn week_plan_write(
+    engine: &crate::persistence::PersistentEngine,
+    command: crate::persistence::week_plan::WeekPlanCommand,
+    target: Option<&str>,
+    summary: String,
+) -> Result<Written, String> {
+    let now = crate::clock::Clock::now().now_seconds as i64;
+    let change = crate::persistence::week_plan::apply(&engine.db, command, now)?;
+    let target_id = target
+        .map(str::to_owned)
+        .or_else(|| change.after.first().map(|line| line.id.clone()))
+        .unwrap_or_default();
+    Ok(Written {
+        result: to_result(&change)?,
+        moved: "calendar",
+        target_id,
+        summary,
+        starts_backfill: false,
+        ranks: false,
+    })
+}
+
+pub(super) fn calendar_week_add(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkWeekAddAsk = params(ask)?;
+    let week = ask.draft.week.clone();
+    week_plan_write(
+        engine,
+        crate::persistence::week_plan::WeekPlanCommand::Add { draft: ask.draft },
+        None,
+        format!("Added a line to the week of {week}"),
+    )
+}
+
+pub(super) fn calendar_week_edit(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkWeekEditAsk = params(ask)?;
+    let id = ask.id.clone();
+    week_plan_write(
+        engine,
+        crate::persistence::week_plan::WeekPlanCommand::Edit {
+            id: ask.id,
+            draft: ask.draft,
+        },
+        Some(&id),
+        "Changed a week plan line".into(),
+    )
+}
+
+pub(super) fn calendar_week_move(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkWeekMoveAsk = params(ask)?;
+    let id = ask.id.clone();
+    let summary = format!(
+        "Moved a week plan line by {} days{}",
+        ask.days,
+        if ask.with_later {
+            " with the later ones"
+        } else {
+            ""
+        }
+    );
+    week_plan_write(
+        engine,
+        crate::persistence::week_plan::WeekPlanCommand::Move {
+            id: ask.id,
+            days: ask.days,
+            with_later: ask.with_later,
+        },
+        Some(&id),
+        summary,
+    )
+}
+
+pub(super) fn calendar_week_remove(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkWeekRemoveAsk = params(ask)?;
+    let id = ask.id.clone();
+    week_plan_write(
+        engine,
+        crate::persistence::week_plan::WeekPlanCommand::Remove { id: ask.id },
+        Some(&id),
+        "Removed a week plan line".into(),
+    )
+}
+
+pub(super) fn calendar_week_fill_accept(
+    engine: &mut crate::persistence::PersistentEngine,
+    ask: Value,
+) -> Result<Written, String> {
+    let ask: FfiLinkWeekFillAcceptAsk = params(ask)?;
+    let week = ask.week.clone();
+    week_plan_write(
+        engine,
+        crate::persistence::week_plan::WeekPlanCommand::Fill {
+            week: ask.week,
+            drafts: ask.drafts,
+        },
+        None,
+        format!("Filled the week of {week}"),
+    )
+}
+
+pub(super) fn calendar_week_fill_preview(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkWeekFillPreviewAsk = params(ask)?;
+    to_result(&crate::persistence::week_plan::fill_preview(
+        conn,
+        &ask.week,
+        &ask.from_week,
+    )?)
+}
+
 pub(super) fn insights_workout_sections(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkWorkoutSectionsAsk = params(ask)?;
     let sections =
@@ -2342,6 +2464,35 @@ pub(super) fn import_status_of(
     })
 }
 
+/// Log a successful spool or phone call under the browser that made it, as the
+/// method's [`Logging`] says, and tell the phone's screens a change was made. A
+/// method that states it is not logged does neither.
+pub fn log_call(browser: &str, name: &str, ask: &Value) {
+    let Some((target, summary)) = method(name)
+        .and_then(|method| method.run.logging())
+        .and_then(|logging| logging.line(ask))
+    else {
+        return;
+    };
+    let logged = crate::persistence::settings_conn::with_settings_conn(|conn| {
+        crate::persistence::linked_devices::record_write(
+            conn,
+            browser,
+            name,
+            &target,
+            summary,
+            crate::remote::service::now(),
+        )
+    });
+    if matches!(logged, Some(Ok(()))) {
+        crate::observer::notify(crate::observer::Announcement::RemoteWrote(
+            "library".to_owned(),
+        ));
+    } else {
+        log::warn!("veloqrs: [remote] a write was made and not logged");
+    }
+}
+
 /// Answer one write that works on a spool, from the browser that presented
 /// `browser`. A write that succeeds is logged under it, as an engine write is.
 pub fn answer_spool(browser: &str, request: &str) -> String {
@@ -2349,39 +2500,11 @@ pub fn answer_spool(browser: &str, request: &str) -> String {
         return malformed();
     };
     let result = match method(&request.method).map(|method| &method.run) {
-        Some(Run::Spool(run)) => run(browser, request.params.clone()),
+        Some(Run::Spool(run, _)) => run(browser, request.params.clone()),
         _ => Err(format!("unknown method: {}", request.method)),
     };
-    if result.is_ok() && request.method == "export.begin" {
-        let logged = crate::persistence::settings_conn::with_settings_conn(|conn| {
-            crate::persistence::linked_devices::record_write(
-                conn,
-                browser,
-                &request.method,
-                "library",
-                "Began an export of the library",
-                crate::remote::service::now(),
-            )
-        });
-        if !matches!(logged, Some(Ok(()))) {
-            log::warn!("veloqrs: [remote] a write was made and not logged");
-        }
-    }
-    if result.is_ok() && request.method == "import.confirm" {
-        let target = request.params["importId"].to_string();
-        let logged = crate::persistence::settings_conn::with_settings_conn(|conn| {
-            crate::persistence::linked_devices::record_write(
-                conn,
-                browser,
-                &request.method,
-                &target,
-                "Imported a collection of rides it sent",
-                crate::remote::service::now(),
-            )
-        });
-        if !matches!(logged, Some(Ok(()))) {
-            log::warn!("veloqrs: [remote] a write was made and not logged");
-        }
+    if result.is_ok() {
+        log_call(browser, &request.method, &request.params);
     }
     reply(request.id, result)
 }
@@ -2425,11 +2548,14 @@ pub fn answer_spool_bytes(browser: &str, request: &str) -> Answer {
     let Ok(parsed) = serde_json::from_str::<Request>(request) else {
         return Answer::Text(malformed());
     };
-    let Some(Run::SpoolRaw(run)) = method(&parsed.method).map(|method| &method.run) else {
+    let Some(Run::SpoolRaw(run, _)) = method(&parsed.method).map(|method| &method.run) else {
         return Answer::Text(answer_spool(browser, request));
     };
     match (run(browser, parsed.params.clone()), frame_id(parsed.id)) {
-        (Ok(bytes), Some(id)) => Answer::Raw { id, bytes },
+        (Ok(bytes), Some(id)) => {
+            log_call(browser, &parsed.method, &parsed.params);
+            Answer::Raw { id, bytes }
+        }
         (Ok(_), None) => Answer::Text(reply(
             parsed.id,
             Err("a raw reply needs a request id from 1 to 2^32 - 1".to_owned()),

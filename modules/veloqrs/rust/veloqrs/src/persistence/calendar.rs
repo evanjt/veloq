@@ -111,13 +111,31 @@ pub struct FfiStepBlock {
     pub rest: bool,
 }
 
-/// A calendar event as the screens read it.
+/// Whose plan a planned entry is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiPlanOwner {
+    /// The calendar a source supplies, which only that source changes.
+    Source,
+    /// A line of the athlete's own week plan.
+    Athlete,
+}
+
+/// A planned entry as the screens read it: a source's calendar event, or a
+/// dated line of the athlete's own week plan.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiPlannedEvent {
-    /// The upstream event id.
+    /// The source's event id. `None` for the athlete's line, so no line can
+    /// be sent to the source as a paired event.
     /// Unit: identifier.
-    pub id: f64,
+    pub id: Option<f64>,
+    pub owner: FfiPlanOwner,
+    /// The entry's key among both plans: the source's id as text, or the
+    /// line's id.
+    pub key: String,
+    /// The athlete's line in full, `None` for a source's event.
+    pub line: Option<crate::persistence::week_plan::WeekPlanLine>,
     pub name: String,
     /// The local day the event is planned for, `YYYY-MM-DD`.
     pub day: String,
@@ -491,7 +509,10 @@ fn planned_event(
         _ => (Vec::new(), Vec::new()),
     };
     Some(FfiPlannedEvent {
-        id,
+        id: Some(id),
+        owner: FfiPlanOwner::Source,
+        key: format!("{id}"),
+        line: None,
         name: text("name").unwrap_or("").to_string(),
         day,
         sport,
@@ -521,10 +542,41 @@ fn paired_activity_id(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// A dated line of the athlete's week plan as a planned entry: its text, or
+/// its saved workout's name, as the name, and the activity recorded from it as
+/// the one that answered it.
+fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPlannedEvent> {
+    let name = if line.text.is_empty() {
+        line.saved_workout_name.clone().unwrap_or_default()
+    } else {
+        line.text.clone()
+    };
+    Some(FfiPlannedEvent {
+        id: None,
+        owner: FfiPlanOwner::Athlete,
+        key: line.id.clone(),
+        name,
+        day: line.day.clone()?,
+        sport: line.sport.clone(),
+        category: FfiPlannedCategory::Workout,
+        target: None,
+        moving_time: None,
+        training_load: None,
+        lines: Vec::new(),
+        bar: Vec::new(),
+        paired_activity_id: line.recorded_activity_id.clone(),
+        distance: None,
+        description: None,
+        fitness: None,
+        fatigue: None,
+        line: Some(line),
+    })
+}
+
 pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
-    use super::{FfiPlannedEvent, SportSettings, planned_event};
+    use super::{FfiPlannedEvent, SportSettings, line_event, planned_event};
     use crate::persistence::library::capabilities::FfiDataKind;
 
     /// Whether the stored plan is offered. A library whose calendar source was
@@ -538,8 +590,10 @@ pub(crate) mod pooled {
         )?)
     }
 
-    /// The first and last local day a stored event falls on, `None` when no
-    /// event is stored or the stored plan is not offered.
+    /// The first and last local day a stored event of the source falls on,
+    /// `None` when no event is stored or the stored plan is not offered. The
+    /// athlete's own lines are not in it: it says which days the source's
+    /// calendar was fetched for.
     pub(crate) fn stored_span(conn: &Connection) -> Result<Option<(String, String)>> {
         if !offers_stored_plan(conn)? {
             return Ok(None);
@@ -557,10 +611,33 @@ pub(crate) mod pooled {
             .and_then(|(first, last)| iso(first).zip(iso(last))))
     }
 
-    /// The calendar events stored over an inclusive window, oldest first. A
-    /// body that does not parse, or has no id or day, is skipped. None while
-    /// the stored plan is not offered.
+    /// Both plans over an inclusive window: the source's stored calendar
+    /// events and the athlete's dated lines, by day, each day's source events
+    /// first. A body that does not parse, or has no id or day, is skipped. The
+    /// source's events are left out while its stored plan is not offered; the
+    /// athlete's lines are answered in any library.
     pub(crate) fn planned_events(
+        conn: &Connection,
+        oldest_ts: i64,
+        newest_ts: i64,
+    ) -> Result<Vec<FfiPlannedEvent>> {
+        let mut events = source_events(conn, oldest_ts, newest_ts)?;
+        let day = |seconds: i64| {
+            chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
+        };
+        if let (Some(first), Some(last)) = (day(oldest_ts), day(newest_ts)) {
+            events.extend(
+                crate::persistence::week_plan::dated_between(conn, &first, &last)?
+                    .into_iter()
+                    .filter_map(line_event),
+            );
+        }
+        // Stable, so each day keeps the source's order and then the lines'.
+        events.sort_by(|a, b| a.day.cmp(&b.day));
+        Ok(events)
+    }
+
+    fn source_events(
         conn: &Connection,
         oldest_ts: i64,
         newest_ts: i64,
@@ -660,7 +737,9 @@ mod tests {
         assert_eq!(events.len(), 3);
 
         let workout = &events[0];
-        assert_eq!(workout.id, 7001.0);
+        assert_eq!(workout.id, Some(7001.0));
+        assert_eq!(workout.owner, FfiPlanOwner::Source);
+        assert_eq!(workout.key, "7001");
         assert_eq!(workout.name, "Lantern hill repeats");
         assert_eq!(workout.day, "2026-01-02");
         assert_eq!(workout.sport, "Ride");

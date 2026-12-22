@@ -495,14 +495,17 @@ impl Connection {
     /// [`Connection::open`], [`Connection::hello`] and the asks as on a relayed
     /// connection. The phone's certificate is expected to be `phone`. The
     /// socket is on the address of this machine that routes to `address`.
+    /// `day` is this machine's UTC day ([`crate::pairing::utc_day`]), which
+    /// the credentials cover.
     pub fn direct(
         identity: &Identity,
         secret: &[u8],
         phone: &str,
         address: SocketAddr,
+        day: i64,
     ) -> Result<Self, Error> {
         let (mut connection, offer) = Self::offer_toward(identity, address, true)?;
-        let credentials = direct_credentials(secret, &identity.fingerprint(), phone);
+        let credentials = direct_credentials(secret, &identity.fingerprint(), phone, day);
         let description = direct_description(&credentials, phone, address);
         connection.take_answer(direct_answer(&offer, &description)?, Some(phone))?;
         Ok(connection)

@@ -1,6 +1,7 @@
 export type { BackupBackend, BackupEntry, RestoreSource } from './types';
 export { localBackend } from './localBackend';
 export { webdavBackend, testWebdavConnection } from './webdavBackend';
+export type { WebdavTestOutcome } from './webdavBackend';
 export {
   folderBackend,
   pickBackupFolder,

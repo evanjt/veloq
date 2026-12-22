@@ -10,6 +10,7 @@ pub mod curve_set;
 pub mod direct;
 pub mod export;
 pub mod import;
+pub mod local_name;
 pub mod pairing;
 pub mod peer;
 pub mod phone_ask;

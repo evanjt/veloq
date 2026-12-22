@@ -291,6 +291,25 @@ fn reading_a_spool_counts_as_using_it_so_a_sweep_keeps_it() {
     assert!(file.exists());
 }
 
+/// Scenario: the app was killed before an export finished, so its spool is
+/// still on disk and nothing in the relaunched process names it.
+/// Expected behaviour: the sweep at launch removes that spool at once, and
+/// keeps a spool the registry still holds.
+#[test]
+fn launch_sweep_removes_a_spool_no_export_holds_and_keeps_a_held_one() {
+    let root = TempDir::new().unwrap();
+    let spools = Mutex::new(Spools::default());
+    let (held, _) = begin_ready(&spools, root.path(), FIRST, &archive(10));
+    let held_file = spool_dir(root.path()).join(format!("{held}.zip"));
+    let orphan = spool_dir(root.path()).join("left-by-a-killed-app.zip");
+    std::fs::write(&orphan, b"decrypted library").unwrap();
+
+    assert_eq!(sweep_unheld(&spools, root.path()), 1);
+
+    assert!(!orphan.exists());
+    assert!(held_file.exists());
+}
+
 /// Scenario: a library holds an export spool and is wiped.
 /// Expected behaviour: the spool file and its directory are gone, and the
 /// registry no longer lists the export.

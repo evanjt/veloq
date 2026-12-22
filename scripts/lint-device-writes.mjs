@@ -65,6 +65,8 @@ const KOTLIN = [
   /\bcacheDir\b/g,
   /\bgetSharedPreferences\(/g,
   /\bopenFileOutput\(/g,
+  /\bFileOutputStream\(/g,
+  /\bMediaStore\b/g,
   /\bWorkManager\b/g,
   /\.notify\(/g,
   /\bsetDynamicShortcuts\(/g,
@@ -75,6 +77,7 @@ const SWIFT = [
   /\bUserDefaults\b/g,
   /\.write\(to:/g,
   /\bcreateDirectory\(/g,
+  /\bcopyItem\(/g,
   /\bActivity(?:<[^>]*>)?\.request\(/g,
   /\bSecItemAdd\b/g,
   /\bwriteToFile:|\bwriteToURL:/g,
@@ -177,6 +180,7 @@ const TREES = [
   { dir: 'modules', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT, under: /^modules\/[^/]+\/ios\// },
   { dir: 'widget/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
   { dir: 'push/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
+  { dir: 'share/ios', ext: /\.(?:swift|m|mm)$/, patterns: SWIFT },
 ];
 
 /** Tests, generated bindings and the build-time config plugins write nothing on a device. */

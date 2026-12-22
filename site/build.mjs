@@ -4,6 +4,7 @@
 //   /docs/      the documentation, built by Starlight from src/content/docs/
 //   /connect/   the connect page, built by scripts/build-connect-page.mjs from web/connect/
 //   the rest    the hand-written pages in static/, copied unchanged to their own addresses
+//   /.well-known/security.txt   written from this build's date, by scripts/lib/securityTxt.mjs
 //
 // The release a versioned page serves is chosen afterwards, on the output, by
 // scripts/build-site-versions.ts.
@@ -22,6 +23,8 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { writeWellKnown } from '../scripts/lib/securityTxt.mjs';
 
 const SITE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SITE, '..');
@@ -80,6 +83,8 @@ rmSync(out, { recursive: true, force: true });
 await buildDocs(out);
 if (!process.argv.includes('--docs-only')) {
   copyStatic(out);
+  // Its Expires date runs from this build, so a rebuild moves it and an idle site lapses.
+  writeWellKnown(out, new Date());
   if (!process.argv.includes('--no-connect')) buildConnect(out);
 }
 console.log(`site: built into ${out}`);

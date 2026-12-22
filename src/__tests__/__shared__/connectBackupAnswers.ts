@@ -15,10 +15,13 @@ export const NEVER_BACKUP = {
   lastBackupAt: null,
   destinations: [],
   sealed: false,
+  recordSealed: false,
   scopes: ['metadata', 'activity', 'wellness'] as ('metadata' | 'activity' | 'wellness')[],
   ridesTotal: 0,
   ridesBackedUp: 0,
   monthsPending: 0,
+  monthsTotal: 0,
+  resealing: false,
   wellnessWrittenAt: null,
   ridesNotOnIntervals: 0,
   wellnessUnprotected: [],
@@ -35,6 +38,7 @@ export const TAKEN_BACKUP = {
   ],
   ridesTotal: 120,
   ridesBackedUp: 96,
+  monthsTotal: 24,
 };
 
 /** The taken backup in each further state a backup capture shows. */

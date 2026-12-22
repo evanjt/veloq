@@ -852,6 +852,34 @@ fn the_backup_screen_read_gives_the_status_line() {
     );
 }
 
+/// Scenario: a sealed record run stamps the backup with no pack run behind it,
+/// which is what an athlete with activity data off gets. An upgrade leaves a
+/// stamp with no mark, from a plain run.
+///
+/// Expected behaviour: the screen says the last record was sealed from the
+/// mark the stamp wrote, though no pack is sealed. A stamp with no mark is not
+/// sealed.
+#[test]
+fn a_sealed_record_run_with_no_packs_reads_as_sealed() {
+    use crate::persistence::settings::set_settings_on;
+    let engine = seeded();
+    set_settings_on(
+        &engine.db,
+        &[("__last_auto_backup".to_string(), "1700000000000".to_string())],
+    )
+    .unwrap();
+    let plain = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert!(!plain.record_sealed);
+
+    set_settings_on(
+        &engine.db,
+        &[("__last_auto_backup_sealed".to_string(), "1".to_string())],
+    )
+    .unwrap();
+    let sealed = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((sealed.record_sealed, sealed.sealed), (true, false));
+}
+
 fn behind_flags(engine: &PersistentEngine, stamps: &str) -> Vec<(String, bool)> {
     crate::persistence::settings::set_settings_on(
         &engine.db,
@@ -1108,6 +1136,87 @@ fn the_backup_figure_counts_what_every_current_destination_holds() {
     carry_to(&engine, &sealing, "2023-11", &["folder"]);
     let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
     assert_eq!((screen.rides_backed_up, screen.months_pending), (2, 1));
+}
+
+/// The month progress the backup screen reads: months in the library, months
+/// still owed, and whether a destination holds months under a retired key.
+fn month_progress(engine: &PersistentEngine) -> (u32, u32, bool) {
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    (screen.months_total, screen.months_pending, screen.resealing)
+}
+
+/// Scenario: a library of sixty months, one ride each, sits whole at a folder
+/// and a server. The athlete then changes the key, so the next run seals every
+/// month again under a new key id, and the destinations take the new months a
+/// few at a time.
+///
+/// Expected behaviour: before the change the screen reads sixty months with
+/// none owed and nothing sealed again. After it, sixty owed and sealed again
+/// under the new key. Twelve taken by both leave forty-eight owed. Twelve more
+/// taken by the folder alone leave forty-eight, since the server still lacks
+/// them. Once both hold every month, none is owed and the flag clears.
+#[test]
+fn a_key_change_reads_as_months_sealed_again_until_every_destination_holds_them() {
+    use chrono::{Datelike, NaiveDate};
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    let first = NaiveDate::from_ymd_opt(2019, 1, 15).unwrap();
+    let months: Vec<String> = (0..60u32)
+        .map(|offset| {
+            let day = first
+                .checked_add_months(chrono::Months::new(offset))
+                .unwrap();
+            let start = day.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+            seed_ride(&engine.db, &format!("ride-{offset}"), start);
+            format!("{:04}-{:02}", day.year(), day.month())
+        })
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    let old = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &old);
+    for text in &months {
+        carry_to(&engine, &old, text, &["folder", "webdav"]);
+    }
+    assert_eq!(month_progress(&engine), (60, 0, false));
+
+    let mut new = cheap_sealing(b"1234");
+    new.key_id = [9; KEY_ID_LEN];
+    run(&engine, dir.path(), &new);
+    assert_eq!(month_progress(&engine), (60, 60, true));
+
+    for text in &months[..12] {
+        carry_to(&engine, &new, text, &["folder", "webdav"]);
+    }
+    assert_eq!(month_progress(&engine), (60, 48, true));
+
+    for text in &months[12..24] {
+        carry_to(&engine, &new, text, &["folder"]);
+    }
+    assert_eq!(month_progress(&engine), (60, 48, true));
+
+    for text in &months[12..] {
+        carry_to(&engine, &new, text, &["folder", "webdav"]);
+    }
+    assert_eq!(month_progress(&engine), (60, 0, false));
+}
+
+/// Scenario: a destination holds both months under the key the library seals
+/// them under, and is then pointed at a new place.
+///
+/// Expected behaviour: the months it held are owed again at the new place, but
+/// nothing reads as sealed again, since no key changed.
+#[test]
+fn a_destination_pointed_elsewhere_does_not_read_as_sealed_again() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    run(&engine, dir.path(), &sealing);
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder", "webdav"]);
+    }
+    stamp_targets(&engine, "folder-b", "https://dav.example");
+    assert_eq!(month_progress(&engine), (2, 2, false));
 }
 
 /// Scenario: a folder and a server both take the first backup of November and

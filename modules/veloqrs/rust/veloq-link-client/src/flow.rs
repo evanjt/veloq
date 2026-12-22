@@ -48,6 +48,10 @@ pub struct Settings {
     /// How long a browse for the phone on the local network gets when no kept
     /// address answers, before the relay is tried. Zero never browses.
     pub discover_wait: Duration,
+    /// Looks the private network names of a link up on the local network and
+    /// gives the listener addresses that answered within the wait:
+    /// [`lookup_names`] unless a caller has a reason to differ.
+    pub lookup: fn(&[String], Duration) -> Vec<SocketAddr>,
     /// The relay and STUN server this client chose, which the invitation carries
     /// to the phone. The caller points its relay and `stun` at the same ones.
     pub endpoints: Endpoints,
@@ -63,6 +67,11 @@ pub const DIRECT_WAIT: Duration = Duration::from_secs(3);
 /// How long a browse for the phone gets, [`Settings::discover_wait`] unless a
 /// caller has a reason to differ.
 pub const DISCOVER_WAIT: Duration = Duration::from_secs(2);
+/// How long a first pairing keeps looking for the phone by the pairing name
+/// before the relay is tried, which is the time the athlete has to scan the
+/// code. A pairing that never uses the relay keeps looking until the
+/// invitation expires.
+pub const PAIRING_LOOKUP_WAIT: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(500);
 
 /// Link this computer to the phone, asking only to read. `show` is handed the
@@ -86,8 +95,11 @@ pub fn pair(
 /// listener admits this client, so the client tries it until the invitation
 /// expires. [`Error::Unreachable`] names the address when it never answered,
 /// and [`Error::NoPath`] says it answered and the connection never opened.
-/// With none, the relay carries the setup, unless `direct_only` is set, which
-/// fails at once.
+/// With none, and a `discover_wait` that is not zero, the client looks for the
+/// phone by the invitation's private name for as long as the athlete has to
+/// scan the code, or for the whole invitation under `direct_only`, and dials
+/// each address that answers. Then the relay carries the setup, unless
+/// `direct_only` is set, which fails.
 pub fn pair_asking(
     relay: &mut dyn Relay,
     settings: &Settings,
@@ -103,7 +115,7 @@ pub fn pair_asking(
             show(&invitation.text);
             pair_direct(settings, &identity, &invitation.secret, address, wait)?
         }
-        None if settings.direct_only => {
+        None if settings.direct_only && settings.discover_wait.is_zero() => {
             return Err(Error::Setup(
                 "direct connection only, and no phone address is known: give the address \
                  Link a device shows on the phone"
@@ -112,7 +124,29 @@ pub fn pair_asking(
         }
         None => {
             show(&invitation.text);
-            meet(relay, settings, &identity, &invitation.room, None, wait)?
+            let name =
+                veloq_link::pairing::pairing_host(&invitation.secret, &identity.fingerprint());
+            let found = if settings.discover_wait.is_zero() {
+                None
+            } else {
+                let look = if settings.direct_only {
+                    wait
+                } else {
+                    PAIRING_LOOKUP_WAIT.min(wait)
+                };
+                pair_by_name(settings, &identity, &invitation.secret, &name, look)
+            };
+            match found {
+                Some(connection) => connection,
+                None if settings.direct_only => {
+                    return Err(Error::Setup(
+                        "direct connection only, and no phone answered on the network: give \
+                         the address Link a device shows on the phone"
+                            .into(),
+                    ));
+                }
+                None => meet(relay, settings, &identity, &invitation.room, None, wait)?,
+            }
         }
     };
     prove(
@@ -219,6 +253,34 @@ fn pair_direct(
     }
 }
 
+/// Look for the phone by the private name of the pairing, again and again for
+/// `look`, since the phone answers it only once the athlete has scanned the
+/// code, and open the connection to the first address that admits this
+/// client. None when no address did within `look`.
+fn pair_by_name(
+    settings: &Settings,
+    identity: &Identity,
+    secret: &[u8],
+    name: &str,
+    look: Duration,
+) -> Option<Connection> {
+    let deadline = std::time::Instant::now() + look;
+    loop {
+        let found = (settings.lookup)(&[name.to_owned()], settings.discover_wait);
+        for address in found {
+            if let Ok(connection) =
+                pair_direct(settings, identity, secret, address, settings.direct_wait)
+            {
+                return Some(connection);
+            }
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// Prove the invitation's secret over an open connection, check the phone's
 /// proof over the certificate it presented, and wait for the athlete's answer.
 fn prove(
@@ -283,8 +345,10 @@ pub fn reconnect(
 ///
 /// 1. the address the athlete set, else the kept addresses, all dialled
 ///    together with no relay;
-/// 2. when none opens and `discover_wait` is set, `find` browses the local
-///    network and the phones whose tag matches the pinned fingerprint are
+/// 2. when none opens and `discover_wait` is set, the private names of the
+///    link for the days the phone answers are looked up on the local network
+///    and the addresses that answer are dialled the same way; then `find`
+///    browses the local network and the phones whose tag matches the pinned fingerprint are
 ///    dialled the same way, those addresses not already tried;
 /// 3. the relay, unless `direct_only` is set, which fails with
 ///    [`Error::Unreachable`], or with what went wrong at an address that
@@ -309,6 +373,20 @@ pub fn reconnect_kept(
         Err(answered) => answered,
     };
     if settings.phone_address.is_none() && !settings.discover_wait.is_zero() {
+        let day = veloq_link::pairing::utc_day(wall_clock());
+        let names = veloq_link::pairing::link_hosts(
+            &saved.secret,
+            &saved.identity.fingerprint(),
+            &saved.phone,
+            day,
+        );
+        let mut named = (settings.lookup)(&names, settings.discover_wait);
+        named.retain(|address| !tried.contains(address));
+        match dial_together(settings, saved, &named) {
+            Ok(opened) => return Ok(opened),
+            Err(also) => answered = answered.or(also),
+        }
+        tried.extend(named);
         let mut found = found_addresses(&find(settings.discover_wait), &saved.phone);
         found.retain(|address| !tried.contains(address));
         match dial_together(settings, saved, &found) {
@@ -409,6 +487,15 @@ pub fn browse(_: Duration) -> Vec<Phone> {
     Vec::new()
 }
 
+/// The listener addresses of the phone that answer `names` on the local
+/// network within `wait`, each at the port the phone asks for first.
+pub fn lookup_names(names: &[String], wait: Duration) -> Vec<SocketAddr> {
+    veloq_link::local_name::resolve(names, wait)
+        .into_iter()
+        .map(|ip| SocketAddr::new(ip, veloq_link::pairing::DIRECT_PORT))
+        .collect()
+}
+
 /// A [`Connector`] that reaches the phone paired earlier by [`reconnect`], so
 /// a transfer driver carries an import or an export across the phone leaving
 /// the front. The first connection it hands out is one already open, when it
@@ -435,6 +522,15 @@ impl<R: Relay> Connector for Reconnect<R> {
     }
 }
 
+/// The client's clock in wall-clock seconds.
+fn wall_clock() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+        })
+}
+
 fn reconnect_direct(
     identity: &Identity,
     secret: &[u8],
@@ -444,7 +540,8 @@ fn reconnect_direct(
     wait: Duration,
     version: &str,
 ) -> Result<(Connection, Hello), Error> {
-    let mut connection = Connection::direct(identity, secret, phone, address)?;
+    let day = veloq_link::pairing::utc_day(wall_clock());
+    let mut connection = Connection::direct(identity, secret, phone, address, day)?;
     connection
         .open_while_heard(quiet, CHANNEL_WAIT)
         .map_err(|error| match error {

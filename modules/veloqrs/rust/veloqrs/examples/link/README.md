@@ -424,6 +424,14 @@ asks in the `scope` field of `pair.prove` and one that states none asks `read`.
 The package asks `read` by default, and a denied or expired code leaves nothing
 pinned.
 
+A client that keeps nothing on its computer can say `"once": true` in
+`pair.prove`. The phone then offers the athlete a link for one sitting, and
+answers `pair.status` with `confirmed-once` instead of `confirmed` when it was
+chosen. That link ends a few minutes after the client's connection closes, or a
+few hours after the pairing, whichever comes first, and it has no wake. The
+client holds the pairing secret in memory only and pairs again with a new
+certificate next time. A client that does not say it is never given one.
+
 A scanned QR code is the other way. The computer keeps its certificate, the
 pairing secret and the phone's fingerprint in a private file, and every later run
 reconnects from that file with no QR. Each client keeps its own and pairs as a

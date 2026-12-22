@@ -847,6 +847,28 @@ pub(crate) fn months_held_by_every_destination(
     Ok(every)
 }
 
+/// Whether some destination that has taken packs holds a month, at the target
+/// it writes to now, sealed under another key than the library seals that
+/// month under: the key changed, and the month is owed again under the new one
+/// until the destination takes it.
+pub(crate) fn some_destination_holds_a_retired_key(conn: &Connection) -> rusqlite::Result<bool> {
+    let reached = destinations_with_packs(conn)?;
+    if reached.is_empty() {
+        return Ok(false);
+    }
+    let mut statement = conn.prepare(
+        "SELECT c.destination, c.target
+         FROM pack_carried c
+         JOIN pack_state s ON s.month = c.month AND s.key_id != c.key_id",
+    )?;
+    let rows: Vec<(String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(rows
+        .iter()
+        .any(|(destination, target)| reached.get(destination) == Some(target)))
+}
+
 /// The rides each destination holds sealed, by id: the rides of each month
 /// whose object it took under the key the library seals that month under now,
 /// while it still writes to the target it took them at.

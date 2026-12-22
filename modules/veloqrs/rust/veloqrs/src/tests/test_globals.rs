@@ -176,6 +176,8 @@ pub(crate) fn serial_global_state() -> SerialGuard {
     wait_for_regroup_workers();
     crate::persistence::tiles::finish_test_tile_pass();
     clear_detection_handle();
+    // The platform hands the engine its device secret at each open.
+    crate::remote::service::set_device_secret(&[7; 32]).expect("a 32-byte secret");
     // The last holder's engine and read pool stay open on its database
     // after its TempDir is gone, so a test that opens none of its own
     // would read that library's settings, such as route matching off.

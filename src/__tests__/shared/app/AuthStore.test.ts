@@ -1659,6 +1659,38 @@ describe('authStore', () => {
         expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
       });
 
+      it('clears an intervals.icu credential it is asked to leave, not only the files flag', async () => {
+        useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
+        useAuthStore.setState({
+          authMethod: 'oauth',
+          athleteId: 'i12345',
+          accessToken: 'token',
+          isAuthenticated: true,
+        });
+
+        await useAuthStore.getState().exitFilesMode();
+
+        expect(unregisterPushToken).toHaveBeenCalledWith('i12345');
+        expect(mockDeleteItemAsync).toHaveBeenCalledWith(
+          ACCESS_TOKEN_STORAGE_KEY,
+          expect.anything()
+        );
+        expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
+      });
+
+      it('refuses to start a files session over an intervals.icu credential', () => {
+        useAuthStore.setState({
+          authMethod: 'oauth',
+          athleteId: 'i12345',
+          accessToken: 'token',
+          isAuthenticated: true,
+        });
+
+        useAuthStore.getState().enterFilesMode();
+
+        expect(useAuthStore.getState()).toMatchObject({ authMethod: 'oauth', athleteId: 'i12345' });
+      });
+
       it('leaves the library count for the sign-in screen when the athlete leaves it', async () => {
         const engine = {
           getStats: () => ({ activityCount: 120, libraryCount: 300 }),

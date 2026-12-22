@@ -246,3 +246,93 @@ fn test_both_group_writers_store_one_catalogue_for_a_shrunk_and_dissolved_route(
         "the background and foreground writers store the same rows"
     );
 }
+
+fn merged_library() -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let big = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let small = ["i", "j", "k", "l", "m"];
+    engine.groups = vec![group("r_5", &big), group("r_10", &small)];
+    engine.route_identity_reseed();
+    engine.activity_matches = [matched("r_5", &big), matched("r_10", &small)]
+        .into_iter()
+        .collect();
+    engine.save_groups().unwrap();
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO route_names (route_id, custom_name) VALUES ('r_10', 'Quarry climb');
+             UPDATE activity_matches SET excluded = 1
+              WHERE route_id = 'r_10' AND activity_id = 'i';",
+        )
+        .unwrap();
+    engine
+}
+
+/// Scenario: an unnamed route of eight absorbs a named route of five whose
+/// member `i` the athlete excluded; the merged group keeps the larger route's id.
+/// Expected behaviour: whichever writer saves it, the survivor shows the
+/// absorbed route's typed name and `i` stays excluded.
+#[test]
+fn test_both_group_writers_carry_name_and_exclusion_into_an_absorbing_route() {
+    let _serial = crate::test_globals::serial_global_state();
+    let all = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    ];
+    let merged = vec![group("r_5", &all)];
+    let held: HashMap<_, _> = [matched("r_5", &all)].into_iter().collect();
+
+    let mut foreground = merged_library();
+    foreground.groups = merged.clone();
+    foreground.activity_matches = held.clone();
+    foreground.save_groups().unwrap();
+    let (_, matches, names, _) = catalogue_rows(&foreground.db);
+    assert_eq!(names, vec![("r_5".into(), "Quarry climb".into())]);
+    let excluded: Vec<&str> = matches
+        .iter()
+        .filter(|row| row.4 == 1)
+        .map(|row| row.1.as_str())
+        .collect();
+    assert_eq!(excluded, vec!["i"]);
+
+    let background = merged_library();
+    crate::persistence::regroup::save_groups_to_db(
+        &background.db,
+        crate::persistence::engine_install(),
+        &crate::persistence::regroup::GroupWrite {
+            groups: &merged,
+            identity: &background.route_identity,
+            matches: &held,
+        },
+        &background.match_config,
+        background.group_generation,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        catalogue_rows(&background.db),
+        catalogue_rows(&foreground.db)
+    );
+}
+
+/// Scenario: both merged routes carry a typed name.
+/// Expected behaviour: the surviving route's name stays.
+#[test]
+fn test_an_absorbing_route_keeps_its_own_name_over_the_absorbed_one() {
+    let _serial = crate::test_globals::serial_global_state();
+    let all = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    ];
+    let mut engine = merged_library();
+    engine
+        .db
+        .execute(
+            "INSERT INTO route_names (route_id, custom_name) VALUES ('r_5', 'Harbour loop')",
+            [],
+        )
+        .unwrap();
+    engine.groups = vec![group("r_5", &all)];
+    engine.activity_matches = [matched("r_5", &all)].into_iter().collect();
+    engine.save_groups().unwrap();
+    let (_, _, names, _) = catalogue_rows(&engine.db);
+    assert_eq!(names, vec![("r_5".into(), "Harbour loop".into())]);
+}

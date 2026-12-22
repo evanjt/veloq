@@ -150,6 +150,7 @@ pub fn open() -> Result<(Connection, Hello), String> {
         direct_only: std::env::var("VELOQ_LINK_DIRECT_ONLY").is_ok_and(|v| v == "1"),
         direct_wait: crate::flow::DIRECT_WAIT,
         discover_wait: crate::flow::DISCOVER_WAIT,
+        lookup: crate::flow::lookup_names,
         endpoints: endpoints.clone(),
     };
     let mut relay = WsRelay {

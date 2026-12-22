@@ -1406,6 +1406,17 @@ export type FfiBackupScreenData = {
    */
   monthsPending: number;
   /**
+   * Months with a ride, the total `months_pending` is counted against.
+   * Unit: count.
+   */
+  monthsTotal: number;
+  /**
+   * Whether a destination still holds months sealed under a key the library
+   * no longer seals them under: the key changed and the months owed are
+   * being sealed again and sent.
+   */
+  resealing: boolean;
+  /**
    * When every destination a run reached last took the wellness object, in
    * milliseconds since the epoch, or nothing while none holds one.
    * Unit: epoch_millisecond.
@@ -1837,6 +1848,11 @@ export type FfiCalendarWeek = {
    * Unit: tss.
    */
   plannedLoad: number;
+  /**
+   * The athlete's own lines for the week that are on no day of it, in the
+   * order they were added. A line on a day is among that day's events.
+   */
+  undated: FfiWeekPlanLine[];
   /**
    * The week's totals done against the week before, judged by the engine.
    */
@@ -5127,60 +5143,6 @@ export type FfiJobRun = {
 };
 
 /**
- * One past run, as the history lists it.
- */
-export type FfiJobRunEntry = {
-  /**
-   * The row's own id, unique within the history.
-   */
-  id: WholeNumber;
-  job: BackgroundJob;
-  /**
-   * When the run started, in epoch milliseconds. `None` for a job that
-   * does not say, and for a run an upgrade carried over.
-   */
-  startedAt: WholeNumber | null;
-  /**
-   * When the run finished, in epoch milliseconds.
-   */
-  finishedAt: WholeNumber;
-  outcome: RunOutcome;
-  /**
-   * Unit: count.
-   */
-  handled: number;
-  /**
-   * Unit: count.
-   */
-  added: number;
-  /**
-   * Unit: count.
-   */
-  changed: number;
-  /**
-   * Unit: count.
-   */
-  retired: number;
-  /**
-   * Unit: count.
-   */
-  failed: number;
-  /**
-   * What started a sync. `None` for every other job.
-   */
-  cause: SyncCause | null;
-  /**
-   * Why the run ended. `None` for a run written before the engine kept it.
-   */
-  endedBecause: FfiRunEnd | null;
-  /**
-   * Items the run left owed for a later one. `None` when not known.
-   * Unit: count.
-   */
-  left: number | null;
-};
-
-/**
  * Where a job stands now.
  */
 export type FfiJobState = 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'held' | 'idle';
@@ -5199,8 +5161,7 @@ export type FfiJobWait =
   | 'nextLaunch';
 
 /**
- * The jobs list: every engine job in one row shape, the day's request share
- * and the newest past runs.
+ * The jobs list: every engine job in one row shape and the day's request share.
  */
 export type FfiJobsListData = {
   /**
@@ -5212,10 +5173,6 @@ export type FfiJobsListData = {
    * `None` where the governor only paces.
    */
   dailyLimit: FfiDailyLimit | null;
-  /**
-   * The newest past runs, newest first, sync included.
-   */
-  history: FfiJobRunEntry[];
   /**
    * How much of the library at the staged cut has its elevation decided,
    * while older activities are still joining. `None` once the counts are
@@ -9392,6 +9349,68 @@ export type FfiLinkViewSaveAsk = {
 };
 
 /**
+ * What `calendar.weekAdd` is asked: the line to add at the end of its week.
+ */
+export type FfiLinkWeekAddAsk = {
+  draft: FfiWeekPlanDraft;
+};
+
+/**
+ * What `calendar.weekEdit` is asked: the line and what it becomes.
+ */
+export type FfiLinkWeekEditAsk = {
+  id: string;
+  draft: FfiWeekPlanDraft;
+};
+
+/**
+ * What `calendar.weekFillAccept` is asked: the week and the lines a preview
+ * offered, as many of them as the athlete keeps.
+ */
+export type FfiLinkWeekFillAcceptAsk = {
+  /**
+   * Unit: iso_date.
+   */
+  week: string;
+  drafts: FfiWeekPlanDraft[];
+};
+
+/**
+ * What `calendar.weekFillPreview` is asked: the week to fill and the week
+ * the lines come from, each any day of it.
+ */
+export type FfiLinkWeekFillPreviewAsk = {
+  /**
+   * Unit: iso_date.
+   */
+  week: string;
+  /**
+   * Unit: iso_date.
+   */
+  fromWeek: string;
+};
+
+/**
+ * What `calendar.weekMove` is asked: the line, how many days to move it, and
+ * whether the dated lines after it move too.
+ */
+export type FfiLinkWeekMoveAsk = {
+  id: string;
+  /**
+   * Unit: count.
+   */
+  days: number;
+  withLater: boolean;
+};
+
+/**
+ * What `calendar.weekRemove` is asked: the line to take off its week.
+ */
+export type FfiLinkWeekRemoveAsk = {
+  id: string;
+};
+
+/**
  * What `fitness.wellness` is asked: an inclusive window of `YYYY-MM-DD` days.
  */
 export type FfiLinkWellnessAsk = {
@@ -10925,6 +10944,11 @@ export type FfiPlanLine = {
 export type FfiPlanLineKind = 'work' | 'rest';
 
 /**
+ * Whose plan a planned entry is.
+ */
+export type FfiPlanOwner = 'source' | 'athlete';
+
+/**
  * The measure a planned workout is prescribed in.
  */
 export type FfiPlanTarget = 'power' | 'heartRate' | 'pace';
@@ -10935,14 +10959,26 @@ export type FfiPlanTarget = 'power' | 'heartRate' | 'pace';
 export type FfiPlannedCategory = 'workout' | 'race' | 'note' | 'target' | 'season' | 'other';
 
 /**
- * A calendar event as the screens read it.
+ * A planned entry as the screens read it: a source's calendar event, or a
+ * dated line of the athlete's own week plan.
  */
 export type FfiPlannedEvent = {
   /**
-   * The upstream event id.
+   * The source's event id. `None` for the athlete's line, so no line can
+   * be sent to the source as a paired event.
    * Unit: identifier.
    */
-  id: number;
+  id: number | null;
+  owner: FfiPlanOwner;
+  /**
+   * The entry's key among both plans: the source's id as text, or the
+   * line's id.
+   */
+  key: string;
+  /**
+   * The athlete's line in full, `None` for a source's event.
+   */
+  line: FfiWeekPlanLine | null;
   name: string;
   /**
    * The local day the event is planned for, `YYYY-MM-DD`.
@@ -15491,6 +15527,117 @@ export type FfiUnreadableOriginal = {
 };
 
 /**
+ * What a write did: the lines it touched as they stood before, and as they
+ * stand after. A line added has no before, a line removed no after.
+ */
+export type FfiWeekPlanChange = {
+  before: FfiWeekPlanLine[];
+  after: FfiWeekPlanLine[];
+};
+
+/**
+ * A line as the athlete writes it, or as a fill offers it.
+ */
+export type FfiWeekPlanDraft = {
+  /**
+   * Any day of the line's week.
+   * Unit: iso_date.
+   */
+  week: string;
+  /**
+   * A day inside that week, `None` for any day of it.
+   * Unit: iso_date.
+   */
+  day: string | null;
+  sport: string;
+  text: string;
+  savedWorkoutId: string | null;
+  copiedFromActivityId: string | null;
+};
+
+/**
+ * What filling a week from another would add. Nothing is written.
+ */
+export type FfiWeekPlanFill = {
+  /**
+   * The Monday of the week the lines come from.
+   * Unit: iso_date.
+   */
+  fromWeek: string;
+  /**
+   * The Sunday of that week.
+   * Unit: iso_date.
+   */
+  fromEnd: string;
+  /**
+   * Whether the lines are that week's activities, because it held no list.
+   */
+  fromActivities: boolean;
+  /**
+   * The lines on offer, each on the same weekday of the week filled, none
+   * already on its list.
+   */
+  lines: FfiWeekPlanDraft[];
+};
+
+/**
+ * One line of the athlete's week plan.
+ */
+export type FfiWeekPlanLine = {
+  id: string;
+  /**
+   * The Monday of the line's week.
+   * Unit: iso_date.
+   */
+  week: string;
+  /**
+   * The day inside the week the line is on, `None` for any day of it.
+   * Unit: iso_date.
+   */
+  day: string | null;
+  /**
+   * The activity type the line is for, `Ride`, `Run` and so on.
+   */
+  sport: string;
+  /**
+   * What the athlete wrote, trimmed. Empty for a line that is only a saved
+   * workout.
+   */
+  text: string;
+  /**
+   * The saved strength workout the line starts from.
+   */
+  savedWorkoutId: string | null;
+  /**
+   * The saved workout's name as it stands now, `None` when the line has no
+   * saved workout or the workout was deleted.
+   */
+  savedWorkoutName: string | null;
+  /**
+   * The past activity a fill copied the line from, so a copied strength
+   * session can start from its sets.
+   */
+  copiedFromActivityId: string | null;
+  /**
+   * The activity recorded from the line.
+   */
+  recordedActivityId: string | null;
+  /**
+   * Where the line sits among its week's lines, in the order they were added.
+   * Unit: count.
+   */
+  position: number;
+  /**
+   * Unit: epoch_second.
+   */
+  createdAt: number;
+  /**
+   * Unit: epoch_second.
+   */
+  updatedAt: number;
+};
+
+/**
  * One week's moving hours, by the sport families that have any.
  */
 export type FfiWeeklyHours = {
@@ -16177,8 +16324,6 @@ export type SuggestedHome = {
    */
   endpointShare: number;
 };
-
-export type SyncCause = string;
 
 /**
  * The lifecycle state TypeScript renders.
@@ -17443,6 +17588,54 @@ export type Methods = {
   'calendar.fetchWindow': {
     params: FfiLinkCalendarFetchAsk;
     result: FfiLinkCalendarFetched;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'calendar.weekAdd': {
+    params: FfiLinkWeekAddAsk;
+    result: FfiWeekPlanChange;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'calendar.weekEdit': {
+    params: FfiLinkWeekEditAsk;
+    result: FfiWeekPlanChange;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'calendar.weekMove': {
+    params: FfiLinkWeekMoveAsk;
+    result: FfiWeekPlanChange;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'calendar.weekRemove': {
+    params: FfiLinkWeekRemoveAsk;
+    result: FfiWeekPlanChange;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: null;
+  };
+  'calendar.weekFillPreview': {
+    params: FfiLinkWeekFillPreviewAsk;
+    result: FfiWeekPlanFill;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
+  'calendar.weekFillAccept': {
+    params: FfiLinkWeekFillAcceptAsk;
+    result: FfiWeekPlanChange;
     reads: never;
     item: null;
     clock: never;

@@ -587,6 +587,15 @@ describe('RecordingStore', () => {
           expect(useRecordingStore.getState().pairedEventId).toBe(42);
         });
 
+        it('keeps a week plan line apart from the paired event', () => {
+          useRecordingStore.getState().startRecording('Run', 'gps', undefined, 'line-1');
+          expect(useRecordingStore.getState().lineId).toBe('line-1');
+          expect(useRecordingStore.getState().pairedEventId).toBeNull();
+          useRecordingStore.getState().startRecording('Run', 'gps', 42);
+          expect(useRecordingStore.getState().lineId).toBeNull();
+          expect(useRecordingStore.getState().pairedEventId).toBe(42);
+        });
+
         it('sets pairedEventId to null when not provided', () => {
           useRecordingStore.getState().startRecording('Run', 'gps');
           expect(useRecordingStore.getState().pairedEventId).toBeNull();

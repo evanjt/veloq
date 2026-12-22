@@ -6,7 +6,12 @@ import * as SecureStore from 'expo-secure-store';
 import { OAUTH } from '@/features/auth/constants';
 import { PENDING_FLOW_KEY } from '@/shared/app/credentialKeychain';
 import { toHex } from '@/shared/format/hex';
-import { NET_DEADLINE_MS, fetchWithDeadline, isFetchTimeout } from '@/shared/net/fetchWithDeadline';
+import {
+  NET_DEADLINE_MS,
+  fetchWithDeadline,
+  isFetchTimeout,
+  readWithDeadline,
+} from '@/shared/net/fetchWithDeadline';
 
 /**
  * The proxy answered, and not with success. Distinct from a request that never
@@ -460,22 +465,27 @@ export function parseCallbackUrl(url: string): OAuthCallback | null {
  * was made from. Over HTTPS to the proxy, so nothing on the device sees it.
  */
 async function redeemCode(code: string, verifier: string): Promise<OAuthTokenResponse> {
-  const response = await fetchWithDeadline(
+  const { ok, body } = await readWithDeadline(
     `${OAUTH.PROXY_URL}/oauth/token`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ code, code_verifier: verifier }),
     },
-    NET_DEADLINE_MS.interactive
+    NET_DEADLINE_MS.interactive,
+    async (response) => ({
+      ok: response.ok,
+      body: response.ok
+        ? ((await response.json()) as Partial<OAuthTokenResponse> & { success?: boolean })
+        : undefined,
+    })
   );
 
-  if (!response.ok) {
+  if (!ok) {
     throw new OAuthProxyError('OAuth code could not be redeemed');
   }
 
-  const body = (await response.json()) as Partial<OAuthTokenResponse> & { success?: boolean };
-  if (!body.access_token || !body.athlete_id) {
+  if (!body?.access_token || !body.athlete_id) {
     throw new OAuthFlowError(
       'OAuth code exchange returned no token',
       'login.oauthCodeExchangeFailed'

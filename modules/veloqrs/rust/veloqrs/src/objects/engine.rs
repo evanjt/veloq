@@ -264,6 +264,29 @@ pub fn pack_manifest_name(seal: FfiSeal) -> Result<String, VeloqError> {
     ))
 }
 
+/// The start of every pack object's name the library sealed under `seal`
+/// keeps at a carrier, which a restore lists to find its packs when the
+/// manifest is missing.
+#[uniffi::export]
+pub fn pack_name_prefix(seal: FfiSeal) -> Result<String, VeloqError> {
+    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
+    Ok(crate::persistence::seal::pack::pack_name_prefix(
+        &sealing.key_id,
+    ))
+}
+
+/// The offer for the packs a carrier lists under [`pack_name_prefix`] when it
+/// holds no manifest for them: each named by its month, without rides, since
+/// the manifest is what counts them.
+#[uniffi::export]
+pub fn pack_offer_from_listing(
+    listing: Vec<crate::persistence::seal::pack_restore::ListedObject>,
+    seal: FfiSeal,
+) -> Result<crate::persistence::seal::pack_restore::PackOffer, VeloqError> {
+    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
+    Ok(crate::persistence::seal::pack_restore::pack_offer_from_listing(&listing, &sealing.key_id))
+}
+
 /// The name of the wellness object the library sealed under `seal` keeps at a
 /// carrier, which a restore lists to find it.
 #[uniffi::export]
@@ -1385,11 +1408,16 @@ impl VeloqEngine {
     }
 
     /// Store the rides of the sealed pack at `path`, skipping those the
-    /// library already holds. A pack that does not authenticate is refused
-    /// whole and writes nothing. Off the JS thread, on a connection of its own.
+    /// library already holds. When `manifest_path` is given, the pack is
+    /// checked against the manifest's listing of the object `name`, and a
+    /// mismatch is reported while its rides are still stored. A pack that
+    /// does not authenticate is refused whole and writes nothing. Off the JS
+    /// thread, on a connection of its own.
     async fn import_pack(
         &self,
         path: String,
+        manifest_path: Option<String>,
+        name: String,
         seal: FfiSeal,
     ) -> Result<crate::persistence::seal::pack_restore::PackImport, VeloqError> {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
@@ -1399,19 +1427,45 @@ impl VeloqEngine {
             .ok_or(VeloqError::NotInitialized)?;
         let done = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+                let bytes =
+                    std::fs::read(&path).map_err(|e| VeloqError::database(e.to_string()))?;
+                let manifest = manifest_path
+                    .map(|path| {
+                        let listed = std::fs::read(&path)
+                            .map_err(|e| VeloqError::database(e.to_string()))?;
+                        crate::persistence::seal::pack::read_manifest(&listed, &seal.dek)
+                            .map_err(|e| VeloqError::ParseError { msg: e.to_string() })
+                    })
+                    .transpose()?;
+                let listing = manifest.as_ref().map(|manifest| {
+                    crate::persistence::seal::pack_restore::Listing {
+                        manifest,
+                        name: &name,
+                    }
+                });
+                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)
+                    .map_err(VeloqError::database)?;
                 let moved = || crate::persistence::engine_install() != install;
                 if moved() {
-                    return Err(LIBRARY_MOVED.to_string());
+                    return Err(VeloqError::database(LIBRARY_MOVED));
                 }
                 let done = crate::persistence::seal::pack_restore::import_pack_until(
-                    &conn, &bytes, &seal.dek, &moved,
-                )?;
+                    &conn, &bytes, &seal.dek, listing, &moved,
+                )
+                .map_err(|failure| match failure {
+                    // Only the pack's own bytes are `ParseError`: a caller
+                    // owes the month on any other failure.
+                    crate::persistence::seal::pack_restore::StoreFailure::Unreadable(msg) => {
+                        VeloqError::ParseError { msg }
+                    }
+                    crate::persistence::seal::pack_restore::StoreFailure::Storage(msg) => {
+                        VeloqError::database(msg)
+                    }
+                })?;
                 if moved() {
-                    return Err(LIBRARY_MOVED.to_string());
+                    return Err(VeloqError::database(LIBRARY_MOVED));
                 }
-                Ok(done)
+                Ok::<_, VeloqError>(done)
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;

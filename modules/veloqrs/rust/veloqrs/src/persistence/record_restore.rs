@@ -773,6 +773,19 @@ impl PersistentEngine {
         // cut and went to another section holds nothing back: it is not
         // coming.
         let mut held = HeldBack::default();
+        // Read before any row lands, since the first row of a session placed
+        // here would make the rest of it read as held.
+        for row in &entries {
+            if row.table == "strength_sessions"
+                && let Some(id) = string(&row.values, "id")
+                && self
+                    .get_strength_session(id)
+                    .map_err(|e| e.to_string())?
+                    .is_some()
+            {
+                held.sessions.insert(id.to_string());
+            }
+        }
         // Whether the pass has reached the ledger rows, which follow every
         // number.
         let mut ledger_checked = false;
@@ -1214,6 +1227,33 @@ impl PersistentEngine {
                     ),
                 )
             }
+            "week_plan_lines" => {
+                let (Some(id), Some(week), Some(sport)) = (
+                    string(&row.values, "id"),
+                    string(&row.values, "week_start"),
+                    string(&row.values, "sport"),
+                ) else {
+                    return Ok(false);
+                };
+                let owned = |column: &str| string(&row.values, column).map(str::to_owned);
+                super::week_plan::place(
+                    &self.db,
+                    &super::week_plan::PlacedLine {
+                        id,
+                        draft: super::week_plan::WeekPlanDraft {
+                            week: week.to_owned(),
+                            day: owned("day"),
+                            sport: sport.to_owned(),
+                            text: owned("text").unwrap_or_default(),
+                            saved_workout_id: owned("saved_workout_id"),
+                            copied_from_activity_id: owned("copied_from_activity_id"),
+                        },
+                        recorded_activity_id: string(&row.values, "recorded_activity_id"),
+                        created_at: integer(&row.values, "created_at").unwrap_or(0),
+                        updated_at: integer(&row.values, "updated_at").unwrap_or(0),
+                    },
+                )
+            }
             "library_sources" => {
                 use super::library_sources::{FfiSourceScheme, PlacedSource};
                 // A kind this build does not know is dropped as placed.
@@ -1262,6 +1302,15 @@ impl PersistentEngine {
                 Ok(true)
             }
             table if super::strength_sessions::SESSION_TABLES.contains(&table) => {
+                // The library's copy of a session stands whole: a session that
+                // finished or was edited since the backup is never mixed with
+                // the backup's rows or put back to the state it had then.
+                if string(&row.values, "id")
+                    .or_else(|| string(&row.values, "session_id"))
+                    .is_some_and(|id| held.sessions.contains(id))
+                {
+                    return Ok(true);
+                }
                 self.place_strength_session_row(row)
             }
             "manual_entries" => {

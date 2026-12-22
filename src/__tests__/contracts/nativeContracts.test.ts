@@ -1683,6 +1683,16 @@ const CONTRACTS: Contract[] = [
       a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.stop()' },
       b: { file, has: 'Function("stop")' },
     },
+    {
+      agree: `the service announcer calls the syncNames ${file} defines`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.syncNames(names)' },
+      b: { file, has: 'Function("syncNames")' },
+    },
+    {
+      agree: `the service announcer calls the holdMulticast ${file} defines`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.holdMulticast(hold)' },
+      b: { file, has: 'Function("holdMulticast")' },
+    },
   ]),
   {
     agree: 'the service type the engine announces is one the Info.plist lets Bonjour announce',
@@ -2209,6 +2219,7 @@ const SETS: SetContract[] = [
     [
       ['FfiCatalogueEmptyReason_Tags', stub.FfiCatalogueEmptyReason_Tags],
       ['FfiDetectionHold_Tags', stub.FfiDetectionHold_Tags],
+      ['FfiWeekPlanCommand_Tags', stub.FfiWeekPlanCommand_Tags],
       ['FfiMapEmptyReason_Tags', stub.FfiMapEmptyReason_Tags],
     ] as const
   ).map(([name, value]): SetContract => ({

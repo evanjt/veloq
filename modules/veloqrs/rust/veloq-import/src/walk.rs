@@ -46,10 +46,19 @@ const MAX_NESTED_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 /// counts as one, so a stream that decompresses to itself ends here.
 const MAX_DEPTH: u32 = 4;
 
-/// The most memory one xz or Zstandard decoder may take for its window: the
-/// largest window either tool writes at its highest preset, 64 MiB for xz and
-/// 128 MiB for Zstandard's long mode.
+/// The most memory one decoder may take for its window. The xz and Zstandard
+/// decoders are sized to the largest window either tool writes at its highest
+/// preset, 64 MiB for xz and 128 MiB for Zstandard's long mode. The 7z and zip
+/// LZMA decoders take the same limit.
 const DECODER_WINDOW_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The same window in KiB, the unit the 7z decoder takes its limit in.
+const WINDOW_KB: usize = (DECODER_WINDOW_BYTES / 1024) as usize;
+
+/// The most one 7z entry the import does not read may run past, to reach the next
+/// entry of its solid block. Its bytes are discarded as they are decoded, so only the
+/// time they take is bounded, by this.
+const MAX_DRAIN_BYTES: u64 = 1 << 30;
 
 /// How much of an entry is read to say what it is: past the tar magic at 257,
 /// and as far as a GPX or TCX root is looked for.
@@ -427,8 +436,13 @@ fn skip(reader: &mut dyn Read, count: u64) -> std::io::Result<()> {
 }
 
 /// The size field of a tar header: octal text, or big-endian binary when the
-/// high bit of its first byte is set.
+/// high bit of its first byte is set. A size no file holds, one whose padded
+/// length does not fit a signed 64-bit offset, is unreadable.
 fn tar_size(header: &[u8; TAR_BLOCK]) -> Option<u64> {
+    tar_size_field(header).filter(|size| *size <= i64::MAX as u64 - TAR_BLOCK as u64)
+}
+
+fn tar_size_field(header: &[u8; TAR_BLOCK]) -> Option<u64> {
     let field = &header[124..136];
     if field[0] & 0x80 != 0 {
         let mut value = u64::from(field[0] & 0x7f);
@@ -756,6 +770,18 @@ impl Walk<'_> {
                     .by_index_raw(i)
                     .map(|raw| open_stream(Codec::Zstd, raw))
                     .map_err(|e| format!("the entry did not open: {e}")),
+                Ok((false, zip::CompressionMethod::XZ)) => archive
+                    .by_index_raw(i)
+                    .map(|raw| open_stream(Codec::Xz, raw))
+                    .map_err(|e| format!("the entry did not open: {e}")),
+                Ok((false, method)) if method == zip::CompressionMethod::LZMA => {
+                    lzma_within_window(&mut archive, i).and_then(|()| {
+                        archive
+                            .by_index(i)
+                            .map(|file| Box::new(file) as Box<dyn Read + '_>)
+                            .map_err(|e| format!("the entry did not open: {e}"))
+                    })
+                }
                 Ok(_) => archive
                     .by_index(i)
                     .map(|file| Box::new(file) as Box<dyn Read + '_>)
@@ -783,7 +809,11 @@ impl Walk<'_> {
         source: R,
         depth: u32,
     ) -> Result<ControlFlow<()>, WalkError> {
-        let mut archive = match sevenz_rust2::ArchiveReader::new(source, Password::empty()) {
+        let mut archive = match sevenz_rust2::ArchiveReader::new_with_memory_limit(
+            source,
+            Password::empty(),
+            WINDOW_KB,
+        ) {
             Ok(archive) => archive,
             Err(e) => {
                 let reason = seven_reason("the archive did not open", &e);
@@ -801,8 +831,16 @@ impl Walk<'_> {
                 return Ok(false);
             }
             // The next entry of a solid block starts where this one ends, so
-            // what the entry left unread is read through.
-            std::io::copy(data, &mut std::io::sink())?;
+            // what the entry left unread is read through, up to the cap.
+            if !drained_within(data, MAX_DRAIN_BYTES)? {
+                return Err(sevenz_rust2::Error::Other(
+                    format!(
+                        "an entry the import does not read runs past {} MiB",
+                        MAX_DRAIN_BYTES >> 20
+                    )
+                    .into(),
+                ));
+            }
             Ok(true)
         });
         if let Err(e) = walked {
@@ -910,8 +948,57 @@ fn seven_reason(context: &str, error: &sevenz_rust2::Error) -> String {
         sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
             "the archive is encrypted, and the import reads no password".to_string()
         }
+        sevenz_rust2::Error::MaxMemLimited { max_kb, actaul_kb } => {
+            window_reason(*actaul_kb as u64, *max_kb as u64)
+        }
+        sevenz_rust2::Error::Other(message) => format!("{context}: {message}"),
         other => format!("{context}: {other}"),
     }
+}
+
+/// The refusal for a decoder that would need more memory than the window the
+/// import allows, or Ok when it fits.
+fn window_check(declared_bytes: u64) -> Result<(), String> {
+    let needed_kb = declared_bytes.div_ceil(1024);
+    let limit_kb = WINDOW_KB as u64;
+    if needed_kb > limit_kb {
+        return Err(window_reason(needed_kb, limit_kb));
+    }
+    Ok(())
+}
+
+fn window_reason(needed_kb: u64, limit_kb: u64) -> String {
+    format!(
+        "the decoder needs {needed_kb} KiB of memory, past the import's limit of {limit_kb} KiB"
+    )
+}
+
+/// Reads `reader` to its end, discarding what it yields, and says whether it ended
+/// within `cap` bytes. Memory stays flat whatever the length.
+fn drained_within(reader: &mut dyn Read, cap: u64) -> std::io::Result<bool> {
+    let drained = std::io::copy(&mut reader.take(cap + 1), &mut std::io::sink())?;
+    Ok(drained <= cap)
+}
+
+/// Refuses an LZMA zip member whose header declares a window past the import's limit.
+/// The zip crate builds its LZMA decoder with no limit, so the header is read here,
+/// before the member is opened for inflating.
+fn lzma_within_window<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    index: usize,
+) -> Result<(), String> {
+    let mut raw = archive
+        .by_index_raw(index)
+        .map_err(|e| format!("the entry did not open: {e}"))?;
+    let mut head = [0u8; 9];
+    raw.read_exact(&mut head)
+        .map_err(|e| format!("the entry did not open: {e}"))?;
+    if head[2..4] != [5, 0] {
+        return Err("the LZMA header does not carry five bytes of properties".to_string());
+    }
+    window_check(u64::from(u32::from_le_bytes([
+        head[5], head[6], head[7], head[8],
+    ])))
 }
 
 /// The decoder of a compressed stream, its failures named for the format.
@@ -1175,4 +1262,15 @@ fn list(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> Result<(), Wal
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drained_within;
+
+    #[test]
+    fn a_drain_is_refused_one_byte_past_its_cap() {
+        assert!(drained_within(&mut &[0u8; 10][..], 10).unwrap());
+        assert!(!drained_within(&mut &[0u8; 11][..], 10).unwrap());
+    }
 }

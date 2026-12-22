@@ -39,7 +39,8 @@ export function useInitRecordingEffect(
   pairedEventId?: number,
   canRecord: boolean = true,
   from?: string,
-  mode: RecordingMode = getRecordingMode(activityType)
+  mode: RecordingMode = getRecordingMode(activityType),
+  lineId?: string
 ): InitRecordingState {
   const plan = planRecordingStart({ canRecord, status, from, mode });
 
@@ -57,7 +58,11 @@ export function useInitRecordingEffect(
     // would run a GPS watch on a trainer and record nothing.
     const chosen = useRecordingStore.getState().activityType ?? activityType;
     const chosenMode = getRecordingMode(chosen);
-    useRecordingStore.getState().startRecording(chosen, chosenMode, pairedEventId);
+    if (lineId) {
+      useRecordingStore.getState().startRecording(chosen, chosenMode, pairedEventId, lineId);
+    } else {
+      useRecordingStore.getState().startRecording(chosen, chosenMode, pairedEventId);
+    }
     // The plan is read here, once, and frozen with the recording. A manual
     // session follows its plan on its own screen.
     if (pairedEventId != null && chosenMode !== 'manual') {

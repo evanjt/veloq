@@ -13,6 +13,12 @@
  * mirrors the result to the native module, which can answer "locked" without JavaScript.
  * Time away is read from a monotonic clock that counts sleep, because a wall clock set back by
  * less than the time away would pass for a short absence.
+ *
+ * The same module owns the cover over the app's picture. It goes up natively as the app leaves,
+ * before the system takes the task switcher's picture and before JavaScript hears of it, and on
+ * return it stays until this store gives its verdict. So every return with the lock on reports the
+ * verdict, changed or not, and the native side is told beforehand whether the recorder is in front,
+ * since a cover over Pause would stand between the athlete and their recording.
  */
 import { requireOptionalNativeModule } from 'expo';
 import { AppState } from 'react-native';
@@ -97,8 +103,12 @@ interface VeloqAppLockModule {
   setSettings(on: boolean, askAfterMs: number): void;
   /** Milliseconds on a clock that keeps counting while the phone sleeps. */
   monotonicMs(): number;
-  /** What native code decides from before JavaScript runs. */
+  /** The verdict the native cover waits for on return, and keeps until it changes. */
   setLocked(locked: boolean): void;
+  /** Whether the recorder is in front, which the cover never stands over. */
+  setRecorderInFront(inFront: boolean): void;
+  /** Hide the app's picture in the task switcher while a reason is held, lock on or off. */
+  hidePicture(reason: string, on: boolean): void;
 }
 
 const native = requireOptionalNativeModule<VeloqAppLockModule>('VeloqAppLock');
@@ -124,18 +134,75 @@ export function monotonicNow(): number {
 
 export const useAppLock = create<LockState>(() => initialLockState(readSettings()));
 
+export interface NativeMirror {
+  settings: AppLockSettings | null;
+  locked: boolean | null;
+}
+
+/**
+ * What the native module is told after an event: the settings when they changed, and the locked
+ * verdict when it changed or when the app has just come back with the lock on. The native cover
+ * holds on return until that verdict arrives, so it is sent even when nothing changed.
+ */
+export function nativeMirror(before: LockState, after: LockState, event: LockEvent): NativeMirror {
+  const settingsChanged = after.on !== before.on || after.askAfterMs !== before.askAfterMs;
+  const returned = event.type === 'active' && after.on;
+  return {
+    settings: settingsChanged ? { on: after.on, askAfterMs: after.askAfterMs } : null,
+    locked: after.locked !== before.locked || returned ? after.locked : null,
+  };
+}
+
 function dispatch(event: LockEvent): void {
   const before = useAppLock.getState();
   const after = reduceLock(before, event);
-  if (after === before) return;
-  useAppLock.setState(after, true);
+  if (after !== before) useAppLock.setState(after, true);
+  const mirror = nativeMirror(before, after, event);
   try {
-    if (after.on !== before.on || after.askAfterMs !== before.askAfterMs) {
-      native?.setSettings(after.on, after.askAfterMs);
-    }
-    if (after.locked !== before.locked) native?.setLocked(after.locked);
+    if (mirror.settings) native?.setSettings(mirror.settings.on, mirror.settings.askAfterMs);
+    if (mirror.locked !== null) native?.setLocked(mirror.locked);
   } catch {
     // The decision above stands; the native copy catches up on the next change.
+  }
+}
+
+/** The recorder's routes, and the sheets the recorder opens over itself. */
+const RECORDER_PATH = /^\/(record|recording\/[^/]+)$/;
+const RECORDER_SHEETS = new Set([
+  '/sheets/activity-type',
+  '/sheets/field-picker',
+  '/sheets/route-overlay',
+  '/sheets/strength-set',
+  '/sheets/exercise-picker',
+]);
+
+/**
+ * Whether the recorder is in front: its own screen, or one of its own sheets over it. `pathname`
+ * is the route on display and `screenPath` the screen under any sheet (`useScreenPathname`).
+ */
+export function isRecorderInFront(pathname: string, screenPath: string): boolean {
+  if (!RECORDER_PATH.test(screenPath)) return false;
+  return pathname === screenPath || RECORDER_SHEETS.has(pathname);
+}
+
+/** Tell the native cover whether the recorder is in front, before the app can leave. */
+export function reportRecorderInFront(inFront: boolean): void {
+  try {
+    native?.setRecorderInFront(inFront);
+  } catch {
+    // Without it the native side covers, which is the safe side.
+  }
+}
+
+/**
+ * Hide the app's picture in the task switcher while `reason` is held, whether or not the lock is
+ * on. A screen showing a secret holds one for as long as it is mounted.
+ */
+export function hideAppPicture(reason: string, on: boolean): void {
+  try {
+    native?.hidePicture(reason, on);
+  } catch {
+    // No native module, as in tests and on the web: nothing to hide.
   }
 }
 

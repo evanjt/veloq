@@ -53,6 +53,10 @@ pub(crate) fn attribute(start: &BytesStart<'_>, name: &str) -> Option<String> {
     })
 }
 
+/// The most elements one document may hold open at once. A ride file nests a
+/// dozen levels; the stack costs a string for each.
+pub(crate) const MAX_DEPTH: usize = 256;
+
 /// Walk the document, calling `visit` with the open elements' local names
 /// (the current one last) and each start, text and end. The text of an element
 /// arrives trimmed and only when it is not empty.
@@ -63,6 +67,9 @@ pub(crate) fn scan(bytes: &[u8], mut visit: impl FnMut(&[String], Item<'_>)) -> 
     let mut stack: Vec<String> = Vec::new();
     loop {
         match reader.read_event() {
+            Ok(Event::Start(_)) if stack.len() >= MAX_DEPTH => {
+                return Err(format!("the XML nests deeper than {MAX_DEPTH} elements"));
+            }
             Ok(Event::Start(start)) => {
                 stack.push(local(&start));
                 visit(&stack, Item::Start(&start));
@@ -124,6 +131,14 @@ fn valid_fix(lat: f64, lon: f64) -> bool {
     (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
 }
 
+/// Whether a start time can be a ride's: not before 1970, which is what an
+/// unset clock writes, and not past tomorrow, which leaves room for a clock
+/// and a time zone ahead of this one.
+fn plausible_start(start_unix: i64) -> bool {
+    let now = chrono::Utc::now().timestamp();
+    (0..=now + 2 * 86_400).contains(&start_unix)
+}
+
 /// Build the activity from the points of the file, in file order.
 ///
 /// `sport` is the profile's Sport number when the file names one. Distance is
@@ -144,6 +159,12 @@ pub(crate) fn activity(
     };
     let (start_unix, offset) = first.time.unwrap_or_default();
     let end_unix = last.time.map_or(start_unix, |t| t.0);
+    if !plausible_start(start_unix) {
+        return Err(TextFault::Failed(
+            "the file's first point is dated outside 1970 to now, so it is not a recording of a ride"
+                .to_string(),
+        ));
+    }
     if end_unix < start_unix {
         return Err(TextFault::Failed(
             "the file's points run backwards in time".to_string(),
@@ -217,6 +238,22 @@ mod tests {
             time: Some((1_700_000_000 + second, 0)),
             position: Some((lat, lon)),
             ..Point::default()
+        }
+    }
+
+    #[test]
+    fn a_track_dated_in_year_9999_or_year_one_is_refused() {
+        for at in [253_402_214_400_i64, -62_135_596_800] {
+            let points = (0..5)
+                .map(|i| Point {
+                    time: Some((at + i, 0)),
+                    ..fix(i, 46.5, 6.5)
+                })
+                .collect();
+            assert!(matches!(
+                activity(points, None, "GPX"),
+                Err(TextFault::Failed(_))
+            ));
         }
     }
 
@@ -386,5 +423,14 @@ mod tests {
             error.starts_with("the XML did not parse at byte "),
             "{error}"
         );
+    }
+
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    #[test]
+    fn nesting_past_the_cap_is_refused() {
+        let nested = |depth: usize| "<a>".repeat(depth) + &"</a>".repeat(depth);
+        assert!(scan(nested(MAX_DEPTH).as_bytes(), |_, _| {}).is_ok());
+        let err = scan(nested(MAX_DEPTH + 1).as_bytes(), |_, _| {}).unwrap_err();
+        assert!(err.contains("nests deeper"), "{err}");
     }
 }

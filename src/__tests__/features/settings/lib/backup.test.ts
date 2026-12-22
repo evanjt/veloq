@@ -33,12 +33,16 @@ import { checkBackupFile } from '@/features/settings/lib/backup/checkedRestore';
 import { RestoreRefusedError, restoreRefusal } from '@/features/settings/lib/backup/restoreRefusal';
 import * as FileSystem from 'expo-file-system/legacy';
 import { getSetting, setSetting, removeSetting } from '@/shared/storage';
+import { requestDeviceApproval } from '@/features/settings/lib/deviceApproval';
 import { shareExistingFile } from '@/shared/native/shareFile';
 import { initialiseUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { queryClient } from '@/shared/query/QueryProvider';
 
 // The maps barrel reaches the engine binding, which registers a TurboModule at
 // import time, so the graph this renders cannot load without the stub.
+jest.mock('@/features/settings/lib/deviceApproval', () => ({
+  requestDeviceApproval: jest.fn(async () => ({})),
+}));
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 /** What the engine's archive import answers for a record it restored and rides it stored. */
 function imported(record: object, rides = { stored: 0, skipped: 0, refused: 0 }) {
@@ -330,6 +334,20 @@ describe('record backup export', () => {
     expect(options).toBe('decrypted');
     expect(sealed).toBeUndefined();
     expect(shareExistingFile).toHaveBeenCalledWith(`file://${path}`, 'zip', { anchor: undefined });
+  });
+
+  it('asks the device lock before the decrypted form, and writes nothing when it refuses', async () => {
+    jest.mocked(requestDeviceApproval).mockResolvedValueOnce(null);
+    await expect(exportRecordBackup('decrypted')).resolves.toBe('not-approved');
+    expect(requestDeviceApproval).toHaveBeenCalledWith('decryptedExport');
+    expect(mockEngine.runLibraryExport).not.toHaveBeenCalled();
+    expect(shareExistingFile).not.toHaveBeenCalled();
+  });
+
+  it('asks the device lock nothing for the encrypted form', async () => {
+    setBackupSealSource(async () => seal);
+    await exportRecordBackup('encrypted');
+    expect(requestDeviceApproval).not.toHaveBeenCalled();
   });
 
   it('does not share a failed write, and a second tap can retry', async () => {

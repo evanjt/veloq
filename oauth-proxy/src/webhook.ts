@@ -10,6 +10,7 @@ import { errorName, reportFault, reportWebhookShape } from './faults';
 import { jsonResponse } from './http';
 import { athleteKey, dedupeKey, receiptKey } from './keys';
 import { buildPushMessages, pushDataFor } from './pushMessages';
+import { sealedCollapseId, sealPushData } from './pushSeal';
 import { RECEIPT_TTL_SECONDS, type SentPush } from './pushReceipts';
 import { secretsMatch } from './secrets';
 import { webhookShapeLine } from './webhookShape';
@@ -153,9 +154,18 @@ async function startEventPushes(
   const seen = skipDedupe
     ? null
     : dedupeKey(athleteId, event.type, event.activity?.id, event.timestamp);
+  // A dedupe read or write the store refuses is reported and the event goes on
+  // unclaimed. It is pushed, and a redelivery inside the window pushes it again,
+  // since the record that would have suppressed it was not written.
+  let claimed = false;
   if (seen) {
-    if (await env.OAUTH_STATES.get(seen)) return null;
-    await env.OAUTH_STATES.put(seen, '1', { expirationTtl: 300 });
+    try {
+      if (await env.OAUTH_STATES.get(seen)) return null;
+      await env.OAUTH_STATES.put(seen, '1', { expirationTtl: 300 });
+      claimed = true;
+    } catch (err) {
+      reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
+    }
   }
 
   // Look up device tokens for this athlete
@@ -164,7 +174,7 @@ async function startEventPushes(
   try {
     tokens = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
   } catch (err) {
-    if (seen) await env.OAUTH_STATES.delete(seen).catch(() => {});
+    if (seen && claimed) await env.OAUTH_STATES.delete(seen).catch(() => {});
     throw err;
   }
   tokens = liveRows(tokens, Date.now());
@@ -184,6 +194,7 @@ async function startEventPushes(
       env,
       { athleteId, token: device.token, platform: device.platform, legacy: isLegacy(device) },
       pushData,
+      device.pushKey,
       visible
     )
       .then((alive) => ({ token: device.token, alive }))
@@ -225,10 +236,24 @@ async function startEventPushes(
 async function sendExpoPush(
   env: Env,
   device: SentPush,
-  data: Record<string, unknown>,
+  plain: Record<string, unknown>,
+  pushKey: string | undefined,
   visible: { title: string; body: string } | null
 ): Promise<boolean> {
-  const messages = buildPushMessages(device.token, data, visible, device.platform, device.legacy);
+  // A device that registered a push key gets the event sealed, and a collapse
+  // id that names no activity. A row with no key, from an older build, gets the
+  // plain fields.
+  const activityId = typeof plain.activity_id === 'string' ? plain.activity_id : null;
+  const data = pushKey ? { ...(await sealPushData(pushKey, plain)) } : plain;
+  const collapse = pushKey && activityId ? await sealedCollapseId(pushKey, activityId) : null;
+  const messages = buildPushMessages(
+    device.token,
+    data,
+    visible,
+    device.platform,
+    device.legacy,
+    collapse
+  );
 
   let alive = true;
   for (const payload of messages) {

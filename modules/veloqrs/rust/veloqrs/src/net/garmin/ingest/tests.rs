@@ -577,6 +577,7 @@ mod watch_lift {
                 weight_kg: Some(20.0),
                 start_offset_secs: 100 * i,
                 duration_secs: 40.0,
+                side: None,
             });
             if i + 1 < active {
                 sets.push(WrittenSet {
@@ -587,6 +588,7 @@ mod watch_lift {
                     weight_kg: None,
                     start_offset_secs: 100 * i + 40,
                     duration_secs: 60.0,
+                    side: None,
                 });
             }
         }

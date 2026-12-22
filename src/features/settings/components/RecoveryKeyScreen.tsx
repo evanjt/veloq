@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
+import { Platform, StyleSheet, View, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
@@ -8,6 +8,7 @@ import { useLargeText } from '@/shared/ui/useLargeText';
 import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
+import { hideAppPicture } from '@/shared/app/appLock';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
@@ -17,8 +18,8 @@ import {
   type RecoveryStatus,
   type ShownRecoveryKey,
 } from '@/features/settings/lib/backup/backupKey';
-import { RECOVERY_KEY_USERNAME, savePasswordCredential } from '@/shared/native/passwordManager';
-import { shareFile, shareText } from '@/shared/native/shareFile';
+import { recoveryKeyUsername, savePasswordCredential } from '@/shared/native/passwordManager';
+import { shareSecretText, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
 import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
 
@@ -29,11 +30,15 @@ import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
 type Phase =
   | { kind: 'unlocking' }
   | { kind: 'locked' }
+  | { kind: 'unreadable' }
   | { kind: 'showing'; key: ShownRecoveryKey }
   | { kind: 'confirming'; key: ShownRecoveryKey; asked: number[] };
 
 /** The groups a line of the key holds past the dense text cap, where four no longer fit. */
 const LARGE_TEXT_GROUPS_PER_LINE = 3;
+
+/** How long a copied key stays on the iOS clipboard before the system removes it. */
+const KEY_CLIPBOARD_LIFE_MS = 2 * 60 * 1000;
 
 /** Once the key is saved, the backup that waited on it runs, when automatic backup is on. */
 function releaseWaitingBackup(): void {
@@ -87,12 +92,25 @@ export function RecoveryKeyScreen() {
     setPhase({ kind: 'showing', key });
   });
 
+  // The key is on this screen, so the task switcher never shows the app while it is open.
+  useEffect(() => {
+    hideAppPicture('recoveryKey', true);
+    return () => hideAppPicture('recoveryKey', false);
+  }, []);
+
   // Each unlock asks the device lock again: a refusal leaves Unlock to retry.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     const read = async () => {
-      const key = await backupKey.showRecoveryKey().catch(() => null);
+      let key: ShownRecoveryKey | null;
+      try {
+        key = await backupKey.showRecoveryKey();
+      } catch {
+        // A throw is the keychain failing, which Unlock would only repeat.
+        if (active) setPhase({ kind: 'unreadable' });
+        return;
+      }
       const next = await backupKey.recoveryStatus().catch(() => null);
       if (!active) return;
       setStatus(next);
@@ -109,6 +127,31 @@ export function RecoveryKeyScreen() {
     setAttempt((n) => n + 1);
   };
 
+  const makeNew = async () => {
+    const key = await backupKey.makeNewKeyForUnreadable().catch(() => null);
+    if (!key) return;
+    setTyped([]);
+    setWrong(false);
+    setCopied(false);
+    setStatus({ saved: false });
+    setPhase({ kind: 'showing', key });
+  };
+
+  // The athlete's word is enough: the key on screen is marked saved with nothing typed back.
+  // A key that is no longer the one held marks nothing, and the held key is read again.
+  const markSaved = async (key: ShownRecoveryKey): Promise<boolean> => {
+    const next = await backupKey.markRecoverySaved(key.keyId).catch(() => null);
+    if (!next) {
+      unlock();
+      return false;
+    }
+    releaseWaitingBackup();
+    setStatus(next);
+    setWrong(false);
+    setPhase({ kind: 'showing', key });
+    return true;
+  };
+
   const largeText = useLargeText();
   const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const primary = isDark ? darkColors.textPrimary : colors.textPrimary;
@@ -123,6 +166,11 @@ export function RecoveryKeyScreen() {
       {consequence ? (
         <Text testID="recovery-key-consequence" style={[styles.body, { color: secondary }]}>
           {consequence}
+        </Text>
+      ) : null}
+      {consequence ? (
+        <Text testID="recovery-key-cannot-reset" style={[styles.body, { color: primary }]}>
+          {t('backup.recoveryKeyCannotReset')}
         </Text>
       ) : null}
     </View>
@@ -153,6 +201,29 @@ export function RecoveryKeyScreen() {
     );
   }
 
+  if (phase.kind === 'unreadable') {
+    return (
+      <View testID="recovery-key-screen" style={styles.screen}>
+        {header}
+        <Text testID="recovery-key-unreadable" style={[styles.body, { color: secondary }]}>
+          {t('backup.recoveryKeyUnreadableMessage')}
+        </Text>
+        <Button
+          testID="recovery-key-try-again"
+          label={t('backup.recoveryKeyTryAgain')}
+          variant="secondary"
+          onPress={unlock}
+        />
+        <Button
+          testID="recovery-key-make-new"
+          label={t('backup.recoveryKeyMakeNew')}
+          variant="primary"
+          onPress={makeNew}
+        />
+      </View>
+    );
+  }
+
   const keyText = phase.key.groups.join(' ');
 
   if (phase.kind === 'confirming') {
@@ -171,18 +242,7 @@ export function RecoveryKeyScreen() {
       }
       setWrong(true);
     };
-    const skip = async () => {
-      const next = await backupKey.markRecoverySaved(key.keyId).catch(() => null);
-      // The key on screen is not the one held, so nothing was marked: the held key is read again.
-      if (!next) {
-        unlock();
-        return;
-      }
-      releaseWaitingBackup();
-      setStatus(next);
-      setWrong(false);
-      setPhase({ kind: 'showing', key });
-    };
+    const skip = () => markSaved(key);
     const complete = asked.every((_, at) => (typed[at] ?? '').trim() !== '');
     return (
       <View testID="recovery-key-screen" style={styles.screen}>
@@ -242,15 +302,30 @@ export function RecoveryKeyScreen() {
   }
 
   const copy = async () => {
-    await Clipboard.setStringAsync(keyText);
+    await Clipboard.setStringAsync(keyText, {
+      android: { isSensitive: true },
+      ios: { localOnly: true, expiresAt: new Date(Date.now() + KEY_CLIPBOARD_LIFE_MS) },
+    });
     setCopied(true);
   };
 
-  const fileBody = t('backup.recoveryKeyFileBody', { key: keyText });
+  const { madeOn } = phase.key;
+  const fileBody = [
+    t('backup.recoveryKeyFileBody', { key: keyText }),
+    madeOn ? t('backup.recoveryKeyMadeOn', { date: madeOn }) : null,
+  ]
+    .filter((line) => line !== null)
+    .join('\n\n');
 
   const saveToPasswordManager = async () => {
     try {
-      const result = await savePasswordCredential(RECOVERY_KEY_USERNAME, keyText);
+      const result = await savePasswordCredential(recoveryKeyUsername(madeOn), keyText);
+      // Only the Android credential manager answers for the save itself: on iPhone `saved` means
+      // the form was submitted, so the athlete's own word still marks the key.
+      if (result === 'saved' && Platform.OS === 'android') {
+        await markSaved(phase.key);
+        return;
+      }
       if (result !== 'refused') return;
       await shareText(
         { message: fileBody, title: t('backup.sectionRecoveryKey') },
@@ -263,10 +338,9 @@ export function RecoveryKeyScreen() {
 
   const saveAsFile = async () => {
     try {
-      await shareFile({
+      await shareSecretText({
         content: fileBody,
-        name: 'veloq-recovery-key',
-        kind: 'text',
+        name: madeOn ? `veloq-recovery-key-${madeOn}` : 'veloq-recovery-key',
         anchor: fileAnchor,
       });
     } catch (error) {
@@ -327,10 +401,24 @@ export function RecoveryKeyScreen() {
         </RowGroup>
       </SettingsCard>
       <View style={[styles.actions, styles.inset]}>
+        {status?.saved ? (
+          <Text testID="recovery-key-saved-note" style={[styles.body, { color: primary }]}>
+            {isAutoBackupEnabled()
+              ? t('backup.recoveryKeySavedBackupsOn')
+              : t('backup.recoveryKeySavedNote')}
+          </Text>
+        ) : (
+          <Button
+            testID="recovery-key-saved"
+            label={t('backup.recoveryKeyIveSaved')}
+            variant="primary"
+            onPress={() => void markSaved(phase.key)}
+          />
+        )}
         <Button
-          testID="recovery-key-saved"
-          label={t('backup.recoveryKeyIveSaved')}
-          variant="primary"
+          testID="recovery-key-check"
+          label={t('backup.recoveryKeyCheckCopy')}
+          variant="ghost"
           onPress={() => {
             setTyped([]);
             setWrong(false);

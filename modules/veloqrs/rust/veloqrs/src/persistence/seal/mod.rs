@@ -26,9 +26,9 @@
 //! key opens nothing sealed after it. A role is wrapped at most once. A wrap is
 //! bound to the key id and its role as associated data, and the whole header is
 //! the payload's associated data, so an edit to any field fails authentication before a byte of payload is read.
-//! A pack, a manifest and a wellness object are sealed under the DEK alone and
-//! carry no wrap: the wraps live in the key file, and a record of the same key
-//! id holds them too.
+//! A pack, a manifest, a wellness object and an activity object are sealed under
+//! the DEK alone and carry no wrap: the wraps live in the key file, and a record
+//! of the same key id holds them too.
 //!
 //! A typed secret, a PIN or a recovery key, is hashed as its UTF-8 bytes in
 //! Unicode normal form C with nothing trimmed (`secret_bytes`), so a composed
@@ -58,6 +58,7 @@
 pub mod activity;
 mod aead;
 mod backup_key;
+pub mod device_secret;
 mod layout;
 pub mod pack;
 #[cfg(not(veloq_unseal))]
@@ -88,6 +89,18 @@ use layout::{KEY_ID_LEN, KEY_LEN, NONCE_LEN, SALT_LEN, TAG_LEN, WRAPPED_LEN};
 pub use platform::{
     PlatformKey, make_platform_key, open_with_platform_key, rewrap_platform, wrap_platform,
 };
+
+/// Opens one AES-256-GCM message for a caller outside the sealed container,
+/// which supplies its own key, nonce and associated data. The push payload is
+/// the one such caller.
+pub(crate) fn open_aead(
+    key: &[u8; KEY_LEN],
+    nonce: &[u8; NONCE_LEN],
+    aad: &[u8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, ()> {
+    aead::decrypt(key, nonce, aad, sealed).map_err(|_| ())
+}
 
 pub const MAGIC: &[u8; 8] = b"VQSEALED";
 pub const FORMAT_VERSION: u16 = 1;

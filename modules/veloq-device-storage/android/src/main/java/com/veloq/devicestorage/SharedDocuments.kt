@@ -34,7 +34,8 @@ object SharedDocuments {
    * Copy `from` into the folder as `name`, answering the name the media store gave it, which
    * carries a suffix when the name was taken. The row is pending until the copy has finished,
    * so nothing reads a partial zip, and a copy that fails takes its row with it. With `replace`,
-   * this install's own row of that name is deleted first, so the name is free and the file keeps it.
+   * the copy is written under a staged name and swapped in by renames once whole, so a readable
+   * copy of the name exists at every step and a kill part way never leaves the folder without one.
    */
   @TargetApi(Build.VERSION_CODES.Q)
   fun write(
@@ -44,14 +45,10 @@ object SharedDocuments {
     mimeType: String,
     replace: Boolean = false
   ): String {
-    if (replace) {
-      var existing = find(resolver, name)
-      while (existing != null && resolver.delete(existing, null, null) > 0) {
-        existing = find(resolver, name)
-      }
-    }
+    val existing = if (replace) find(resolver, name) else null
+    val stagedName = if (existing != null) stagedNameFor(name) else name
     val values = ContentValues().apply {
-      put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+      put(MediaStore.MediaColumns.DISPLAY_NAME, stagedName)
       put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
       put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
       put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -63,6 +60,7 @@ object SharedDocuments {
         ?: throw IOException("The media store gave no stream for $name")
       out.use { sink -> File(from).inputStream().use { it.copyTo(sink) } }
       resolver.update(target, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+      if (existing != null) swapByRename(MediaStoreNames(resolver, name), existing, target)
     } catch (e: Exception) {
       try {
         resolver.delete(target, null, null)
@@ -72,6 +70,52 @@ object SharedDocuments {
       throw e
     }
     return displayName(resolver, target) ?: name
+  }
+
+  /** The name a replacement is written under until it is whole. */
+  fun stagedNameFor(name: String): String = "$name.part"
+
+  /** The renames and deletes a swap takes, so its order can be checked apart from the media store. */
+  interface Names<T> {
+    fun rename(row: T, to: String)
+    fun delete(row: T)
+    val finalName: String
+    val stagedName: String
+    val retiredName: String
+  }
+
+  /**
+   * Put the whole staged row under the final name in place of the old row. The old row is renamed
+   * aside first and deleted last, so after any single step one of the two is a complete copy, and
+   * a failure part way puts the old row back under its name.
+   */
+  fun <T> swapByRename(names: Names<T>, old: T, staged: T) {
+    names.rename(old, names.retiredName)
+    try {
+      names.rename(staged, names.finalName)
+    } catch (e: Exception) {
+      names.rename(old, names.finalName)
+      throw e
+    }
+    names.delete(old)
+  }
+
+  private class MediaStoreNames(private val resolver: ContentResolver, name: String) : Names<Uri> {
+    override val finalName = name
+    override val stagedName = stagedNameFor(name)
+    override val retiredName = "$name.old"
+    override fun rename(row: Uri, to: String) {
+      val changed = resolver.update(
+        row,
+        ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, to) },
+        null,
+        null
+      )
+      if (changed < 1) throw IOException("The media store did not rename the file to $to")
+    }
+    override fun delete(row: Uri) {
+      resolver.delete(row, null, null)
+    }
   }
 
   /** The files this install wrote to the folder, by name and size. */

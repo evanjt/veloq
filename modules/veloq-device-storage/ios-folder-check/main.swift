@@ -69,6 +69,21 @@ _ = try withBookmarkedFolder(bookmark) {
 expect(contents(folder.appendingPathComponent(first)) == Data([9, 9]),
   "replacing a taken name leaves the new bytes under it")
 
+// A replace whose source is missing throws and the earlier copy is still there, with no staged file.
+var replaceFailed = false
+do {
+  _ = try withBookmarkedFolder(bookmark) {
+    try copyIntoFolder($0, from: root.appendingPathComponent("absent.zip").path, name: first, replace: true)
+  }
+} catch {
+  replaceFailed = true
+}
+expect(replaceFailed, "a replace from a missing source throws")
+expect(contents(folder.appendingPathComponent(first)) == Data([9, 9]),
+  "a failed replace keeps the earlier copy")
+expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(".\(first).part").path),
+  "a failed replace leaves no staged file")
+
 // A missing source throws and leaves nothing behind.
 var missingThrown = false
 do {
@@ -89,13 +104,13 @@ FileManager.default.createFile(
   atPath: folder.appendingPathComponent(".hidden").path, contents: Data([1]))
 let (listed, _) = try withBookmarkedFolder(bookmark) { try listFolder($0) }
 let byName = Dictionary(uniqueKeysWithValues: listed.map { ($0.name, $0.size) })
-expect(byName == [first: 7, second: 2], "the listing is the two zips, got \(byName)")
+expect(byName == [first: 2, second: 2], "the listing is the two zips, got \(byName)")
 
 // A zip copied out replaces what is at the destination.
 let restored = root.appendingPathComponent("restore.zip")
 FileManager.default.createFile(atPath: restored.path, contents: Data([0]))
 _ = try withBookmarkedFolder(bookmark) { try copyOutOfFolder($0, name: first, to: restored.path) }
-expect(contents(restored) == contents(URL(fileURLWithPath: zip)), "the copy out holds the zip")
+expect(contents(restored) == Data([9, 9]), "the copy out holds the replaced bytes")
 
 // A folder that was moved is still found through its bookmark.
 let moved = root.appendingPathComponent("Moved", isDirectory: true)

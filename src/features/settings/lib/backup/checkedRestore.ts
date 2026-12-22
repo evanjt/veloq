@@ -25,7 +25,7 @@ import {
 } from './backup';
 import { RestoreRefusedError } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
-import { backupExtension } from './backupFileKind';
+import { HEAD_BYTES, backupExtension, headFitsName, isSealedBackupName } from './backupFileKind';
 
 /** What a restore placed and what it gave up on. */
 interface CheckedRestoreOutcome extends RestoreReport {
@@ -40,6 +40,21 @@ interface CheckedBackup {
 }
 
 let convertedSequence = 0;
+
+/**
+ * Refuse a file whose name says sealed and whose content is not, before the
+ * engine reads it. The name is what the row shows as encrypted, so a plain file
+ * under it is never restored as though it were.
+ */
+async function requireNameFitsContent(fileUri: string, fileName: string): Promise<void> {
+  if (!isSealedBackupName(fileName)) return;
+  const head = await FileSystem.readAsStringAsync(fileUri, {
+    encoding: FileSystem.EncodingType.Base64,
+    position: 0,
+    length: HEAD_BYTES,
+  });
+  if (!headFitsName(fileName, head)) throw new RestoreRefusedError('failed');
+}
 
 /**
  * Check the backup at `fileUri` as its restore would, writing nothing. The
@@ -58,6 +73,7 @@ export async function checkBackupFile(
 
   const extension = backupExtension(fileName);
   if (extension === '.zip' || extension === '.sealed') {
+    await requireNameFitsContent(fileUri, fileName);
     return {
       check: await checkRecordBackup(fileUri),
       restore: () => restoreRecordBackup(fileUri, age),
@@ -98,21 +114,30 @@ export async function checkBackupFile(
 /**
  * Ask before a backup replaces stored settings and names, saying what it
  * holds. `check` is null for a backup held for sign-in, which the engine
- * cannot read until then.
+ * cannot read until then. `plainFromDestination` says the record is not
+ * encrypted and was listed by a destination, where anyone with access to the
+ * place could have changed it, so the question says so.
  */
-export function confirmRestore(check: RestoreCheck | null, t: TFunction): Promise<boolean> {
-  const lines = check
-    ? [
-        check.writtenAt
-          ? t('backup.checkedWritten', { date: formatDateTime(check.writtenAt) })
-          : t('backup.checkedUndated'),
-        t(check.namesAccount ? 'backup.checkedAccount' : 'backup.checkedNoAccount'),
-        t('backup.checkedNames', { value: check.names }),
-        t('backup.checkedSettings', { value: check.settings }),
-        t('backup.checkedDecisions', { value: check.decisions }),
-        '',
-      ]
-    : [];
+export function confirmRestore(
+  check: RestoreCheck | null,
+  t: TFunction,
+  plainFromDestination = false
+): Promise<boolean> {
+  const described = [
+    ...(plainFromDestination ? [t('backup.checkedPlainFromDestination')] : []),
+    ...(check
+      ? [
+          check.writtenAt
+            ? t('backup.checkedWritten', { date: formatDateTime(check.writtenAt) })
+            : t('backup.checkedUndated'),
+          t(check.namesAccount ? 'backup.checkedAccount' : 'backup.checkedNoAccount'),
+          t('backup.checkedNames', { value: check.names }),
+          t('backup.checkedSettings', { value: check.settings }),
+          t('backup.checkedDecisions', { value: check.decisions }),
+        ]
+      : []),
+  ];
+  const lines = described.length ? [...described, ''] : [];
   return new Promise((resolve) => {
     confirmAction({
       title: t('backup.importBackup'),
@@ -129,17 +154,20 @@ export function confirmRestore(check: RestoreCheck | null, t: TFunction): Promis
 /**
  * Check the backup at `fileUri`, ask, and restore it on the athlete's word.
  * Resolves `declined` when they decline, and rejects with the check's or the
- * restore's refusal. The caller still owns and deletes the file.
+ * restore's refusal. The caller still owns and deletes the file. `fromDestination`
+ * says a destination listed the file, so a plain record is asked about as such.
  */
 export async function restoreCheckedFile(
   fileUri: string,
   fileName: string,
   t: TFunction,
-  age: RestoreAge = {}
+  age: RestoreAge = {},
+  fromDestination = false
 ): Promise<CheckedRestoreOutcome | 'declined'> {
   const checked = await checkBackupFile(fileUri, fileName, age);
   try {
-    if (!(await confirmRestore(checked.check, t))) return 'declined';
+    const plainFromDestination = fromDestination && !checked.check.sealed;
+    if (!(await confirmRestore(checked.check, t, plainFromDestination))) return 'declined';
     return await checked.restore();
   } finally {
     await checked.release();

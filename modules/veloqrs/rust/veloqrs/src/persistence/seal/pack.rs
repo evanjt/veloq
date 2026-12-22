@@ -382,12 +382,30 @@ fn base32_lower(bytes: &[u8]) -> String {
     out
 }
 
+/// The start every pack object's name for the library whose data key is
+/// `key_id` shares, so a carrier listing finds that library's packs and no
+/// other's.
+#[must_use]
+pub fn pack_name_prefix(key_id: &[u8; KEY_ID_LEN]) -> String {
+    format!("veloq-pack-{}-", base32_lower(key_id))
+}
+
 /// The name of the object holding `month`'s pack for the library whose data
 /// key is `key_id`. It starts `veloq-pack-`, so a record listing never mistakes
 /// it for a record zip.
 #[must_use]
 pub fn pack_name(key_id: &[u8; KEY_ID_LEN], month: Month) -> String {
-    format!("veloq-pack-{}-{month}.sealed", base32_lower(key_id))
+    format!("{}{month}.sealed", pack_name_prefix(key_id))
+}
+
+/// The month the pack object `name` holds, when `name` is the pack name
+/// `pack_name` gives that month under `key_id`. Another library's pack, a
+/// manifest and a record zip all answer none.
+#[must_use]
+pub fn pack_month(key_id: &[u8; KEY_ID_LEN], name: &str) -> Option<Month> {
+    let rest = name.strip_prefix("veloq-pack-")?.strip_suffix(".sealed")?;
+    let month: Month = rest.get(rest.len().checked_sub(7)?..)?.parse().ok()?;
+    (pack_name(key_id, month) == name).then_some(month)
 }
 
 /// The name of the object holding the manifest for the library whose data key

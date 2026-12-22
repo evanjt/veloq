@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { remote } from 'veloqrs';
 import {
+  endPushRegistrationUnlessNeeded,
   ensurePushTokenRegistered,
   registerPushToken,
   unregisterPushToken,
@@ -13,11 +15,15 @@ jest.mock('expo-notifications', () =>
     () => ({
       ...jest.requireActual('expo-notifications'),
       getExpoPushTokenAsync: jest.fn(),
+      setAutoServerRegistrationEnabledAsync: jest.fn(async () => undefined),
+      unregisterForNotificationsAsync: jest.fn(async () => undefined),
     }),
     () => ({
       ...jest.requireActual('expo-notifications'),
       getExpoPushTokenAsync: jest.fn(async () => ({ data: 'ExponentPushToken[abc]' })),
       getPermissionsAsync: jest.fn(async () => ({ status: 'granted' })),
+      setAutoServerRegistrationEnabledAsync: jest.fn(async () => undefined),
+      unregisterForNotificationsAsync: jest.fn(async () => undefined),
     }),
   ])
 );
@@ -79,6 +85,10 @@ jest.mock('@/features/settings/lib/autobackup/webdavConfig', () =>
       () => ({
         getWebdavConfig: () => ({ url: 'https://nas.example/dav', username: 'u', password: 'p' }),
         webdavConfigProblem: () => null,
+        webdavCandidates: (url: string) =>
+          jest
+            .requireActual('@/features/settings/lib/autobackup/webdavConfig')
+            .webdavCandidates(url),
         normaliseWebdavUrl: (url: string) => url,
       }),
     ]
@@ -165,6 +175,79 @@ describe('pushTokenRegistration.pushTokenRegistersOnChange', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
+  describe('the credential goes only when the server holds no verified row', () => {
+    /**
+     * Scenario: the daily renewal re-sent the intervals.icu token although the
+     * install's release key already proves its row.
+     *
+     * Expected behaviour: the first registration, a changed token or athlete, a
+     * lapsed record and a record that predates the athlete bookkeeping carry the
+     * credential; a renewal inside the row's life carries the key alone, and a
+     * refusal does not make the phone fall back to the credential.
+     */
+    const headerOf = (call: number) => (global.fetch as jest.Mock).mock.calls[call][1].headers;
+    const bodyOf = (call: number) =>
+      JSON.parse((global.fetch as jest.Mock).mock.calls[call][1].body);
+
+    async function dayLater(days = 1) {
+      (global.fetch as jest.Mock).mockClear();
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + days * DAY_MS + 1);
+      await ensurePushTokenRegistered(ATHLETE);
+      jest.spyOn(Date, 'now').mockRestore();
+    }
+
+    it('sends the credential on the first registration', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+
+    it('renews a day later with the release key and no credential', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      const firstKey = bodyOf(0).releaseKey;
+      expect(firstKey).toEqual(expect.any(String));
+
+      await dayLater();
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(headerOf(0).Authorization).toBeUndefined();
+      expect(bodyOf(0).releaseKey).toBe(firstKey);
+    });
+
+    it('does not fall back to the credential when the server refuses the renewal', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      global.fetch = jest.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
+
+      await dayLater();
+      await dayLater(2);
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(headerOf(0).Authorization).toBeUndefined();
+    });
+
+    it('sends the credential again once the record is older than the row life', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      await dayLater(30);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+
+    it('sends the credential when the token changed', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      (global.fetch as jest.Mock).mockClear();
+      tokenIs('ExponentPushToken[ccc]');
+      await ensurePushTokenRegistered(ATHLETE);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+
+    it('sends the credential for a record kept before athletes were recorded', async () => {
+      await AsyncStorage.multiSet([
+        ['veloq-push-token-registered', 'ExponentPushToken[aaa]'],
+        ['veloq-push-token-refreshed-at', String(Date.now() - DAY_MS - 1)],
+      ]);
+      await ensurePushTokenRegistered(ATHLETE);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+    });
+  });
+
   it('writes nothing down when the registration is refused', async () => {
     global.fetch = jest.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
     await ensurePushTokenRegistered(ATHLETE);
@@ -235,5 +318,72 @@ describe('pushTokenRegistration.unboundedTsFetches', () => {
 
       await expect(tested).resolves.toEqual({ kind: 'transport' });
     });
+  });
+});
+
+describe('pushTokenRegistration.endOfPush', () => {
+  /**
+   * Scenario: push is turned off or the athlete signs out, and the phone stays
+   * registered with the push service, which posts every later token change.
+   *
+   * Expected behaviour: with neither push nor a linked browser needing the
+   * token, auto registration is switched off and the device unregistered; a
+   * live link keeps the token. Unregistering from the worker reads the cached
+   * token without asking the push service for one.
+   */
+  beforeAll(() => {
+    useVariant('expo-notifications', 0);
+    useVariant('expo-constants', 0);
+    useVariant('@/shared/app/AuthStore', 0);
+    useVariant('@react-native-async-storage/async-storage', 0);
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await AsyncStorage.clear();
+    tokenIs('ExponentPushToken[aaa]');
+    (remote.linkedRooms as jest.Mock).mockReturnValue([]);
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200 })) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+  });
+
+  it('turns auto registration off and unregisters the device when nothing needs the token', async () => {
+    await endPushRegistrationUnlessNeeded({ pushOn: false });
+    expect(Notifications.setAutoServerRegistrationEnabledAsync).toHaveBeenCalledWith(false);
+    expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('does neither while a browser is linked', async () => {
+    (remote.linkedRooms as jest.Mock).mockReturnValue(['room']);
+    await endPushRegistrationUnlessNeeded({ pushOn: false });
+    expect(Notifications.setAutoServerRegistrationEnabledAsync).not.toHaveBeenCalled();
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('does neither while push is on', async () => {
+    await endPushRegistrationUnlessNeeded({ pushOn: true });
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('ends the registration when the worker unregister completes', async () => {
+    await AsyncStorage.setItem('veloq-push-token-registered', 'ExponentPushToken[aaa]');
+    await unregisterPushToken(ATHLETE);
+    expect(Notifications.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the device registered when the worker unregister leaves a link live', async () => {
+    (remote.linkedRooms as jest.Mock).mockReturnValue(['room']);
+    await AsyncStorage.setItem('veloq-push-token-registered', 'ExponentPushToken[aaa]');
+    await unregisterPushToken(ATHLETE);
+    expect(Notifications.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  });
+
+  it('makes no push service token request when the token is cached', async () => {
+    await AsyncStorage.setItem('veloq-push-token-registered', 'ExponentPushToken[aaa]');
+    await unregisterPushToken(ATHLETE);
+    expect(Notifications.getExpoPushTokenAsync).not.toHaveBeenCalled();
   });
 });

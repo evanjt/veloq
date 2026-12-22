@@ -1,15 +1,21 @@
 import type { LinkEnv } from './link/worker';
+import type { OAuthRecords } from './oauthRecords';
 
 export interface Env extends LinkEnv {
   INTERVALS_CLIENT_ID: string;
   INTERVALS_CLIENT_SECRET: string;
   OAUTH_STATES: KVNamespace;
   DEVICE_TOKENS: KVNamespace;
+  /** The sign-in state and exchange records, kept off the key-value namespace's write allowance. */
+  OAUTH_RECORDS: DurableObjectNamespace<OAuthRecords>;
   /** One budget per route, so a push route never spends what a sign-in needs. */
   STATE_LIMIT: RateLimit;
   TOKEN_LIMIT: RateLimit;
+  CALLBACK_LIMIT: RateLimit;
   REGISTER_LIMIT: RateLimit;
   UNREGISTER_LIMIT: RateLimit;
+  /** Counts the day's registrations with no credential, shared by every address. */
+  LEGACY_BUDGET: DurableObjectNamespace;
   WEBHOOK_SECRET?: string;
   /** The build the deploy named, answered at `/health`; unset in a deploy made outside the script. */
   WORKER_BUILD?: string;

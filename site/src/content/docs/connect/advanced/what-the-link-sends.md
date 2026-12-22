@@ -38,7 +38,7 @@ Connect has no server that holds your library. The page, the `veloq` command and
 
 The computer shows an invitation, a QR code that lasts {{fact link.pairingSeconds}} seconds. Your phone scans it, and asks you what the device may do before anything is shared.
 
-Both sides then prove they hold the invitation's secret. Each proof is an HMAC-SHA256 under that secret over the sender's role and both certificate fingerprints, so a proof made for one side never passes as the other's. Each end then keeps the other's fingerprint and refuses a certificate that does not match, so a stranger at the relay cannot take the place of either.
+Both sides then prove they hold the invitation's secret. Each proof is an HMAC-SHA256 under that secret over the sender's role and both certificate fingerprints, so a proof made for one side never passes as the other's. Each end then keeps the other's fingerprint and refuses a certificate that does not match, so a stranger at the relay cannot take the place of either. A typed code is weaker than a QR code, whose secret is 32 random bytes the relay never sees: the code has 60 bits, and the relay is told the room it names, so each guess is made costly by stretching the code with Argon2id before the room and secret are taken from it. A relay that works out a code can still take the place of either end for that pairing.
 
 The secret is spent on its first use, good proof or bad. A link then lasts {{fact link.idleDays}} days after its last connection, and each connection renews it.
 
@@ -50,7 +50,9 @@ The secret is spent on its first use, good proof or bad. A link then lasts {{fac
 | The wake record | The wake key, the phone's push token, its platform, an expiry and the times of recent wakes | Names, activities, who you are |
 | The push service | That a wake was sent, and on an iPhone the fixed text "A linked browser is asking to connect" | A device name or any data |
 | The STUN server, `{{fact hosts.stun}}` | One address lookup | Anything else |
-| `veloq.fit` | That a static page was fetched | Anything after that |
+| `veloq.fit` | That a static page was fetched. It also supplies the page's code on each visit | Anything sent over the link, unless the host is taken over: it writes the code that reads the library |
+
+The page at `veloq.fit/connect` is built from a release and checked daily. Each deploy writes a signed list of every file's SHA-256, and a daily job reads the live page back and fails on any difference. That finds a changed page. It does not stop one, and it misses a page served to one browser only. To avoid trusting the host at all, run `veloq connect`, which serves the page from your own computer.
 
 The room holds two peers, and a third that joins pushes out the oldest. It takes four kinds of message, caps the size of a message and the number each peer may send, and closes after ten minutes, so it cannot serve as a pipe for anything else.
 

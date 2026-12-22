@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- A normal permission: holding the Wi-Fi multicast lock while the link's
+       listener is open, so the questions for the phone's private names reach
+       the engine's responder. -->
+  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+</manifest>

@@ -15,6 +15,7 @@ const SCRIPTS = [
   'scripts/build-record.js',
   'scripts/lib/app-identity.js',
   'scripts/lib/artifact-identity.js',
+  'scripts/lib/release-surface.js',
   'scripts/lib/build-record.js',
   'scripts/lib/build-record-ios.js',
   'scripts/lib/build-stamp.js',

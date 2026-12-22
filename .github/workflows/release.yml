@@ -5,6 +5,10 @@ on:
     tags:
       - '[0-9]+.[0-9]+.[0-9]+'
 
+# A tag run restores caches saved from main, and those entries are not verified, so a tag run
+# takes and saves none.
+cache-mode: none
+
 permissions:
   contents: read
   actions: read
@@ -89,7 +93,7 @@ jobs:
 
           while [ $WAITED -lt $MAX_WAIT ]; do
             # The same commit also has main's push build, so the run is matched by tag.
-            RESULT=$(gh api "repos/${{ github.repository }}/actions/workflows/build.yml/runs?head_sha=$COMMIT_SHA&event=push&branch=$TAG&per_page=100" \
+            RESULT=$(gh api "repos/${{ github.repository }}/actions/workflows/build-release.yml/runs?head_sha=$COMMIT_SHA&event=push&branch=$TAG&per_page=100" \
               --jq "[.workflow_runs[] | select(.head_branch == \"$TAG\")] | sort_by(.created_at) | reverse | (.[0] // empty) | {id, status, conclusion, html_url}")
 
             if [ -z "$RESULT" ] || [ "$RESULT" = "null" ]; then
@@ -127,6 +131,17 @@ jobs:
 
           echo "::error::Timeout waiting for build to complete"
           exit 1
+
+  # ============================================
+  # Judge the npm lockfiles and the renderer
+  # ============================================
+  # A high or critical advisory in a package this release ships holds the
+  # release. The weekly run reports the same advisories on main, so a tag is not
+  # the first place one is seen. A reasoned exception in config/npm-advisories.json
+  # excuses one until its date.
+  npm-advisories:
+    needs: main-gates
+    uses: ./.github/workflows/npm-advisories.yml
 
   # ============================================
   # The veloq command and the unsealer for each desktop
@@ -257,11 +272,13 @@ jobs:
   # ============================================
   release:
     name: Create Release
-    needs: [find-and-wait, cli, connect-zip]
+    needs: [find-and-wait, cli, connect-zip, npm-advisories]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       aab_path: ${{ steps.prepare.outputs.aab_path }}
@@ -375,6 +392,13 @@ jobs:
           name: connect-zip
           path: release
 
+      # Every file the release attaches is attested before the release is created, so
+      # `gh attestation verify <file> --repo <owner>/<repo>` checks any download.
+      - name: Attest the release files
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*
+
       - name: Read changelog
         id: changelog
         run: |
@@ -403,6 +427,7 @@ jobs:
             - **iOS Simulator**: For testing
             - **Connect page**: A zip of the page to serve from your own HTTPS host or localhost. A new origin pairs again.
             - **veloq command**: For Linux, macOS (Apple silicon) and Windows. Pairs this computer with the phone, imports ride files, exports the library and runs a relay. `veloq --help` lists the commands. With a Rust toolchain, `cargo install veloq-cli` builds it from the crate registry instead.
+            - **Verify a download**: `gh attestation verify <file> --repo ${{ github.repository }}`. Every file above is attested except a build from the crate registry.
 
             ---
             Built from commit: ${{ github.sha }}

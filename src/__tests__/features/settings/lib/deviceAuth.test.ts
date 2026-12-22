@@ -173,6 +173,11 @@ it('does not request a push token or contact the worker for an API-key session',
   }
 });
 
+async function waitUntil(done: () => boolean): Promise<void> {
+  for (let turns = 0; turns < 100 && !done(); turns++) await Promise.resolve();
+  expect(done()).toBe(true);
+}
+
 it('uses the OAuth credential held when unregister begins', async () => {
   const {
     unregisterPushToken,
@@ -192,7 +197,7 @@ it('uses the OAuth credential held when unregister begins', async () => {
   global.fetch = workerRequest;
   try {
     const unregistering = unregisterPushToken(OWN);
-    await Promise.resolve();
+    await waitUntil(() => notifications.getExpoPushTokenAsync.mock.calls.length > 0);
     useAuthStore.setState({ authMethod: null, accessToken: null, athleteId: null });
     deliverToken({ data: 'ExpoPushToken[test]' });
     await expect(unregistering).resolves.toBe(true);

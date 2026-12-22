@@ -90,6 +90,8 @@ export function pageData(
       routeLengthMaxM: head.routeLengthMaxM,
       routeUsualTimeMinS: head.routeUsualTimeMinS,
       routeUsualTimeMaxS: head.routeUsualTimeMaxS,
+      routeClimbPerKmMin: head.routeClimbPerKmMin,
+      routeClimbPerKmMax: head.routeClimbPerKmMax,
       routeSportFamilies: head.routeSportFamilies,
     }),
     groups: lists.groups,

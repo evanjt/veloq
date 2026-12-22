@@ -5,10 +5,11 @@
 
 import type { Env } from './env';
 import { errorName, reportFault } from './faults';
-import { RATE_LIMIT_WINDOW_SECONDS } from './http';
+import { readCappedText, RATE_LIMIT_WINDOW_SECONDS } from './http';
 import { exchangeKey, stateKey } from './keys';
 import { limited } from './link/room';
-import { isValidVerifier, newOpaqueToken, verifierMatches } from './pkce';
+import { oauthRecords } from './oauthRecords';
+import { isValidChallenge, isValidVerifier, newOpaqueToken, verifierMatches } from './pkce';
 
 interface IntervalsTokenResponse {
   token_type: string;
@@ -29,6 +30,17 @@ const STATE_TTL_SECONDS = 300;
 const EXCHANGE_CODE_TTL_SECONDS = 120;
 
 /**
+ * The shape of an OAuth state the app mints: 32 to 128 characters of the
+ * unreserved set. Every shipped build sends 64 hex characters, which is inside it.
+ */
+const STATE_PATTERN = /^[A-Za-z0-9._~-]{32,128}$/;
+
+/** Whether `state` is a state a registration may carry. */
+export function isValidState(state: unknown): state is string {
+  return typeof state === 'string' && STATE_PATTERN.test(state);
+}
+
+/**
  * Register a state parameter for CSRF protection
  * App calls this before starting OAuth flow
  */
@@ -44,13 +56,20 @@ export async function handleRegisterState(request: Request, env: Env): Promise<R
         },
       });
     }
-    const body = (await request.json()) as {
-      state?: string;
-      code_challenge?: string;
+    const text = await readCappedText(request);
+    if (text === null) {
+      return new Response(JSON.stringify({ error: 'Invalid request body' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const body = JSON.parse(text) as {
+      state?: unknown;
+      code_challenge?: unknown;
     };
     const state = body.state;
 
-    if (!state || typeof state !== 'string' || state.length < 32) {
+    if (!isValidState(state)) {
       return new Response(JSON.stringify({ error: 'Invalid state parameter' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
@@ -63,14 +82,16 @@ export async function handleRegisterState(request: Request, env: Env): Promise<R
     // app alone. An older build sends no challenge and gets the pre-PKCE
     // redirect, which is the only reason this field is optional.
     const challenge = body.code_challenge;
-    const stored =
-      typeof challenge === 'string' && challenge.length > 0
-        ? JSON.stringify({ challenge })
-        : 'valid';
+    const offered = typeof challenge === 'string' && challenge.length > 0;
+    if (offered && !isValidChallenge(challenge)) {
+      return new Response(JSON.stringify({ error: 'Invalid code challenge' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const stored = offered ? JSON.stringify({ challenge }) : 'valid';
 
-    await env.OAUTH_STATES.put(stateKey(state), stored, {
-      expirationTtl: STATE_TTL_SECONDS,
-    });
+    await oauthRecords(env).put(stateKey(state), stored, STATE_TTL_SECONDS);
 
     return new Response(JSON.stringify({ success: true }), {
       status: 200,
@@ -90,7 +111,18 @@ export async function handleRegisterState(request: Request, env: Env): Promise<R
  * Handle OAuth callback from intervals.icu
  * Parks intervals.icu's code for the app to redeem, then redirects to it
  */
-export async function handleOAuthCallback(url: URL, env: Env): Promise<Response> {
+export async function handleOAuthCallback(
+  request: Request,
+  url: URL,
+  env: Env
+): Promise<Response> {
+  if (!(await limited(env.CALLBACK_LIMIT, request))) {
+    return appRedirect(
+      new URLSearchParams({ success: 'false', error: 'too_many_requests' }),
+      429,
+      { 'Retry-After': String(RATE_LIMIT_WINDOW_SECONDS) }
+    );
+  }
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
   const error = url.searchParams.get('error');
@@ -116,11 +148,9 @@ export async function handleOAuthCallback(url: URL, env: Env): Promise<Response>
   // auth browser with no way back to the app.
   let storedState: string | null;
   try {
-    storedState = await env.OAUTH_STATES.get(stateKey(state));
-    if (storedState) {
-      // Delete state after validation (single use)
-      await env.OAUTH_STATES.delete(stateKey(state));
-    }
+    // Read and deleted in one call: a state is single use.
+    storedState = await oauthRecords(env).take(stateKey(state));
+    if (!storedState) storedState = await takeFromKv(env, stateKey(state));
   } catch (error) {
     reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(error) });
     return redirectToAppWithError('server_error');
@@ -137,9 +167,11 @@ export async function handleOAuthCallback(url: URL, env: Env): Promise<Response>
   if (challenge) {
     try {
       const exchangeCode = newOpaqueToken();
-      await env.OAUTH_STATES.put(exchangeKey(exchangeCode), JSON.stringify({ challenge, code }), {
-        expirationTtl: EXCHANGE_CODE_TTL_SECONDS,
-      });
+      await oauthRecords(env).put(
+        exchangeKey(exchangeCode),
+        JSON.stringify({ challenge, code }),
+        EXCHANGE_CODE_TTL_SECONDS
+      );
       return redirectToAppWithCode(exchangeCode, state);
     } catch (error) {
       reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(error) });
@@ -157,6 +189,17 @@ export async function handleOAuthCallback(url: URL, env: Env): Promise<Response>
     reportFault({ kind: 'upstream_failed', upstream: 'intervals_token', name: errorName(error) });
     return redirectToAppWithError('token_exchange_failed');
   }
+}
+
+/**
+ * A record an earlier deploy wrote to the key-value namespace, read and
+ * deleted. Records live five minutes at most, so this read can go one release
+ * after the object is deployed.
+ */
+async function takeFromKv(env: Env, key: string): Promise<string | null> {
+  const value = await env.OAUTH_STATES.get(key);
+  if (value) await env.OAUTH_STATES.delete(key);
+  return value;
 }
 
 /**
@@ -242,7 +285,9 @@ export async function handleTokenExchange(request: Request, env: Env): Promise<R
 
   let body: { code?: unknown; code_verifier?: unknown };
   try {
-    body = (await request.json()) as typeof body;
+    const text = await readCappedText(request);
+    if (text === null) return exchangeRefused('invalid_request');
+    body = JSON.parse(text) as typeof body;
   } catch {
     return exchangeRefused('invalid_request');
   }
@@ -255,7 +300,10 @@ export async function handleTokenExchange(request: Request, env: Env): Promise<R
     return exchangeRefused('invalid_request');
   }
 
-  const pending = await env.OAUTH_STATES.get(exchangeKey(code));
+  // Taken, so the code is spent before the answer is known: a wrong verifier
+  // must not leave it standing for another attempt.
+  const pending =
+    (await oauthRecords(env).take(exchangeKey(code))) ?? (await takeFromKv(env, exchangeKey(code)));
   if (!pending) {
     return exchangeRefused('invalid_grant');
   }
@@ -264,13 +312,8 @@ export async function handleTokenExchange(request: Request, env: Env): Promise<R
   try {
     parsed = JSON.parse(pending) as typeof parsed;
   } catch {
-    await env.OAUTH_STATES.delete(exchangeKey(code));
     return exchangeRefused('invalid_grant');
   }
-
-  // Single use, and spent before the answer is known: a wrong verifier must not
-  // leave the code standing for another attempt.
-  await env.OAUTH_STATES.delete(exchangeKey(code));
 
   if (!(await verifierMatches(body.code_verifier, parsed.challenge))) {
     reportFault({ kind: 'oauth_refused', code: 'verifier_mismatch' });
@@ -337,7 +380,11 @@ function exchangeRefused(error: string): Response {
  * navigates to it instead. All three redirects go through here, so there is one
  * copy of that page rather than three.
  */
-function appRedirect(params: URLSearchParams): Response {
+function appRedirect(
+  params: URLSearchParams,
+  status = 200,
+  headers: Record<string, string> = {}
+): Response {
   const redirectUrl = `${APP_SCHEME}://oauth/callback?${params.toString()}`;
   const html = `<!DOCTYPE html>
 <html>
@@ -354,8 +401,8 @@ function appRedirect(params: URLSearchParams): Response {
 </html>`;
 
   return new Response(html, {
-    status: 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', ...headers },
   });
 }
 

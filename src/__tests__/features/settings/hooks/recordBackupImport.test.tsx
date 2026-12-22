@@ -244,10 +244,11 @@ describe("the picker's copy of an imported backup", () => {
 });
 
 it.each([
-  ['veloq-backup-2026-09-30.sealed', true],
-  ['veloq-backup-2026-09-30.zip', false],
-])('says how to get what sits beside a picked %s: %s', async (name, told) => {
+  ['veloq-backup-2026-09-30.sealed', true, 'VlFTRUFMRUQAAAAA'],
+  ['veloq-backup-2026-09-30.zip', false, '{"version":1}'],
+])('says how to get what sits beside a picked %s: %s', async (name, told, head) => {
   mockFileName = name;
+  jest.mocked(FileSystem.readAsStringAsync).mockResolvedValueOnce(head);
   (restoreRecordBackup as jest.Mock).mockResolvedValue({
     unplaced: 0,
     notRestored: 0,

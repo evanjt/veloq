@@ -14,6 +14,7 @@ jest.mock('@/features/settings/lib/notifications/pushTokenRegistration', () =>
         unregisterPushToken: (...a: unknown[]) => mockUnregister(...a),
         refreshPushTokenRegistration: jest.fn(),
         registerPushToken: jest.fn(),
+        endPushRegistrationUnlessNeeded: jest.fn(async () => undefined),
       }),
       () => ({
         refreshPushTokenRegistration: (...a: unknown[]) => mockRefresh(...a),

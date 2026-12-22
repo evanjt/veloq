@@ -36,4 +36,45 @@ class SharedDocumentsTest {
     assertFalse(SharedDocuments.isInFolder("Documents/Veloq/old/"))
     assertFalse(SharedDocuments.isInFolder(null))
   }
+
+  private class Recorded(val stopAfter: Int) : SharedDocuments.Names<String> {
+    override val finalName = "a.zip"
+    override val stagedName = "a.zip.part"
+    override val retiredName = "a.zip.old"
+    val names = mutableMapOf("old" to "a.zip", "new" to "a.zip.part")
+    var steps = 0
+
+    private fun step() {
+      if (steps++ >= stopAfter) throw IllegalStateException("killed")
+    }
+
+    override fun rename(row: String, to: String) {
+      step()
+      names[row] = to
+    }
+
+    override fun delete(row: String) {
+      step()
+      names.remove(row)
+    }
+  }
+
+  @Test
+  fun a_swap_stopped_before_its_last_step_keeps_the_old_copy() {
+    for (stopAfter in 0..2) {
+      val store = Recorded(stopAfter)
+      try {
+        SharedDocuments.swapByRename(store, "old", "new")
+      } catch (ignored: IllegalStateException) {
+      }
+      assertTrue("step $stopAfter: ${store.names}", store.names.containsKey("old"))
+    }
+  }
+
+  @Test
+  fun a_finished_swap_holds_the_new_copy_under_the_name_alone() {
+    val store = Recorded(Int.MAX_VALUE)
+    SharedDocuments.swapByRename(store, "old", "new")
+    assertTrue(store.names == mapOf("new" to "a.zip"))
+  }
 }

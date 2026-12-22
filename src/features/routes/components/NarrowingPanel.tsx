@@ -12,9 +12,8 @@ import { Txt, ToggleButton } from '@/shared/ui';
 import { spacing } from '@/theme';
 import {
   narrowingBands,
-  CLIMB_BANDS,
-  CLIMB_PER_KM_BANDS,
-  GRADE_BANDS,
+  climbBandsFor,
+  type ClimbMeasure,
   WITHIN_KM_STEPS,
   type Narrowing,
   type Range,
@@ -33,6 +32,8 @@ export interface NarrowingBounds {
   lengthMaxM?: number | undefined;
   usualTimeMinS?: number | undefined;
   usualTimeMaxS?: number | undefined;
+  climbPerKmMin?: number | undefined;
+  climbPerKmMax?: number | undefined;
 }
 
 /** The days since last done the panel offers. */
@@ -40,7 +41,6 @@ const LAST_DONE_DAYS = [7, 30, 90, 365] as const;
 
 type Opened = 'length' | 'usualTime' | 'months' | 'lastDone' | 'climb' | null;
 
-type ClimbMeasure = 'climbM' | 'gradePercent' | 'climbPerKm';
 
 interface NarrowingPanelProps {
   list: 'sections' | 'routes';
@@ -72,12 +72,7 @@ export function NarrowingPanel({
   const [measure, setMeasure] = useState<ClimbMeasure>(
     narrowing[second].min !== undefined || narrowing[second].max !== undefined ? second : 'climbM'
   );
-  const climbBands =
-    measure === 'climbM'
-      ? CLIMB_BANDS
-      : measure === 'gradePercent'
-        ? GRADE_BANDS
-        : CLIMB_PER_KM_BANDS;
+  const climbBands = climbBandsFor(measure, bounds);
   const climbFormat = (value: number) =>
     measure === 'climbM'
       ? formatElevation(value, isMetric)

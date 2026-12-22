@@ -63,7 +63,14 @@ impl UnpackInfo {
         })
     }
 
-    pub(crate) fn write_to<H: Write>(&mut self, header: &mut H) -> std::io::Result<()> {
+    /// Writes the UnpackInfo. `with_block_crcs` writes the CRC of each block. The encoded header
+    /// sets it. Data blocks store their CRCs in the SubStreamsInfo. A block with a CRC gets no CRC
+    /// in the SubStreamsInfo.
+    pub(crate) fn write_to<H: Write>(
+        &mut self,
+        header: &mut H,
+        with_block_crcs: bool,
+    ) -> std::io::Result<()> {
         header.write_u8(K_UNPACK_INFO)?;
         header.write_u8(K_FOLDER)?;
         write_u64(header, self.blocks.len() as u64)?;
@@ -78,8 +85,13 @@ impl UnpackInfo {
                 write_u64(header, size)?;
             }
         }
-        // 7zip doesn't write CRC values in the folder section of the unpack info. Instead,
-        // it writes it only in the substreams info (even for non-solid archives).
+        if with_block_crcs {
+            header.write_u8(K_CRC)?;
+            header.write_u8(1)?; // all CRCs defined.
+            for block in self.blocks.iter() {
+                header.write_u32(block.crc)?;
+            }
+        }
         header.write_u8(K_END)?;
         Ok(())
     }
@@ -107,8 +119,7 @@ impl UnpackInfo {
                     debug_assert_eq!(f.sub_stream_sizes.len(), f.num_sub_unpack_streams as usize);
 
                     // Write N-1 sizes (last size is calculated).
-                    for i in 0..f.sub_stream_sizes.len() - 1 {
-                        let size = f.sub_stream_sizes[i];
+                    for &size in &f.sub_stream_sizes[..f.sub_stream_sizes.len() - 1] {
                         write_u64(header, size)?;
                     }
                 }

@@ -294,6 +294,7 @@ impl StrengthSession {
                     weight_kg: set.weight_kg,
                     start_offset_secs: start_at.map_or(0, offset),
                     duration_secs: duration,
+                    side: crate::fit::strength::SetSide::from_stored(set.side.as_deref()),
                 });
             }
         }
@@ -307,6 +308,7 @@ impl StrengthSession {
                     weight_kg: None,
                     start_offset_secs: offset(at),
                     duration_secs: duration,
+                    side: None,
                 });
             }
         }

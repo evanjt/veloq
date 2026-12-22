@@ -1,11 +1,72 @@
 import {
   entryGpsState,
+  lineStrengthStart,
   recordingEntryHref,
+  startableLines,
   resolveEntryGps,
 } from '@/features/recording/lib/recordEntry';
 import { planRecordingStart } from '@/features/recording/lib/armCountdown';
 import { locationGrant } from '@/shared/app/permissions/locationGrant';
 import type { LocationPermissionResponse } from 'expo-location';
+import type { FfiWeekPlanLine } from 'veloqrs';
+
+const TODAY = '2026-01-06';
+
+function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
+  return {
+    id: 'l1',
+    week: '2026-01-05',
+    day: null,
+    sport: 'Run',
+    text: 'Easy run',
+    savedWorkoutId: undefined,
+    savedWorkoutName: undefined,
+    copiedFromActivityId: undefined,
+    recordedActivityId: undefined,
+    position: 0,
+    createdAt: 0,
+    updatedAt: 0,
+    ...patch,
+  } as FfiWeekPlanLine;
+}
+
+describe('the lines the record screen offers', () => {
+  it('offers today and the undated lines of the week, not another day', () => {
+    const lines = [
+      line({ id: 'any' }),
+      line({ id: 'today', day: TODAY }),
+      line({ id: 'monday', day: '2026-01-05' }),
+      line({ id: 'friday', day: '2026-01-09' }),
+    ];
+    expect(startableLines(lines, TODAY).map((l) => l.id)).toEqual(['any', 'today']);
+  });
+
+  it('leaves out a line already recorded from, and offers nothing for an empty week', () => {
+    const lines = [
+      line({ id: 'done', day: TODAY, recordedActivityId: 'i1' }),
+      line({ id: 'open' }),
+    ];
+    expect(startableLines(lines, TODAY).map((l) => l.id)).toEqual(['open']);
+    expect(startableLines([], TODAY)).toEqual([]);
+  });
+});
+
+describe('how a strength line starts', () => {
+  it('starts from a saved workout, then a copied session', () => {
+    expect(lineStrengthStart(line({ savedWorkoutId: 'w1', copiedFromActivityId: 'i1' }))).toEqual({
+      kind: 'Workout',
+      id: 'w1',
+    });
+    expect(lineStrengthStart(line({ copiedFromActivityId: 'i1' }))).toEqual({
+      kind: 'Activity',
+      id: 'i1',
+    });
+  });
+
+  it('starts a plain recording for a line of text alone', () => {
+    expect(lineStrengthStart(line({ text: '3x10 squat' }))).toBeNull();
+  });
+});
 
 describe('the route a Start takes', () => {
   it('starts the recording on arrival', () => {
@@ -17,6 +78,15 @@ describe('the route a Start takes', () => {
 
   it('carries a followed workout', () => {
     expect(recordingEntryHref('Run', 77)).toBe('/recording/Run?from=entry&pairedEventId=77');
+  });
+
+  it('carries a week plan line apart from a paired event', () => {
+    expect(recordingEntryHref('Run', undefined, 'line-1')).toBe(
+      '/recording/Run?from=entry&lineId=line-1'
+    );
+    expect(recordingEntryHref('Run', 77, 'line-1')).toBe(
+      '/recording/Run?from=entry&pairedEventId=77&lineId=line-1'
+    );
   });
 });
 

@@ -5,6 +5,7 @@ use crate::{
     decoder::LzmaDecoder,
     error_eof, error_invalid_data, error_invalid_input, error_out_of_memory, error_unsupported,
     filter::{FilterConfig, StreamFilter},
+    is_out_of_memory,
     lz::LzDecoder,
     range_dec::{RangeCoderState, RangeDecoder, SliceRangeReader},
     stream::{Action, Status, StreamResult},
@@ -79,6 +80,8 @@ pub struct LzmaReader<R> {
     end_reached: bool,
     relaxed_end_cond: bool,
     remaining_size: u64,
+    defer_errors: bool,
+    deferred_error: Option<crate::StickyError>,
 }
 
 /// Size of the first refill. A container of many small members reads ahead over
@@ -146,9 +149,13 @@ impl<R: Read> ReaderInput<R> {
     #[cfg(not(feature = "std"))]
     fn refill(&mut self) -> crate::Result<usize> {
         self.grow();
-        match self.reader.read(&mut self.buffer)? {
-            0 => Err(error_eof("unexpected end of LZMA input")),
-            count => Ok(count),
+        loop {
+            match self.reader.read(&mut self.buffer) {
+                Ok(0) => return Err(error_eof("unexpected end of LZMA input")),
+                Ok(count) => return Ok(count),
+                Err(crate::Error::Interrupted) => continue,
+                Err(error) => return Err(error),
+            }
         }
     }
 
@@ -215,6 +222,27 @@ impl<R: Read> crate::range_dec::RangeReader for ReaderInput<R> {
 }
 
 impl<R> LzmaReader<R> {
+    /// Controls whether a known-size raw LZMA stream may stop without the
+    /// range coder reaching its canonical terminal state.
+    ///
+    /// Defaults to `true`. Set this to `false` to validate the range coder
+    /// state when the declared uncompressed size is reached. Strict completion
+    /// accepts streams both with and without an end marker.
+    pub fn set_relaxed_end_condition(&mut self, relaxed: bool) {
+        self.relaxed_end_cond = relaxed;
+    }
+
+    /// Controls whether a read returns produced bytes before reporting an error.
+    ///
+    /// Defaults to `false`, so errors detected at the declared end are reported
+    /// by that read, including through `read_exact` and `take`. When enabled,
+    /// an error encountered after producing output is reported on the next
+    /// non-empty read. Callers must read until EOF or an error: reading only
+    /// the declared size does not validate the stream in this mode.
+    pub fn set_defer_errors(&mut self, defer: bool) {
+        self.defer_errors = defer;
+    }
+
     /// Unwraps the reader, returning the underlying reader.
     ///
     /// Discards any buffered input. Use [`Self::into_parts`] to recover it.
@@ -352,6 +380,8 @@ impl<R: Read> LzmaReader<R> {
             end_reached: false,
             relaxed_end_cond: true,
             remaining_size: uncomp_size,
+            defer_errors: false,
+            deferred_error: None,
         })
     }
 
@@ -449,11 +479,44 @@ impl<R: Read> LzmaReader<R> {
         }
     }
 
+    fn validate_end_condition(&mut self) -> crate::Result<()> {
+        if self.lz.has_pending() {
+            return Err(error_invalid_data("end reached but not decoder finished"));
+        }
+        if self.relaxed_end_cond || self.rc.is_stream_finished() {
+            return Ok(());
+        }
+
+        // A known-size stream may also carry an end marker. Decode at most
+        // one additional output byte: only a marker with a finished range
+        // coder is valid here; any further output exceeds the declared size.
+        self.lz.set_limit(1)?;
+        let result = self.decode_buffered();
+        self.rc.inner().check_failure()?;
+        match result {
+            Err(_) if self.lzma.end_marker_detected() => {
+                self.rc.normalize();
+                self.rc.inner().check_failure()?;
+                if self.rc.is_stream_finished() {
+                    return Ok(());
+                }
+            }
+            Err(error) => return Err(error),
+            Ok(()) => {}
+        }
+        Err(error_invalid_data("end reached but not decoder finished"))
+    }
+
     fn read_decode(&mut self, buf: &mut [u8]) -> crate::Result<usize> {
         if buf.is_empty() {
             return Ok(0);
         }
         self.rc.inner().check_failure()?;
+        // Report a deferred terminal-state error before returning EOF, even
+        // if the previous read already set `end_reached`.
+        if let Some(error) = self.deferred_error.take() {
+            return Err(error.report());
+        }
         if self.end_reached {
             return Ok(0);
         }
@@ -470,16 +533,21 @@ impl<R: Read> LzmaReader<R> {
             }
             self.lz.set_limit(copy_size_max as usize)?;
 
+            let mut decode_error = None;
             match self.decode_buffered() {
                 Ok(_) => {}
                 Err(error) => {
-                    self.rc.inner().check_failure()?;
-                    if self.remaining_size != u64::MAX || !self.lzma.end_marker_detected() {
-                        return Err(error);
+                    if let Err(input_error) = self.rc.inner().check_failure() {
+                        decode_error = Some(input_error);
+                    } else if self.remaining_size != u64::MAX || !self.lzma.end_marker_detected() {
+                        decode_error = Some(error);
+                    } else {
+                        self.end_reached = true;
+                        self.rc.normalize();
+                        if let Err(input_error) = self.rc.inner().check_failure() {
+                            decode_error = Some(input_error);
+                        }
                     }
-                    self.end_reached = true;
-                    self.rc.normalize();
-                    self.rc.inner().check_failure()?;
                 }
             }
 
@@ -487,6 +555,15 @@ impl<R: Read> LzmaReader<R> {
             off = off.saturating_add(copied_size);
             len = len.saturating_sub(copied_size);
             size = size.saturating_add(copied_size);
+            // Deferred delivery is opt-in: bounded consumers otherwise need
+            // to see an error before a read satisfies their declared size.
+            if let Some(error) = decode_error {
+                if self.defer_errors && size != 0 {
+                    self.deferred_error = Some(crate::StickyError::new(error));
+                    return Ok(size as usize);
+                }
+                return Err(error);
+            }
             if self.remaining_size <= u64::MAX / 2 {
                 self.remaining_size = self.remaining_size.saturating_sub(copied_size);
                 if self.remaining_size == 0 {
@@ -495,10 +572,12 @@ impl<R: Read> LzmaReader<R> {
             }
 
             if self.end_reached {
-                if self.lz.has_pending()
-                    || (!self.relaxed_end_cond && !self.rc.is_stream_finished())
-                {
-                    return Err(error_invalid_data("end reached but not decoder finished"));
+                if let Err(error) = self.validate_end_condition() {
+                    if self.defer_errors && size != 0 {
+                        self.deferred_error = Some(crate::StickyError::new(error));
+                        return Ok(size as usize);
+                    }
+                    return Err(error);
                 }
                 return Ok(size as _);
             }
@@ -677,13 +756,19 @@ impl LzmaCore {
         self.rc.code == 0
     }
 
+    /// Whether the range coder still needs a byte to normalize.
+    pub(crate) fn rc_wants_byte(&self) -> bool {
+        self.rc.wants_byte()
+    }
+
     /// Bytes that were taken in but never decoded. Never more than 40.
     pub(crate) fn unused_input(&self) -> &[u8] {
         &self.carry[..self.carry_len]
     }
 
-    /// Runs one decode pass over `input`, returning `(bytes consumed from
-    /// input, bytes decoded into the dictionary)`.
+    /// Runs one decode pass over `input`, returning the bytes consumed from
+    /// input and either the bytes decoded into the dictionary or why the
+    /// decode failed.
     ///
     /// `input_end` says whether anything follows this slice, and if not, who
     /// said so. The last bytes of the slice are then decoded against zero
@@ -696,7 +781,7 @@ impl LzmaCore {
         input: &[u8],
         limits: &mut Limits,
         input_end: InputEnd,
-    ) -> crate::Result<(usize, usize)> {
+    ) -> (usize, crate::Result<usize>) {
         let input_ends_here = input_end != InputEnd::More;
         // Clamp before anything decides where a symbol may start, so no symbol
         // can reach a byte the budget does not cover. An LZMA2 chunk is
@@ -731,7 +816,10 @@ impl LzmaCore {
             let symbol_limit = filled.saturating_sub(IN_REQUIRED - 1);
             let (pos, decoded) =
                 self.run(lz, lzma, limits, &scratch[..filled], filled, symbol_limit);
-            produced += decoded?;
+            match decoded {
+                Ok(decoded) => produced += decoded,
+                Err(error) => return (pos.saturating_sub(carry_len), Err(error)),
+            }
 
             if pos >= carry_len {
                 // The carry is drained. Un-consume the scratch residue so the
@@ -759,7 +847,10 @@ impl LzmaCore {
                 let symbol_limit = avail - (IN_REQUIRED - 1);
                 let (pos, decoded) =
                     self.run(lz, lzma, limits, &input[in_pos..], avail, symbol_limit);
-                produced += decoded?;
+                match decoded {
+                    Ok(decoded) => produced += decoded,
+                    Err(error) => return (in_pos + pos, Err(error)),
+                }
                 in_pos += pos;
             }
         }
@@ -791,7 +882,7 @@ impl LzmaCore {
                 // The decoder had to read padding to get here, so a symbol runs
                 // past the end of the input. What that means depends on who said
                 // where the end was.
-                return Err(match input_end {
+                let error = match input_end {
                     // A length field in the stream. Everything it declared is
                     // here, and the data inside it does not fit, so the data is
                     // wrong rather than missing.
@@ -801,13 +892,17 @@ impl LzmaCore {
                     // The caller. More bytes would have finished the symbol, so
                     // the stream was cut short.
                     _ => error_eof("truncated LZMA stream"),
-                });
+                };
+                return (in_pos, Err(error));
             }
 
-            produced += result?;
+            match result {
+                Ok(decoded) => produced += decoded,
+                Err(error) => return (in_pos, Err(error)),
+            }
         }
 
-        Ok((in_pos, produced))
+        (in_pos, Ok(produced))
     }
 
     /// Decodes what is left of the carry with padding zeros behind it, so the
@@ -1119,11 +1214,14 @@ pub struct LzmaStream {
     /// How much of `filter_buf` the caller has been handed already.
     filter_pos: usize,
     mem_limit_kb: u32,
+    /// What the stream needs, in KiB. `None` until the header has been parsed.
+    mem_need_kb: Option<u32>,
     preset_dict: Option<Vec<u8>>,
     /// Set once a speculative tail decode has come to nothing, so that it is not
     /// tried again on the same bytes. Cleared by fresh input.
     spec_blocked: bool,
-    /// Set once `process()` has returned an error. A failed stream stays failed.
+    /// Set once `process()` has returned an error other than a memory limit
+    /// error. A failed stream stays failed.
     failed: bool,
     total_in: u64,
     total_out: u64,
@@ -1159,6 +1257,7 @@ impl LzmaStream {
             filter_buf: Vec::new(),
             filter_pos: 0,
             mem_limit_kb,
+            mem_need_kb: None,
             preset_dict: preset_dict.map(|dict| dict.to_vec()),
             spec_blocked: false,
             failed: false,
@@ -1282,6 +1381,32 @@ impl LzmaStream {
         self.total_out
     }
 
+    /// Memory the decoder needs, in KiB.
+    ///
+    /// This is the figure checked against the limit given to
+    /// [`new_mem_limit()`]. Returns `None` before the header has been parsed,
+    /// and always for a raw stream, which has no header.
+    ///
+    /// [`new_mem_limit()`]: LzmaStream::new_mem_limit
+    pub fn memory_usage(&self) -> Option<u32> {
+        self.mem_need_kb
+    }
+
+    /// The memory usage limit in KiB. `u32::MAX` means no limit.
+    pub fn mem_limit(&self) -> u32 {
+        self.mem_limit_kb
+    }
+
+    /// Changes the memory usage limit. `u32::MAX` means no limit.
+    ///
+    /// A limit error from [`process()`] does not fail the stream. Raising the
+    /// limit and calling [`process()`] again continues where it stopped.
+    ///
+    /// [`process()`]: LzmaStream::process
+    pub fn set_mem_limit(&mut self, mem_limit_kb: u32) {
+        self.mem_limit_kb = mem_limit_kb;
+    }
+
     /// Returns true if the LZMA stream has been fully decoded.
     pub fn is_finished(&self) -> bool {
         self.state == LzmaState::Finished
@@ -1325,8 +1450,8 @@ impl LzmaStream {
         }
 
         let result = self.process_inner(input, output, action);
-        if result.is_err() {
-            self.failed = true;
+        if let Err(error) = &result {
+            self.failed = !is_out_of_memory(error);
         }
         result
     }
@@ -1652,6 +1777,7 @@ impl LzmaStream {
         // Check the memory limit before allocating anything.
         let need_mem = get_memory_usage_by_props(dict_size, props)?
             + speculation_memory_usage(lc as u32, lp as u32);
+        self.mem_need_kb = Some(need_mem);
         if self.mem_limit_kb < need_mem {
             return Err(error_out_of_memory(
                 "needed memory too big for mem_limit_kb",
@@ -1706,6 +1832,7 @@ impl LzmaStream {
             core,
             limits,
             spec_blocked,
+            total_in,
             ..
         } = self;
 
@@ -1727,7 +1854,10 @@ impl LzmaStream {
         }
 
         let offered = input.len() - *in_pos;
-        let (consumed, mut produced) = core.feed(lz, lzma, &input[*in_pos..], limits, input_end)?;
+        let (consumed, produced) = core.feed(lz, lzma, &input[*in_pos..], limits, input_end);
+        *in_pos += consumed;
+        *total_in += consumed as u64;
+        let mut produced = produced?;
 
         // A caller that has handed over everything it had and got nothing back
         // has run dry, and whether it will ever have more to give is the one
@@ -1759,9 +1889,6 @@ impl LzmaStream {
                 }
             }
         }
-
-        *in_pos += consumed;
-        self.total_in += consumed as u64;
 
         Ok((consumed, produced))
     }
@@ -1833,19 +1960,17 @@ mod tests {
 
         // Four bytes of a nineteen byte payload on offer: only four may be
         // taken, and they are too few to start a symbol from.
-        let (consumed, produced) = core
-            .feed(&mut lz, &mut lzma, &RAW[5..], &mut limits, InputEnd::More)
-            .unwrap();
+        let (consumed, produced) =
+            core.feed(&mut lz, &mut lzma, &RAW[5..], &mut limits, InputEnd::More);
         assert_eq!(consumed, 4);
-        assert_eq!(produced, 0);
+        assert_eq!(produced.unwrap(), 0);
         assert_eq!(limits.compressed_left, Some(0));
 
         // A used up budget stops the core dead, however much input is left.
-        let (consumed, produced) = core
-            .feed(&mut lz, &mut lzma, &RAW[9..], &mut limits, InputEnd::More)
-            .unwrap();
+        let (consumed, produced) =
+            core.feed(&mut lz, &mut lzma, &RAW[9..], &mut limits, InputEnd::More);
         assert_eq!(consumed, 0);
-        assert_eq!(produced, 0);
+        assert_eq!(produced.unwrap(), 0);
     }
 
     #[test]
@@ -1853,15 +1978,56 @@ mod tests {
         let (mut lz, mut lzma, mut core) = parts();
         let mut limits = limits(None);
 
-        let (consumed, produced) = core
-            .feed(&mut lz, &mut lzma, &RAW[5..], &mut limits, InputEnd::Caller)
-            .unwrap();
+        let (consumed, produced) =
+            core.feed(&mut lz, &mut lzma, &RAW[5..], &mut limits, InputEnd::Caller);
         assert_eq!(consumed, RAW.len() - 5);
-        assert_eq!(produced, 13);
+        assert_eq!(produced.unwrap(), 13);
         assert!(limits.end_reached);
 
         let mut out = [0u8; 13];
         assert_eq!(lz.flush_partial(&mut out), 13);
         assert_eq!(&out, b"Hello, world!");
+    }
+
+    /// Returns `Interrupted` before every byte it hands out.
+    struct InterruptingReader<'a> {
+        data: &'a [u8],
+        interrupt: bool,
+    }
+
+    impl Read for InterruptingReader<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> crate::Result<usize> {
+            self.interrupt = !self.interrupt;
+            if self.interrupt && !self.data.is_empty() {
+                #[cfg(feature = "std")]
+                return Err(std::io::ErrorKind::Interrupted.into());
+                #[cfg(not(feature = "std"))]
+                return Err(crate::Error::Interrupted);
+            }
+            let len = buf.len().min(self.data.len()).min(1);
+            buf[..len].copy_from_slice(&self.data[..len]);
+            self.data = &self.data[len..];
+            Ok(len)
+        }
+    }
+
+    #[test]
+    fn interrupted_reads_are_retried() {
+        let reader = InterruptingReader {
+            data: &RAW,
+            interrupt: false,
+        };
+        let mut reader = LzmaReader::new(reader, u64::MAX, 3, 0, 2, 0x0080_0000, None).unwrap();
+
+        let mut out = [0u8; 13];
+        let mut filled = 0;
+        for _ in 0..100 {
+            match reader.read(&mut out[filled..]) {
+                Ok(0) => break,
+                Ok(count) => filled += count,
+                Err(error) => panic!("read failed: {error:?}"),
+            }
+        }
+        assert_eq!(&out[..filled], b"Hello, world!");
     }
 }

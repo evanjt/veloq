@@ -17,8 +17,10 @@ use rusqlite::Connection;
 
 use super::Dek;
 use super::layout::KEY_ID_LEN;
-use super::pack::{EntryKind, Month, PackRide, pack_name, read_manifest, read_pack};
-use super::ride_bytes::{PackedRide, Restored, restore_packed_ride, unpack_rows};
+use super::pack::{
+    EntryKind, Manifest, Month, Pack, PackRide, pack_month, pack_name, read_manifest, read_pack,
+};
+use super::ride_bytes::{PackedRide, Restored, RowsError, restore_packed_ride, unpack_rows};
 use crate::persistence::originals::{keep_fuller, set_aside};
 
 /// One pack the manifest lists, as the restore screen shows it.
@@ -69,6 +71,69 @@ pub struct PackImport {
     pub skipped: u32,
     /// Rides the pack carries that this build could not store.
     pub refused: u32,
+    /// Set when the pack does not match the manifest's listing of its object.
+    /// Its rides are stored all the same, since each one authenticates alone.
+    pub shortfall: Option<PackShortfall>,
+}
+
+/// A pack that disagrees with the manifest's listing of its object: another
+/// month, another length, other rides, or no listing under its name at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiPackShortfall")]
+#[serde(rename_all = "camelCase")]
+pub struct PackShortfall {
+    /// Rides the listing names for the object, zero when it names none.
+    pub listed: u32,
+    /// Rides the pack holds.
+    pub found: u32,
+}
+
+/// The manifest a fetched pack is checked against, and the name the pack was
+/// fetched under, which is the object the listing names it by.
+#[derive(Debug, Clone, Copy)]
+pub struct Listing<'a> {
+    pub manifest: &'a Manifest,
+    pub name: &'a str,
+}
+
+/// An object a carrier lists, by name and length.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[uniffi(name = "FfiListedObject")]
+pub struct ListedObject {
+    pub name: String,
+    /// The object's length in bytes.
+    pub bytes: f64,
+}
+
+/// The offer for a carrier that holds this library's packs and no manifest:
+/// each pack named by its object name, the month read from that name and the
+/// length the carrier lists. The rides are the manifest's to count, so none
+/// is counted here. Another library's objects are left out.
+#[must_use]
+pub fn pack_offer_from_listing(listed: &[ListedObject], key_id: &[u8; KEY_ID_LEN]) -> PackOffer {
+    let mut packs: Vec<(Month, OfferedPack)> = listed
+        .iter()
+        .filter_map(|object| {
+            let month = pack_month(key_id, &object.name)?;
+            Some((
+                month,
+                OfferedPack {
+                    name: object.name.clone(),
+                    month: month.to_string(),
+                    bytes: object.bytes,
+                    rides: 0,
+                },
+            ))
+        })
+        .collect();
+    packs.sort_by_key(|(month, _)| std::cmp::Reverse(*month));
+    let packs: Vec<OfferedPack> = packs.into_iter().map(|(_, pack)| pack).collect();
+    PackOffer {
+        rides: 0,
+        bytes: packs.iter().map(|pack| pack.bytes).sum(),
+        packs,
+        activity: None,
+    }
 }
 
 /// Read a sealed manifest into the offer a restore shows.
@@ -187,7 +252,47 @@ fn rows_of(ride: &PackRide) -> Result<PackedRide, String> {
     Ok(packed)
 }
 
+/// Why storing a pack or one of its rides failed. A pack this build cannot
+/// read is the pack's own fault, and a failure of the library's storage, a
+/// full or busy or closed database, is this phone's and says nothing of the
+/// pack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreFailure {
+    /// The bytes are not a pack this build reads, or the key does not
+    /// authenticate them.
+    Unreadable(String),
+    /// The library could not take the write.
+    Storage(String),
+}
+
+impl std::fmt::Display for StoreFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(msg) | Self::Storage(msg) => f.write_str(msg),
+        }
+    }
+}
+
+/// A ride refused for what it carries, as against one the library failed to
+/// write.
+enum RideFailure {
+    Refused(String),
+    Storage(String),
+}
+
+impl From<String> for RideFailure {
+    fn from(msg: String) -> Self {
+        Self::Refused(msg)
+    }
+}
+
 pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, String> {
+    store_ride_classified(conn, ride).map_err(|failure| match failure {
+        RideFailure::Refused(msg) | RideFailure::Storage(msg) => msg,
+    })
+}
+
+fn store_ride_classified(conn: &Connection, ride: &PackRide) -> Result<bool, RideFailure> {
     let packed = rows_of(ride)?;
     let original = ride
         .entries
@@ -206,7 +311,10 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
         ),
         None => None,
     };
-    let restored = restore_packed_ride(conn, &packed).map_err(|e| e.to_string())?;
+    let restored = restore_packed_ride(conn, &packed).map_err(|e| match e {
+        RowsError::Sql(msg) => RideFailure::Storage(msg),
+        other => RideFailure::Refused(other.to_string()),
+    })?;
     let key = restored.key(&ride.key).to_string();
     let stored = restored == Restored::Stored;
     // A ride the library already holds gets the packed original back when the
@@ -214,7 +322,7 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
     // loses nothing.
     let owed = stored
         || crate::persistence::originals::original_of(conn, &key)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| RideFailure::Storage(e.to_string()))?
             .is_none();
     if owed && let (Some(original), Some(source)) = (original, source) {
         let format = original.kind.original_format().unwrap_or("fit");
@@ -222,7 +330,7 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
             .kept_at
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
         keep_fuller(conn, &key, source, format, &original.bytes, kept_at)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| RideFailure::Storage(e.to_string()))?;
         if format == "fit" {
             keep_file_thresholds(conn, &key, &original.bytes);
         }
@@ -232,7 +340,7 @@ pub(crate) fn store_ride(conn: &Connection, ride: &PackRide) -> Result<bool, Str
             .filter_map(|entry| Some((entry, entry.kind.extra_original()?.1)))
         {
             set_aside(conn, &key, source, format, &extra.bytes, kept_at)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| RideFailure::Storage(e.to_string()))?;
         }
     }
     Ok(stored)
@@ -272,14 +380,17 @@ fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
 ///
 /// # Errors
 ///
-/// Fails, writing nothing, when the bytes are not a pack this build reads or
-/// the key does not authenticate them.
-pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, String> {
-    import_pack_until(conn, bytes, dek, &|| false)
+/// [`StoreFailure::Unreadable`], writing nothing, when the bytes are not a pack
+/// this build reads or the key does not authenticate them, and
+/// [`StoreFailure::Storage`] when the library could not take a ride or what is
+/// derived from them.
+pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, StoreFailure> {
+    import_pack_until(conn, bytes, dek, None, &|| false)
 }
 
-/// [`import_pack`] that asks `stop` before each ride and keeps the rides
-/// stored so far, and what they derive, when it answers true.
+/// [`import_pack`] that checks the pack against `listing` when one is given,
+/// and asks `stop` before each ride, keeping the rides stored so far and what
+/// they derive when it answers true.
 ///
 /// # Errors
 ///
@@ -288,11 +399,39 @@ pub fn import_pack_until(
     conn: &Connection,
     bytes: &[u8],
     dek: &Dek,
+    listing: Option<Listing<'_>>,
     stop: &dyn Fn() -> bool,
-) -> Result<PackImport, String> {
-    let done = store_pack_until(conn, bytes, dek, stop)?;
-    derive_restored(conn, done.stored)?;
+) -> Result<PackImport, StoreFailure> {
+    let pack = read_pack(bytes, dek).map_err(|e| StoreFailure::Unreadable(e.to_string()))?;
+    let shortfall = listing.and_then(|listing| shortfall_of(listing, &pack, bytes.len() as u64));
+    let stored = store_rides(conn, &pack, stop)?;
+    let done = PackImport {
+        shortfall,
+        ..stored
+    };
+    derive_restored(conn, done.stored).map_err(StoreFailure::Storage)?;
     Ok(done)
+}
+
+/// Where a pack stands against the listing of its object, when it does not
+/// match. The listing is found by the name the pack was fetched under.
+fn shortfall_of(listing: Listing<'_>, pack: &Pack, byte_len: u64) -> Option<PackShortfall> {
+    let found = u32::try_from(pack.rides.len()).unwrap_or(u32::MAX);
+    let Some(entry) = listing
+        .manifest
+        .packs
+        .iter()
+        .find(|entry| entry.name == listing.name)
+    else {
+        return Some(PackShortfall { listed: 0, found });
+    };
+    entry
+        .verify_pack(pack, byte_len)
+        .err()
+        .map(|_| PackShortfall {
+            listed: entry.rides,
+            found,
+        })
 }
 
 /// Store the rides of one sealed pack and derive nothing, for a caller that
@@ -302,24 +441,43 @@ pub fn import_pack_until(
 ///
 /// # Errors
 ///
-/// Fails, writing nothing, when the bytes are not a pack this build reads or
-/// the key does not authenticate them.
+/// [`StoreFailure::Unreadable`], writing nothing, when the bytes are not a pack
+/// this build reads or the key does not authenticate them, and
+/// [`StoreFailure::Storage`] at the first ride the library could not write, so
+/// a full or busy database is not counted as rides this build refused.
 pub(crate) fn store_pack_until(
     conn: &Connection,
     bytes: &[u8],
     dek: &Dek,
     stop: &dyn Fn() -> bool,
-) -> Result<PackImport, String> {
-    let pack = read_pack(bytes, dek).map_err(|e| e.to_string())?;
+) -> Result<PackImport, StoreFailure> {
+    let pack = read_pack(bytes, dek).map_err(|e| StoreFailure::Unreadable(e.to_string()))?;
+    store_rides(conn, &pack, stop)
+}
+
+/// Store each ride of an opened pack, counting what each did.
+///
+/// # Errors
+///
+/// [`StoreFailure::Storage`] at the first ride the library could not write.
+fn store_rides(
+    conn: &Connection,
+    pack: &Pack,
+    stop: &dyn Fn() -> bool,
+) -> Result<PackImport, StoreFailure> {
     let mut done = PackImport::default();
     for ride in &pack.rides {
         if stop() {
             break;
         }
-        match store_ride(conn, ride) {
+        match store_ride_classified(conn, ride) {
             Ok(true) => done.stored += 1,
             Ok(false) => done.skipped += 1,
-            Err(_) => done.refused += 1,
+            Err(RideFailure::Refused(why)) => {
+                log::warn!("veloqrs: [pack_restore] {} refused: {why}", ride.key);
+                done.refused += 1;
+            }
+            Err(RideFailure::Storage(why)) => return Err(StoreFailure::Storage(why)),
         }
     }
     Ok(done)

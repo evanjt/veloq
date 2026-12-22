@@ -421,6 +421,8 @@ function InsightsScreenContent() {
         lengthMaxM: routesData?.routeLengthMaxM,
         usualTimeMinS: routesData?.routeUsualTimeMinS,
         usualTimeMaxS: routesData?.routeUsualTimeMaxS,
+        climbPerKmMin: routesData?.routeClimbPerKmMin,
+        climbPerKmMax: routesData?.routeClimbPerKmMax,
       },
     }),
     [routeNarrowing, narrowRoutes, userLocation, requestPermission, routesData]

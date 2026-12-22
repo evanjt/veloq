@@ -305,8 +305,48 @@ export function getRidePackProgress(): RidePackProgress | null {
   return progress;
 }
 
+const progressListeners = new Set<() => void>();
+
+/** Call `listener` each time the run's progress moves or ends. Returns the way to stop. */
+export function subscribeRidePackProgress(listener: () => void): () => void {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
 function setProgress(next: RidePackProgress | null): void {
   progress = next;
+  for (const listener of [...progressListeners]) listener();
+}
+
+let carrying = 0;
+let stopRequested = false;
+
+/**
+ * Ask the run that is staging or carrying objects to stop after the object in hand. What was not
+ * sent stays owed and goes on a later trigger. Answers whether a run was there to stop.
+ */
+export function requestRidePackStop(): boolean {
+  if (carrying === 0) return false;
+  stopRequested = true;
+  return true;
+}
+
+/** Whether the last pass ended on a stop request, so what follows it in the same run is skipped. */
+export function ridePackStopRequested(): boolean {
+  return stopRequested;
+}
+
+/** Run one staging-and-carrying pass, which a stop request reaches until it ends. */
+async function whileCarrying<T>(work: () => Promise<T>): Promise<T> {
+  stopRequested = false;
+  carrying += 1;
+  try {
+    return await work();
+  } finally {
+    carrying -= 1;
+  }
 }
 
 /** What the engine staged, by the one call the run makes. */
@@ -365,8 +405,18 @@ export async function carryStagedPacks(
   absent: string[],
   stillCurrent: () => boolean
 ): Promise<ObjectFailures> {
+  return whileCarrying(() => carryStaged(stage, seal, recipients, absent, stillCurrent));
+}
+
+async function carryStaged(
+  stage: StagePacks,
+  seal: FfiSeal,
+  recipients: BackupCarrier[],
+  absent: string[],
+  stillCurrent: () => boolean
+): Promise<ObjectFailures> {
   const staging = await stageObjects(stage, seal, 'the ride packs');
-  if (!staging || !stillCurrent()) return {};
+  if (!staging || !stillCurrent() || stopRequested) return {};
   // The engine stages the months in order and the manifest last.
   const names = staging.run.staged.map((object) => object.name);
   const manifest = names.at(-1) ?? null;
@@ -399,11 +449,13 @@ export async function carryStagedWellness(
   absent: string[],
   stillCurrent: () => boolean
 ): Promise<ObjectFailures> {
-  const staging = await stageObjects(stage, seal, 'the wellness object');
-  if (!staging || !stillCurrent()) return {};
-  const names = staging.run.staged.map((object) => object.name);
-  if (names.length === 0) return {};
-  return carry(staging.dir, recipients, absent, names, null, stillCurrent);
+  return whileCarrying(async () => {
+    const staging = await stageObjects(stage, seal, 'the wellness object');
+    if (!staging || !stillCurrent()) return {};
+    const names = staging.run.staged.map((object) => object.name);
+    if (names.length === 0) return {};
+    return carry(staging.dir, recipients, absent, names, null, stillCurrent);
+  });
 }
 
 /**
@@ -416,7 +468,7 @@ export async function carryOwedObjects(
 ): Promise<ObjectFailures> {
   const dir = ridePackStagingUri();
   if (!dir) return {};
-  return carry(dir, recipients, [], [], null, stillCurrent);
+  return whileCarrying(() => carry(dir, recipients, [], [], null, stillCurrent));
 }
 
 /** A file's SHA-256 as lowercase hex, computed natively so a pack is never read into JavaScript. */
@@ -504,7 +556,7 @@ async function carry(
       for (const carrier of recipients) {
         const left = remaining.get(carrier.id);
         if (!left || !left.packs.includes(name) || dead.has(carrier.id)) continue;
-        if (!stillCurrent()) return failures;
+        if (stopRequested || !stillCurrent()) return failures;
         try {
           await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
@@ -523,7 +575,9 @@ async function carry(
       const left = remaining.get(carrier.id);
       const manifest = left?.manifest ?? null;
       if (!left || !manifest) continue;
-      if (left.packs.length > 0 || dead.has(carrier.id) || !stillCurrent()) continue;
+      if (left.packs.length > 0 || dead.has(carrier.id) || stopRequested || !stillCurrent()) {
+        continue;
+      }
       try {
         await putVerified(carrier, dir, manifest);
         left.manifest = null;

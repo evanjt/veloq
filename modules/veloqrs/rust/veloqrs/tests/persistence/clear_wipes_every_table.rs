@@ -324,3 +324,41 @@ fn clear_deletes_every_spool_of_a_collection_on_its_way_in() {
         "clear() left the spool of the deleted library"
     );
 }
+
+/// Scenario: athlete A pauses both download queues, orders the wellness
+/// connectors, sets an activity window and a chosen export home, then deletes
+/// the library and athlete B signs in.
+///
+/// Expected behaviour: none of those settings outlives the library. Left
+/// behind, B's downloads start held, A's connector order picks B's wellness
+/// source, and B's record backup carries A's athlete id in a window key.
+#[test]
+fn clear_forgets_download_holds_connector_choice_and_window() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("clear.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let keys = [
+        "__stream_backfill_held",
+        "__original_backfill_held",
+        "__wellness_connector_order",
+        "__wellness_exclusive",
+        "__activity_window_oldest:athlete-a",
+        "__activity_window_oldest:athlete-b",
+        "__record_restore_kept_ids",
+        "__export_home_chosen",
+    ];
+    for key in keys {
+        engine.set_setting(key, "athlete-a").expect("seed");
+    }
+
+    engine.clear().expect("clear");
+
+    let survived: Vec<&str> = keys
+        .into_iter()
+        .filter(|key| engine.get_setting(key).expect("read").is_some())
+        .collect();
+    assert!(
+        survived.is_empty(),
+        "clear() left the previous athlete's settings: {survived:?}"
+    );
+}

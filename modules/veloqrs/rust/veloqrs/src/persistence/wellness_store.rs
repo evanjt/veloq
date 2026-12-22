@@ -179,6 +179,19 @@ pub(crate) fn write_upstream_days(
 /// export may hold only part of what an earlier one did. Answers the dates
 /// whose shown day changed.
 pub(crate) fn write_file_days(conn: &Connection, days: &[UpstreamDay]) -> SqlResult<Vec<String>> {
+    write_merged_days(conn, Source::FILES, days)
+}
+
+/// Store the days `source` gave, each keeping the figures the source's stored
+/// day holds that the new day does not give. A source that is read again over
+/// a window leaves out a figure whose permission was revoked since, and that
+/// absence is not the source taking the figure back. Answers the dates whose
+/// shown day changed.
+pub(crate) fn write_merged_days(
+    conn: &Connection,
+    source: Source,
+    days: &[UpstreamDay],
+) -> SqlResult<Vec<String>> {
     let mut held = conn.prepare_cached(
         "SELECT hrv, hrv_method, resting_hr, weight, sleep_secs, sleep_score, steps, vo2max,
                 body_fat
@@ -187,7 +200,7 @@ pub(crate) fn write_file_days(conn: &Connection, days: &[UpstreamDay]) -> SqlRes
     let mut merged = Vec::with_capacity(days.len());
     for day in days {
         let stored = held
-            .query_row(params![day.date, Source::FILES.as_str()], |r| {
+            .query_row(params![day.date, source.as_str()], |r| {
                 Ok(UpstreamDay {
                     date: day.date.clone(),
                     hrv: r.get(0)?,
@@ -226,7 +239,7 @@ pub(crate) fn write_file_days(conn: &Connection, days: &[UpstreamDay]) -> SqlRes
             raw: None,
         });
     }
-    write_upstream_days(conn, Source::FILES, &merged)
+    write_upstream_days(conn, source, &merged)
 }
 
 /// Store the figures Veloq worked out, each replacing the same figure of that
@@ -364,6 +377,21 @@ pub(crate) fn computed_load(
         Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
     })?;
     rows.collect()
+}
+
+/// The days outside `first` to `last` that hold a computed load figure.
+pub(crate) fn computed_load_outside(
+    conn: &Connection,
+    first: &str,
+    last: &str,
+) -> SqlResult<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT date FROM wellness_computed
+          WHERE (date < ?1 OR date > ?2)
+            AND (ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL)",
+    )?;
+    stmt.query_map(params![first, last], |row| row.get(0))?
+        .collect()
 }
 
 /// Resolve every day any table holds, once, after the migration that split

@@ -91,8 +91,10 @@ pub fn persistent_engine_init_without_owed_work(db_path: String) -> bool {
 /// Open once under the lifecycle lock. A native push may cold-start the
 /// engine, but cannot reopen it after JavaScript began replacing the file.
 pub fn open_if_closed(db_path: String, owner_reopen: bool) -> Option<bool> {
+    let swept_db = db_path.clone();
     let opened = open_if_closed_with_mode(db_path, owner_reopen, EngineOpenMode::Foreground);
     if opened == Some(true) {
+        crate::remote::service::sweep_spools_at_launch(&swept_db);
         crate::net::elevation_backfill::start_owed_work();
     }
     opened

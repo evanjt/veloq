@@ -40,6 +40,7 @@ pub(crate) use pulled::{
     is_recent as is_recent_ride, notifications_on, present_owed_rides, recorded_entry,
 };
 pub mod runs;
+pub mod sealed;
 
 pub use claims::FfiNotificationClaim;
 pub use garmin::hold_native_garmin_key;

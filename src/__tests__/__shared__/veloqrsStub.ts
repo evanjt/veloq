@@ -910,6 +910,31 @@ export enum FfiPlannedCategory {
   Other,
 }
 
+/** `FfiPlanOwner` as generated, held to the source by the same test. */
+export enum FfiPlanOwner {
+  Source,
+  Athlete,
+}
+
+/** The tags of `FfiWeekPlanCommand` as generated, held to the source by the same test. */
+export enum FfiWeekPlanCommand_Tags {
+  Add = 'Add',
+  Edit = 'Edit',
+  Remove = 'Remove',
+  Restore = 'Restore',
+  Move = 'Move',
+  Fill = 'Fill',
+  Record = 'Record',
+}
+
+/** `FfiWeekPlanCommand` as generated: each member builds a tagged value from its fields. */
+export const FfiWeekPlanCommand = Object.fromEntries(
+  Object.values(FfiWeekPlanCommand_Tags).map((tag) => [
+    tag,
+    { new: (inner: Record<string, unknown>) => ({ tag, inner }) },
+  ])
+) as Record<keyof typeof FfiWeekPlanCommand_Tags, { new: (inner: object) => object }>;
+
 /** `FfiPlanTarget` as generated, held to the source by the same test. */
 export enum FfiPlanTarget {
   Power,
@@ -1391,6 +1416,9 @@ export const fitness = {
   beginBestEffortsVisit: jest.fn(),
   getActivityIntervals: jest.fn(),
   getPlannedEvents: jest.fn(() => []),
+  getWeekPlan: jest.fn(() => []),
+  changeWeekPlan: jest.fn(() => ({ before: [], after: [] })),
+  weekPlanFill: jest.fn(),
   getWellnessSparklines: jest.fn(),
 };
 
@@ -1454,6 +1482,8 @@ export const remote = {
   disconnectAll: jest.fn(),
   setInFront: jest.fn(),
   setDeviceName: jest.fn(),
+  setDeviceSecret: jest.fn(() => true),
+  replaceDeviceSecret: jest.fn(() => true),
   connectedClients: jest.fn(() => []),
   transferUnderWay: jest.fn(() => false),
   directListen: jest.fn(async () => undefined),
@@ -1465,6 +1495,7 @@ export const remote = {
   phoneSecret: jest.fn(() => null),
   phoneAnswer: jest.fn(() => true),
   confirmPairingGranting: jest.fn(() => false),
+  confirmPairingOnce: jest.fn(() => false),
   cancelPairing: jest.fn(),
 };
 
@@ -1722,6 +1753,9 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     LinkWakePlatform,
     FfiReferenceSource,
     FfiPlannedCategory,
+    FfiPlanOwner,
+    FfiWeekPlanCommand,
+    FfiWeekPlanCommand_Tags,
     FfiPlanTarget,
     FfiPlanLineKind,
     FfiTargetMetric,

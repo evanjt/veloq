@@ -8,11 +8,38 @@ import { queryValue, type Route } from './router';
 import type { Methods } from './schema';
 import { csvField } from './ui/tableCsv';
 
-export type CalendarScreen = Methods['calendar.screen']['result'];
-export type CalendarDay = CalendarScreen['days'][number];
+type ScreenRead = Methods['calendar.screen']['result'];
+type ReadDay = ScreenRead['days'][number];
+type ReadEvent = ReadDay['events'][number];
+/** A source's calendar event, which carries the numeric id the page's address names. */
+export type PlannedEvent = ReadEvent & { id: number };
+/** One of the athlete's own week-plan lines as the read answers it, with the line in full. */
+export type OwnLine = ReadEvent & { line: NonNullable<ReadEvent['line']> };
+export type CalendarDay = Omit<ReadDay, 'events'> & { events: PlannedEvent[]; lines: OwnLine[] };
+export type CalendarScreen = Omit<ScreenRead, 'days'> & { days: CalendarDay[] };
 export type CalendarWeek = CalendarScreen['weeks'][number];
 export type CalendarActivity = CalendarDay['activities'][number];
-export type PlannedEvent = CalendarDay['events'][number];
+
+const isSourceEvent = (event: ReadEvent): event is PlannedEvent =>
+  event.owner === 'source' && event.id !== null;
+
+const isOwnLine = (event: ReadEvent): event is OwnLine =>
+  event.owner === 'athlete' && event.line !== null;
+
+/**
+ * The read as the page draws it: each day's events from the source's plan, which carry a numeric
+ * id, and its lines from the athlete's own plan, which are keyed by their text key.
+ */
+export function sourcePlan(screen: ScreenRead): CalendarScreen {
+  return {
+    ...screen,
+    days: screen.days.map((day) => ({
+      ...day,
+      events: day.events.filter(isSourceEvent),
+      lines: day.events.filter(isOwnLine),
+    })),
+  };
+}
 
 /** A calendar month, `month` from 1 for January. */
 export type Month = { year: number; month: number };
@@ -141,9 +168,15 @@ export function weekOfRow(
   return weeks.find((week) => week.start === row[0] && week.end === row[row.length - 1]) ?? null;
 }
 
-/** What is open in the side panel: an activity, a planned event, or a whole day. */
+/**
+ * What is open in the side panel: an activity, a source's planned event, one of the athlete's own
+ * lines by its key, or a whole day.
+ */
 export type Selected =
-  { kind: 'activity'; id: string } | { kind: 'event'; id: number } | { kind: 'day'; day: string };
+  | { kind: 'activity'; id: string }
+  | { kind: 'event'; id: number }
+  | { kind: 'line'; key: string }
+  | { kind: 'day'; day: string };
 
 /** What the calendar's address holds. A null month is the month of today. */
 export type CalendarAddress = {
@@ -159,7 +192,9 @@ export type CalendarAddress = {
 
 /** An open item as its query value. */
 function selectedText(selected: Selected): string {
-  return selected.kind === 'day' ? `day:${selected.day}` : `${selected.kind}:${selected.id}`;
+  if (selected.kind === 'day') return `day:${selected.day}`;
+  if (selected.kind === 'line') return `line:${selected.key}`;
+  return `${selected.kind}:${selected.id}`;
 }
 
 /** A query value as an open item, or null for one that names none. */
@@ -170,6 +205,7 @@ function parseSelected(text: string | null): Selected | null {
   const rest = text.slice(at + 1);
   if (at < 0 || rest === '') return null;
   if (kind === 'activity') return { kind, id: rest };
+  if (kind === 'line') return { kind, key: rest };
   if (kind === 'event') {
     const id = Number(rest);
     return /^\d+$/.test(rest) && Number.isSafeInteger(id) ? { kind, id } : null;
@@ -387,6 +423,7 @@ export function sportsOf(days: readonly CalendarDay[]): string[] {
   for (const day of days) {
     for (const activity of day.activities) seen.add(activity.sportType);
     for (const event of day.events) seen.add(event.sport);
+    for (const line of day.lines) seen.add(line.sport);
   }
   return [...seen].sort();
 }
@@ -395,6 +432,7 @@ export function sportsOf(days: readonly CalendarDay[]): string[] {
 export type DayItem =
   | { kind: 'activity'; activity: CalendarActivity }
   | { kind: 'event'; event: PlannedEvent }
+  | { kind: 'line'; line: OwnLine }
   | { kind: 'pair'; event: PlannedEvent; activity: CalendarActivity };
 
 /** The activity that answered each planned event, by event id, among the days read. */
@@ -463,11 +501,15 @@ export function dayItems(
         return event ? { kind: 'pair', event, activity } : { kind: 'activity', activity };
       }),
     ...standing.map((event): DayItem => ({ kind: 'event', event })),
+    ...day.lines
+      .filter((line) => kept(line.sport))
+      .map((line): DayItem => ({ kind: 'line', line })),
   ];
 }
 
 /** An item as what the address calls it when it is open; a pair opens as its planned event. */
 export function itemSelected(item: DayItem): Selected {
+  if (item.kind === 'line') return { kind: 'line', key: item.line.key };
   return item.kind === 'activity'
     ? { kind: 'activity', id: item.activity.id }
     : { kind: 'event', id: item.event.id };
@@ -476,6 +518,7 @@ export function itemSelected(item: DayItem): Selected {
 /** Whether an item is the one open. */
 export function isSelected(item: DayItem, selected: Selected | null): boolean {
   if (!selected) return false;
+  if (item.kind === 'line') return selected.kind === 'line' && selected.key === item.line.key;
   if (item.kind === 'pair') {
     return (
       (selected.kind === 'event' && selected.id === item.event.id) ||
@@ -527,7 +570,9 @@ export function daySelected(
     const held =
       selected.kind === 'activity'
         ? day.activities.some((activity) => activity.id === selected.id)
-        : day.events.some((event) => event.id === selected.id);
+        : selected.kind === 'line'
+          ? day.lines.some((line) => line.key === selected.key)
+          : day.events.some((event) => event.id === selected.id);
     if (held) return day.date;
   }
   return null;
@@ -557,6 +602,7 @@ export type CsvWords = {
   header: {
     day: string;
     kind: string;
+    owner: string;
     name: string;
     sport: string;
     time: string;
@@ -565,6 +611,8 @@ export type CsvWords = {
   };
   done: string;
   planned: string;
+  /** Who owns a planned row: the athlete's own line, or the source's event. */
+  owners: { athlete: string; source: string };
   day: (day: string) => string;
   sport: (sport: string) => string;
   time: (seconds: number) => string;
@@ -585,7 +633,16 @@ export function calendarCsv(
   const load = (value: number | null) => (value === null ? '' : String(Math.round(value)));
   const { header } = words;
   const lines = [
-    [header.day, header.kind, header.name, header.sport, header.time, header.distance, header.load],
+    [
+      header.day,
+      header.kind,
+      header.owner,
+      header.name,
+      header.sport,
+      header.time,
+      header.distance,
+      header.load,
+    ],
   ];
   for (const day of days) {
     for (const item of dayItems(day, sports)) {
@@ -594,21 +651,26 @@ export function calendarCsv(
           ? [
               words.day(day.date),
               words.done,
+              '',
               item.activity.name,
               words.sport(item.activity.sportType),
               words.time(item.activity.movingTime),
               words.distance(item.activity.distance),
               load(item.activity.trainingLoad),
             ]
-          : [
-              words.day(day.date),
-              words.planned,
-              item.event.name,
-              words.sport(item.event.sport),
-              figure(item.event.movingTime, words.time),
-              figure(item.event.distance, words.distance),
-              load(item.event.trainingLoad),
-            ]
+          : (() => {
+              const event = item.kind === 'line' ? item.line : item.event;
+              return [
+                words.day(day.date),
+                words.planned,
+                item.kind === 'line' ? words.owners.athlete : words.owners.source,
+                event.name,
+                words.sport(event.sport),
+                figure(event.movingTime, words.time),
+                figure(event.distance, words.distance),
+                load(event.trainingLoad),
+              ];
+            })()
       );
     }
   }
@@ -634,7 +696,7 @@ export function monthNotes(
   const items = days
     .filter((day) => monthText(monthOf(day.date)) === key)
     .flatMap((day) => dayItems(day, sports, pairs));
-  const done = items.some((item) => item.kind !== 'event');
+  const done = items.some((item) => item.kind === 'activity' || item.kind === 'pair');
   const planned = items.some((item) => item.kind !== 'activity');
   if (!planSettled) return done ? [] : ['noActivities'];
   if (!done && !planned) return ['empty'];
@@ -731,4 +793,25 @@ export function yearStep(key: string): number | null {
   if (key === 'PageUp') return -1;
   if (key === 'PageDown') return 1;
   return null;
+}
+
+/** One of the athlete's lines, dated or not, by its key among the weeks and days read. */
+export type WeekLine = NonNullable<ReadEvent['line']>;
+
+/** The line a key names among the read's days and the undated lines of its weeks, or null. */
+export function lineOf(screen: CalendarScreen, key: string): WeekLine | null {
+  for (const day of screen.days) {
+    const found = day.lines.find((line) => line.key === key);
+    if (found) return found.line;
+  }
+  for (const week of screen.weeks) {
+    const found = week.undated.find((line) => line.id === key);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** What a line says of itself in a list: its text, else its saved workout's name, else its sport. */
+export function lineName(line: WeekLine): string {
+  return line.text || line.savedWorkoutName || line.sport;
 }

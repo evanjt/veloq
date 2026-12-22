@@ -265,6 +265,7 @@ function CalendarPane({
         header: {
           day: t('connectPage.calendar.colDay'),
           kind: t('connectPage.calendar.colKind'),
+          owner: t('connectPage.calendar.colOwner'),
           name: t('connectPage.calendar.colName'),
           sport: t('connectPage.fitness.sport'),
           time: t('connectPage.facts.time'),
@@ -273,6 +274,10 @@ function CalendarPane({
         },
         done: t('connectPage.calendar.done'),
         planned: t('connectPage.calendar.planned'),
+        owners: {
+          athlete: t('connectPage.calendar.line.ownerAthlete'),
+          source: t('connectPage.calendar.line.ownerSource'),
+        },
         day: dayTextOf,
         sport: sportName,
         time: (seconds) => totalClock(seconds) ?? '',
@@ -556,7 +561,8 @@ function DayCell({
                 onFocus={() => onFocusDay(date)}
                 onClick={() => onOpen(itemSelected(item))}
                 onDoubleClick={() => {
-                  if (item.kind !== 'event') location.hash = activityHref(item.activity.id);
+                  if (item.kind === 'activity' || item.kind === 'pair')
+                    location.hash = activityHref(item.activity.id);
                 }}
               >
                 <ItemText item={item} todayDate={todayDate} pairs={pairs} />

@@ -20,6 +20,7 @@ import { pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
+import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
 import { refreshSampleWidgets } from '@/features/home';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
 import {
@@ -565,6 +566,7 @@ export default function RootLayout() {
   const theme = isDark ? darkTheme : lightTheme;
   const { t } = useTranslation();
   useAppOrientation();
+  useAppLockFeed();
 
   useEffect(() => {
     let mounted = true;

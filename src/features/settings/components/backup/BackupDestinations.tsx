@@ -61,6 +61,7 @@ export function BackupDestinationsView({
     driveAccount,
     signingInToDrive,
     webdavSet,
+    webdavUnread,
     carrierFailures,
     destinationStamps,
     scopes,
@@ -212,13 +213,19 @@ export function BackupDestinationsView({
                 />
               ) : (
                 <Txt testID="backup-webdav-status" role="caption" tone="secondary">
-                  {t('backupDestinations.webdavNotSetUp')}
+                  {webdavUnread
+                    ? t('backupDestinations.webdavChecking')
+                    : t('backupDestinations.webdavNotSetUp')}
                 </Txt>
               )}
             </View>
             <DestinationActionsControl
               carrier="webdav"
-              actions={destinationActions({ carrier: 'webdav', set: webdavSet })}
+              actions={destinationActions({
+                carrier: 'webdav',
+                set: webdavSet,
+                unread: webdavUnread,
+              })}
               handlers={handlers}
             />
           </Row>

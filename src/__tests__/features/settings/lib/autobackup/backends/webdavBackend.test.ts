@@ -10,6 +10,7 @@ import {
   clearWebdavConfig,
 } from '@/features/settings/lib/autobackup/webdavConfig';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { NET_DEADLINE_MS } from '@/shared/net/fetchWithDeadline';
 
 jest.mock('@/shared/debug/debug', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/debug/debug', [
@@ -48,6 +49,16 @@ function response(status: number, body = ''): Response {
     status,
     text: async () => body,
     json: async () => JSON.parse(body),
+  } as unknown as Response;
+}
+
+/** Headers that arrive, and a body that never does. */
+function stalledResponse(status = 200): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: () => new Promise<string>(() => {}),
+    json: () => new Promise<unknown>(() => {}),
   } as unknown as Response;
 }
 
@@ -403,6 +414,37 @@ describe('webdavBackend', () => {
 
       expect(entries.map((e) => e.id)).toEqual(['veloq-good.veloqdb']);
     });
+
+    it('fails the listing when a sidecar stalls after its headers, rather than skipping it', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        const xml = propfind([
+          '/remote.php/dav/files/athlete/Veloq/veloq-stalled.veloqdb.meta.json',
+        ]);
+        routeFetch({ PROPFIND: () => response(207, xml), GET: () => stalledResponse() });
+
+        const listing = webdavBackend.listBackups().catch((e) => e);
+        await jest.advanceTimersByTimeAsync(NET_DEADLINE_MS.transfer);
+
+        expect((await listing).kind).toBe('transport');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('fails the listing with a transport failure when its body stalls after the headers', async () => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        routeFetch({ PROPFIND: () => stalledResponse(207) });
+
+        const listing = webdavBackend.listBackups().catch((e) => e);
+        await jest.advanceTimersByTimeAsync(NET_DEADLINE_MS.transfer);
+
+        expect((await listing).kind).toBe('transport');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 
   describe('webdavBackend.download', () => {
@@ -453,13 +495,81 @@ describe('webdavBackend', () => {
         password: 'lighthouse',
       });
 
-      expect(outcome).toEqual({ kind: 'ok' });
+      expect(outcome).toEqual({ kind: 'ok', url: 'https://other.example/dav/', viaHttps: true });
       expect(fetchMock.mock.calls[0][0]).toContain('other.example');
       const headers = fetchMock.mock.calls[0][1]?.headers as Record<string, string>;
       expect(headers.Authorization).toBe(
         `Basic ${Buffer.from('keeper:lighthouse', 'utf8').toString('base64')}`
       );
       expect(fetchMock.mock.calls).toHaveLength(1);
+    });
+
+    /** Requests a fake server receives, by scheme and whether they carry a credential. */
+    function serverFetch(answer: (url: string, init: RequestInit) => Response | Error) {
+      const sent: { url: string; method: string; authorization: string | undefined }[] = [];
+      const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
+        const headers = (init.headers ?? {}) as Record<string, string>;
+        sent.push({
+          url,
+          method: (init.method ?? 'GET').toUpperCase(),
+          authorization: headers.Authorization,
+        });
+        const reply = answer(url, init);
+        if (reply instanceof Error) throw reply;
+        return reply;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      return sent;
+    }
+
+    it('sends no credential over http when the https form of a typed http address answers', async () => {
+      const sent = serverFetch((url, init) => {
+        if (!url.startsWith('https://')) return response(207, propfind([]));
+        if ((init.headers as Record<string, string>).Authorization)
+          return response(207, propfind([]));
+        return response(401);
+      });
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'ok', url: 'https://other.example/dav/', viaHttps: true });
+      expect(sent.filter((r) => r.url.startsWith('http://') && r.authorization)).toEqual([]);
+    });
+
+    it('falls back to the typed http address, and says so, when https does not answer', async () => {
+      const sent = serverFetch((url) => {
+        if (url.startsWith('https://')) return new Error('TLS handshake failed');
+        return response(207, propfind([]));
+      });
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'ok', url: 'http://other.example/dav/', viaHttps: false });
+      expect(sent.filter((r) => r.url.startsWith('https://') && r.authorization)).toEqual([]);
+    });
+
+    it('sends no credential to an https server that is not WebDAV, and reads the typed http address', async () => {
+      const sent = serverFetch((url) => {
+        if (url.startsWith('https://')) return response(404);
+        return response(207, propfind([]));
+      });
+
+      const outcome = await testWebdavConnection({
+        url: 'http://other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'ok', url: 'http://other.example/dav/', viaHttps: false });
+      expect(sent.filter((r) => r.url.startsWith('https://') && r.authorization)).toEqual([]);
     });
 
     it('refuses a candidate address that is not http or https before any request', async () => {

@@ -268,9 +268,16 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
     let record = import(&at("record.sealed"), "recovery words").expect("the record was refused");
     assert!(record.record.is_some());
     let manifest = at(&crate::objects::engine::pack_manifest_name(seal.clone()).unwrap());
-    let offer = crate::runtime::block_on(engine.read_pack_offer(manifest, seal.clone())).unwrap();
+    let offer =
+        crate::runtime::block_on(engine.read_pack_offer(manifest.clone(), seal.clone())).unwrap();
     for pack in &offer.packs {
-        crate::runtime::block_on(engine.import_pack(at(&pack.name), seal.clone())).unwrap();
+        crate::runtime::block_on(engine.import_pack(
+            at(&pack.name),
+            Some(manifest.clone()),
+            pack.name.clone(),
+            seal.clone(),
+        ))
+        .unwrap();
     }
     let wellness = crate::objects::engine::wellness_object_name(seal.clone()).unwrap();
     crate::runtime::block_on(engine.import_wellness(at(&wellness), seal.clone())).unwrap();

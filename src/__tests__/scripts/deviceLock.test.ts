@@ -49,6 +49,21 @@ function privateLock(): NodeJS.ProcessEnv {
   return { ...env, VELOQ_DEVICE_LOCK: path.join(env.VELOQ_DEVICE_LOCK_DIR!, 'lock') };
 }
 
+/** A directory of links to every system command except `flock`, so `command -v flock` fails. */
+function withoutFlockBin(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-noflock-'));
+  const linked = new Set<string>();
+  for (const source of ['/usr/local/bin', '/usr/bin', '/bin']) {
+    if (!fs.existsSync(source)) continue;
+    for (const name of fs.readdirSync(source)) {
+      if (name === 'flock' || linked.has(name)) continue;
+      linked.add(name);
+      fs.symlinkSync(path.join(source, name), path.join(dir, name));
+    }
+  }
+  return dir;
+}
+
 const machineLockDir = fs.existsSync(`/tmp/claude-${os.userInfo().uid}`)
   ? `/tmp/claude-${os.userInfo().uid}`
   : '/tmp';
@@ -215,6 +230,34 @@ describe('deviceLock', () => {
       const order = fs.readFileSync(marker, 'utf8').trim().split('\n');
       expect(order).toHaveLength(4);
       expect(order[1]).toBe(`${order[0].split('-')[0]}-out`);
+    });
+  });
+
+  describe('a machine without flock', () => {
+    /**
+     * Scenario: a machine has no `flock` on its path. The wrapper runs its command
+     * without the local lock, and that command is `with-maestro.sh`, which
+     * re-enters the wrapper for as long as the held marker is unset.
+     *
+     * Expected behaviour: the command runs once. The no-flock branch marks the
+     * lock held as the flock branch does, so the re-entry takes nothing further.
+     */
+    it('runs the command once when the command re-enters the wrapper', () => {
+      const env = isolated();
+      const dir = env.VELOQ_DEVICE_LOCK_DIR!;
+      env.PATH = `${dir}:${withoutFlockBin()}`;
+      const log = path.join(dir, 'ran');
+      const command = path.join(dir, 'reenter');
+      fs.writeFileSync(
+        command,
+        `#!/bin/sh\nif [ -z "\${VELOQ_DEVICE_LOCK_HELD:-}" ]; then exec '${wrapper}' "$0" "$@"; fi\necho ran >> '${log}'\n`,
+        { mode: 0o755 }
+      );
+
+      const run = spawnSync(wrapper, [command], { encoding: 'utf8', env, timeout: 10000 });
+
+      expect(run.status).toBe(0);
+      expect(fs.readFileSync(log, 'utf8')).toBe('ran\n');
     });
   });
 

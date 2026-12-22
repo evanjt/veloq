@@ -1,5 +1,7 @@
 {
   "modules/veloq-app-group/ios/VeloqAppGroupModule.swift": 1,
+  "modules/veloq-device-storage/android/src/main/java/com/veloq/devicestorage/SharedDocuments.kt": 19,
+  "modules/veloq-device-storage/ios/FolderBookmark.swift": 3,
   "modules/veloq-device-storage/ios/PlatformKeychain.swift": 1,
   "modules/veloq-device-storage/ios/VeloqBackupExclusionModule.swift": 1,
   "modules/veloq-live-activity/ios/VeloqLiveActivityModule.swift": 1,
@@ -19,6 +21,7 @@
   "modules/veloqrs/android/src/main/java/com/veloq/GarminCheckWorker.kt": 4,
   "modules/veloqrs/android/src/main/java/com/veloq/GarminTokenStore.kt": 1,
   "modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt": 2,
+  "modules/veloqrs/android/src/main/java/com/veloq/ImportStage.kt": 1,
   "modules/veloqrs/android/src/main/java/com/veloq/NativeWidgetRefreshWorker.kt": 2,
   "modules/veloqrs/android/src/main/java/com/veloq/NativeWidgetSnapshot.kt": 2,
   "modules/veloqrs/android/src/main/java/com/veloq/SecureStoreReader.kt": 2,
@@ -56,6 +59,7 @@
   "modules/veloqrs/src/delegates/heatmap.ts": 1,
   "modules/veloqrs/src/delegates/settings.ts": 2,
   "modules/veloqrs/src/EngineClient.ts": 8,
+  "share/ios/ShareIntoViewController.swift": 4,
   "src/app/recording-settings.tsx": 2,
   "src/composition/launch.ts": 1,
   "src/features/auth/lib/oauth.ts": 1,

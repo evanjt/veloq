@@ -399,7 +399,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkDetectionPreviewStarted",
         read: None,
         scope: Scope::Edit,
-        run: Run::Spool(detection_preview_start),
+        run: Run::Spool(
+            detection_preview_start,
+            Logging::NotLogged("a preview stores nothing"),
+        ),
     },
     Method {
         name: "detection.previewCancel",
@@ -408,7 +411,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkDetectionPreviewCancelled",
         read: None,
         scope: Scope::Edit,
-        run: Run::Spool(detection_preview_cancel),
+        run: Run::Spool(
+            detection_preview_cancel,
+            Logging::NotLogged("a preview stores nothing"),
+        ),
     },
     Method {
         name: "settings.set",
@@ -426,7 +432,67 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkCalendarFetched",
         read: None,
         scope: Scope::Edit,
-        run: Run::Spool(calendar_fetch_window),
+        run: Run::Spool(
+            calendar_fetch_window,
+            Logging::Line {
+                target: LogTarget::Library,
+                summary: "Fetched calendar events and replaced the days it held",
+            },
+        ),
+    },
+    Method {
+        name: "calendar.weekAdd",
+        doc: "Adds a line to the athlete's own week plan, at the end of its week, and answers the lines before and after. A line with no day is on any day of its week; a week already holding 30 lines refuses it.",
+        params: "FfiLinkWeekAddAsk",
+        result: "FfiWeekPlanChange",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(calendar_week_add),
+    },
+    Method {
+        name: "calendar.weekEdit",
+        doc: "Changes a line of the athlete's own week plan: its text, sport, saved workout, week or day. The activity recorded from it stays joined.",
+        params: "FfiLinkWeekEditAsk",
+        result: "FfiWeekPlanChange",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(calendar_week_edit),
+    },
+    Method {
+        name: "calendar.weekMove",
+        doc: "Moves a dated line of the athlete's own week plan by a number of days, into another week when it crosses one. With `withLater` the dated lines after it move too, all but those already recorded from.",
+        params: "FfiLinkWeekMoveAsk",
+        result: "FfiWeekPlanChange",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(calendar_week_move),
+    },
+    Method {
+        name: "calendar.weekRemove",
+        doc: "Takes a line off the athlete's own week plan and answers it as it stood.",
+        params: "FfiLinkWeekRemoveAsk",
+        result: "FfiWeekPlanChange",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(calendar_week_remove),
+    },
+    Method {
+        name: "calendar.weekFillPreview",
+        doc: "What filling a week from another would add: that week's lines, or its activities when it held none, each on the same weekday and none already on the list. Writes nothing.",
+        params: "FfiLinkWeekFillPreviewAsk",
+        result: "FfiWeekPlanFill",
+        read: Some(Reading::LIVE),
+        scope: Scope::Edit,
+        run: Run::Read(calendar_week_fill_preview),
+    },
+    Method {
+        name: "calendar.weekFillAccept",
+        doc: "Adds the lines a fill preview offered to a week in one step, leaving out any already on its list, and answers the lines before and after.",
+        params: "FfiLinkWeekFillAcceptAsk",
+        result: "FfiWeekPlanChange",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Write(calendar_week_fill_accept),
     },
     Method {
         name: "settings.setThreshold",
@@ -579,7 +645,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkImportBegun",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_begin),
+        run: Run::Spool(
+            import_begin,
+            Logging::NotLogged("nothing is stored until the import is confirmed"),
+        ),
     },
     Method {
         name: "import.check",
@@ -597,7 +666,7 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkImportCommitted",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_commit),
+        run: Run::Spool(import_commit, Logging::NotLogged("a scan stores nothing")),
     },
     Method {
         name: "import.entries",
@@ -642,7 +711,13 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkWriteDone",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_confirm),
+        run: Run::Spool(
+            import_confirm,
+            Logging::Line {
+                target: LogTarget::Param("importId"),
+                summary: "Imported a collection of activities it sent",
+            },
+        ),
     },
     Method {
         name: "import.cancel",
@@ -651,7 +726,13 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkWriteDone",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_cancel),
+        run: Run::Spool(
+            import_cancel,
+            Logging::Line {
+                target: LogTarget::Param("importId"),
+                summary: "Discarded an import it had sent",
+            },
+        ),
     },
     Method {
         name: "import.stop",
@@ -660,7 +741,13 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkWriteDone",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_stop),
+        run: Run::Spool(
+            import_stop,
+            Logging::Line {
+                target: LogTarget::Library,
+                summary: "Stopped the import running on the phone",
+            },
+        ),
     },
     Method {
         name: "export.begin",
@@ -669,7 +756,13 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkExportBegun",
         read: None,
         scope: Scope::Read,
-        run: Run::Spool(export_begin),
+        run: Run::Spool(
+            export_begin,
+            Logging::Line {
+                target: LogTarget::Library,
+                summary: "Began an export of the library",
+            },
+        ),
     },
     Method {
         name: "export.estimate",
@@ -687,7 +780,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkExportStatus",
         read: None,
         scope: Scope::Read,
-        run: Run::Spool(export_status),
+        run: Run::Spool(
+            export_status,
+            Logging::NotLogged("a status poll changes nothing"),
+        ),
     },
     Method {
         name: "export.read",
@@ -696,7 +792,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkExportBytes",
         read: None,
         scope: Scope::Read,
-        run: Run::SpoolRaw(export_read),
+        run: Run::SpoolRaw(
+            export_read,
+            Logging::NotLogged("a read of an export already logged at its start"),
+        ),
     },
     Method {
         name: "export.done",
@@ -705,7 +804,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkWriteDone",
         read: None,
         scope: Scope::Read,
-        run: Run::Spool(export_done),
+        run: Run::Spool(
+            export_done,
+            Logging::NotLogged("deleting a spool the export made changes no library data"),
+        ),
     },
     Method {
         name: "import.status",
@@ -726,6 +828,10 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::ConnectKey,
             writes: true,
+            logging: Logging::Line {
+                target: LogTarget::Library,
+                summary: "Connected a Garmin key",
+            },
         },
     },
     Method {
@@ -738,6 +844,10 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::Disconnect,
             writes: true,
+            logging: Logging::Line {
+                target: LogTarget::Library,
+                summary: "Disconnected Garmin",
+            },
         },
     },
     Method {
@@ -750,6 +860,7 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Phone {
             kind: crate::remote::phone_ask::Kind::State,
             writes: false,
+            logging: Logging::NotLogged("a read"),
         },
     },
 ];

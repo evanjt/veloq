@@ -486,3 +486,22 @@ fn an_import_of_any_sport_is_swapped_and_a_manual_activity_is_not() {
     );
     assert!(manual.sent.borrow().is_empty());
 }
+
+#[test]
+fn forgetting_every_earlier_file_removes_the_folder_with_its_contents() {
+    let dir = TempDir::new().unwrap();
+    let swap = dir.path().join("garmin-swap");
+    std::fs::create_dir_all(&swap).unwrap();
+    std::fs::write(swap.join("i500.fit"), b"earlier").unwrap();
+
+    forget_all_in(&swap);
+
+    assert!(!swap.exists());
+}
+
+#[test]
+fn forgetting_every_earlier_file_with_no_folder_is_not_an_error() {
+    let dir = TempDir::new().unwrap();
+
+    forget_all_in(&dir.path().join("garmin-swap"));
+}

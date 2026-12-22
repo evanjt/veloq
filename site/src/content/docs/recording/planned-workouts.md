@@ -12,6 +12,10 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
     proof: src/features/recording/lib/planFollow.ts
+  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+    proof: src/features/recording/lib/recordEntry.ts
+  - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
+    proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
     proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
   - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
@@ -29,6 +33,10 @@ Open **{{label recording.startActivity}}**. Today's planned workouts are listed 
 {{walk feed-record}}
 
 Veloq copies the plan when you start. If you change the workout in intervals.icu halfway through, the recording keeps the copy it began with. The finished activity is paired with the calendar event when it uploads.
+
+## Starting from a line of your week plan
+
+The lines of your own week plan for today, and the ones on no day, are listed under the calendar's workouts with the same **{{label recording.startWithPlan}}**. A saved strength workout or a copied session starts from its sets, and any other line starts a plain recording of its sport. When you save, the activity is joined to the line, and a line already recorded from is not offered again. Discarding the recording leaves the line as it was. The line is never sent to intervals.icu: only a calendar workout is paired with the upload.
 
 ## How the steps run
 

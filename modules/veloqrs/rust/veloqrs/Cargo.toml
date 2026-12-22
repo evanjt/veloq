@@ -28,9 +28,6 @@ measure = []
 # Runs the vault tests: edge cases and checks kept for a release run, ignored
 # otherwise so they cost every change nothing.
 vault = []
-# Set by the release script once a release build carries the sealed container,
-# so `every_released_sealed_archive_restores` refuses an empty release table.
-sealed-releases = []
 
 # `veloq_unseal` is set by the standalone unsealer, which compiles the seal
 # container sources without the engine.

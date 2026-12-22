@@ -15,21 +15,28 @@ import {
   type PlanState,
   type PlannedEvent,
   type Selected,
+  lineName,
+  lineOf,
+  mondayOf,
+  sportsOf,
 } from '../calendarPage';
 import { totalClock, dayTextOf, km, plainNumber, weekdayOf } from '../format';
 import { useSportName } from '../names';
 import { Preview } from '../ObjectPreview';
 import { StepBar } from '../StepBar';
 import { Badge, Button, CloseButton, PreviewFrame, TitleButton } from '../ui';
+import { AddLine, LinePanel } from './CalendarLines';
 
 export const activityHref = (id: string) => `#/activity/${encodeURIComponent(id)}`;
 
 /** A stable key for an item in a list. */
 export function itemKey(item: DayItem): string {
+  if (item.kind === 'line') return `line-${item.line.key}`;
   return item.kind === 'event' ? `event-${item.event.id}` : `${item.kind}-${item.activity.id}`;
 }
 
 function itemName(item: DayItem): string {
+  if (item.kind === 'line') return item.line.name;
   return item.kind === 'event'
     ? item.event.name
     : item.kind === 'pair'
@@ -38,6 +45,7 @@ function itemName(item: DayItem): string {
 }
 
 function itemTime(item: DayItem): string | null {
+  if (item.kind === 'line') return null;
   return item.kind === 'event'
     ? totalClock(item.event.movingTime)
     : totalClock(item.activity.movingTime);
@@ -60,13 +68,16 @@ export function ItemText({
   const { t } = useTranslation();
   const time = itemTime(item);
   const state = item.kind === 'event' ? planState(item.event, todayDate, pairs) : null;
-  const mark = item.kind === 'event' ? '○' : item.kind === 'pair' ? '◉' : '●';
+  const mark =
+    item.kind === 'line' ? '◇' : item.kind === 'event' ? '○' : item.kind === 'pair' ? '◉' : '●';
   const word =
     item.kind === 'pair'
       ? t('connectPage.calendar.pairedItem')
-      : item.kind === 'event'
-        ? t('connectPage.calendar.planned')
-        : null;
+      : item.kind === 'line'
+        ? t('connectPage.calendar.line.own')
+        : item.kind === 'event'
+          ? t('connectPage.calendar.planned')
+          : null;
   return (
     <>
       <span className="calendar-item-mark" aria-hidden="true">
@@ -86,6 +97,10 @@ export function ItemText({
 function panelTitle(screen: CalendarScreen, selected: Selected): string | null {
   if (selected.kind === 'day') return `${weekdayOf(selected.day, true)} ${dayTextOf(selected.day)}`;
   for (const day of screen.days) {
+    if (selected.kind === 'line') {
+      const found = lineOf(screen, selected.key);
+      return found ? lineName(found) : null;
+    }
     if (selected.kind === 'activity') {
       const found = day.activities.find((activity) => activity.id === selected.id);
       if (found) return found.name;
@@ -121,6 +136,13 @@ export function SidePanel({
   let body: ReactNode;
   if (selected.kind === 'activity') {
     body = <Preview kind="activity" id={selected.id} />;
+  } else if (selected.kind === 'line') {
+    const line = lineOf(screen, selected.key);
+    body = line ? (
+      <LinePanel line={line} onGone={onClose} />
+    ) : (
+      <p className="calendar-note">{t('connectPage.calendar.notOnView')}</p>
+    );
   } else if (selected.kind === 'event') {
     const event = screen.days
       .flatMap((day) => day.events)
@@ -204,6 +226,9 @@ function DayPanel({
           ))}
         </ul>
       )}
+      {day ? (
+        <AddLine week={mondayOf(day.date)} day={day.date} sport={sportsOf([day])[0] ?? 'Ride'} />
+      ) : null}
     </section>
   );
 }

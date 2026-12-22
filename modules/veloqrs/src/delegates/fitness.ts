@@ -26,6 +26,10 @@ import type {
   FfiStartupData,
   FfiSummaryCardData,
   FfiSummaryComparison,
+  FfiWeekPlanChange,
+  FfiWeekPlanCommand,
+  FfiWeekPlanFill,
+  FfiWeekPlanLine,
   FfiWellnessRow,
   FfiWellnessSummary,
   FfiWidgetContext,
@@ -542,6 +546,39 @@ export function getPlannedEvents(
       host.engine.fitness().getPlannedEvents(oldestTs, newestTs)
     ) ?? []
   );
+}
+
+/**
+ * The athlete's own lines for the week holding `week`, any day of it, the lines on no day first.
+ */
+export function getWeekPlan(host: DelegateHost, week: string): FfiWeekPlanLine[] {
+  if (!host.ready) return [];
+  return host.timed('getWeekPlan', () => host.engine.fitness().getWeekPlan(week)) ?? [];
+}
+
+/**
+ * One write to the athlete's own week plan. It answers the lines it touched as they were and as
+ * they are, so an Undo restores the former, and a write the engine refuses throws and changes
+ * nothing. An engine that is not open changes nothing and answers no lines.
+ */
+export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand): FfiWeekPlanChange {
+  if (!host.ready) return { before: [], after: [] };
+  return (
+    host.timed('changeWeekPlan', () => host.engine.fitness().changeWeekPlan(command)) ?? {
+      before: [],
+      after: [],
+    }
+  );
+}
+
+/** What filling the week holding `week` from the week holding `fromWeek` would add. Writes nothing. */
+export function weekPlanFill(
+  host: DelegateHost,
+  week: string,
+  fromWeek: string
+): FfiWeekPlanFill | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('weekPlanFill', () => host.engine.fitness().weekPlanFill(week, fromWeek));
 }
 
 /** A sample library for the widgets: the rows a scratch database is filled with. */

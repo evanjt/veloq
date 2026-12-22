@@ -1504,6 +1504,10 @@ fn route_climb_and_climb_per_km_use_the_feed_climb_rule() {
         ..base()
     };
     assert!(super::paged_group_page(&engine.db, &query).is_none());
+
+    let data = super::routes_screen_data(&engine.db, base(), false);
+    assert_eq!(data.route_climb_per_km_min, Some(0.0));
+    assert_eq!(data.route_climb_per_km_max, Some(150.0));
 }
 
 /// Scenario: two climbs of 120 m and 300 m gain, a descent, and two flat

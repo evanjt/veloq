@@ -307,8 +307,16 @@ export async function handleWake(
   }
 }
 
-/** The origins the connect page is served from, and the only ones a wake answer allows. */
-export const WAKE_ORIGINS: readonly string[] = ['https://veloq.fit'];
+/**
+ * The origins a wake answer allows by default: the deployed connect page, and the address
+ * `veloq connect` serves its copy on at its default port (127.0.0.1 and localhost, port 29171).
+ * A custom port is not listed, so that copy reads without waking the phone.
+ */
+export const WAKE_ORIGINS: readonly string[] = [
+  'https://veloq.fit',
+  'http://127.0.0.1:29171',
+  'http://localhost:29171',
+];
 
 /**
  * The origins a wake answer allows: the deployed page's, and any the operator of a relay lists

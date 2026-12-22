@@ -40,6 +40,14 @@ export function activityEditForm(edits: FfiActivityEdits): ActivityEditForm {
 }
 
 /**
+ * Whether the form holds anything other than what it opened on: a field the athlete typed, or a
+ * source's value put back by its control, counts. A field typed back to the opening text does not.
+ */
+export function activityFormDiffers(form: ActivityEditForm, opened: ActivityEditForm): boolean {
+  return EDIT_FIELDS.some((field) => form[field] !== opened[field]);
+}
+
+/**
  * The edit the form amounts to. A field that says what the source says is the source's, a blank
  * name is the source's since an activity always has one, and a removed description is the empty
  * one. An effort off the scale goes as typed, so the engine refuses it and says why.

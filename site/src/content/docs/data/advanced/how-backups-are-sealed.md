@@ -137,7 +137,7 @@ Every run also writes the record on the phone itself, replacing the last one. An
 
 iCloud Drive takes names, sections and settings only. Turning on activity data or wellness on an iPhone stops iCloud backups, after a warning.
 
-A WebDAV address may start `http://` on any host. The app warns that the password and backups then travel unencrypted.
+A WebDAV address may start `http://` on any host. The app first asks the server whether it answers over `https://` and switches to that address when it does. When it only answers over `http://`, the app warns that the password travels unencrypted. New backups are encrypted before they leave the phone either way.
 
 ### What pruning keeps
 

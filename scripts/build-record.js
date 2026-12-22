@@ -26,6 +26,10 @@
 //       1 naming its native, embedded and extension identities that are not
 //       the selected one (`scripts/lib/artifact-identity.js`); CI runs it on
 //       every artifact it builds or restores
+//   node scripts/build-record.js surface <apk|aab> [--list FILE]
+//       compares the manifest's permissions, components and debuggable and
+//       backup flags with `config/release-surface.json` and exits 1 naming each
+//       line added or gone (`scripts/lib/release-surface.js`)
 //
 // Writing refuses a build of another identity than APP_VARIANT selects
 // (`scripts/lib/app-identity.js`, which `app.config.js` reads too), since that
@@ -43,6 +47,7 @@ const path = require('node:path');
 const { IDENTITIES, IdentityError, selected } = require('./lib/app-identity.js');
 const { artifactIdentity, selectedIdentityProblems } = require('./lib/artifact-identity.js');
 const { BuildRecordError, apkFacts, verifyRecord, writeRecord } = require('./lib/build-record.js');
+const { artifactSurface, surfaceProblems } = require('./lib/release-surface.js');
 const ios = require('./lib/build-record-ios.js');
 const { sourceIdentity } = require('./lib/build-stamp.js');
 
@@ -228,9 +233,31 @@ function checkIdentity(argv) {
   return problems.length ? 1 : 0;
 }
 
+/** `surface <apk|aab> [--list FILE]`: the manifest against the reviewed record of what the app may do. */
+function checkSurface(argv) {
+  const [, file, ...rest] = argv;
+  let list = path.join(ROOT, 'config/release-surface.json');
+  for (let i = 0; i < rest.length; i += 2) {
+    if (rest[i] !== '--list' || rest[i + 1] === undefined) {
+      throw new BuildRecordError(`unknown argument ${rest[i]}`);
+    }
+    list = path.resolve(rest[i + 1]);
+  }
+  if (!file) throw new BuildRecordError('usage: build-record.js surface <apk|aab> [--list FILE]');
+  const problems = surfaceProblems(
+    artifactSurface(path.resolve(file)),
+    JSON.parse(fs.readFileSync(list, 'utf8'))
+  );
+  for (const problem of problems) console.error(`build-record: ${path.basename(file)}: ${problem}`);
+  if (!problems.length)
+    console.log(`build-record: ${path.basename(file)} holds the reviewed surface`);
+  return problems.length ? 1 : 0;
+}
+
 function main(argv = process.argv.slice(2), env = process.env) {
   const command = argv[0];
   if (command === 'identity') return checkIdentity(argv);
+  if (command === 'surface') return checkSurface(argv);
   if (command === 'snapshot') {
     const [, platform, variant = 'release'] = argv;
     const identity = sourceIdentity(ROOT);

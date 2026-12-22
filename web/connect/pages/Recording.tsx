@@ -290,7 +290,7 @@ export function RecordingPage({ route }: { route: Route }) {
   return (
     <LibraryFrame current="#/recordings">
       <Reading read={read} subject="connectPage.read.subject.recording">
-        {(answer) => <RecordingPane answer={answer} />}
+        {(answer) => <RecordingPane key={route.id ?? ''} answer={answer} />}
       </Reading>
     </LibraryFrame>
   );

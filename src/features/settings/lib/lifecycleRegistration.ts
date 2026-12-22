@@ -14,7 +14,11 @@ import {
 import { disconnectGarmin } from './garmin/garminConnector';
 import { discardHeldImport } from './heldImport';
 import { readPushReleaseKey } from './notifications/pushReleaseKey';
-import { registerPushToken, unregisterPushToken } from './notifications/pushTokenRegistration';
+import {
+  endPushRegistrationUnlessNeeded,
+  registerPushToken,
+  unregisterPushToken,
+} from './notifications/pushTokenRegistration';
 import {
   getNotificationPreferences,
   resolvePendingUnregisterAthleteId,
@@ -29,7 +33,10 @@ import { settleAll, settleSequentially } from '@/shared/app/lifecycleSteps';
  */
 async function releasePushToken(request: PushReleaseRequest): Promise<void> {
   const pendingFor: string | null = resolvePendingUnregisterAthleteId();
-  if (!getNotificationPreferences().enabled && !pendingFor) return;
+  if (!getNotificationPreferences().enabled && !pendingFor) {
+    await endPushRegistrationUnlessNeeded({ pushOn: false });
+    return;
+  }
   const releasing = pendingFor ?? request.athleteId;
   const unregistered = await (
     request.credentialRejected

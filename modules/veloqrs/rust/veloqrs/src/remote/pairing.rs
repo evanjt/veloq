@@ -41,10 +41,11 @@ use str0m::config::DtlsCert;
 use veloq_link::endpoints::Endpoints;
 pub use veloq_link::pairing::{
     CODE_CHARS, DIRECT_PORT, DirectCredentials, LINK_TTL_SECS, PAIRING_TTL_SECS, Role,
-    SECRET_BYTES, WAKE_SKEW_SECS, WakeKind, direct_credentials, direct_description, encode_secret,
-    fingerprint_of, lapsed, proof, room_for, spelled, wake_id, wake_key, wake_proof,
+    SECRET_BYTES, WAKE_SKEW_SECS, WakeKind, direct_credentials, direct_credentials_answered,
+    direct_description, encode_secret, fingerprint_of, lapsed, link_host, link_hosts, proof,
+    room_for, spelled, utc_day, wake_id, wake_key, wake_proof,
 };
-use veloq_link::pairing::{pairing_credentials, proofs_match};
+use veloq_link::pairing::{pairing_credentials, pairing_host, proofs_match};
 use veloq_link::pairing_certificate::PairingKey;
 
 /// Why a pairing was refused.
@@ -260,6 +261,8 @@ pub enum Stage {
         /// The certificate the browser says it was linked by before, in the
         /// spelling pins use, when it kept one.
         previous: Option<String>,
+        /// Whether the client said it can hold a link for one sitting.
+        once_able: bool,
     },
     Confirmed,
     Declined,
@@ -271,6 +274,8 @@ pub enum Stage {
 pub struct Pairing {
     pub invitation: Invitation,
     pub stage: Stage,
+    /// Whether the athlete linked the client for one sitting.
+    pub once: bool,
 }
 
 #[derive(Deserialize)]
@@ -286,6 +291,10 @@ struct Prove {
     /// has already named them, so this is not read for one.
     #[serde(default)]
     scope: Option<Vec<String>>,
+    /// Whether the client holds a link for one sitting in memory only, so the
+    /// athlete may be offered that choice for it.
+    #[serde(default)]
+    once: bool,
 }
 
 fn browser_name(name: &str) -> String {
@@ -307,6 +316,7 @@ impl Pairing {
         Self {
             invitation,
             stage: Stage::Invited,
+            once: false,
         }
     }
 
@@ -365,6 +375,7 @@ impl Pairing {
                         self.stage = Stage::AwaitingConfirm {
                             name: browser_name(&ask.name),
                             previous: ask.previous.as_deref().and_then(spelled),
+                            once_able: ask.once,
                         };
                         let mine = proof(
                             &self.invitation.secret,
@@ -387,6 +398,7 @@ impl Pairing {
             }
             "pair.status" => Ok(serde_json::json!(match self.stage {
                 Stage::Invited | Stage::AwaitingConfirm { .. } => "waiting",
+                Stage::Confirmed if self.once => "confirmed-once",
                 Stage::Confirmed => "confirmed",
                 Stage::Declined => "declined",
                 Stage::Refused(_) => "refused",
@@ -414,6 +426,16 @@ impl Pairing {
         })
     }
 
+    /// The private network name the invited client asks for while the
+    /// pairing is open, which the phone answers with its listener's address.
+    /// None when [`Pairing::direct_link`] is none: once it has closed, and for
+    /// a typed code.
+    pub fn private_name(&self, now: i64) -> Option<String> {
+        let client = &self.invitation.browser;
+        (!client.is_empty() && self.admits(client, now))
+            .then(|| pairing_host(&self.invitation.secret, client))
+    }
+
     /// The name the browser gave, while the athlete is being asked.
     pub fn asking(&self) -> Option<&str> {
         match &self.stage {
@@ -430,6 +452,13 @@ impl Pairing {
             kind: self.invitation.kind.clone(),
             scope: self.invitation.scope,
             previous: self.previous().map(str::to_owned),
+            once_able: matches!(
+                self.stage,
+                Stage::AwaitingConfirm {
+                    once_able: true,
+                    ..
+                }
+            ),
         })
     }
 
@@ -450,18 +479,32 @@ impl Pairing {
     /// The athlete's answer to the prompt, granting `granted` as far as it
     /// was asked. Returns what to link when they accepted a proved client.
     pub fn confirm_granting(&mut self, accept: bool, granted: Scopes) -> Option<Linked> {
-        let Stage::AwaitingConfirm { name, previous } = &self.stage else {
+        self.confirm_for(accept, granted, false)
+    }
+
+    /// The athlete's answer to the prompt as [`Pairing::confirm_granting`],
+    /// linking the client for one sitting when `once` is asked and the client
+    /// said it can hold that. The client is told in its status answer.
+    pub fn confirm_for(&mut self, accept: bool, granted: Scopes, once: bool) -> Option<Linked> {
+        let Stage::AwaitingConfirm {
+            name,
+            previous,
+            once_able,
+        } = &self.stage
+        else {
             return None;
         };
-        let (name, previous) = (name.clone(), previous.clone());
+        let (name, previous, once) = (name.clone(), previous.clone(), once && *once_able);
         if accept {
             self.stage = Stage::Confirmed;
+            self.once = once;
             Some(Linked {
                 name,
                 fingerprint: self.invitation.browser.clone(),
                 kind: self.invitation.kind.clone(),
                 scope: self.invitation.scope.narrowed_to(granted),
                 previous,
+                once,
             })
         } else {
             self.stage = Stage::Declined;
@@ -478,6 +521,9 @@ pub struct Ask {
     pub scope: Scopes,
     /// The certificate the client says it was linked by before.
     pub previous: Option<String>,
+    /// Whether the client can hold a link for one sitting, so the athlete may
+    /// choose it.
+    pub once_able: bool,
 }
 
 /// A client the athlete accepted, with what it is linked as.
@@ -489,6 +535,8 @@ pub struct Linked {
     pub scope: Scopes,
     /// The certificate the client says it was linked by before.
     pub previous: Option<String>,
+    /// Whether the athlete linked it for one sitting.
+    pub once: bool,
 }
 
 #[cfg(test)]

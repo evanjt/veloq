@@ -6,12 +6,24 @@
 import { settings } from 'veloqrs';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
+/**
+ * What a run left owed besides the wellness object, which every resume reaches once no month is
+ * owed. An entry with no parts owes the whole offer.
+ */
+export interface OwedParts {
+  months: string[];
+  activity: boolean;
+}
+
 /** An offer waiting on a carrier, by the record entry whose key opens it. */
-interface OwedPackOffer {
+export interface OwedPackOffer {
   carrierId: string;
   entryId: string;
   /** The athlete has agreed, so a resume runs it without asking again. */
   consented: boolean;
+  parts?: OwedParts;
+  /** The key id, hex, of the record that opens the packs. Absent means unknown. */
+  keyId?: string;
 }
 
 export interface OwedPackLedger {
@@ -20,6 +32,17 @@ export interface OwedPackLedger {
 }
 
 const SETTING_OWED_PACKS = '__pack_restore_owed';
+
+function readParts(raw: unknown): OwedParts | undefined {
+  const parts = raw as Partial<OwedParts> | null | undefined;
+  if (!parts || !Array.isArray(parts.months) || typeof parts.activity !== 'boolean') {
+    return undefined;
+  }
+  return {
+    months: parts.months.filter((month): month is string => typeof month === 'string'),
+    activity: parts.activity,
+  };
+}
 
 export const deviceOwedLedger: OwedPackLedger = {
   read() {
@@ -32,6 +55,8 @@ export const deviceOwedLedger: OwedPackLedger = {
             carrierId: value.carrierId,
             entryId: value.entryId,
             consented: value.consented === true,
+            ...(readParts(value.parts) ? { parts: readParts(value.parts) as OwedParts } : {}),
+            ...(typeof value.keyId === 'string' ? { keyId: value.keyId } : {}),
           }
         : null;
     } catch {

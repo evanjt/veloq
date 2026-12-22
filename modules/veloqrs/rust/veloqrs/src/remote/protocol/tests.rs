@@ -422,6 +422,119 @@ fn a_device_with_edit_may_rename_but_not_delete() {
     assert_eq!(writes_logged(&engine), 1);
 }
 
+/// Scenario: a linked page adds a line to the athlete's own week plan, moves
+/// it a day, and reads the calendar.
+///
+/// Expected behaviour: the calendar answer and the phone's own list hold the
+/// line the page added, on the day it was moved to.
+#[test]
+fn a_line_added_over_the_link_is_the_line_the_calendar_and_the_phone_read() {
+    let mut engine = engine_with_a_section();
+    let added = written(
+        &mut engine,
+        r#"{"id":1,"method":"calendar.weekAdd","params":{"draft":{"week":"2026-06-03","day":"2026-06-03","sport":"Run","text":"Easy hour"}}}"#,
+    );
+    let id = added["result"]["after"][0]["id"]
+        .as_str()
+        .expect("the line's id")
+        .to_owned();
+    let moved = written(
+        &mut engine,
+        &format!(
+            r#"{{"id":2,"method":"calendar.weekMove","params":{{"id":"{id}","days":1,"withLater":false}}}}"#
+        ),
+    );
+    assert_eq!(moved["result"]["after"][0]["day"], "2026-06-04", "{moved}");
+
+    let phone = crate::persistence::week_plan::list_week(&engine.db, "2026-06-01").expect("list");
+    assert_eq!(phone.len(), 1);
+    assert_eq!(phone[0].id, id);
+    assert_eq!(phone[0].day.as_deref(), Some("2026-06-04"));
+
+    let screen = reply(
+        &engine,
+        r#"{"id":3,"method":"calendar.screen","params":{"oldest":"2026-06-01","newest":"2026-06-30","nowWallSeconds":1780000000,"grain":"days"}}"#,
+    );
+    let mut found = Vec::new();
+    collect_keyed(&screen["result"], &id, &mut found);
+    assert!(
+        found.iter().any(|entry| entry["day"] == "2026-06-04"),
+        "the screen holds the line on its day: {screen}"
+    );
+}
+
+fn collect_keyed<'a>(value: &'a Value, key: &str, found: &mut Vec<&'a Value>) {
+    match value {
+        Value::Object(map) => {
+            if map.get("key").and_then(Value::as_str) == Some(key) {
+                found.push(value);
+            }
+            map.values()
+                .for_each(|inner| collect_keyed(inner, key, found));
+        }
+        Value::Array(items) => items
+            .iter()
+            .for_each(|inner| collect_keyed(inner, key, found)),
+        _ => {}
+    }
+}
+
+/// Scenario: a link without the Edit scope asks to add a line.
+///
+/// Expected behaviour: it is refused and the week plan holds nothing.
+#[test]
+fn a_read_only_device_cannot_add_a_week_plan_line() {
+    let mut engine = engine_linked_with(&["read"]);
+    let got = written(
+        &mut engine,
+        r#"{"id":1,"method":"calendar.weekAdd","params":{"draft":{"week":"2026-06-03","day":null,"sport":"Run","text":"Easy hour"}}}"#,
+    );
+    assert_eq!(got["error"], "not permitted: this device has no edit scope");
+    let lines = crate::persistence::week_plan::list_week(&engine.db, "2026-06-01").expect("list");
+    assert!(lines.is_empty());
+}
+
+/// Scenario: a page previews a fill from a week holding a line, accepts it,
+/// edits the copy and removes it.
+///
+/// Expected behaviour: each answer is the phone's own change, and the list
+/// ends empty.
+#[test]
+fn a_page_fills_edits_and_removes_lines_as_the_phone_does() {
+    let mut engine = engine_with_a_section();
+    written(
+        &mut engine,
+        r#"{"id":1,"method":"calendar.weekAdd","params":{"draft":{"week":"2026-06-01","day":"2026-06-02","sport":"Ride","text":"Hills"}}}"#,
+    );
+    let preview = reply(
+        &engine,
+        r#"{"id":2,"method":"calendar.weekFillPreview","params":{"week":"2026-06-08","fromWeek":"2026-06-01"}}"#,
+    );
+    let drafts = preview["result"]["lines"].clone();
+    assert_eq!(drafts[0]["day"], "2026-06-09", "{preview}");
+    let accepted = written(
+        &mut engine,
+        &json!({"id":3,"method":"calendar.weekFillAccept","params":{"week":"2026-06-08","drafts":drafts}})
+            .to_string(),
+    );
+    let copy = accepted["result"]["after"][0]["id"]
+        .as_str()
+        .expect("copy id")
+        .to_owned();
+    let edited = written(
+        &mut engine,
+        &json!({"id":4,"method":"calendar.weekEdit","params":{"id":copy,"draft":{"week":"2026-06-08","day":null,"sport":"Ride","text":"Flat"}}})
+            .to_string(),
+    );
+    assert_eq!(edited["result"]["after"][0]["text"], "Flat", "{edited}");
+    written(
+        &mut engine,
+        &json!({"id":5,"method":"calendar.weekRemove","params":{"id":copy}}).to_string(),
+    );
+    let lines = crate::persistence::week_plan::list_week(&engine.db, "2026-06-08").expect("list");
+    assert!(lines.is_empty());
+}
+
 fn remove_name_request(id: u32, intent: &str) -> String {
     format!(r#"{{"id":{id},"method":"section.removeName","params":{{"intentId":"{intent}"}}}}"#)
 }
@@ -496,7 +609,7 @@ fn a_refused_write_leaves_no_row() {
 }
 
 #[test]
-fn unlinking_a_browser_removes_its_log() {
+fn unlinking_a_browser_moves_its_log_to_the_removed_list() {
     let mut engine = engine_with_a_section();
     written(&mut engine, &rename_request(1, "s_a", "Col"));
     let device =
@@ -505,11 +618,60 @@ fn unlinking_a_browser_removes_its_log() {
             .id
             .clone();
     crate::persistence::linked_devices::remove(&engine.db, &device).unwrap();
-    let left: i64 = engine
-        .db
-        .query_row("SELECT COUNT(*) FROM remote_writes", [], |row| row.get(0))
+    assert_eq!(writes_logged(&engine), 0);
+    let removed = crate::persistence::linked_devices::removed_links(&engine.db).unwrap();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(removed[0].writes.len(), 1);
+}
+
+/// A write that changes what the phone holds leaves one line, or the table
+/// states why it does not.
+#[test]
+fn every_spool_and_phone_write_logs_a_line_or_states_why_not() {
+    use super::params::Logging;
+    let mut seen = 0;
+    for method in METHODS {
+        let Some(logging) = method.run.logging() else {
+            continue;
+        };
+        seen += 1;
+        match logging {
+            Logging::Line { summary, .. } => assert!(!summary.is_empty(), "{}", method.name),
+            Logging::NotLogged(reason) => assert!(!reason.is_empty(), "{}", method.name),
+        }
+    }
+    assert!(seen >= 12, "{seen}");
+}
+
+#[test]
+fn the_calls_that_change_what_the_phone_holds_leave_a_line() {
+    let ask = serde_json::json!({ "importId": 7 });
+    for name in [
+        "garmin.connectKey",
+        "garmin.disconnect",
+        "import.stop",
+        "import.cancel",
+        "import.confirm",
+        "calendar.fetchWindow",
+        "export.begin",
+    ] {
+        let logging = method(name).and_then(|m| m.run.logging()).expect(name);
+        assert!(logging.line(&ask).is_some(), "{name}");
+    }
+    let polls = [
+        "import.begin",
+        "export.status",
+        "export.read",
+        "export.done",
+    ];
+    for name in polls {
+        let logging = method(name).and_then(|m| m.run.logging()).expect(name);
+        assert!(logging.line(&ask).is_none(), "{name}");
+    }
+    let confirm = method("import.confirm")
+        .and_then(|m| m.run.logging())
         .unwrap();
-    assert_eq!(left, 0);
+    assert_eq!(confirm.line(&ask).unwrap().0, "7");
 }
 
 #[test]
@@ -592,6 +754,11 @@ fn the_write_table_is_exactly_these_methods() {
             "detection.previewCancel",
             "settings.set",
             "calendar.fetchWindow",
+            "calendar.weekAdd",
+            "calendar.weekEdit",
+            "calendar.weekMove",
+            "calendar.weekRemove",
+            "calendar.weekFillAccept",
             "settings.setThreshold",
             "settings.setZones",
             "strength.saveWorkout",
@@ -658,6 +825,16 @@ fn sample_params(method: &str) -> &'static str {
         "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":86400}"#,
         "insights.workoutSections" => r#"{"sportType":"Ride","limit":5}"#,
         "calendar.fetchWindow" => r#"{"oldest":"2026-06-01","newest":"2026-06-30"}"#,
+        "calendar.weekAdd" => {
+            r#"{"draft":{"week":"2026-06-01","day":null,"sport":"Run","text":"Easy hour"}}"#
+        }
+        "calendar.weekEdit" => {
+            r#"{"id":"line-1","draft":{"week":"2026-06-01","day":null,"sport":"Run","text":"Long"}}"#
+        }
+        "calendar.weekMove" => r#"{"id":"line-1","days":1,"withLater":false}"#,
+        "calendar.weekRemove" => r#"{"id":"line-1"}"#,
+        "calendar.weekFillPreview" => r#"{"week":"2026-06-08","fromWeek":"2026-06-01"}"#,
+        "calendar.weekFillAccept" => r#"{"week":"2026-06-08","drafts":[]}"#,
         "calendar.screen" => {
             r#"{"oldest":"2026-06-01","newest":"2026-06-30","nowWallSeconds":1780000000,"grain":"days"}"#
         }
@@ -1090,6 +1267,40 @@ fn the_power_curve_is_the_stored_curve_and_null_when_never_fetched() {
         r#"{"sport":"Ride","days":7}"#,
     );
     assert_eq!(none["curve"], Value::Null);
+}
+
+/// The wellness day a health platform measured is among the days a linked
+/// device reads, with the figures the platform gave and the source of each.
+#[test]
+fn a_health_platform_wellness_day_is_served_to_a_linked_device() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    use crate::persistence::wellness::HealthPlatformDay;
+    let mut engine = engine_with_fitness();
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[HealthPlatformDay {
+                date: "2026-01-12".into(),
+                hrv: Some(61.0),
+                hrv_method: None,
+                resting_hr: Some(52.0),
+                weight: None,
+                sleep_secs: None,
+                steps: None,
+            }],
+        )
+        .expect("a health platform day");
+
+    let got = result_of(
+        &engine,
+        "fitness.wellness",
+        r#"{"oldest":"2026-01-12","newest":"2026-01-12"}"#,
+    );
+    let day = &got["days"][0];
+    assert_eq!(day["date"], json!("2026-01-12"));
+    assert_eq!(day["hrv"], json!(61.0));
+    assert_eq!(day["restingHr"], json!(52.0));
+    assert!(!day["restingHrSource"].is_null(), "{day}");
 }
 
 /// An intervals.icu ride of `watts` held for `secs` seconds from `start`.
@@ -3908,6 +4119,7 @@ const NEVER_KEPT: &[&str] = &[
     "link.hello",
     "activity.preview",
     "section.boundsPreview",
+    "calendar.weekFillPreview",
     "section.mergePreview",
     "strength.live",
     "recordings.list",

@@ -85,8 +85,13 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   const insets = useSafeAreaInsets();
   const bottomClearance = useBottomClearance();
   const isMetric = useMetricSystem();
-  const params = useLocalSearchParams<{ pairedEventId?: string; from?: string }>();
+  const params = useLocalSearchParams<{
+    pairedEventId?: string;
+    lineId?: string;
+    from?: string;
+  }>();
   const pairedEventId = parsePairedEventId(params.pairedEventId);
+  const lineId = typeof params.lineId === 'string' && params.lineId ? params.lineId : undefined;
   const { from } = params;
 
   // Every one-tap surface deep-links here rather than to the picker, so the gate
@@ -176,7 +181,8 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     pairedEventId,
     canRecordAfterWarning,
     from,
-    mode
+    mode,
+    lineId
   );
 
   // Nothing to ask for on a ride that never started.
@@ -323,7 +329,11 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     return (
       <>
         {formHeader}
-        <StrengthRecorder activityType={currentActivityType} pairedEventId={pairedEventId} />
+        <StrengthRecorder
+          activityType={currentActivityType}
+          pairedEventId={pairedEventId}
+          lineId={lineId}
+        />
       </>
     );
   }
@@ -332,7 +342,11 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     return (
       <>
         {formHeader}
-        <ManualEntry activityType={currentActivityType} pairedEventId={pairedEventId} />
+        <ManualEntry
+          activityType={currentActivityType}
+          pairedEventId={pairedEventId}
+          lineId={lineId}
+        />
       </>
     );
   }

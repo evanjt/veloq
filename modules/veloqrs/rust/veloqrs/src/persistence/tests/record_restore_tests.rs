@@ -3394,3 +3394,114 @@ fn test_activity_object_refuses_another_garmin_account() {
     let error = engine.restore_activity_payload(activity).unwrap_err();
     assert_eq!(error, "Record belongs to another athlete");
 }
+
+/// Scenario: a backup taken while a workout is live holds the session as live
+/// with two sets done; the workout is then finished, and the backup is
+/// restored into the same library.
+///
+/// Expected behaviour: the library keeps its finished session whole, no live
+/// session appears, and every set the finished copy holds stays done.
+#[test]
+fn test_restoring_a_mid_workout_backup_keeps_the_finished_session() {
+    use crate::persistence::record_backup::collect_activity_payload;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO strength_sessions (id, kind, name, started_at, created_at)
+                 VALUES ('lift', 'live', 'Lift', 1700000000, 1700000000);
+             INSERT INTO strength_session_exercises (session_id, position, exercise_category)
+                 VALUES ('lift', 0, 28);
+             INSERT INTO strength_session_sets (session_id, exercise_position, set_index, reps, done)
+                 VALUES ('lift', 0, 0, 10, 1), ('lift', 0, 1, 10, 1),
+                        ('lift', 0, 2, 0, 0), ('lift', 0, 3, 0, 0);",
+        )
+        .unwrap();
+    let backup = collect_activity_payload(&engine.db).unwrap();
+    engine
+        .db
+        .execute_batch(
+            "UPDATE strength_session_sets SET reps = 10, done = 1 WHERE session_id = 'lift';
+             UPDATE strength_sessions SET kind = 'finished', ended_at = 1700001800,
+                 activity_key = 'act-1' WHERE id = 'lift';",
+        )
+        .unwrap();
+
+    engine.restore_activity_payload(backup).unwrap();
+
+    assert!(engine.live_strength_session().unwrap().is_none());
+    let (kind, key): (String, Option<String>) = engine
+        .db
+        .query_row(
+            "SELECT kind, activity_key FROM strength_sessions WHERE id = 'lift'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((kind.as_str(), key.as_deref()), ("finished", Some("act-1")));
+    let done: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM strength_session_sets WHERE session_id = 'lift' AND done = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(done, 4);
+}
+
+/// Scenario: a saved workout of three exercises is backed up, then edited down
+/// to two, and the backup is restored into the same library.
+///
+/// Expected behaviour: the workout is one whole version, the edited one, with
+/// no exercise or set of the backed-up copy mixed in.
+#[test]
+fn test_restoring_over_an_edited_saved_workout_keeps_one_whole_version() {
+    use crate::persistence::record_backup::{RecordScope, collect_record_payload_for};
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .db
+        .execute_batch(
+            "INSERT INTO strength_sessions (id, kind, name, created_at)
+                 VALUES ('plan', 'saved', 'Legs', 1699000000);
+             INSERT INTO strength_session_exercises (session_id, position, exercise_category)
+                 VALUES ('plan', 0, 28), ('plan', 1, 29), ('plan', 2, 30);
+             INSERT INTO strength_session_sets (session_id, exercise_position, set_index, planned_reps)
+                 VALUES ('plan', 0, 0, 12), ('plan', 1, 0, 8), ('plan', 2, 0, 6);",
+        )
+        .unwrap();
+    let backup = collect_record_payload_for(&engine.db, RecordScope::Automatic).unwrap();
+    engine
+        .db
+        .execute_batch(
+            "DELETE FROM strength_session_sets WHERE session_id = 'plan' AND exercise_position = 2;
+             DELETE FROM strength_session_exercises WHERE session_id = 'plan' AND position = 2;
+             UPDATE strength_session_sets SET planned_reps = 15
+                 WHERE session_id = 'plan' AND exercise_position = 0;",
+        )
+        .unwrap();
+
+    engine.restore_record_payload(backup).unwrap();
+
+    let sets: Vec<(i64, i64)> = engine
+        .db
+        .prepare(
+            "SELECT exercise_position, planned_reps FROM strength_session_sets
+             WHERE session_id = 'plan' ORDER BY exercise_position",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(sets, vec![(0, 15), (1, 8)]);
+    let exercises: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM strength_session_exercises WHERE session_id = 'plan'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(exercises, 2);
+}

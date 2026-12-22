@@ -78,6 +78,12 @@ interface Entry {
   /** Local date the athlete saved the key, or null. */
   savedOn: string | null;
   /**
+   * Local date the key was made, which names each saved copy. Absent on an entry
+   * written before it was kept, and on a key typed in from an earlier restore,
+   * whose day is not known.
+   */
+  madeOn?: string | undefined;
+  /**
    * How the key was marked saved. Absent on an entry written before Skip existed,
    * when every save was typed back.
    */
@@ -89,6 +95,19 @@ interface Entry {
    * written before it was kept, which adopts the open library's.
    */
   setId?: string | undefined;
+  /**
+   * A key made by Change and not yet saved. Runs and the linked export keep
+   * using `seal` until it is saved, when it takes the entry's place. Absent on
+   * an entry that has none.
+   */
+  pending?: PendingKey | undefined;
+}
+
+interface PendingKey {
+  seal: SerialSeal;
+  recoveryKey: string;
+  /** Local date the key was made. */
+  madeOn?: string | undefined;
 }
 
 /** The open library's id as read, or unread when the read throws or no reader is given. */
@@ -141,6 +160,8 @@ export interface ConfirmGroup {
 export interface ShownRecoveryKey {
   keyId: string;
   groups: string[];
+  /** Local date the key was made, or null when it is not known. */
+  madeOn: string | null;
 }
 
 function serialise(seal: FfiSeal): SerialSeal {
@@ -305,6 +326,7 @@ export function createBackupKeyOwner(deps: {
       seal: serialise(made.seal),
       recoveryKey: made.recoveryKey,
       savedOn: null,
+      madeOn: formatLocalDate(now()),
       setId: setIdOf(library),
     };
     await writeEntry(entry);
@@ -401,25 +423,89 @@ export function createBackupKeyOwner(deps: {
     if (!(await authenticate())) return null;
     if (!(await readEntry())) await ensureBackupKey();
     const held = await readEntry();
-    return held ? { keyId: held.seal.keyId, groups: groupsOf(held.recoveryKey) } : null;
+    if (!held) return null;
+    const shown = held.pending ?? held;
+    return {
+      keyId: shown.seal.keyId,
+      groups: groupsOf(shown.recoveryKey),
+      madeOn: shown.madeOn ?? null,
+    };
   }
 
-  /** Record the key saved, on the given evidence, and return the day it was saved. */
+  /**
+   * A new key for a phone whose entry cannot be read, asked behind the device's
+   * authentication and only on the athlete's tap. The unreadable entry is kept
+   * until the new one is written, and nothing is retired because its key id is
+   * unknown. Null when the device refuses. The new key is not saved yet.
+   */
+  async function makeNewKeyForUnreadable(): Promise<ShownRecoveryKey | null> {
+    if (!(await authenticate())) return null;
+    const run = inSlot ?? (<T>(write: () => Promise<T>) => write());
+    return run(async () => {
+      const made = await makeSealedKey();
+      const madeOn = formatLocalDate(now());
+      await writeEntry({
+        seal: serialise(made.seal),
+        recoveryKey: made.recoveryKey,
+        savedOn: null,
+        madeOn,
+        setId: setIdOf(readLibrary()),
+      });
+      return { keyId: toHex(made.seal.keyId), groups: groupsOf(made.recoveryKey), madeOn };
+    });
+  }
+
+  /**
+   * Record the key saved, on the given evidence, and return the day it was saved.
+   * A pending key takes the entry's place here: the key it replaces is retired
+   * first, so its data is no longer owed and nothing seals under it again.
+   */
   async function writeSaved(held: Entry, savedBy: SavedBy): Promise<string> {
     const savedOn = formatLocalDate(now());
-    await writeEntry({ ...held, savedOn, savedBy });
+    if (!held.pending) {
+      await writeEntry({ ...held, savedOn, savedBy });
+      return savedOn;
+    }
+    if (retireKey) await retireKey(held.seal.keyId);
+    await writeEntry({
+      seal: held.pending.seal,
+      recoveryKey: held.pending.recoveryKey,
+      madeOn: held.pending.madeOn,
+      savedOn,
+      savedBy,
+      setId: held.setId,
+    });
     return savedOn;
   }
 
   /**
+   * The key a save on `keyId` is for: the pending key when one is held, which
+   * the screen shows, otherwise the held one. Null for any other id, so a
+   * screen still showing a key that was replaced marks nothing.
+   */
+  function saveTarget(
+    held: Entry | null,
+    keyId: string
+  ): { recoveryKey: string; pending: boolean } | null {
+    if (!held) return null;
+    if (held.pending) {
+      return held.pending.seal.keyId === keyId
+        ? { recoveryKey: held.pending.recoveryKey, pending: true }
+        : null;
+    }
+    return held.seal.keyId === keyId ? { recoveryKey: held.recoveryKey, pending: false } : null;
+  }
+
+  /**
    * Mark the key saved when every group typed back matches. The key id is the
-   * one the screen shows: a key other than the one held is refused, so typed
+   * one the screen shows: a key other than the one shown is refused, so typed
    * groups are never checked against a key the athlete was not shown.
    */
   async function confirmRecoverySaved(typed: ConfirmGroup[], keyId: string): Promise<boolean> {
     const held = await readEntry();
-    if (!held || held.seal.keyId !== keyId || typed.length === 0) return false;
-    const groups = groupsOf(held.recoveryKey);
+    const target = saveTarget(held, keyId);
+    if (!held || !target || typed.length === 0) return false;
+    const groups = groupsOf(target.recoveryKey);
     const matches = typed.every(
       (g) => groups[g.index] !== undefined && normalise(g.text) === groups[g.index]
     );
@@ -432,22 +518,44 @@ export function createBackupKeyOwner(deps: {
    * Mark the key saved on the athlete's word, without typing it back. A key
    * already saved keeps its first record, so a typed-back confirmation is not
    * relabelled as declared. The key id is the one the screen shows: when it is
-   * not the held key, nothing is marked and null is resolved. Otherwise
-   * resolves the saved state after the call.
+   * not that key, nothing is marked and null is resolved. Otherwise resolves
+   * the saved state after the call.
    */
   async function markRecoverySaved(keyId: string): Promise<RecoveryStatus | null> {
     const held = await readEntry();
-    if (!held || held.seal.keyId !== keyId) return null;
-    if (held.savedOn) return { saved: true, savedOn: held.savedOn };
+    const target = saveTarget(held, keyId);
+    if (!held || !target) return null;
+    if (held.savedOn && !target.pending) return { saved: true, savedOn: held.savedOn };
     return { saved: true, savedOn: await writeSaved(held, 'declared') };
   }
 
   /**
+   * Keep the held key and let go of the pending one, which never sealed
+   * anything. Nothing else changes.
+   */
+  async function discardPendingKey(): Promise<void> {
+    const run = inSlot ?? (<T>(write: () => Promise<T>) => write());
+    await run(async () => {
+      const held = await readEntry();
+      if (!held?.pending) return;
+      const { pending: _discarded, ...kept } = held;
+      await writeEntry(kept);
+    });
+  }
+
+  /** The key id of the pending key Change made, hex, or null when none waits to be saved. */
+  async function pendingKeyId(): Promise<string | null> {
+    const held = await readEntry();
+    return held?.pending?.seal.keyId ?? null;
+  }
+
+  /**
    * A whole new key: data key, key id, derivation salt and recovery key, made
-   * together, so the old recovery key opens nothing sealed from now on. It is
-   * asked behind the device's authentication and changes nothing on a refusal.
-   * The old key id is retired before the entry is replaced, and the new entry
-   * is not saved yet, so runs and exports wait until its recovery key is.
+   * together, so the old recovery key opens nothing sealed once the new one is
+   * saved. It is asked behind the device's authentication and changes nothing
+   * on a refusal. The new key is written beside the held one as pending, before
+   * it is shown, and the held key goes on sealing runs and the linked export
+   * until the new one is saved, so a change left half way never stops backups.
    * Returns the new key as it is shown, so the screen can show it without a
    * second authentication, or null when there was no key or the device refused.
    */
@@ -457,15 +565,13 @@ export function createBackupKeyOwner(deps: {
     return run(async () => {
       const held = await readEntry();
       if (!held) return null;
-      const seal = await makeSealedKey();
-      if (retireKey) await retireKey(held.seal.keyId);
+      const made = await makeSealedKey();
+      const madeOn = formatLocalDate(now());
       await writeEntry({
-        seal: serialise(seal.seal),
-        recoveryKey: seal.recoveryKey,
-        savedOn: null,
-        setId: held.setId,
+        ...held,
+        pending: { seal: serialise(made.seal), recoveryKey: made.recoveryKey, madeOn },
       });
-      return { keyId: toHex(seal.seal.keyId), groups: groupsOf(seal.recoveryKey) };
+      return { keyId: toHex(made.seal.keyId), groups: groupsOf(made.recoveryKey), madeOn };
     });
   }
 
@@ -545,6 +651,52 @@ export function createBackupKeyOwner(deps: {
     for (const listener of listeners) listener();
   }
 
+  /** The recovery keys held for a key id: one that opened it this session, or this library's own. */
+  async function heldRecoveryKeys(keyId: string): Promise<string[]> {
+    // empty-on-error: an unreadable keychain only skips the silent try.
+    const held = await readEntry().catch(() => null);
+    const known = [
+      opened.get(keyId),
+      held && held.seal.keyId === keyId ? held.recoveryKey : undefined,
+    ].filter((key): key is string => key !== undefined);
+    return [...new Set(known)];
+  }
+
+  /** Whether a recovery key is held for this key id, so a restore under it asks nothing. */
+  async function holdsRecoveryKey(keyId: string): Promise<boolean> {
+    return (await heldRecoveryKeys(keyId)).length > 0;
+  }
+
+  const encodeKey = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+
+  /** Try the held keys in turn. Undefined when none was held or none opened it. */
+  async function openWithHeldKeys<T>(
+    keyId: string,
+    open: (secret: ArrayBuffer) => Promise<T>
+  ): Promise<{ opened: T } | undefined> {
+    for (const key of await heldRecoveryKeys(keyId)) {
+      try {
+        return { opened: await open(encodeKey(key)) };
+      } catch (error) {
+        if (!isWrongSecretError(error)) throw error;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Open a sealed backup with a recovery key already held, and never ask. Refuses with
+   * `recoveryKeyNeeded` when none opens it, for the paths that run without the athlete's tap.
+   */
+  async function openWithHeldRecoveryKey<T>(
+    keyId: string,
+    open: (secret: ArrayBuffer) => Promise<T>
+  ): Promise<T> {
+    const result = await openWithHeldKeys(keyId, open);
+    if (!result) throw new RestoreRefusedError('recoveryKeyNeeded');
+    return result.opened;
+  }
+
   /**
    * Open a sealed backup with its recovery key. A key that opened the same key
    * id in this session, or this library's own, is tried first and asks
@@ -556,24 +708,12 @@ export function createBackupKeyOwner(deps: {
     keyId: string,
     open: (secret: ArrayBuffer) => Promise<T>
   ): Promise<T> {
-    const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
-    // empty-on-error: an unreadable keychain only skips the silent try, and the athlete is asked.
-    const held = await readEntry().catch(() => null);
-    const known = [
-      opened.get(keyId),
-      held && held.seal.keyId === keyId ? held.recoveryKey : undefined,
-    ].filter((key): key is string => key !== undefined);
-    for (const key of new Set(known)) {
-      try {
-        return await open(encode(key));
-      } catch (error) {
-        if (!isWrongSecretError(error)) throw error;
-      }
-    }
+    const silent = await openWithHeldKeys(keyId, open);
+    if (silent) return silent.opened;
     let outcome: { opened: T } | { failed: unknown } | null = null;
     const attempt = async (typed: string): Promise<boolean> => {
       try {
-        outcome = { opened: await open(encode(typed)) };
+        outcome = { opened: await open(encodeKey(typed)) };
         opened.set(keyId, typed);
       } catch (error) {
         if (isWrongSecretError(error)) return false;
@@ -600,10 +740,15 @@ export function createBackupKeyOwner(deps: {
     confirmRecoverySaved,
     markRecoverySaved,
     changeRecoveryKey,
+    discardPendingKey,
+    pendingKeyId,
+    makeNewKeyForUnreadable,
     adoptTypedRecoveryKey,
     heldKeyId,
     removeBackupKey,
     openWithRecoveryKey,
+    openWithHeldRecoveryKey,
+    holdsRecoveryKey,
   };
 }
 

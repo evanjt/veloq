@@ -2,7 +2,9 @@
 //! from them, for a client in another language to check its own derivations
 //! against.
 
-use veloq_link::pairing::{code_room, code_secret, normalised_code, pairing_credentials};
+use veloq_link::pairing::{
+    code_room, code_secret, link_host, normalised_code, pairing_credentials, pairing_host, utc_day,
+};
 use veloq_link::pairing_certificate::PairingKey;
 
 use super::pairing::{
@@ -48,6 +50,14 @@ fn long_reply() -> String {
     )
 }
 
+/// The UTC day the day-bound derivations are made for: the day of
+/// [`WAKE_AT`], 2023-11-14.
+const DAY: i64 = 19_675;
+
+/// Wall-clock seconds and the UTC day each falls in: the first and last second
+/// of the first day, the first of the second, and a second inside [`DAY`].
+const DAY_CASES: [i64; 4] = [0, 86_399, 86_400, WAKE_AT];
+
 /// Link lifetime cases: when a link was last renewed, when it is read, and
 /// whether it has lapsed by then. The ends are the last second a link holds and
 /// the first it does not.
@@ -64,7 +74,7 @@ pub fn vectors_json() -> String {
     let secret = [7u8; 32];
     let code = normalised_code(CODE).expect("the vector code is well formed");
     let long = long_reply();
-    let direct = direct_credentials(&secret, BROWSER_FINGERPRINT, PHONE_FINGERPRINT);
+    let direct = direct_credentials(&secret, BROWSER_FINGERPRINT, PHONE_FINGERPRINT, DAY);
     let pairing = pairing_credentials(&secret, BROWSER_FINGERPRINT);
     let presented = pairing_key().certificate();
     let address = std::net::SocketAddr::from(([192, 0, 2, 10], DIRECT_PORT));
@@ -84,6 +94,7 @@ pub fn vectors_json() -> String {
             "shortReply": SHORT_REPLY,
             "longReply": long,
             "pairingKeyHex": PAIRING_KEY,
+            "day": DAY,
         },
         "outputs": {
             "codeRoom": code_room(&code),
@@ -110,6 +121,14 @@ pub fn vectors_json() -> String {
                 "certificateHex": hex(&presented.certificate),
                 "fingerprint": fingerprint_of(&presented.certificate),
             },
+            "names": {
+                "link": link_host(&secret, BROWSER_FINGERPRINT, PHONE_FINGERPRINT, DAY),
+                "pairing": pairing_host(&secret, BROWSER_FINGERPRINT),
+            },
+            "utcDays": DAY_CASES
+                .iter()
+                .map(|&at| json!({ "at": at, "day": utc_day(at) }))
+                .collect::<Vec<_>>(),
             "fingerprint": fingerprint_of(&CERTIFICATE),
             "resultDigest": veloq_link::digest::result_digest(RESULT_TEXT),
             "shortFrames": frames_hex(SHORT_REPLY),

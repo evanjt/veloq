@@ -239,6 +239,18 @@ const ownerBans = [
     ).paths,
   },
   {
+    owners: ['src/features/settings/lib/deviceLink/changeLinkedDeviceScope.ts'],
+    syntax: [
+      {
+        selector:
+          'CallExpression[callee.object.name="remote"][callee.property.name="setLinkedDeviceScope"]',
+        message:
+          'Change a linked device\'s rights through changeLinkedDeviceScope, which asks the device lock before a right is added.',
+      },
+    ],
+    paths: [],
+  },
+  {
     owners: ['src/shared/ui/Switch.tsx'],
     ...namedImportBan(
       [

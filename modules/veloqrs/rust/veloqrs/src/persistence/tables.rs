@@ -589,8 +589,21 @@ static TABLES: &[Table] = &[
     t(
         "remote_writes",
         Identity,
-        "what each linked browser changed, the last 200 writes; it goes with its browser, a \
-         sign-out and a backup never carries it",
+        "what each linked browser changed, the last 200 writes and up to 500 deletes, imports and \
+         exports for 90 days; removing the browser copies it to the removed list, a sign-out \
+         takes it and a backup never carries it",
+    ).feeds_none(),
+    t(
+        "removed_links",
+        Identity,
+        "the computers that are no longer linked, with who removed each and when, for 90 days or \
+         until the athlete clears the list; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
+        "removed_link_writes",
+        Identity,
+        "what each removed computer had changed, copied from its write log when it was removed; \
+         it goes with its removed entry, a sign-out takes it and a backup never carries it",
     ).feeds_none(),
     t(
         "linked_connections",
@@ -743,6 +756,12 @@ static TABLES: &[Table] = &[
         Record,
         "the pages the athlete named and kept, each a name and a page address in the order they arranged them",
     ).feeds(&[domain(Settings)]),
+    t(
+        "week_plan_lines",
+        Record,
+        "the lines the athlete wrote for a week, each on a day of it or on none, with the past \
+         activity a fill copied it from and the activity recorded from it",
+    ).feeds(&[domain(Calendar)]),
     t(
         "exercise_set_corrections",
         Record,
@@ -1071,6 +1090,7 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("profile_values", Scoping::Whole(BackupScope::Wellness)),
     ("zone_settings", Scoping::Whole(Metadata)),
     ("saved_views", Scoping::Whole(Metadata)),
+    ("week_plan_lines", Scoping::Whole(Metadata)),
     ("exercise_set_corrections", Scoping::Whole(Metadata)),
     ("route_names", Scoping::Whole(Metadata)),
     ("route_numbers", Scoping::Whole(Metadata)),

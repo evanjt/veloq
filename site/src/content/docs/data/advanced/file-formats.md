@@ -16,7 +16,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LIBRARY_EXPORT_FORMAT
   - says: A single GPX file is GPX 1.1 with latitude and longitude to six places, and the start time only in the metadata.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#generate_gpx
-  - says: A single FIT file is the original as the device wrote it, unless the home trim cut the track, and then it is rebuilt from what is stored.
+  - says: A single FIT file is the original with only the messages that describe the activity, and the serial number and sensor numbers blanked, unless the home trim cut the track, and then it is rebuilt from what is stored.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#kept_fit_original
   - says: A FIT course made from a route or a section holds a Start and a Finish point.
     proof: modules/veloqrs/rust/veloqrs/src/fit/course.rs
@@ -76,7 +76,7 @@ A ride is stored under the key it was exported with, so importing the same archi
 Each page has an export. An activity gives GPX and FIT, a route or section gives GPX and a FIT course. A strength session also gives JSON and CSV.
 
 - **GPX** is GPX 1.1. Latitude and longitude carry six decimal places and elevation is written where it is held. The points carry no time of their own. The start of the ride is in the file's metadata, and the time of the export is in its description.
-- **FIT** from an activity is the original file, byte for byte, when Veloq holds one that passed its check and the home trim did not cut the track. Otherwise it is rebuilt from the stored rows.
+- **FIT** from an activity is the original file when Veloq holds one that passed its check and the home trim did not cut the track, with the messages that describe you or your watch taken out: user profile, zones and settings. Serial numbers and sensor numbers are blanked. The records, laps, sessions and developer fields stay as written. Otherwise it is rebuilt from the stored rows. The kept original itself, with every message, is in the decrypted and encrypted library exports.
 - A **FIT course** from a route or a section holds the line, with a Start and a Finish point.
 
 On an iPhone the file goes to the share sheet. On Android you choose Share or Save to device.

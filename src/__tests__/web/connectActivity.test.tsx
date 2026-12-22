@@ -7,10 +7,17 @@ import {
   gpxToSave,
 } from '../../../web/connect/activity';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { ActivityPage } from '../../../web/connect/pages/ActivityPage';
+import { ActivityPage, ActivityRoute } from '../../../web/connect/pages/ActivityPage';
+import * as leaveGuard from '../../../web/connect/useLeaveGuard';
+import { parse } from '../../../web/connect/router';
+import type { Session, Snapshot } from '../../../web/connect/session';
+import { demoScript, SHOWN_ACTIVITY } from '../__shared__/connectDemoLibrary';
+import { withTrack } from '../__shared__/connectDemoBase';
+import { answerAsk } from '../__shared__/connectPhoneShim';
 import {
   activityEditForm,
   activityEditOf,
+  activityFormDiffers,
   refusedField,
   type ActivityEditForm,
 } from '../../../web/connect/activityEdit';
@@ -626,6 +633,14 @@ describe('the activity edit form', () => {
     expect(activityEditOf(form({ rpe: '11' }), SOURCE)).toEqual({ rpe: 11 });
   });
 
+  it('holds a change only while a field differs from the form as it opened', () => {
+    const opened = activityEditForm(held({ name: 'Gravel loop' }));
+    expect(activityFormDiffers(opened, opened)).toBe(false);
+    expect(activityFormDiffers({ ...opened, name: 'Gravel loops' }, opened)).toBe(true);
+    expect(activityFormDiffers({ ...opened, name: null }, opened)).toBe(true);
+    expect(activityFormDiffers({ ...opened, name: 'Gravel loop' }, opened)).toBe(false);
+  });
+
   it('names the field a single-field edit was refused on, and none for several', () => {
     expect(refusedField({ name: 'x' })).toBe('name');
     expect(refusedField({ rpe: 11 })).toBe('rpe');
@@ -737,5 +752,75 @@ describe('editing an activity on the page', () => {
     expect(panel(root)).toBeUndefined();
     await undo(root);
     expect(writes[1]).toEqual(['activity.setEdit', { activityId: 'ride-3', edit: {} }]);
+  });
+
+  // The demo phone answers every activity read, so the page runs over the real query layer.
+  const demo = demoScript({ browserFingerprint: 'b', phoneProof: 'p', phoneFingerprint: 'f' });
+  const demoPhone = () =>
+    fakePhone(
+      (method, params) => answerAsk(demo, method, params as Record<string, unknown>).result
+    );
+  const NEXT = withTrack.find((a) => a.id !== SHOWN_ACTIVITY)!.id;
+  const SNAPSHOT = {
+    libraryChanges: 0,
+    state: { name: 'connected', methods: [] },
+  } as unknown as Snapshot;
+
+  const routeOf = (phone: ReturnType<typeof demoPhone>, address: string) =>
+    phone.wrap(
+      <ActivityRoute session={{} as Session} snapshot={SNAPSHOT} route={parse(address)} />
+    );
+
+  async function mountRoute(phone: ReturnType<typeof demoPhone>, address: string) {
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(routeOf(phone, address));
+    });
+    await settle();
+    mountedPages.push(root);
+    return root;
+  }
+
+  async function stepTo(root: ReactTestRenderer, phone: ReturnType<typeof demoPhone>, id: string) {
+    await act(async () => root.update(routeOf(phone, `#/activity/${id}`)));
+    await settle();
+  }
+
+  it('closes the edit panel when the athlete steps to another activity', async () => {
+    const phone = demoPhone();
+    const root = await mountRoute(phone, `#/activity/${SHOWN_ACTIVITY}`);
+    await openEdit(root);
+    await type(root, 'recording.activityName', 'Gravel loop');
+    await stepTo(root, phone, NEXT);
+    expect(panel(root)).toBeUndefined();
+    await openEdit(root);
+    expect(fieldOf(root, 'recording.activityName').props.value).not.toBe('Gravel loop');
+    expect(phone.callsOf('activity.setEdit')).toEqual([]);
+  });
+
+  it('holds the edit against leaving while its form differs from the phone', async () => {
+    const guard = jest.spyOn(leaveGuard, 'useLeaveGuard');
+    const phone = demoPhone();
+    const root = await mountRoute(phone, `#/activity/${SHOWN_ACTIVITY}`);
+    await openEdit(root);
+    expect(guard.mock.lastCall?.[1]).toBe(false);
+    await type(root, 'recording.activityName', 'Gravel loop');
+    expect(guard.mock.lastCall?.[1]).toBe(true);
+    expect(guard.mock.lastCall?.[0]).toMatchObject({ screen: 'activity', id: SHOWN_ACTIVITY });
+    guard.mockRestore();
+  });
+
+  it('does not light the previous activity’s range on the next one', async () => {
+    const phone = demoPhone();
+    const root = await mountRoute(phone, `#/activity/${SHOWN_ACTIVITY}?range=10-20`);
+    expect(
+      phone
+        .callsOf('activity.range')
+        .some((c) => (c.params as { id: string }).id === SHOWN_ACTIVITY)
+    ).toBe(true);
+    await stepTo(root, phone, NEXT);
+    expect(
+      phone.callsOf('activity.range').filter((c) => (c.params as { id: string }).id === NEXT)
+    ).toEqual([]);
   });
 });

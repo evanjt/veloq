@@ -47,6 +47,7 @@ import {
   defaultEntrySport,
   entrySportChips,
   recordingEntryHref,
+  startableLines,
   type EntryGpsState,
 } from '../lib/recordEntry';
 import { locationServicesOffMessage } from '../lib/locationServicesCopy';
@@ -76,7 +77,7 @@ import { replaceTo, navigateTo } from '@/shared/app/navigation';
 import { formatDuration, formatElevation } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { AddSensorChip, SessionSensorList, useEntrySensors } from '@/features/sensors';
-import { strength, type FfiPlannedEvent } from 'veloqrs';
+import { fitness, strength, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -141,6 +142,12 @@ function RecordScreenContent() {
     return readPlannedWorkouts(today, today);
   });
 
+  // The athlete's own lines for today and the week, read apart from the source's
+  // workouts: a start from one carries its key and no paired event.
+  const [todayLines, setTodayLines] = useState<FfiWeekPlanLine[]>(() =>
+    startableLines(fitness.getWeekPlan(formatLocalDate(new Date())), formatLocalDate(new Date()))
+  );
+
   const gps = useEntryLocation(mode === 'gps' && sessionStatus === 'idle');
   useEntrySensors(gps.promptSettled);
   const route = useNearbyRouteOverlay({
@@ -187,7 +194,10 @@ function RecordScreenContent() {
     const today = formatLocalDate(new Date());
     const engine = getEngine();
     if (!engine) return undefined;
-    const reread = () => setTodayEvents(readPlannedWorkouts(today, today));
+    const reread = () => {
+      setTodayEvents(readPlannedWorkouts(today, today));
+      setTodayLines(startableLines(fitness.getWeekPlan(today), today));
+    };
     const offCalendar = engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
       if (payloadKind(payload) !== 'calendar') return;
       reread();
@@ -205,14 +215,14 @@ function RecordScreenContent() {
   const started = useRef(false);
   useForgetAbandonedRouteChoice(started);
   const start = useCallback(
-    (type: ActivityType, pairedEventId?: number) => {
+    (type: ActivityType, pairedEventId?: number, lineId?: string) => {
       haptics.medium();
       started.current = true;
       // The fix this screen holds opens the live map in memory, until the ride's own fix lands.
       useRecordingLiveStore.getState().setEntryFix(gps.location);
       // The live screen takes this screen's place, so back from a ride under way never lands on
       // a Start button for a ride that is already recording.
-      replaceTo(recordingEntryHref(type, pairedEventId));
+      replaceTo(recordingEntryHref(type, pairedEventId, lineId));
     },
     [gps.location]
   );
@@ -415,6 +425,48 @@ function RecordScreenContent() {
                 />
               </UiStack>
             ))}
+
+            {/* The athlete's own lines for today and the week */}
+            {todayLines.map((line) => {
+              const name = line.text || line.savedWorkoutName || line.sport;
+              return (
+                <UiStack
+                  key={line.id}
+                  row={!stacked}
+                  align={stacked ? 'stretch' : undefined}
+                  gap="sm"
+                  testID={`record-line-${line.id}`}
+                >
+                  <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
+                    <SportIcon
+                      type={toActivityType(line.sport)}
+                      size={iconSize.lg}
+                      color={sportMarkColour(toActivityType(line.sport), isDark)}
+                      style={styles.eventIcon}
+                    />
+                    <View style={styles.eventDetails}>
+                      <NameText
+                        style={[styles.eventName, { color: textPrimary }]}
+                        {...(stacked && { numberOfLines: 0 })}
+                      >
+                        {name}
+                      </NameText>
+                    </View>
+                  </UiStack>
+                  <Button
+                    testID={`record-line-start-${line.id}`}
+                    label={t('recording.startWithPlan')}
+                    variant="secondary"
+                    size="sm"
+                    onPress={() => start(toActivityType(line.sport), undefined, line.id)}
+                    accessibilityLabel={composeAccessibilityLabel(
+                      name,
+                      t('recording.startWithPlan')
+                    )}
+                  />
+                </UiStack>
+              );
+            })}
 
             {/* The paired sensors, when there are any */}
             <SessionSensorList />

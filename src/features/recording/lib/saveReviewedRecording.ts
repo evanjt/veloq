@@ -39,6 +39,8 @@ export interface ReviewedRecording {
   pausedSecondsInWindow: number;
   laps: RecordingLap[];
   pairedEventId: number | null;
+  /** The week plan line the recording started from, joined to the activity once it is saved. */
+  lineId?: string | null | undefined;
   getTrimmedStreams: () => RecordingStreams;
   trimStartIndex: number;
   canTrim: boolean;
@@ -89,6 +91,8 @@ export type ReviewSaveEffects = {
     id: string,
     engineActivityId: string
   ) => Promise<RecordingLibraryEntry | null>;
+  /** Records the saved activity on its week plan line. Throws when the line is gone. */
+  joinWeekPlanLine: (lineId: string, engineActivityId: string) => void;
   uploadNow: (id: string) => Promise<FfiUploadResult>;
   isDeviceLowOnSpace: () => Promise<boolean>;
   isOAuthConfigured: () => boolean;
@@ -147,6 +151,7 @@ export async function saveReviewedRecording(
     pausedSecondsInWindow,
     laps,
     pairedEventId,
+    lineId,
     getTrimmedStreams,
     trimStartIndex,
     canTrim,
@@ -362,6 +367,16 @@ export async function saveReviewedRecording(
           ...entry,
           engineActivityId,
         };
+      }
+    }
+
+    const engineActivityId = savedEntry.current.engineActivityId;
+    if (lineId && engineActivityId) {
+      try {
+        effects.joinWeekPlanLine(lineId, engineActivityId);
+      } catch (error) {
+        // A line removed meanwhile leaves the activity unjoined, and the save stands.
+        log.warn('Week plan line not joined', error);
       }
     }
 

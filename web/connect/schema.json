@@ -2826,6 +2826,96 @@
       }
     },
     {
+      "name": "calendar.weekAdd",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Adds a line to the athlete's own week plan, at the end of its week, and answers the lines before and after. A line with no day is on any day of its week; a week already holding 30 lines refuses it.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekAddAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanChange"
+      }
+    },
+    {
+      "name": "calendar.weekEdit",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Changes a line of the athlete's own week plan: its text, sport, saved workout, week or day. The activity recorded from it stays joined.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekEditAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanChange"
+      }
+    },
+    {
+      "name": "calendar.weekMove",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Moves a dated line of the athlete's own week plan by a number of days, into another week when it crosses one. With `withLater` the dated lines after it move too, all but those already recorded from.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekMoveAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanChange"
+      }
+    },
+    {
+      "name": "calendar.weekRemove",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Takes a line off the athlete's own week plan and answers it as it stood.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekRemoveAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanChange"
+      }
+    },
+    {
+      "name": "calendar.weekFillPreview",
+      "write": false,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": "live",
+      "description": "What filling a week from another would add: that week's lines, or its activities when it held none, each on the same weekday and none already on the list. Writes nothing.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekFillPreviewAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanFill"
+      }
+    },
+    {
+      "name": "calendar.weekFillAccept",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Adds the lines a fill preview offered to a week in one step, leaving out any already on its list, and answers the lines before and after.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkWeekFillAcceptAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiWeekPlanChange"
+      }
+    },
+    {
       "name": "settings.setThreshold",
       "write": true,
       "reads": [],
@@ -6026,6 +6116,15 @@
           "description": "Months with a ride that the destination does not hold sealed.",
           "unit": "count"
         },
+        "monthsTotal": {
+          "type": "number",
+          "description": "Months with a ride, the total `months_pending` is counted against.",
+          "unit": "count"
+        },
+        "resealing": {
+          "type": "boolean",
+          "description": "Whether a destination still holds months sealed under a key the library\nno longer seals them under: the key changed and the months owed are\nbeing sealed again and sent."
+        },
         "wellnessWrittenAt": {
           "anyOf": [
             {
@@ -6077,6 +6176,8 @@
         "ridesTotal",
         "ridesBackedUp",
         "monthsPending",
+        "monthsTotal",
+        "resealing",
         "wellnessWrittenAt",
         "ridesNotOnIntervals",
         "wellnessUnprotected",
@@ -6771,6 +6872,13 @@
           "description": "Training load of the week's planned workouts and races.",
           "unit": "tss"
         },
+        "undated": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanLine"
+          },
+          "description": "The athlete's own lines for the week that are on no day of it, in the\norder they were added. A line on a day is among that day's events."
+        },
         "comparison": {
           "$ref": "#/$defs/FfiSummaryComparison",
           "description": "The week's totals done against the week before, judged by the engine."
@@ -6782,6 +6890,7 @@
         "partial",
         "plannedDuration",
         "plannedLoad",
+        "undated",
         "comparison"
       ],
       "additionalProperties": false,
@@ -12562,107 +12671,6 @@
       "additionalProperties": false,
       "description": "One job's last run. A job leaves at zero the counts it has no measure of."
     },
-    "FfiJobRunEntry": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "$ref": "#/$defs/WholeNumber",
-          "description": "The row's own id, unique within the history."
-        },
-        "job": {
-          "$ref": "#/$defs/BackgroundJob"
-        },
-        "startedAt": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/WholeNumber"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "When the run started, in epoch milliseconds. `None` for a job that\ndoes not say, and for a run an upgrade carried over."
-        },
-        "finishedAt": {
-          "$ref": "#/$defs/WholeNumber",
-          "description": "When the run finished, in epoch milliseconds."
-        },
-        "outcome": {
-          "$ref": "#/$defs/RunOutcome"
-        },
-        "handled": {
-          "type": "number",
-          "unit": "count"
-        },
-        "added": {
-          "type": "number",
-          "unit": "count"
-        },
-        "changed": {
-          "type": "number",
-          "unit": "count"
-        },
-        "retired": {
-          "type": "number",
-          "unit": "count"
-        },
-        "failed": {
-          "type": "number",
-          "unit": "count"
-        },
-        "cause": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SyncCause"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "What started a sync. `None` for every other job."
-        },
-        "endedBecause": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FfiRunEnd"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Why the run ended. `None` for a run written before the engine kept it."
-        },
-        "left": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Items the run left owed for a later one. `None` when not known.",
-          "unit": "count"
-        }
-      },
-      "required": [
-        "id",
-        "job",
-        "startedAt",
-        "finishedAt",
-        "outcome",
-        "handled",
-        "added",
-        "changed",
-        "retired",
-        "failed",
-        "cause",
-        "endedBecause",
-        "left"
-      ],
-      "additionalProperties": false,
-      "description": "One past run, as the history lists it."
-    },
     "FfiJobState": {
       "type": "string",
       "enum": [
@@ -12744,13 +12752,6 @@
           ],
           "description": "What the backfill has drawn of today's allowance and when it resets.\n`None` where the governor only paces."
         },
-        "history": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FfiJobRunEntry"
-          },
-          "description": "The newest past runs, newest first, sync included."
-        },
         "stagedHistory": {
           "anyOf": [
             {
@@ -12766,11 +12767,10 @@
       "required": [
         "rows",
         "dailyLimit",
-        "history",
         "stagedHistory"
       ],
       "additionalProperties": false,
-      "description": "The jobs list: every engine job in one row shape, the day's request share\nand the newest past runs."
+      "description": "The jobs list: every engine job in one row shape and the day's request share."
     },
     "FfiLabelChange": {
       "type": "object",
@@ -21286,6 +21286,111 @@
       "additionalProperties": false,
       "description": "What `views.save` is asked: a name and the address of the page to keep\nunder it."
     },
+    "FfiLinkWeekAddAsk": {
+      "type": "object",
+      "properties": {
+        "draft": {
+          "$ref": "#/$defs/FfiWeekPlanDraft"
+        }
+      },
+      "required": [
+        "draft"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekAdd` is asked: the line to add at the end of its week."
+    },
+    "FfiLinkWeekEditAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "draft": {
+          "$ref": "#/$defs/FfiWeekPlanDraft"
+        }
+      },
+      "required": [
+        "id",
+        "draft"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekEdit` is asked: the line and what it becomes."
+    },
+    "FfiLinkWeekFillAcceptAsk": {
+      "type": "object",
+      "properties": {
+        "week": {
+          "type": "string",
+          "unit": "iso_date"
+        },
+        "drafts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanDraft"
+          }
+        }
+      },
+      "required": [
+        "week",
+        "drafts"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekFillAccept` is asked: the week and the lines a preview\noffered, as many of them as the athlete keeps."
+    },
+    "FfiLinkWeekFillPreviewAsk": {
+      "type": "object",
+      "properties": {
+        "week": {
+          "type": "string",
+          "unit": "iso_date"
+        },
+        "fromWeek": {
+          "type": "string",
+          "unit": "iso_date"
+        }
+      },
+      "required": [
+        "week",
+        "fromWeek"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekFillPreview` is asked: the week to fill and the week\nthe lines come from, each any day of it."
+    },
+    "FfiLinkWeekMoveAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number",
+          "unit": "count"
+        },
+        "withLater": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "days",
+        "withLater"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekMove` is asked: the line, how many days to move it, and\nwhether the dated lines after it move too."
+    },
+    "FfiLinkWeekRemoveAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "What `calendar.weekRemove` is asked: the line to take off its week."
+    },
     "FfiLinkWellnessAsk": {
       "type": "object",
       "properties": {
@@ -24252,6 +24357,14 @@
       ],
       "description": "Whether a plan line is effort or recovery."
     },
+    "FfiPlanOwner": {
+      "type": "string",
+      "enum": [
+        "source",
+        "athlete"
+      ],
+      "description": "Whose plan a planned entry is."
+    },
     "FfiPlanTarget": {
       "type": "string",
       "enum": [
@@ -24277,9 +24390,34 @@
       "type": "object",
       "properties": {
         "id": {
-          "type": "number",
-          "description": "The upstream event id.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source's event id. `None` for the athlete's line, so no line can\nbe sent to the source as a paired event.",
           "unit": "identifier"
+        },
+        "owner": {
+          "$ref": "#/$defs/FfiPlanOwner"
+        },
+        "key": {
+          "type": "string",
+          "description": "The entry's key among both plans: the source's id as text, or the\nline's id."
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiWeekPlanLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The athlete's line in full, `None` for a source's event."
         },
         "name": {
           "type": "string"
@@ -24403,6 +24541,9 @@
       },
       "required": [
         "id",
+        "owner",
+        "key",
+        "line",
         "name",
         "day",
         "sport",
@@ -24419,7 +24560,7 @@
         "fatigue"
       ],
       "additionalProperties": false,
-      "description": "A calendar event as the screens read it."
+      "description": "A planned entry as the screens read it: a source's calendar event, or a\ndated line of the athlete's own week plan."
     },
     "FfiPoolLength": {
       "type": "object",
@@ -32733,6 +32874,227 @@
       "additionalProperties": false,
       "description": "A ride whose kept original failed its digest check, named so the export can\nsay which file the athlete's archive lacks."
     },
+    "FfiWeekPlanChange": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanLine"
+          }
+        },
+        "after": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanLine"
+          }
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "additionalProperties": false,
+      "description": "What a write did: the lines it touched as they stood before, and as they\nstand after. A line added has no before, a line removed no after."
+    },
+    "FfiWeekPlanDraft": {
+      "type": "object",
+      "properties": {
+        "week": {
+          "type": "string",
+          "description": "Any day of the line's week.",
+          "unit": "iso_date"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A day inside that week, `None` for any day of it.",
+          "unit": "iso_date"
+        },
+        "sport": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "savedWorkoutId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "copiedFromActivityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "week",
+        "day",
+        "sport",
+        "text",
+        "savedWorkoutId",
+        "copiedFromActivityId"
+      ],
+      "additionalProperties": false,
+      "description": "A line as the athlete writes it, or as a fill offers it."
+    },
+    "FfiWeekPlanFill": {
+      "type": "object",
+      "properties": {
+        "fromWeek": {
+          "type": "string",
+          "description": "The Monday of the week the lines come from.",
+          "unit": "iso_date"
+        },
+        "fromEnd": {
+          "type": "string",
+          "description": "The Sunday of that week.",
+          "unit": "iso_date"
+        },
+        "fromActivities": {
+          "type": "boolean",
+          "description": "Whether the lines are that week's activities, because it held no list."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanDraft"
+          },
+          "description": "The lines on offer, each on the same weekday of the week filled, none\nalready on its list."
+        }
+      },
+      "required": [
+        "fromWeek",
+        "fromEnd",
+        "fromActivities",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "description": "What filling a week from another would add. Nothing is written."
+    },
+    "FfiWeekPlanLine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "week": {
+          "type": "string",
+          "description": "The Monday of the line's week.",
+          "unit": "iso_date"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The day inside the week the line is on, `None` for any day of it.",
+          "unit": "iso_date"
+        },
+        "sport": {
+          "type": "string",
+          "description": "The activity type the line is for, `Ride`, `Run` and so on."
+        },
+        "text": {
+          "type": "string",
+          "description": "What the athlete wrote, trimmed. Empty for a line that is only a saved\nworkout."
+        },
+        "savedWorkoutId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The saved strength workout the line starts from."
+        },
+        "savedWorkoutName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The saved workout's name as it stands now, `None` when the line has no\nsaved workout or the workout was deleted."
+        },
+        "copiedFromActivityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The past activity a fill copied the line from, so a copied strength\nsession can start from its sets."
+        },
+        "recordedActivityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The activity recorded from the line."
+        },
+        "position": {
+          "type": "number",
+          "description": "Where the line sits among its week's lines, in the order they were added.",
+          "unit": "count"
+        },
+        "createdAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        },
+        "updatedAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "id",
+        "week",
+        "day",
+        "sport",
+        "text",
+        "savedWorkoutId",
+        "savedWorkoutName",
+        "copiedFromActivityId",
+        "recordedActivityId",
+        "position",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "description": "One line of the athlete's week plan."
+    },
     "FfiWeeklyHours": {
       "type": "object",
       "properties": {
@@ -34207,9 +34569,6 @@
       ],
       "additionalProperties": false,
       "description": "A home the athlete can confirm, and how sure the guess is."
-    },
-    "SyncCause": {
-      "type": "string"
     },
     "SyncState": {
       "type": "string",

@@ -80,6 +80,13 @@ const GUARDS = [
       'a new table missing its owner declaration, its wipe on clear, its seeded backup row or its migration checksum, each of which a Rust test finds only on its own run',
   },
   {
+    name: 'check:sealed-releases',
+    kind: 'data',
+    cmd: node('check-sealed-releases.mjs'),
+    catches:
+      'a build past the first sealing release with no sealed archive for it in SEALED_RELEASES, so the later-version restore test opens nothing and a new build cannot restore the backup an athlete holds',
+  },
+  {
     name: 'check:android-jvm-modules',
     kind: 'correctness',
     cmd: node('check-android-jvm-modules.mjs'),
@@ -1397,6 +1404,13 @@ const GUARDS = [
     cmd: node('lint-widget-text-probes.mjs'),
     catches:
       'an iOS widget text the capture test never judges, so a cut-off line ships with the capture green',
+  },
+  {
+    name: 'lint:android-local-network',
+    kind: 'correctness',
+    cmd: node('lint-android-local-network.mjs'),
+    catches:
+      'an Android target of 37 or more with no ACCESS_LOCAL_NETWORK declared, which closes the direct listener on every phone, or the permission declared while the target is below 37',
   },
   {
     name: 'lint:module-link',

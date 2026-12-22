@@ -10,6 +10,7 @@ import { debug } from '@/shared/debug/debug';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { isDeviceLowOnSpace } from '@/shared/storage/freeSpace';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
+import { fitness, FfiWeekPlanCommand } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 import { keptReason } from '@/features/recording/lib/strengthFinish';
@@ -55,6 +56,7 @@ interface UseReviewSaveArgs {
   pausedSecondsInWindow: number;
   laps: RecordingLap[];
   pairedEventId: number | null;
+  lineId?: string | null | undefined;
   getTrimmedStreams: () => RecordingStreams;
   /** Store index of the first sample `getTrimmedStreams` returns. */
   trimStartIndex: number;
@@ -123,6 +125,7 @@ export function useReviewSave({
   pausedSecondsInWindow,
   laps,
   pairedEventId,
+  lineId,
   getTrimmedStreams,
   trimStartIndex,
   canTrim,
@@ -190,6 +193,7 @@ export function useReviewSave({
           pausedSecondsInWindow,
           laps,
           pairedEventId,
+          lineId,
           getTrimmedStreams,
           trimStartIndex,
           canTrim,
@@ -250,6 +254,9 @@ export function useReviewSave({
           saveRecording,
           writeProvisionalActivity,
           attachEngineActivity,
+          joinWeekPlanLine: (id, activityId) => {
+            fitness.changeWeekPlan(new FfiWeekPlanCommand.Record({ id, activityId }));
+          },
           uploadNow: uploadRecordingNow,
           isDeviceLowOnSpace,
           isOAuthConfigured,
@@ -287,6 +294,7 @@ export function useReviewSave({
       pausedSecondsInWindow,
       laps,
       pairedEventId,
+      lineId,
       t,
       getTrimmedStreams,
       trimStartIndex,

@@ -329,6 +329,7 @@ jobs:
             :veloq-widget:testDebugUnitTest \
             :veloq-focus:testDebugUnitTest \
             :veloq-watch:testDebugUnitTest \
+            :veloq-app-lock:testDebugUnitTest \
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 
@@ -462,6 +463,16 @@ jobs:
           node scripts/build-record.js identity android/app/build/outputs/apk/release/app-release.apk --variant "$APP_VARIANT"
           if [ "$RELEASE_BUILD" = true ]; then
             node scripts/build-record.js identity android/app/build/outputs/bundle/release/app-release.aab --variant "$APP_VARIANT"
+          fi
+
+      # The permissions, exported components and flags the built files hold,
+      # against the reviewed record. A dependency that adds one fails here on
+      # every path, built or restored, until the line is added on purpose.
+      - name: Check release surface
+        run: |
+          node scripts/build-record.js surface android/app/build/outputs/apk/release/app-release.apk
+          if [ "$RELEASE_BUILD" = true ]; then
+            node scripts/build-record.js surface android/app/build/outputs/bundle/release/app-release.aab
           fi
 
       # The log names the reason for each ccache miss, which the post step's

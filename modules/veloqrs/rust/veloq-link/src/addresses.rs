@@ -40,6 +40,23 @@ pub fn usable_addresses() -> Vec<IpAddr> {
     )
 }
 
+/// Each of `addresses` this machine holds, with the netmask of the interface
+/// that holds it, in the order given. An address no interface holds is left
+/// out.
+#[must_use]
+pub fn with_netmasks(addresses: &[Ipv4Addr]) -> Vec<(Ipv4Addr, Ipv4Addr)> {
+    let held = if_addrs::get_if_addrs().unwrap_or_default();
+    addresses
+        .iter()
+        .filter_map(|address| {
+            held.iter().find_map(|interface| match &interface.addr {
+                if_addrs::IfAddr::V4(v4) if v4.ip == *address => Some((v4.ip, v4.netmask)),
+                _ => None,
+            })
+        })
+        .collect()
+}
+
 /// The addresses among `routed` and then `held` that mean something to another
 /// machine, each once and at most [`MAX_ADDRESSES`]. A link-local address is
 /// left out, since it names an interface only its own machine knows.

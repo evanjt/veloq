@@ -103,6 +103,8 @@ interface RecordingState {
   totals: RecordingTotals;
   laps: RecordingLap[];
   pairedEventId: number | null;
+  /** The week plan line the recording started from, joined to the activity when it is saved. */
+  lineId: string | null;
   /**
    * The planned workout this recording follows, frozen at the start so a
    * calendar refresh never moves it, with the progress through it on the
@@ -139,7 +141,12 @@ interface RecordingState {
   // measures nothing from the fix before the pause
   _anchorNextFix: boolean;
   // Actions
-  startRecording: (type: ActivityType, mode: RecordingMode, pairedEventId?: number) => void;
+  startRecording: (
+    type: ActivityType,
+    mode: RecordingMode,
+    pairedEventId?: number,
+    lineId?: string
+  ) => void;
   /**
    * Follow a planned workout from here. Called once, as the recording starts,
    * with the plan frozen for the session; an empty plan follows nothing.
@@ -229,6 +236,7 @@ function idleState() {
     totals: { ...EMPTY_TOTALS },
     laps: [],
     pairedEventId: null,
+    lineId: null,
     workout: null,
     savedToLibrary: false,
     review: null,
@@ -244,7 +252,7 @@ function idleState() {
 export const useRecordingStore = create<RecordingState>((set, get) => ({
   ...idleState(),
 
-  startRecording: (type, mode, pairedEventId) => {
+  startRecording: (type, mode, pairedEventId, lineId) => {
     set({
       ...idleState(),
       status: 'recording',
@@ -254,6 +262,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       startTime: Date.now(),
       fixClock: unsetFixClock,
       pairedEventId: pairedEventId ?? null,
+      lineId: lineId ?? null,
     });
   },
 

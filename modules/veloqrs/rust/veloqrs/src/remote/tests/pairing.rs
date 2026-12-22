@@ -150,6 +150,7 @@ fn a_proved_browser_is_linked_only_once_the_athlete_accepts() {
             kind: "browser".to_owned(),
             scope: Scopes::WITHOUT_DELETE,
             previous: None,
+            once: false,
         })
     );
     assert_eq!(pairing.confirm(true), None);
@@ -181,6 +182,58 @@ fn the_certificate_a_browser_held_before_reaches_the_ask_and_the_link() {
     );
     let linked = pairing.confirm(true).expect("linked");
     assert_eq!(linked.previous.as_deref(), Some("sha-256 DD:01"));
+}
+
+fn proved_with(once: bool) -> Pairing {
+    let mut pairing = Pairing::new(invitation());
+    let mut params = prove_params(&pairing.invitation, PHONE, "Firefox on Linux");
+    params["once"] = serde_json::json!(once);
+    pairing
+        .answer(
+            BROWSER,
+            PHONE,
+            "pair.prove",
+            params,
+            NOW,
+            &mut HashSet::new(),
+        )
+        .expect("proved");
+    pairing
+}
+
+fn status(pairing: &mut Pairing) -> serde_json::Value {
+    pairing
+        .answer(
+            BROWSER,
+            PHONE,
+            "pair.status",
+            serde_json::Value::Null,
+            NOW,
+            &mut HashSet::new(),
+        )
+        .expect("status")
+}
+
+#[test]
+fn a_client_that_says_it_holds_a_one_sitting_link_is_offered_it_and_told_when_chosen() {
+    let mut pairing = proved_with(true);
+    assert!(pairing.ask().expect("asking").once_able);
+    let linked = pairing
+        .confirm_for(true, Scopes::WITHOUT_DELETE, true)
+        .expect("linked");
+    assert!(linked.once);
+    assert_eq!(status(&mut pairing), serde_json::json!("confirmed-once"));
+}
+
+#[test]
+fn a_one_sitting_choice_is_ordinary_when_the_client_did_not_say_it_holds_one() {
+    let mut pairing = proved_with(false);
+    assert!(!pairing.ask().expect("asking").once_able);
+    let linked = pairing
+        .confirm_for(true, Scopes::WITHOUT_DELETE, true)
+        .expect("linked");
+    assert!(!linked.once);
+    assert_eq!(status(&mut pairing), serde_json::json!("confirmed"));
 }
 
 #[test]

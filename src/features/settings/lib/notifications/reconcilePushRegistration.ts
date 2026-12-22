@@ -8,7 +8,11 @@ import {
   resolvePendingUnregisterAthleteId,
   retryPendingUnregister,
 } from '../../stores/NotificationPreferencesStore';
-import { ensurePushTokenRegistered, refreshPushTokenRegistration } from './pushTokenRegistration';
+import {
+  endPushRegistrationUnlessNeeded,
+  ensurePushTokenRegistered,
+  refreshPushTokenRegistration,
+} from './pushTokenRegistration';
 
 /**
  * On app open, register the push token when notifications are on for a real
@@ -27,6 +31,7 @@ export function reconcilePushRegistrationOnLaunch(): void {
   // two deletes the credential and the retry never fires again.
   const pendingFor = resolvePendingUnregisterAthleteId();
   if (pendingFor) void retryPendingUnregister(pendingFor);
+  else void endPushRegistrationUnlessNeeded({ pushOn: prefs.enabled });
 }
 
 /**

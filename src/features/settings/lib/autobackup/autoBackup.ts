@@ -35,6 +35,7 @@ import {
 import { platformKey } from '@/features/settings/lib/platformKey';
 import { debug } from '@/shared/debug/debug';
 import type { BackupCarrier, BackupEntry } from './backends/types';
+import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
 import { ensureWebdavConfigRead } from './webdavConfig';
@@ -62,6 +63,7 @@ import {
   forgetOwedObjectsOutside,
   holdsObjects,
   ridePackStagingUri,
+  ridePackStopRequested,
 } from './ridePacks';
 import { repairFromCarrierPacks } from './packRepair';
 import { forgetBackupScopes, readBackupScopes, type BackupScopes } from './backupScopes';
@@ -79,6 +81,7 @@ import {
   SETTING_ICLOUD_NOTICE_ANSWERED,
   SETTING_LAST_BACKUP,
   SETTING_LAST_FAILURE,
+  SETTING_LAST_RECORD_SEALED,
   SETTING_OWED_CARRIERS,
   SETTING_PLATFORM_RECORD_ANSWERED,
   SETTING_RETIRED_BACKEND_ID,
@@ -165,6 +168,7 @@ export function forgetBackupCarrier(): void {
     SETTING_RETIRED_BACKEND_ID,
     SETTING_AUTO_BACKUP_ENABLED,
     SETTING_LAST_BACKUP,
+    SETTING_LAST_RECORD_SEALED,
     SETTING_LAST_FAILURE,
     SETTING_OWED_CARRIERS,
     SETTING_WAITING_ON_KEY,
@@ -318,9 +322,9 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   try {
     read = await readBackupSeal();
   } catch (error) {
-    // The keychain can be unreadable before the first unlock after a restart,
-    // so only a run the athlete started raises it.
-    if (force) recordDeviceFailure();
+    // A key that cannot be read stops every trigger, so each one records it for the status line.
+    // The next run that reads it clears the record.
+    recordDeviceFailure();
     throw error;
   }
   // The key the run starts under: a change of the recovery key makes a new one,
@@ -333,6 +337,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     return WAITING_ON_RECOVERY_KEY;
   }
   const seal = read;
+  const athleteId = getStoredCredentials().athleteId;
 
   const scopes = readBackupScopes();
   const targets = await carriersToRun(force);
@@ -467,21 +472,31 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       }
       if (libraryMoved()) return NOTHING_WRITTEN;
       await pruneCarrier(carrier, backupId);
-      const ownPlain = uploadedPlainNames(carrier.id);
-      await removePlainBackups(carrier, ownPlain);
-      forgetUploadedNames(carrier.id, ownPlain);
+      await removeOlderCopies(carrier, athleteId);
       clearBackupFailure(carrier.id);
       stampDestination(carrier.id, Date.now());
       carriers[carrier.id] = { status: 'written' };
       anyWritten = true;
     }
 
+    // A carrier that took no new record, such as iCloud Drive while activity or
+    // wellness is on, still holds copies an older build left there.
+    if (anyWritten && seal !== undefined) {
+      for (const carrier of backupCarriers) {
+        if (carriers[carrier.id]?.status === 'written' || libraryMoved()) continue;
+        await removeOlderCopies(carrier, athleteId);
+      }
+    }
+
     writeOwedCarriers(owed);
     // A carrier that took the zip settles the schedule. The ones that failed
     // passingly stay in the owed list and are retried alone, so the zip is not
     // rewritten and re-sent to carriers that already hold it.
-    if (anyWritten || (!anyOwedPassing && !anyFailed))
+    // The stamp goes first, so a kill between the two writes leaves the older mark.
+    if (anyWritten || (!anyOwedPassing && !anyFailed)) {
       writeSettingNow(SETTING_LAST_BACKUP, String(Date.now()));
+      writeSettingNow(SETTING_LAST_RECORD_SEALED, seal === undefined ? '0' : '1');
+    }
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
     await carryRidePacks(engine, seal, carriers, libraryMoved, scopes);
@@ -495,6 +510,23 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (engineErrorTag(error) !== 'Cancelled') recordDeviceFailure();
     // Rethrow the original so the caller keeps the failure kind
     throw error instanceof Error ? error : new Error(msg);
+  }
+}
+
+/**
+ * Delete the plain copies an older build or run left on a carrier, once a
+ * sealed copy is verified somewhere: the plain zips this install uploaded, and
+ * the database snapshots written for the athlete signed in now.
+ */
+async function removeOlderCopies(carrier: BackupCarrier, athleteId: string | null): Promise<void> {
+  const ownPlain = uploadedPlainNames(carrier.id);
+  await removePlainBackups(carrier, ownPlain, athleteId);
+  forgetUploadedNames(carrier.id, ownPlain);
+  if (!athleteId || !carrier.removeOlderBuildCopies) return;
+  try {
+    await carrier.removeOlderBuildCopies(athleteId);
+  } catch (error) {
+    log.warn(`Removing older copies on ${carrier.id} failed:`, errorMessage(error));
   }
 }
 
@@ -548,7 +580,7 @@ async function carryRidePacks(
       recordObjectsDeviceFailure(error);
     }
   }
-  if (libraryMoved() || !scopes.wellness) return;
+  if (libraryMoved() || !scopes.wellness || ridePackStopRequested()) return;
   try {
     settleObjectFailures(
       await carryStagedWellness(
@@ -798,6 +830,7 @@ export function onBackupReconnect(): void {
 // WebDAV config re-exported from webdavConfig.ts (avoids circular dep with webdavBackend)
 export {
   getWebdavConfig,
+  useWebdavConfigState,
   initWebdavConfig,
   setWebdavConfig,
   clearWebdavConfig,

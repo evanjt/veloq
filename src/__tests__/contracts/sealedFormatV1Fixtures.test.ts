@@ -1,10 +1,10 @@
 /**
  * Scenario: format version 1 is frozen, and its known-answer fixtures are the bytes every later
  * reader is checked against.
- * Expected behaviour: the files under the version 1 record and pack fixtures are exactly the
- * files pinned here, each with its digest, so a changed byte, an added file or a removed file
- * fails this suite before it lands. A fixture is regenerated only by a new format version, never
- * in place.
+ * Expected behaviour: the files under the version 1 fixtures, for every kind the format names
+ * and a record under the platform key, are exactly the files pinned here, each with its digest,
+ * so a changed byte, an added file or a removed file fails this suite before it lands. A fixture
+ * is regenerated only by a new format version, never in place.
  */
 
 import { createHash } from 'node:crypto';
@@ -13,7 +13,14 @@ import { join, relative, sep } from 'node:path';
 
 const REPO = join(__dirname, '../../..');
 const FIXTURES = join(REPO, 'modules/veloqrs/rust/veloqrs/tests/fixtures/sealed');
-const DIRECTORIES = ['v1', 'pack-v1'];
+const DIRECTORIES = [
+  'v1',
+  'pack-v1',
+  'wellness-v1',
+  'activity-v1',
+  'manifest-activity-v1',
+  'platform-v1',
+];
 
 const PINNED: Record<string, string> = {
   'pack-v1/dek.hex': '906a53408d45573a5a10c75eaa135718e91eda7f847f1dba34f10544bde67aa3',
@@ -41,6 +48,38 @@ const PINNED: Record<string, string> = {
   'v1/recovery.txt': 'c4060a29b7e2830c740b17b201315fd890bb3c943754fc311eae7ead44327294',
   'v1/salt.hex': '09501f074518bc13609c913ae0f26c01099c916286e0f83a3866929430efcd99',
   'v1/secret.txt': 'b933bfc5599fd1debbe5eb86faee3bd7a53aa2429b090c99aae6fbd19b260d0b',
+  'activity-v1/activity.sealed': '746b3f03a331418a12308f580fbcc5348ae087171aad971f414fd4d0653c3833',
+  'activity-v1/dek.hex': 'dc400fd47fd5998c405c0ed4d8026216f145f5d6482ab4713efda854bbc68ccb',
+  'activity-v1/key_id.hex': 'dc3036e1f4b84209841d4e391b6bfb525d24e4401210cc7d036794698d1314c3',
+  'activity-v1/nonces.hex': 'c6fc501a28d61b2a71ed3a440743d00c9f0135095aa7133631fe3642f229c015',
+  'activity-v1/plaintext.zip': '42cae4075428270f3c307776bc7642b463565fc4b905010672710232ceb695ca',
+  'activity-v1/salt.hex': '69cc71f62e0e55952549173947ed255c9d0289f1d7e482506e44aa90045a2e77',
+  'manifest-activity-v1/dek.hex':
+    'dc400fd47fd5998c405c0ed4d8026216f145f5d6482ab4713efda854bbc68ccb',
+  'manifest-activity-v1/key_id.hex':
+    'dc3036e1f4b84209841d4e391b6bfb525d24e4401210cc7d036794698d1314c3',
+  'manifest-activity-v1/manifest.json':
+    '67a89933334b628b787f7e0080e2655d6351958b93285661b233f7011b5b8667',
+  'manifest-activity-v1/manifest.sealed':
+    '665a6ac837c6d25d66466d16318b5012534e292480ee9519846722e5ce3a0d47',
+  'manifest-activity-v1/nonces.hex':
+    'e74cbff8f7cf478ba968f9d35f4496ecee0b58c2c8ce7aa5953c1d950723cf14',
+  'manifest-activity-v1/salt.hex':
+    '69cc71f62e0e55952549173947ed255c9d0289f1d7e482506e44aa90045a2e77',
+  'platform-v1/archive.sealed': '89a2d44e58c6e97cf2f926140503f3e4b1fbf7b77fbf0f3e1e68528959414fa7',
+  'platform-v1/dek.hex': 'dc400fd47fd5998c405c0ed4d8026216f145f5d6482ab4713efda854bbc68ccb',
+  'platform-v1/key_id.hex': 'dc3036e1f4b84209841d4e391b6bfb525d24e4401210cc7d036794698d1314c3',
+  'platform-v1/nonces.hex': '9fe8dc9392bc98e3574ef8cc4dde91497d1c1f17e7a90166e9e9f41bdcb7747e',
+  'platform-v1/plaintext.bin': '42cae4075428270f3c307776bc7642b463565fc4b905010672710232ceb695ca',
+  'platform-v1/platform.key.hex':
+    '69ab93f96c86c1114981efb274cb3010f43ad5668d5ebeb7d094899bbe9c0c3a',
+  'platform-v1/salt.hex': '69cc71f62e0e55952549173947ed255c9d0289f1d7e482506e44aa90045a2e77',
+  'wellness-v1/dek.hex': 'dc400fd47fd5998c405c0ed4d8026216f145f5d6482ab4713efda854bbc68ccb',
+  'wellness-v1/key_id.hex': 'dc3036e1f4b84209841d4e391b6bfb525d24e4401210cc7d036794698d1314c3',
+  'wellness-v1/nonces.hex': '651e2bcc53acbfca385f78d0b915bd235de770c12183781329bdcae03a4e6521',
+  'wellness-v1/plaintext.json': 'dbfa0ea1df91b28239bf9f67751eb8869beb8915d2f8935be39b6ad0ae3d659c',
+  'wellness-v1/salt.hex': '69cc71f62e0e55952549173947ed255c9d0289f1d7e482506e44aa90045a2e77',
+  'wellness-v1/wellness.sealed': '595a7ea5d9ed3a4c3b67da34443777e8ba0bbba1c94352567ab43157c1e744f5',
 };
 
 function filesUnder(dir: string): string[] {

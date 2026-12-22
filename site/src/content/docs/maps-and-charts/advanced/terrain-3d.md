@@ -42,7 +42,7 @@ When Smart opens a route in 3D the camera turns to look toward the high ground, 
 
 The height comes from elevation tiles. The terrain is drawn with the height stretched by a factor of 1.5, so hills read as hills at a tilt, with a hillshade under the roads so the roads stay on top.
 
-The height tiles live in the same tile store as the map tiles. After a sync that stores tracks, the app fetches them in the background for the ground around where you ride, and spends no more than two fifths of the store on it. So terrain for your own roads works offline once it has been fetched.
+The height tiles live in the same tile store as the map tiles. After a sync that stores tracks, the app fetches them in the background for the ground around where you ride, and spends no more than two fifths of the store on it. So terrain for your own roads works offline once it has been fetched. It does not fetch while 3D terrain is off for every activity type, or while **{{label settings.tileCacheKeepAreas}}** is off; see [Offline maps](../offline-maps/).
 
 ## When the height tiles are missing
 

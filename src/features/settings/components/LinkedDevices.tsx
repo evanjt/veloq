@@ -29,6 +29,7 @@ import {
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { requestDeviceApproval } from '../lib/deviceApproval';
 import { useDevicePairing } from '../hooks/useDevicePairing';
 import { useLinkAnnouncement } from '../hooks/useLinkAnnouncement';
 import { useLinkedDeviceChanges } from '../hooks/useLinkedDeviceChanges';
@@ -203,9 +204,11 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     }
   };
 
-  const submitCode = () => {
+  const submitCode = async () => {
     if (code.trim() === '') return;
-    const accepted = pairing.readTyped(code);
+    const approval = await requestDeviceApproval('pairing');
+    if (approval === null) return;
+    const accepted = pairing.readTyped(code, approval);
     setCodeRefused(!accepted);
     if (accepted) setCode('');
   };
@@ -345,7 +348,11 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
               {t(computer ? 'remoteLink.expiredComputer' : 'remoteLink.expired')}
             </Text>
           ) : null}
-          <Button label={t('remoteLink.link')} onPress={pairing.scan} testID="remote-link-link" />
+          <Button
+            label={t('remoteLink.link')}
+            onPress={() => void pairing.scan()}
+            testID="remote-link-link"
+          />
         </View>
       )}
 
@@ -370,12 +377,12 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="go"
-                onSubmitEditing={submitCode}
+                onSubmitEditing={() => void submitCode()}
                 testID="remote-link-code"
               />
               <Button
                 label={t('remoteLink.codeLink')}
-                onPress={submitCode}
+                onPress={() => void submitCode()}
                 variant="ghost"
                 testID="remote-link-code-submit"
               />

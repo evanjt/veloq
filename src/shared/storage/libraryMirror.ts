@@ -149,3 +149,24 @@ export async function forgetLegacyAthleteIdMirror(): Promise<void> {
     // Best-effort, as above
   }
 }
+
+/**
+ * AsyncStorage caches older releases wrote that hold athlete data and that no
+ * current build reads or writes: the 0.3.x query cache, which kept the profile,
+ * activities and wellness, and the geocode cache beside it. An update from 0.3.x
+ * keeps them on the device, so the account wipe and every launch remove them.
+ * Keep the list while any 0.3.x release is a supported upgrade source.
+ */
+const RETIRED_CACHE_KEYS = ['veloq-query-cache', 'veloq_geocode_cache'] as const;
+
+export async function forgetRetiredCaches(): Promise<void> {
+  await Promise.all(
+    RETIRED_CACHE_KEYS.map(async (key) => {
+      try {
+        await AsyncStorage.removeItem(key);
+      } catch {
+        // Best-effort, as above
+      }
+    })
+  );
+}

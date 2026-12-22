@@ -9,7 +9,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#USAGE
   - says: The recovery key is read from the VELOQ_RECOVERY_KEY variable, from a key file, or from a prompt, and never from the command line.
     proof: modules/veloqrs/rust/veloq-unseal/src/main.rs#read_key
-  - says: It writes one FIT file for each ride, a record.json and, where there are recorded strength sessions, an activity.json.
+  - says: It writes one FIT file for each ride, a record.json, an activity.json where there are recorded strength sessions and a wellness.json where the backup holds wellness rows.
     proof: modules/veloqrs/rust/veloq-unseal/src/carrier.rs#Report
   - says: The record has to sit beside the packs, because the recovery key's wrap is kept in it.
     proof: modules/veloqrs/rust/veloq-unseal/src/carrier.rs#NoRecord
@@ -43,8 +43,7 @@ The key above is a placeholder and opens nothing.
 - One `<ride key>.fit` for each ride: the original FIT file where the backup holds one, and otherwise one rebuilt from the stored rows.
 - `record.json`: your section names, edits and settings.
 - `activity.json`, when strength sessions you recorded are in the backup.
-
-Wellness rows are not written out.
+- `wellness.json`, when wellness rows are in the backup.
 
 A ride the packs hold only as Veloq's own rows has no FIT file, and the command lists those at the end. Anything refused, missing, or contradicted by the list of months is printed as a problem, and the command exits with 1.
 

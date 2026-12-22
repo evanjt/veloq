@@ -1,4 +1,4 @@
-use crate::error::{VeloqError, with_engine_try, with_reader, with_reader_try};
+use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 
 pub(crate) fn with_week_bounds(mut params: crate::FfiInsightsParams) -> crate::FfiInsightsParams {
     let (current_start, current_end, prev_start, prev_end, chronic_start) =
@@ -120,6 +120,40 @@ impl FitnessManager {
         with_reader_try(|conn| {
             crate::persistence::calendar::pooled::planned_events(conn, oldest_ts, newest_ts)
         })
+    }
+
+    /// Make one write to the athlete's own week plan: add, edit, remove, move,
+    /// fill or put lines back. Answers the lines it touched as they stood
+    /// before and as they stand after, so an Undo restores the before. A write
+    /// outside the rules is refused whole and changes nothing.
+    fn change_week_plan(
+        &self,
+        command: crate::persistence::week_plan::WeekPlanCommand,
+    ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| crate::persistence::week_plan::apply(&engine.db, command, now))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The athlete's lines for the week holding `week`, any day of it, each on
+    /// a day of it or on none, in the order they were added.
+    fn get_week_plan(
+        &self,
+        week: String,
+    ) -> Result<Vec<crate::persistence::week_plan::WeekPlanLine>, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::list_week(conn, &week))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// What filling the week holding `week` from the week holding `from_week`
+    /// would add, both any day of their week. Writes nothing.
+    fn week_plan_fill(
+        &self,
+        week: String,
+        from_week: String,
+    ) -> Result<crate::persistence::week_plan::WeekPlanFill, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::fill_preview(conn, &week, &from_week))?
+            .map_err(|msg| VeloqError::Refused { msg })
     }
 
     fn get_zone_distribution(

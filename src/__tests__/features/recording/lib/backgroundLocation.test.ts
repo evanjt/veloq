@@ -77,11 +77,12 @@ jest.mock('@/features/recording/lib/recordingOwner', () =>
     '@/features/recording/lib/recordingOwner',
     [
       () => jest.requireActual('@/features/recording/lib/recordingOwner'),
-      () => ({
-        recordingOwnerId: () =>
+      () => {
+        const owner = () =>
           jest.requireActual('@/shared/app/AuthStore').useAuthStore.getState().athleteId ??
-          mockLibraryId,
-      }),
+          mockLibraryId;
+        return { recordingOwnerId: owner, resolveRecordingOwner: async () => owner() };
+      },
     ]
   )
 );
@@ -650,5 +651,58 @@ describe('backgroundLocationRestore', () => {
         expect(rt.useRecordingStore.getState().status).toBe('paused');
       });
     });
+  });
+});
+
+describe('backgroundLocationRestore with the engine closed', () => {
+  beforeAll(() => {
+    useVariant('expo-location', 1);
+    useVariant('expo-task-manager', 1);
+    useVariant('@/features/recording/lib/recordingNotification', 1);
+    useVariant('@/features/recording/lib/storage/recordingBackup', 1);
+    useVariant('@/features/recording/lib/recordingOwner', 0);
+    pinModules(['react', 'react-native', 'zustand', 'expo-secure-store']);
+    pinModules(['i18next', 'react-i18next']);
+    const theme = jest.requireActual('@/theme');
+    jest.doMock('@/theme', () => theme);
+    const i18n = jest.requireActual('@/i18n');
+    jest.doMock('@/i18n', () => i18n);
+  });
+
+  /**
+   * Scenario: the process was killed mid-ride and a batch loads the bundle
+   * headlessly. No layout renders, so the engine is closed and the library id
+   * is only in its mirror.
+   *
+   * Expected behaviour: the backup is read under the mirrored library id and
+   * the ride is restored with the batch appended.
+   */
+  it('restores the ride of the mirrored library id', async () => {
+    const rt = freshRuntime();
+    await require('@react-native-async-storage/async-storage').setItem(
+      'cached_library_id',
+      'lib-9'
+    );
+    rt.useAuthStore.setState({ athleteId: null, authMethod: 'files', isAuthenticated: true });
+    rt.loadRecordingBackup.mockImplementation(async (owner?: string | null) =>
+      owner === 'lib-9' ? { ...backupAt('recording', 60), athleteId: 'lib-9' } : null
+    );
+
+    await rt.handleBackgroundLocations(locationsFrom([70, 80], [100, 200]));
+
+    const state = rt.useRecordingStore.getState();
+    expect(state.status).toBe('recording');
+    expect(state.streams.time).toEqual([0, 70, 80]);
+  });
+
+  it('restores nothing when no library id is mirrored', async () => {
+    const rt = freshRuntime();
+    await require('@react-native-async-storage/async-storage').removeItem('cached_library_id');
+    rt.useAuthStore.setState({ athleteId: null, authMethod: 'files', isAuthenticated: true });
+    rt.loadRecordingBackup.mockResolvedValue({ ...backupAt('recording', 60), athleteId: 'lib-9' });
+
+    await rt.handleBackgroundLocations(locationsFrom([70], [100]));
+
+    expect(rt.useRecordingStore.getState().status).toBe('idle');
   });
 });

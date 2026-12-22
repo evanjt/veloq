@@ -19,6 +19,7 @@
 
 import { debug } from '@/shared/debug/debug';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
+import { provideDeviceSecret } from '@/shared/native/deviceSecret';
 
 /**
  * The main file first: it is the one whose presence says where the data is.
@@ -109,6 +110,7 @@ export function openLibrary(
   if (!opened) return false;
   libraryOpenings += 1;
   markLibraryFiles(dbPath);
+  void provideDeviceSecret();
   return true;
 }
 
@@ -125,6 +127,7 @@ export async function openLibraryAsync(
   if (!opened) return false;
   libraryOpenings += 1;
   markLibraryFiles(dbPath);
+  await provideDeviceSecret();
   return true;
 }
 

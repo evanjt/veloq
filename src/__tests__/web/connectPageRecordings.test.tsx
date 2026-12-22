@@ -14,6 +14,7 @@
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { saveBytes, saveText } from '../../../web/connect/download';
+import { ActivityLanes } from '../../../web/connect/charts/ActivityLanes';
 import { ActivityMap } from '../../../web/connect/map/ActivityMap';
 import { RecordingPage } from '../../../web/connect/pages/Recording';
 import { RecordingsPage } from '../../../web/connect/pages/Recordings';
@@ -278,6 +279,28 @@ describe('the recording page', () => {
       });
     });
     expect(root.root.findByType(ActivityMap).props.position).not.toBeNull();
+  });
+
+  it('holds no range brushed on one recording when the address moves to a recording already read', async () => {
+    const reconciled = [
+      { ...DEMO[0], engineActivityId: 'engine-ride-1' },
+      { ...DEMO[1], engineActivityId: 'engine-ride-2' },
+      ...DEMO.slice(2),
+    ];
+    const phone = fakeSession(reconciled);
+    const at = (id: string) => phone.wrap(<RecordingPage route={route('recording', id)} />);
+    const root = await mount(at(DEMO[1].id));
+    await act(async () => root.update(at(DEMO[0].id)));
+    await settle();
+    await act(async () => root.root.findByType(ActivityLanes).props.onRange({ from: 1, to: 5 }));
+    await settle();
+    await act(async () => root.update(at(DEMO[1].id)));
+    await settle();
+    expect(
+      phone
+        .callsOf('activity.range')
+        .filter((call) => (call.params as { id: string }).id === 'engine-ride-2')
+    ).toEqual([]);
   });
 
   it('shows a failed upload with its error and what the phone does next', async () => {

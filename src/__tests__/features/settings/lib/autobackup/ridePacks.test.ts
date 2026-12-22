@@ -10,6 +10,9 @@
 
 import {
   carryOwedObjects,
+  getRidePackProgress,
+  requestRidePackStop,
+  subscribeRidePackProgress,
   carryStagedPacks,
   dropOwedUnderKey,
   readRetiredKeys,
@@ -265,5 +268,71 @@ describe('retired keys', () => {
     await retireBackupKey('bb', [available('dav')]);
     expect(readRetiredKeys('bb')).toEqual({ aa: ['dav'] });
     expect(readRetiredKeys(null)).toEqual({ aa: ['dav'] });
+  });
+});
+
+describe('stopping a run that is carrying months', () => {
+  const months = ['m1', 'm2', 'm3'].map((m) => `veloq-pack-k-${m}.sealed`);
+  const stageMonths = async () => ({
+    staged: [...months, MANIFEST].map((name) => ({ name })),
+  });
+
+  beforeEach(() => {
+    for (const name of months) mockFiles.set(`${DIR}${name}`, `bytes-${name}`);
+  });
+
+  it('sends no month after the stop and leaves the rest owed', async () => {
+    const sent: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const base = carrier('slow', { fraction: 1 });
+    const slow = {
+      ...base,
+      putObject: async (name: string, path: string) => {
+        sent.push(name);
+        if (sent.length === 2) await gate;
+        await base.putObject!(name, path);
+      },
+    } as BackupBackend;
+    const run = carryStagedPacks(stageMonths, {} as never, [slow], [], () => true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toHaveLength(2);
+
+    expect(requestRidePackStop()).toBe(true);
+    release();
+    await run;
+
+    expect(sent).toHaveLength(2);
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed.slow).toEqual({ packs: [months[2]], manifest: MANIFEST });
+  });
+
+  it('does not carry a stop over into the next run', async () => {
+    requestRidePackStop();
+    const sent: string[] = [];
+    const base = carrier('quick', { fraction: 1 });
+    const quick = {
+      ...base,
+      putObject: async (name: string, path: string) => {
+        sent.push(name);
+        await base.putObject!(name, path);
+      },
+    } as BackupBackend;
+    await carryStagedPacks(stageMonths, {} as never, [quick], [], () => true);
+    expect(sent).toHaveLength(4);
+  });
+
+  it('tells a subscriber the count after each month lands', async () => {
+    const seen: string[] = [];
+    const off = subscribeRidePackProgress(() => {
+      const p = getRidePackProgress();
+      seen.push(p ? `${p.done}/${p.total}` : 'none');
+    });
+    await carryStagedPacks(stageMonths, {} as never, [carrier('c', { fraction: 1 })], [], () => true);
+    off();
+    expect(seen).toEqual(['0/3', '1/3', '2/3', '3/3', 'none']);
   });
 });

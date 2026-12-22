@@ -18,12 +18,18 @@ import {
   ensureWebdavConfigRead,
   getWebdavConfig,
   isWebdavConfigUnread,
+  webdavCandidates,
   webdavConfigProblem,
   type WebdavConfig,
   type WebdavUrlProblem,
 } from '../webdavConfig';
 import { addressFailure, transferFailure, transportFailure } from './errors';
-import { NET_DEADLINE_MS, fetchWithDeadline } from '@/shared/net/fetchWithDeadline';
+import {
+  NET_DEADLINE_MS,
+  fetchWithDeadline,
+  isFetchTimeout,
+  readWithDeadline,
+} from '@/shared/net/fetchWithDeadline';
 import { basicAuthHeader } from '@/shared/net/basicAuth';
 import { fileUri } from '@/shared/native/plainPath';
 import { debug } from '@/shared/debug/debug';
@@ -61,8 +67,9 @@ function requireConfig(operation: string): WebdavConfig {
 }
 
 /**
- * A fetch that reports a dropped connection as transient rather than as a server
- * verdict, and that gives up rather than waiting on the platform socket timeout.
+ * A request whose body is read here. A dropped connection is reported as
+ * transient rather than as a server verdict, and the ceiling covers the body as
+ * well as the headers.
  *
  * The transfer ceiling, not the interactive one: a PROPFIND over a directory or a
  * metadata sidecar on a NAS that has just woken up is slower than a sign-in, and
@@ -74,9 +81,13 @@ async function request(
   url: string,
   init: RequestInit,
   ms: number = NET_DEADLINE_MS.transfer
-): Promise<Response> {
+): Promise<{ status: number; ok: boolean; body: string }> {
   try {
-    return await fetchWithDeadline(url, init, ms);
+    return await readWithDeadline(url, init, ms, async (res) => ({
+      status: res.status,
+      ok: res.ok,
+      body: await res.text(),
+    }));
   } catch (error) {
     throw transportFailure(operation, error);
   }
@@ -135,39 +146,58 @@ async function ensureRemoteDir(baseUrl: string, headers: Record<string, string>)
   }
 }
 
-/** What a connection test found, as a kind the screen words in the athlete's language. */
+/**
+ * What a connection test found, as a kind the screen words in the athlete's
+ * language. `ok` names the address that answered, which is the https form when
+ * https answered and the typed address otherwise.
+ */
 export type WebdavTestOutcome =
-  | { kind: 'ok' }
+  | { kind: 'ok'; url: string; viaHttps: boolean }
   | { kind: 'urlProblem'; problem: WebdavUrlProblem }
   | { kind: 'unauthorised' }
   | { kind: 'methodNotAllowed' }
   | { kind: 'status'; code: number }
   | { kind: 'transport' };
 
-/**
- * Asks the server whether these credentials are accepted. The config given is
- * tried as it is and nothing is stored; without one, the stored config is tried.
- */
-export async function testWebdavConnection(candidate?: WebdavConfig): Promise<WebdavTestOutcome> {
-  const config = candidate ?? getWebdavConfig();
-  const problem = webdavConfigProblem(config);
-  if (problem) return { kind: 'urlProblem', problem };
-  if (!config) return { kind: 'urlProblem', problem: 'empty' };
+/** A PROPFIND on the directory at `url`, with the headers given, at the interactive ceiling. */
+async function propfindAt(url: string, headers: Record<string, string>): Promise<Response> {
+  return fetchWithDeadline(
+    normaliseWebdavUrl(url),
+    {
+      method: 'PROPFIND',
+      headers: { ...headers, Depth: '0', 'Content-Type': 'application/xml' },
+      body: PROPFIND_BODY,
+    },
+    NET_DEADLINE_MS.interactive
+  );
+}
 
+/**
+ * Whether an https address answers as WebDAV to a PROPFIND that carries no
+ * credential. A WebDAV server asks for one with 401, or accepts the request with
+ * 207. Any other answer, or none, means the password is not sent to it.
+ */
+async function answersAsWebdav(url: string): Promise<boolean> {
   try {
-    const headers = authHeaders(config.username, config.password);
-    const url = normaliseWebdavUrl(config.url);
-    // A person is waiting on this one, so it takes the interactive ceiling.
-    const res = await fetchWithDeadline(
-      url,
-      {
-        method: 'PROPFIND',
-        headers: { ...headers, Depth: '0', 'Content-Type': 'application/xml' },
-        body: PROPFIND_BODY,
-      },
-      NET_DEADLINE_MS.interactive
-    );
-    if (res.status === 207 || res.ok) return { kind: 'ok' };
+    const res = await propfindAt(url, {});
+    return res.status === 401 || res.status === 207;
+  } catch {
+    return false;
+  }
+}
+
+/** One candidate address tried with the credentials given. */
+async function testAddress(
+  url: string,
+  config: WebdavConfig,
+  gated: boolean
+): Promise<WebdavTestOutcome> {
+  if (gated && !(await answersAsWebdav(url))) return { kind: 'transport' };
+  try {
+    const res = await propfindAt(url, authHeaders(config.username, config.password));
+    if (res.status === 207 || res.ok) {
+      return { kind: 'ok', url, viaHttps: /^https:/i.test(url) };
+    }
     if (res.status === 401) return { kind: 'unauthorised' };
     if (res.status === 405) return { kind: 'methodNotAllowed' };
     return { kind: 'status', code: res.status };
@@ -175,6 +205,31 @@ export async function testWebdavConnection(candidate?: WebdavConfig): Promise<We
     log.warn('connection test failed', e instanceof Error ? e.message : e);
     return { kind: 'transport' };
   }
+}
+
+/**
+ * Asks the server whether these credentials are accepted, trying each address of
+ * `webdavCandidates` in turn: an http address is first tried over https, and the
+ * credential goes to that https form only once it has answered as WebDAV. The
+ * config given is tried as it is and nothing is stored; without one, the stored
+ * config is tried.
+ */
+export async function testWebdavConnection(candidate?: WebdavConfig): Promise<WebdavTestOutcome> {
+  const config = candidate ?? getWebdavConfig();
+  const problem = webdavConfigProblem(config);
+  if (problem) return { kind: 'urlProblem', problem };
+  if (!config) return { kind: 'urlProblem', problem: 'empty' };
+
+  const candidates = webdavCandidates(config.url);
+  let answer: WebdavTestOutcome = { kind: 'transport' };
+  for (const [index, url] of candidates.entries()) {
+    const gated = candidates.length > 1 && index === 0 && /^https:/i.test(url);
+    const outcome = await testAddress(url, config, gated);
+    if (outcome.kind === 'ok') return outcome;
+    // A server that answered beats a connection that failed, so the screen names the server's verdict.
+    if (outcome.kind !== 'transport' || answer.kind === 'transport') answer = outcome;
+  }
+  return answer;
 }
 
 async function downloadNamed(operation: string, name: string, destPath: string): Promise<void> {
@@ -240,7 +295,7 @@ export const webdavBackend: BackupBackend = {
     if (res.status === 404) return [];
     if (!res.ok && res.status !== 207) throw transferFailure('List backups', res.status);
 
-    const xml = await res.text();
+    const xml = res.body;
     const entries: BackupEntry[] = [];
 
     const hrefs = extractHrefs(xml);
@@ -251,10 +306,15 @@ export const webdavBackend: BackupBackend = {
         try {
           const metaUrl = resolveHref(config.url, metaHref);
           if (!metaUrl) return null;
-          const metaRes = await fetchWithDeadline(metaUrl, { headers }, NET_DEADLINE_MS.transfer);
-          if (!metaRes.ok) return null;
-          return backupEntryFromSidecar(await metaRes.json());
-        } catch {
+          return await readWithDeadline(
+            metaUrl,
+            { headers },
+            NET_DEADLINE_MS.transfer,
+            async (metaRes) => (metaRes.ok ? backupEntryFromSidecar(await metaRes.json()) : null)
+          );
+        } catch (error) {
+          // A sidecar that stalls is a listing that cannot be read, not a corrupt one.
+          if (isFetchTimeout(error)) throw transportFailure('List backups', error);
           // Skip corrupt metadata
           return null;
         }
@@ -388,7 +448,7 @@ export const webdavBackend: BackupBackend = {
     if (!res.ok && res.status !== 207) throw transferFailure(operation, res.status);
 
     const objects: BackupObject[] = [];
-    for (const { href, sizeBytes } of extractResponses(await res.text())) {
+    for (const { href, sizeBytes } of extractResponses(res.body)) {
       if (!resolveHref(config.url, href)) continue;
       const name = href.replace(/\/+$/, '').split('/').pop() ?? '';
       if (name.startsWith(prefix)) objects.push({ name, sizeBytes });

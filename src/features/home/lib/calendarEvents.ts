@@ -4,7 +4,7 @@
  * The Rust sync replaces a whole window rather than upserting into it, so an
  * event cancelled on intervals.icu disappears here too.
  */
-import { fitness, FfiPlannedCategory, sync, type FfiPlannedEvent } from 'veloqrs';
+import { fitness, FfiPlanOwner, FfiPlannedCategory, sync, type FfiPlannedEvent } from 'veloqrs';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 
 /**
@@ -25,11 +25,14 @@ export function refreshPlannedWorkouts(oldest: string, newest: string): void {
 }
 
 /**
- * The planned workouts over a date window. The calendar also holds notes,
- * targets, races and seasons, and none of those is a workout to follow.
+ * The source's planned workouts over a date window. The calendar also holds notes,
+ * targets, races and seasons, and none of those is a workout to follow. The
+ * athlete's own week plan lines are left out: a start from one of them carries
+ * no paired event and joins the recording to the line, which these callers do
+ * not do.
  */
 export function readPlannedWorkouts(oldest: string, newest: string): FfiPlannedEvent[] {
   return readCalendarEvents(oldest, newest).filter(
-    (e) => e.category === FfiPlannedCategory.Workout
+    (e) => e.category === FfiPlannedCategory.Workout && e.owner === FfiPlanOwner.Source
   );
 }

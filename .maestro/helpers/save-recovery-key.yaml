@@ -1,5 +1,5 @@
 # Read the recovery key off its screen and save it if it is not saved yet:
-# copy the groups shown, take "I've saved it", and type back the two groups the
+# copy the groups shown, take "Check my copy", and type back the two groups the
 # screen asks for, which it picks at random and names by number. A key already
 # saved is only read. Leaves the key in `output.recoveryKey` and in the run's
 # log, since the test that opens this phone's backup elsewhere needs it. A test
@@ -34,7 +34,7 @@ appId: ${APP_ID}
         id: "recovery-key-consequence"
     commands:
       - tapOn:
-          id: "recovery-key-saved"
+          id: "recovery-key-check"
       - extendedWaitUntil:
           visible:
             id: "recovery-key-confirm-0"

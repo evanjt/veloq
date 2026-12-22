@@ -69,6 +69,7 @@ function harness(
   const opened: FakeSocket[] = [];
   const toggle = { direct: false };
   const keepAwake = { on: jest.fn(), off: jest.fn() };
+  const multicast = { hold: jest.fn() };
   const engine: RemoteLinkEngine & { rooms: string[]; relays: Record<string, string> } = {
     rooms,
     relays: {},
@@ -82,11 +83,12 @@ function harness(
     setInFront: jest.fn(),
     connectedClients: jest.fn(() => []),
     transferUnderWay: jest.fn(() => false),
-    directListen: jest.fn(),
+    directListen: jest.fn(async (open: boolean) => open),
     setWakeToken: jest.fn(),
   };
   const link = createRemoteLink({
     engine,
+    multicast,
     direct: () => toggle.direct,
     wakeToken,
     diagnose,
@@ -98,7 +100,7 @@ function harness(
     keepAwake,
   });
   const live = () => opened.filter((socket) => !socket.closed);
-  return { engine, keepAwake, link, opened, live, toggle };
+  return { engine, keepAwake, link, multicast, opened, live, toggle };
 }
 
 beforeEach(() => jest.useFakeTimers());
@@ -769,5 +771,55 @@ describe('direct listener', () => {
     toggle.direct = false;
     link.refresh();
     expect(listenCalls(engine).at(-1)).toBe(false);
+  });
+
+  const held = (multicast: { hold: jest.Mock }) =>
+    multicast.hold.mock.calls.map(([on]: [boolean]) => on);
+
+  it('holds the multicast lock while the listener is open and lets it go on background', async () => {
+    const { link, multicast, toggle } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    await flush();
+    expect(held(multicast).at(-1)).toBe(true);
+    link.background();
+    await flush();
+    expect(held(multicast).at(-1)).toBe(false);
+  });
+
+  it('holds no lock when the engine opened no listener, with no link and no pairing', async () => {
+    const { engine, link, multicast, toggle } = harness([]);
+    (engine.directListen as jest.Mock).mockImplementation(async () => false);
+    toggle.direct = true;
+    link.foreground();
+    jest.advanceTimersByTime(2_000);
+    await flush();
+    expect(held(multicast)).not.toContain(true);
+  });
+
+  it('lets the lock go when the listener cannot be asked', async () => {
+    const { engine, link, multicast, toggle } = harness([ROOM_A]);
+    (engine.directListen as jest.Mock).mockImplementation(async () => {
+      throw new Error('engine unavailable');
+    });
+    toggle.direct = true;
+    link.foreground();
+    await flush();
+    expect(held(multicast)).not.toContain(true);
+  });
+
+  it('keeps the lock let go when an earlier open answers after the close', async () => {
+    const { engine, link, multicast, toggle } = harness([ROOM_A]);
+    let answerOpen: (open: boolean) => void = () => {};
+    (engine.directListen as jest.Mock).mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (answerOpen = resolve))
+    );
+    toggle.direct = true;
+    link.foreground();
+    link.background();
+    await flush();
+    answerOpen(true);
+    await flush();
+    expect(held(multicast)).not.toContain(true);
   });
 });

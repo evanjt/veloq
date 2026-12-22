@@ -1,0 +1,94 @@
+name: npm Advisories
+
+# Judges the npm lockfiles (the root, the site and the auth worker) and the
+# pinned map renderer against the public advisory database. The weekly run
+# catches an advisory published against a lockfile that has not changed. A pull
+# request fails only for a failing advisory its base lacks, so one published
+# overnight turns main red and leaves unrelated pull requests alone. The rules
+# are in scripts/npm-advisories.mjs; tool-only packages and reasoned exceptions
+# are in config/npm-advisories.json.
+on:
+  workflow_call:
+  pull_request:
+  schedule:
+    - cron: '30 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: npm Advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Write the renderer's manifest
+        run: node scripts/npm-advisories.mjs renderer "$RUNNER_TEMP/renderer"
+
+      # npm audit exits 1 when it finds anything, so its exit code is not read.
+      # The judgement refuses a report that did not parse, which is how a scan
+      # that failed outright still fails the job.
+      - name: Judge the lockfiles
+        if: github.event_name != 'pull_request'
+        run: |
+          reports="$RUNNER_TEMP/reports"
+          mkdir -p "$reports"
+          audit() { (cd "$1" && npm audit --package-lock-only --json > "$2") || true; }
+          audit . "$reports/root.json"
+          audit site "$reports/site.json"
+          audit oauth-proxy "$reports/oauth-proxy.json"
+          audit "$RUNNER_TEMP/renderer" "$reports/renderer.json"
+          node scripts/npm-advisories.mjs judge \
+            "root=$reports/root.json" \
+            "site=$reports/site.json" \
+            "oauth-proxy=$reports/oauth-proxy.json" \
+            "renderer=$reports/renderer.json"
+
+      # The base lockfiles and the base renderer are read from the pull request's
+      # base sha, and each is judged with the same policy as the head, so only an
+      # advisory the change brings in fails it.
+      - name: Compare with the base lockfiles
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth=1 origin "$BASE_SHA"
+          base="$RUNNER_TEMP/base"
+          reports="$RUNNER_TEMP/reports"
+          mkdir -p "$reports"
+          for dir in root site oauth-proxy; do
+            prefix=
+            [ "$dir" = root ] || prefix="$dir/"
+            mkdir -p "$base/$dir"
+            git show "$BASE_SHA:${prefix}package.json" > "$base/$dir/package.json"
+            git show "$BASE_SHA:${prefix}package-lock.json" > "$base/$dir/package-lock.json"
+          done
+          git show "$BASE_SHA:src/features/maps/assets/maplibreRenderer.generated.ts" > "$base/renderer.ts"
+          node scripts/npm-advisories.mjs renderer "$base/renderer" "$base/renderer.ts"
+
+          audit() { (cd "$1" && npm audit --package-lock-only --json > "$2") || true; }
+          audit "$base/root" "$reports/base-root.json"
+          audit "$base/site" "$reports/base-site.json"
+          audit "$base/oauth-proxy" "$reports/base-oauth-proxy.json"
+          audit "$base/renderer" "$reports/base-renderer.json"
+          audit . "$reports/head-root.json"
+          audit site "$reports/head-site.json"
+          audit oauth-proxy "$reports/head-oauth-proxy.json"
+          audit "$RUNNER_TEMP/renderer" "$reports/head-renderer.json"
+
+          status=0
+          node scripts/npm-advisories.mjs compare "root=$reports/base-root.json" "root=$reports/head-root.json" || status=1
+          node scripts/npm-advisories.mjs compare "site=$reports/base-site.json" "site=$reports/head-site.json" || status=1
+          node scripts/npm-advisories.mjs compare "oauth-proxy=$reports/base-oauth-proxy.json" "oauth-proxy=$reports/head-oauth-proxy.json" || status=1
+          node scripts/npm-advisories.mjs compare "renderer=$reports/base-renderer.json" "renderer=$reports/head-renderer.json" || status=1
+          exit $status

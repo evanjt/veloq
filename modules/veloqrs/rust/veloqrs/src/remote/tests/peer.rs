@@ -30,6 +30,10 @@ struct TestGate {
     stamp: AtomicU64,
     /// Binary messages the peer passed on, with the fingerprint each came from.
     frames: Mutex<Vec<(String, Vec<u8>)>>,
+    /// The connections the gate saw come up, by id, in order.
+    opened: Mutex<Vec<u32>>,
+    /// The connections the gate saw end, by id, with the reason each ended for.
+    closed: Mutex<Vec<(u32, Option<DisconnectReason>)>>,
 }
 
 impl TestGate {
@@ -43,6 +47,8 @@ impl TestGate {
             answered: AtomicUsize::new(0),
             stamp: AtomicU64::new(1),
             frames: Mutex::new(Vec::new()),
+            opened: Mutex::new(Vec::new()),
+            closed: Mutex::new(Vec::new()),
         })
     }
 }
@@ -65,7 +71,7 @@ impl Gate for TestGate {
     }
     fn connected(
         &self,
-        _: u32,
+        id: u32,
         _fingerprint: &str,
         _from: Option<SocketAddr>,
         _local: SocketAddr,
@@ -73,9 +79,11 @@ impl Gate for TestGate {
     ) {
         self.connected.fetch_add(1, Ordering::SeqCst);
         self.routes.lock().unwrap().push(route);
+        self.opened.lock().unwrap().push(id);
     }
-    fn disconnected(&self, _: u32, _fingerprint: &str, _reason: Option<DisconnectReason>) {
+    fn disconnected(&self, id: u32, _fingerprint: &str, reason: Option<DisconnectReason>) {
         self.disconnected.fetch_add(1, Ordering::SeqCst);
+        self.closed.lock().unwrap().push((id, reason));
     }
     fn changed(&self) -> Option<u64> {
         Some(self.stamp.load(Ordering::SeqCst))
@@ -446,6 +454,8 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
         answered: AtomicUsize::new(0),
         stamp: AtomicU64::new(1),
         frames: Mutex::new(Vec::new()),
+        opened: Mutex::new(Vec::new()),
+        closed: Mutex::new(Vec::new()),
     });
     let (answer, peer) =
         accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
@@ -792,4 +802,89 @@ fn the_changed_event_carries_the_feed_revision_beside_the_generation() {
     assert_eq!(event["revision"], 12);
     let bare: serde_json::Value = serde_json::from_str(&announcement(7, None)).unwrap();
     assert!(bare.get("revision").is_none());
+}
+
+/// A browser presenting `identity`, pinned on `gate`, with its connection
+/// up and answered once.
+fn connected_tab(gate: &Arc<TestGate>, identity: DtlsCert) -> (Browser, Peer) {
+    let (mut browser, offer) = Browser::with_certificate(identity);
+    gate.pinned
+        .lock()
+        .unwrap()
+        .push(browser.fingerprint.clone());
+    let (answer, peer) =
+        accept(&offer, certificate(), &[loopback()], gate.clone(), None).expect("accepted");
+    browser.take_answer(&answer);
+    let (opened, _) = browser.run(ASK, Duration::from_secs(10));
+    assert!(opened);
+    (browser, peer)
+}
+
+fn wait_for_closed(gate: &TestGate, count: usize) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while gate.closed.lock().unwrap().len() < count && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Scenario: one linked device's browser tabs share its certificate, and the
+/// device brings up one tab more than the cap allows, while another device is
+/// connected too. Expected behaviour: the tab past the cap ends the device's
+/// oldest connection with `Disconnected`, the device keeps the cap's worth of
+/// connections, and the other device's connection is not ended.
+#[test]
+fn a_device_past_the_cap_ends_its_oldest_connection() {
+    let gate = TestGate::pinning(None);
+    let device = certificate();
+    let mut tabs = Vec::new();
+    for _ in 0..MAX_ESTABLISHED {
+        tabs.push(connected_tab(&gate, device.clone()));
+    }
+    let oldest = tabs[0].1.id();
+    let fingerprint = tabs[0].0.fingerprint.clone();
+
+    tabs.push(connected_tab(&gate, device.clone()));
+    wait_for_closed(&gate, 1);
+    assert_eq!(
+        *gate.closed.lock().unwrap(),
+        [(oldest, Some(DisconnectReason::Disconnected))]
+    );
+    assert_eq!(established_for(&fingerprint), MAX_ESTABLISHED);
+
+    let (other, other_peer) = connected_tab(&gate, certificate());
+    assert_eq!(established_for(&other.fingerprint), 1);
+    assert_eq!(gate.closed.lock().unwrap().len(), 1);
+
+    for (_, peer) in tabs {
+        peer.stop(DisconnectReason::Disconnected);
+    }
+    other_peer.stop(DisconnectReason::Disconnected);
+}
+
+/// Scenario: a device connects exactly the cap, a second device connects while
+/// it is there, and the first device connects one more. Expected behaviour:
+/// nothing ends at the cap, the connection past it ends the device's oldest
+/// connection only, and the second device's connection is kept.
+#[test]
+fn admitting_past_the_cap_ends_only_the_oldest_of_that_device() {
+    let entry = |id: u32, fingerprint: &str| Established {
+        id,
+        fingerprint: fingerprint.to_owned(),
+        ending: Ending {
+            stop: Arc::new(AtomicBool::new(false)),
+            reason: Arc::new(Mutex::new(None)),
+            wake: Wake::Socket(SocketAddr::from(([127, 0, 0, 1], 9))),
+        },
+    };
+    let mut held = Vec::new();
+    for id in 1..=MAX_ESTABLISHED as u32 {
+        assert!(admit_into(&mut held, entry(id, "device-a")).is_empty());
+    }
+    assert!(admit_into(&mut held, entry(10, "device-b")).is_empty());
+
+    let ended = admit_into(&mut held, entry(11, "device-a"));
+
+    assert_eq!(ended.len(), 1);
+    let ids: Vec<u32> = held.iter().map(|entry| entry.id).collect();
+    assert_eq!(ids, [2, 3, 4, 10, 11]);
 }

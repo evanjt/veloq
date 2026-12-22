@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
@@ -9,7 +9,9 @@ import { useStrengthStartWatch } from '@/features/recording/hooks/useStrengthWat
 import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
 import type { ActivityType } from '@/types';
-import type { FfiLiveStrengthSession } from 'veloqrs';
+import { fitness, type FfiLiveStrengthSession } from 'veloqrs';
+import { formatLocalDate } from '@/shared/time/localDay';
+import { lineStrengthStart } from '@/features/recording/lib/recordEntry';
 
 import { ManualEntry } from './ManualEntry';
 import type { ManualPrefill } from './ManualEntryForm';
@@ -25,9 +27,11 @@ import { StrengthStart } from './StrengthStart';
 export function StrengthRecorder({
   activityType,
   pairedEventId,
+  lineId,
 }: {
   activityType: ActivityType;
   pairedEventId?: number | undefined;
+  lineId?: string | undefined;
 }) {
   const { t } = useTranslation();
   const live = useLiveStrengthSession();
@@ -47,6 +51,22 @@ export function StrengthRecorder({
     const read = pairedEventId == null ? null : readPlannedWorkout(pairedEventId);
     return read ? { name: read.name, lines: read.lines.map(engineLineText) } : null;
   });
+  // The athlete's own line, read once like the plan: a saved workout or a copied session
+  // starts from its sets. A line of text alone leaves the start screen as it is.
+  const [lineStart] = useState(() => {
+    if (!lineId) return null;
+    const line = fitness
+      .getWeekPlan(formatLocalDate(new Date()))
+      .find((candidate) => candidate.id === lineId);
+    return line ? lineStrengthStart(line) : null;
+  });
+  const lineStarted = useRef(false);
+  useEffect(() => {
+    if (!lineStart || lineStarted.current || live.session) return;
+    lineStarted.current = true;
+    live.start(lineStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The line starts the session once, on arrival.
+  }, []);
   // The manual form, opened from the start screen or in place of a workout with no set done.
   const [manual, setManual] = useState<{ prefill?: ManualPrefill } | null>(null);
   const logManually = (session: FfiLiveStrengthSession, finishedAt: number) => {
@@ -66,6 +86,7 @@ export function StrengthRecorder({
           finishedAt={live.session.endedAt}
           activityType={activityType}
           pairedEventId={pairedEventId}
+          lineId={lineId}
           onBack={() => live.edit({ kind: 'Resume' })}
         />
       </>
@@ -78,6 +99,7 @@ export function StrengthRecorder({
         <ManualEntry
           activityType={activityType}
           pairedEventId={pairedEventId}
+          lineId={lineId}
           prefill={manual.prefill}
           unsaved={manual.prefill != null}
         />

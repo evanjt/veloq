@@ -21,7 +21,7 @@ import {
   typography,
 } from '@/theme';
 
-import { composeAccessibilityLabel, Divider, progressValue, Row, Txt } from '@/shared/ui';
+import { composeAccessibilityLabel, Divider, progressValue, Row, SwitchRow, Txt } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 
 interface StackPart {
@@ -363,6 +363,8 @@ export function StorageStatsPanel({
   ).replace(/(\d) (?=[A-Za-z]+$)/, '$1\u00a0');
   const budgetMb = useTileCacheSettings((state) => state.budgetMb);
   const setBudgetMb = useTileCacheSettings((state) => state.setBudgetMb);
+  const keepAreas = useTileCacheSettings((state) => state.keepAreas);
+  const setKeepAreas = useTileCacheSettings((state) => state.setKeepAreas);
 
   const openSheet = useSheetOpener();
   const chooseBudget = useCallback(async () => {
@@ -460,6 +462,13 @@ export function StorageStatsPanel({
           </Txt>
         </View>
       </View>
+      <SwitchRow
+        testID="settings-tile-cache-keep-areas"
+        title={t('settings.tileCacheKeepAreas')}
+        description={t('settings.tileCacheKeepAreasHint')}
+        value={keepAreas}
+        onValueChange={(on) => void setKeepAreas(on)}
+      />
 
       {/* Storage breakdown bar */}
       <StorageBreakdownBar

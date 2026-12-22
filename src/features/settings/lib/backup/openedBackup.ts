@@ -9,7 +9,8 @@
  * `file:` URL to the copy iOS made in the app's `Inbox`, one opened on Android
  * as a `content:` or `file:` URI, and a share as the scheme's `expo-sharing`
  * link, which names nothing and leaves the file with expo-sharing: on iOS the
- * share extension's copy in the App Group, on Android the sharing app's URI.
+ * share extension's copy in the App Group, on Android the copy expo-sharing
+ * made in the cache's share folder.
  * Each is read through the import picker's own path, and a copy made for the
  * app is deleted once it is read.
  *
@@ -30,7 +31,7 @@ import { appGroupPath } from '@/shared/native/appGroup';
 import { debug } from '@/shared/debug/debug';
 import { FfiImportHalt_Tags, FfiImportPhase } from 'veloqrs';
 import { readImportProgress, scanCollection } from '@/shared/native/collectionImport';
-import { restoreCopyUri } from '@/shared/storage/cacheFiles';
+import { restoreCopyUri, SHARED_INTO_DIR } from '@/shared/storage/cacheFiles';
 import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from '../autobackup/autoBackup';
 import { importWaitsForSignIn } from './backup';
@@ -209,18 +210,34 @@ async function drainActivityQueue(t: TFunction): Promise<boolean> {
 const SHARED_INTO_FOLDER = 'shared-into';
 
 /**
+ * A file URI as the path it names, so `file:/x`, which the Android share copy
+ * comes back as, and `file:///x`, which the directories are, compare alike.
+ */
+const pathOf = (uri: string): string => uri.replace(/^file:\/+/, '/');
+
+/**
  * What to delete once a handed-over file is read: iOS's `Inbox` copy of an
- * opened file, or the share extension's folder holding its copy. Null for a
- * file the app was only lent, a content URI or a file of the athlete's.
+ * opened file, the share extension's folder holding its copy, or the folder
+ * the Android share made for its copy. Null for a file the app was only lent,
+ * a content URI or a file of the athlete's.
  */
 function handedOverCopy(uri: string): string | null {
   const docs = FileSystem.documentDirectory;
   if (docs !== null && uri.startsWith(`${docs}Inbox/`)) return uri;
   const group = appGroupPath();
-  if (!group) return null;
-  const shared = `file://${encodeURI(group)}${SHARED_INTO_FOLDER}/`;
-  const folder = /^([^/]+)\/[^/]+$/.exec(uri.startsWith(shared) ? uri.slice(shared.length) : '');
-  return folder ? `${shared}${folder[1]}/` : null;
+  if (group) {
+    const shared = `file://${encodeURI(group)}${SHARED_INTO_FOLDER}/`;
+    const folder = /^([^/]+)\/[^/]+$/.exec(uri.startsWith(shared) ? uri.slice(shared.length) : '');
+    if (folder) return `${shared}${folder[1]}/`;
+  }
+  const cache = FileSystem.cacheDirectory;
+  if (!cache) return null;
+  const sharedCache = `${pathOf(cache)}${SHARED_INTO_DIR}`;
+  const path = pathOf(uri);
+  if (!path.startsWith(sharedCache)) return null;
+  // A folder name of one word, so a `..` or a nested name never reaches the cache root.
+  const folder = /^([0-9A-Za-z-]+)\/[^/]+$/.exec(path.slice(sharedCache.length));
+  return folder ? `${cache}${SHARED_INTO_DIR}${folder[1]}/` : null;
 }
 
 type Source = { uri: string; name: string | null };

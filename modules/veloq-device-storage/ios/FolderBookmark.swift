@@ -110,16 +110,26 @@ private func coordinated(_ url: URL, writing: Bool, _ body: (URL) throws -> Void
 
 /// Copy a file into the folder under `name`. An existing file of that name is
 /// left alone and the copy fails, unless `replace` is set: a pack object is
-/// rewritten under one name, so it is removed inside the same coordinated write
-/// and the copy follows. A copy that fails part way takes its own partial file
-/// with it.
+/// rewritten under one name, so the copy is made under a hidden staged name and
+/// swapped in once whole, and the earlier copy stays readable until then. A copy
+/// that fails part way takes its own partial file with it.
 func copyIntoFolder(_ folder: URL, from source: String, name: String, replace: Bool = false) throws {
   let target = folder.appendingPathComponent(name, isDirectory: false)
   try coordinated(target, writing: true) { url in
-    do {
-      if replace && FileManager.default.fileExists(atPath: url.path) {
-        try FileManager.default.removeItem(at: url)
+    let exists = FileManager.default.fileExists(atPath: url.path)
+    if replace && exists {
+      let staged = url.deletingLastPathComponent().appendingPathComponent(".\(name).part")
+      try? FileManager.default.removeItem(at: staged)
+      do {
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: staged)
+        _ = try FileManager.default.replaceItemAt(url, withItemAt: staged)
+      } catch {
+        try? FileManager.default.removeItem(at: staged)
+        throw error
       }
+      return
+    }
+    do {
       try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: url)
     } catch {
       if (error as NSError).code != NSFileWriteFileExistsError {

@@ -18,7 +18,16 @@ const SPAN_PRESETS: Record<string, PresetId> = {
   '1y': 'last12Months',
 };
 
-export type PlannedEvent = Methods['insights.plannedEvents']['result']['events'][number];
+type ReadEvent = Methods['insights.plannedEvents']['result']['events'][number];
+/** A source's planned event, which carries the numeric id the calendar's address names. */
+export type PlannedEvent = ReadEvent & { id: number };
+
+/** The source's events among those read; the athlete's own lines are left out here. */
+export function sourceEvents(events: readonly ReadEvent[]): PlannedEvent[] {
+  return events.filter(
+    (event): event is PlannedEvent => event.owner === 'source' && event.id !== null
+  );
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

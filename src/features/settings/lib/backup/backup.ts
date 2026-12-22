@@ -11,6 +11,7 @@ import { shareExistingFile, type ShareAnchor } from '@/shared/native/shareFile';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { sweepBackupFiles } from './backupCache';
+import { requestRidePackStop } from '@/features/settings/lib/autobackup/ridePacks';
 import {
   readBackupSeal,
   RecoveryKeyNotSavedError,
@@ -55,6 +56,7 @@ import {
   MIRRORED_PREFERENCE_KEYS,
 } from '@/shared/storage/settingsRegistry';
 import { plainPath } from '@/shared/native/plainPath';
+import { requestDeviceApproval } from '../deviceApproval';
 
 const log = debug.create('Backup');
 
@@ -88,7 +90,7 @@ export function unreadableOriginalsOfLastExport(): readonly UnreadableOriginal[]
   return unreadableOfLastExport;
 }
 
-export type RecordExportOutcome = 'complete' | 'still-running' | 'nothing-pending';
+export type RecordExportOutcome = 'complete' | 'still-running' | 'nothing-pending' | 'not-approved';
 
 /**
  * Write the library archive in `form`, once the slot is free, and return the
@@ -125,6 +127,11 @@ export async function exportRecordBackup(
   anchor?: ShareAnchor
 ): Promise<RecordExportOutcome> {
   if (pendingExport) return resumePendingRecordExport(anchor);
+  // The decrypted form is the whole library in the clear, so it asks the phone's lock first. The
+  // encrypted form stays open, and a file already written is offered above without asking again.
+  if (form === 'decrypted' && (await requestDeviceApproval('decryptedExport')) === null) {
+    return 'not-approved';
+  }
   const engine = getEngine();
   if (!engine) throw new Error('Engine not initialised');
 
@@ -172,14 +179,18 @@ export async function exportRecordBackup(
 /**
  * Ask the running record backup to stop, whichever of Export Backup or Back Up
  * Now started it. Rust leaves the destination as it was and rejects the run
- * with `Cancelled`. Answers whether a backup was still running to stop.
+ * with `Cancelled`. A month upload in hand ends after its current month, the rest staying owed.
+ * Answers whether a backup was still running to stop.
  */
 export function cancelRecordBackup(): boolean {
+  // The month and wellness uploads are JavaScript's loop, which the engine has no run for. The
+  // flag stops it after the object in hand and what is unsent stays owed.
+  const stoppedUploads = requestRidePackStop();
   const engine = getEngine();
   // One backup runs at a time, so the engine names it without a screen read.
   const run = settings.getRunningBackupRun();
-  if (!engine || run === undefined) return false;
-  return engine.cancelRun(run);
+  if (!engine || run === undefined) return stoppedUploads;
+  return engine.cancelRun(run) || stoppedUploads;
 }
 
 /** Whether a lapsed export still owes its file. */
@@ -295,6 +306,8 @@ export interface RestoreCheck {
   names: number;
   settings: number;
   decisions: number;
+  /** Whether the file is the sealed container, which its secret opened. */
+  sealed: boolean;
 }
 
 function restoreCheck(check: Awaited<ReturnType<RecordEngine['checkRecordZip']>>): RestoreCheck {
@@ -314,14 +327,15 @@ async function openRecordFile<T>(
   openers: {
     withPlatformKey: (key: ArrayBuffer) => Promise<T>;
     withSecret: (secret: ArrayBuffer | undefined) => Promise<T>;
-  }
+  },
+  silent = false
 ): Promise<T> {
   const keyId = await engine.sealedKeyId(path);
   return openSealedRecord(
     keyId,
     {
       platformKey: { open: (id, openers) => platformKey.openSealedBackup(id, openers) },
-      recovery: backupKey,
+      recovery: silent ? { openWithRecoveryKey: backupKey.openWithHeldRecoveryKey } : backupKey,
     },
     {
       plain: () => openers.withSecret(undefined),
@@ -411,11 +425,12 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
 
 /**
  * Import a picked backup through the engine's archive import: a record restores through the
- * versioned restore path, and an exported library brings its rides back with it.
+ * versioned restore path, and an exported library brings its rides back with it. `silent` never
+ * asks for a recovery key: a sealed record no held key opens is refused as `recoveryKeyNeeded`.
  */
 export async function restoreRecordBackup(
   fileUri: string,
-  { newest = false }: RestoreAge = {}
+  { newest = false, silent = false }: RestoreAge & { silent?: boolean } = {}
 ): Promise<RecordRestoreOutcome> {
   const engine = openEngineForImport();
   const info = await FileSystem.getInfoAsync(fileUri);
@@ -425,10 +440,15 @@ export async function restoreRecordBackup(
   try {
     await FileSystem.copyAsync({ from: fileUri, to: copyUri });
     const path = plainPath(copyUri);
-    const imported = await openRecordFile(engine, path, {
-      withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
-      withSecret: (secret) => engine.importArchive(path, secret),
-    });
+    const imported = await openRecordFile(
+      engine,
+      path,
+      {
+        withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
+        withSecret: (secret) => engine.importArchive(path, secret),
+      },
+      silent
+    );
     // A zip of recordings is the file import's, which the engine has started on it. This path
     // restores a record, so it answers that the file is not one.
     if (!imported.record) throw new RestoreRefusedError('failed');

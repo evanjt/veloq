@@ -2,6 +2,7 @@ import { codeChallengeFor, verifierMatches } from '../../../oauth-proxy/src/pkce
 import * as secrets from '../../../oauth-proxy/src/secrets';
 import { secretsMatch } from '../../../oauth-proxy/src/secrets';
 import { stateKey, dedupeKey } from '../../../oauth-proxy/src/keys';
+import { oauthRecordsStub } from '../__shared__/oauthRecordsStub';
 
 const worker = require('../../../oauth-proxy/src/worker').default as {
   fetch: (request: Request, env: unknown) => Promise<Response>;
@@ -54,8 +55,10 @@ function makeEnv() {
     INTERVALS_CLIENT_SECRET: 'client-secret',
     WEBHOOK_SECRET: 'webhook-secret-value',
     OAUTH_STATES: memoryKv(),
+    OAUTH_RECORDS: oauthRecordsStub(),
     DEVICE_TOKENS: memoryKv(),
     STATE_LIMIT: windowLimiter(10),
+    CALLBACK_LIMIT: windowLimiter(10),
     TOKEN_LIMIT: windowLimiter(10),
     REGISTER_LIMIT: windowLimiter(10),
     UNREGISTER_LIMIT: windowLimiter(10),
@@ -158,7 +161,7 @@ describe('oauthProxyFlow', () => {
       await callback(env);
 
       expect(global.fetch).not.toHaveBeenCalled();
-      const held = [...env.OAUTH_STATES.entries.values()].join(' ');
+      const held = [...env.OAUTH_RECORDS.entries.values()].join(' ');
       expect(held).not.toContain(TOKEN.access_token);
       expect(held).not.toContain(TOKEN.athlete.name);
       expect(held).toContain('ic-code');
@@ -281,6 +284,64 @@ describe('oauthProxyFlow', () => {
     });
   });
 
+  describe('what a state registration may carry', () => {
+    // Scenario: a client registers a state and a challenge of any size, and the
+    // worker stores what it was sent under its own key.
+    //
+    // Expected behaviour: a challenge that no verifier can match and a state
+    // outside the shape the app sends are refused before any write, while the
+    // shapes the app does send still complete a sign-in.
+
+    it('refuses a code challenge of a megabyte with no write', async () => {
+      const env = makeEnv();
+
+      const response = await worker.fetch(
+        post('/oauth/state', { state: STATE, code_challenge: 'c'.repeat(1_048_576) }),
+        env
+      );
+
+      expect(response.status).toBe(400);
+      expect(env.OAUTH_RECORDS.object.put).not.toHaveBeenCalled();
+    });
+
+    vaultIt('refuses a state longer than 128 characters with no write', async () => {
+      const env = makeEnv();
+
+      const response = await worker.fetch(post('/oauth/state', { state: 's'.repeat(129) }), env);
+
+      expect(response.status).toBe(400);
+      expect(env.OAUTH_RECORDS.object.put).not.toHaveBeenCalled();
+    });
+
+    it('completes a sign-in with a 64-character hex state and a 43-character challenge', async () => {
+      const env = makeEnv();
+      const hexState = 'a1b2c3d4e5f60718'.repeat(4);
+      const challenge = await codeChallengeFor(VERIFIER);
+      expect(challenge).toHaveLength(43);
+
+      await registerState(env, hexState, challenge);
+      const params = await callback(env, hexState);
+      const response = await redeem(env, params.get('code')!, VERIFIER);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        success: true,
+        access_token: TOKEN.access_token,
+      });
+    });
+
+    it('gives a build with no challenge the older redirect for a 64-character hex state', async () => {
+      const env = makeEnv();
+      const hexState = 'a1b2c3d4e5f60718'.repeat(4);
+      await registerState(env, hexState);
+
+      const params = await callback(env, hexState);
+
+      expect(params.get('access_token')).toBe(TOKEN.access_token);
+      expect(params.has('code')).toBe(false);
+    });
+  });
+
   describe('the rate limit', () => {
     const failingLimiter = () => ({
       limit: jest.fn(async (_options: { key: string }): Promise<{ success: boolean }> => {
@@ -312,7 +373,7 @@ describe('oauthProxyFlow', () => {
       const response = await worker.fetch(post('/oauth/state', { state: STATE }), env);
 
       expect(response.status).toBe(200);
-      expect(env.OAUTH_STATES.entries.get(`state:${STATE}`)).toBe('valid');
+      expect(env.OAUTH_RECORDS.entries.get(`state:${STATE}`)).toBe('valid');
     });
 
     it('refuses a state the limiter rejects, with no counter read or write', async () => {
@@ -346,19 +407,117 @@ describe('oauthProxyFlow', () => {
     });
   });
 
+  describe('sign-in records and the key-value write allowance', () => {
+    /** A namespace whose writes and deletes fail once `allowance` have been counted. */
+    function exhaustibleKv(allowance: number) {
+      const kv = memoryKv();
+      let spent = 0;
+      const spend = () => {
+        if (spent >= allowance) throw new Error('KV limit exceeded for the day.');
+        spent += 1;
+      };
+      const put = kv.put.getMockImplementation()!;
+      const del = kv.delete.getMockImplementation()!;
+      kv.put.mockImplementation(async (key: string, value: string) => {
+        spend();
+        return put(key, value);
+      });
+      kv.delete.mockImplementation(async (key: string) => {
+        spend();
+        return del(key);
+      });
+      return kv;
+    }
+
+    async function junkSignIn(env: ReturnType<typeof makeEnv>, n: number) {
+      const state = `junk-${n}-`.padEnd(40, 'j');
+      await registerState(env, state, 'c'.repeat(43));
+      await callback(env, state);
+    }
+
+    it('lets a sign-in finish after a thousand junk sign-ins, touching no key-value write', async () => {
+      const env = makeEnv();
+      env.OAUTH_STATES = exhaustibleKv(1000);
+      env.STATE_LIMIT = windowLimiter(Infinity);
+      env.CALLBACK_LIMIT = windowLimiter(Infinity);
+      for (let n = 0; n < 1000; n++) await junkSignIn(env, n);
+
+      const code = await signedInCode(env);
+      const response = await redeem(env, code, VERIFIER);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ access_token: TOKEN.access_token });
+      expect(env.OAUTH_STATES.put).not.toHaveBeenCalled();
+      expect(env.OAUTH_STATES.delete).not.toHaveBeenCalled();
+    });
+
+    it('redeems a record an earlier deploy wrote to the key-value namespace', async () => {
+      const env = makeEnv();
+      env.OAUTH_STATES.entries.set(
+        'exchange:old-code',
+        JSON.stringify({ challenge: await codeChallengeFor(VERIFIER), code: 'ic-code' })
+      );
+      env.OAUTH_STATES.entries.set(`state:${STATE}`, 'valid');
+
+      expect((await redeem(env, 'old-code', VERIFIER)).status).toBe(200);
+      expect((await redeem(env, 'old-code', VERIFIER)).status).toBe(400);
+      expect((await callback(env)).get('access_token')).toBe(TOKEN.access_token);
+    });
+
+    it('refuses the eleventh callback in a window from one address', async () => {
+      const env = makeEnv();
+      env.STATE_LIMIT = windowLimiter(Infinity);
+      for (let n = 0; n < 10; n++) await junkSignIn(env, n);
+
+      const response = await worker.fetch(
+        new Request(`${BASE}/oauth/callback?code=c&state=${STATE}`),
+        env
+      );
+
+      expect(response.status).toBe(429);
+    });
+
+    it('refuses a state or challenge past its length cap', async () => {
+      const env = makeEnv();
+
+      const longState = await worker.fetch(post('/oauth/state', { state: 's'.repeat(257) }), env);
+      const longChallenge = await worker.fetch(
+        post('/oauth/state', { state: STATE, code_challenge: 'c'.repeat(129) }),
+        env
+      );
+
+      expect(longState.status).toBe(400);
+      expect(longChallenge.status).toBe(400);
+      expect(env.OAUTH_RECORDS.entries.size).toBe(0);
+    });
+  });
+
   describe('the keys one namespace holds', () => {
     it('gives every key a prefix naming its kind, whatever state the client chooses', async () => {
       const env = makeEnv();
-      const hostile = ['dedup:i1:ACTIVITY_UPLOADED:9', 'exchange:xyz'].map(
+      const hostile = ['dedup.i1.ACTIVITY-UPLOADED.9', 'exchange.xyz'].map(
         (prefix) => `${prefix}${'z'.repeat(32)}`
       );
 
       for (const state of hostile) await registerState(env, state);
 
-      const keys = [...env.OAUTH_STATES.entries.keys()];
+      const keys = [...env.OAUTH_RECORDS.entries.keys()];
       expect(keys).toHaveLength(hostile.length);
       for (const key of keys) expect(key).toMatch(/^state:/);
-      for (const state of hostile) expect(env.OAUTH_STATES.entries.has(state)).toBe(false);
+      for (const state of hostile) expect(env.OAUTH_RECORDS.entries.has(state)).toBe(false);
+    });
+
+    it('refuses a state carrying a key separator, with no write', async () => {
+      const env = makeEnv();
+      const separated = ['dedup:i1:ACTIVITY_UPLOADED:9', 'exchange:xyz'].map(
+        (prefix) => `${prefix}${'z'.repeat(32)}`
+      );
+
+      for (const state of separated) {
+        const response = await worker.fetch(post('/oauth/state', { state }), env);
+        expect(response.status).toBe(400);
+      }
+      expect(env.OAUTH_RECORDS.object.put).not.toHaveBeenCalled();
     });
 
     it('cannot be used to read a parked exchange as a state', async () => {

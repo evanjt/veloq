@@ -10,6 +10,7 @@ use super::{
 use crate::{
     ByteReader, DICT_SIZE_MIN,
     filter::{FilterConfig, StreamFilter},
+    is_out_of_memory,
     lzma_reader::{InputEnd, Limits, LzmaCore, RC_INIT_SIZE},
     stream::{Action, Status, StreamResult},
 };
@@ -181,6 +182,9 @@ impl<R: Read> Lzma2Reader<R> {
             return Err(error_invalid_input("corrupted input data (LZMA2:0)"));
         }
         if control >= 0x80 {
+            if control < 0xC0 && self.need_props {
+                return Err(error_invalid_input("corrupted input data (LZMA2:1)"));
+            }
             self.is_lzma_chunk = true;
             self.uncompressed_size = ((control & 0x1F) as usize) << 16;
             self.uncompressed_size += self.inner.read_u16_be()? as usize + 1;
@@ -190,8 +194,6 @@ impl<R: Read> Lzma2Reader<R> {
                 // Reset props and state (by re-creating it)
                 self.need_props = false;
                 self.decode_props()?;
-            } else if self.need_props {
-                return Err(error_invalid_input("corrupted input data (LZMA2:1)"));
             } else if control >= 0xA0 {
                 // Reset state
                 if let Some(l) = self.lzma.as_mut() {
@@ -305,7 +307,8 @@ pub struct Lzma2Stream {
     mem_limit_kb: u32,
     /// What the dictionary this stream was built for needs, in KiB.
     mem_need_kb: u32,
-    /// Set once `process()` has returned an error. A failed stream stays failed.
+    /// Set once `process()` has returned an error other than a memory limit
+    /// error. A failed stream stays failed.
     failed: bool,
     total_in: u64,
     total_out: u64,
@@ -393,6 +396,32 @@ impl Lzma2Stream {
         self.total_out
     }
 
+    /// Memory the decoder needs, in KiB.
+    ///
+    /// This is the figure checked against the limit given to
+    /// [`new_mem_limit()`]. It follows from the dictionary size, so it is
+    /// known from construction.
+    ///
+    /// [`new_mem_limit()`]: Lzma2Stream::new_mem_limit
+    pub fn memory_usage(&self) -> Option<u32> {
+        Some(self.mem_need_kb)
+    }
+
+    /// The memory usage limit in KiB. `u32::MAX` means no limit.
+    pub fn mem_limit(&self) -> u32 {
+        self.mem_limit_kb
+    }
+
+    /// Changes the memory usage limit. `u32::MAX` means no limit.
+    ///
+    /// A limit error from [`process()`] does not fail the stream. Raising the
+    /// limit and calling [`process()`] again continues where it stopped.
+    ///
+    /// [`process()`]: Lzma2Stream::process
+    pub fn set_mem_limit(&mut self, mem_limit_kb: u32) {
+        self.mem_limit_kb = mem_limit_kb;
+    }
+
     /// Returns true if the LZMA2 stream has been fully decoded.
     pub fn is_finished(&self) -> bool {
         matches!(self.state, Lzma2State::Finished)
@@ -415,8 +444,8 @@ impl Lzma2Stream {
         }
 
         let result = self.process_inner(input, output, action);
-        if result.is_err() {
-            self.failed = true;
+        if let Err(error) = &result {
+            self.failed = !is_out_of_memory(error);
         }
         result
     }
@@ -654,10 +683,14 @@ impl Lzma2Stream {
                         ..
                     } = self;
                     match lzma.as_mut() {
-                        Some(lzma) => core.feed(lz, lzma, &[], limits, InputEnd::Caller)?.1,
+                        Some(lzma) => core.feed(lz, lzma, &[], limits, InputEnd::Caller).1?,
                         None => 0,
                     }
                 };
+
+                if self.limits.end_reached {
+                    return self.finish_chunk();
+                }
 
                 if produced > 0 {
                     self.state = Lzma2State::DrainCompressed;
@@ -710,38 +743,49 @@ impl Lzma2Stream {
             let lzma = lzma
                 .as_mut()
                 .ok_or_else(|| error_invalid_input("corrupted input data (LZMA2:1)"))?;
-            core.feed(lz, lzma, available, limits, input_end)?
+            core.feed(lz, lzma, available, limits, input_end)
         };
 
         *in_pos += consumed;
         self.total_in += consumed as u64;
+        let produced = produced?;
 
         if consumed == 0 && produced == 0 && !self.limits.end_reached {
             *stalled = true;
         }
 
         if self.limits.end_reached {
-            // The chunk produced everything it declared, so its compressed size
-            // must be used up and the range coder must have ended on zero.
-            //
-            // A used up budget is not enough on its own: the budget counts bytes
-            // taken in, and the last few of those may still be sitting in the
-            // carry unread. The buffered decoder compared the range coder's read
-            // position against the chunk length, so it rejected a chunk that
-            // declared more bytes than any symbol reached. Checking the carry is
-            // empty is how that is said here.
-            if self.limits.compressed_left != Some(0)
-                || !self.core.unused_input().is_empty()
-                || !self.core.rc_finished()
-                || self.lz.has_pending()
-            {
-                return Err(error_invalid_input("rc not finished or lz has pending"));
-            }
-            self.state = Lzma2State::DrainOutput;
-        } else {
-            self.state = Lzma2State::DrainCompressed;
+            return self.finish_chunk();
         }
 
+        self.state = Lzma2State::DrainCompressed;
+        Ok(None)
+    }
+
+    /// The chunk produced everything it declared, so its compressed size must
+    /// be used up and the range coder must have ended on zero.
+    ///
+    /// A used up budget is not enough on its own: the budget counts bytes
+    /// taken in, and the last few of those may still be sitting in the carry
+    /// unread. The buffered decoder compared the range coder's read position
+    /// against the chunk length, so it rejected a chunk that declared more
+    /// bytes than any symbol reached. Checking the carry is empty is how that
+    /// is said here.
+    fn finish_chunk(&mut self) -> crate::Result<Option<StreamResult>> {
+        // The byte the range coder still wants is the next byte of input, so
+        // when the budget holds exactly that byte the stream was cut short.
+        if self.limits.compressed_left == Some(1) && self.core.rc_wants_byte() {
+            return Err(error_eof("unexpected end of LZMA2 stream"));
+        }
+        if self.limits.compressed_left != Some(0)
+            || !self.core.unused_input().is_empty()
+            || !self.core.rc_finished()
+            || self.core.rc_wants_byte()
+            || self.lz.has_pending()
+        {
+            return Err(error_invalid_input("rc not finished or lz has pending"));
+        }
+        self.state = Lzma2State::DrainOutput;
         Ok(None)
     }
 
@@ -881,6 +925,16 @@ impl Lzma2Stream {
     }
 
     fn process_compressed_chunk_header(&mut self, control: u8) -> crate::Result<()> {
+        // The control byte alone says whether the chunk may follow what came
+        // before it, so a chunk that may not is rejected before the rest of its
+        // header is waited for.
+        if control < 0xE0 && self.need_dict_reset {
+            return Err(error_invalid_input("corrupted input data (LZMA2:0)"));
+        }
+        if control < 0xC0 && self.need_props {
+            return Err(error_invalid_input("corrupted input data (LZMA2:1)"));
+        }
+
         let needed = if control >= 0xC0 { 6 } else { 5 };
         if self.accum.len() < needed {
             self.accum_needed = needed;
@@ -891,8 +945,6 @@ impl Lzma2Stream {
             self.need_props = true;
             self.need_dict_reset = false;
             self.lz.reset();
-        } else if self.need_dict_reset {
-            return Err(error_invalid_input("corrupted input data (LZMA2:0)"));
         }
 
         let mut uncompressed_size = ((control & 0x1F) as usize) << 16;
@@ -903,8 +955,6 @@ impl Lzma2Stream {
         if control >= 0xC0 {
             self.need_props = false;
             self.lzma = Some(decode_lzma2_props(self.accum[5])?);
-        } else if self.need_props {
-            return Err(error_invalid_input("corrupted input data (LZMA2:1)"));
         } else if control >= 0xA0 {
             if let Some(l) = self.lzma.as_mut() {
                 l.reset();
@@ -941,6 +991,10 @@ impl Lzma2Stream {
     }
 
     fn process_uncompressed_chunk_header(&mut self, control: u8) -> crate::Result<()> {
+        if control != 0x01 && self.need_dict_reset {
+            return Err(error_invalid_input("corrupted input data (LZMA2:0)"));
+        }
+
         if self.accum.len() < 3 {
             self.accum_needed = 3;
             return Ok(());
@@ -950,8 +1004,6 @@ impl Lzma2Stream {
             self.need_props = true;
             self.need_dict_reset = false;
             self.lz.reset();
-        } else if self.need_dict_reset {
-            return Err(error_invalid_input("corrupted input data (LZMA2:0)"));
         }
 
         let uncompressed_size = u16::from_be_bytes([self.accum[1], self.accum[2]]) as usize + 1;

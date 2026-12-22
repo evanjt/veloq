@@ -77,11 +77,20 @@ fn main() -> ExitCode {
                 "{} rides written to {}{}",
                 report.rides_written,
                 out.display(),
-                match (report.record_written, report.activity_written) {
-                    (true, true) => ", with record.json and activity.json",
-                    (true, false) => ", with record.json",
-                    (false, true) => ", with activity.json",
-                    (false, false) => "",
+                {
+                    let files: Vec<&str> = [
+                        (report.record_written, "record.json"),
+                        (report.activity_written, "activity.json"),
+                        (report.wellness_written, "wellness.json"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(written, name)| written.then_some(name))
+                    .collect();
+                    if files.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", with {}", files.join(", "))
+                    }
                 }
             );
             if !report.rides_without_fit.is_empty() {

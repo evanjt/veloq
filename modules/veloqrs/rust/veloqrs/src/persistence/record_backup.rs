@@ -687,6 +687,9 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("activity_labels", "1 = 1 ORDER BY added_at, rowid"),
     // In the athlete's order, which a restore places them in.
     ("saved_views", "1 = 1 ORDER BY position, id"),
+    // Each week's lines in the order they were added, which a restore keeps.
+    // After the strength tables, so a saved workout a line names is in place.
+    ("week_plan_lines", "1 = 1 ORDER BY week_start, position, id"),
     // A restore places the source and its account, not where its pull stands.
     ("library_sources", "1 = 1"),
     ("athlete_thresholds", "1 = 1"),
@@ -735,6 +738,11 @@ pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
         "saved_views",
         "position",
         "renumbered from 0 in the athlete's order, which a restore keeps",
+    ),
+    (
+        "week_plan_lines",
+        "position",
+        "placed after the lines the library holds in that week, in the backup's order",
     ),
     (
         "settings",
@@ -859,6 +867,19 @@ const DEVICE_SETTINGS: &[&str] = &[
     // The Garmin connector's choices belong to this device with its key.
     "veloq-garmin-feed",
     "veloq-garmin-upload",
+    // The addresses this phone meets its computers at, and the switch for
+    // direct connections, describe this phone's network. A file that placed
+    // them would move every link without its own relay to another server.
+    "link-relay",
+    "link-stun",
+    "link-helper-server",
+    "link_direct",
+    // Developer and per-install choices the repository declares device-only.
+    "veloq-debug-mode",
+    "veloq-section-row-style",
+    "veloq-garmin-offer-declined-at",
+    // Reading wellness from the phone's health store is granted per install.
+    "apple_health.wellness_enabled",
 ];
 
 /// Whether a settings row under `key` belongs in a record backup. The writer
@@ -1339,6 +1360,27 @@ mod tests {
         assert!(super::row_meets(&db, &recorded, "kind != 'saved'"));
         assert!(!super::row_meets(&db, &row(serde_json::json!({})), "1 = 1"));
         assert!(!super::row_meets(&db, &saved, "missing = 1"));
+    }
+
+    /// Scenario: a record, written by another phone or crafted, names the
+    /// relay, the STUN server and the direct-link switch.
+    /// Expected behaviour: none of them is carried or placed, so this phone
+    /// keeps meeting its computers at the addresses it was set to.
+    #[test]
+    fn this_phones_link_settings_never_travel() {
+        for key in [
+            "link-relay",
+            "link-stun",
+            "link-helper-server",
+            "link_direct",
+            "veloq-debug-mode",
+            "veloq-garmin-offer-declined-at",
+            "veloq-section-row-style",
+            "apple_health.wellness_enabled",
+        ] {
+            assert!(!super::is_record_setting(key), "{key} travelled");
+        }
+        assert!(super::is_record_setting("veloq-experimental"));
     }
 
     /// Expected behaviour: the Garmin connector's choices stay on the device

@@ -306,7 +306,7 @@
           "plugin:react-native-health-connect"
         ],
         "reason": "athletesOwnAccount",
-        "note": "Rides and the other values read from Health Connect stay on the phone. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. Android only: the iPhone build reads no Health Connect data."
+        "note": "Rides and the other values read from Health Connect stay on the phone, except where the athlete sends them. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. A browser or computer the athlete links receives them directly from the phone, end to end, and reaches no server of ours. An export the athlete starts carries the rides. Android only: the iPhone build reads no Health Connect data."
       }
     ]
   },
@@ -478,7 +478,7 @@
           "plugin:react-native-health-connect"
         ],
         "reason": "athletesOwnAccount",
-        "note": "Rides and the other values read from Health Connect stay on the phone. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. Android only: the iPhone build reads no Health Connect data."
+        "note": "Rides and the other values read from Health Connect stay on the phone, except where the athlete sends them. When the athlete turns on a backup that holds them, the sealed copy goes to storage the athlete chose, in the athlete's own account or folder, and reaches no server of ours. A browser or computer the athlete links receives them directly from the phone, end to end, and reaches no server of ours. An export the athlete starts carries the rides. Android only: the iPhone build reads no Health Connect data."
       }
     ]
   }

@@ -642,3 +642,105 @@ describe('check-name-lists', () => {
     expect(run(root, 'no such pair').status).toBe(2);
   });
 });
+
+const SEALED_GUARD = join(ROOT, 'scripts/check-sealed-releases.mjs');
+const SEALED_MOD = 'modules/veloqrs/rust/veloqrs/tests/migration_support/mod.rs';
+
+interface SealedTree {
+  version: string;
+  /** Release rows in RELEASES, by name. */
+  releases: string[];
+  /** Release rows in SEALED_RELEASES, by name. Each one's archive is written unless listed in `missing`. */
+  sealed: string[];
+  missing?: string[];
+}
+
+function sealedTree({ version, releases, sealed, missing = [] }: SealedTree): string {
+  const root = mkdtempSync(join(tmpdir(), 'sealed-releases-'));
+  dirs.push(root);
+  const rel = releases
+    .map(
+      (name) =>
+        `    Release {\n        name: "${name}",\n        user_version: 81,\n        last_migration: "m.sql",\n        library: None,\n    },\n`
+    )
+    .join('');
+  const sealedRows = sealed
+    .map(
+      (name) =>
+        `    SealedRelease {\n        name: "${name}",\n        archive: include_bytes!("../fixtures/sealed/releases/${name}.sealed"),\n        activity: None,\n    },\n`
+    )
+    .join('');
+  put(root, 'package.json', JSON.stringify({ version }));
+  put(
+    root,
+    SEALED_MOD,
+    `pub const RELEASES: &[Release] = &[\n${rel}];\n\npub const SEALED_RELEASES: &[SealedRelease] = &[\n${sealedRows}];\n`
+  );
+  for (const name of sealed) {
+    if (missing.includes(name)) continue;
+    put(root, `modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/releases/${name}.sealed`, 'x');
+  }
+  return root;
+}
+
+function sealedGuardIn(root: string): { status: number; output: string } {
+  const r = spawnSync('node', [SEALED_GUARD, '--root', root], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
+  return { status: r.status ?? -1, output: `${r.stdout}${r.stderr}` };
+}
+
+/**
+ * A release from 0.5.0 on ships the sealed container, so once a build is past 0.5.0 its archive
+ * must be in SEALED_RELEASES, where the later-version restore test opens it.
+ */
+describe('check-sealed-releases', () => {
+  it('passes at 0.5.0 while no sealed release has shipped', () => {
+    expect(
+      sealedGuardIn(sealedTree({ version: '0.5.0', releases: ['0.4.1'], sealed: [] })).status
+    ).toBe(0);
+  });
+
+  it('fails past 0.5.0 when SEALED_RELEASES is empty, and names the first sealing release', () => {
+    const r = sealedGuardIn(sealedTree({ version: '0.5.1', releases: ['0.4.1'], sealed: [] }));
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('0.5.0');
+    expect(r.output).toContain('SEALED_RELEASES');
+  });
+
+  it('fails past 0.5.0 when 0.5.0 is in RELEASES but has no sealed row', () => {
+    const r = sealedGuardIn(
+      sealedTree({ version: '0.5.1', releases: ['0.4.1', '0.5.0'], sealed: [] })
+    );
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('SEALED_RELEASES');
+  });
+
+  it('fails at 0.5.0 when a release from 0.5.0 on has no sealed row', () => {
+    const r = sealedGuardIn(sealedTree({ version: '0.5.0', releases: ['0.5.0'], sealed: [] }));
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('0.5.0');
+  });
+
+  it('passes past 0.5.0 once 0.5.0 is in both tables with its archive present', () => {
+    expect(
+      sealedGuardIn(
+        sealedTree({ version: '0.5.1', releases: ['0.4.1', '0.5.0'], sealed: ['0.5.0'] })
+      ).status
+    ).toBe(0);
+  });
+
+  it('names a sealed row whose archive file is missing', () => {
+    const r = sealedGuardIn(
+      sealedTree({
+        version: '0.5.0',
+        releases: ['0.5.0'],
+        sealed: ['0.5.0'],
+        missing: ['0.5.0'],
+      })
+    );
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('0.5.0.sealed');
+  });
+});

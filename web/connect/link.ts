@@ -238,21 +238,86 @@ async function hmac(secret: Uint8Array<ArrayBuffer>, bytes: Uint8Array<ArrayBuff
   return new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes));
 }
 
+const DAY_SECS = 86_400;
+
 /**
- * The credentials a direct link checks connectivity under: an HMAC of both
- * fingerprints under the pairing secret for each, behind a label of its own.
- * The engine derives the same two from the same inputs.
+ * The UTC day a time in Unix seconds falls in, counted from 1970-01-01. A direct
+ * link's username fragment and its private name change with it.
+ */
+export function utcDay(unixSecs: number): number {
+  return Math.floor(unixSecs / DAY_SECS);
+}
+
+/** An HMAC under the secret over a label, then the day and both fingerprints. */
+function dailyMac(
+  secret: Uint8Array<ArrayBuffer>,
+  label: string,
+  browser: string,
+  phone: string,
+  day: number
+): Promise<Uint8Array> {
+  return hmac(
+    secret,
+    new Uint8Array([...encoder.encode(label), ...lengthPrefixed(String(day), browser, phone)])
+  );
+}
+
+/**
+ * The credentials a direct link checks connectivity under on UTC `day`: an HMAC
+ * under the pairing secret for each, behind a label of its own. The fragment,
+ * which travels in clear, also covers the day; the password does not. The phone
+ * answers the day before and after its own as well. The engine derives the same
+ * two from the same inputs.
  */
 export async function directCredentials(
   secret: Uint8Array<ArrayBuffer>,
   browser: string,
-  phone: string
+  phone: string,
+  day: number
 ): Promise<DirectCredentials> {
   const [ufrag, pwd] = await Promise.all([
-    directMac(secret, 'veloq link direct ufrag', browser, phone),
+    dailyMac(secret, 'veloq link direct ufrag day', browser, phone, day),
     directMac(secret, 'veloq link direct pwd', browser, phone),
   ]);
   return { ufrag: hex(ufrag.slice(0, 8)), pwd: hex(pwd) };
+}
+
+/** A digest's first 16 bytes written as a version 4 UUID under `.local`. */
+function uuidHost(digest: Uint8Array): string {
+  const bytes = digest.slice(0, 16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const text = hex(bytes);
+  return `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}.local`;
+}
+
+/**
+ * The private network name a linked page asks for on UTC `day`, which only the
+ * phone answers. The engine derives the same name from the same inputs.
+ */
+export async function linkHost(
+  secret: Uint8Array<ArrayBuffer>,
+  browser: string,
+  phone: string,
+  day: number
+): Promise<string> {
+  return uuidHost(await dailyMac(secret, 'veloq link name', browser, phone, day));
+}
+
+/**
+ * The private network name a page asks for while it pairs: its own fingerprint
+ * under the invitation's secret, since the phone's certificate is not known yet.
+ */
+export async function pairingHost(
+  secret: Uint8Array<ArrayBuffer>,
+  browser: string
+): Promise<string> {
+  return uuidHost(
+    await hmac(
+      secret,
+      new Uint8Array([...encoder.encode('veloq link pairing name'), ...lengthPrefixed(browser)])
+    )
+  );
 }
 
 /**
@@ -514,9 +579,16 @@ export type DirectMode = 'first' | 'only';
 
 export type State =
   | { name: 'unpaired'; notice?: Notice }
-  | { name: 'inviting'; invitation: Invitation; attempt: number; notice?: Notice }
-  | { name: 'proving'; invitation: Invitation; phone: string }
-  | { name: 'confirming'; invitation: Invitation; phone: string }
+  | {
+      name: 'inviting';
+      invitation: Invitation;
+      attempt: number;
+      notice?: Notice;
+      /** Set once the phone has joined the room and the offer went out through it: no direct dial replaces it. */
+      relayed?: true;
+    }
+  | { name: 'proving'; invitation: Invitation; phone: string; relayed?: true }
+  | { name: 'confirming'; invitation: Invitation; phone: string; relayed?: true }
   | {
       name: 'waiting';
       phone: string;
@@ -538,6 +610,8 @@ export type State =
       unreachable?: true;
       /** Set while the kept address is tried, with whether the relay may follow it. */
       direct?: DirectMode;
+      /** The relay room is held while the kept address is tried; the relayed offer follows only if the address fails. */
+      held?: true;
     }
   | {
       name: 'connected';
@@ -595,7 +669,8 @@ export type Effect =
   | { do: 'offer' }
   | { do: 'prove' }
   | { do: 'pollStatus' }
-  | { do: 'remember'; phone: string }
+  /** Keep the link; `once` holds it in memory for this visit only. */
+  | { do: 'remember'; phone: string; once?: true }
   | { do: 'leaveRelay' }
   | { do: 'forget' }
   | { do: 'hello' }
@@ -698,14 +773,38 @@ export function step(state: State, event: Event): Step {
     case 'inviting':
       // A pairing at the kept address has no relay: the phone's listener stays
       // silent until the code is scanned, so the address is dialled again until
-      // a channel opens or the code expires.
+      // a channel opens or the code expires. Once the room has the phone, the
+      // offer through it is the route, and the address is not dialled again.
       if (state.invitation.presented) {
+        if (event.type === 'peer') {
+          return state.relayed ? to(state) : to({ ...state, relayed: true }, [{ do: 'offer' }]);
+        }
+        if (event.type === 'answered' && event.fingerprint) {
+          return to({
+            name: 'proving',
+            invitation: state.invitation,
+            phone: event.fingerprint,
+            relayed: true,
+          });
+        }
+        if (event.type === 'relayClosed' && !state.relayed) {
+          return to(state, [
+            { do: 'rejoin', room: state.invitation.room, delay: retryDelay(state.attempt) },
+          ]);
+        }
         if (event.type === 'directFailed' || event.type === 'drop') {
+          if (state.relayed) {
+            // The offer through the room failed, which no redial of the address mends.
+            return event.type === 'drop'
+              ? afresh(event.cause === 'unreachable' ? 'unreachable' : undefined)
+              : to(state);
+          }
           return to({ ...state, attempt: state.attempt + 1 }, [
             { do: 'offerPairing', delay: PAIRING_REDIAL_MS },
           ]);
         }
         if (event.type === 'open') {
+          if (state.relayed) return to(state);
           return to(
             { name: 'proving', invitation: state.invitation, phone: state.invitation.presented },
             [{ do: 'prove' }]
@@ -746,10 +845,12 @@ export function step(state: State, event: Event): Step {
 
     case 'confirming':
       if (event.type === 'status') {
-        if (event.value === 'confirmed') {
-          return to(opened(state.phone, state.invitation.presented ? 'direct' : undefined), [
+        if (event.value === 'confirmed' || event.value === 'confirmed-once') {
+          const once = event.value === 'confirmed-once';
+          const direct = state.invitation.presented && !state.relayed;
+          return to(opened(state.phone, direct ? 'direct' : undefined), [
             { do: 'leaveRelay' },
-            { do: 'remember', phone: state.phone },
+            { do: 'remember', phone: state.phone, ...(once ? { once } : {}) },
             { do: 'hello' },
           ]);
         }
@@ -770,6 +871,22 @@ export function step(state: State, event: Event): Step {
         return tryAddress(state.phone, state.attempt, event.direct, []);
       }
       if (event.type === 'peer') {
+        // The kept address failed before the phone came to the room, and it may
+        // answer now: it is dialled first, with the room held, and the relayed
+        // offer is sent only once that dial fails.
+        if (state.route === 'direct') {
+          return to(
+            {
+              name: 'connecting',
+              phone: state.phone,
+              attempt: state.attempt,
+              direct: 'first',
+              held: true,
+              ...(state.unreachable ? { unreachable: true } : {}),
+            },
+            [{ do: 'offerDirect' }]
+          );
+        }
         return to(
           {
             name: 'connecting',
@@ -797,6 +914,25 @@ export function step(state: State, event: Event): Step {
     case 'connecting':
       // The kept address has no relay behind it, so a connection that fails
       // before it opens, like one that is slow, is the address failing.
+      // The room went away while the address was being tried: the relayed offer
+      // would have nowhere to go, so the wait starts over.
+      if (state.held && event.type === 'relayClosed') {
+        return to({ name: 'waiting', phone: state.phone, attempt: state.attempt + 1 }, [
+          { do: 'hangUp' },
+          { do: 'retry', delay: retryDelay(state.attempt) },
+        ]);
+      }
+      if (state.held && (event.type === 'directFailed' || event.type === 'drop')) {
+        return to(
+          {
+            name: 'connecting',
+            phone: state.phone,
+            attempt: state.attempt,
+            ...(state.unreachable ? { unreachable: true } : {}),
+          },
+          [{ do: 'offer' }]
+        );
+      }
       if (state.direct && (event.type === 'directFailed' || event.type === 'drop')) {
         return addressFailed(state.phone, state.attempt, state.direct);
       }

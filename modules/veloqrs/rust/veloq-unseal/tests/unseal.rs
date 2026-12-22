@@ -423,3 +423,43 @@ fn the_activity_object_the_manifest_lists_comes_out_beside_the_record() {
         report.problems
     );
 }
+
+#[test]
+fn the_wellness_object_in_the_folder_comes_out_beside_the_record() {
+    use veloq_unseal::seal::pack::wellness_name;
+    let sealing = fixture_sealing();
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    carrier(carrier_dir.path());
+    let rows = br#"{"format":1,"tables":[{"name":"athlete_profile","columns":["id"],"rows":[[{"text":"a"}]]}]}"#;
+    let bare = Sealing {
+        wraps: Vec::new(),
+        ..sealing.clone()
+    };
+    let mut rng = Drawn {
+        queued: vec![],
+        counter: 200,
+    };
+    let wellness = seal(rows, Kind::Wellness, &bare, &mut rng).unwrap();
+    let name = wellness_name(&sealing.key_id);
+    std::fs::write(carrier_dir.path().join(&name), &wellness).unwrap();
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    assert!(report.wellness_written);
+    assert_eq!(written(out.path())["wellness.json"], rows);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+
+    let mut damaged = wellness;
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    std::fs::write(carrier_dir.path().join(&name), damaged).unwrap();
+    std::fs::remove_dir_all(out.path()).unwrap();
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+    assert!(!report.wellness_written);
+    assert!(
+        report.problems.iter().any(|p| p.contains(&name)),
+        "{:?}",
+        report.problems
+    );
+}

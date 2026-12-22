@@ -361,3 +361,32 @@ fn a_ride_with_no_entry_or_a_repeated_kind_is_refused_by_name() {
     );
     assert!(check_kinds("alpha", &[EntryKind::OriginalFit, EntryKind::StreamsBin]).is_ok());
 }
+
+/// Scenario: a manifest written with an activity object listed beside its packs
+/// is read by a later release, which must find the object the fixture holds.
+///
+/// Expected behaviour: the manifest opens under the data key to the activity
+/// object named for that key and of the fixture's length, and the writer seals
+/// it to the same bytes.
+#[test]
+fn the_manifest_vector_lists_the_activity_object_it_names() {
+    let dir = fixtures().join("manifest-activity-v1");
+    let sealing = fixed_sealing(&dir);
+    let manifest_bytes = read(&dir, "manifest.sealed");
+    let activity = read(&fixtures().join("activity-v1"), "activity.sealed");
+    let manifest = read_manifest(&manifest_bytes, &sealing.dek)
+        .unwrap_or_else(|e| panic!("the manifest fixture does not open: {e}"));
+    assert!(manifest.packs.is_empty());
+    let object = ManifestObject {
+        name: activity_name(&sealing.key_id),
+        bytes: activity.len() as u64,
+    };
+    assert_eq!(manifest.activity, Some(object.clone()));
+    let nonces = unhex(&text(&dir, "nonces.hex"));
+    let written =
+        write_manifest_with(&[], Some(&object), &sealing, &mut Stream::new(nonces)).unwrap();
+    assert!(
+        written == manifest_bytes,
+        "the writer no longer produces the manifest fixture's bytes"
+    );
+}

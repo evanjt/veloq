@@ -47,13 +47,23 @@ export interface RemoteLinkEngine {
   /**
    * Open or close the listener a linked device on the same network connects to
    * without the relay. Asking to open again rebinds it when the address moved.
+   * Resolves whether a listener is open after the call: none opens with no
+   * link and no pairing.
    */
-  directListen(open: boolean): void;
+  directListen(open: boolean): Promise<boolean>;
   /**
    * The push token a linked browser's wake is sent to, none to remove every
    * registration. The engine reconciles on its own thread.
    */
   setWakeToken(token: string | undefined): void;
+}
+
+/**
+ * Lets the phone hear multicast on Wi-Fi, which the engine answers its private
+ * network names on while the listener is open. `hold(false)` lets it go.
+ */
+interface MulticastLock {
+  hold(on: boolean): void;
 }
 
 /** Keeps the screen awake from one `on` call until the matching `off`. */
@@ -68,11 +78,18 @@ interface RemoteLinkOptions {
   direct?: () => boolean;
   open: (url: string) => RelaySocket;
   keepAwake: KeepAwake;
+  /** Held while the engine's listener is open, none where nothing needs holding. */
+  multicast?: MulticastLock | undefined;
   /**
    * This phone's push token, null when the lookup failed. Without it no token
    * is handed over.
    */
   wakeToken?: (() => Promise<string | null>) | undefined;
+  /**
+   * Called once each time the last link goes, so the phone can end its push
+   * registration when nothing else needs the token.
+   */
+  releaseWakeToken?: (() => Promise<void>) | undefined;
   /** Debug builds only: why an offer was not answered. Never a fingerprint. */
   diagnose?: ((line: string) => void) | undefined;
 }
@@ -177,7 +194,9 @@ export function createRemoteLink({
   keepAwake,
   direct = () => false,
   wakeToken,
+  releaseWakeToken,
   diagnose,
+  multicast,
 }: RemoteLinkOptions): RemoteLink {
   const seats = new Map<string, Seat>();
   const wakes = new Map<string, Wake>();
@@ -193,6 +212,8 @@ export function createRemoteLink({
     rooms: 0,
   };
   let listening = false;
+  /** Counts the listener calls, so only the newest one's answer moves the lock. */
+  let listenCall = 0;
 
   const openRooms = () => {
     let open = 0;
@@ -239,9 +260,18 @@ export function createRemoteLink({
     const wanted = inFront && direct();
     if (!wanted && !listening) return;
     listening = wanted;
+    const call = ++listenCall;
+    const holdIfNewest = (open: boolean) => {
+      if (call === listenCall) multicast?.hold(open);
+    };
+    if (!wanted) holdIfNewest(false);
     try {
-      engine.directListen(wanted);
+      engine.directListen(wanted).then(holdIfNewest, (error: unknown) => {
+        holdIfNewest(false);
+        diagnose?.(`direct listener: ${errorMessage(error)}`);
+      });
     } catch (error) {
+      holdIfNewest(false);
       diagnose?.(`direct listener: ${errorMessage(error)}`);
     }
   };
@@ -451,14 +481,20 @@ export function createRemoteLink({
 
   // The last lookup started wins, so a slow one never undoes a later lookup.
   let tokenLookup = 0;
+  let tokenReleased = false;
   const handWakeToken = () => {
     const lookup = ++tokenLookup;
     // A wake only ever reaches a linked browser. With none linked the token is
     // not looked up, and any registration already held is removed.
     if (engine.linkedRooms().length === 0) {
       engine.setWakeToken(undefined);
+      if (!tokenReleased) {
+        tokenReleased = true;
+        releaseWakeToken?.().catch(() => {});
+      }
       return;
     }
+    tokenReleased = false;
     if (!wakeToken) return;
     wakeToken()
       .catch(() => null)

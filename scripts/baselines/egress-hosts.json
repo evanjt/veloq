@@ -1,0 +1,16 @@
+{
+  "shared": [
+    "*.google.com",
+    "*.googleapis.com",
+    "*.gstatic.com",
+    "*.googleusercontent.com",
+    "connectivitycheck.gstatic.com",
+    "time.android.com"
+  ],
+  "stages": {
+    "first-launch": [],
+    "demo": [],
+    "map": ["*.maptiler.com", "*.openfreemap.org"],
+    "scanner": []
+  }
+}

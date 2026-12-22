@@ -14,6 +14,9 @@ use veloq_import::fit::{
 /// id of the Veloq session it followed, as a string.
 pub const VELOQ_SESSION_FIELD: &str = "veloq_session";
 
+/// The developer field a set message carries its side in: 0 none, 1 left, 2 right.
+pub const SET_SIDE_FIELD: &str = "side";
+
 /// The unit the first set's weight was displayed in, when the file names one. Weights are
 /// kilograms either way; this is only how the athlete read them.
 pub fn strength_weight_unit(
@@ -45,6 +48,37 @@ pub fn parse_fit_strength_sets(data: &[u8]) -> Result<Vec<FitExerciseSet>, FitPa
     }
     let records = decode(data)?;
     Ok(sets_from_records(&records))
+}
+
+/// The side each `set` message names in its developer field `side`, one entry per
+/// message in file order, so entry `n` belongs to the set with `set_order` `n`. A
+/// file with no such field, or a set whose value is 0, reads as no side.
+pub fn parse_fit_set_sides(
+    data: &[u8],
+) -> Result<Vec<Option<crate::fit::strength::SetSide>>, FitParseError> {
+    if data.is_empty() {
+        return Err(FitParseError::Empty);
+    }
+    let records = decode(data)?;
+    Ok(records
+        .iter()
+        .filter(|record| record.kind() == fitparser::profile::MesgNum::Set)
+        .map(|record| {
+            record
+                .fields()
+                .iter()
+                .find(|field| field.name() == SET_SIDE_FIELD)
+                .and_then(|field| match field.value() {
+                    fitparser::Value::UInt8(v) => {
+                        crate::fit::strength::SetSide::from_field_value(*v)
+                    }
+                    fitparser::Value::UInt8z(v) => {
+                        crate::fit::strength::SetSide::from_field_value(*v)
+                    }
+                    _ => None,
+                })
+        })
+        .collect())
 }
 
 /// The Veloq session a watch's file names, with its active sets in the order

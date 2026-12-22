@@ -103,6 +103,14 @@ struct Queued {
     socket: Arc<UdpSocket>,
     local: SocketAddr,
     packets: Receiver<Packet>,
+    refused: Arc<AtomicBool>,
+}
+
+/// Whether a failed send says the system refused the app local network
+/// access, as Android does at target 37 and later. Any other failure is a
+/// lost network and says nothing about the permission.
+fn is_refusal(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::PermissionDenied)
 }
 
 impl Transport for Queued {
@@ -111,7 +119,11 @@ impl Transport for Queued {
     }
 
     fn send(&self, contents: &[u8], _from: SocketAddr, to: SocketAddr) {
-        let _ = self.socket.send_to(contents, to);
+        if let Err(error) = self.socket.send_to(contents, to)
+            && is_refusal(&error)
+        {
+            self.refused.store(true, Ordering::Release);
+        }
     }
 
     fn receive(&mut self, buf: &mut Vec<u8>, wait: Duration) -> Received {
@@ -162,6 +174,7 @@ struct Shared {
     links: Arc<dyn DirectLinks>,
     setup: Duration,
     table: Table,
+    refused: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -200,6 +213,7 @@ impl Shared {
             socket: Arc::clone(&self.socket),
             local: self.address,
             packets: queue,
+            refused: Arc::clone(&self.refused),
         };
         let terms = Terms {
             gate: Arc::clone(&self.gate),
@@ -295,6 +309,7 @@ pub struct Listener {
     table: Table,
     stop: Arc<AtomicBool>,
     reason: Arc<Mutex<Option<DisconnectReason>>>,
+    refused: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -345,6 +360,7 @@ impl Listener {
         let table: Table = Arc::new(Mutex::new(Vec::new()));
         let stop = Arc::new(AtomicBool::new(false));
         let reason = Arc::new(Mutex::new(Some(DisconnectReason::Disconnected)));
+        let refused = Arc::new(AtomicBool::new(false));
         let shared = Shared {
             socket: Arc::new(socket),
             address,
@@ -353,6 +369,7 @@ impl Listener {
             links,
             setup,
             table: Arc::clone(&table),
+            refused: Arc::clone(&refused),
         };
         let flag = Arc::clone(&stop);
         let said = Arc::clone(&reason);
@@ -364,6 +381,7 @@ impl Listener {
             table,
             stop,
             reason,
+            refused,
             thread: Some(thread),
         })
     }
@@ -371,6 +389,12 @@ impl Listener {
     /// The address the socket is bound to.
     pub fn address(&self) -> SocketAddr {
         self.address
+    }
+
+    /// Whether a send from this listener was refused by the system, which is
+    /// what a denied local network permission looks like.
+    pub fn refused(&self) -> bool {
+        self.refused.load(Ordering::Acquire)
     }
 
     /// Close the socket and end every connection it carried, telling each

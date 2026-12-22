@@ -9,9 +9,17 @@ export interface AnnouncedService {
   txt: Record<string, string>;
 }
 
+/** A private network name and the IPv4 address it resolves to. */
+export interface AnnouncedName {
+  name: string;
+  address: string;
+}
+
 interface VeloqDiscoveryModule {
+  syncNames(names: AnnouncedName[]): void;
   advertise(type: string, name: string, port: number, txt: Record<string, string>): void;
   stop(): void;
+  holdMulticast(hold: boolean): void;
 }
 
 /**
@@ -26,5 +34,21 @@ export const serviceAnnouncer = {
   },
   stop(): void {
     requireOptionalNativeModule<VeloqDiscoveryModule>('VeloqDiscovery')?.stop();
+  },
+  /**
+   * Make the system's responder answer exactly these names, registering each
+   * new one and withdrawing each that is gone. Where the engine answers its
+   * names itself this does nothing.
+   */
+  syncNames(names: AnnouncedName[]): void {
+    requireOptionalNativeModule<VeloqDiscoveryModule>('VeloqDiscovery')?.syncNames(names);
+  },
+  /**
+   * Hold or let go of the Wi-Fi multicast lock, without which Android may drop
+   * the questions the engine answers its private names to. iOS answers the
+   * names through its own responder and holds nothing.
+   */
+  holdMulticast(hold: boolean): void {
+    requireOptionalNativeModule<VeloqDiscoveryModule>('VeloqDiscovery')?.holdMulticast(hold);
   },
 };

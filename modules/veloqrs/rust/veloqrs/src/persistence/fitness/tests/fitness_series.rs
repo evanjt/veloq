@@ -981,3 +981,61 @@ mod fold {
         assert!((out[7].1.ramp_rate - (out[7].1.fitness - 50.0)).abs() < 1e-9);
     }
 }
+
+const FAR_FUTURE_AT: i64 = 253_402_214_400 - DAY;
+const YEAR_ONE_AT: i64 = -62_135_596_800;
+
+fn computed_days(engine: &PersistentEngine) -> i64 {
+    engine
+        .db
+        .query_row("SELECT COUNT(*) FROM wellness_computed", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_load_dated_far_in_the_future_writes_no_day_past_today() {
+    let engine = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
+    ride(&engine, "src-far", "Ride", FAR_FUTURE_AT, 100.0);
+
+    refresh(&engine.db, &day(5)).unwrap();
+
+    assert_eq!(computed_days(&engine), 6, "days 0 through 5 only");
+    assert!(row(&engine, &day(6)).is_none());
+}
+
+#[test]
+fn a_load_dated_in_year_one_does_not_pull_the_series_back_to_it() {
+    let engine = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
+    ride(&engine, "src-early", "Ride", YEAR_ONE_AT, 100.0);
+
+    refresh(&engine.db, &day(5)).unwrap();
+
+    assert_eq!(computed_days(&engine), 6);
+}
+
+#[test]
+fn computed_days_left_past_today_are_removed_by_the_next_refresh() {
+    let engine = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
+    refresh(&engine.db, &day(5)).unwrap();
+    crate::persistence::wellness_store::write_computed_days(
+        &engine.db,
+        &[(
+            day(40),
+            crate::persistence::wellness_store::Computed::Load {
+                ctl: 1.0,
+                atl: 1.0,
+                ramp_rate: 0.0,
+            },
+        )],
+    )
+    .unwrap();
+    assert!(row(&engine, &day(40)).is_some());
+
+    refresh(&engine.db, &day(5)).unwrap();
+
+    assert!(row(&engine, &day(40)).is_none());
+    assert_eq!(computed_days(&engine), 6);
+}

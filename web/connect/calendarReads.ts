@@ -8,6 +8,7 @@ import {
   gridSpan,
   owedFetch,
   screenAsk,
+  sourcePlan,
   weekAsk,
   weekSpan,
   yearScreenAsk,
@@ -107,10 +108,10 @@ export function useCalendarWeek(monday: string): CalendarRead {
 function usePlanFetch(
   read: ReturnType<typeof useRead<'calendar.screen'>>,
   span: DaySpan,
-  settled: CalendarScreen | undefined
+  settled: { plannedWindow: CalendarScreen['plannedWindow']; planSource: boolean } | undefined
 ): CalendarRead {
   const { run } = useWrite();
-  const screen = read.data;
+  const screen = useMemo(() => read.data && sourcePlan(read.data), [read.data]);
   const owed = settled
     ? owedFetch(span, settled.plannedWindow, fetchedSpans(), settled.planSource)
     : null;

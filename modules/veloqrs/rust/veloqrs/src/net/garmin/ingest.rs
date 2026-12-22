@@ -461,6 +461,16 @@ pub fn store(
                     e
                 );
             }
+            if let Some(lift) = &prepared.watch_lift
+                && let Err(e) =
+                    ride_identity::record_watch_session(&engine.db, &prepared.key, &lift.session_id)
+            {
+                log::warn!(
+                    "veloqrs: [garmin] session of {} not kept: {}",
+                    prepared.key,
+                    e
+                );
+            }
             if let Some(laps) = &prepared.laps
                 && let Err(e) =
                     engine.store_file_laps(&prepared.key, laps, file_records_of(prepared), origin)

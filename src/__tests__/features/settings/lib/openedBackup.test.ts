@@ -308,6 +308,30 @@ describe('restoring an opened file', () => {
     expect(deleted.filter((uri) => uri.startsWith('file:///group/'))).toEqual([]);
   });
 
+  it("deletes the Android share's folder under the cache once its file is taken", async () => {
+    jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
+      {
+        value: 'file:/cache/shared-into/A1/ride.fit',
+        shareType: 'file',
+        contentUri: 'file:/cache/shared-into/A1/ride.fit',
+        contentType: 'file',
+        contentMimeType: 'application/octet-stream',
+        originalName: 'ride.fit',
+        contentSize: 1024,
+      },
+    ]);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    expect(imported).toHaveBeenCalledTimes(1);
+    const deleted = jest.mocked(FileSystem.deleteAsync).mock.calls.map(([uri]) => uri);
+    expect(deleted).toContain('file:///cache/shared-into/A1/');
+    expect(deleted.filter((uri) => uri.startsWith('file:///cache/shared-into/'))).toEqual([
+      'file:///cache/shared-into/A1/',
+    ]);
+  });
+
   it('takes nothing from a share that carries no file', async () => {
     receiveOpenedFile('veloq://expo-sharing');
 

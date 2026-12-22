@@ -29,6 +29,10 @@ pub struct FfiBackupScreenData {
     pub destinations: Vec<FfiBackupDestination>,
     /// Whether the library has been sealed under a backup key.
     pub sealed: bool,
+    /// Whether the last record backup was sealed under a backup key, from the
+    /// mark its stamp wrote. Packs are not needed, so it is true with no pack
+    /// sealed, when activity data is off.
+    pub record_sealed: bool,
     /// What a backup carries, metadata first: the athlete's choice, or the
     /// platform's default while none was made.
     pub scopes: Vec<crate::persistence::tables::FfiBackupScope>,
@@ -41,6 +45,13 @@ pub struct FfiBackupScreenData {
     /// Months with a ride that the destination does not hold sealed.
     /// Unit: count.
     pub months_pending: u32,
+    /// Months with a ride, the total `months_pending` is counted against.
+    /// Unit: count.
+    pub months_total: u32,
+    /// Whether a destination still holds months sealed under a key the library
+    /// no longer seals them under: the key changed and the months owed are
+    /// being sealed again and sent.
+    pub resealing: bool,
     /// When every destination a run reached last took the wellness object, in
     /// milliseconds since the epoch, or nothing while none holds one.
     /// Unit: epoch_millisecond.

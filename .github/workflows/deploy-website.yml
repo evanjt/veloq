@@ -26,7 +26,17 @@ on:
       - "modules/veloqrs/src/**"
       - "modules/veloqrs/assets/basemap/**"
       - "assets/fonts/**"
+  # A Connect fix between app releases is a manual run naming a commit on main whose gates passed.
   workflow_dispatch:
+    inputs:
+      connect_commit:
+        description: "Commit to build the connect page from, instead of the newest release tag"
+        required: false
+        type: string
+
+# A tag run restores caches saved from main, and those entries are not verified, so a tag run
+# takes and saves none.
+cache-mode: none
 
 permissions:
   contents: read
@@ -36,18 +46,67 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The connect page keeps the athlete's link keys in the browser's storage for veloq.fit, and the
-  # docs and the pages share that origin. So the page is built here, apart from them, and its files
-  # and their hashes are handed on. This job never installs site/.
-  connect:
+  # The page is a released artefact: the host supplies its code on each visit. It is built from
+  # the newest release tag that holds it, or from a commit a manual run names, or from main while
+  # no tag holds it. The commit's gates are read in a job of their own, since a tag starts this
+  # workflow at the moment of the release and the gates can take over an hour to finish. A red
+  # gate keeps the page the last deploy served and still deploys the docs.
+  connect-source:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      ref: ${{ steps.previous.outputs.ref || steps.pick.outputs.ref }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
           ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+
+      - name: Pick the commit to build the page from
+        id: pick
+        env:
+          OVERRIDE: ${{ inputs.connect_commit }}
+        run: node scripts/resolve-connect-source.mjs "$(git rev-parse HEAD)" "$OVERRIDE" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Read the commit's gates on main
+        id: gates
+        continue-on-error: true
+        run: node scripts/check-main-gates.mjs "$(git rev-parse '${{ steps.pick.outputs.ref }}^{commit}')"
+
+      # The last deploy recorded what it built from beside its manifest.
+      - name: Keep the page the last deploy served when the gates are red
+        if: steps.gates.outcome == 'failure'
+        run: |
+          run_id=$(gh run list --workflow deploy-website.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run_id" --name connect-manifest --dir previous
+          echo "::warning::gates are red for the commit, serving the page of run $run_id"
+          echo "ref=$(cat previous/connect-source.txt)" | tee -a "$GITHUB_OUTPUT"
+        id: previous
+
+  # The connect page keeps the athlete's link keys in the browser's storage for veloq.fit, and the
+  # docs and the pages share that origin. So the page is built here, apart from them, and its files
+  # and their hashes are handed on. This job never installs site/.
+  connect:
+    needs: [connect-source]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.connect-source.outputs.ref }}
 
       - name: Install dependencies
         uses: ./.github/actions/npm-ci
@@ -61,6 +120,16 @@ jobs:
       - name: Write the hash of each connect file
         run: node scripts/join-site.mjs manifest site/dist/connect connect-manifest.json
 
+      # The daily check reads the live page back against this record, and what it was built from
+      # is kept beside it for a deploy that finds the gates red.
+      - name: Record what the page was built from
+        run: git rev-parse HEAD > connect-source.txt
+
+      - name: Attest the connect hashes
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: connect-manifest.json
+
       - name: Hand over the connect files
         uses: actions/upload-artifact@v6
         with:
@@ -72,8 +141,10 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: connect-manifest
-          path: connect-manifest.json
-          retention-days: 1
+          path: |
+            connect-manifest.json
+            connect-source.txt
+          retention-days: 90
 
   # The docs and the hand-written pages, built without the connect page.
   docs:
@@ -172,10 +243,12 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
+      # The action leaves dot folders out unless told otherwise; /.well-known/ is one.
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
           path: "site-out"
+          include-hidden-files: true
 
       # The artifact list can lag the upload that wrote it, so the first
       # deploy may find no artifact. One retry after a pause covers that

@@ -82,6 +82,7 @@ jest.mock('@/shared/native/shareFile', () =>
   require('../__shared__/moduleVariants').variants('@/shared/native/shareFile', [
     () => ({
       shareExistingFile: jest.fn().mockResolvedValue(undefined),
+      sweepSecretExports: jest.fn().mockResolvedValue(undefined),
     }),
     () => jest.requireActual('@/shared/native/shareFile'),
   ])
@@ -462,6 +463,31 @@ describe('launch', () => {
         expect(stored.get('veloq-terrain-override-cleanup-done')).toBe('1');
       });
 
+      it('removes the retired 0.3.x caches and the 0.4.x athlete id on a launch that opens the library', async () => {
+        keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
+        migratedLibrary();
+        await AsyncStorage.setItem('veloq-query-cache', '{"clientState":{"queries":[]}}');
+        await AsyncStorage.setItem('veloq_geocode_cache', '{"a":"Somewhere"}');
+        await AsyncStorage.setItem('cached_athlete_id', 'i12345');
+
+        await expect(initialiseApp()).resolves.toBeNull();
+
+        await expect(AsyncStorage.getItem('veloq-query-cache')).resolves.toBeNull();
+        await expect(AsyncStorage.getItem('veloq_geocode_cache')).resolves.toBeNull();
+        await expect(AsyncStorage.getItem('cached_athlete_id')).resolves.toBeNull();
+      });
+
+      it('keeps the 0.4.x athlete id when the library stays closed, for the login screen to read', async () => {
+        keychain({});
+        await AsyncStorage.setItem('veloq-query-cache', '{"clientState":{"queries":[]}}');
+        await AsyncStorage.setItem('cached_athlete_id', 'i12345');
+
+        await expect(initialiseApp()).resolves.toBeNull();
+
+        await expect(AsyncStorage.getItem('veloq-query-cache')).resolves.toBeNull();
+        await expect(AsyncStorage.getItem('cached_athlete_id')).resolves.toBe('i12345');
+      });
+
       it('settles where the database lives before opening it', async () => {
         keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
         migratedLibrary();
@@ -793,6 +819,39 @@ describe('launch', () => {
         await finishBackupWork();
 
         expect([...mockFiles].sort()).toEqual([...retainedFiles].sort());
+      });
+
+      it('sweeps the cache-root copies an earlier build made of shared files, not a share in progress', async () => {
+        keychain({});
+        for (const uri of [
+          'file:///cache/ride.fit',
+          'file:///cache/history.zip',
+          'file:///cache/shared-into/A1/morning.fit',
+        ]) {
+          mockFiles.add(uri);
+        }
+
+        await initialiseApp();
+        await finishBackupWork();
+
+        expect(mockFiles.has('file:///cache/ride.fit')).toBe(false);
+        expect(mockFiles.has('file:///cache/history.zip')).toBe(false);
+        expect(mockFiles.has('file:///cache/shared-into/A1/morning.fit')).toBe(true);
+      });
+
+      it('removes the recovery key file an older build left in the exports folder at launch', async () => {
+        keychain({});
+        const keyFile = 'file:///cache/exports/veloq-recovery-key.txt';
+        mockFiles.add(keyFile);
+        useVariant('@/shared/native/shareFile', 1);
+        try {
+          await initialiseApp();
+          await finishBackupWork();
+        } finally {
+          useVariant('@/shared/native/shareFile', 0);
+        }
+
+        expect(mockFiles.has(keyFile)).toBe(false);
       });
 
       it('keeps only the second export across different dates, until another sweep', async () => {

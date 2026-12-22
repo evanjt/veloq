@@ -16,13 +16,58 @@ use crate::*;
 /// * `f` - JavaScript callback function to handle extracted entries
 #[wasm_bindgen]
 pub fn decompress(src: Uint8Array, pwd: &str, f: &Function) -> Result<(), String> {
+    decompress_impl(src, pwd, ExtractLimits::new(), f)
+}
+
+/// Decompresses a 7z archive in WebAssembly environment, enforcing the given limits.
+///
+/// The archive is rejected before `f` is called if it exceeds a limit. A limit that is
+/// `undefined` is not set.
+///
+/// # Arguments
+/// * `src` - Uint8Array containing the compressed archive data
+/// * `pwd` - Password string for encrypted archives (use empty string for unencrypted)
+/// * `max_total_size` - Maximum total size in bytes of all entries, see
+///   [`ExtractLimits::max_total_size`]
+/// * `max_entries` - Maximum number of entries, see [`ExtractLimits::max_entries`]
+/// * `max_memory_kb` - Maximum memory in KiB, see [`ExtractLimits::max_memory_kb`]
+/// * `f` - JavaScript callback function to handle extracted entries
+#[wasm_bindgen]
+pub fn decompress_with_limits(
+    src: Uint8Array,
+    pwd: &str,
+    max_total_size: Option<f64>,
+    max_entries: Option<usize>,
+    max_memory_kb: Option<usize>,
+    f: &Function,
+) -> Result<(), String> {
+    let mut limits = ExtractLimits::new();
+    if let Some(bytes) = max_total_size {
+        limits = limits.max_total_size(bytes as u64);
+    }
+    if let Some(count) = max_entries {
+        limits = limits.max_entries(count);
+    }
+    if let Some(kb) = max_memory_kb {
+        limits = limits.max_memory_kb(kb);
+    }
+    decompress_impl(src, pwd, limits, f)
+}
+
+fn decompress_impl(
+    src: Uint8Array,
+    pwd: &str,
+    limits: ExtractLimits,
+    f: &Function,
+) -> Result<(), String> {
     let mut src_reader = Uint8ArrayStream::new(src);
     let pos = src_reader.stream_position().map_err(|e| e.to_string())?;
     src_reader
         .seek(SeekFrom::Start(pos))
         .map_err(|e| e.to_string())?;
-    let mut seven =
-        ArchiveReader::new(src_reader, Password::from(pwd)).map_err(|e| e.to_string())?;
+    let mut seven = limits
+        .open(src_reader, Password::from(pwd))
+        .map_err(|e| e.to_string())?;
     seven
         .for_each_entries(|entry, reader| {
             if !entry.is_directory() {
@@ -47,26 +92,10 @@ pub fn decompress(src: Uint8Array, pwd: &str, f: &Function) -> Result<(), String
 
 /// Validates an untrusted archive entry name and returns a safe *relative* path.
 ///
-/// Both `/` and `\` are treated as separators, and any `..`, root, or drive-prefix
-/// component is rejected so the host cannot be tricked into writing outside its
-/// destination directory.
+/// The host behind the callback may run on Windows, so the Windows rules apply.
 fn sanitize_entry_name(entry_name: &str) -> Result<String, String> {
-    use std::path::{Component, Path, PathBuf};
-
-    let normalized = entry_name.replace('\\', "/");
-    let mut result = PathBuf::new();
-    for component in Path::new(&normalized).components() {
-        match component {
-            Component::Normal(part) => result.push(part),
-            Component::CurDir => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(format!(
-                    "unsafe entry path escapes destination: {entry_name}"
-                ));
-            }
-        }
-    }
-    Ok(result.to_string_lossy().into_owned())
+    let path = super::entry_path::entry_relative_path(entry_name, true)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Compresses multiple entries into a 7z archive in WebAssembly environment.
@@ -113,7 +142,7 @@ impl Seek for Uint8ArrayStream {
     fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
         match pos {
             SeekFrom::Start(n) => {
-                self.pos = n as usize;
+                self.pos = n.min(self.data.length() as u64) as usize;
             }
             SeekFrom::End(i) => {
                 let posi = self.data.length() as i64 + i;
@@ -150,11 +179,11 @@ impl Uint8ArrayStream {
 
 impl Read for Uint8ArrayStream {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let end = (self.pos + buf.len()).min(self.data.length() as usize);
-        let len = end - self.pos;
+        let len = buf.len().min(self.data.length() as usize - self.pos);
         if len == 0 {
             return Ok(0);
         }
+        let end = self.pos + len;
         self.data
             .slice(self.pos as u32, end as u32)
             .copy_to(&mut buf[..len]);
@@ -165,11 +194,11 @@ impl Read for Uint8ArrayStream {
 
 impl Write for Uint8ArrayStream {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let end = (self.pos + buf.len()).min(self.data.length() as usize);
-        let len = end - self.pos;
+        let len = buf.len().min(self.data.length() as usize - self.pos);
         if len == 0 {
             return Ok(0);
         }
+        let end = self.pos + len;
         self.data
             .slice(self.pos as u32, end as u32)
             .copy_from(&buf[..len]);

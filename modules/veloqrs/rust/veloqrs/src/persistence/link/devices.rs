@@ -15,14 +15,17 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, named_params,
 use std::net::IpAddr;
 
 use crate::remote::scope::Scopes;
-use veloq_link::pairing::{LINK_TTL_SECS, lapse_cutoff};
+use veloq_link::pairing::{LINK_TTL_SECS, ONCE_GRACE_SECS, ONCE_LIFETIME_SECS, lapse_cutoff};
 
-/// The SQL predicate for a link that has not lapsed, over the bound
-/// `:cutoff` from [`lapse_cutoff`]. A row with no `renewed_at` counts from
-/// when it was linked.
+/// The SQL predicate for a link that has not lapsed or ended, over the bound
+/// `:cutoff` from [`lapse_cutoff`] and `:now`. A row with no `renewed_at`
+/// counts from when it was linked. A link made for one sitting has also not
+/// passed `ends_at`, nor `grace_until` once its connection closed.
 macro_rules! live {
     () => {
-        "COALESCE(renewed_at, created_at) >= :cutoff"
+        "(COALESCE(renewed_at, created_at) >= :cutoff
+          AND (ends_at IS NULL
+               OR (ends_at > :now AND COALESCE(grace_until, ends_at) > :now)))"
     };
 }
 
@@ -186,12 +189,12 @@ pub fn renewal_for(
         let named = conn
             .prepare_cached(concat!(
                 "SELECT id, name, fingerprint FROM linked_devices
-                 WHERE fingerprint = :fingerprint AND kind = :kind AND ",
+                 WHERE fingerprint = :fingerprint AND kind = :kind AND ends_at IS NULL AND ",
                 live!()
             ))?
             .query_row(
                 named_params! {
-                    ":fingerprint": previous, ":kind": kind, ":cutoff": lapse_cutoff(now),
+                    ":fingerprint": previous, ":kind": kind, ":cutoff": lapse_cutoff(now), ":now": now,
                 },
                 read,
             )
@@ -203,12 +206,12 @@ pub fn renewal_for(
     }
     let mut same = conn.prepare_cached(concat!(
         "SELECT id, name, fingerprint FROM linked_devices
-         WHERE name = :name AND kind = :kind AND ",
+         WHERE name = :name AND kind = :kind AND ends_at IS NULL AND ",
         live!(),
         " ORDER BY COALESCE(last_seen_at, -1) DESC, created_at DESC, id DESC"
     ))?;
     let found = same.query_map(
-        named_params! { ":name": name, ":kind": kind, ":cutoff": lapse_cutoff(now) },
+        named_params! { ":name": name, ":kind": kind, ":cutoff": lapse_cutoff(now), ":now": now },
         read,
     )?;
     for renewal in found {
@@ -237,6 +240,9 @@ pub struct Accepted<'a> {
     pub previous: Option<&'a str>,
     /// The connections up now, by fingerprint, none of which is renewed.
     pub connections: &'a [(String, i64)],
+    /// Whether the athlete linked it for one sitting: it renews no link, adds
+    /// its own row and ends by itself.
+    pub once: bool,
 }
 
 /// Store a pairing the athlete accepted at `now`: renew the device it is the
@@ -254,11 +260,21 @@ pub fn pair(conn: &Connection, accepted: &Accepted<'_>, now: i64) -> SqlResult<P
         scope,
         previous,
         connections,
+        once,
     } = *accepted;
     remove_lapsed(conn, now)?;
-    let Some(renewal) = renewal_for(conn, fingerprint, name, kind, previous, connections, now)?
-    else {
+    let renewal = if once {
+        None
+    } else {
+        renewal_for(conn, fingerprint, name, kind, previous, connections, now)?
+    };
+    let Some(renewal) = renewal else {
         let id = add_with_scope(conn, name, fingerprint, room_secret, now, kind, scope)?;
+        let ends_at = once.then_some(now.saturating_add(ONCE_LIFETIME_SECS));
+        conn.prepare_cached(
+            "UPDATE linked_devices SET ends_at = ?2, grace_until = NULL WHERE fingerprint = ?1",
+        )?
+        .execute(params![fingerprint, ends_at])?;
         return Ok(Paired { id, replaced: None });
     };
     conn.prepare_cached(
@@ -287,6 +303,8 @@ pub struct LiveBrowser {
     pub renewed_at: i64,
     /// The name the athlete knows the browser by.
     pub name: String,
+    /// Whether it is linked for one sitting, which registers no wake.
+    pub once: bool,
 }
 
 /// Every pinned fingerprint that has not lapsed at `now` with its room secret,
@@ -298,9 +316,10 @@ pub fn room_keys(conn: &Connection, now: i64) -> SqlResult<Vec<(String, Option<V
         live!(),
         " ORDER BY id"
     ))?
-    .query_map(named_params! { ":cutoff": lapse_cutoff(now) }, |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?
+    .query_map(
+        named_params! { ":cutoff": lapse_cutoff(now), ":now": now },
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?
     .collect()
 }
 
@@ -320,9 +339,10 @@ pub fn relay_room_keys(conn: &Connection, now: i64) -> SqlResult<Vec<(String, Op
         live!(),
         " AND only_direct = 0 ORDER BY id"
     ))?
-    .query_map(named_params! { ":cutoff": lapse_cutoff(now) }, |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?
+    .query_map(
+        named_params! { ":cutoff": lapse_cutoff(now), ":now": now },
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?
     .collect()
 }
 
@@ -340,16 +360,17 @@ pub fn set_only_direct(conn: &Connection, fingerprint: &str, only_direct: bool) 
 /// secrets were kept, then the name the athlete knows it by.
 pub fn live_secrets(conn: &Connection, now: i64) -> SqlResult<Vec<LiveBrowser>> {
     conn.prepare_cached(concat!(
-        "SELECT fingerprint, room_secret, COALESCE(renewed_at, created_at), name FROM linked_devices WHERE ",
+        "SELECT fingerprint, room_secret, COALESCE(renewed_at, created_at), name, ends_at IS NOT NULL FROM linked_devices WHERE ",
         live!(),
         " ORDER BY id"
     ))?
-    .query_map(named_params! { ":cutoff": lapse_cutoff(now) }, |row| {
+    .query_map(named_params! { ":cutoff": lapse_cutoff(now), ":now": now }, |row| {
         Ok(LiveBrowser {
             fingerprint: row.get(0)?,
             secret: row.get(1)?,
             renewed_at: row.get(2)?,
             name: row.get(3)?,
+            once: row.get(4)?,
         })
     })?
     .collect()
@@ -379,20 +400,23 @@ pub fn list(
             live!(),
             " ORDER BY created_at DESC, id DESC"
         ))?
-        .query_map(named_params! { ":cutoff": lapse_cutoff(now) }, |row| {
-            let fingerprint: String = row.get(1)?;
-            Ok(LinkedDevice {
-                id: row.get::<_, i64>(0)?.to_string(),
-                connected_since: connected_since(connections, &fingerprint),
-                name: row.get(2)?,
-                created_at: row.get::<_, i64>(3)? as f64,
-                last_seen_at: row.get::<_, Option<i64>>(4)?.map(|at| at as f64),
-                expires_at: Some((row.get::<_, i64>(7)? + LINK_TTL_SECS) as f64),
-                kind: row.get(5)?,
-                scope: scopes_of_column(&row.get::<_, String>(6)?).words_owned(),
-                only_direct: row.get(8)?,
-            })
-        })?
+        .query_map(
+            named_params! { ":cutoff": lapse_cutoff(now), ":now": now },
+            |row| {
+                let fingerprint: String = row.get(1)?;
+                Ok(LinkedDevice {
+                    id: row.get::<_, i64>(0)?.to_string(),
+                    connected_since: connected_since(connections, &fingerprint),
+                    name: row.get(2)?,
+                    created_at: row.get::<_, i64>(3)? as f64,
+                    last_seen_at: row.get::<_, Option<i64>>(4)?.map(|at| at as f64),
+                    expires_at: Some((row.get::<_, i64>(7)? + LINK_TTL_SECS) as f64),
+                    kind: row.get(5)?,
+                    scope: scopes_of_column(&row.get::<_, String>(6)?).words_owned(),
+                    only_direct: row.get(8)?,
+                })
+            },
+        )?
         .collect::<SqlResult<Vec<_>>>()?;
     let watches = conn
         .prepare_cached("SELECT platform, first_seen_at, last_seen_at FROM linked_watches")?
@@ -456,7 +480,7 @@ pub fn scope_of(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<Opt
         live!()
     ))?
     .query_row(
-        named_params! { ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now) },
+        named_params! { ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now), ":now": now },
         |row| Ok(scopes_of_column(&row.get::<_, String>(0)?)),
     )
     .optional()
@@ -532,15 +556,164 @@ pub fn set_scope(conn: &Connection, id: &str, scope: Scopes) -> SqlResult<Option
     Ok(Some(scopes_of_column(&held)))
 }
 
-/// Unlink a device. Returns whether one was removed.
+/// Unlink a device on the phone's word. Returns whether one was removed.
 pub fn remove(conn: &Connection, id: &str) -> SqlResult<bool> {
+    remove_by(conn, id, RemovedBy::Phone, crate::remote::service::now())
+}
+
+/// Who ended a link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemovedBy {
+    /// The athlete, on the phone.
+    Phone,
+    /// The computer, asking to be unlinked.
+    Itself,
+    /// The link lapsed unrenewed.
+    Lapsed,
+}
+
+impl RemovedBy {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Phone => "phone",
+            Self::Itself => "itself",
+            Self::Lapsed => "lapsed",
+        }
+    }
+}
+
+/// How many days a removed computer's record is kept.
+pub const REMOVED_KEEP_DAYS: i64 = 90;
+/// How many removed computers the list keeps.
+pub const REMOVED_LINK_ROWS: i64 = 50;
+
+/// Run `body` as one step that nests inside a caller's transaction: all of it
+/// happens or none.
+fn atomically<T>(conn: &Connection, body: impl FnOnce() -> SqlResult<T>) -> SqlResult<T> {
+    conn.execute_batch("SAVEPOINT link_removal")?;
+    match body() {
+        Ok(value) => {
+            conn.execute_batch("RELEASE link_removal")?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = conn.execute_batch("ROLLBACK TO link_removal; RELEASE link_removal");
+            Err(error)
+        }
+    }
+}
+
+/// Copy the link row `device` and its write log to the removed list, as one
+/// entry removed `by` at `now`. The caller deletes the link in the same step.
+fn archive(conn: &Connection, device: i64, by: RemovedBy, now: i64) -> SqlResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO removed_links (name, kind, linked_at, removed_at, removed_by)
+         SELECT name, kind, created_at, ?2, ?3 FROM linked_devices WHERE id = ?1",
+    )?
+    .execute(params![device, now, by.word()])?;
+    let removed = conn.last_insert_rowid();
+    conn.prepare_cached(
+        "INSERT INTO removed_link_writes (removed_id, method, target_id, summary, at)
+         SELECT ?2, method, target_id, summary, at FROM remote_writes
+         WHERE device_id = ?1 ORDER BY id",
+    )?
+    .execute(params![device, removed])?;
+    Ok(())
+}
+
+/// Drop removed entries older than [`REMOVED_KEEP_DAYS`] at `now`, and any past
+/// the newest [`REMOVED_LINK_ROWS`]. Their writes go with them.
+fn sweep_removed(conn: &Connection, now: i64) -> SqlResult<()> {
+    conn.prepare_cached("DELETE FROM removed_links WHERE removed_at < ?1")?
+        .execute(params![now - REMOVED_KEEP_DAYS * 86_400])?;
+    conn.prepare_cached(
+        "DELETE FROM removed_links WHERE id <=
+            (SELECT id FROM removed_links ORDER BY id DESC LIMIT 1 OFFSET ?1)",
+    )?
+    .execute(params![REMOVED_LINK_ROWS])?;
+    Ok(())
+}
+
+/// Unlink a device, keeping what it changed on the removed list. The copy and
+/// the delete are one step. Returns whether one was removed.
+pub fn remove_by(conn: &Connection, id: &str, by: RemovedBy, now: i64) -> SqlResult<bool> {
     let Ok(id) = id.parse::<i64>() else {
         return Ok(false);
     };
-    let removed = conn
-        .prepare_cached("DELETE FROM linked_devices WHERE id = ?1")?
-        .execute(params![id])?;
-    Ok(removed > 0)
+    atomically(conn, || {
+        archive(conn, id, by, now)?;
+        let removed = conn
+            .prepare_cached("DELETE FROM linked_devices WHERE id = ?1")?
+            .execute(params![id])?;
+        if removed == 0 {
+            // No such device: the entry just made names nothing.
+            conn.prepare_cached("DELETE FROM removed_links WHERE id = last_insert_rowid()")?
+                .execute([])?;
+        }
+        sweep_removed(conn, now)?;
+        Ok(removed > 0)
+    })
+}
+
+/// One computer that is no longer linked, with what it changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemovedLink {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// Unix seconds.
+    pub linked_at: i64,
+    /// Unix seconds.
+    pub removed_at: i64,
+    /// `phone`, `itself` or `lapsed`.
+    pub removed_by: String,
+    /// Newest first.
+    pub writes: Vec<RemoteWrite>,
+}
+
+/// The removed computers, newest first, each with its writes newest first.
+pub fn removed_links(conn: &Connection) -> SqlResult<Vec<RemovedLink>> {
+    let mut removed = conn
+        .prepare_cached(
+            "SELECT id, name, kind, linked_at, removed_at, removed_by FROM removed_links
+             ORDER BY id DESC",
+        )?
+        .query_map([], |row| {
+            Ok(RemovedLink {
+                id: row.get::<_, i64>(0)?.to_string(),
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                linked_at: row.get(3)?,
+                removed_at: row.get(4)?,
+                removed_by: row.get(5)?,
+                writes: Vec::new(),
+            })
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    for link in &mut removed {
+        let removed_id = link.id.parse::<i64>().unwrap_or_default();
+        link.writes = conn
+            .prepare_cached(
+                "SELECT removed_id, method, target_id, summary, at FROM removed_link_writes
+                 WHERE removed_id = ?1 ORDER BY id DESC",
+            )?
+            .query_map(params![removed_id], |row| {
+                Ok(RemoteWrite {
+                    device_id: row.get::<_, i64>(0)?.to_string(),
+                    method: row.get(1)?,
+                    target_id: row.get(2)?,
+                    summary: row.get(3)?,
+                    at: row.get::<_, i64>(4)? as f64,
+                })
+            })?
+            .collect::<SqlResult<Vec<_>>>()?;
+    }
+    Ok(removed)
+}
+
+/// Forget every removed computer and what it changed.
+pub fn clear_removed(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch("DELETE FROM removed_links")
 }
 
 /// Whether a peer with this certificate fingerprint is a linked device whose
@@ -551,18 +724,34 @@ pub fn is_pinned(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<bo
         live!()
     ))?
     .query_row(
-        named_params! { ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now) },
+        named_params! { ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now), ":now": now },
         |_| Ok(()),
     )
     .optional()
     .map(|found| found.is_some())
 }
 
+/// Note that the connection of the link at `fingerprint` closed at `now`: a
+/// link made for one sitting ends [`ONCE_GRACE_SECS`] later unless it connects
+/// again, and never past its own end. Any other link is left as it is.
+pub fn close_once(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<()> {
+    conn.prepare_cached(concat!(
+        "UPDATE linked_devices SET grace_until = :until
+         WHERE fingerprint = :fingerprint AND ends_at IS NOT NULL AND ",
+        live!()
+    ))?
+    .execute(named_params! {
+        ":until": now.saturating_add(ONCE_GRACE_SECS), ":now": now,
+        ":fingerprint": fingerprint, ":cutoff": lapse_cutoff(now),
+    })?;
+    Ok(())
+}
+
 /// Record a linked device's connection time, which renews its link to `now`.
 /// A link that has lapsed is not renewed: it is removed by [`remove_lapsed`].
 pub fn touch(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<()> {
     conn.prepare_cached(concat!(
-        "UPDATE linked_devices SET last_seen_at = :now, renewed_at = :now
+        "UPDATE linked_devices SET last_seen_at = :now, renewed_at = :now, grace_until = NULL
          WHERE fingerprint = :fingerprint AND ",
         live!()
     ))?
@@ -572,36 +761,58 @@ pub fn touch(conn: &Connection, fingerprint: &str, now: i64) -> SqlResult<()> {
     Ok(())
 }
 
-/// Delete every link that has lapsed at `now`, with its connection and write
-/// history as an unlink does, and return the fingerprints removed so the
+/// Delete every link that has lapsed at `now`, with its connection history as
+/// an unlink does, and move its writes to the removed list, and return the fingerprints removed so the
 /// caller can end their connections. The change feed's removal marks older
 /// than the link lifetime go with them.
 pub fn remove_lapsed(conn: &Connection, now: i64) -> SqlResult<Vec<String>> {
     let cutoff = lapse_cutoff(now);
     let lapsed = conn
         .prepare_cached(concat!(
-            "SELECT fingerprint FROM linked_devices WHERE NOT (",
+            "SELECT id, fingerprint FROM linked_devices WHERE NOT (",
             live!(),
             ") ORDER BY id"
         ))?
-        .query_map(named_params! { ":cutoff": cutoff }, |row| row.get(0))?
-        .collect::<SqlResult<Vec<String>>>()?;
+        .query_map(named_params! { ":cutoff": cutoff, ":now": now }, |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<SqlResult<Vec<(i64, String)>>>()?;
     if !lapsed.is_empty() {
-        conn.prepare_cached(concat!(
-            "DELETE FROM linked_devices WHERE NOT (",
-            live!(),
-            ")"
-        ))?
-        .execute(named_params! { ":cutoff": cutoff })?;
+        atomically(conn, || {
+            for (id, _) in &lapsed {
+                archive(conn, *id, RemovedBy::Lapsed, now)?;
+            }
+            conn.prepare_cached(concat!(
+                "DELETE FROM linked_devices WHERE NOT (",
+                live!(),
+                ")"
+            ))?
+            .execute(named_params! { ":cutoff": cutoff, ":now": now })?;
+            sweep_removed(conn, now)
+        })?;
     }
     // A live link holds no revision older than its lifetime, so a removal mark
     // older than that is one no link can still ask for.
     crate::persistence::link_feed::sweep_gone(conn, now, LINK_TTL_SECS)?;
-    Ok(lapsed)
+    Ok(lapsed
+        .into_iter()
+        .map(|(_, fingerprint)| fingerprint)
+        .collect())
 }
 
-/// How many writes the log keeps for each linked browser.
+/// How many ordinary writes the log keeps for each linked browser.
 pub const WRITE_LOG_ROWS: i64 = 200;
+/// How many deletes, imports and exports the log keeps for each linked
+/// browser, whatever else arrives. Each is also dropped after
+/// [`REMOVED_KEEP_DAYS`].
+pub const KEPT_WRITE_ROWS: i64 = 500;
+
+/// Whether a write is one the log keeps past the ordinary trim: a delete, an
+/// import, or an export of the library.
+fn is_kept_write(method: &str) -> bool {
+    use crate::remote::scope::{Scope, required};
+    matches!(required(method), Scope::Delete | Scope::Import) || method == "export.begin"
+}
 
 /// One write a linked browser made, as the athlete reads it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -620,7 +831,8 @@ pub struct RemoteWrite {
 }
 
 /// Log one write made by the browser pinned by `fingerprint`, and keep only
-/// that browser's last [`WRITE_LOG_ROWS`] rows. Other browsers' rows are not
+/// that browser's last [`WRITE_LOG_ROWS`] ordinary rows, and its deletes,
+/// imports and exports up to [`KEPT_WRITE_ROWS`] and [`REMOVED_KEEP_DAYS`]. Other browsers' rows are not
 /// counted or trimmed. A fingerprint with no linked device logs nothing.
 pub fn record_write(
     conn: &Connection,
@@ -638,16 +850,27 @@ pub fn record_write(
         return Ok(());
     };
     conn.prepare_cached(
-        "INSERT INTO remote_writes (device_id, method, target_id, summary, at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO remote_writes (device_id, method, target_id, summary, at, kept)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?
-    .execute(params![device, method, target_id, summary, now])?;
-    conn.prepare_cached(
-        "DELETE FROM remote_writes WHERE device_id = ?1 AND id <=
-            (SELECT id FROM remote_writes WHERE device_id = ?1
-             ORDER BY id DESC LIMIT 1 OFFSET ?2)",
-    )?
-    .execute(params![device, WRITE_LOG_ROWS])?;
+    .execute(params![
+        device,
+        method,
+        target_id,
+        summary,
+        now,
+        is_kept_write(method)
+    ])?;
+    for (kept, rows) in [(0, WRITE_LOG_ROWS), (1, KEPT_WRITE_ROWS)] {
+        conn.prepare_cached(
+            "DELETE FROM remote_writes WHERE device_id = ?1 AND kept = ?3 AND id <=
+                (SELECT id FROM remote_writes WHERE device_id = ?1 AND kept = ?3
+                 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+        )?
+        .execute(params![device, rows, kept])?;
+    }
+    conn.prepare_cached("DELETE FROM remote_writes WHERE device_id = ?1 AND kept = 1 AND at < ?2")?
+        .execute(params![device, now - REMOVED_KEEP_DAYS * 86_400])?;
     Ok(())
 }
 
@@ -1007,6 +1230,12 @@ pub fn store_identity_if_absent(conn: &Connection, certificate: &[u8]) -> SqlRes
     Ok(())
 }
 
+/// Forget the phone's identity and every link made under it, which the
+/// identity's certificate gave their rooms and wake keys.
+pub fn reset_identity(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch("DELETE FROM linked_devices; DELETE FROM remote_identity;")
+}
+
 /// Record a spent pairing secret, by the key it is recorded under (a digest,
 /// so the secret itself is never stored), until `expires_at`. Spent secrets
 /// past their expiry by `now` are removed first. Returns false when the key
@@ -1322,8 +1551,9 @@ mod tests {
 
     mod lifetime {
         use super::super::{
-            add, add_with_scope, id_of, is_pinned, list, remove_lapsed, room_keys, scope_of,
-            set_scope, touch,
+            KEPT_WRITE_ROWS, RemovedBy, WRITE_LOG_ROWS, add, add_with_scope, clear_removed, id_of,
+            is_pinned, list, recent_writes, record_write, remove_by, remove_lapsed, removed_links,
+            room_keys, scope_of, set_scope, touch,
         };
         use crate::persistence::PersistentEngine;
         use crate::remote::scope::Scopes;
@@ -1427,29 +1657,188 @@ mod tests {
             assert_eq!(rows, 1);
         }
 
+        fn count(engine: &PersistentEngine, table: &str) -> i64 {
+            engine
+                .db
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        }
+
         #[test]
-        fn removing_a_lapsed_link_takes_its_connections_and_writes() {
+        fn removing_a_lapsed_link_takes_its_connections_and_moves_its_writes_to_the_removed_list() {
             let engine = PersistentEngine::in_memory().expect("engine");
             linked_with_secret(&engine, "Old", A, PAIRED);
             engine
                 .db
                 .execute_batch(
                     "INSERT INTO linked_connections (device_id, started_at, remote_address, this_network)
-                     VALUES (1, 5, '203.0.113.1', 0);
-                     INSERT INTO remote_writes (device_id, method, target_id, summary, at)
-                     VALUES (1, 'section.rename', 's1', 'one', 6);",
+                     VALUES (1, 5, '203.0.113.1', 0);",
                 )
                 .unwrap();
-            remove_lapsed(&engine.db, PAIRED + LINK_TTL_SECS + 1).unwrap();
-            for table in ["linked_connections", "remote_writes"] {
-                let rows: i64 = engine
-                    .db
-                    .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                        row.get(0)
-                    })
-                    .unwrap();
-                assert_eq!(rows, 0, "{table}");
+            record_write(&engine.db, A, "section.rename", "s1", "one", PAIRED + 6).unwrap();
+            let now = PAIRED + LINK_TTL_SECS + 1;
+            remove_lapsed(&engine.db, now).unwrap();
+            assert_eq!(count(&engine, "linked_connections"), 0);
+            assert_eq!(count(&engine, "remote_writes"), 0);
+            let removed = removed_links(&engine.db).unwrap();
+            assert_eq!(removed.len(), 1);
+            assert_eq!(removed[0].name, "Old");
+            assert_eq!(removed[0].removed_by, "lapsed");
+            assert_eq!(removed[0].removed_at, now);
+            assert_eq!(removed[0].writes.len(), 1);
+            assert_eq!(removed[0].writes[0].summary, "one");
+        }
+
+        #[test]
+        fn a_link_the_computer_removes_itself_keeps_its_changes_in_the_removed_list() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            record_write(
+                &engine.db,
+                A,
+                "labels.remove",
+                "l1",
+                "Removed a label",
+                PAIRED + 1,
+            )
+            .unwrap();
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            assert!(remove_by(&engine.db, &id, RemovedBy::Itself, PAIRED + 2).unwrap());
+            assert!(list(&engine.db, &[], PAIRED + 2).unwrap().is_empty());
+            let removed = removed_links(&engine.db).unwrap();
+            assert_eq!(removed[0].removed_by, "itself");
+            assert_eq!(removed[0].writes[0].summary, "Removed a label");
+        }
+
+        #[test]
+        fn a_removal_the_phone_makes_is_marked_as_the_phone() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            assert!(remove_by(&engine.db, &id, RemovedBy::Phone, PAIRED + 2).unwrap());
+            assert_eq!(removed_links(&engine.db).unwrap()[0].removed_by, "phone");
+        }
+
+        #[test]
+        fn renewing_a_link_creates_no_removed_entry_and_keeps_its_history() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            record_write(&engine.db, A, "section.rename", "s1", "one", PAIRED + 1).unwrap();
+            linked_with_secret(&engine, "Kite", A, PAIRED + DAY);
+            assert!(removed_links(&engine.db).unwrap().is_empty());
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            assert_eq!(recent_writes(&engine.db, &id, 10).unwrap().len(), 1);
+        }
+
+        #[test]
+        fn two_hundred_harmless_edits_do_not_push_out_a_delete_or_an_export() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            record_write(
+                &engine.db,
+                A,
+                "labels.remove",
+                "l1",
+                "Removed a label",
+                PAIRED,
+            )
+            .unwrap();
+            record_write(
+                &engine.db,
+                A,
+                "export.begin",
+                "library",
+                "Began an export",
+                PAIRED,
+            )
+            .unwrap();
+            for n in 0..(WRITE_LOG_ROWS + 20) {
+                record_write(
+                    &engine.db,
+                    A,
+                    "section.rename",
+                    "s1",
+                    "edit",
+                    PAIRED + 1 + n,
+                )
+                .unwrap();
             }
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            let kept = recent_writes(&engine.db, &id, 1000).unwrap();
+            assert!(kept.iter().any(|write| write.method == "labels.remove"));
+            assert!(kept.iter().any(|write| write.method == "export.begin"));
+            assert_eq!(
+                kept.iter()
+                    .filter(|write| write.method == "section.rename")
+                    .count() as i64,
+                WRITE_LOG_ROWS
+            );
+        }
+
+        #[test]
+        fn a_hostile_client_cannot_grow_the_kept_rows_past_their_own_cap() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            for n in 0..(KEPT_WRITE_ROWS + 30) {
+                record_write(
+                    &engine.db,
+                    A,
+                    "export.begin",
+                    "library",
+                    "Began an export",
+                    PAIRED + n,
+                )
+                .unwrap();
+            }
+            assert_eq!(count(&engine, "remote_writes"), KEPT_WRITE_ROWS);
+        }
+
+        #[test]
+        fn a_kept_row_older_than_ninety_days_goes_on_the_next_write() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            record_write(
+                &engine.db,
+                A,
+                "labels.remove",
+                "l1",
+                "Removed a label",
+                PAIRED,
+            )
+            .unwrap();
+            record_write(
+                &engine.db,
+                A,
+                "section.rename",
+                "s1",
+                "edit",
+                PAIRED + 91 * DAY,
+            )
+            .unwrap();
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            let left = recent_writes(&engine.db, &id, 10).unwrap();
+            assert_eq!(left.len(), 1);
+            assert_eq!(left[0].method, "section.rename");
+        }
+
+        #[test]
+        fn removed_links_go_after_ninety_days_or_when_cleared() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Old", A, PAIRED);
+            linked_with_secret(&engine, "New", B, PAIRED + 100 * DAY);
+            record_write(&engine.db, A, "section.rename", "s1", "one", PAIRED).unwrap();
+            let old = id_of(&engine.db, A).unwrap().unwrap();
+            remove_by(&engine.db, &old, RemovedBy::Phone, PAIRED + 1).unwrap();
+            let new = id_of(&engine.db, B).unwrap().unwrap();
+            remove_by(&engine.db, &new, RemovedBy::Phone, PAIRED + 100 * DAY).unwrap();
+            let removed = removed_links(&engine.db).unwrap();
+            assert_eq!(removed.len(), 1);
+            assert_eq!(removed[0].name, "New");
+            assert_eq!(count(&engine, "removed_link_writes"), 0);
+            clear_removed(&engine.db).unwrap();
+            assert!(removed_links(&engine.db).unwrap().is_empty());
         }
 
         #[test]
@@ -1520,12 +1909,14 @@ mod tests {
 
     mod pairing_again {
         use super::super::{
-            Accepted, Paired, fingerprint_of, is_pinned, list, open_connection, pair,
-            recent_connections, recent_writes, record_write, room_keys, touch,
+            Accepted, Paired, close_once, fingerprint_of, is_pinned, list, live_secrets,
+            open_connection, pair, recent_connections, recent_writes, record_write, room_keys,
+            touch,
         };
         use crate::persistence::PersistentEngine;
         use crate::remote::scope::Scopes;
         use std::net::IpAddr;
+        use veloq_link::pairing::{ONCE_GRACE_SECS, ONCE_LIFETIME_SECS};
 
         const FIRST: &str = "sha-256 0A:01";
         const SECOND: &str = "sha-256 0A:02";
@@ -1545,6 +1936,15 @@ mod tests {
                 scope: edit(),
                 previous: None,
                 connections: &[],
+                once: false,
+            }
+        }
+
+        fn once<'a>(name: &'a str, fingerprint: &'a str) -> Accepted<'a> {
+            Accepted {
+                once: true,
+                room_secret: Some(b"secret"),
+                ..browser(name, fingerprint)
             }
         }
 
@@ -1708,6 +2108,73 @@ mod tests {
             .unwrap();
             assert_eq!(linked.replaced, None);
             assert_eq!(list(&engine.db, &[], 100).unwrap().len(), 2);
+        }
+
+        #[test]
+        fn a_one_sitting_pairing_adds_its_own_row_beside_an_idle_browser_of_the_same_name() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            let home = pair(&engine.db, &browser("Kite", FIRST), 10).unwrap();
+            let borrowed = pair(&engine.db, &once("Kite", SECOND), 20).unwrap();
+            assert_eq!(borrowed.replaced, None);
+            assert_ne!(borrowed.id, home.id);
+            assert!(is_pinned(&engine.db, FIRST, 21).unwrap());
+            assert!(is_pinned(&engine.db, SECOND, 21).unwrap());
+            assert_eq!(list(&engine.db, &[], 21).unwrap().len(), 2);
+        }
+
+        #[test]
+        fn an_ordinary_pairing_never_renews_a_one_sitting_row() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &once("Kite", FIRST), 10).unwrap();
+            let again = pair(&engine.db, &browser("Kite", SECOND), 20).unwrap();
+            assert_eq!(again.replaced, None);
+            assert_eq!(list(&engine.db, &[], 21).unwrap().len(), 2);
+        }
+
+        #[test]
+        fn a_one_sitting_link_is_refused_once_its_end_has_passed() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &once("Kite", FIRST), 100).unwrap();
+            let last = 100 + ONCE_LIFETIME_SECS;
+            assert!(is_pinned(&engine.db, FIRST, last - 1).unwrap());
+            touch(&engine.db, FIRST, last - 1).unwrap();
+            assert!(!is_pinned(&engine.db, FIRST, last).unwrap());
+            assert!(list(&engine.db, &[], last).unwrap().is_empty());
+            assert!(room_keys(&engine.db, last).unwrap().is_empty());
+            assert!(live_secrets(&engine.db, last).unwrap().is_empty());
+        }
+
+        #[test]
+        fn a_one_sitting_link_ends_a_few_minutes_after_its_connection_closes() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &once("Kite", FIRST), 100).unwrap();
+            touch(&engine.db, FIRST, 200).unwrap();
+            close_once(&engine.db, FIRST, 300).unwrap();
+            assert!(is_pinned(&engine.db, FIRST, 300 + ONCE_GRACE_SECS - 1).unwrap());
+            assert!(!is_pinned(&engine.db, FIRST, 300 + ONCE_GRACE_SECS).unwrap());
+        }
+
+        #[test]
+        fn a_connection_inside_the_few_minutes_keeps_a_one_sitting_link_open() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &once("Kite", FIRST), 100).unwrap();
+            close_once(&engine.db, FIRST, 300).unwrap();
+            touch(&engine.db, FIRST, 300 + ONCE_GRACE_SECS - 1).unwrap();
+            assert!(is_pinned(&engine.db, FIRST, 300 + ONCE_GRACE_SECS + 1).unwrap());
+            assert!(!is_pinned(&engine.db, FIRST, 100 + ONCE_LIFETIME_SECS).unwrap());
+        }
+
+        #[test]
+        fn closing_leaves_an_ordinary_link_alone_and_marks_a_one_sitting_row_in_the_listing() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            pair(&engine.db, &browser("Kite", FIRST), 100).unwrap();
+            pair(&engine.db, &once("Borrowed", SECOND), 100).unwrap();
+            close_once(&engine.db, FIRST, 300).unwrap();
+            let far = 300 + ONCE_GRACE_SECS + 1;
+            assert!(is_pinned(&engine.db, FIRST, far).unwrap());
+            let held = live_secrets(&engine.db, 101).unwrap();
+            let temporary: Vec<_> = held.iter().map(|b| (b.name.as_str(), b.once)).collect();
+            assert_eq!(temporary, [("Kite", false), ("Borrowed", true)]);
         }
     }
 }

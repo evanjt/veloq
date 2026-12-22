@@ -8,29 +8,31 @@
 
 import { errorMessage } from '@/shared/format/errorMessage';
 import { debug } from '@/shared/debug/debug';
-import { backupNameTimestamp } from './backupName';
-import type { BackupCarrier } from './types';
+import { backupNameTimestamp, isLegacyDatabaseName } from './backupName';
+import type { BackupCarrier, BackupEntry } from './types';
 
 const log = debug.create('PlainBackups');
 
 /**
  * Delete the app-named plain record zips the carrier holds that this install
  * uploaded (`own`). A zip it did not upload may be another phone's or another
- * athlete's record at the same place, so it stays. A failure is logged and
+ * athlete's record at the same place, so it stays. A whole-database snapshot an
+ * older build wrote is removed when its sidecar names `athleteId`, the athlete
+ * signed in now; one that names no athlete or another stays. A failure is logged and
  * nothing more: the sealed copy is already confirmed, and the next run removes
  * what is left.
  */
 export async function removePlainBackups(
   carrier: BackupCarrier,
-  own: readonly string[]
+  own: readonly string[],
+  athleteId: string | null = null
 ): Promise<void> {
   const remove = carrier.deleteBackup?.bind(carrier);
-  if (!remove || own.length === 0) return;
+  if (!remove || (own.length === 0 && !athleteId)) return;
   try {
     const entries = await carrier.listBackups();
     for (const entry of entries) {
-      if (entry.sealed || !entry.id.endsWith('.zip') || !backupNameTimestamp(entry.id)) continue;
-      if (!own.includes(entry.id)) continue;
+      if (entry.sealed || !isOwnPlain(entry, own, athleteId)) continue;
       try {
         await remove(entry.id);
       } catch (error) {
@@ -40,4 +42,11 @@ export async function removePlainBackups(
   } catch (error) {
     log.warn(`Removing plain backups on ${carrier.id} failed:`, errorMessage(error));
   }
+}
+
+function isOwnPlain(entry: BackupEntry, own: readonly string[], athleteId: string | null): boolean {
+  if (isLegacyDatabaseName(entry.id)) return athleteId !== null && entry.athleteId === athleteId;
+  return (
+    entry.id.endsWith('.zip') && backupNameTimestamp(entry.id) !== null && own.includes(entry.id)
+  );
 }

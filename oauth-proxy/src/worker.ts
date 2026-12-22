@@ -16,10 +16,12 @@
  * Environment:
  * - INTERVALS_CLIENT_ID: OAuth client ID
  * - INTERVALS_CLIENT_SECRET: OAuth client secret
- * - OAUTH_STATES: KV namespace for CSRF state, exchange codes and webhook dedupe
+ * - OAUTH_RECORDS: Durable Object holding CSRF state and exchange codes
+ * - OAUTH_STATES: KV namespace for webhook dedupe, and the sign-in records a build
+ *   before the object left in it
  * - DEVICE_TOKENS: KV namespace for push token storage
  * - WEBHOOK_SECRET: Shared secret from intervals.icu webhook config
- * - STATE_LIMIT, TOKEN_LIMIT, REGISTER_LIMIT, UNREGISTER_LIMIT: the per-address
+ * - STATE_LIMIT, CALLBACK_LIMIT, TOKEN_LIMIT, REGISTER_LIMIT, UNREGISTER_LIMIT: the per-address
  *   limit of each route that is rate limited
  * - ROOMS, WAKES, LINK_LIMIT: the link routes' rooms, wake records and
  *   per-address limit
@@ -34,6 +36,8 @@ import { checkPushReceipts } from './receipts';
 import { handleIntervalsWebhook } from './webhook';
 
 export { LinkRoom, LinkWake } from './link/worker';
+export { LegacyBudget } from './legacyBudget';
+export { OAuthRecords } from './oauthRecords';
 
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -79,7 +83,7 @@ export default {
 
       // OAuth callback
       if (path === '/oauth/callback' && request.method === 'GET') {
-        return await handleOAuthCallback(url, env);
+        return await handleOAuthCallback(request, url, env);
       }
 
       // Redeem the one-time code the callback redirected with

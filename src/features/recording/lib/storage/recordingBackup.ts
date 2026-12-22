@@ -240,6 +240,7 @@ export function buildRecordingBackup(state: {
   streams: RecordingBackup['streams'];
   laps: RecordingBackup['laps'];
   pairedEventId: number | null;
+  lineId?: string | null;
   workout?: RecordingBackup['workout'] | null;
   review?: ReviewDraft | null;
   /** The route choice, which lives beside the recording store rather than in it. */
@@ -277,6 +278,7 @@ export function buildRecordingBackup(state: {
     streams: state.streams,
     laps: state.laps,
     pairedEventId: state.pairedEventId,
+    ...(state.lineId ? { lineId: state.lineId } : {}),
     ...(state.workout ? { workout: state.workout } : {}),
     ...(state.routeChoice ? { routeChoice: state.routeChoice } : {}),
     ...(status === 'stopped' && state.review ? { review: state.review } : {}),

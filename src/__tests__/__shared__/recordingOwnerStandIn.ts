@@ -9,6 +9,7 @@ export function recordingOwnerStandIn(): Record<string, unknown> {
     require('@/shared/app/AuthStore').useAuthStore.getState().athleteId ?? null;
   return {
     recordingOwnerId: owner,
+    resolveRecordingOwner: async () => owner(),
     useRecordingOwner: () =>
       require('@/shared/app/AuthStore').useAuthStore(
         (s: { athleteId: string | null }) => s.athleteId ?? null

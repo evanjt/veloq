@@ -147,3 +147,37 @@ fn hiding_one_section_is_the_one_id_case() {
         "Section not found: nope"
     );
 }
+
+/// Scenario: an auto section the athlete has pinned is removed and then undone
+/// at once, which is the Remove and Undo the phone sends.
+/// Expected behaviour: the pin the athlete set is still held after the undo,
+/// so the line they chose stays a stored version they can return to.
+#[test]
+fn removing_then_undoing_a_pinned_section_keeps_its_pin() {
+    let (mut engine, ids) = engine_holding(5);
+    engine.pin_at_current_geometry(&ids[1]).unwrap();
+    let pinned = engine.pinned_section_version(&ids[1]);
+    assert!(pinned.is_some());
+
+    engine.disable_section(&ids[1]).unwrap();
+    engine.enable_section(&ids[1]).unwrap();
+
+    assert_eq!(engine.pinned_section_version(&ids[1]), pinned);
+}
+
+/// Scenario: a pinned section is hidden, so it is out of the library for the
+/// time being.
+/// Expected behaviour: detection is not handed its pin while it is hidden, so
+/// the hidden line is not frozen, and the pin returns with the section.
+#[test]
+fn a_hidden_pinned_section_is_not_frozen_by_detection() {
+    let (mut engine, ids) = engine_holding(5);
+    engine.pin_at_current_geometry(&ids[1]).unwrap();
+    assert_eq!(engine.pinned_section_ids(), strings(&ids[1..2]));
+
+    engine.disable_section(&ids[1]).unwrap();
+    assert!(engine.pinned_section_ids().is_empty());
+
+    engine.enable_section(&ids[1]).unwrap();
+    assert_eq!(engine.pinned_section_ids(), strings(&ids[1..2]));
+}

@@ -48,6 +48,7 @@ import {
   StatTile,
   TitleButton,
 } from '../ui';
+import { AddLine, FillWeek, UndatedRow } from './CalendarLines';
 import { activityHref, ItemText, itemKey, SidePanel } from './CalendarPanel';
 import { CalendarViewSwitch } from './CalendarViewSwitch';
 import type { PageProps } from './types';
@@ -77,7 +78,8 @@ function startDay(
   const open = days.find(
     (day) =>
       (selected?.kind === 'activity' && day.activities.some((each) => each.id === selected.id)) ||
-      (selected?.kind === 'event' && day.events.some((each) => each.id === selected.id))
+      (selected?.kind === 'event' && day.events.some((each) => each.id === selected.id)) ||
+      (selected?.kind === 'line' && day.lines.some((each) => each.key === selected.key))
   );
   if (open) return open.date;
   return weekDays(monday).includes(today) ? today : monday;
@@ -303,6 +305,11 @@ function CalendarWeekPane({
         ) : (
           <div id="calendar-week-view">
             <WeekTotals week={week} />
+            <div className="calendar-week-plan">
+              <AddLine week={monday} day={null} sport={sportsOf(held)[0] ?? 'Ride'} />
+              <FillWeek week={monday} />
+            </div>
+            <UndatedRow lines={week?.undated ?? []} onOpen={(key) => open({ kind: 'line', key })} />
             <div
               id="calendar-week-days"
               ref={columns}
@@ -460,7 +467,8 @@ function DayColumn({
               onFocus={() => onFocusDay(date)}
               onClick={() => onOpen(itemSelected(item))}
               onDoubleClick={() => {
-                if (item.kind !== 'event') location.hash = activityHref(item.activity.id);
+                if (item.kind === 'activity' || item.kind === 'pair')
+                  location.hash = activityHref(item.activity.id);
               }}
             >
               <ItemText item={item} todayDate={todayDate} pairs={pairs} />
@@ -476,6 +484,7 @@ function DayColumn({
 /** An item's figures under its name: time, distance and load, and a planned workout's step bar. */
 function ItemFigures({ item }: { item: DayItem }) {
   const { t } = useTranslation();
+  if (item.kind === 'line') return null;
   const source = item.kind === 'event' ? item.event : item.activity;
   const distance = source.distance === null ? null : km(source.distance);
   const load = source.trainingLoad === null ? null : Math.round(source.trainingLoad);

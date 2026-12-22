@@ -14,19 +14,18 @@ import { useTranslation } from 'react-i18next';
 import {
   PER_GROUP,
   groupResults,
-  parseRecent,
   LOOSE,
   rank,
   remember,
   score,
   showAllRoute,
   type Kind,
-  type Recent,
 } from '../palette';
 import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
 import { feedPageAsk } from '../feedReads';
 import { parse, type Route } from '../router';
+import type { RecentStore } from '../recents';
 import { carryScope } from '../scope';
 import { opening, queryFor } from '../routesList';
 import { SETTINGS_SECTIONS } from '../settings';
@@ -45,25 +44,6 @@ export type PaletteAction = { id: string; label: string; run: () => void };
 /** The most a list is asked for when one query reaches a kind, so a show-all row can count them. */
 const ASKED = 50;
 const TYPING_PAUSE_MS = 150;
-
-/** Where the browser keeps the items opened from the palette. */
-const RECENT_KEY = 'veloq-connect-recent';
-
-function readRecent(): Recent[] {
-  try {
-    return parseRecent(localStorage.getItem(RECENT_KEY));
-  } catch {
-    return [];
-  }
-}
-
-function keepRecent(list: readonly Recent[]) {
-  try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
-  } catch {
-    // Storage that is blocked leaves the list for this visit only.
-  }
-}
 
 const GROUP_TITLES: Record<Kind, ParseKeys> = {
   page: 'connectPage.palette.groups.page',
@@ -96,6 +76,8 @@ type PaletteProps = {
   open: boolean;
   onClose: () => void;
   navigate: (route: Route) => void;
+  /** Where the items opened from the palette are kept, and read back the next time it opens. */
+  recents: RecentStore;
   /** The address held, whose analysis scope the analysis pages keep. */
   route?: Route;
   actions: readonly PaletteAction[];
@@ -120,7 +102,7 @@ function OpenPalette(props: PaletteProps) {
   const [needle, setNeedle] = useState('');
   const [at, setAt] = useState(0);
   const confirmed = useRef(false);
-  const [recent, setRecent] = useState(readRecent);
+  const [recent, setRecent] = useState(() => props.recents.read());
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const listId = useId();
   const query = text.trim();
@@ -177,7 +159,7 @@ function OpenPalette(props: PaletteProps) {
       if (item.kind !== 'page') {
         const next = remember(recent, item);
         setRecent(next);
-        keepRecent(next);
+        props.recents.write(next);
       }
       props.onClose();
       props.navigate(item.route);
@@ -310,6 +292,7 @@ function OpenPalette(props: PaletteProps) {
     pageActions,
     props.navigate,
     props.onClose,
+    props.recents,
     activities.data,
     lists.data,
     exercises.data,

@@ -1,7 +1,8 @@
 //! Writes a strength session as a FIT activity file: one `set` message per
 //! exercise set and per rest, heart rate `record` messages with no position,
-//! and the lap and session totals. Only fields the FIT profile defines are
-//! written, so `fit::parse::parse_fit_strength_sets` reads the sets back.
+//! and the lap and session totals. Every standard field is one the FIT profile
+//! defines, so `fit::parse::parse_fit_strength_sets` reads the sets back. A set's
+//! side is the one developer field, which a reader that ignores it never sees.
 
 use crate::fit::write::{
     BASE_ENUM, BASE_STRING, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX,
@@ -41,6 +42,33 @@ fn declare_session_field(out: &mut Vec<u8>) {
     out.push(0);
 }
 
+/// The developer data index the `side` field sits under, apart from the session field's.
+const SIDE_DATA_INDEX: u8 = 1;
+
+/// Declares the developer field `side` on set messages, on local message types 10 and 11:
+/// one byte, 0 none, 1 left, 2 right.
+fn declare_side_field(out: &mut Vec<u8>) {
+    definition(out, 10, MESG_DEVELOPER_DATA_ID, &[(3, 1, BASE_UINT8)]);
+    out.push(10);
+    out.push(SIDE_DATA_INDEX);
+    let name = crate::fit::parse::SET_SIDE_FIELD;
+    definition(
+        out,
+        11,
+        MESG_FIELD_DESCRIPTION,
+        &[
+            (0, 1, BASE_UINT8),
+            (1, 1, BASE_UINT8),
+            (2, 1, BASE_UINT8),
+            (3, (name.len() + 1) as u8, BASE_STRING),
+        ],
+    );
+    out.push(11);
+    out.extend_from_slice(&[SIDE_DATA_INDEX, 0, BASE_UINT8]);
+    out.extend_from_slice(name.as_bytes());
+    out.push(0);
+}
+
 /// What a `set` message records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetKind {
@@ -49,6 +77,41 @@ pub enum SetKind {
     /// warm-up value for `set_type`, so it is written as an active set.
     WarmUp,
     Rest,
+}
+
+/// The side of the body a one-sided set worked, as the developer field `side` holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetSide {
+    Left,
+    Right,
+}
+
+impl SetSide {
+    /// The field's value: 0 is no side, so a side is 1 or 2.
+    fn field_value(side: Option<Self>) -> u8 {
+        match side {
+            None => 0,
+            Some(Self::Left) => 1,
+            Some(Self::Right) => 2,
+        }
+    }
+
+    pub(crate) fn from_field_value(value: u8) -> Option<Self> {
+        match value {
+            1 => Some(Self::Left),
+            2 => Some(Self::Right),
+            _ => None,
+        }
+    }
+
+    /// The side a stored set names, `left` or `right`.
+    pub fn from_stored(side: Option<&str>) -> Option<Self> {
+        match side {
+            Some("left") => Some(Self::Left),
+            Some("right") => Some(Self::Right),
+            _ => None,
+        }
+    }
 }
 
 /// One set or one rest, in the order done.
@@ -64,6 +127,8 @@ pub struct WrittenSet {
     /// Seconds after the session's start.
     pub start_offset_secs: u32,
     pub duration_secs: f64,
+    /// Written as the developer field `side` on the set message.
+    pub side: Option<SetSide>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -168,6 +233,11 @@ impl StrengthSession {
         if self.sets.is_empty() {
             return;
         }
+        let sided = self.sets.iter().any(|set| set.side.is_some());
+        if sided {
+            declare_side_field(out);
+        }
+        let header = out.len();
         definition(
             out,
             local,
@@ -185,6 +255,12 @@ impl StrengthSession {
                 (10, 2, BASE_UINT16),
             ],
         );
+        if sided {
+            // Bit 5 of the header marks developer fields, listed after the
+            // definition's own: number, size and developer data index.
+            out[header] |= 0x20;
+            out.extend_from_slice(&[1, 0, 1, SIDE_DATA_INDEX]);
+        }
         for (index, set) in self.sets.iter().enumerate() {
             let duration = set.duration_secs.max(0.0);
             let end = set
@@ -207,6 +283,9 @@ impl StrengthSession {
             out.extend_from_slice(&set.name.unwrap_or(INVALID_UINT16).to_le_bytes());
             out.push(self.weight_unit.fit_value());
             out.extend_from_slice(&(index.min(usize::from(u16::MAX - 1)) as u16).to_le_bytes());
+            if sided {
+                out.push(SetSide::field_value(set.side));
+            }
         }
     }
 
@@ -335,6 +414,7 @@ mod tests {
             weight_kg: weight,
             start_offset_secs: start,
             duration_secs: duration,
+            side: None,
         };
         StrengthSession {
             start_unix: 1_773_471_600,
@@ -418,6 +498,34 @@ mod tests {
             ]
         );
         assert_eq!(read[2].start_time, Some(1_773_471_600 + 90));
+    }
+
+    /// Scenario: a one-arm row done left then right, with a rest and a two-sided set between.
+    ///
+    /// Expected behaviour: the sides come back by set, and the standard fields read as
+    /// they do for a file with no sides.
+    #[test]
+    fn a_sets_side_is_kept_in_the_file() {
+        use crate::fit::parse::parse_fit_set_sides;
+        let mut sided = session();
+        sided.sets[0].side = Some(SetSide::Left);
+        sided.sets[2].side = Some(SetSide::Right);
+        let file = sided.to_fit();
+        assert_eq!(
+            parse_fit_set_sides(&file).unwrap(),
+            vec![Some(SetSide::Left), None, Some(SetSide::Right), None, None]
+        );
+
+        let rows = |file: &[u8]| {
+            parse_fit_strength_sets(file)
+                .unwrap()
+                .iter()
+                .map(|s| (s.repetitions, s.weight_kg, s.duration_secs, s.start_time))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&file), rows(&session().to_fit()));
+        let plain = parse_fit_set_sides(&session().to_fit()).unwrap();
+        assert_eq!(plain, vec![None; 5]);
     }
 
     #[test]

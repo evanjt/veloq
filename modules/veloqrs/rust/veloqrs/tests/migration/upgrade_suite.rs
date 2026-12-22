@@ -363,6 +363,37 @@ fn every_release_upgrades_to_the_fresh_schema() {
     }
 }
 
+/// Scenario: a library from each shipped release, from before the athlete
+/// could keep a week plan, is upgraded and a line is written to it.
+/// Expected behaviour: the list starts empty and keeps the line, on a day and
+/// in its week, while every other row stands as the row check above holds it.
+#[test]
+fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line() {
+    use veloqrs::persistence::week_plan::{WeekPlanCommand, WeekPlanDraft, apply, list_week};
+    for upgraded in upgraded_releases() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = upgraded.copy_after_into(dir.path());
+        let conn = Connection::open(&path).expect("open the copy");
+        let held: i64 = conn
+            .query_row("SELECT count(*) FROM week_plan_lines", [], |row| row.get(0))
+            .unwrap_or_else(|e| panic!("the upgraded {} library: {e}", upgraded.name));
+        assert_eq!(held, 0, "the upgraded {} library", upgraded.name);
+
+        let draft = WeekPlanDraft {
+            week: "2026-01-05".into(),
+            day: Some("2026-01-08".into()),
+            sport: "Ride".into(),
+            text: "Hill repeats".into(),
+            saved_workout_id: None,
+            copied_from_activity_id: None,
+        };
+        apply(&conn, WeekPlanCommand::Add { draft }, 1).expect("add a line");
+        let lines = list_week(&conn, "2026-01-05").expect("list the week");
+        assert_eq!(lines.len(), 1, "the upgraded {} library", upgraded.name);
+        assert_eq!(lines[0].day.as_deref(), Some("2026-01-08"));
+    }
+}
+
 #[test]
 fn every_upgraded_release_passes_the_integrity_and_foreign_key_checks() {
     for upgraded in upgraded_releases() {

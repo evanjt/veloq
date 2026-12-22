@@ -432,8 +432,10 @@ fn the_day_read_carries_garmins_figures_labelled_and_steps_through_the_order() {
 /// a second write for the same day carries none.
 ///
 /// Expected behaviour: the day shows the platform's steps labelled with the
-/// platform; a second write that carries no steps clears them, as it clears
-/// every figure the platform stops giving.
+/// platform; a second write that carries no steps keeps them, since a figure
+/// whose permission was revoked after it was stored is simply not read, and
+/// a stored value is not the platform's to blank. A figure the platform does
+/// give replaces the stored one.
 #[test]
 fn a_platform_days_steps_land_in_the_wellness_row_with_their_source() {
     use crate::persistence::library_sources::FfiSourceKind;
@@ -462,5 +464,10 @@ fn a_platform_days_steps_land_in_the_wellness_row_with_their_source() {
     engine
         .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &[day(None)])
         .unwrap();
-    assert_eq!(read(&engine, "2025-03-04").steps, None);
+    assert_eq!(read(&engine, "2025-03-04").steps, Some(8_412.0));
+
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &[day(Some(9_000.0))])
+        .unwrap();
+    assert_eq!(read(&engine, "2025-03-04").steps, Some(9_000.0));
 }

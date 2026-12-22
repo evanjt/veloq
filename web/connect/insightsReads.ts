@@ -9,7 +9,7 @@ import {
   type InsightsParts,
 } from './insights';
 import type { ReadError } from './query';
-import { localDay, plannedWindow, type PlannedEvent } from './insightsPage';
+import { localDay, plannedWindow, sourceEvents, type PlannedEvent } from './insightsPage';
 import { useRead } from './useRead';
 import { useMemo } from 'react';
 
@@ -46,5 +46,6 @@ export function usePlannedEvents(): { events: PlannedEvent[] | undefined } {
   const today = localDay(new Date());
   const ask = useMemo(() => plannedWindow(new Date(`${today}T12:00:00`), PLANNED_DAYS), [today]);
   const read = useRead('insights.plannedEvents', ask);
-  return { events: read.data?.events };
+  const events = useMemo(() => read.data && sourceEvents(read.data.events), [read.data]);
+  return { events };
 }

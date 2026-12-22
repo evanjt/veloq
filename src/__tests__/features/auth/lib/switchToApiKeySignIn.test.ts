@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { endSession, switchToApiKeySignIn, type SessionEndDeps } from '@/features/auth/lib/signOut';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
+import * as AuthStoreModule from '@/shared/app/AuthStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 
@@ -81,5 +82,83 @@ describe('ending a session', () => {
 
     expect(clearCredentials).toHaveBeenCalledTimes(1);
     expect(signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('ordering of the engine credential and the sync range', () => {
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+  function orderedDeps(order: string[]): SessionEndDeps {
+    const base = deps();
+    base.resetSyncDateRange = jest.fn(() => {
+      order.push('resetRange');
+    });
+    return base;
+  }
+
+  it('drops the engine credential before the wipe and resets the range only after the credentials are cleared', async () => {
+    const order: string[] = [];
+    jest.spyOn(AuthStoreModule, 'dropEngineCredential').mockImplementation(() => {
+      order.push('dropCredential');
+    });
+    clearAccountDataMock.mockImplementation(async () => {
+      order.push('wipe');
+    });
+    let release!: () => void;
+    const clearCredentials = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    useAuthStore.setState({ clearCredentials });
+
+    const ending = endSession(orderedDeps(order), true);
+    await flush();
+
+    expect(order).toEqual(['dropCredential', 'wipe']);
+    expect(clearCredentials).toHaveBeenCalledTimes(1);
+
+    release();
+    await ending;
+    expect(order).toEqual(['dropCredential', 'wipe', 'resetRange']);
+  });
+
+  it('puts the credential back and rethrows when the wipe fails', async () => {
+    const drop = jest.spyOn(AuthStoreModule, 'dropEngineCredential').mockImplementation(() => {});
+    const push = jest.spyOn(AuthStoreModule, 'pushCredentialsToEngine').mockImplementation(() => {});
+    clearAccountDataMock.mockRejectedValueOnce(new Error('wipe failed'));
+    const clearCredentials = jest.fn().mockResolvedValue(undefined);
+    useAuthStore.setState({ clearCredentials });
+    const sessionDeps = deps();
+
+    await expect(endSession(sessionDeps, true)).rejects.toThrow('wipe failed');
+
+    expect(drop).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(clearCredentials).not.toHaveBeenCalled();
+    expect(sessionDeps.resetSyncDateRange).not.toHaveBeenCalled();
+  });
+
+  vaultIt('a plain end resets the range after signOut and drops no engine credential', async () => {
+    const order: string[] = [];
+    const drop = jest.spyOn(AuthStoreModule, 'dropEngineCredential').mockImplementation(() => {});
+    let release!: () => void;
+    const signOut = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
+    useAuthStore.setState({ signOut });
+
+    const ending = endSession(orderedDeps(order), false);
+    await flush();
+    expect(order).toEqual([]);
+
+    release();
+    await ending;
+    expect(order).toEqual(['resetRange']);
+    expect(drop).not.toHaveBeenCalled();
   });
 });

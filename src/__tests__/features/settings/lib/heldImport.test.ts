@@ -16,6 +16,8 @@ import * as Notice from '@/shared/ui/Notice';
 import {
   applyHeldImport,
   discardHeldImport,
+  heldImportAwaitsKey,
+  heldImportWaiting,
   holdImportWhileSignedOut,
   isHeldWhileSignedOut,
 } from '@/features/settings/lib/heldImport';
@@ -29,7 +31,7 @@ const mockRestoreBackup = jest.fn(async (_json: string) => ({
   unplacedCount: 2,
   drops: { notRestored: 0, namesNotRestored: 0 },
 }));
-const mockRestoreRecordBackup = jest.fn(async (_uri: string) => ({
+const mockRestoreRecordBackup = jest.fn(async (_uri: string, _options?: { silent?: boolean }) => ({
   placed: 3,
   unplaced: 1,
   missingActivityIds: [],
@@ -52,7 +54,8 @@ jest.mock('@/features/settings/lib/backup/backup', () => ({
   importWaitsForSignIn: jest.requireActual('@/features/settings/lib/backup/backup')
     .importWaitsForSignIn,
   restoreBackup: (json: string) => mockRestoreBackup(json),
-  restoreRecordBackup: (uri: string) => mockRestoreRecordBackup(uri),
+  restoreRecordBackup: (uri: string, options?: { silent?: boolean }) =>
+    options === undefined ? mockRestoreRecordBackup(uri) : mockRestoreRecordBackup(uri, options),
 }));
 
 jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
@@ -118,8 +121,13 @@ const PICKED_SEALED = 'file:///cache/DocumentPicker/veloq-backup-2026-03-14-0730
 // A sealed container opens with its VQSEALED magic, read here as base64.
 const SEALED = 'VlFTRUFMRUQAAQAAAAAAAA';
 
-function heldFiles(): string[] {
+function everythingKept(): string[] {
   return [...mockFiles.keys()].filter((uri) => uri.startsWith('file:///docs/'));
+}
+
+/** The kept backups, not the note of the name each came with. */
+function heldFiles(): string[] {
+  return everythingKept().filter((uri) => !uri.endsWith('.name'));
 }
 
 beforeEach(() => {
@@ -285,7 +293,7 @@ describe('a record zip picked or downloaded while signed out', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(held);
+    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(held, { silent: false });
     expect(alert).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'backup.recordRestored' })
@@ -345,7 +353,8 @@ describe('a sealed record picked or downloaded while signed out', () => {
     expect(await applyHeldImport(t)).toBe(true);
 
     expect(mockRestoreRecordBackup).toHaveBeenCalledWith(
-      'file:///docs/held-import/veloq-held-import.sealed'
+      'file:///docs/held-import/veloq-held-import.sealed',
+      { silent: false }
     );
     expect(notice).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'backup.recordRestored\nbackup.restoreSiblingsHint' })
@@ -382,8 +391,89 @@ describe('a sealed record picked or downloaded while signed out', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.sealed']);
+    expect(heldFiles()).toEqual([
+      'file:///docs/held-import/veloq-held-import.sealed',
+      'file:///docs/held-import/veloq-held-import.asked',
+    ]);
     expect(mockMarkAnswered).not.toHaveBeenCalled();
+  });
+
+  it('asks for the key on the first launch only, then leaves the file waiting without a sheet', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+
+    await applyHeldImport(t);
+    mockRestoreRecordBackup.mockClear();
+    alert.mockClear();
+    await applyHeldImport(t);
+
+    expect(mockRestoreRecordBackup).toHaveBeenCalledTimes(1);
+    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(expect.any(String), { silent: true });
+    expect(alert).not.toHaveBeenCalled();
+    expect(await heldImportAwaitsKey()).toBe(true);
+    expect(heldFiles()).toContain('file:///docs/held-import/veloq-held-import.sealed');
+  });
+
+  it('removes the waiting file, and the record of having asked, when it is discarded', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+    await applyHeldImport(t);
+
+    await discardHeldImport();
+
+    expect(heldFiles()).toEqual([]);
+    expect(await heldImportAwaitsKey()).toBe(false);
+  });
+
+  it('names the waiting backup by the day in its file name and where it came from', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    expect(await heldImportWaiting()).toBeNull();
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME, { carrierId: 'webdav', entryId: NAME });
+    expect(await heldImportWaiting()).toBeNull();
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+    await applyHeldImport(t);
+
+    expect(await heldImportWaiting()).toEqual({ day: '2026-03-14', carrierId: 'webdav' });
+
+    await discardHeldImport();
+    expect(await heldImportWaiting()).toBeNull();
+    expect(everythingKept()).toEqual([]);
+  });
+
+  it('leaves the day and place out when the file name and origin give none', async () => {
+    const { RestoreRefusedError } = jest.requireActual(
+      '@/features/settings/lib/backup/restoreRefusal'
+    );
+    await holdImportWhileSignedOut(PICKED_SEALED, 'backup.sealed');
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'))
+      .mockRejectedValueOnce(new RestoreRefusedError('recoveryKeyNeeded'));
+    jest.spyOn(Alert, 'alert').mockImplementation(jest.fn());
+    await applyHeldImport(t);
+
+    expect(await heldImportWaiting()).toEqual({ day: null, carrierId: null });
   });
 
   it('keeps the held file, and the offer open, when the engine cannot read it yet', async () => {
@@ -428,7 +518,7 @@ describe('the first signed-in launch', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(held);
+    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(held, { silent: false });
     expect(alert).not.toHaveBeenCalled();
     expect(notice).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'backup.recordRestored' })

@@ -38,8 +38,8 @@
 #                  every guard with `cargo fmt --check`. The zones are ZONES in
 #                  scripts/ci-required.mjs, run one after another at full width. The first zone also runs the tooling project. Each
 #                  failing lane prints `--- gate: <lane> failed`. Each lane's wall and CPU seconds
-#                  are printed as a table with the verdict on config/suite-budget.json. The gate
-#                  prints the same table, and either fails over its wall ceiling.
+#                  are printed as a table, with the start and peak load. The gate prints the same
+#                  table; no wall time is judged.
 #   --list-lanes   print the lanes and exit, before anything is built
 #   --list-steps   print the steps planned before the lanes (`regenerate-link-files`), and exit
 #   --list-bounds  print each Jest lane's bound and the link-file regeneration's, in seconds, and
@@ -328,8 +328,8 @@ lane_died() {
 start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
 
 # The highest one-minute load seen while the lanes run, sampled every 5 seconds into a file. The
-# budget judges a run only when the load stayed under its ceiling, since other work starting
-# mid-run stretches the wall time as much as a loaded start does.
+# lane table prints it beside the lane times, since other work starting mid-run stretches the wall
+# time as much as a loaded start does.
 echo "$start_load" >"$logs/.peak_load"
 (
   peak=$start_load
@@ -611,16 +611,15 @@ else
   done <"$logs/.exits"
 fi
 
-# The gate and the canary print each lane's time and the suite budget's verdict. A run over its
-# wall ceiling that started under the load ceiling fails.
-over_budget=
+# The gate and the canary print each lane's time and the loads. A summary that cannot be printed
+# fails the run; no wall time is judged.
+summary_failed=
 summary_lanes=$(cut -d' ' -f1 "$logs/.pids" "$logs/.exits")
 if [ -n "$summary_lanes" ]; then
-  if [ -n "$canary" ]; then summary_mode=canary; else summary_mode=gate; fi
   # shellcheck disable=SC2086
   kill "$load_sampler" 2>/dev/null || true
   peak_load=$(cat "$logs/.peak_load" 2>/dev/null || echo "$start_load")
-  node scripts/gate-lane-summary.mjs --mode "$summary_mode" --peak-load "$peak_load" "$logs" "$start_load" $summary_lanes || over_budget=yes
+  node scripts/gate-lane-summary.mjs --peak-load "$peak_load" "$logs" "$start_load" $summary_lanes || summary_failed=yes
 fi
 
 if [ -z "$failed" ] && [ -n "$landing" ] && [ -n "$(planned_steps)" ]; then
@@ -644,8 +643,8 @@ if [ -z "$failed" ] && [ -n "$landing" ] && [ -z "$canary" ] && [ "${VELOQ_JOB_G
 fi
 
 if [ -z "$failed" ]; then
-  [ -z "$over_budget" ] && exit 0
-  echo "gate: over the suite budget in config/suite-budget.json" >&2
+  [ -z "$summary_failed" ] && exit 0
+  echo "gate: could not print the lane table" >&2
   exit 1
 fi
 

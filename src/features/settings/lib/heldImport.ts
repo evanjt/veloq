@@ -49,6 +49,10 @@ const HELD_RECORD_ZIP = 'veloq-held-import.zip';
 const HELD_SEALED_RECORD = 'veloq-held-import.sealed';
 /** Which destination a held backup was downloaded from, so what sits beside it can be offered. */
 const HELD_ORIGIN = 'veloq-held-import.from.json';
+/** The file name the held backup came with, which usually carries the day it was written. */
+const HELD_NAME = 'veloq-held-import.name';
+/** Present once a launch has asked for the held backup's key, so later launches do not ask. */
+const HELD_ASKED = 'veloq-held-import.asked';
 
 /** The destination entry a backup was downloaded from. A picked file has none. */
 interface HeldOrigin {
@@ -70,7 +74,14 @@ async function exists(uri: string): Promise<boolean> {
  * since a held backup restores into whoever signs in next.
  */
 export async function discardHeldImport(): Promise<void> {
-  for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP, HELD_SEALED_RECORD, HELD_ORIGIN]) {
+  for (const name of [
+    HELD_LEGACY_JSON,
+    HELD_RECORD_ZIP,
+    HELD_SEALED_RECORD,
+    HELD_ORIGIN,
+    HELD_NAME,
+    HELD_ASKED,
+  ]) {
     const uri = heldUri(name);
     if (uri) await FileSystem.deleteAsync(uri, { idempotent: true });
     // Where an earlier build held it, loose in Documents and in the device backup.
@@ -143,6 +154,12 @@ export async function holdImportWhileSignedOut(
     }
     await discardHeldImport();
     await FileSystem.moveAsync({ from: recordUri, to: sealed ? sealedUri : zipUri });
+    const nameUri = heldUri(HELD_NAME);
+    if (sealed && nameUri) {
+      await FileSystem.writeAsStringAsync(nameUri, fileName, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+    }
     const originUri = heldUri(HELD_ORIGIN);
     // Packs open with a sealed record's key, so only a sealed one has anything beside it.
     if (sealed && origin && originUri) {
@@ -163,7 +180,8 @@ export async function holdImportWhileSignedOut(
 async function restoreHeld(
   jsonUri: string,
   zipUri: string,
-  sealedUri: string
+  sealedUri: string,
+  silent: boolean
 ): Promise<RestoreReport | null> {
   if (await exists(jsonUri)) {
     const json = await FileSystem.readAsStringAsync(jsonUri, {
@@ -173,8 +191,8 @@ async function restoreHeld(
     if ('refusal' in result) throw new RestoreRefusedError(result.refusal);
     return result.drops;
   }
-  if (await exists(zipUri)) return restoreRecordBackup(zipUri);
-  if (await exists(sealedUri)) return restoreRecordBackup(sealedUri);
+  if (await exists(zipUri)) return restoreRecordBackup(zipUri, { silent });
+  if (await exists(sealedUri)) return restoreRecordBackup(sealedUri, { silent });
   return null;
 }
 
@@ -219,6 +237,59 @@ async function offerBesideHeld(sealedUri: string): Promise<void> {
   });
 }
 
+/** Record that the key was asked for, so no later launch asks, and leave the file waiting. */
+async function waitForKey(askedUri: string | null): Promise<boolean> {
+  if (askedUri) {
+    await FileSystem.writeAsStringAsync(askedUri, '1', { encoding: FileSystem.EncodingType.UTF8 });
+  }
+  return true;
+}
+
+/** Whether a held backup is waiting for its recovery key, to be entered or discarded. */
+export async function heldImportAwaitsKey(): Promise<boolean> {
+  const askedUri = heldUri(HELD_ASKED);
+  const sealedUri = heldUri(HELD_SEALED_RECORD);
+  return Boolean(askedUri && sealedUri && (await exists(askedUri)) && (await exists(sealedUri)));
+}
+
+/** What names a held backup that waits for its key: its written day and where it came from. */
+export interface WaitingHeldImport {
+  /** Local date, `YYYY-MM-DD`, read from the file name, or null when the name has none. */
+  day: string | null;
+  /** The destination it was downloaded from, or null for a file the athlete picked. */
+  carrierId: string | null;
+}
+
+/** The held backup waiting for its recovery key, or null when none waits. */
+export async function heldImportWaiting(): Promise<WaitingHeldImport | null> {
+  if (!(await heldImportAwaitsKey())) return null;
+  const read = async (name: string): Promise<string | null> => {
+    const uri = heldUri(name);
+    if (!uri || !(await exists(uri))) return null;
+    return FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.UTF8 });
+  };
+  const fileName = await read(HELD_NAME).catch(() => null);
+  const day = fileName?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? null;
+  let carrierId: string | null = null;
+  try {
+    const stored = await read(HELD_ORIGIN);
+    carrierId = stored ? ((JSON.parse(stored) as HeldOrigin).carrierId ?? null) : null;
+  } catch {
+    // empty-on-error: an origin that does not parse names no destination.
+  }
+  return { day, carrierId };
+}
+
+/**
+ * Restore the waiting held backup now, asking for its recovery key. Only the athlete's tap
+ * calls it. A cancelled sheet leaves the backup waiting.
+ */
+export async function enterKeyForHeldImport(t: TFunction): Promise<boolean> {
+  const askedUri = heldUri(HELD_ASKED);
+  if (askedUri) await FileSystem.deleteAsync(askedUri, { idempotent: true });
+  return applyHeldImport(t);
+}
+
 async function applyHeld(t: TFunction): Promise<boolean> {
   if (importWaitsForSignIn()) return false;
   const jsonUri = heldUri(HELD_LEGACY_JSON);
@@ -226,17 +297,23 @@ async function applyHeld(t: TFunction): Promise<boolean> {
   const sealedUri = heldUri(HELD_SEALED_RECORD);
   if (!jsonUri || !zipUri || !sealedUri) return false;
 
+  // The first launch after the pick asks for the key, since the athlete chose this file moments
+  // before and is waiting for it. Every later launch and every automatic path only uses a key
+  // already held, and leaves the file waiting for the athlete to enter the key or discard it.
+  const askedUri = heldUri(HELD_ASKED);
+  const silent = askedUri ? await exists(askedUri) : true;
   let drops: RestoreReport | null;
   try {
     try {
-      drops = await restoreHeld(jsonUri, zipUri, sealedUri);
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri, silent);
     } catch (error) {
+      if (restoreRefusal(error) !== 'recoveryKeyNeeded') throw error;
+      if (silent) return waitForKey(askedUri);
       // The recovery key sheet opens over whatever the launch is still showing, and a
       // launch straight out of sign-in can be mid-transition, so the sheet closes unanswered.
       // The file is asked about once more after the transition, never given up on first.
-      if (restoreRefusal(error) !== 'recoveryKeyNeeded') throw error;
       await new Promise<void>((resolve) => setTimeout(resolve, KEY_SHEET_RETRY_MS));
-      drops = await restoreHeld(jsonUri, zipUri, sealedUri);
+      drops = await restoreHeld(jsonUri, zipUri, sealedUri, false);
     }
   } catch (error) {
     // A record the restore refused for what it holds is refused again on every
@@ -244,6 +321,7 @@ async function applyHeld(t: TFunction): Promise<boolean> {
     // an unknown failure says nothing about the file, so it is kept and the
     // offer stays open for the next launch.
     log.warn('Held import not restored:', error instanceof Error ? error.message : error);
+    if (!silent && restoreRefusal(error) === 'recoveryKeyNeeded') return waitForKey(askedUri);
     if (refusesAgain(error)) {
       await discardHeldImport().catch(() => {});
       markPlatformRecordAnswered();

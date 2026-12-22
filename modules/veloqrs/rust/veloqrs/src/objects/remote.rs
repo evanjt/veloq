@@ -1,5 +1,7 @@
 //! The linked browsers, as the settings screen reads and edits them.
 
+use std::net::IpAddr;
+
 use crate::error::{VeloqError, with_reader_try};
 use crate::persistence::linked_devices::{self, LinkedDevice, LinkedDevicesScreen, RemoteWrite};
 use crate::remote::DisconnectReason;
@@ -15,6 +17,16 @@ pub struct FfiLinkTxtEntry {
     pub value: String,
 }
 
+/// A private network name the phone answers and the address it resolves to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkName {
+    /// A `.local` host name.
+    pub name: String,
+    /// The IPv4 address of the listener the name resolves to, in dotted form.
+    pub address: String,
+}
+
 /// A DNS-SD service the phone announces on the local network.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,10 +38,13 @@ pub struct FfiLinkAnnouncement {
     /// Unit: identifier.
     pub port: u16,
     pub txt: Vec<FfiLinkTxtEntry>,
+    /// The private names to register with the system's responder where the
+    /// engine may not answer them itself, one for each name and address.
+    pub names: Vec<FfiLinkName>,
 }
 
-impl From<veloq_link::discovery::Announcement> for FfiLinkAnnouncement {
-    fn from(announced: veloq_link::discovery::Announcement) -> Self {
+impl FfiLinkAnnouncement {
+    fn new(announced: veloq_link::discovery::Announcement, names: Vec<(String, IpAddr)>) -> Self {
         Self {
             service_type: veloq_link::discovery::SERVICE_TYPE.into(),
             name: announced.name,
@@ -38,6 +53,13 @@ impl From<veloq_link::discovery::Announcement> for FfiLinkAnnouncement {
                 .txt
                 .into_iter()
                 .map(|(key, value)| FfiLinkTxtEntry { key, value })
+                .collect(),
+            names: names
+                .into_iter()
+                .map(|(name, address)| FfiLinkName {
+                    name,
+                    address: address.to_string(),
+                })
                 .collect(),
         }
     }
@@ -175,7 +197,9 @@ impl RemoteManager {
     /// open, none while it is closed. The app hands it to the platform's own
     /// service discovery as it is.
     fn direct_announcement(&self) -> Option<FfiLinkAnnouncement> {
-        crate::remote::service::direct_announcement().map(Into::into)
+        crate::remote::service::direct_announcement().map(|announced| {
+            FfiLinkAnnouncement::new(announced, crate::remote::service::direct_names())
+        })
     }
 
     /// The relay rooms the phone waits in while open, one for each linked
@@ -281,6 +305,21 @@ impl RemoteManager {
         crate::remote::service::set_in_front(in_front);
     }
 
+    /// Hand the engine the 32-byte secret the platform keeps for this device.
+    /// It seals the phone's private key, and is held for the life of the
+    /// process. Fails unless it is 32 bytes.
+    fn set_device_secret(&self, secret: Vec<u8>) -> Result<(), VeloqError> {
+        crate::remote::service::set_device_secret(&secret).map_err(VeloqError::database)
+    }
+
+    /// The platform held no secret for this device and made `secret`: the
+    /// identity sealed under the old one is forgotten with the links made under
+    /// it, and each computer is linked again. Only a definite answer of no such
+    /// key may call this; a store that did not answer changes nothing.
+    fn replace_device_secret(&self, secret: Vec<u8>) -> Result<(), VeloqError> {
+        crate::remote::service::replace_device_secret(&secret).map_err(VeloqError::database)
+    }
+
     /// Set the name this phone gives a linked browser in its hello. A blank
     /// name sends none.
     fn set_device_name(&self, name: String) {
@@ -324,6 +363,14 @@ impl RemoteManager {
     ) -> Result<bool, VeloqError> {
         crate::remote::service::confirm_pairing_granting(accept, &granted)
             .map_err(VeloqError::database)
+    }
+
+    /// Accept the proved client for one sitting, granting only the rights in
+    /// `granted` that it asked. The link ends a few minutes after its
+    /// connection closes or a few hours after now, and registers no wake.
+    /// Returns whether a client was linked.
+    fn confirm_pairing_once(&self, granted: Vec<String>) -> Result<bool, VeloqError> {
+        crate::remote::service::confirm_pairing_once(&granted).map_err(VeloqError::database)
     }
 
     /// The next request from a linked browser that waits for this app, or none.

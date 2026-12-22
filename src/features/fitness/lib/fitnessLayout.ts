@@ -6,6 +6,7 @@ import type { FitnessPlace } from '@/shared/app/fitnessEntry';
 const BLOCK_PAGE = {
   chart: 'fitness',
   wellness: 'fitness',
+  plan: 'calendar',
   week: 'calendar',
   calendar: 'calendar',
   season: 'calendar',

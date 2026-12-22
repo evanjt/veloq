@@ -110,6 +110,9 @@ fn signing_out_unlinks_every_device() {
     let _serial_state = super::serial_state();
     let (dir, conn) = upgraded_release_library();
     linked_devices::add(&conn, "Firefox on Linux", LAPTOP, None, 1).unwrap();
+    let gone = linked_devices::add(&conn, "Old laptop", "sha-256 0B:09", None, 1).unwrap();
+    linked_devices::remove(&conn, &gone).unwrap();
+    assert_eq!(linked_devices::removed_links(&conn).unwrap().len(), 1);
     linked_devices::store_identity_if_absent(&conn, b"phone").unwrap();
     drop(conn);
 
@@ -120,6 +123,7 @@ fn signing_out_unlinks_every_device() {
 
     let conn = Connection::open(&path).expect("reopen");
     assert!(!linked_devices::is_pinned(&conn, LAPTOP, 1_700_000_000).unwrap());
+    assert!(linked_devices::removed_links(&conn).unwrap().is_empty());
     assert!(
         linked_devices::list(&conn, &[], 1_700_000_000)
             .unwrap()

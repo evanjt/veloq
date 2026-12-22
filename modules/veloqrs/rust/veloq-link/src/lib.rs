@@ -19,6 +19,7 @@ pub mod discovery;
 pub mod endpoints;
 pub mod frames;
 pub mod invite;
+pub mod local_name;
 pub mod pairing;
 pub mod pairing_certificate;
 pub mod request;

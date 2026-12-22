@@ -7,7 +7,6 @@ import { Icon } from '@/shared/ui/Icon';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize } from '@/theme';
-import { getWebdavConfig } from '@/features/settings/lib/autobackup';
 import { backupLeadAction } from '@/features/settings/lib/backup/backupLeadAction';
 import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
@@ -22,6 +21,7 @@ import { backupStyles as styles } from './backupStyles';
 import {
   useBackupDestinations,
   useBackupRun,
+  useCarriedMonths,
   type BackupDestinationsState,
   type BackupRunState,
 } from './useBackupSectionState';
@@ -37,8 +37,15 @@ export function BackupSummaryView({
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
-  const { folderName, driveAccount, webdavSet, sharedFolder, backupStatus, carrierFailures } =
-    destinations;
+  const {
+    folderName,
+    driveAccount,
+    webdavSet,
+    webdavUrl,
+    sharedFolder,
+    backupStatus,
+    carrierFailures,
+  } = destinations;
 
   const destinationNames = [
     t('backupDestinations.device'),
@@ -48,7 +55,7 @@ export function BackupSummaryView({
   ].join(', ');
 
   const runStatus = describeBackupRun(t, run.backupResult, run.backupError, run.runResult, {
-    webdav: getWebdavConfig()?.url ?? '',
+    webdav: webdavUrl ?? '',
     folder: folderName ?? '',
     googleDrive: driveAccount ?? '',
     sharedFolder,
@@ -119,6 +126,13 @@ export function BackupSummaryView({
               ) : null}
               {carrierFailures.device ? (
                 <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
+              ) : null}
+              {run.backupStopped ? (
+                <StatusLine tone="info" message={t('backup.stoppedForNow')}>
+                  <Txt testID="backup-stopped" role="caption" tone="secondary">
+                    {t('backup.stoppedForNow')}
+                  </Txt>
+                </StatusLine>
               ) : null}
               {run.backupCancelled ? (
                 <StatusLine tone="info" message={t('common.cancelled')}>
@@ -201,6 +215,6 @@ export function BackupSummaryView({
 
 export function BackupSummary() {
   const run = useBackupRun();
-  const destinations = useBackupDestinations(run.backingUp);
+  const destinations = useBackupDestinations(run.backingUp, useCarriedMonths(run.backingUp));
   return <BackupSummaryView run={run} destinations={destinations} />;
 }

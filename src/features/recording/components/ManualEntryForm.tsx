@@ -49,6 +49,7 @@ export interface ManualPrefill {
 export function ManualEntryForm({
   activityType,
   pairedEventId,
+  lineId,
   bottomPadding,
   prefill,
   rpe,
@@ -57,6 +58,7 @@ export function ManualEntryForm({
 }: {
   activityType: ActivityType;
   pairedEventId?: number | undefined;
+  lineId?: string | undefined;
   bottomPadding: number;
   prefill?: ManualPrefill | undefined;
   rpe?: number | null | undefined;
@@ -144,7 +146,7 @@ export function ManualEntryForm({
     setIsNavigating(true);
 
     const openReview = () => {
-      useRecordingStore.getState().startRecording(activityType, 'manual', pairedEventId);
+      useRecordingStore.getState().startRecording(activityType, 'manual', pairedEventId, lineId);
 
       navigateTo({
         pathname: '/recording/review',
@@ -193,7 +195,17 @@ export function ManualEntryForm({
       cancelled = true;
       unsubscribe();
     };
-  }, [activityType, pairedEventId, prefill, durationMinutes, distance, avgHr, rpe, isMetric]);
+  }, [
+    activityType,
+    pairedEventId,
+    lineId,
+    prefill,
+    durationMinutes,
+    distance,
+    avgHr,
+    rpe,
+    isMetric,
+  ]);
 
   return (
     // The caller pads the bottom edge itself, so the system adds no inset of its own.

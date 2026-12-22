@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { NET_DEADLINE_MS, fetchWithDeadline } from '@/shared/net/fetchWithDeadline';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { remote } from 'veloqrs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { debug } from '@/shared/debug/debug';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
@@ -15,6 +16,14 @@ const log = debug.create('PushToken');
 /** Last successful registration refresh (ms epoch). Internal bookkeeping, not a user setting. */
 const TOKEN_REFRESHED_AT_KEY = 'veloq-push-token-refreshed-at';
 
+/**
+ * How long the server keeps a verified row without a write. A renewal that
+ * carries the release key alone is only attempted while the last success is
+ * inside this, less a day for a request in flight.
+ */
+const SERVER_ROW_LIFE_MS = 30 * TIME.DAY;
+const KEY_ONLY_RENEWAL_WINDOW_MS = SERVER_ROW_LIFE_MS - TIME.DAY;
+
 /** The token the server was last told about, for the same bookkeeping. */
 const TOKEN_REGISTERED_KEY = 'veloq-push-token-registered';
 
@@ -27,6 +36,42 @@ const TOKEN_REGISTERED_KEY = 'veloq-push-token-registered';
 const TOKEN_REFRESH_INTERVAL_MS = TIME.DAY;
 
 /**
+ * The refresh record is `<ms epoch>:<athlete id>`. A bare number is a record
+ * kept before the athlete was written down, and reads as no athlete.
+ */
+function refreshRecord(raw: string | null): { at: number; athleteId: string | null } {
+  if (!raw) return { at: 0, athleteId: null };
+  const split = raw.indexOf(':');
+  const at = Number(split < 0 ? raw : raw.slice(0, split));
+  return {
+    at: Number.isFinite(at) ? at : 0,
+    athleteId: split < 0 ? null : raw.slice(split + 1) || null,
+  };
+}
+
+/**
+ * Whether a registration for this token and athlete may leave the credential
+ * at home: the server was told this same token for this same athlete, and the
+ * last success is inside the life of the row it holds. The phone decides this
+ * from its own record. A refusal inside that life never sends the credential,
+ * since a server that answers 401 to every key-only renewal would then collect
+ * it anyway.
+ */
+async function renewsOnKeyAlone(athleteId: string, token: string): Promise<boolean> {
+  const [registered, raw] = await Promise.all([
+    AsyncStorage.getItem(TOKEN_REGISTERED_KEY),
+    AsyncStorage.getItem(TOKEN_REFRESHED_AT_KEY),
+  ]);
+  if (registered !== token) return false;
+  const record = refreshRecord(raw);
+  return (
+    record.athleteId === athleteId &&
+    record.at > 0 &&
+    Date.now() - record.at < KEY_ONLY_RENEWAL_WINDOW_MS
+  );
+}
+
+/**
  * Re-register the push token if the last successful registration is older
  * than a day. Safe to call from background (headless) contexts. Callers are
  * responsible for checking that notifications are enabled.
@@ -34,9 +79,8 @@ const TOKEN_REFRESH_INTERVAL_MS = TIME.DAY;
 export async function refreshPushTokenRegistration(athleteId: string): Promise<void> {
   try {
     if (!authorizationHeader(getStoredCredentials())) return;
-    const raw = await AsyncStorage.getItem(TOKEN_REFRESHED_AT_KEY);
-    const last = raw ? Number(raw) : 0;
-    if (Number.isFinite(last) && Date.now() - last < TOKEN_REFRESH_INTERVAL_MS) {
+    const { at: last } = refreshRecord(await AsyncStorage.getItem(TOKEN_REFRESHED_AT_KEY));
+    if (Date.now() - last < TOKEN_REFRESH_INTERVAL_MS) {
       return;
     }
     await registerPushToken(athleteId);
@@ -96,7 +140,33 @@ export function authorizationHeader(
  * Expo handles FCM (Android) and APNs (iOS) routing transparently.
  * Returns null if unable to get token.
  */
-export async function getExpoPushToken(): Promise<string | null> {
+export function getExpoPushToken(): Promise<string | null> {
+  registrationEnded = false;
+  const lookup = requestExpoPushToken();
+  const settled = () => {
+    if (registrationEnded) void switchOffRegistration();
+  };
+  lookup.then(settled, settled);
+  return lookup;
+}
+
+/**
+ * Set once the registration has been ended and cleared by the next lookup. A
+ * lookup that finishes after the end switches auto registration on again, so
+ * it ends the registration once more when it settles.
+ */
+let registrationEnded = false;
+
+async function switchOffRegistration(): Promise<void> {
+  try {
+    await Notifications.setAutoServerRegistrationEnabledAsync(false);
+    await Notifications.unregisterForNotificationsAsync();
+  } catch (e) {
+    log.warn('Ending the push registration failed:', e);
+  }
+}
+
+async function requestExpoPushToken(): Promise<string | null> {
   try {
     const projectId = Constants.expoConfig?.extra?.eas?.projectId;
     const token = await Notifications.getExpoPushTokenAsync({
@@ -106,6 +176,28 @@ export async function getExpoPushToken(): Promise<string | null> {
   } catch (e) {
     log.error('Failed to get Expo push token:', e);
     return null;
+  }
+}
+
+/**
+ * End the phone's registration with the push service when neither push nor a
+ * linked browser needs its token. Looking up a token switches the push
+ * service's persisted auto registration on, so it is switched off and the
+ * device unregistered, and again when a lookup still running settles. Unregistering
+ * invalidates the token the service held; a later opt-in or link fetches a new one.
+ */
+export async function endPushRegistrationUnlessNeeded({
+  pushOn,
+}: {
+  pushOn: boolean;
+}): Promise<void> {
+  if (pushOn) return;
+  try {
+    if (remote.linkedRooms().length > 0) return;
+    registrationEnded = true;
+    await switchOffRegistration();
+  } catch (e) {
+    log.warn('Ending the push registration failed:', e);
   }
 }
 
@@ -124,13 +216,16 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
   const current = getStoredCredentials();
   if (current.athleteId !== athleteId || authorizationHeader(current) !== authorization)
     return false;
+  const keyAlone = !!releaseKey && (await renewsOnKeyAlone(athleteId, token));
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (!keyAlone) headers.Authorization = authorization;
 
   try {
     const response = await fetchWithDeadline(
       `${OAUTH.PROXY_URL}/devices/register`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: authorization },
+        headers,
         body: JSON.stringify({
           athleteId,
           token,
@@ -145,7 +240,7 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
       log.log('Push token registered');
       await AsyncStorage.multiSet([
         [TOKEN_REGISTERED_KEY, token],
-        [TOKEN_REFRESHED_AT_KEY, String(Date.now())],
+        [TOKEN_REFRESHED_AT_KEY, `${Date.now()}:${athleteId}`],
       ]);
       return true;
     }
@@ -165,9 +260,9 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
  * only resolves into nothing, so it cannot start a late request.
  */
 async function tokenWithinDeadline(): Promise<string | null> {
-  const lookup = getExpoPushToken();
   const cached = await AsyncStorage.getItem(TOKEN_REGISTERED_KEY).catch(() => null);
   if (cached) return cached;
+  const lookup = getExpoPushToken();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), NET_DEADLINE_MS.interactive);
@@ -194,6 +289,17 @@ async function tokenWithinDeadline(): Promise<string | null> {
 export async function unregisterPushToken(
   athleteId: string,
   options: { credential?: boolean } = {}
+): Promise<boolean> {
+  try {
+    return await unregisterFromWorker(athleteId, options);
+  } finally {
+    await endPushRegistrationUnlessNeeded({ pushOn: false });
+  }
+}
+
+async function unregisterFromWorker(
+  athleteId: string,
+  options: { credential?: boolean }
 ): Promise<boolean> {
   const credentials = getStoredCredentials();
   const authorization =

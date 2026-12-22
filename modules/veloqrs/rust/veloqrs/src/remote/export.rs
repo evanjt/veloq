@@ -12,7 +12,8 @@
 //! dropped link the client reads on from its own byte count, after asking
 //! `export.status` for the same `export_id` and digest to know the file is the
 //! one it was reading. A spool nobody has read for [`STALE_AFTER`] is deleted
-//! by [`sweep`], and a device's spools go with the device.
+//! by [`sweep`], a spool no export in this process names is deleted when the
+//! engine opens by [`sweep_orphans`], and a device's spools go with the device.
 //!
 //! A device has one export at a time: a `begin` while one is building is
 //! refused, and a `begin` over a finished one replaces it.
@@ -124,6 +125,13 @@ fn spool_dir(root: &Path) -> PathBuf {
 }
 
 impl Spools {
+    /// Whether an export held here builds or holds the file at `path`.
+    fn names(&self, path: &Path) -> bool {
+        self.exports
+            .iter()
+            .any(|export| export.part == path || export.ready == path)
+    }
+
     fn find(&mut self, device: &str, id: &str) -> Result<&mut Export, String> {
         self.exports
             .iter_mut()
@@ -339,6 +347,38 @@ pub fn read_shared(
 /// written or read for [`STALE_AFTER`] before `now`. Returns how many.
 pub fn sweep(root: &Path, now: SystemTime) -> usize {
     super::import::sweep_dir(&spool_dir(root), now)
+}
+
+/// Delete every export spool under `root` that no export in `registry` names,
+/// by its build file or its ready file. Returns how many.
+///
+/// The registry is the only record of which spools a process can finish or
+/// read, so a spool it does not name is one a killed app left behind. The
+/// listing holds the registry's lock, which `begin` also holds while it
+/// creates a spool, so a spool being begun is never listed as unheld. The
+/// deletes run after the lock is released: every export takes a new id, so a
+/// name unheld at the listing cannot be held later.
+pub fn sweep_unheld(registry: &Mutex<Spools>, root: &Path) -> usize {
+    let orphans: Vec<PathBuf> = {
+        let held = registry.lock_recover();
+        let Ok(entries) = std::fs::read_dir(spool_dir(root)) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| !held.names(path))
+            .collect()
+    };
+    orphans
+        .iter()
+        .filter(|path| std::fs::remove_file(path).is_ok())
+        .count()
+}
+
+/// [`sweep_unheld`] over this process's own registry.
+pub fn sweep_orphans(root: &Path) -> usize {
+    sweep_unheld(&SPOOLS, root)
 }
 
 static SPOOLS: Mutex<Spools> = Mutex::new(Spools {

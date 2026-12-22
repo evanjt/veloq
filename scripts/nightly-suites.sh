@@ -56,8 +56,11 @@ fi
 # The release build on an emulator, driven through .maestro/smoke.yaml in demo mode.
 lane release-smoke 'scripts/nightly-release-smoke.sh'
 
+# The hosts a fresh release build asks for, against the list the privacy page rests on.
+lane egress 'scripts/nightly-egress.sh'
+
 lanes="rust-vault jest-vault"
-lanes="$lanes jest-zone release-smoke"
+lanes="$lanes jest-zone release-smoke egress"
 
 summary=$logs/summary
 : >"$summary"

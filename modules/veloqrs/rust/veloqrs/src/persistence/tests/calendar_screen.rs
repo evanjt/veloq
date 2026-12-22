@@ -324,7 +324,7 @@ fn the_weeks_grain_keeps_planned_events_without_their_steps() {
     };
     let (full, kept) = (on(&days), on(&weeks));
     assert_eq!(kept.len(), 1);
-    assert_eq!(kept[0].id, 7010.0);
+    assert_eq!(kept[0].id, Some(7010.0));
     assert_eq!(kept[0].fitness, Some(48.5));
     assert_eq!(full[0].fitness, Some(48.5));
     assert_eq!(kept[0].training_load, Some(55.0));
@@ -350,7 +350,7 @@ fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     assert_eq!(paired.events[0].paired_activity_id.as_deref(), Some("w2"));
     assert_eq!(paired.activities[0].id, "w2");
     assert_eq!(paired.activities[0].planned_event_id, Some(7001.0));
-    assert_eq!(on("2026-01-15").events[0].id, 7002.0);
+    assert_eq!(on("2026-01-15").events[0].id, Some(7002.0));
     assert!(on("2026-01-14").activities.iter().all(|a| a.id != "late"));
     assert_eq!(on("2026-01-07").activities[0].planned_event_id, None);
 

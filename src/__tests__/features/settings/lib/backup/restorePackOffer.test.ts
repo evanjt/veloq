@@ -30,6 +30,7 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => ({ backupKey: {} }))
 jest.mock('@/shared/storage/cacheFiles', () => ({ restoreCopyUri: jest.fn() }));
 
 const SEAL = { keyId: new ArrayBuffer(8) } as never;
+const SEAL_KEY_ID = '0000000000000000';
 const MANIFEST = 'veloq-packs-key.manifest.sealed';
 const OFFER = {
   rides: 3,
@@ -56,6 +57,8 @@ function engine(keyId: ArrayBuffer | null = new ArrayBuffer(8)) {
       return SEAL;
     },
     packManifestName: () => MANIFEST,
+    packNamePrefix: () => 'veloq-pack-key-',
+    packOfferFromListing: () => OFFER,
     wellnessObjectName: () => 'veloq-wellness-key.sealed',
     importWellness: async () => 0,
     importActivityObject: async () => 0,
@@ -235,7 +238,7 @@ describe('acceptPackOffer', () => {
     });
     (settings.engineInstall as jest.Mock).mockReset();
     expect(imported).toHaveLength(1);
-    expect(c.fetched).toEqual(['p-2024-02.sealed']);
+    expect(c.fetched).toEqual([MANIFEST, 'p-2024-02.sealed']);
     expect(summary.wellness).toBe('owed');
     expect(owed.value).toBeNull();
   });
@@ -253,7 +256,12 @@ describe('acceptPackOffer', () => {
       files,
       owed,
     });
-    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+    });
     release();
     await run;
     expect(owed.value).toBeNull();
@@ -277,7 +285,7 @@ describe('acceptPackOffer', () => {
     release();
     const [a, b] = await Promise.all([first, second]);
     expect(b).toBe(a);
-    expect(c.fetched).toEqual(['p-2024-02.sealed', 'p-2024-01.sealed']);
+    expect(c.fetched).toEqual([MANIFEST, 'p-2024-02.sealed', 'p-2024-01.sealed']);
     expect(imported).toHaveLength(2);
   });
 
@@ -350,7 +358,13 @@ describe('acceptPackOffer', () => {
       owed,
     });
     expect(summary.owedMonths).toEqual(['2024-02', '2024-01']);
-    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+      parts: { months: ['2024-02', '2024-01'], activity: false },
+    });
   });
 
   it('keeps the offer owed, consented, when the activity object was not fetched', async () => {
@@ -374,7 +388,13 @@ describe('acceptPackOffer', () => {
       owed,
     });
     expect(summary).toMatchObject({ owedMonths: [], activity: 'owed' });
-    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+      parts: { months: [], activity: true },
+    });
   });
 
   it('keeps the offer owed, consented, when every pack landed and the wellness object was not fetched', async () => {
@@ -394,7 +414,13 @@ describe('acceptPackOffer', () => {
       owed,
     });
     expect(summary).toMatchObject({ owedMonths: [], wellness: 'owed' });
-    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+      parts: { months: [], activity: false },
+    });
   });
 });
 
@@ -411,6 +437,36 @@ describe('resumeOwedPackOffer', () => {
         restoreCopy: async () => '/r',
       })
     ).toBeNull();
+  });
+
+  it('downloads nothing and opens no sheet while no key that opens the record is held', async () => {
+    const { e } = engine();
+    const owed = store();
+    owed.value = {
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: 'abcd',
+    };
+    const c = carrier();
+    const download = jest.spyOn(c, 'download');
+    const asked = jest.fn();
+
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [c],
+      files,
+      platformKey: noPlatformKey,
+      recoveryKey: { openWithRecoveryKey: asked },
+      holdsKey: async () => false,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+
+    expect(result).toBeNull();
+    expect(download).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
+    expect(owed.value).toMatchObject({ entryId: 'rec.sealed', consented: true });
   });
 
   it('runs a consented offer once the carrier answers', async () => {
@@ -454,7 +510,57 @@ describe('resumeOwedPackOffer', () => {
     expect(result.pending.offer.packs.map((p) => p.month)).toEqual(['2024-01']);
     expect(result.pending.offer.rides).toBe(2);
     expect(result.pending.offer.bytes).toBe(2000);
-    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    expect(owed.value).toEqual({
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      keyId: SEAL_KEY_ID,
+      parts: { months: ['2024-01'], activity: false },
+    });
+  });
+
+  it('fetches no month pack when only the wellness object is owed', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = {
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      parts: { months: [], activity: false },
+    };
+    const c = carrier();
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [c],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(imported).toEqual([]);
+    expect(c.fetched.filter((name) => name.startsWith('p-'))).toEqual([]);
+    expect(result?.kind).toBe('summary');
+    expect(owed.value).toBeNull();
+  });
+
+  it('fetches only the months the ledger names', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    owed.value = {
+      carrierId: 'webdav',
+      entryId: 'rec.sealed',
+      consented: true,
+      parts: { months: ['2024-01'], activity: false },
+    };
+    await resumeOwedPackOffer({
+      engine: e,
+      carriers: [carrier()],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(imported).toEqual(['/stage/p-2024-01.sealed']);
   });
 
   it('offers again, unconsented, once the carrier answers', async () => {

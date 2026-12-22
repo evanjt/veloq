@@ -264,8 +264,9 @@ impl PersistentEngine {
         Ok(days.len())
     }
 
-    /// Store the days a health platform measured, each day replacing what the
-    /// platform gave of it before. The HRV's method is stored with the HRV it
+    /// Store the days a health platform measured, each figure replacing the
+    /// platform's stored figure of that day and a figure the platform does not
+    /// give leaving the stored one as it is. The HRV's method is stored with the HRV it
     /// describes. What the platform cannot give (load, scores, self-report)
     /// stays empty, and a value another source gave the day shows ahead of
     /// the platform's where that source comes first.
@@ -302,7 +303,7 @@ impl PersistentEngine {
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        let changed = super::wellness_store::write_upstream_days(&tx, source, &upstream)?;
+        let changed = super::wellness_store::write_merged_days(&tx, source, &upstream)?;
         tx.commit()?;
         Ok(changed)
     }

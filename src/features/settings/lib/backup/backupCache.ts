@@ -1,8 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { EXPORTS_DIR } from '@/shared/storage/cacheFiles';
+import { EXPORTS_DIR, isLegacyShareCopy } from '@/shared/storage/cacheFiles';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { debug } from '@/shared/debug/debug';
+import { sweepSecretExports } from '@/shared/native/shareFile';
 import { inBackupSlot } from './backupSlot';
 import { BULK_EXPORT_EXTENSION, BULK_EXPORT_PREFIX } from '../bulkExportFormat';
 import { LIBRARY_EXPORT_NAME_PREFIX } from '../autobackup/backends/backupName';
@@ -66,11 +67,25 @@ async function sweepBulkExportFiles(): Promise<void> {
 }
 
 /**
- * The launch sweep. The bulk archives go first and outside the backup slot,
- * since a sweep queued behind a long backup could land on an export started
- * meanwhile.
+ * The copies of shared files an earlier build left at the cache root under the
+ * shared file's own name. A share in progress is in its own folder, so none of
+ * these is being read.
+ */
+async function sweepLegacySharedFiles(): Promise<void> {
+  const cacheDir = FileSystem.cacheDirectory;
+  if (cacheDir) await sweepDirectory(cacheDir, isLegacyShareCopy);
+}
+
+/**
+ * The launch sweep. The bulk archives and the shared-file copies go first and
+ * outside the backup slot, since a sweep queued behind a long backup could land
+ * on an export started meanwhile.
  */
 export async function sweepIdleBackupFiles(): Promise<void> {
   await sweepBulkExportFiles();
-  await inBackupSlot(sweepBackupFiles);
+  await sweepLegacySharedFiles();
+  await inBackupSlot(async () => {
+    await sweepBackupFiles();
+    await sweepSecretExports();
+  });
 }

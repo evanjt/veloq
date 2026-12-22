@@ -1,3 +1,4 @@
+import { oauthRecordsStub } from '../__shared__/oauthRecordsStub';
 import { buildPushMessages } from '../../../oauth-proxy/src/pushMessages';
 
 const workerModule = require('../../../oauth-proxy/src/worker');
@@ -248,7 +249,12 @@ describe('authWorkerRoutes', () => {
         });
 
         it('reports an unknown state without any character of it', async () => {
-          const env = { OAUTH_STATES: store(), DEVICE_TOKENS: store() };
+          const env = {
+            OAUTH_STATES: store(),
+            OAUTH_RECORDS: oauthRecordsStub(),
+            CALLBACK_LIMIT: { limit: async () => ({ success: true }) },
+            DEVICE_TOKENS: store(),
+          };
 
           await worker.fetch(
             new Request(`https://auth.veloq.fit/oauth/callback?code=c0de&state=${STATE}`),
@@ -266,7 +272,13 @@ describe('authWorkerRoutes', () => {
 
         it('reports a failed upstream exchange without the body it answered with', async () => {
           const env = {
-            OAUTH_STATES: store({ [`state:${STATE}`]: 'valid' }),
+            OAUTH_STATES: store(),
+            OAUTH_RECORDS: (() => {
+              const records = oauthRecordsStub();
+              records.entries.set(`state:${STATE}`, 'valid');
+              return records;
+            })(),
+            CALLBACK_LIMIT: { limit: async () => ({ success: true }) },
             DEVICE_TOKENS: store(),
           };
           global.fetch = jest.fn(
@@ -1090,6 +1102,38 @@ describe('authWorkerRoutes', () => {
           await worker.fetch(delivery(['alice']), env);
           expect(pushedTo).toEqual([device('alice').token]);
         });
+
+        it('sends the push and answers 200 when the dedupe write is refused', async () => {
+          const states = memoryStore();
+          states.put.mockImplementation(async () => {
+            throw new Error('storage limit reached');
+          });
+          const env = {
+            WEBHOOK_SECRET: 'test-secret',
+            OAUTH_STATES: states,
+            DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
+          };
+
+          const response = await worker.fetch(delivery(['alice']), env);
+          expect(response.status).toBe(200);
+          expect(pushedTo).toEqual([device('alice').token]);
+        });
+
+        vaultIt('sends the push and answers 200 when the dedupe read fails', async () => {
+          const states = memoryStore();
+          states.get.mockImplementation(async () => {
+            throw new Error('storage unavailable');
+          });
+          const env = {
+            WEBHOOK_SECRET: 'test-secret',
+            OAUTH_STATES: states,
+            DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
+          };
+
+          const response = await worker.fetch(delivery(['alice']), env);
+          expect(response.status).toBe(200);
+          expect(pushedTo).toEqual([device('alice').token]);
+        });
       });
     });
 
@@ -1243,7 +1287,19 @@ describe('authWorkerRoutes', () => {
           OAUTH_STATES: memoryKv(),
           REGISTER_LIMIT: allowing(),
           UNREGISTER_LIMIT: allowing(),
+          LEGACY_BUDGET: budgetNamespace(),
         };
+      }
+
+      /** A stand-in for the day's budget object: admits `allowance` draws, then answers 429. */
+      function budgetNamespace(allowance = 100) {
+        let drawn = 0;
+        const fetch = jest.fn(async () =>
+          drawn++ < allowance
+            ? new Response(null, { status: 204 })
+            : new Response(null, { status: 429 })
+        );
+        return { idFromName: (name: string) => name, get: () => ({ fetch }), fetch };
       }
 
       function allowing() {
@@ -1337,6 +1393,72 @@ describe('authWorkerRoutes', () => {
         it('sends a legacy Android token only the data push for an event with no visible line', () => {
           expect(buildPushMessages(TOKEN, DATA, null, 'android', true)).toHaveLength(1);
         });
+      });
+
+      describe('the bounds on a device request', () => {
+        // Scenario: a device request names an athlete id or a push token of any
+        // length, and the worker stores what it was sent before it checks who sent it.
+        //
+        // Expected behaviour: a field past its bound is refused with no read and no
+        // write of the device store, and no intervals.icu lookup, with or without a
+        // credential.
+
+        const LONG_TOKEN = 'x'.repeat(513);
+
+        vaultIt(
+          'refuses a credential-less registration whose token is 513 characters, with no store access',
+          async () => {
+            const env = makeEnv();
+
+            const response = await worker.fetch(register('i101', { token: LONG_TOKEN }), env);
+
+            expect(response.status).toBe(400);
+            expect(env.DEVICE_TOKENS.get).not.toHaveBeenCalled();
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+          }
+        );
+
+        vaultIt(
+          'refuses a verified registration whose token is 513 characters, before the credential is checked',
+          async () => {
+            const env = makeEnv();
+
+            const response = await worker.fetch(
+              register('i101', { ...verified('i101'), token: LONG_TOKEN }),
+              env
+            );
+
+            expect(response.status).toBe(400);
+            expect(intervalsLookups()).toHaveLength(0);
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+          }
+        );
+
+        vaultIt('refuses an athlete id of 33 characters with no store access', async () => {
+          const env = makeEnv();
+
+          const response = await worker.fetch(register('i'.repeat(33)), env);
+
+          expect(response.status).toBe(400);
+          expect(env.DEVICE_TOKENS.get).not.toHaveBeenCalled();
+          expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+        });
+
+        vaultIt(
+          'refuses an unregister whose token is 513 characters with no store write',
+          async () => {
+            const env = makeEnv();
+
+            const response = await worker.fetch(
+              deviceRequest('DELETE', 'i101', { token: LONG_TOKEN }),
+              env
+            );
+
+            expect(response.status).toBe(400);
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+            expect(env.DEVICE_TOKENS.delete).not.toHaveBeenCalled();
+          }
+        );
       });
 
       describe('registering a device', () => {
@@ -1466,6 +1588,61 @@ describe('authWorkerRoutes', () => {
           );
         });
 
+        describe('the daily budget for credential-less registrations', () => {
+          it('refuses the 101st new registration with 429 and writes nothing', async () => {
+            const env = makeEnv();
+            for (let n = 0; n < 100; n++) {
+              const response = await worker.fetch(
+                register(`i${n}`, { token: `ExponentPushToken[old-${n}]`, ip: `198.51.100.${n}` }),
+                env
+              );
+              expect(response.status).toBe(200);
+            }
+            env.DEVICE_TOKENS.put.mockClear();
+
+            const response = await worker.fetch(
+              register('i900', { token: 'ExponentPushToken[old-900]', ip: '203.0.113.200' }),
+              env
+            );
+
+            expect(response.status).toBe(429);
+            expect(response.headers.get('Retry-After')).not.toBeNull();
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+          });
+
+          it('still stores a registration that carries a credential once the budget is spent', async () => {
+            const env = makeEnv();
+            env.LEGACY_BUDGET = budgetNamespace(0);
+            const response = await worker.fetch(register('i101', verified('i101')), env);
+            expect(response.status).toBe(200);
+            expect(rows(env, 'i101')).toEqual([expect.objectContaining({ token: TOKEN })]);
+            expect(env.LEGACY_BUDGET.fetch).not.toHaveBeenCalled();
+          });
+
+          it('answers a repeat of a stored registration once the budget is spent', async () => {
+            const env = makeEnv();
+            await worker.fetch(register('i101'), env);
+            env.LEGACY_BUDGET = budgetNamespace(0);
+            expect((await worker.fetch(register('i101'), env)).status).toBe(200);
+            expect(env.LEGACY_BUDGET.fetch).not.toHaveBeenCalled();
+          });
+
+          vaultIt('refuses a registration when the budget object cannot be reached', async () => {
+            const env = makeEnv();
+            env.LEGACY_BUDGET = {
+              idFromName: (name: string) => name,
+              get: () => ({
+                fetch: jest.fn(async () => {
+                  throw new Error('unreachable');
+                }),
+              }),
+            } as unknown as ReturnType<typeof budgetNamespace>;
+            const response = await worker.fetch(register('i101'), env);
+            expect(response.status).toBe(429);
+            expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
+          });
+        });
+
         it('refuses a registration its limiter rejects, before any lookup or write', async () => {
           const env = makeEnv();
           env.REGISTER_LIMIT = {
@@ -1577,6 +1754,92 @@ describe('authWorkerRoutes', () => {
           expect(rows(env, 'i101')).toEqual([]);
         });
 
+        // Scenario: the daily renewal re-sent the intervals.icu credential
+        // although the row's release key already proves it.
+        //
+        // Expected behaviour: the key alone renews a verified row for the same
+        // athlete, token and platform, with no lookup at intervals.icu, and
+        // proves nothing else.
+        describe('a renewal that carries the release key alone', () => {
+          const DAY = 24 * 60 * 60 * 1000;
+          const registeredAt = (env: ReturnType<typeof makeEnv>) =>
+            (rows(env, 'i101')[0] as unknown as { registeredAt: string }).registeredAt;
+
+          afterEach(() => {
+            jest.restoreAllMocks();
+          });
+
+          async function registerVerified(env: ReturnType<typeof makeEnv>) {
+            await worker.fetch(
+              register('i101', { ...verified('i101'), releaseKey: RELEASE_KEY }),
+              env
+            );
+          }
+
+          it('renews the row past half its life with no credential and no lookup', async () => {
+            const env = makeEnv();
+            await registerVerified(env);
+            const first = registeredAt(env);
+            const lookups = intervalsLookups().length;
+            jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 20 * DAY);
+
+            const response = await worker.fetch(register('i101', { releaseKey: RELEASE_KEY }), env);
+
+            expect(response.status).toBe(200);
+            expect(registeredAt(env)).not.toBe(first);
+            expect(rows(env, 'i101')).toEqual([
+              expect.objectContaining({ token: TOKEN, legacy: false }),
+            ]);
+            expect(intervalsLookups()).toHaveLength(lookups);
+            await expect(
+              worker.fetch(deviceRequest('DELETE', 'i101', { releaseKey: RELEASE_KEY }), env)
+            ).resolves.toHaveProperty('status', 200);
+          });
+
+          it('writes nothing before the row is due', async () => {
+            const env = makeEnv();
+            await registerVerified(env);
+            const first = registeredAt(env);
+            jest.spyOn(Date, 'now').mockReturnValue(Date.now() + DAY);
+
+            const response = await worker.fetch(register('i101', { releaseKey: RELEASE_KEY }), env);
+
+            expect(response.status).toBe(200);
+            expect(registeredAt(env)).toBe(first);
+          });
+
+          it('refuses a key the row was not registered with', async () => {
+            const env = makeEnv();
+            await registerVerified(env);
+            const response = await worker.fetch(
+              register('i101', { releaseKey: 'kiln-guessed-key-0123456789abcdef0123456789' }),
+              env
+            );
+            expect(response.status).toBe(401);
+          });
+
+          it('refuses when the row has lapsed, so the credential is needed again', async () => {
+            const env = makeEnv();
+            await registerVerified(env);
+            jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31 * DAY);
+            const response = await worker.fetch(register('i101', { releaseKey: RELEASE_KEY }), env);
+            expect(response.status).toBe(401);
+          });
+
+          it('does not move the row to another athlete or token', async () => {
+            const env = makeEnv();
+            await registerVerified(env);
+            const other = await worker.fetch(register('i202', { releaseKey: RELEASE_KEY }), env);
+            const rotated = await worker.fetch(
+              register('i101', { releaseKey: RELEASE_KEY, token: 'ExponentPushToken[rotated]' }),
+              env
+            );
+            expect(other.status).toBe(401);
+            expect(rotated.status).toBe(401);
+            expect(rows(env, 'i101')).toHaveLength(1);
+          });
+        });
+
         it('still removes a verified row when the credential comes with it', async () => {
           const env = makeEnv();
           await worker.fetch(register('i101', verified('i101')), env);
@@ -1641,6 +1904,139 @@ describe('authWorkerRoutes', () => {
           await worker.fetch(webhook(), env);
           expect(expoPushes()).toHaveLength(2);
           expect(expoPushes()[0]).toEqual(expect.objectContaining({ title: 'Activity Recorded' }));
+        });
+
+        describe('a row holding a push key', () => {
+          // Scenario: a phone registered a push key, then an upload event arrives.
+          // Expected behaviour: no message handed to Expo carries the athlete id or
+          // the activity id, and the sealed field opens with the key to give both
+          // back with the event type and a send time.
+          const PUSH_KEY = 'ab'.repeat(32);
+
+          async function open(sealed: string, keyHex: string) {
+            const raw = Uint8Array.from(Buffer.from(sealed, 'base64'));
+            const key = await crypto.subtle.importKey(
+              'raw',
+              Uint8Array.from(Buffer.from(keyHex, 'hex')),
+              'AES-GCM',
+              false,
+              ['decrypt']
+            );
+            const plain = await crypto.subtle.decrypt(
+              {
+                name: 'AES-GCM',
+                iv: raw.slice(0, 12),
+                additionalData: new TextEncoder().encode('veloq push'),
+              },
+              key,
+              raw.slice(12)
+            );
+            return JSON.parse(new TextDecoder().decode(plain)) as Record<string, unknown>;
+          }
+
+          function keyedRows(platform: 'ios' | 'android') {
+            return JSON.stringify([
+              {
+                token: TOKEN,
+                platform,
+                registeredAt: new Date().toISOString(),
+                legacy: false,
+                pushKey: PUSH_KEY,
+              },
+            ]);
+          }
+
+          it.each(['ios', 'android'] as const)(
+            'hides both ids from every %s message and seals them under the key',
+            async (platform) => {
+              const env = makeEnv();
+              env.DEVICE_TOKENS.entries.set('athlete:i101', keyedRows(platform));
+              await worker.fetch(webhook(), env);
+              const pushes = expoPushes();
+              expect(pushes.length).toBe(platform === 'ios' ? 2 : 1);
+              for (const push of pushes) {
+                const text = JSON.stringify(push);
+                expect(text).not.toContain('i101');
+                expect(text).not.toContain('a-1');
+                const data = push.data as { v: number; sealed: string };
+                expect(data.v).toBe(1);
+                expect(await open(data.sealed, PUSH_KEY)).toMatchObject({
+                  event_type: 'ACTIVITY_UPLOADED',
+                  athlete_id: 'i101',
+                  activity_id: 'a-1',
+                  sent_at: expect.any(String),
+                });
+              }
+            }
+          );
+
+          it('does not open under another key', async () => {
+            const env = makeEnv();
+            env.DEVICE_TOKENS.entries.set('athlete:i101', keyedRows('android'));
+            await worker.fetch(webhook(), env);
+            const data = expoPushes()[0].data as { sealed: string };
+            await expect(open(data.sealed, 'cd'.repeat(32))).rejects.toBeDefined();
+          });
+
+          it('gives the iOS visible push a collapse id that is not the activity id', async () => {
+            const env = makeEnv();
+            env.DEVICE_TOKENS.entries.set('athlete:i101', keyedRows('ios'));
+            await worker.fetch(webhook(), env);
+            const visible = expoPushes()[0];
+            expect(visible.collapseId).toMatch(/^activity-[0-9a-f]{16}$/);
+            expect(visible.threadId).toBe(visible.collapseId);
+          });
+
+          it('keeps the plain message for a row with no key', async () => {
+            const env = makeEnv();
+            env.DEVICE_TOKENS.entries.set(
+              'athlete:i101',
+              JSON.stringify([
+                {
+                  token: TOKEN,
+                  platform: 'android',
+                  registeredAt: new Date().toISOString(),
+                  legacy: false,
+                },
+              ])
+            );
+            await worker.fetch(webhook(), env);
+            expect(expoPushes()[0].data).toMatchObject({ activity_id: 'a-1', athlete_id: 'i101' });
+          });
+        });
+
+        describe('registering a push key', () => {
+          const PUSH_KEY = 'ab'.repeat(32);
+          const register2 = (pushKey: unknown) =>
+            new Request('https://auth.veloq.fit/devices/register', {
+              method: 'POST',
+              headers: { 'CF-Connecting-IP': '203.0.113.9', Authorization: 'Bearer i101' },
+              body: JSON.stringify({
+                athleteId: 'i101',
+                token: TOKEN,
+                platform: 'android',
+                pushKey,
+              }),
+            });
+
+          it('stores the key, and a changed key counts as a change to an unchanged row', async () => {
+            const env = makeEnv();
+            await worker.fetch(register2(undefined), env);
+            expect(rows(env, 'i101')[0]).not.toHaveProperty('pushKey');
+            await worker.fetch(register2(PUSH_KEY), env);
+            expect(rows(env, 'i101')[0]).toMatchObject({ pushKey: PUSH_KEY });
+            await worker.fetch(register2('cd'.repeat(32)), env);
+            expect(rows(env, 'i101')[0]).toMatchObject({ pushKey: 'cd'.repeat(32) });
+          });
+
+          it.each([42, 'short', 'zz'.repeat(32), 'ab'.repeat(33)])(
+            'refuses to store %p as a key',
+            async (bad) => {
+              const env = makeEnv();
+              await worker.fetch(register2(bad), env);
+              expect(rows(env, 'i101')[0]).not.toHaveProperty('pushKey');
+            }
+          );
         });
       });
     });

@@ -16,6 +16,18 @@ const encoder = new TextEncoder();
 /** The unreserved characters RFC 7636 allows in a verifier, and its length bounds. */
 const VERIFIER_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
 
+/**
+ * The shape a registered challenge can take. A challenge is the base64url of a
+ * SHA-256 (43 characters), so one outside this shape can never match a verifier
+ * and is refused before it is stored.
+ */
+const CHALLENGE_PATTERN = /^[A-Za-z0-9\-._~]{43,128}$/;
+
+/** Whether `challenge` is a challenge a registration may carry. */
+export function isValidChallenge(challenge: unknown): challenge is string {
+  return typeof challenge === 'string' && CHALLENGE_PATTERN.test(challenge);
+}
+
 /** Base64url of the SHA-256 of `verifier`: RFC 7636's `S256` challenge method. */
 export async function codeChallengeFor(verifier: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(verifier));
@@ -34,7 +46,7 @@ export function isValidVerifier(verifier: unknown): verifier is string {
  */
 export async function verifierMatches(verifier: unknown, challenge: unknown): Promise<boolean> {
   if (!isValidVerifier(verifier)) return false;
-  if (typeof challenge !== 'string' || challenge.length === 0) return false;
+  if (!isValidChallenge(challenge)) return false;
 
   const computed = encoder.encode(await codeChallengeFor(verifier));
   const expected = encoder.encode(challenge);

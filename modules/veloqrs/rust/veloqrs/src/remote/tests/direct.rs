@@ -9,11 +9,13 @@ use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use str0m::change::SdpAnswer;
 use veloq_link::client::{Connection, Error, Identity};
-use veloq_link::pairing::{direct_credentials, direct_description, fingerprint_of};
+use veloq_link::pairing::{direct_credentials, direct_description, fingerprint_of, utc_day};
 use veloq_link::request::Farewell;
 
 const SECRET: [u8; 32] = [7; 32];
 const WAIT: Duration = Duration::from_secs(10);
+/// The UTC day the stand-in phone answers, 2023-11-14.
+const DAY: i64 = 19_675;
 
 /// The phone's side: a certificate, the clients it has linked under one
 /// secret, and a count of what its gate was asked.
@@ -100,7 +102,7 @@ impl DirectLinks for Phone {
             .iter()
             .map(|client| DirectLink {
                 client: client.clone(),
-                credentials: direct_credentials(&SECRET, client, &self.fingerprint),
+                credentials: direct_credentials(&SECRET, client, &self.fingerprint, DAY),
                 presented: None,
             })
             .collect()
@@ -132,10 +134,11 @@ fn dial(
     address: SocketAddr,
     secret: &[u8],
     wait: Duration,
+    day: i64,
 ) -> Result<Connection, Error> {
     let (mut connection, offer) =
         Connection::offer(identity, &["127.0.0.1".parse().unwrap()], None)?;
-    let credentials = direct_credentials(secret, &identity.fingerprint(), phone);
+    let credentials = direct_credentials(secret, &identity.fingerprint(), phone, day);
     let description = direct_description(&credentials, phone, address);
     connection.accept_answer(&answer_for(&offer, &description), Some(phone))?;
     connection.open(wait)?;
@@ -159,6 +162,7 @@ fn a_linked_client_connects_to_the_open_listener_with_no_offer_and_reads() {
         listener.address(),
         &SECRET,
         WAIT,
+        DAY,
     )
     .expect("the client connects with no offer passed to the phone");
 
@@ -181,7 +185,7 @@ fn the_right_secret_with_another_certificate_opens_no_channel_and_asks_nothing()
     // derives that link's credentials, and presents a certificate of its own.
     let (mut connection, offer) =
         Connection::offer(&impostor, &["127.0.0.1".parse().unwrap()], None).unwrap();
-    let credentials = direct_credentials(&SECRET, &client.fingerprint(), &phone.fingerprint);
+    let credentials = direct_credentials(&SECRET, &client.fingerprint(), &phone.fingerprint, DAY);
     let description = direct_description(&credentials, &phone.fingerprint, listener.address());
     connection
         .accept_answer(&answer_for(&offer, &description), Some(&phone.fingerprint))
@@ -201,7 +205,7 @@ fn closing_ends_the_connection_with_the_reason_and_frees_the_port() {
     phone.link(&client);
     let listener = phone.listen();
     let address = listener.address();
-    let mut connection = dial(&client, &phone.fingerprint, address, &SECRET, WAIT).unwrap();
+    let mut connection = dial(&client, &phone.fingerprint, address, &SECRET, WAIT, DAY).unwrap();
 
     listener.close(DisconnectReason::Background);
 
@@ -224,7 +228,7 @@ fn closing_frees_the_port_while_another_socket_keeps_taking_the_direct_range() {
     phone.link(&client);
     let listener = phone.listen();
     let address = listener.address();
-    let mut connection = dial(&client, &phone.fingerprint, address, &SECRET, WAIT).unwrap();
+    let mut connection = dial(&client, &phone.fingerprint, address, &SECRET, WAIT, DAY).unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let racer = {
         let stop = Arc::clone(&stop);
@@ -260,8 +264,8 @@ fn taking_a_clients_connections_ends_only_that_client() {
     phone.link(&second);
     let listener = phone.listen();
     let address = listener.address();
-    let mut kept = dial(&second, &phone.fingerprint, address, &SECRET, WAIT).unwrap();
-    let mut ended = dial(&first, &phone.fingerprint, address, &SECRET, WAIT).unwrap();
+    let mut kept = dial(&second, &phone.fingerprint, address, &SECRET, WAIT, DAY).unwrap();
+    let mut ended = dial(&first, &phone.fingerprint, address, &SECRET, WAIT, DAY).unwrap();
 
     for peer in listener.take(Some(&first.fingerprint())) {
         peer.stop(DisconnectReason::Removed);
@@ -273,6 +277,38 @@ fn taking_a_clients_connections_ends_only_that_client() {
 }
 
 /// A binding request naming `to` and `from`, with whatever attributes follow.
+#[test]
+fn a_send_the_system_refuses_marks_the_listener_refused_and_a_lost_network_does_not() {
+    let phone = Phone::new();
+    let listener = phone.listen();
+    assert!(!listener.refused());
+    let (_, queue) = sync_channel(1);
+    let queued = Queued {
+        socket: Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap()),
+        local: listener.address(),
+        packets: queue,
+        refused: Arc::clone(&listener.refused),
+    };
+    // A datagram to a reachable address is not a refusal.
+    queued.send(b"x", listener.address(), listener.address());
+    assert!(!listener.refused());
+    // Sending to the broadcast address with no broadcast option is refused
+    // by the system with the error a denied permission gives.
+    queued.send(
+        b"x",
+        listener.address(),
+        "255.255.255.255:9".parse().unwrap(),
+    );
+    assert!(listener.refused());
+}
+
+#[test]
+fn only_a_permission_error_is_a_refusal() {
+    assert!(is_refusal(&ErrorKind::PermissionDenied.into()));
+    assert!(!is_refusal(&ErrorKind::HostUnreachable.into()));
+    assert!(!is_refusal(&ErrorKind::NetworkUnreachable.into()));
+}
+
 fn check(to: &str, from: &str, rest: &[u8]) -> Vec<u8> {
     let name = format!("{to}:{from}");
     let mut body = vec![0x00, 0x06];
@@ -309,8 +345,8 @@ mod engine {
     use super::*;
     use crate::persistence::linked_devices;
     use crate::remote::service::{
-        certificate, direct_address, direct_announcement, direct_listen_on, disconnect, now,
-        set_in_front,
+        certificate, direct_address, direct_announcement, direct_listen_on, direct_names,
+        disconnect, now, set_in_front,
     };
     use serde_json::{Value, json};
     use veloq_link::request::hello_params;
@@ -363,7 +399,7 @@ mod engine {
         let (phone, ids) = library(&dir, &[&client]);
 
         let address = direct_listen_on(true, loopback).expect("the listener opens");
-        let mut connection = dial(&client, &phone, address, &SECRET, WAIT)
+        let mut connection = dial(&client, &phone, address, &SECRET, WAIT, utc_day(now()))
             .expect("the client connects with no offer passed to accept_offer");
         let hello = connection
             .ask_pairing("link.hello", &hello_params("test", "1"), WAIT)
@@ -451,6 +487,33 @@ mod engine {
         direct_listen_on(false, loopback);
     }
 
+    /// Scenario: a linked laptop and an open listener on one address.
+    /// Expected behaviour: each of the link's three private names is listed with
+    /// the listener's address, and none is listed once the listener closes.
+    #[test]
+    fn the_announced_names_are_the_live_links_names_at_the_listeners_address() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, ids) = library(&dir, &[&client]);
+        assert_eq!(direct_names(), Vec::new(), "no names while closed");
+
+        let address = direct_listen_on(true, loopback).expect("the listener opens");
+        let mut expected: Vec<_> =
+            veloq_link::pairing::link_hosts(&SECRET, &client.fingerprint(), &phone, utc_day(now()))
+                .into_iter()
+                .map(|name| (name, address.ip()))
+                .collect();
+        expected.sort();
+        let mut listed = direct_names();
+        listed.sort();
+
+        assert_eq!(listed, expected);
+        direct_listen_on(false, loopback);
+        assert_eq!(direct_names(), Vec::new(), "closing withdraws every name");
+        drop(ids);
+    }
+
     #[test]
     fn the_announcement_names_the_open_listeners_port_and_the_phones_tag() {
         let _serial = crate::test_globals::serial_global_state();
@@ -482,7 +545,7 @@ mod engine {
         let client = Identity::generate().unwrap();
         let (phone, _) = library(&dir, &[&client]);
         let address = direct_listen_on(true, loopback).expect("the listener opens");
-        let mut connection = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        let mut connection = dial(&client, &phone, address, &SECRET, WAIT, utc_day(now())).unwrap();
         // Tests run one to a process, so a listener in the shared range would
         // lose its freed port to another's scan.
         assert!(
@@ -540,7 +603,7 @@ mod engine {
         let client = Identity::generate().unwrap();
         let (phone, _) = library(&dir, &[&client]);
         let address = direct_listen_on(true, loopback).expect("opens");
-        let mut first = dial(&client, &phone, address, &SECRET, WAIT).unwrap();
+        let mut first = dial(&client, &phone, address, &SECRET, WAIT, utc_day(now())).unwrap();
         assert!(feed(&mut first));
         let (mut second, offer) =
             Connection::offer(&client, &["127.0.0.1".parse().unwrap()], None).unwrap();
@@ -729,7 +792,7 @@ mod engine {
         assert!(feed(&mut connection), "the paired client reads");
         drop(connection);
 
-        let mut linked = dial(&client, &phone, address, &secret, WAIT)
+        let mut linked = dial(&client, &phone, address, &secret, WAIT, utc_day(now()))
             .expect("a linked client is shown the phone's own certificate");
         assert!(feed(&mut linked), "the linked client reads");
         direct_listen_on(false, loopback);
@@ -755,5 +818,200 @@ mod engine {
         }
         assert!(crate::remote::service::connected_clients().is_empty());
         direct_listen_on(false, loopback);
+    }
+
+    // The engine opens no responder of its own on Apple platforms.
+    #[cfg(not(target_vendor = "apple"))]
+    mod private_names {
+        //! The phone's private network names, asked on loopback of the
+        //! responder the engine opens beside its listener.
+
+        use super::*;
+        use crate::remote::service::name_responder_port;
+        use std::net::UdpSocket;
+        use veloq_link::pairing::{link_host, pairing_host};
+
+        const TYPE_A: u16 = 1;
+        const TYPE_AAAA: u16 = 28;
+        const TYPE_NSEC: u16 = 47;
+        const QUERY_ID: u16 = 0x5a5a;
+        const LOOPBACK: [u8; 4] = [127, 0, 0, 1];
+
+        /// A query for `name` of `kind`, asking a unicast reply when `unicast`.
+        fn query(name: &str, kind: u16, unicast: bool) -> Vec<u8> {
+            let mut out = QUERY_ID.to_be_bytes().to_vec();
+            out.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+            for label in name.split('.') {
+                out.push(label.len() as u8);
+                out.extend_from_slice(label.as_bytes());
+            }
+            out.push(0);
+            out.extend_from_slice(&kind.to_be_bytes());
+            out.extend_from_slice(&(if unicast { 0x8001u16 } else { 1 }).to_be_bytes());
+            out
+        }
+
+        /// The offset just past the uncompressed name at `at`.
+        fn past_name(reply: &[u8], mut at: usize) -> usize {
+            while reply[at] != 0 {
+                assert_eq!(reply[at] & 0xC0, 0, "the reply writes names whole");
+                at += 1 + usize::from(reply[at]);
+            }
+            at + 1
+        }
+
+        /// A record's type, class and data.
+        type Record = (u16, u16, Vec<u8>);
+
+        /// A reply's id, its question count, and its records.
+        fn read_reply(reply: &[u8]) -> (u16, u16, Vec<Record>) {
+            let field = |at: usize| u16::from_be_bytes([reply[at], reply[at + 1]]);
+            let questions = field(4);
+            let count = field(6) + field(8) + field(10);
+            let mut at = 12;
+            for _ in 0..questions {
+                at = past_name(reply, at) + 4;
+            }
+            let mut records = Vec::new();
+            for _ in 0..count {
+                at = past_name(reply, at);
+                let len = usize::from(field(at + 8));
+                records.push((
+                    field(at),
+                    field(at + 2),
+                    reply[at + 10..at + 10 + len].to_vec(),
+                ));
+                at += 10 + len;
+            }
+            assert_eq!(at, reply.len());
+            (field(0), questions, records)
+        }
+
+        /// What `socket` hears within a short wait after asking `port` for
+        /// `name`, none when nothing comes back.
+        fn ask(
+            socket: &UdpSocket,
+            port: u16,
+            name: &str,
+            kind: u16,
+            unicast: bool,
+        ) -> Option<Vec<u8>> {
+            socket
+                .set_read_timeout(Some(Duration::from_millis(500)))
+                .unwrap();
+            socket
+                .send_to(&query(name, kind, unicast), ("127.0.0.1", port))
+                .unwrap();
+            let mut buf = [0u8; 1500];
+            socket.recv(&mut buf).ok().map(|len| buf[..len].to_vec())
+        }
+
+        /// A plain resolver: a socket on a port of its own.
+        fn plain_resolver() -> UdpSocket {
+            UdpSocket::bind("127.0.0.1:0").unwrap()
+        }
+
+        /// A multicast DNS responder: a socket on the port the responder
+        /// holds, beside it, as one on port 5353 sits beside the system's. It
+        /// is bound to another loopback address than the one it asks, so its
+        /// question reaches the responder rather than itself.
+        fn responder_beside(port: u16) -> UdpSocket {
+            veloq_link::local_name::shared_socket(std::net::SocketAddrV4::new(
+                std::net::Ipv4Addr::new(127, 0, 0, 2),
+                port,
+            ))
+            .unwrap()
+        }
+
+        /// Scenario: a client shows its invitation, the phone scans it and
+        /// opens its listener, and the client asks the network for the
+        /// pairing's private name, as a plain resolver and as a multicast DNS
+        /// responder, then once more after the listener closed.
+        /// Expected behaviour: each asker gets the listener's address and a
+        /// record saying the name holds nothing else, in the form it reads;
+        /// an IPv6 question gets the denial and no address; a name not live
+        /// gets nothing; with the listener closed nothing answers.
+        #[test]
+        fn after_a_scan_the_pairing_name_is_answered_with_the_listeners_address() {
+            let _serial = crate::test_globals::serial_global_state();
+            let dir = tempfile::TempDir::new().unwrap();
+            let client = Identity::generate().unwrap();
+            library(&dir, &[]);
+            let secret = scanned(&client);
+            direct_listen_on(true, loopback).expect("the listener opens");
+            let port = name_responder_port().expect("the responder opens with the listener");
+            let name = pairing_host(&secret, &client.fingerprint());
+            let plain = plain_resolver();
+
+            let reply =
+                ask(&plain, port, &name, TYPE_A, false).expect("a plain resolver is answered");
+            let (id, questions, records) = read_reply(&reply);
+            assert_eq!(
+                (id, questions),
+                (QUERY_ID, 1),
+                "the question comes back under its id"
+            );
+            assert_eq!(records[0], (TYPE_A, 1, LOOPBACK.to_vec()));
+            assert_eq!((records[1].0, records[1].1), (TYPE_NSEC, 1));
+
+            let reply =
+                ask(&plain, port, &name, TYPE_AAAA, false).expect("an IPv6 question is answered");
+            let (_, _, records) = read_reply(&reply);
+            assert_eq!(records[0].0, TYPE_NSEC, "the denial answers it");
+            assert!(records.iter().all(|record| record.0 != TYPE_AAAA));
+
+            let beside = responder_beside(port);
+            let reply = ask(&beside, port, &name, TYPE_A, true).expect("a responder is answered");
+            let (id, questions, records) = read_reply(&reply);
+            assert_eq!(
+                (id, questions),
+                (0, 0),
+                "the multicast form repeats nothing"
+            );
+            assert_eq!(records[0], (TYPE_A, 0x8001, LOOPBACK.to_vec()));
+            assert_eq!((records[1].0, records[1].1), (TYPE_NSEC, 0x8001));
+
+            let stranger = pairing_host(&secret, &Identity::generate().unwrap().fingerprint());
+            assert_eq!(ask(&plain, port, &stranger, TYPE_A, false), None);
+            assert_eq!(ask(&plain, port, "veloq.local", TYPE_A, false), None);
+
+            crate::remote::service::cancel_pairing();
+            assert_eq!(direct_listen_on(true, loopback), None);
+            assert_eq!(
+                name_responder_port(),
+                None,
+                "the responder closes with the listener"
+            );
+            assert_eq!(ask(&plain, port, &name, TYPE_A, false), None);
+        }
+
+        /// Scenario: a linked client asks for its link's private name with
+        /// the listener open, for each day from the day before yesterday to
+        /// the day after tomorrow, as a computer whose clock is out would.
+        /// Expected behaviour: yesterday's, today's and tomorrow's names are
+        /// answered with the listener's address, and the two further out get
+        /// nothing, so a client that far out falls back to the helper server.
+        #[test]
+        fn a_linked_clients_name_is_answered_for_three_days_only() {
+            let _serial = crate::test_globals::serial_global_state();
+            let dir = tempfile::TempDir::new().unwrap();
+            let client = Identity::generate().unwrap();
+            let (phone, _) = library(&dir, &[&client]);
+            direct_listen_on(true, loopback).expect("the listener opens");
+            let port = name_responder_port().expect("the responder opens with the listener");
+            let plain = plain_resolver();
+            let today = utc_day(now());
+
+            for (offset, answered) in [(-2, false), (-1, true), (0, true), (1, true), (2, false)] {
+                let name = link_host(&SECRET, &client.fingerprint(), &phone, today + offset);
+                let reply = ask(&plain, port, &name, TYPE_A, false);
+                assert_eq!(reply.is_some(), answered, "day {offset:+}");
+                if let Some(reply) = reply {
+                    assert_eq!(read_reply(&reply).2[0], (TYPE_A, 1, LOOPBACK.to_vec()));
+                }
+            }
+            direct_listen_on(false, loopback);
+            assert_eq!(name_responder_port(), None);
+        }
     }
 }

@@ -1,15 +1,17 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use super::{
-    BlockHeader, CheckType, ChecksumCalculator, Index, IndexRecord, StreamFooter, StreamHeader,
-    XZ_FOOTER_MAGIC, XZ_MAGIC, count_multibyte_integer_size, parse_multibyte_integer,
+    BlockHeader, CheckType, ChecksumCalculator, IndexRecord, StreamFooter, StreamHeader,
+    XZ_FOOTER_MAGIC, XZ_MAGIC, count_multibyte_integer_size, parse_index, parse_multibyte_integer,
 };
 use crate::{
-    CountingReader, Lzma2Reader, Read, Result,
+    ByteReader, CountingReader, Lzma2Reader, Read, Result,
     crc::Crc32,
-    error_eof, error_invalid_data, error_out_of_memory, error_unsupported,
+    error_eof, error_invalid_data, error_invalid_input, error_out_of_memory, error_unsupported,
     filter::{FilterConfig, FilterType, StreamFilter, bcj::BcjReader, delta::DeltaReader},
+    is_out_of_memory,
     lzma2_reader::{Lzma2Stream, get_memory_usage, get_stream_memory_usage},
+    read_some,
     stream::{Action, Status, StreamResult},
 };
 
@@ -239,62 +241,51 @@ impl<R: Read> XzReader<R> {
     }
 
     fn prepare_next_block(&mut self) -> Result<bool> {
-        match BlockHeader::parse(&mut self.reader)? {
-            Some(block_header) => {
-                // Check before replacing the reader to preserve access to the input on error.
-                check_memory_limit(&block_header, self.mem_limit_kb)?;
-                let base_reader: FilterReader<R> =
-                    core::mem::replace(&mut self.reader, FilterReader::Dummy);
-
-                self.reader = FilterReader::create_filter_chain(
-                    base_reader.into_inner(),
-                    &block_header.filters,
-                    &block_header.properties,
-                );
-
-                match self.stream_header.as_ref() {
-                    Some(header) => {
-                        self.checksum_calculator = Some(ChecksumCalculator::new(header.check_type));
-                    }
-                    None => {
-                        panic!("stream_header not set");
-                    }
-                }
-
-                self.blocks_processed += 1;
-
-                Ok(true)
-            }
-            None => {
+        loop {
+            let Some(block_header) = BlockHeader::parse(&mut self.reader)? else {
                 // End of blocks reached, index follows.
                 self.parse_index_and_footer()?;
 
                 if self.allow_multiple_streams && self.try_start_next_stream()? {
-                    return self.prepare_next_block();
+                    continue;
                 }
 
                 self.finished = true;
-                Ok(false)
+                return Ok(false);
+            };
+
+            // Check before replacing the reader to preserve access to the input on error.
+            check_memory_limit(&block_header, self.mem_limit_kb)?;
+            let base_reader: FilterReader<R> =
+                core::mem::replace(&mut self.reader, FilterReader::Dummy);
+
+            self.reader = FilterReader::create_filter_chain(
+                base_reader.into_inner(),
+                &block_header.filters,
+                &block_header.properties,
+            );
+
+            match self.stream_header.as_ref() {
+                Some(header) => {
+                    self.checksum_calculator = Some(ChecksumCalculator::new(header.check_type));
+                }
+                None => {
+                    panic!("stream_header not set");
+                }
             }
+
+            self.blocks_processed += 1;
+
+            return Ok(true);
         }
     }
 
     fn consume_padding(&mut self, compressed_bytes: u64) -> Result<()> {
-        let padding_needed = match (4 - (compressed_bytes % 4)) % 4 {
-            0 => return Ok(()),
-            n => n as usize,
-        };
-
-        let mut padding_buf = [0u8; 3];
-
-        let bytes_read = self.reader.read(&mut padding_buf[..padding_needed])?;
-
-        if bytes_read != padding_needed {
-            return Err(error_invalid_data("incomplete XZ block padding"));
-        }
-
-        if !padding_buf[..bytes_read].iter().all(|&byte| byte == 0) {
-            return Err(error_invalid_data("invalid XZ block padding"));
+        let padding_needed = (4 - (compressed_bytes % 4)) % 4;
+        for _ in 0..padding_needed {
+            if self.reader.read_u8()? != 0 {
+                return Err(error_invalid_data("invalid XZ block padding"));
+            }
         }
 
         Ok(())
@@ -340,14 +331,17 @@ impl<R: Read> XzReader<R> {
     /// Look for the start of the next stream by reading bytes one at a time
     /// and checking for the XZ magic sequence, allowing for stream padding.
     fn try_start_next_stream(&mut self) -> Result<bool> {
-        let mut padding_bytes = 0;
+        let mut padding_bytes = 0u64;
         let mut buffer = [0u8; 6];
 
         loop {
             let mut byte_buffer = [0u8; 1];
-            let read = self.reader.read(&mut byte_buffer)?;
+            let read = read_some(&mut self.reader, &mut byte_buffer)?;
             if read == 0 {
                 // EOF reached, no more streams.
+                if padding_bytes % 4 != 0 {
+                    return Err(error_invalid_data("stream padding size not multiple of 4"));
+                }
                 return Ok(false);
             }
 
@@ -365,20 +359,10 @@ impl<R: Read> XzReader<R> {
             }
 
             buffer[0] = byte;
-            let mut buffer_pos = 1;
 
             // Read the rest of the magic bytes.
-            while buffer_pos < 6 {
-                match self.reader.read(&mut byte_buffer)? {
-                    0 => {
-                        return Err(error_invalid_data("incomplete XZ magic bytes"));
-                    }
-                    1 => {
-                        buffer[buffer_pos] = byte_buffer[0];
-                        buffer_pos += 1;
-                    }
-                    _ => unreachable!(),
-                }
+            if read_some(&mut self.reader, &mut buffer[1..])? != buffer.len() - 1 {
+                return Err(error_invalid_data("incomplete XZ magic bytes"));
             }
 
             if buffer != XZ_MAGIC {
@@ -400,9 +384,13 @@ impl<R: Read> XzReader<R> {
     }
 
     fn parse_index_and_footer(&mut self) -> Result<()> {
-        let index = Index::parse(&mut self.reader)?;
+        let mut number_of_records = 0u64;
+        parse_index(&mut self.reader, |_| {
+            number_of_records += 1;
+            Ok(())
+        })?;
 
-        if index.number_of_records != self.blocks_processed {
+        if number_of_records != self.blocks_processed {
             return Err(error_invalid_data(
                 "number of blocks processed doesn't match index records",
             ));
@@ -469,12 +457,13 @@ enum XzStreamState {
     BlockHeaderSize,
     BlockHeaderBody { header_size: usize },
     Lzma2Data,
-    BlockPadding,
+    BlockPadding { remaining: usize },
     BlockChecksum { remaining: usize },
     IndexCount,
     IndexRecordUnpadded { remaining: u64 },
     IndexRecordUncompressed { remaining: u64 },
-    IndexPaddingCrc,
+    IndexPadding { remaining: usize },
+    IndexCrc,
     StreamFooter,
     InterStreamPadding,
     Finished,
@@ -506,9 +495,14 @@ pub struct XzStream {
     index_crc: Crc32,
     index_size: usize,
     allow_multiple_streams: bool,
+    stop_after_stream_header: bool,
+    streams_started: usize,
     /// Memory usage limit in KiB. `u32::MAX` means no limit.
     mem_limit_kb: u32,
-    /// Set once `process()` has returned an error. A failed stream stays failed.
+    /// What the current block needs, in KiB. `None` before the first block header.
+    mem_need_kb: Option<u32>,
+    /// Set once `process()` has returned an error other than a memory limit
+    /// error. A failed stream stays failed.
     failed: bool,
     total_in: u64,
     total_out: u64,
@@ -538,7 +532,10 @@ impl XzStream {
             index_crc: Crc32::new(),
             index_size: 0,
             allow_multiple_streams,
+            stop_after_stream_header: false,
+            streams_started: 0,
             mem_limit_kb: u32::MAX,
+            mem_need_kb: None,
             failed: false,
             total_in: 0,
             total_out: 0,
@@ -575,12 +572,73 @@ impl XzStream {
         self.total_out
     }
 
-    /// The integrity check type used by the current stream.
+    /// The integrity check type of the stream being decoded.
     ///
-    /// This is read from the stream header during decoding.
-    /// Before the header has been parsed, returns [`CheckType::None`].
+    /// This is read from each stream header, so with concatenated streams it
+    /// changes from one stream to the next. Returns `None` before the first
+    /// header has been parsed.
+    ///
+    /// To read it for every stream, see [`set_stop_after_stream_header()`].
+    ///
+    /// [`set_stop_after_stream_header()`]: XzStream::set_stop_after_stream_header
     pub fn check_type(&self) -> Option<CheckType> {
         self.check_type
+    }
+
+    /// Number of stream headers parsed so far.
+    pub fn streams_started(&self) -> usize {
+        self.streams_started
+    }
+
+    /// Memory the decoder needs for the current block, in KiB.
+    ///
+    /// This is the figure checked against the limit given to
+    /// [`new_mem_limit()`]. It is read from each block header, so it changes
+    /// from one block to the next. Returns `None` before the first block
+    /// header has been parsed.
+    ///
+    /// [`new_mem_limit()`]: XzStream::new_mem_limit
+    pub fn memory_usage(&self) -> Option<u32> {
+        self.mem_need_kb
+    }
+
+    /// The memory usage limit in KiB. `u32::MAX` means no limit.
+    pub fn mem_limit(&self) -> u32 {
+        self.mem_limit_kb
+    }
+
+    /// Changes the memory usage limit. `u32::MAX` means no limit.
+    ///
+    /// A limit error from [`process()`] does not fail the stream. Raising the
+    /// limit and calling [`process()`] again continues where it stopped.
+    ///
+    /// [`process()`]: XzStream::process
+    pub fn set_mem_limit(&mut self, mem_limit_kb: u32) {
+        self.mem_limit_kb = mem_limit_kb;
+        if let Some(lzma2) = self.lzma2.as_mut() {
+            lzma2.set_mem_limit(mem_limit_kb);
+        }
+    }
+
+    /// Return from [`process()`] right after each stream header is parsed.
+    ///
+    /// At that point [`check_type()`] belongs to the stream that just started
+    /// and none of its data has been decoded. A change in [`streams_started()`]
+    /// tells such a return apart from one that needs more input or output space.
+    ///
+    /// Must be called before decoding starts.
+    ///
+    /// [`process()`]: XzStream::process
+    /// [`check_type()`]: XzStream::check_type
+    /// [`streams_started()`]: XzStream::streams_started
+    pub fn set_stop_after_stream_header(&mut self, stop: bool) -> Result<()> {
+        if self.total_in != 0 {
+            return Err(error_invalid_input(
+                "stream header stop set after decoding started",
+            ));
+        }
+        self.stop_after_stream_header = stop;
+        Ok(())
     }
 
     /// Process available data from `input` into `output`.
@@ -598,8 +656,8 @@ impl XzStream {
         }
 
         let result = self.process_inner(input, output, action);
-        if result.is_err() {
-            self.failed = true;
+        if let Err(error) = &result {
+            self.failed = !is_out_of_memory(error);
         }
         result
     }
@@ -686,7 +744,24 @@ impl XzStream {
                         }
                     }
 
-                    self.process_accumulated()?;
+                    let streams_started = self.streams_started;
+                    if let Err(error) = self.process_accumulated() {
+                        if is_out_of_memory(&error) && out_pos > 0 {
+                            return Ok(StreamResult {
+                                bytes_consumed: in_pos,
+                                bytes_produced: out_pos,
+                                status: Status::Ok,
+                            });
+                        }
+                        return Err(error);
+                    }
+                    if self.stop_after_stream_header && self.streams_started != streams_started {
+                        return Ok(StreamResult {
+                            bytes_consumed: in_pos,
+                            bytes_produced: out_pos,
+                            status: Status::Ok,
+                        });
+                    }
                 }
             }
         }
@@ -700,7 +775,10 @@ impl XzStream {
         in_pos: &mut usize,
         out_pos: &mut usize,
     ) -> Result<Option<StreamResult>> {
-        let lzma2 = self.lzma2.as_mut().unwrap();
+        let lzma2 = self
+            .lzma2
+            .as_mut()
+            .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
 
         if lzma2.is_draining() {
             if *out_pos >= output.len() {
@@ -732,17 +810,28 @@ impl XzStream {
             return Ok(None);
         }
 
-        let result = lzma2.process(&input[*in_pos..], &mut output[*out_pos..], action)?;
-        *in_pos += result.bytes_consumed;
-        self.total_in += result.bytes_consumed as u64;
+        let before_in = lzma2.total_in();
+        let before_out = lzma2.total_out();
+        let result = lzma2.process(&input[*in_pos..], &mut output[*out_pos..], action);
+        let (consumed, produced) = match &result {
+            Ok(result) => (result.bytes_consumed, result.bytes_produced),
+            Err(_) => (
+                (lzma2.total_in() - before_in) as usize,
+                (lzma2.total_out() - before_out) as usize,
+            ),
+        };
+        *in_pos += consumed;
+        self.total_in += consumed as u64;
 
-        if result.bytes_produced > 0 {
+        if produced > 0 {
             if let Some(cs) = self.checksum.as_mut() {
-                cs.update(&output[*out_pos..*out_pos + result.bytes_produced]);
+                cs.update(&output[*out_pos..*out_pos + produced]);
             }
-            *out_pos += result.bytes_produced;
-            self.total_out += result.bytes_produced as u64;
+            *out_pos += produced;
+            self.total_out += produced as u64;
         }
+
+        let result = result?;
 
         if result.status == Status::StreamEnd {
             self.finish_lzma2_block()?;
@@ -768,41 +857,75 @@ impl XzStream {
             return Ok(0);
         }
 
-        if self.filter_pos < self.filter_buf.len() - self.filter_held_back() {
+        let ready_end = self
+            .filter_buf
+            .len()
+            .checked_sub(self.filter_held_back())
+            .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
+        if self.filter_pos < ready_end {
             return self.emit_filtered_output(output, out_pos);
         }
 
-        if self.lzma2.as_ref().unwrap().is_draining() {
-            self.drain_and_filter_lzma2();
-            let lzma2 = self.lzma2.as_ref().unwrap();
+        if self
+            .lzma2
+            .as_ref()
+            .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?
+            .is_draining()
+        {
+            self.drain_and_filter_lzma2()?;
+            let lzma2 = self
+                .lzma2
+                .as_ref()
+                .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
             if !lzma2.has_output() && lzma2.is_finished() {
                 self.flush_filter_pending();
             }
             return Ok(1);
         }
 
-        let result = self
+        let lzma2 = self
             .lzma2
             .as_mut()
-            .unwrap()
-            .process(&input[*in_pos..], &mut [], action)?;
-        *in_pos += result.bytes_consumed;
-        self.total_in += result.bytes_consumed as u64;
+            .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
+        let before_in = lzma2.total_in();
+        let result = lzma2.process(&input[*in_pos..], &mut [], action);
+        let consumed = match &result {
+            Ok(result) => result.bytes_consumed,
+            Err(_) => (lzma2.total_in() - before_in) as usize,
+        };
+        *in_pos += consumed;
+        self.total_in += consumed as u64;
+        let result = result?;
 
         if result.status == Status::StreamEnd {
             return self.try_complete_filtered_block();
         }
 
-        if *in_pos >= input.len() && !self.lzma2.as_ref().unwrap().is_draining() {
+        if *in_pos >= input.len()
+            && !self
+                .lzma2
+                .as_ref()
+                .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?
+                .is_draining()
+        {
             return Ok(0);
         }
         Ok(1)
     }
 
     fn emit_filtered_output(&mut self, output: &mut [u8], out_pos: &mut usize) -> Result<usize> {
-        let ready_end = self.filter_buf.len() - self.filter_held_back();
-        let available = ready_end - self.filter_pos;
-        let space = output.len() - *out_pos;
+        let ready_end = self
+            .filter_buf
+            .len()
+            .checked_sub(self.filter_held_back())
+            .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
+        let available = ready_end
+            .checked_sub(self.filter_pos)
+            .ok_or_else(|| error_invalid_data("invalid XZ filter position"))?;
+        let space = output
+            .len()
+            .checked_sub(*out_pos)
+            .ok_or_else(|| error_invalid_data("invalid XZ output position"))?;
         let n = available.min(space);
         output[*out_pos..*out_pos + n]
             .copy_from_slice(&self.filter_buf[self.filter_pos..self.filter_pos + n]);
@@ -817,10 +940,13 @@ impl XzStream {
             return Ok(0);
         }
 
-        self.compact_filter_buf();
+        self.compact_filter_buf()?;
 
         let is_finished = {
-            let lzma2 = self.lzma2.as_ref().unwrap();
+            let lzma2 = self
+                .lzma2
+                .as_ref()
+                .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
             !lzma2.has_output() && lzma2.is_finished()
         };
         if is_finished {
@@ -829,23 +955,39 @@ impl XzStream {
         Ok(1)
     }
 
-    fn drain_and_filter_lzma2(&mut self) -> usize {
-        let lzma2 = self.lzma2.as_mut().unwrap();
+    fn drain_and_filter_lzma2(&mut self) -> Result<usize> {
+        let lzma2 = self
+            .lzma2
+            .as_mut()
+            .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
         let prev_len = self.filter_buf.len();
         lzma2.drain_to_buf(&mut self.filter_buf, 4096);
-        let new_bytes = self.filter_buf.len() - prev_len;
+        let new_bytes = self
+            .filter_buf
+            .len()
+            .checked_sub(prev_len)
+            .ok_or_else(|| error_invalid_data("invalid XZ filter buffer length"))?;
         if new_bytes > 0 {
-            let filter_start = prev_len - self.filter_held_back();
+            let filter_start = prev_len
+                .checked_sub(self.filter_held_back())
+                .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
             let filter_slice = &mut self.filter_buf[filter_start..];
-            self.filter.as_mut().unwrap().decode(filter_slice);
+            self.filter
+                .as_mut()
+                .ok_or_else(|| error_invalid_data("XZ filter not initialized"))?
+                .decode(filter_slice);
         }
-        new_bytes
+        Ok(new_bytes)
     }
 
-    fn compact_filter_buf(&mut self) {
+    fn compact_filter_buf(&mut self) -> Result<()> {
         let held_back = self.filter_held_back();
         if held_back > 0 {
-            let tail_start = self.filter_buf.len() - held_back;
+            let tail_start = self
+                .filter_buf
+                .len()
+                .checked_sub(held_back)
+                .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
             let pending: Vec<u8> = self.filter_buf[tail_start..].to_vec();
             self.filter_buf.clear();
             self.filter_buf.extend_from_slice(&pending);
@@ -853,11 +995,17 @@ impl XzStream {
             self.filter_buf.clear();
         }
         self.filter_pos = 0;
+        Ok(())
     }
 
     fn try_complete_filtered_block(&mut self) -> Result<usize> {
         self.flush_filter_pending();
-        if self.filter_pos < self.filter_buf.len() - self.filter_held_back() {
+        let ready_end = self
+            .filter_buf
+            .len()
+            .checked_sub(self.filter_held_back())
+            .ok_or_else(|| error_invalid_data("invalid XZ filter buffer state"))?;
+        if self.filter_pos < ready_end {
             return Ok(1);
         }
         self.filter.take();
@@ -876,15 +1024,20 @@ impl XzStream {
     }
 
     fn finish_lzma2_block(&mut self) -> Result<()> {
-        let lzma2 = self.lzma2.as_ref().unwrap();
+        let lzma2 = self
+            .lzma2
+            .as_ref()
+            .ok_or_else(|| error_invalid_data("LZMA2 decoder not initialized"))?;
         self.block_compressed_size = lzma2.total_in();
         self.block_uncompressed_size = lzma2.total_out();
 
         let pad_needed = ((4 - (self.block_compressed_size % 4)) % 4) as usize;
         if pad_needed > 0 {
-            self.state = XzStreamState::BlockPadding;
+            self.state = XzStreamState::BlockPadding {
+                remaining: pad_needed,
+            };
             self.accum.clear();
-            self.accum_needed = pad_needed;
+            self.accum_needed = 1;
         } else {
             let check_size = self.check_type.map(|c| c.checksum_size()).unwrap_or(0) as usize;
             if check_size > 0 {
@@ -919,7 +1072,7 @@ impl XzStream {
             XzStreamState::BlockHeaderBody { header_size } => {
                 self.process_block_header_body(header_size)
             }
-            XzStreamState::BlockPadding => self.process_block_padding(),
+            XzStreamState::BlockPadding { remaining } => self.process_block_padding(remaining),
             XzStreamState::BlockChecksum { remaining } => self.process_block_checksum(remaining),
             XzStreamState::IndexCount => self.process_index_count(),
             XzStreamState::IndexRecordUnpadded { remaining } => {
@@ -928,7 +1081,8 @@ impl XzStream {
             XzStreamState::IndexRecordUncompressed { remaining } => {
                 self.process_index_record_uncompressed(remaining)
             }
-            XzStreamState::IndexPaddingCrc => self.process_index_padding_crc(),
+            XzStreamState::IndexPadding { remaining } => self.process_index_padding(remaining),
+            XzStreamState::IndexCrc => self.process_index_crc(),
             XzStreamState::StreamFooter => self.process_stream_footer(),
             XzStreamState::InterStreamPadding => self.process_inter_stream_padding(),
             _ => Ok(()),
@@ -952,6 +1106,7 @@ impl XzStream {
         }
         let check_type = CheckType::from_byte(data[7])?;
         self.check_type = Some(check_type);
+        self.streams_started += 1;
         self.index_records.clear();
         self.block_count = 0;
         self.state = XzStreamState::BlockHeaderSize;
@@ -1022,6 +1177,7 @@ impl XzStream {
 
         // Check the memory limit before allocating anything.
         let need_mem = get_stream_memory_usage(lzma2_dict_size);
+        self.mem_need_kb = Some(need_mem);
         if self.mem_limit_kb < need_mem {
             return Err(error_out_of_memory(
                 "needed memory too big for mem_limit_kb",
@@ -1048,11 +1204,17 @@ impl XzStream {
         Ok(())
     }
 
-    fn process_block_padding(&mut self) -> Result<()> {
-        for &b in self.accum.iter() {
-            if b != 0 {
-                return Err(error_invalid_data("non-zero block padding"));
-            }
+    fn process_block_padding(&mut self, remaining: usize) -> Result<()> {
+        if self.accum[0] != 0 {
+            return Err(error_invalid_data("non-zero block padding"));
+        }
+
+        self.accum.clear();
+        let remaining = remaining - 1;
+        if remaining > 0 {
+            self.state = XzStreamState::BlockPadding { remaining };
+            self.accum_needed = 1;
+            return Ok(());
         }
 
         let check_size = self.check_type.map(|c| c.checksum_size()).unwrap_or(0) as usize;
@@ -1060,12 +1222,10 @@ impl XzStream {
             self.state = XzStreamState::BlockChecksum {
                 remaining: check_size,
             };
-            self.accum.clear();
             self.accum_needed = check_size;
         } else {
             self.push_index_record();
             self.state = XzStreamState::BlockHeaderSize;
-            self.accum.clear();
             self.accum_needed = 1;
         }
         Ok(())
@@ -1111,9 +1271,7 @@ impl XzStream {
             };
             self.accum_needed = 1;
         } else {
-            self.state = XzStreamState::IndexPaddingCrc;
-            let pad_needed = (4 - ((1 + self.index_size) % 4)) % 4;
-            self.accum_needed = pad_needed + 4;
+            self.start_index_padding();
         }
         Ok(())
     }
@@ -1160,34 +1318,45 @@ impl XzStream {
             self.state = XzStreamState::IndexRecordUnpadded { remaining };
             self.accum_needed = 1;
         } else {
-            self.state = XzStreamState::IndexPaddingCrc;
-            let pad_needed = (4 - ((1 + self.index_size) % 4)) % 4;
-            self.accum_needed = pad_needed + 4;
+            self.start_index_padding();
         }
         Ok(())
     }
 
-    fn process_index_padding_crc(&mut self) -> Result<()> {
+    fn start_index_padding(&mut self) {
         let pad_needed = (4 - ((1 + self.index_size) % 4)) % 4;
-        let total_needed = pad_needed + 4;
-        if self.accum.len() < total_needed {
-            self.accum_needed = total_needed;
-            return Ok(());
+        if pad_needed > 0 {
+            self.state = XzStreamState::IndexPadding {
+                remaining: pad_needed,
+            };
+            self.accum_needed = 1;
+        } else {
+            self.state = XzStreamState::IndexCrc;
+            self.accum_needed = 4;
         }
+    }
 
-        for &b in &self.accum[..pad_needed] {
-            if b != 0 {
-                return Err(error_invalid_data("non-zero index padding"));
-            }
+    fn process_index_padding(&mut self, remaining: usize) -> Result<()> {
+        if self.accum[0] != 0 {
+            return Err(error_invalid_data("non-zero index padding"));
         }
-        self.index_crc.update(&self.accum[..pad_needed]);
+        self.index_crc.update(&[0x00]);
 
-        let expected_crc = u32::from_le_bytes([
-            self.accum[pad_needed],
-            self.accum[pad_needed + 1],
-            self.accum[pad_needed + 2],
-            self.accum[pad_needed + 3],
-        ]);
+        self.accum.clear();
+        let remaining = remaining - 1;
+        if remaining > 0 {
+            self.state = XzStreamState::IndexPadding { remaining };
+            self.accum_needed = 1;
+        } else {
+            self.state = XzStreamState::IndexCrc;
+            self.accum_needed = 4;
+        }
+        Ok(())
+    }
+
+    fn process_index_crc(&mut self) -> Result<()> {
+        let expected_crc =
+            u32::from_le_bytes([self.accum[0], self.accum[1], self.accum[2], self.accum[3]]);
 
         let actual_crc = core::mem::replace(&mut self.index_crc, Crc32::new()).finalize();
         if actual_crc != expected_crc {

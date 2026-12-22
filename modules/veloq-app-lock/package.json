@@ -1,7 +1,7 @@
 {
   "name": "veloq-app-lock",
   "version": "0.1.0",
-  "description": "Keeps whether the app lock is on and how long to stay away before it asks, in the phone's own preferences, readable before the library opens",
+  "description": "Keeps whether the app lock is on and how long to stay away before it asks, in the phone's own preferences, readable before the library opens, and covers the app's picture in the task switcher",
   "main": "index.ts",
   "author": "Evan Thomas <evan@evanjt.com>",
   "homepage": "https://github.com/evanjt/veloq",

@@ -36,10 +36,12 @@ export function PackRestoreCard({
     <View testID="pack-restore-card" style={styles.card}>
       <Txt role="bodyBold">{t('backup.packOfferTitle')}</Txt>
       <Txt testID="pack-restore-offer" role="caption" tone="secondary">
-        {t('backup.packOfferBody', {
-          activities: pending.offer.rides,
-          size: formatFileSize(pending.offer.bytes),
-        })}
+        {pending.offer.listMissing
+          ? t('backup.packOfferBodyUnlisted', { size: formatFileSize(pending.offer.bytes) })
+          : t('backup.packOfferBody', {
+              activities: pending.offer.rides,
+              size: formatFileSize(pending.offer.bytes),
+            })}
       </Txt>
       {running && progress ? (
         <Txt testID="pack-restore-progress" role="caption" tone="secondary">
@@ -62,6 +64,20 @@ export function PackRestoreCard({
           {summary.refusedMonths.length > 0 ? (
             <Txt role="caption" tone="secondary">
               {t('backup.packRefusedMonths', { months: summary.refusedMonths.join(', ') })}
+            </Txt>
+          ) : null}
+          {summary.incomplete.length > 0 ? (
+            <Txt testID="pack-restore-incomplete" role="caption" tone="secondary">
+              {t('backup.packIncomplete', {
+                months: summary.incomplete
+                  .map((pack) => `${pack.month} (${pack.found} of ${pack.listed} rides)`)
+                  .join(', '),
+              })}
+            </Txt>
+          ) : null}
+          {summary.listMissing ? (
+            <Txt testID="pack-restore-list-missing" role="caption" tone="secondary">
+              {t('backup.packListMissing')}
             </Txt>
           ) : null}
           {summary.missingMonths.length > 0 ? (

@@ -20,6 +20,7 @@ import {
   removeNarrowing,
   narrowingSortAfterWithin,
   narrowingBands,
+  climbBandsFor,
   DEFAULT_SECTION_HIDE_FLAGS,
 } from '@/features/routes/lib/routesScreenQuery';
 
@@ -313,6 +314,16 @@ describe('routesScreenQuery', () => {
         { min: 6000, max: 8000 },
         { min: 8000 },
       ]);
+    });
+
+    it('draws the climb per kilometre bands over the engine bounds', () => {
+      expect(climbBandsFor('climbPerKm', { climbPerKmMin: 0, climbPerKmMax: 150 })).toEqual(
+        narrowingBands(0, 150)
+      );
+      expect(climbBandsFor('climbPerKm', { climbPerKmMin: 0, climbPerKmMax: 400 })).toEqual(
+        narrowingBands(0, 400)
+      );
+      expect(climbBandsFor('climbPerKm', {})).toEqual([]);
     });
 
     it('offers no bands when the bounds are missing or equal', () => {

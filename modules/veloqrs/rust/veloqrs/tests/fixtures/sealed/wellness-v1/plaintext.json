@@ -1,0 +1,1 @@
+{"format":1,"tables":[{"name":"wellness_day","columns":["day","resting_hr","note"],"rows":[[{"text":"2026-12-01"},{"integer":52},{"text":"rested"}],[{"text":"2026-12-02"},null,{"text":"travel"}]]}]}

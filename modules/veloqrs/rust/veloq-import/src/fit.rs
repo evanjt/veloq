@@ -41,6 +41,60 @@ pub fn decode(data: &[u8]) -> Result<Vec<fitparser::FitDataRecord>, FitParseErro
     .map_err(|e| FitParseError::Decode(e.to_string()))
 }
 
+/// The most data messages one file may hold. A message of one-byte fields is
+/// two bytes in a file and a decoded record is far larger, so the count bounds
+/// the work a crafted file asks for.
+pub const MAX_MESSAGES: usize = 2_000_000;
+
+/// The most `record` samples one activity may keep.
+pub const MAX_SAMPLES: usize = 1_000_000;
+
+/// Decode a FIT file one message at a time, handing each message of a named
+/// type to `each` and dropping it before the next is read, so memory does not
+/// grow with the number of messages. Enum fields stay numbers, and fields and
+/// messages the profile does not name are left out. A file with more than
+/// [`MAX_MESSAGES`] messages is refused. The same refusals as [`decode`] apply.
+pub fn for_each_record(
+    data: &[u8],
+    mut each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
+) -> Result<(), FitParseError> {
+    use fitparser::de::{DecodeOption, FitObject, FitStreamProcessor};
+    note_decode();
+    refuse_short_header(data)?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let failed = |e: fitparser::Error| FitParseError::Decode(e.to_string());
+        let mut processor = FitStreamProcessor::new();
+        processor.add_option(DecodeOption::ReturnNumericEnumValues);
+        processor.add_option(DecodeOption::DropUnknownFields);
+        let mut input = data;
+        let mut messages = 0usize;
+        while !input.is_empty() {
+            let (rest, object) = processor.deserialize_next(input).map_err(failed)?;
+            input = rest;
+            match object {
+                FitObject::Crc(_) => processor.reset(),
+                FitObject::DataMessage(message) => {
+                    messages += 1;
+                    if messages > MAX_MESSAGES {
+                        return Err(FitParseError::Decode(format!(
+                            "the file holds more than {MAX_MESSAGES} messages"
+                        )));
+                    }
+                    // An unnamed message is still decoded: a compressed
+                    // header's time offset reads against the last full time.
+                    let record = processor.decode_message(message).map_err(failed)?;
+                    if fitparser::profile::MesgNum::is_named_variant(record.kind().as_i64()) {
+                        each(&record)?;
+                    }
+                }
+                FitObject::Header(_) | FitObject::DefinitionMessage(_) => {}
+            }
+        }
+        Ok(())
+    }))
+    .map_err(|_| FitParseError::Decode("decoder panicked".to_string()))?
+}
+
 /// The `file_id` type of a file that is not an activity: 4 is an activity.
 pub const FILE_TYPE_ACTIVITY: u8 = 4;
 
@@ -511,18 +565,22 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     if data.is_empty() {
         return Err(FitParseError::Empty);
     }
-    let records = decode(data)?;
     let mut activity = FitActivity::default();
     let mut sessions = Vec::new();
     let mut clock = (None, None);
     let mut thresholds = FitThresholds::default();
-    for record in &records {
+    for_each_record(data, |record| {
         match record.kind() {
             fitparser::profile::MesgNum::ZonesTarget
             | fitparser::profile::MesgNum::UserProfile
             | fitparser::profile::MesgNum::TimeInZone => thresholds.read(record),
             fitparser::profile::MesgNum::Record => {
                 if let Some(sample) = sample_of(record) {
+                    if activity.samples.len() >= MAX_SAMPLES {
+                        return Err(FitParseError::Decode(format!(
+                            "the file holds more than {MAX_SAMPLES} samples"
+                        )));
+                    }
                     activity.samples.push(sample);
                 }
             }
@@ -542,7 +600,8 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
             }
             _ => {}
         }
-    }
+        Ok(())
+    })?;
     activity.thresholds = (!thresholds.is_empty()).then_some(thresholds);
     let session_start = sessions.first().and_then(|session| session.start);
     activity.sport = common_sport(&sessions);

@@ -181,7 +181,9 @@ impl Index {
 
     fn add_csv(&mut self, bytes: &[u8]) {
         let text = String::from_utf8_lossy(bytes);
-        let rows = csv_rows(text.trim_start_matches('\u{feff}'));
+        let Some(rows) = csv_rows_within(text.trim_start_matches('\u{feff}'), MAX_CSV_CELLS) else {
+            return;
+        };
         let Some((header, data)) = rows.split_first() else {
             return;
         };
@@ -474,6 +476,15 @@ fn names_a_ride_file(cell: &str) -> bool {
 /// The rows of a CSV text: fields split on commas, quoted fields holding
 /// commas, doubled quotes and line breaks, rows ending at a line break.
 pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
+    csv_rows_within(text, usize::MAX).unwrap_or_default()
+}
+
+/// The most cells an export index may hold, each a string the rows keep.
+pub const MAX_CSV_CELLS: usize = 4_000_000;
+
+/// As [`csv_rows`], and `None` once the text holds more than `max_cells` cells.
+pub fn csv_rows_within(text: &str, max_cells: usize) -> Option<Vec<Vec<String>>> {
+    let mut cells = 0usize;
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut field = String::new();
@@ -493,9 +504,19 @@ pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
         }
         match c {
             '"' if field.is_empty() => quoted = true,
-            ',' => row.push(std::mem::take(&mut field)),
+            ',' => {
+                cells += 1;
+                if cells > max_cells {
+                    return None;
+                }
+                row.push(std::mem::take(&mut field));
+            }
             '\r' => {}
             '\n' => {
+                cells += 1;
+                if cells > max_cells {
+                    return None;
+                }
                 row.push(std::mem::take(&mut field));
                 rows.push(std::mem::take(&mut row));
             }
@@ -506,12 +527,25 @@ pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
         row.push(field);
         rows.push(row);
     }
-    rows
+    Some(rows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    #[test]
+    fn a_csv_of_more_cells_than_the_cap_is_refused() {
+        let commas = ",".repeat(1000);
+        assert!(csv_rows_within(&commas, 999).is_none());
+        assert_eq!(
+            csv_rows_within(&commas, 1000).map(|r| r[0].len()),
+            Some(1001)
+        );
+        assert!(csv_rows_within("a,b\nc,d\n", 3).is_none());
+        assert_eq!(csv_rows_within("a,b\nc,d\n", 4).map(|r| r.len()), Some(2));
+    }
 
     fn index_of_csv(text: &str) -> Index {
         let mut index = Index::default();

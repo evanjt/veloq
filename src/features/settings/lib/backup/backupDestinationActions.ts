@@ -18,7 +18,7 @@ export type DestinationAction =
 export type DestinationActionState =
   | { carrier: 'folder'; set: boolean; platform: 'android' | 'ios' }
   | { carrier: 'googleDrive'; set: boolean; signInFailed: boolean }
-  | { carrier: 'webdav'; set: boolean };
+  | { carrier: 'webdav'; set: boolean; unread?: boolean };
 
 interface DestinationActions {
   primary: DestinationAction | null;
@@ -39,6 +39,8 @@ export function destinationActions(state: DestinationActionState): DestinationAc
       more: state.set ? ['driveSignOut'] : [],
     };
   }
+  // A server whose stored config has not settled is neither set up nor absent, so no action is offered.
+  if (state.unread) return { primary: null, more: [] };
   if (state.set) return { primary: 'webdavEdit', more: ['webdavRemove'] };
   return { primary: 'webdavSetUp', more: [] };
 }

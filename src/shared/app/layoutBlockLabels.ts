@@ -22,6 +22,7 @@ export const LAYOUT_BLOCK_LABEL_KEYS = {
   fitness: {
     chart: 'fitnessScreen.fitnessAndFatigue',
     wellness: 'wellnessScreen.trends',
+    plan: 'weekPlan.title',
     week: 'stats.thisWeek',
     calendar: 'stats.activityCalendar',
     season: 'stats.seasonComparison',

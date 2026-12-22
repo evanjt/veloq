@@ -5,10 +5,12 @@
 
 import { authoriseDevice, type DeviceAuth, intervalsAthleteResolver } from './deviceAuth';
 import type { Env } from './env';
-import { jsonResponse, RATE_LIMIT_WINDOW_SECONDS } from './http';
+import { jsonResponse, readCappedText, RATE_LIMIT_WINDOW_SECONDS } from './http';
 import { athleteKey, tokenOwnerKey } from './keys';
 import { limited } from './link/room';
+import { spendLegacyDraw } from './legacyBudget';
 import { matchesStoredHash, secretHash } from './secrets';
+import { isPushKey } from './pushSeal';
 import { capTokenRows } from './tokenCap';
 
 export interface DeviceToken {
@@ -23,6 +25,11 @@ export interface DeviceToken {
    * unregister can still prove this row once a sign-out has deleted that.
    */
   releaseHash?: string;
+  /**
+   * The 32-byte key, in hex, the phone seals activity pushes under. It is not
+   * the release key: the worker has to use this one, so it is stored whole.
+   */
+  pushKey?: string;
 }
 
 /**
@@ -46,6 +53,30 @@ async function releasedBy(row: DeviceToken | null, releaseKey: unknown): Promise
 /** The app sends 32 random bytes in hex; anything far off that is not a key. */
 const MIN_RELEASE_KEY_LENGTH = 32;
 const MAX_RELEASE_KEY_LENGTH = 256;
+
+/** The longest athlete id a device request may name, in characters. */
+const MAX_ATHLETE_ID_LENGTH = 32;
+
+/** The store's key limit, in bytes. The token's owner key has to fit under it. */
+const MAX_KEY_BYTES = 512;
+
+/**
+ * Whether a device request's athlete id and push token are within what the
+ * store holds. Register and unregister both check them here before they read a
+ * row, look an athlete up or write one. The token is bounded by the bytes of
+ * its owner key, `tokenOwnerKey(token)`, which is the longer of the two keys.
+ */
+export function identityWithinBounds(athleteId: unknown, token: unknown): boolean {
+  if (
+    typeof athleteId !== 'string' ||
+    athleteId.length === 0 ||
+    athleteId.length > MAX_ATHLETE_ID_LENGTH
+  ) {
+    return false;
+  }
+  if (typeof token !== 'string' || token.length === 0) return false;
+  return new TextEncoder().encode(tokenOwnerKey(token)).length <= MAX_KEY_BYTES;
+}
 
 /**
  * Whether a stored row is legacy. A row stored before the flag existed came
@@ -139,6 +170,49 @@ const DEVICE_TOKEN_RENEW_AFTER_MS = (DEVICE_TOKEN_TTL_SECONDS * 1000) / 2;
 const MAX_TOKENS_PER_ATHLETE = 10;
 
 /**
+ * Renew a verified row on the install's release key alone, which is how the
+ * phone keeps a row alive without sending its intervals.icu credential again.
+ * The key has to hash to the one stored on a live verified row for the same
+ * athlete, token and platform; it cannot create a row, move one to another
+ * athlete, or replace the token. Anything else is refused as a missing
+ * credential, and the phone decides for itself when to send one. A credential-less
+ * registration that carries no key is a build from before device verification
+ * and stays on the legacy path.
+ */
+async function renewByReleaseKey(
+  env: Env,
+  request: { athleteId: string; token: string; platform: string; releaseKey: string }
+): Promise<Response> {
+  const key = athleteKey(request.athleteId);
+  const storedRows = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
+  const tokens = liveRows(storedRows, Date.now());
+  const stored = tokens.find((t) => t.token === request.token);
+  if (
+    !stored ||
+    isLegacy(stored) ||
+    stored.platform !== request.platform ||
+    !(await releasedBy(stored, request.releaseKey)) ||
+    (await env.DEVICE_TOKENS.get(tokenOwnerKey(request.token))) !== request.athleteId
+  ) {
+    return missingCredential();
+  }
+  if (
+    (storedRows?.length ?? 0) === tokens.length &&
+    Date.now() - Date.parse(stored.registeredAt) < DEVICE_TOKEN_RENEW_AFTER_MS
+  ) {
+    return jsonResponse({ success: true });
+  }
+  stored.registeredAt = new Date(Date.now()).toISOString();
+  await env.DEVICE_TOKENS.put(key, JSON.stringify(tokens), {
+    expirationTtl: DEVICE_TOKEN_TTL_SECONDS,
+  });
+  await env.DEVICE_TOKENS.put(tokenOwnerKey(request.token), request.athleteId, {
+    expirationTtl: DEVICE_TOKEN_TTL_SECONDS,
+  });
+  return jsonResponse({ success: true });
+}
+
+/**
  * Register a device push token for an athlete.
  * Called after user opts in to notifications.
  * Body: { athleteId: string, token: string, platform: "ios" | "android" }
@@ -146,7 +220,8 @@ const MAX_TOKENS_PER_ATHLETE = 10;
  * resolve to the athlete the body names. A request with none is a build from
  * before device verification: it is accepted unverified and the row is
  * flagged legacy, unless a verified row already holds the token, which a
- * credential-less request never displaces.
+ * credential-less request never displaces. A request with no Authorization but
+ * a release key renews a verified row on the key alone (`renewByReleaseKey`).
  */
 export async function handleDeviceRegister(request: Request, env: Env): Promise<Response> {
   // Spent before the credential is forwarded to intervals.icu, so no address
@@ -155,15 +230,22 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
     return deviceRateLimited();
   }
   try {
-    const body = (await request.json()) as {
+    const text = await readCappedText(request);
+    if (text === null) return jsonResponse({ error: 'Invalid request' }, 400);
+    const body = JSON.parse(text) as {
       athleteId?: string;
       token?: string;
       platform?: string;
       releaseKey?: unknown;
+      pushKey?: unknown;
     };
 
     if (!body.athleteId || !body.token || !body.platform) {
       return jsonResponse({ error: 'Missing required fields' }, 400);
+    }
+
+    if (!identityWithinBounds(body.athleteId, body.token)) {
+      return jsonResponse({ error: 'Invalid athlete id or token' }, 400);
     }
 
     if (body.platform !== 'ios' && body.platform !== 'android') {
@@ -171,6 +253,14 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
     }
 
     const legacy = carriesNoCredential(request);
+    if (legacy && typeof body.releaseKey === 'string') {
+      return await renewByReleaseKey(env, {
+        athleteId: body.athleteId,
+        token: body.token,
+        platform: body.platform,
+        releaseKey: body.releaseKey,
+      });
+    }
     if (!legacy) {
       const auth = await authoriseDevice(
         request.headers.get('Authorization'),
@@ -183,6 +273,7 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
     }
 
     const releaseHash = await releaseHashFor(body.releaseKey, legacy);
+    const pushKey = !legacy && isPushKey(body.pushKey) ? body.pushKey.toLowerCase() : undefined;
 
     const ownerKey = tokenOwnerKey(body.token);
     const previousAthlete = await env.DEVICE_TOKENS.get(ownerKey);
@@ -193,10 +284,6 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
         if (row && !isLegacy(row)) return missingCredential();
       }
     }
-    if (previousAthlete && previousAthlete !== body.athleteId) {
-      await removeTokenFromAthlete(env, previousAthlete, body.token);
-    }
-
     const key = athleteKey(body.athleteId);
     const storedRows = (await env.DEVICE_TOKENS.get(key, 'json')) as DeviceToken[] | null;
     const tokens = liveRows(storedRows, Date.now());
@@ -213,9 +300,20 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
       stored.platform === body.platform &&
       isLegacy(stored) === legacy &&
       stored.releaseHash === releaseHash &&
+      stored.pushKey === pushKey &&
       Date.now() - Date.parse(stored.registeredAt) < DEVICE_TOKEN_RENEW_AFTER_MS
     ) {
       return jsonResponse({ success: true });
+    }
+
+    // A registration with no credential that would write draws on one daily
+    // budget shared by every address; a credentialed one never does.
+    if (legacy && !(await spendLegacyDraw(env))) {
+      return deviceRateLimited();
+    }
+
+    if (previousAthlete && previousAthlete !== body.athleteId) {
+      await removeTokenFromAthlete(env, previousAthlete, body.token);
     }
 
     // Update existing token or add new one
@@ -227,6 +325,7 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
       legacy,
     };
     if (releaseHash) entry.releaseHash = releaseHash;
+    if (pushKey) entry.pushKey = pushKey;
 
     if (idx >= 0) {
       tokens[idx] = entry;
@@ -278,7 +377,9 @@ export async function handleDeviceUnregister(request: Request, env: Env): Promis
     return deviceRateLimited();
   }
   try {
-    const body = (await request.json()) as {
+    const text = await readCappedText(request);
+    if (text === null) return jsonResponse({ error: 'Invalid request' }, 400);
+    const body = JSON.parse(text) as {
       athleteId?: string;
       token?: string;
       releaseKey?: unknown;
@@ -286,6 +387,10 @@ export async function handleDeviceUnregister(request: Request, env: Env): Promis
 
     if (!body.athleteId || !body.token) {
       return jsonResponse({ error: 'Missing required fields' }, 400);
+    }
+
+    if (!identityWithinBounds(body.athleteId, body.token)) {
+      return jsonResponse({ error: 'Invalid athlete id or token' }, 400);
     }
 
     const row = await findTokenRow(env, body.athleteId, body.token);

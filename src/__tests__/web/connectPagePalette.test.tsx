@@ -25,6 +25,9 @@ jest.mock('../../../web/connect/ui/Dialog', () => ({
     props.open ? <div>{props.children}</div> : null,
 }));
 
+/** The palette keeps its recent items nowhere, so a test reads and writes none. */
+const NO_RECENTS = { read: () => [], write: () => {}, erase: () => {} };
+
 const SECTIONS = {
   groups: [{ groupId: 'g1', customName: 'Lake loop', distanceMeters: 1, activityCount: 2 }],
   sections: [{ id: 's9', name: 'Gorge climb', distanceMeters: 1000, visitCount: 3 }],
@@ -67,7 +70,15 @@ describe('the command palette', () => {
     let root!: ReactTestRenderer;
     await act(async () => {
       root = create(
-        session.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
+        session.wrap(
+          <CommandPalette
+            open
+            recents={NO_RECENTS}
+            onClose={() => {}}
+            navigate={navigate}
+            actions={[]}
+          />
+        )
       );
     });
     await act(async () => {
@@ -94,6 +105,7 @@ describe('the command palette', () => {
         session.wrap(
           <CommandPalette
             open
+            recents={NO_RECENTS}
             onClose={() => {}}
             navigate={() => {}}
             actions={[{ id: 'sidebar', label: 'Collapse sidebar', run }]}
@@ -187,7 +199,15 @@ describe('Enter in the palette', () => {
     let root!: ReactTestRenderer;
     await act(async () => {
       root = create(
-        session.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
+        session.wrap(
+          <CommandPalette
+            open
+            recents={NO_RECENTS}
+            onClose={() => {}}
+            navigate={navigate}
+            actions={[]}
+          />
+        )
       );
     });
     await act(async () => {
@@ -223,7 +243,15 @@ describe('Enter in the palette', () => {
     let root!: ReactTestRenderer;
     await act(async () => {
       root = create(
-        session.wrap(<CommandPalette open onClose={() => {}} navigate={navigate} actions={[]} />)
+        session.wrap(
+          <CommandPalette
+            open
+            recents={NO_RECENTS}
+            onClose={() => {}}
+            navigate={navigate}
+            actions={[]}
+          />
+        )
       );
     });
     await act(async () => {

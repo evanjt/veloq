@@ -28,6 +28,13 @@ export const RESTORES_DIR = 'restores/';
 export const READ_BACKS_DIR = 'read-backs/';
 
 /**
+ * The folder the Android share copies each file another app shares into, one
+ * folder per file under a random name, so two shares of one name never meet.
+ * The expo-sharing patch writes it (`scripts/patches/expo-sharing.js`).
+ */
+export const SHARED_INTO_DIR = 'shared-into/';
+
+/**
  * Names older builds wrote straight into the cache root, before exports had a
  * directory: the activity exports, GPX files under the activity's name, and
  * the crash log.
@@ -35,6 +42,25 @@ export const READ_BACKS_DIR = 'read-backs/';
 function isLegacyExport(name: string): boolean {
   return (
     name.startsWith('veloq-activities-') || name.endsWith('.gpx') || name === 'veloq-crash-log.txt'
+  );
+}
+
+/**
+ * The extensions of an athlete file an earlier build copied to the cache root
+ * when another app shared it.
+ */
+const LEGACY_SHARE_EXTENSIONS = ['.fit', '.tcx', '.gz', '.zip', '.sealed', '.veloq'];
+
+/**
+ * Whether the cache-root name `name` is a copy of a shared file that an earlier build left under
+ * the file's own name. No current code writes a file with these extensions to the cache root. A
+ * name Veloq itself writes (`veloq-` prefix) is a backup or an export, and the backup sweep and the
+ * wipe's backup deletion decide it, so it is left to them.
+ */
+export function isLegacyShareCopy(name: string): boolean {
+  return (
+    !name.startsWith('veloq-') &&
+    LEGACY_SHARE_EXTENSIONS.some((extension) => name.endsWith(extension))
   );
 }
 
@@ -92,9 +118,10 @@ export function isPickerCopy(uri: string): boolean {
 }
 
 /**
- * Delete every athlete file in the cache: the share sheet's copies, the route
- * pictures, the picker's import copies, the restore copies and the backup
- * read-back copies, and the exports older builds left at the cache root.
+ * Delete every athlete file in the cache: the share sheet's copies, the files
+ * another app shared into the app, the route pictures, the picker's import
+ * copies, the restore copies and the backup read-back copies, and the exports
+ * and shared-file copies older builds left at the cache root.
  */
 export async function deleteCachedAthleteFiles(): Promise<void> {
   const cacheDir = FileSystem.cacheDirectory;
@@ -106,11 +133,12 @@ export async function deleteCachedAthleteFiles(): Promise<void> {
     RESTORES_DIR,
     READ_BACKS_DIR,
     IMPORT_STAGING_DIR,
+    SHARED_INTO_DIR,
   ].map((dir) => FileSystem.deleteAsync(`${cacheDir}${dir}`, { idempotent: true }));
   const info = await FileSystem.getInfoAsync(cacheDir);
   const names = info.exists ? await FileSystem.readDirectoryAsync(cacheDir) : [];
   for (const name of names) {
-    if (isLegacyExport(name)) {
+    if (isLegacyExport(name) || isLegacyShareCopy(name)) {
       deletions.push(FileSystem.deleteAsync(`${cacheDir}${name}`, { idempotent: true }));
     }
   }

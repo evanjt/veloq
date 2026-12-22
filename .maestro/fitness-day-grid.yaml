@@ -1,0 +1,119 @@
+# Fitness day grid
+# The period bar's day grid against the pager, the page scroll and the back swipe.
+# A sideways drag selects days and does not page. A drag from the leading edge never
+# selects. A press on a segment's lower edge changes the period. A day outside the
+# period is selected without moving the period.
+
+# LARGE_TEXT is "yes" when the device runs at 200 % text, which moves the grid's row from 29%
+# to 37% of the screen.
+appId: ${APP_ID}
+env:
+  LARGE_TEXT: "no"
+tags:
+  - tier2
+  - pack-fitness
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://fitness?tab=fitness"
+      TARGET: "fitness-screen"
+- extendedWaitUntil:
+    visible:
+      id: "fitness-range-1m"
+    timeout: 15000
+- tapOn:
+    id: "fitness-range-1m"
+- waitForAnimationToEnd:
+    timeout: 4000
+- assertVisible:
+    id: "fitness-range-days"
+
+# A sideways drag on the grid selects a day inside the period and stays on the page.
+- swipe:
+    from:
+      id: "fitness-range-days"
+    direction: RIGHT
+    duration: 600
+- assertVisible:
+    id: "fitness-range-day"
+- assertNotVisible:
+    id: "fitness-range"
+- assertVisible: "Fitness & fatigue"
+- takeScreenshot: "screenshots/day-grid-inside"
+
+# A day outside the period selects its block and leaves the period alone.
+- tapOn:
+    id: "fitness-range-day-clear"
+- swipe:
+    from:
+      id: "fitness-range-days"
+    direction: LEFT
+    duration: 600
+- assertVisible:
+    id: "fitness-range-day"
+- assertVisible: "Fitness & fatigue"
+- takeScreenshot: "screenshots/day-grid-outside"
+- tapOn:
+    id: "fitness-range-day-clear"
+- assertVisible:
+    id: "fitness-range"
+- assertVisible:
+    id: "fitness-range-1m"
+    selected: true
+
+# A vertical drag that begins on the grid selects nothing and leaves the grid pinned.
+- swipe:
+    from:
+      id: "fitness-range-days"
+    direction: UP
+    duration: 600
+- assertNotVisible:
+    id: "fitness-range-day"
+- assertVisible:
+    id: "fitness-range-days"
+- takeScreenshot: "screenshots/day-grid-vertical"
+
+# A press on a segment's lower edge changes the period.
+- runFlow:
+    when:
+      notVisible:
+        id: "fitness-range-1y"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "fitness-range-1y"
+          direction: UP
+          timeout: 10000
+- tapOn:
+    id: "fitness-range-3m"
+    point: 50%, 98%
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible:
+    id: "fitness-range-3m"
+    selected: true
+
+# A drag that begins in the leading 20 dp goes back or does nothing, and never selects.
+# The back swipe leaves the screen, so it runs last.
+- runFlow:
+    when:
+      true: ${LARGE_TEXT !== 'yes'}
+    commands:
+      - swipe:
+          start: 1%, 29%
+          end: 60%, 29%
+          duration: 600
+- runFlow:
+    when:
+      true: ${LARGE_TEXT === 'yes'}
+    commands:
+      - swipe:
+          start: 1%, 37%
+          end: 60%, 37%
+          duration: 600
+- assertNotVisible:
+    id: "fitness-range-day"
+

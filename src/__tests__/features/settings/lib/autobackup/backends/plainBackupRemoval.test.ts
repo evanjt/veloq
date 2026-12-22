@@ -106,3 +106,47 @@ it('does nothing on a carrier that cannot delete', async () => {
 
   expect(backend.listBackups).not.toHaveBeenCalled();
 });
+
+describe('database snapshots an older build left', () => {
+  const SNAPSHOT = 'veloq-2026-03-01T06-30-00-000Z.veloqdb';
+
+  function snapshot(id: string, athleteId: string | null | undefined): BackupEntry {
+    return athleteId === undefined ? entry(id, false) : { ...entry(id, false), athleteId };
+  }
+
+  it('deletes a snapshot whose sidecar names this athlete', async () => {
+    const { backend, deleted } = carrier([snapshot(SNAPSHOT, 'i123')]);
+
+    await removePlainBackups(backend, [], 'i123');
+
+    expect(deleted).toEqual([SNAPSHOT]);
+  });
+
+  it('keeps a snapshot of another athlete, or one that names none', async () => {
+    const { backend, deleted } = carrier([
+      snapshot(SNAPSHOT, 'i999'),
+      snapshot('veloq-2026-03-02T06-30-00-000Z.veloqdb', null),
+      snapshot('veloq-2026-03-03T06-30-00-000Z.veloqdb', undefined),
+    ]);
+
+    await removePlainBackups(backend, [], 'i123');
+
+    expect(deleted).toEqual([]);
+  });
+
+  it('keeps every snapshot when no athlete is signed in', async () => {
+    const { backend, deleted } = carrier([snapshot(SNAPSHOT, 'i123')]);
+
+    await removePlainBackups(backend, [], null);
+
+    expect(deleted).toEqual([]);
+  });
+
+  it('leaves a database file the athlete named alone', async () => {
+    const { backend, deleted } = carrier([snapshot('my-copy.veloqdb', 'i123')]);
+
+    await removePlainBackups(backend, [], 'i123');
+
+    expect(deleted).toEqual([]);
+  });
+});

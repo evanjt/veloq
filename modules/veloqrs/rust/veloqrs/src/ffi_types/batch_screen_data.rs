@@ -656,6 +656,13 @@ pub struct FfiRoutesScreenData {
     pub route_usual_time_min_s: Option<f64>,
     /// Unit: second.
     pub route_usual_time_max_s: Option<f64>,
+    /// The least and greatest climb per kilometre over the routes the minimum
+    /// leaves, by the figure the filter reads, whatever the sport, search or
+    /// filters. `None` when no route has one.
+    /// Unit: metre_per_kilometre.
+    pub route_climb_per_km_min: Option<f64>,
+    /// Unit: metre_per_kilometre.
+    pub route_climb_per_km_max: Option<f64>,
     /// The families that have a route the minimum leaves, in stack order.
     pub route_sport_families: Vec<crate::FfiSportFamily>,
     /// Auto sections the athlete has not accepted, over the whole catalogue and

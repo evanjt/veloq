@@ -116,6 +116,13 @@ export interface BackupBackend {
   deleteBackup?(backupId: string): Promise<void>;
 
   /**
+   * Delete the whole-database snapshots an older build left where this carrier
+   * kept them out of sight of `listBackups`, those whose sidecar names
+   * `athleteId`. A failure is the next run's to retry.
+   */
+  removeOlderBuildCopies?(athleteId: string): Promise<void>;
+
+  /**
    * Download a backup file to a local path.
    */
   download(backupId: string, destPath: string): Promise<void>;

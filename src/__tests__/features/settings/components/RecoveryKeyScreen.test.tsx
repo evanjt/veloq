@@ -1,10 +1,13 @@
+import { Platform } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
 import { RecoveryKeyScreen } from '@/features/settings/components/RecoveryKeyScreen';
 import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { goBack } from '@/shared/app/navigation';
-import { shareFile } from '@/shared/native/shareFile';
+import { savePasswordCredential } from '@/shared/native/passwordManager';
+import { shareSecretText } from '@/shared/native/shareFile';
 import { confirmAction } from '@/shared/ui/dialog';
+import { hideAppPicture } from '@/shared/app/appLock';
 
 /**
  * The key owner is the real one over a fake vault and engine. Each key it makes
@@ -14,6 +17,8 @@ import { confirmAction } from '@/shared/ui/dialog';
 const mockVault = new Map<string, string>();
 const mockRecoveryKeys = ['ABCDEFGHJKLMNPQR', 'STUVWXYZ23456789'];
 const mockMade = { count: 0 };
+const mockVaultReads = { fails: false };
+const mockNow = { current: new Date('2026-12-21T09:00:00') };
 
 jest.mock('@/features/settings/lib/backup/backupKey', () => {
   const { createBackupKeyOwner } = jest.requireActual('@/features/settings/lib/backup/backupKey');
@@ -38,7 +43,10 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
         wrapBackupKey: (seal: unknown) => seal,
       },
       vault: {
-        read: async () => mockVault.get('entry') ?? null,
+        read: async () => {
+          if (mockVaultReads.fails) throw new Error('keystore cannot decrypt');
+          return mockVault.get('entry') ?? null;
+        },
         write: async (value: string) => {
           mockVault.set('entry', value);
         },
@@ -48,7 +56,7 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
       },
       platform: { ensurePlatformKey: async () => ({ status: 'recovery-required' as const }) },
       authenticate: async () => true,
-      now: () => new Date('2026-12-21T09:00:00'),
+      now: () => mockNow.current,
     }),
   };
 });
@@ -65,9 +73,19 @@ jest.mock('@/shared/ui/dialog', () => ({
   inform: jest.fn(),
 }));
 
+jest.mock('@/shared/native/passwordManager', () => ({
+  ...jest.requireActual('@/shared/native/passwordManager'),
+  savePasswordCredential: jest.fn(async () => 'saved'),
+}));
+
 jest.mock('@/shared/native/shareFile', () => ({
-  shareFile: jest.fn(async () => undefined),
+  shareSecretText: jest.fn(async () => undefined),
   shareText: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/shared/app/appLock', () => ({
+  ...jest.requireActual('@/shared/app/appLock'),
+  hideAppPicture: jest.fn(),
 }));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
@@ -86,9 +104,30 @@ describe('RecoveryKeyScreen', () => {
     jest.clearAllMocks();
     mockVault.clear();
     mockMade.count = 0;
+    mockVaultReads.fails = false;
+    mockNow.current = new Date('2026-12-21T09:00:00');
     jest.mocked(confirmAction).mockImplementation((args) => {
       void args.onConfirm();
     });
+  });
+
+  /**
+   * Scenario: the keychain entry cannot be read, so showing the key throws.
+   *
+   * Expected behaviour: the screen offers Try again and Make a new key, not only Unlock, and
+   * a new key replaces the entry once the athlete taps it.
+   */
+  it('offers a new key when the held key cannot be read', async () => {
+    mockVaultReads.fails = true;
+    render(<RecoveryKeyScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('recovery-key-unreadable')).toBeTruthy());
+    expect(screen.getByTestId('recovery-key-try-again')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('recovery-key-make-new'));
+
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(mockVault.get('entry')).toContain('ABCDEFGHJKLMNPQR');
   });
 
   /**
@@ -104,7 +143,7 @@ describe('RecoveryKeyScreen', () => {
     expect(await screen.findByTestId('recovery-key-consequence')).toHaveTextContent(
       'backup.recoveryKeyConsequence'
     );
-    fireEvent.press(screen.getByTestId('recovery-key-saved'));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
     expect(screen.getByTestId('recovery-key-confirm-0')).toBeTruthy();
     expect(screen.getByTestId('recovery-key-skip-note')).toHaveTextContent(
       'backup.recoveryKeySkipNote'
@@ -117,6 +156,60 @@ describe('RecoveryKeyScreen', () => {
     expect(screen.getByTestId('recovery-key-groups')).toBeTruthy();
     expect(screen.queryByTestId('recovery-key-confirm-0')).toBeNull();
     expect(goBack).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Scenario: on Android the credential manager confirms the save of the key.
+   *
+   * Expected behaviour: the key is marked saved with no further tap, the waiting
+   * backup is released and the screen says so. On iPhone the same answer only
+   * means the form was submitted, so nothing is marked until the athlete says so.
+   */
+  it('marks the key saved when the Android credential manager confirms, and not on iPhone', async () => {
+    const { performBackup } = jest.requireMock('@/features/settings/lib/autobackup');
+    const autobackup = jest.requireMock('@/features/settings/lib/autobackup');
+    const original = Platform.OS;
+    try {
+      Platform.OS = 'ios';
+      render(<RecoveryKeyScreen />);
+      await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+      fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+      await waitFor(() => expect(savePasswordCredential).toHaveBeenCalledTimes(1));
+      expect(await backupKey.recoveryStatus()).toEqual({ saved: false });
+      expect(screen.getByTestId('recovery-key-saved')).toBeTruthy();
+
+      Platform.OS = 'android';
+      autobackup.isAutoBackupEnabled = () => true;
+      fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+      await waitFor(() => expect(screen.getByTestId('recovery-key-saved-note')).toBeTruthy());
+      expect(await backupKey.recoveryStatus()).toMatchObject({ saved: true });
+      expect(screen.getByTestId('recovery-key-saved-note')).toHaveTextContent(
+        'backup.recoveryKeySavedBackupsOn'
+      );
+      expect(screen.queryByTestId('recovery-key-saved')).toBeNull();
+      expect(performBackup).toHaveBeenCalledWith(true);
+    } finally {
+      Platform.OS = original;
+      autobackup.isAutoBackupEnabled = () => false;
+    }
+  });
+
+  /**
+   * Scenario: the athlete saved the key somewhere and taps I've saved it.
+   *
+   * Expected behaviour: the key is marked saved at once, with nothing typed back;
+   * Check my copy stays as an optional step.
+   */
+  it('marks the key saved at once on I\'ve saved it', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+
+    fireEvent.press(screen.getByTestId('recovery-key-saved'));
+
+    await waitFor(() => expect(screen.getByTestId('recovery-key-saved-note')).toBeTruthy());
+    expect(await backupKey.recoveryStatus()).toMatchObject({ saved: true });
+    expect(screen.queryByTestId('recovery-key-confirm-0')).toBeNull();
+    expect(screen.getByTestId('recovery-key-check')).toBeTruthy();
   });
 
   /**
@@ -139,14 +232,44 @@ describe('RecoveryKeyScreen', () => {
 
     fireEvent.press(screen.getByTestId('recovery-key-copy'));
     await waitFor(() =>
-      expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('STUV WXYZ 2345 6789')
+      expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(
+        'STUV WXYZ 2345 6789',
+        expect.any(Object)
+      )
     );
 
     fireEvent.press(screen.getByTestId('recovery-key-file'));
-    await waitFor(() => expect(shareFile).toHaveBeenCalled());
-    const file = jest.mocked(shareFile).mock.calls[0]?.[0];
+    await waitFor(() => expect(shareSecretText).toHaveBeenCalled());
+    const file = jest.mocked(shareSecretText).mock.calls[0]?.[0];
     expect(file?.content).toContain('STUV WXYZ 2345 6789');
     expect(file?.content).not.toContain('ABCD');
+  });
+
+  /**
+   * Scenario: the athlete copies the key to move it into a password manager.
+   *
+   * Expected behaviour: the copy is marked sensitive on Android, so the preview
+   * and keyboards do not show it, and on iOS it stays on this device and expires
+   * two minutes after it is copied.
+   */
+  it('copies the key as sensitive on Android, and local only with a two minute expiry on iOS', async () => {
+    const now = 1_800_000_000_000;
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      render(<RecoveryKeyScreen />);
+      await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+
+      fireEvent.press(screen.getByTestId('recovery-key-copy'));
+
+      await waitFor(() =>
+        expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith('ABCD EFGH JKLM NPQR', {
+          android: { isSensitive: true },
+          ios: { localOnly: true, expiresAt: new Date(now + 2 * 60 * 1000) },
+        })
+      );
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   /**
@@ -163,12 +286,85 @@ describe('RecoveryKeyScreen', () => {
     await act(async () => {
       await backupKey.changeRecoveryKey();
     });
-    fireEvent.press(screen.getByTestId('recovery-key-saved'));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
     fireEvent.press(screen.getByTestId('recovery-key-skip'));
 
     await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
     expect(await backupKey.recoveryStatus()).toEqual({ saved: false });
     expect(screen.getByTestId('recovery-key-consequence')).toBeTruthy();
     expect(goBack).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Scenario: the athlete opens the recovery key before marking it saved, and has
+   * not yet been told what losing the phone would mean.
+   *
+   * Expected behaviour: the unsaved key says that Veloq cannot reset or recover it,
+   * that this phone can always make a new one, and that losing both the phone and
+   * the key leaves nobody able to open the backup.
+   */
+  vaultIt(
+    'states on an unsaved key that it cannot be reset and that losing the phone and the key is final',
+    async () => {
+      render(<RecoveryKeyScreen />);
+      await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+
+      expect(screen.getByTestId('recovery-key-cannot-reset')).toHaveTextContent(
+        'backup.recoveryKeyCannotReset'
+      );
+    }
+  );
+
+  /**
+   * Scenario: the athlete opens Recovery key with the app lock off and switches to a password
+   * manager to save it.
+   *
+   * Expected behaviour: the screen holds its reason to hide the app's picture for as long as it is
+   * mounted, so the task switcher never shows the key, and lets it go when it closes.
+   */
+  it('hides the app picture while mounted and releases it on unmount', async () => {
+    const { unmount } = render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(hideAppPicture).toHaveBeenCalledWith('recoveryKey', true);
+    expect(hideAppPicture).not.toHaveBeenCalledWith('recoveryKey', false);
+
+    unmount();
+
+    expect(hideAppPicture).toHaveBeenLastCalledWith('recoveryKey', false);
+  });
+
+  /**
+   * Scenario: the athlete makes a key on one day, changes it on the next, and saves
+   * each one to a password manager and as a file.
+   *
+   * Expected behaviour: each saved copy carries the day its key was made, in the
+   * account name, the file name and the file body, so the two keys are told apart.
+   */
+  it('names each saved copy with the day its key was made', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+
+    fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+    fireEvent.press(screen.getByTestId('recovery-key-file'));
+    await waitFor(() => expect(shareSecretText).toHaveBeenCalled());
+    expect(savePasswordCredential).toHaveBeenLastCalledWith(
+      'Veloq recovery key 2026-12-21',
+      'ABCD EFGH JKLM NPQR'
+    );
+    expect(jest.mocked(shareSecretText).mock.calls[0]?.[0]).toMatchObject({
+      name: 'veloq-recovery-key-2026-12-21',
+      content: expect.stringContaining('2026-12-21'),
+    });
+
+    mockNow.current = new Date('2026-12-22T09:00:00');
+    fireEvent.press(screen.getByTestId('recovery-key-change'));
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
+
+    fireEvent.press(screen.getByTestId('recovery-key-password-manager'));
+    await waitFor(() => expect(savePasswordCredential).toHaveBeenCalledTimes(2));
+    expect(savePasswordCredential).toHaveBeenLastCalledWith(
+      'Veloq recovery key 2026-12-22',
+      'STUV WXYZ 2345 6789'
+    );
   });
 });

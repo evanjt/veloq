@@ -2248,10 +2248,16 @@ pub(crate) mod pooled {
         )
     }
 
-    /// Ids of the sections the user has pinned, sorted.
+    /// Ids of the shown sections the user has pinned, sorted. A hidden section
+    /// keeps its pin, so showing it again returns the line the athlete chose,
+    /// but detection and the preview must not freeze a line that is hidden.
     pub(crate) fn pinned_section_ids(conn: &Connection) -> Vec<String> {
-        let Ok(mut stmt) = conn.prepare("SELECT section_id FROM section_pins ORDER BY section_id")
-        else {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT p.section_id FROM section_pins p
+             WHERE NOT EXISTS (SELECT 1 FROM sections s
+                               WHERE s.id = p.section_id AND s.disabled = 1)
+             ORDER BY p.section_id",
+        ) else {
             return Vec::new();
         };
         stmt.query_map([], |row| row.get::<_, String>(0))

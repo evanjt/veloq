@@ -1,6 +1,7 @@
 import '@/composition/lifecycleRegistrations';
 import { getAppStorageSize } from '@/shared/storage/librarySize';
-import { clearBoundsCache } from '@/shared/storage/libraryWipe';
+import { clearBoundsCache, wipeLibrary } from '@/shared/storage/libraryWipe';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -180,6 +181,34 @@ describe('gpsStorage', () => {
       mockFileStore.set('/mock/docs/bounds_cache/bounds.json', '{}');
       await clearBoundsCache();
       expect(mockFileStore.has('/mock/docs/bounds_cache/bounds.json')).toBe(false);
+    });
+  });
+
+  describe('wipeLibrary', () => {
+    beforeAll(() => {
+      useVariant('@/shared/native/engine', 1);
+    });
+
+    /**
+     * Scenario: an athlete on 0.3.x updates straight to this build while signed in. The old
+     * query cache still holds the profile, activities and wellness in AsyncStorage, and 0.4.x
+     * left the athlete id behind.
+     * Expected behaviour: Delete library removes every one of those keys, so the wipe leaves
+     * nothing of the athlete on the device.
+     */
+    it('removes the retired 0.3.x caches and the 0.4.x athlete id', async () => {
+      await AsyncStorage.setItem(
+        'veloq-query-cache',
+        JSON.stringify({ clientState: { queries: [{ queryKey: ['wellness'] }] } })
+      );
+      await AsyncStorage.setItem('veloq_geocode_cache', '{"a":"Somewhere"}');
+      await AsyncStorage.setItem('cached_athlete_id', 'i5');
+
+      await wipeLibrary();
+
+      await expect(AsyncStorage.getItem('veloq-query-cache')).resolves.toBeNull();
+      await expect(AsyncStorage.getItem('veloq_geocode_cache')).resolves.toBeNull();
+      await expect(AsyncStorage.getItem('cached_athlete_id')).resolves.toBeNull();
     });
   });
 });

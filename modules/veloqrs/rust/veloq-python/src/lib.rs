@@ -212,6 +212,7 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
         direct_only: reach.direct_only,
         direct_wait: veloq_link_client::flow::DIRECT_WAIT,
         discover_wait: veloq_link_client::flow::DISCOVER_WAIT,
+        lookup: veloq_link_client::flow::lookup_names,
         endpoints,
     })
 }

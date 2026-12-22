@@ -22,14 +22,17 @@ export {
   forgetBackupCarrier,
   onBackupCarrierSignedIn,
   getWebdavConfig,
+  useWebdavConfigState,
   initWebdavConfig,
   setWebdavConfig,
   clearWebdavConfig,
   webdavUrlProblem,
 } from './autoBackup';
-export { getRidePackProgress } from './ridePacks';
+export { getRidePackProgress, requestRidePackStop, subscribeRidePackProgress } from './ridePacks';
+export { carryWebdavStamp } from './backupLedger';
 export {
   testWebdavConnection,
+  type WebdavTestOutcome,
   localBackend,
   webdavBackend,
   folderBackend,

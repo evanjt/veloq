@@ -23,6 +23,7 @@ import type {
   FfiSeal,
   FfiArchiveImport,
   FfiPackImport,
+  FfiListedObject,
   FfiPackOffer,
   FfiRideHolds,
   FfiPackRun,
@@ -733,6 +734,18 @@ class EngineClient implements DelegateHost {
     return this.timed('packManifestName', () => generated.packManifestName(seal));
   }
 
+  /** The start every pack object's name a library sealed under `seal` keeps at a carrier shares. */
+  packNamePrefix(seal: FfiSeal): string {
+    return this.timed('packNamePrefix', () => generated.packNamePrefix(seal));
+  }
+
+  /** The offer for the packs a carrier lists when it holds no manifest, each by the month in its name. */
+  packOfferFromListing(listing: FfiListedObject[], seal: FfiSeal): FfiPackOffer {
+    return this.timed('packOfferFromListing', () =>
+      generated.packOfferFromListing(listing, seal)
+    );
+  }
+
   /** The name of the wellness object a library sealed under `seal` keeps at a carrier. */
   wellnessObjectName(seal: FfiSeal): string {
     return this.timed('wellnessObjectName', () => generated.wellnessObjectName(seal));
@@ -907,12 +920,19 @@ class EngineClient implements DelegateHost {
   }
 
   /**
-   * Store the rides of the sealed pack at `path` that the library lacks. Rejects
-   * for a pack that does not authenticate, writing nothing.
+   * Store the rides of the sealed pack at `path` that the library lacks. With
+   * `manifestPath`, the pack is checked against the manifest's listing of the
+   * object `name`, and a mismatch is reported in the result. Rejects for a pack
+   * that does not authenticate, writing nothing.
    */
-  async importPack(path: string, seal: FfiSeal): Promise<FfiPackImport> {
+  async importPack(
+    path: string,
+    manifestPath: string | null,
+    name: string,
+    seal: FfiSeal
+  ): Promise<FfiPackImport> {
     if (!this.ready) throw new Error('Engine not initialised');
-    const result = await this.engine.importPack(path, seal);
+    const result = await this.engine.importPack(path, manifestPath ?? undefined, name, seal);
     if (result.stored > 0) this.notifyAll('activities', 'groups', 'sections', 'sync');
     return result;
   }

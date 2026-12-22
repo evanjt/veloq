@@ -23,16 +23,18 @@ stored, so a reader never re-serialises the header.
 
 Header (every field required, no other field allowed; byte fields are standard
 base64 with padding):
-    kind     "record" | "pack" | "manifest" | "wellness"
+    kind     "record" | "pack" | "manifest" | "wellness" | "activity"
     kdf      {alg: "argon2id", version: 19, m_kib, t, p, salt (16 bytes)}
     cipher   "aes-256-gcm"
     key_id   8 bytes, names the data key and groups the archives of one library
     wraps    list of {by: "secret" | "recovery" | "platform", nonce (12 bytes),
              wrapped (48 bytes)}; a role appears at most once. A record has at
-             least one wrap, a pack, a manifest and a wellness object have none.
+             least one wrap. A pack, a manifest, a wellness object and an
+             activity object have none.
     payload  {nonce (12 bytes), encoding}, the encoding being "record-zip" for
-             a record, "pack-zip" for a pack, "manifest-json" for a manifest
-             and "wellness-json" for a wellness object
+             a record or an activity object, "pack-zip" for a pack,
+             "manifest-json" for a manifest and "wellness-json" for a wellness
+             object
 
 Cost bounds a reader accepts before deriving anything: p 1 to 4, t 1 to 16,
 m_kib from 8*p to 262144. Argon2 version 19 is 0x13.
@@ -59,10 +61,10 @@ operating system keeps for the athlete, with an empty salt and the info
 `veloq-sealed-platform-wrap-v1 || key_id || "platform"`, 32 bytes of output. It
 runs no Argon2id.
 
-A pack, a manifest and a wellness object are sealed under the DEK alone and
-carry no wrap: the key file, which holds the wraps, is a record's header, so the
-DEK for a pack comes from opening a record of the same `key_id`, from the
-platform key, or from the DEK itself.
+A pack, a manifest, a wellness object and an activity object are sealed under
+the DEK alone and carry no wrap: the key file, which holds the wraps, is a
+record's header, so the DEK for a pack comes from opening a record of the same
+`key_id`, from the platform key, or from the DEK itself.
 
 Record
 ------
@@ -94,12 +96,15 @@ The object is named `veloq-pack-<key_id as lowercase base32, no padding>-
 
 Manifest
 --------
-The payload is JSON `{"format": 1, "packs": [...]}`; each pack is
-`{"name", "month", "bytes", "rides", "keys"}`: the pack object's name, its
-month, its length in bytes, its ride count and its ride keys in index order.
-The object is named `veloq-packs-<key_id as lowercase base32>.manifest.sealed`.
-The manifest and a pack are authenticated one by one, so a reader checks that a
-pack's name, month, length and keys match its listing.
+The payload is JSON `{"format": 1, "packs": [...], "activity": {...}}`; each
+pack is `{"name", "month", "bytes", "rides", "keys"}`: the pack object's name,
+its month, its length in bytes, its ride count and its ride keys in index
+order. The field `activity` is optional and names the activity object the
+packs go with as `{"name", "bytes"}`, its object name and its length in bytes.
+A manifest with no activity object leaves the field out. The object is named
+`veloq-packs-<key_id as lowercase base32>.manifest.sealed`. The manifest and a
+pack are authenticated one by one, so a reader checks that a pack's name,
+month, length and keys match its listing.
 
 Wellness
 --------
@@ -110,6 +115,14 @@ digits>"}` (the IEEE 754 binary64 bits, most significant first), `{"text":
 "..."}` or `{"blob": "<standard base64>"}`. The tables are every one the
 library's wellness scope names, with only the rows of that scope. The object is
 named `veloq-wellness-<key_id as lowercase base32>.sealed`.
+
+Activity
+--------
+The payload is a record zip, the same bytes a record's payload is, holding the
+activity rows the library names. Its reader is the app's restore path and is not
+described further here. The object is named
+`veloq-activity-<key_id as lowercase base32>.sealed`, and the manifest's
+`activity` field lists it.
 
 Rules for later versions: a reader dispatches on the version and on every
 header field and never on a default; a later version is added beside this one
@@ -150,6 +163,7 @@ ENCODINGS = {
     "pack": "pack-zip",
     "manifest": "manifest-json",
     "wellness": "wellness-json",
+    "activity": "record-zip",
 }
 HEADER_FIELDS = {"kind", "kdf", "cipher", "key_id", "wraps", "payload"}
 KDF_FIELDS = {"alg", "version", "m_kib", "t", "p", "salt"}
@@ -212,7 +226,7 @@ def parse(data):
     if len({by for by, _, _ in wraps}) != len(wraps):
         raise SealError("a role is wrapped twice")
     if (kind == "record") == (not wraps):
-        raise SealError("a record carries wraps and a pack, manifest or wellness object carries none")
+        raise SealError("a record carries wraps and a pack, manifest, wellness or activity object carries none")
     return {
         "kind": kind,
         "kdf": kdf,

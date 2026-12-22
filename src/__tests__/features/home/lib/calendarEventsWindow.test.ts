@@ -8,11 +8,12 @@
  * either side, whatever the device timezone.
  */
 
-import { readCalendarEvents } from '@/features/home/lib/calendarEvents';
+import { readCalendarEvents, readPlannedWorkouts } from '@/features/home/lib/calendarEvents';
 import { getEngine } from '@/shared/native/engine';
 import { startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import { atUtcOffset } from '@/__tests__/__shared__/fixedOffsetDate';
 import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
+import { FfiPlanOwner, type FfiPlannedEvent } from 'veloqrs';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -70,3 +71,21 @@ describe.each([
     expect(ids).toEqual(EVENTS);
   });
 });
+
+vaultIt(
+  "leaves the athlete's own lines out of the workouts the Record screen and Insights start",
+  () => {
+    const { id: _sourceId, ...workout } = plannedEvent({
+      id: 0,
+      name: 'Easy run',
+      day: '2026-09-23',
+    });
+    const line: FfiPlannedEvent = { ...workout, owner: FfiPlanOwner.Athlete, key: 'plan-1' };
+    const source = plannedEvent({ id: 7001, name: 'Threshold', day: '2026-09-23' });
+    mockGetEngine.mockReturnValue({
+      getPlannedEvents: () => [source, line],
+    } as unknown as ReturnType<typeof getEngine>);
+
+    expect(readPlannedWorkouts('2026-09-23', '2026-09-23').map((e) => e.key)).toEqual(['7001']);
+  }
+);

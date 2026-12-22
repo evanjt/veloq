@@ -788,6 +788,9 @@ fn join_on_engine(
     if engine.has_stored_activity(activity_id) {
         return Ok(None);
     }
+    if let Some(row) = join_stored_watch_file(engine, activity_id, recording_id, fit, prepared)? {
+        return Ok(Some(row));
+    }
     let row = match place_file(engine, prepared, SourceKind::Phone, recording_id, &[]) {
         Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) if row != activity_id => row,
         _ => return Ok(None),
@@ -819,6 +822,60 @@ fn join_on_engine(
     .map_err(|e| database(&e))?;
     link_to_row(engine, &row, SourceKind::Phone, fit, prepared, known_as)
         .map_err(|e| database(&e))?;
+    Ok(Some(row))
+}
+
+/// The join of a finished lift to the row a watch's file named it by, stored
+/// before the phone saved the lift. The file's active sets are read before the
+/// session's own replace them, and the sets the phone missed are filled from
+/// them. `None` when no stored file names the session held by `activity_id`.
+fn join_stored_watch_file(
+    engine: &mut crate::persistence::PersistentEngine,
+    activity_id: &str,
+    recording_id: &str,
+    fit: &[u8],
+    prepared: &Result<
+        crate::net::garmin::ingest::Prepared,
+        crate::net::garmin::ingest::IngestError,
+    >,
+) -> Result<Option<String>, VeloqError> {
+    use crate::net::garmin::ingest::link_to_row;
+    use crate::persistence::SourceKind;
+
+    let database = |e: &dyn std::fmt::Display| VeloqError::database(e.to_string());
+    let Some(session) = engine
+        .finished_strength_session_for(activity_id)
+        .map_err(|e| database(&e))?
+    else {
+        return Ok(None);
+    };
+    let Some(row) = crate::persistence::ride_identity::row_naming_session(&engine.db, &session.id)
+        .map_err(|e| database(&e))?
+        .filter(|row| row != activity_id)
+    else {
+        return Ok(None);
+    };
+    let active_sets: Vec<crate::fit::FitExerciseSet> = engine
+        .get_exercise_sets(&row)
+        .map_err(|e| database(&e))?
+        .into_iter()
+        .filter(|set| set.set_type == crate::fit::STORED_ACTIVE)
+        .collect();
+    crate::persistence::climb_bests::in_connection_write_txn(&engine.db, |_| {
+        engine.rehome_sessions_held_by(activity_id, &row, None)?;
+        Ok(())
+    })
+    .map_err(|e| database(&e))?;
+    let known_as = (SourceKind::Phone, recording_id);
+    link_to_row(engine, &row, SourceKind::Phone, fit, prepared, known_as)
+        .map_err(|e| database(&e))?;
+    let lift = crate::fit::FitWatchLift {
+        session_id: session.id,
+        active_sets,
+    };
+    if let Err(e) = engine.fill_from_watch_file(&row, &lift) {
+        log::warn!("veloqrs: [garmin] sets of {row} not filled from the watch: {e}");
+    }
     Ok(Some(row))
 }
 
@@ -1273,6 +1330,7 @@ pub(crate) mod tests {
                     weight_kg: Some(16.0),
                     start_offset_secs: spacing * i,
                     duration_secs: 30.0,
+                    side: None,
                 })
                 .collect();
             WatchSession {
@@ -1393,6 +1451,104 @@ pub(crate) mod tests {
                 .expect("the session is held by the watch's row");
             assert_eq!(session.activity_key.as_deref(), Some(watch_row.as_str()));
             assert_eq!(sets_under(&engine, &watch_row), 4);
+            assert_eq!(sets_under(&engine, "local-recording-r1"), 0);
+        }
+
+        /// Scenario: the watch's file names the live session and is stored as
+        /// its own ride before the phone finishes and saves the lift. The
+        /// watch's activity began ten minutes after the phone's lift.
+        ///
+        /// Expected behaviour: the save joins the stored file by the session it
+        /// names, one row holds the session, and the sets the phone missed are
+        /// filled from the file.
+        #[test]
+        fn a_watch_file_stored_before_the_save_joins_by_its_session() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            engine
+                .start_live_strength_session(
+                    &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+                    START,
+                )
+                .unwrap();
+            engine
+                .edit_live_strength_session(&LiveEdit::Begin, START)
+                .unwrap();
+            let heard_at = START + 641;
+            engine
+                .edit_live_strength_session(
+                    &LiveEdit::CompleteSet {
+                        exercise: 0,
+                        set: 0,
+                        done: None,
+                    },
+                    heard_at,
+                )
+                .unwrap();
+            let session_id = engine.live_strength_session().unwrap().unwrap().id;
+            let sets = (0..3)
+                .map(|i| WrittenSet {
+                    kind: SetKind::Active,
+                    category: Some(28),
+                    name: Some(1),
+                    repetitions: Some(12),
+                    weight_kg: Some(20.0),
+                    start_offset_secs: 100 * i,
+                    duration_secs: 40.0,
+                    side: None,
+                })
+                .collect();
+            let fit = WatchSession {
+                start_unix: START + 600,
+                sets,
+                heart_rate: Vec::new(),
+                weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+            }
+            .to_fit_naming(&session_id);
+            let gmt = chrono::DateTime::from_timestamp(START + 600, 0)
+                .unwrap()
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string();
+            let listed: crate::net::garmin::wire::ListedActivity =
+                serde_json::from_value(serde_json::json!({
+                    "activityId": 9002,
+                    "activityName": "Strength",
+                    "startTimeLocal": gmt,
+                    "startTimeGMT": gmt,
+                    "activityType": {"typeKey": "strength_training"},
+                }))
+                .unwrap();
+            crate::net::garmin::ingest::ingest_into(&mut engine, false, &listed, &fit).unwrap();
+            let watch_row = crate::persistence::origin::garmin_source_key(9002);
+            assert!(engine.has_stored_activity(&watch_row));
+
+            let finished = engine
+                .finish_strength_recording(&FinishRecording {
+                    recording_id: "r1",
+                    name: "Strength",
+                    athlete_id: None,
+                    now: START + 700,
+                    rpe: None,
+                    keep_on_device: false,
+                    files_root: dir.path(),
+                    save_as_workout: false,
+                })
+                .unwrap();
+            assert!(matches!(finished, StrengthFinish::Finished(_)));
+            let phone_fit = std::fs::read(dir.path().join("recordings/r1.fit")).unwrap();
+
+            let joined = join(&mut engine, &phone_fit);
+
+            assert_eq!(joined.as_deref(), Some(watch_row.as_str()));
+            let session = engine.get_strength_session(&session_id).unwrap().unwrap();
+            assert_eq!(session.activity_key.as_deref(), Some(watch_row.as_str()));
+            let done: Vec<(bool, bool)> = session.exercises[0]
+                .sets
+                .iter()
+                .map(|set| (set.done, set.from_watch_file))
+                .collect();
+            assert_eq!(done, vec![(true, false), (true, true), (true, true)]);
             assert_eq!(sets_under(&engine, "local-recording-r1"), 0);
         }
 

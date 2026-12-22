@@ -65,11 +65,13 @@ import { useEdit } from '../useEdit';
 import {
   activityEditForm,
   activityEditOf,
+  activityFormDiffers,
   presentFields,
   refusedField,
   type ActivityEditField,
   type ActivityEditForm,
 } from '../activityEdit';
+import { useLeaveGuard } from '../useLeaveGuard';
 import { SPORT_FAMILY_MEMBERS } from '@/shared/native/sportTaxonomy.generated';
 import { CompareAdd } from '../CompareAdd';
 import { settledNow, wallSeconds } from '../fitness';
@@ -91,7 +93,7 @@ import {
 } from '../compare';
 import { registerNeighbours } from '../listHandle';
 import { registerShortcuts } from '../shortcuts';
-import { go, queryValue, withQuery, write, type Route } from '../router';
+import { go, leavesPage, queryValue, withQuery, write, type Route } from '../router';
 import {
   LAP_COLUMNS,
   lapSpans,
@@ -408,7 +410,11 @@ export function ActivityPage(props: {
         <ActivityLabels activityId={props.id} labels={detailData.labels ?? []} />
       ) : null}
       {editing && props.queries ? (
-        <EditActivity id={props.id} onClose={() => setEditing(false)} />
+        <EditActivity
+          id={props.id}
+          route={props.route ?? EMPTY_ROUTE}
+          onClose={() => setEditing(false)}
+        />
       ) : null}
       {managing && props.queries ? (
         <ManageActivity id={props.id} onClose={() => setManaging(false)} />
@@ -1612,13 +1618,20 @@ function sportChoices(current: string | undefined): string[] {
  * puts the source's back. Save sends the fields that differ from the source in one write, and the
  * change stays in Veloq: nothing goes to the source.
  */
-function EditActivity(props: { id: string; onClose: () => void }) {
+function EditActivity(props: { id: string; route: Route; onClose: () => void }) {
   const { t } = useTranslation();
   const editor = useEdit();
   const detail = useRead('activity.detail', { id: props.id });
   const edits = detail.data?.edits;
   const [form, setForm] = useState<ActivityEditForm | null>(null);
   const [sent, setSent] = useState<ActivityEditField | null>(null);
+  // Typed text is not sent until Save, so a step to another activity asks first.
+  useLeaveGuard(
+    props.route,
+    form !== null && edits !== undefined && activityFormDiffers(form, activityEditForm(edits)),
+    t('connectPage.activity.editLeave'),
+    leavesPage
+  );
   if (!edits) return null;
   const held = form ?? activityEditForm(edits);
   const source = edits.source;
@@ -1759,8 +1772,11 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
       />
     );
   }
+  // Keyed by the activity, so the older and newer links and `j` and `k` open a page with none of the
+  // last one's edit, range, laps or compare held.
   return (
     <ActivityPage
+      key={id}
       id={id}
       route={route}
       record={recorded}

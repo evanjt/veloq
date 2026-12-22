@@ -61,7 +61,8 @@ export function buildPushMessages(
   data: Record<string, unknown>,
   visible: VisibleContent | null,
   platform?: string,
-  legacy = false
+  legacy = false,
+  sealedCollapseId?: string | null
 ): Record<string, unknown>[] {
   const channelId = 'veloq-activity';
   const activityId = typeof data.activity_id === 'string' ? data.activity_id : null;
@@ -101,9 +102,12 @@ export function buildPushMessages(
       // One entry per activity: the second event of an activity (uploaded,
       // then analysed) replaces the first in the tray instead of standing
       // beside it. Expo maps these to `apns-collapse-id` and `aps.thread-id`.
-      ...(activityId
-        ? { collapseId: `activity-${activityId}`, threadId: `activity-${activityId}` }
-        : {}),
+      // A sealed push names no activity, so its caller passes the keyed id.
+      ...(sealedCollapseId
+        ? { collapseId: sealedCollapseId, threadId: sealedCollapseId }
+        : activityId
+          ? { collapseId: `activity-${activityId}`, threadId: `activity-${activityId}` }
+          : {}),
     });
   }
 

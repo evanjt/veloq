@@ -132,6 +132,8 @@ export interface RecordingBackup {
   streams: RecordingStreams;
   laps: RecordingLap[];
   pairedEventId: number | null;
+  /** The week plan line the ride started from. Older backups carry none. */
+  lineId?: string;
   /** The plan the ride follows and the progress through it. Older backups carry none. */
   workout?: WorkoutFollow;
   /** The route the rider chose to follow. Older backups and rides with no choice carry none. */

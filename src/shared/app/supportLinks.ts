@@ -25,6 +25,9 @@ export const VELOQ_PRIVACY_URL = 'https://veloq.fit/privacy';
 export const VELOQ_TERMS_URL = 'https://veloq.fit/terms';
 /** How to open an exported backup on a computer: with Connect, or the command-line unsealer. */
 export const VELOQ_OPEN_EXPORT_URL = 'https://veloq.fit/open-export';
+/** The lost-phone page, under the docs base the site is built at, `/docs`. */
+export const VELOQ_LOST_PHONE_URL =
+  'https://veloq.fit/docs/backup-and-privacy/if-your-phone-is-lost/';
 export const REPOSITORY_URL = 'https://github.com/evanjt/veloq';
 export const LICENCE_URL = 'https://github.com/evanjt/veloq/blob/main/LICENSE';
 export const TRACEMATCH_URL = 'https://github.com/evanjt/tracematch';

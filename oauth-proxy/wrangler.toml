@@ -17,8 +17,9 @@ crons = ["*/15 * * * *"]
 # Create via Dashboard: Workers & Pages > KV > Create namespace
 # Then bind here or via Dashboard > Settings > Bindings
 
-# Required: Stores OAuth state parameters (CSRF protection), exchange codes and
-# webhook dedupe keys
+# Required: Stores webhook dedupe keys. Sign-in records live in OAUTH_RECORDS;
+# the callback and the redemption still read this namespace after the object,
+# for records written before the object existed. Remove that read after one release.
 [[kv_namespaces]]
 binding = "OAUTH_STATES"
 id = "54c9bae1afed491e8cd0177102800b8d"
@@ -42,6 +43,11 @@ simple = { limit = 30, period = 60 }
 [[ratelimits]]
 name = "STATE_LIMIT"
 namespace_id = "1002"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "CALLBACK_LIMIT"
+namespace_id = "1006"
 simple = { limit = 10, period = 60 }
 
 [[ratelimits]]
@@ -71,9 +77,29 @@ class_name = "LinkRoom"
 name = "WAKES"
 class_name = "LinkWake"
 
+# One object, holding the UTC day and the count of registrations with no
+# credential admitted that day.
+[[durable_objects.bindings]]
+name = "LEGACY_BUDGET"
+class_name = "LegacyBudget"
+
+# One object holds every sign-in state and exchange record, and an alarm sweeps
+# the expired ones.
+[[durable_objects.bindings]]
+name = "OAUTH_RECORDS"
+class_name = "OAuthRecords"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LinkRoom", "LinkWake"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["LegacyBudget"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["OAuthRecords"]
 
 # Secrets (set via Dashboard or `wrangler secret put`)
 # - INTERVALS_CLIENT_ID

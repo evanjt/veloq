@@ -111,6 +111,7 @@ function ReviewScreenContent() {
   const pausedDuration = useRecordingStore((s) => s.pausedDuration);
   const pauseIntervals = useRecordingStore((s) => s.pauseIntervals);
   const pairedEventId = useRecordingStore((s) => s.pairedEventId);
+  const lineId = useRecordingStore((s) => s.lineId);
   const savedToLibrary = useRecordingStore((s) => s.savedToLibrary);
   // The stop handler's write failed and none has landed since, so an app kill
   // here loses the ride. Saving is the only way to keep it.
@@ -239,6 +240,7 @@ function ReviewScreenContent() {
     pausedSecondsInWindow,
     laps,
     pairedEventId,
+    lineId,
     getTrimmedStreams,
     trimStartIndex,
     canTrim,

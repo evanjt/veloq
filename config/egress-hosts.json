@@ -1,0 +1,100 @@
+{
+  "hosts": [
+    {
+      "host": "intervals.icu",
+      "owner": "modules/veloqrs/rust/veloqrs/src/net/intervals/mod.rs",
+      "reveals": "the athlete's token, and the activities, wellness and plans read or written",
+      "switch": "always on once signed in"
+    },
+    {
+      "host": "auth.veloq.fit",
+      "owner": "src/features/auth/constants.ts",
+      "reveals": "the sign-in code exchange, the link relay messages and the push token registration",
+      "switch": "sign-in, a linked browser, and push notifications"
+    },
+    {
+      "host": "tiles.openfreemap.org",
+      "owner": "src/features/maps/components/mapStyles.ts",
+      "reveals": "the map area asked for and the device address",
+      "switch": "a map being open"
+    },
+    {
+      "host": "tiles.maps.eox.at",
+      "owner": "src/features/maps/lib/eoxTemplate.ts",
+      "reveals": "the map area asked for and the device address",
+      "switch": "satellite imagery chosen as the map"
+    },
+    {
+      "host": "s3.amazonaws.com",
+      "owner": "src/features/maps/lib/terrainTemplate.ts",
+      "reveals": "the terrain tile asked for and the device address",
+      "switch": "3D terrain being shown"
+    },
+    {
+      "host": "personal.connectapi.garmin.com",
+      "owner": "modules/veloqrs/rust/veloqrs/src/net/garmin/endpoints.rs",
+      "reveals": "the athlete's own Garmin key and the activities and days read",
+      "switch": "a Garmin key added in settings"
+    },
+    {
+      "host": "www.googleapis.com",
+      "owner": "src/features/settings/lib/autobackup/backends/googleDriveBackend.ts",
+      "reveals": "the sealed backup files, in the app's own folder",
+      "switch": "Google Drive chosen as a backup place and signed in"
+    },
+    {
+      "host": "stun.cloudflare.com",
+      "owner": "modules/veloqrs/rust/veloq-link/src/stun.rs",
+      "reveals": "the device's public address, and no data",
+      "switch": "a linked browser connecting through the relay"
+    }
+  ],
+  "links": [
+    {
+      "host": "veloq.fit",
+      "why": "the project site, the web page base of the map and the support pages"
+    },
+    {
+      "host": "forum.intervals.icu",
+      "why": "a forum page opened from the app"
+    },
+    {
+      "host": "github.com",
+      "why": "a repository or issue page opened from the app"
+    },
+    {
+      "host": "connect.garmin.com",
+      "why": "the page where the athlete makes their own Garmin key"
+    },
+    {
+      "host": "play.google.com",
+      "why": "the store page opened from the app"
+    },
+    {
+      "host": "apps.apple.com",
+      "why": "the store page opened from the app"
+    },
+    {
+      "host": "www.sciencetosport.com",
+      "why": "a reading link on the fitness explanation"
+    },
+    {
+      "host": "www.joefrielsblog.com",
+      "why": "a reading link on the fitness explanation"
+    },
+    {
+      "host": "www.topografix.com",
+      "why": "an XML namespace in a GPX file"
+    },
+    {
+      "host": "www.w3.org",
+      "why": "an XML namespace in a GPX file"
+    }
+  ],
+  "sourceTables": [
+    "src/features/maps/styles/satelliteSources.ts",
+    "src/features/maps/lib/mapSourceCredits.ts",
+    "src/features/settings/lib/licences.ts"
+  ],
+  "androidComponents": []
+}

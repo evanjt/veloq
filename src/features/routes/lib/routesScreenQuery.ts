@@ -170,13 +170,13 @@ export const GRADE_BANDS: readonly Range[] = [
   { min: 6 },
 ];
 
-/** The climb per kilometre bands offered, in metres per kilometre. */
-export const CLIMB_PER_KM_BANDS: readonly Range[] = [
-  { max: 10 },
-  { min: 10, max: 25 },
-  { min: 25, max: 50 },
-  { min: 50 },
-];
+export type ClimbMeasure = 'climbM' | 'gradePercent' | 'climbPerKm';
+
+/** The bounds the engine reports for climb per kilometre over the routes. */
+export interface ClimbPerKmBounds {
+  climbPerKmMin?: number | undefined;
+  climbPerKmMax?: number | undefined;
+}
 
 /** The most bands a range control offers. */
 const MAX_BANDS = 5;
@@ -201,6 +201,17 @@ export function narrowingBands(min: number | undefined, max: number | undefined)
     ...edges.slice(1).map((edge, i) => ({ min: edges[i], max: edge })),
     { min: edges[edges.length - 1] },
   ];
+}
+
+/**
+ * The bands the Climb chip offers for a measure. Climb per kilometre is drawn
+ * over the engine's bounds, so a change to how the engine reads it reaches the
+ * list. The other two stay fixed, since the engine reports no bounds for them.
+ */
+export function climbBandsFor(measure: ClimbMeasure, bounds: ClimbPerKmBounds): readonly Range[] {
+  if (measure === 'climbM') return CLIMB_BANDS;
+  if (measure === 'gradePercent') return GRADE_BANDS;
+  return narrowingBands(bounds.climbPerKmMin, bounds.climbPerKmMax);
 }
 
 function rangeFields(range: Range, min: string, max: string): Record<string, number> {

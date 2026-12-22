@@ -10,11 +10,13 @@ use str0m::config::DtlsCert;
 
 use super::DisconnectReason;
 use super::direct::{DirectLink, DirectLinks, Listener};
+use super::local_name::{LocalNames, Responder};
 use super::pairing::{self, Invitation, Pairing, PairingRefusal, SpentSecrets};
 use super::peer::{self, Gate, Peer, Refusal};
 use super::scope::Scopes;
 use crate::observer::{Announcement, notify};
 use crate::persistence::linked_devices::LiveConnection;
+use crate::persistence::seal::{OsRandom, PlatformKey, device_secret};
 use crate::persistence::{link_endpoints, linked_devices, read_pool, settings_conn};
 use veloq_link::endpoints::Endpoints;
 
@@ -53,55 +55,191 @@ static DIRECT_CALLS: Mutex<()> = Mutex::new(());
 /// The one pairing in progress, from a scan until the next scan or a cancel.
 static PAIRING: Mutex<Option<Pairing>> = Mutex::new(None);
 
+/// The responder answering the phone's private network names, while the
+/// direct listener is open and one could be bound.
+static NAMES: Mutex<Option<Responder>> = Mutex::new(None);
+
+/// Set by a scan until the responder has announced the pairing's name, so it
+/// is announced once, when the scan opens it or the next time the responder
+/// opens.
+static ANNOUNCE_PAIRING: AtomicBool = AtomicBool::new(false);
+
 pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() as i64)
 }
 
-/// The stored certificate as the bytes `remote_identity` keeps: the
-/// certificate's length, the certificate, then the private key.
-fn encode(cert: &DtlsCert) -> Vec<u8> {
-    let mut bytes = (cert.certificate.len() as u32).to_le_bytes().to_vec();
-    bytes.extend_from_slice(&cert.certificate);
-    bytes.extend_from_slice(&cert.private_key);
-    bytes
+/// What the athlete is told when the phone's identity cannot be opened and the
+/// links made under it are gone.
+pub const NEEDS_RELINK: &str = "this phone needs to be linked again";
+
+/// Why no identity can be read or made yet: the platform has not handed over
+/// the device secret in this process. Nothing is changed.
+pub const NO_DEVICE_SECRET: &str = "the device secret is not available yet";
+
+/// The stored form begins with this tag, then the certificate's length, the
+/// certificate, and the private key sealed under the device secret. A stored
+/// value without the tag is the older plain form: the certificate's length, the
+/// certificate, then the private key as it was.
+const IDENTITY_TAG: &[u8; 4] = b"VQI1";
+
+/// The device secret the platform keeps, handed over at each native open.
+static DEVICE_SECRET: Mutex<Option<PlatformKey>> = Mutex::new(None);
+
+/// Hand the engine the 32-byte secret the platform keeps for this device.
+///
+/// # Errors
+///
+/// Fails unless `bytes` is 32 bytes long.
+pub fn set_device_secret(bytes: &[u8]) -> Result<(), String> {
+    let key = PlatformKey::from_slice(bytes).map_err(|error| error.to_string())?;
+    *DEVICE_SECRET.lock_recover() = Some(key);
+    Ok(())
 }
 
-fn decode(bytes: &[u8]) -> Option<DtlsCert> {
-    let (len, rest) = bytes.split_first_chunk::<4>()?;
-    let len = u32::from_le_bytes(*len) as usize;
-    (rest.len() > len).then(|| DtlsCert {
-        certificate: rest[..len].to_vec(),
-        private_key: rest[len..].to_vec(),
-    })
-}
-
-/// The phone's certificate, made and kept on first use so a browser that
-/// pinned it recognises the phone on every later connection.
-pub(crate) fn certificate() -> Result<DtlsCert, String> {
-    let stored = read_pool::with_read_conn(linked_devices::identity)
+/// The platform answered that it holds no secret for this device and made a
+/// new one, `bytes`. The identity sealed under the old secret cannot be opened,
+/// so it goes, and every link made under it with it: each computer is linked
+/// again. Only a definite answer of no such key calls this; a timeout or a
+/// locked store changes nothing.
+///
+/// # Errors
+///
+/// Fails unless `bytes` is 32 bytes long, or when the engine is not open.
+pub fn replace_device_secret(bytes: &[u8]) -> Result<(), String> {
+    let key = PlatformKey::from_slice(bytes).map_err(|error| error.to_string())?;
+    settings_conn::with_settings_conn(linked_devices::reset_identity)
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
-    if let Some(cert) = stored.as_deref().and_then(decode) {
-        return Ok(cert);
+    super::wake_registry::kick();
+    *DEVICE_SECRET.lock_recover() = Some(key);
+    Ok(())
+}
+
+fn device_secret() -> Result<PlatformKey, String> {
+    DEVICE_SECRET
+        .lock_recover()
+        .clone()
+        .ok_or_else(|| NO_DEVICE_SECRET.to_owned())
+}
+
+fn identity_aad(certificate: &[u8]) -> Vec<u8> {
+    let mut aad = b"veloq-remote-identity".to_vec();
+    aad.extend_from_slice(certificate);
+    aad
+}
+
+fn encode(cert: &DtlsCert, secret: &PlatformKey) -> Result<Vec<u8>, String> {
+    let sealed = device_secret::seal_with_device_secret(
+        secret,
+        &identity_aad(&cert.certificate),
+        &cert.private_key,
+        &mut OsRandom,
+    )
+    .map_err(|error| error.to_string())?;
+    let mut bytes = IDENTITY_TAG.to_vec();
+    bytes.extend_from_slice(&(cert.certificate.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&cert.certificate);
+    bytes.extend_from_slice(&sealed);
+    Ok(bytes)
+}
+
+/// What a stored identity holds: the certificate, and the sealed private key
+/// when the form is the sealed one.
+enum Stored<'a> {
+    Sealed {
+        certificate: &'a [u8],
+        sealed_key: &'a [u8],
+    },
+    Plain,
+}
+
+fn parse(bytes: &[u8]) -> Stored<'_> {
+    let Some(rest) = bytes.strip_prefix(IDENTITY_TAG) else {
+        return Stored::Plain;
+    };
+    let Some((len, rest)) = rest.split_first_chunk::<4>() else {
+        return Stored::Plain;
+    };
+    let len = u32::from_le_bytes(*len) as usize;
+    if rest.len() <= len {
+        return Stored::Plain;
     }
+    let (certificate, sealed_key) = rest.split_at(len);
+    Stored::Sealed {
+        certificate,
+        sealed_key,
+    }
+}
+
+fn read_identity() -> Result<Option<Vec<u8>>, String> {
+    read_pool::with_read_conn(linked_devices::identity)
+        .ok_or("engine not initialised")?
+        .map_err(|error| error.to_string())
+}
+
+/// Make the certificate and keep it sealed. A plain identity from a build that
+/// kept the key unsealed is replaced, with the links made under it, because
+/// its old bytes cannot be taken back out of the file.
+fn make_identity(replace_plain: bool) -> Result<Vec<u8>, String> {
+    let secret = device_secret()?;
     super::install_crypto();
     let made = str0m::crypto::from_feature_flags()
         .dtls_provider
         .generate_certificate()
         .ok_or("could not make a certificate")?;
+    let bytes = encode(&made, &secret)?;
     settings_conn::with_settings_conn(|conn| {
-        linked_devices::store_identity_if_absent(conn, &encode(&made))
+        if replace_plain {
+            linked_devices::reset_identity(conn)?;
+        }
+        linked_devices::store_identity_if_absent(conn, &bytes)
     })
     .ok_or("engine not initialised")?
     .map_err(|error| error.to_string())?;
-    let kept = read_pool::with_read_conn(linked_devices::identity)
-        .ok_or("engine not initialised")?
-        .map_err(|error| error.to_string())?;
-    kept.as_deref()
-        .and_then(decode)
-        .ok_or_else(|| "the kept certificate does not read back".into())
+    read_identity()?.ok_or_else(|| "the kept certificate does not read back".into())
+}
+
+/// The stored identity, made when none is kept.
+fn stored_identity() -> Result<Vec<u8>, String> {
+    match read_identity()? {
+        Some(bytes) if matches!(parse(&bytes), Stored::Sealed { .. }) => Ok(bytes),
+        Some(_) => make_identity(true),
+        None => make_identity(false),
+    }
+}
+
+/// The phone's public certificate, which a browser pins. Made and kept on first
+/// use so a browser that pinned it recognises the phone on every later
+/// connection. Reading it needs no device secret once it is kept.
+pub(crate) fn public_certificate() -> Result<Vec<u8>, String> {
+    match parse(&stored_identity()?) {
+        Stored::Sealed { certificate, .. } => Ok(certificate.to_vec()),
+        Stored::Plain => Err("the kept certificate does not read back".into()),
+    }
+}
+
+/// The phone's certificate with its private key, which only the device secret
+/// opens. A key that does not open under the secret is [`NEEDS_RELINK`] and
+/// nothing is changed: the platform alone says whether the secret is gone.
+pub(crate) fn certificate() -> Result<DtlsCert, String> {
+    let bytes = stored_identity()?;
+    let Stored::Sealed {
+        certificate,
+        sealed_key,
+    } = parse(&bytes)
+    else {
+        return Err("the kept certificate does not read back".into());
+    };
+    let secret = device_secret()?;
+    let private_key =
+        device_secret::open_with_device_secret(&secret, &identity_aad(certificate), sealed_key)
+            .map_err(|_| NEEDS_RELINK.to_owned())?;
+    Ok(DtlsCert {
+        certificate: certificate.to_vec(),
+        private_key: private_key.to_vec(),
+    })
 }
 
 /// Every address a client may reach this phone at, the one the system sends
@@ -159,7 +297,15 @@ fn phone_answer(
         .and_then(Result::ok)
         .flatten()
         .unwrap_or_default();
-    super::protocol::reply(id, ask(kind, &name, secret, wait))
+    let answer = ask(kind, &name, secret, wait);
+    if answer.is_ok() {
+        super::protocol::log_call(
+            presented,
+            parsed["method"].as_str().unwrap_or_default(),
+            &parsed["params"],
+        );
+    }
+    super::protocol::reply(id, answer)
 }
 
 pub(crate) struct EngineGate;
@@ -314,16 +460,25 @@ impl Gate for EngineGate {
         }
     }
 
-    fn disconnected(&self, connection: u32, _: &str, reason: Option<DisconnectReason>) {
-        let ended = {
+    fn disconnected(&self, connection: u32, fingerprint: &str, reason: Option<DisconnectReason>) {
+        let (ended, still_up) = {
             let mut connected = CONNECTED.lock_recover();
-            connected
+            let ended = connected
                 .iter()
                 .position(|up| up.live.id == connection)
-                .map(|at| connected.remove(at))
+                .map(|at| connected.remove(at));
+            (
+                ended,
+                connected.iter().any(|up| up.fingerprint == fingerprint),
+            )
         };
+        let now = now();
+        if ended.is_some() && !still_up {
+            let _ = settings_conn::with_settings_conn(|conn| {
+                linked_devices::close_once(conn, fingerprint, now)
+            });
+        }
         if let Some(row) = ended.and_then(|up| up.row) {
-            let now = now();
             let _ = settings_conn::with_settings_conn(|conn| {
                 linked_devices::close_connection(
                     conn,
@@ -512,7 +667,28 @@ pub fn begin_pairing(qr: &str) -> Result<PairingRoom, PairingRefusal> {
         kind: invitation.kind.clone(),
     };
     *PAIRING.lock_recover() = Some(Pairing::new(invitation));
+    ANNOUNCE_PAIRING.store(true, Ordering::Release);
+    announce_pairing();
     Ok(opened)
+}
+
+/// Announce the open pairing's private name unasked, once after its scan,
+/// when the responder is open.
+fn announce_pairing() {
+    let names = NAMES.lock_recover();
+    let Some(responder) = names.as_ref() else {
+        return;
+    };
+    if !ANNOUNCE_PAIRING.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    let name = PAIRING
+        .lock_recover()
+        .as_ref()
+        .and_then(|pairing| pairing.private_name(now()));
+    if let Some(name) = name {
+        responder.announce(&name);
+    }
 }
 
 /// The name of a proved browser waiting for the athlete's answer.
@@ -537,6 +713,9 @@ pub struct PairingAsk {
     /// The name of the linked device this pairing renews, a client that lost
     /// its link and is linked again in its place; none for a new device.
     pub renews: Option<String>,
+    /// Whether the client can be linked for one sitting, because it said it
+    /// holds that link in memory only. False for a client that did not say.
+    pub once_able: bool,
 }
 
 /// The proved client waiting for the athlete's answer, with the rights it asks
@@ -568,13 +747,14 @@ pub fn pairing_ask() -> Option<PairingAsk> {
         kind: ask.kind,
         scope: ask.scope.words_owned(),
         renews,
+        once_able: ask.once_able,
     })
 }
 
 /// The athlete's answer to the prompt, granting everything the client asked.
 /// See [`confirm_pairing_granting`].
 pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
-    confirm(accept, None)
+    confirm(accept, None, false)
 }
 
 /// The athlete's answer to the prompt, granting the rights in `granted` as far
@@ -584,10 +764,21 @@ pub fn confirm_pairing(accept: bool) -> Result<bool, String> {
 pub fn confirm_pairing_granting(accept: bool, granted: &[String]) -> Result<bool, String> {
     let granted = Scopes::parse(granted.iter().map(String::as_str))
         .ok_or_else(|| "not a scope".to_owned())?;
-    confirm(accept, Some(granted))
+    confirm(accept, Some(granted), false)
 }
 
-fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
+/// Accept the proved client for one sitting, granting the rights in `granted`
+/// as far as it asked them. The link ends when its connection has been closed
+/// for a few minutes or a few hours after now, whichever comes first, and has
+/// no wake. A client that did not say it can hold such a link is linked as
+/// for [`confirm_pairing_granting`]. Returns whether a client was linked.
+pub fn confirm_pairing_once(granted: &[String]) -> Result<bool, String> {
+    let granted = Scopes::parse(granted.iter().map(String::as_str))
+        .ok_or_else(|| "not a scope".to_owned())?;
+    confirm(true, Some(granted), true)
+}
+
+fn confirm(accept: bool, granted: Option<Scopes>, once: bool) -> Result<bool, String> {
     let up = connections();
     // Held until the link is stored: a client polling the status is told
     // `confirmed` only when its next request will be answered.
@@ -599,7 +790,7 @@ fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
     let secret = pairing.invitation.secret;
     let endpoints = invitation_endpoints(&pairing.invitation);
     let decision = match granted {
-        Some(granted) => pairing.confirm_granting(accept, granted),
+        Some(granted) => pairing.confirm_for(accept, granted, once),
         None => pairing.confirm(accept),
     };
     match decision {
@@ -616,6 +807,7 @@ fn confirm(accept: bool, granted: Option<Scopes>) -> Result<bool, String> {
                         scope: linked.scope,
                         previous: linked.previous.as_deref(),
                         connections: &up,
+                        once: linked.once,
                     },
                     now,
                 )
@@ -682,7 +874,9 @@ pub fn unlink(id: &str) -> Result<bool, crate::error::VeloqError> {
 pub fn unlink_browser(fingerprint: &str) -> Result<bool, String> {
     let removed =
         settings_conn::with_settings_conn(|conn| match linked_devices::id_of(conn, fingerprint)? {
-            Some(id) => linked_devices::remove(conn, &id),
+            Some(id) => {
+                linked_devices::remove_by(conn, &id, linked_devices::RemovedBy::Itself, now())
+            }
             None => Ok(false),
         })
         .ok_or_else(|| "engine not initialised".to_owned())?
@@ -777,6 +971,27 @@ pub fn cancel_pairing() {
     }
 }
 
+/// Sweep what a killed process left in the files root, on a worker thread, once
+/// a foreground open of `db_path` has succeeded: the export spools this
+/// process holds no record of, and the import spools nobody finished for a
+/// day.
+///
+/// The push extension opens the same database in its own process and does not
+/// reach this, so a spool a live app is building is never taken from another
+/// process.
+pub fn sweep_spools_at_launch(db_path: &str) {
+    let Some(root) = std::path::Path::new(db_path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return;
+    };
+    let _ = crate::threads::spawn_named("veloq-spools", move || {
+        super::export::sweep_orphans(&root);
+        super::import::sweep(&root, std::time::SystemTime::now());
+    });
+}
+
 /// Answer a linked browser's offer and serve it. Returns the answer.
 pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
     accept_offer_with(offer, Arc::new(EngineGate), || {
@@ -833,7 +1048,7 @@ fn relay_of(
 /// The relay a room is joined on, the address its room id is appended to.
 pub fn relay_for_room(room: &str) -> Result<String, String> {
     let now = now();
-    let certificate = certificate()?.certificate;
+    let certificate = public_certificate()?;
     let (phone, browsers) = read_pool::with_read_conn(|conn| {
         let browsers = linked_devices::room_keys(conn, now)?;
         let phone = link_endpoints::phone(conn)?;
@@ -950,7 +1165,7 @@ pub fn linked_rooms() -> Result<Vec<String>, String> {
     if browsers.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(rooms_for(&browsers, &certificate()?.certificate))
+    Ok(rooms_for(&browsers, &public_certificate()?))
 }
 
 /// Keep whether the link `id` is reached only at the phone's address, as the
@@ -1020,7 +1235,7 @@ pub(super) fn derive_links(
         .iter()
         .filter_map(|live| {
             let (browser, renewed_at) = (&live.fingerprint, live.renewed_at);
-            let secret = live.secret.as_ref()?;
+            let secret = live.secret.as_ref().filter(|_| !live.once)?;
             let wake = Wake {
                 id: pairing::wake_id(secret, browser, &phone),
                 key: pairing::wake_key(secret, browser, &phone),
@@ -1036,16 +1251,19 @@ pub(super) fn derive_links(
 }
 
 /// The direct credentials of each pinned browser that holds a secret, for the
-/// phone whose fingerprint is `phone`: the same set [`rooms_for`] gives rooms.
-fn direct_for(browsers: &[(String, Option<Vec<u8>>)], phone: &str) -> Vec<DirectLink> {
+/// phone whose fingerprint is `phone`: the same set [`rooms_for`] gives rooms,
+/// each under the credentials of every day the phone answers on UTC `today`.
+fn direct_for(browsers: &[(String, Option<Vec<u8>>)], phone: &str, today: i64) -> Vec<DirectLink> {
     browsers
         .iter()
-        .filter_map(|(browser, secret)| {
-            let secret = secret.as_ref()?;
-            Some(DirectLink {
-                client: browser.clone(),
-                credentials: pairing::direct_credentials(secret, browser, phone),
-                presented: None,
+        .filter_map(|(browser, secret)| Some((browser, secret.as_ref()?)))
+        .flat_map(|(browser, secret)| {
+            pairing::direct_credentials_answered(secret, browser, phone, today).map(|credentials| {
+                DirectLink {
+                    client: browser.clone(),
+                    credentials,
+                    presented: None,
+                }
             })
         })
         .collect()
@@ -1060,7 +1278,7 @@ fn live_links() -> Result<Vec<(String, Wake, String)>, String> {
     if browsers.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(derive_links(&browsers, &certificate()?.certificate))
+    Ok(derive_links(&browsers, &public_certificate()?))
 }
 
 /// The wake of every live link that holds a pairing secret.
@@ -1105,7 +1323,7 @@ impl DirectLinks for EngineLinks {
         let now = now();
         let mut links = read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
             .and_then(Result::ok)
-            .map(|browsers| direct_for(&browsers, &self.phone))
+            .map(|browsers| direct_for(&browsers, &self.phone, pairing::utc_day(now)))
             .unwrap_or_default();
         links.extend(
             PAIRING
@@ -1114,6 +1332,33 @@ impl DirectLinks for EngineLinks {
                 .and_then(|pairing| pairing.direct_link(now)),
         );
         links
+    }
+}
+
+/// The private names the phone answers: each live link's for the days it
+/// answers, and the open pairing's, read from the library each time as the
+/// links a check may name are.
+impl LocalNames for EngineLinks {
+    fn names(&self) -> Vec<String> {
+        let now = now();
+        let today = pairing::utc_day(now);
+        let mut names: Vec<String> =
+            read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
+                .and_then(Result::ok)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|(browser, secret)| Some((browser, secret.as_ref()?)))
+                .flat_map(|(browser, secret)| {
+                    pairing::link_hosts(secret, browser, &self.phone, today)
+                })
+                .collect();
+        names.extend(
+            PAIRING
+                .lock_recover()
+                .as_ref()
+                .and_then(|pairing| pairing.private_name(now)),
+        );
+        names
     }
 }
 
@@ -1209,6 +1454,7 @@ pub fn direct_listen_on(
         held.iter().map(Listener::address).collect::<Vec<_>>()
     };
     let first = bound.first().copied();
+    sync_names(&bound);
     super::protocol::set_direct_addresses(bound);
     if !IN_FRONT.load(Ordering::Acquire) {
         // The app left the foreground while the sockets were being opened.
@@ -1240,6 +1486,44 @@ fn open_listeners(missing: &[IpAddr], mut beside: Option<u16>, cert: &DtlsCert) 
     }
 }
 
+/// Keep the name responder open on the interfaces of the listeners `bound`,
+/// opening it again when they changed, and announce a pairing scanned before
+/// it opened. On Apple platforms the system's own responder answers the
+/// names, since an app there may not hold a multicast socket of its own. A
+/// responder that cannot be opened leaves the listeners as they are.
+fn sync_names(bound: &[SocketAddr]) {
+    if cfg!(target_vendor = "apple") {
+        return;
+    }
+    let interfaces = super::local_name::interfaces_of(bound);
+    {
+        let mut names = NAMES.lock_recover();
+        let current = names
+            .as_ref()
+            .is_some_and(|responder| responder.interfaces() == interfaces.as_slice());
+        if !current {
+            names.take();
+            if interfaces.is_empty() {
+                return;
+            }
+            let Ok(cert) = certificate() else {
+                return;
+            };
+            let links = Arc::new(EngineLinks {
+                phone: pairing::fingerprint_of(&cert.certificate),
+            });
+            *names = Responder::open(super::local_name::wanted_port(), interfaces, links).ok();
+        }
+    }
+    announce_pairing();
+}
+
+/// The port the name responder is bound to, while it is open.
+#[cfg(test)]
+pub(crate) fn name_responder_port() -> Option<u16> {
+    NAMES.lock_recover().as_ref().map(Responder::port)
+}
+
 /// Where the direct listener is open, while it is: the address that routes to
 /// the internet when the phone has several.
 pub fn direct_address() -> Option<SocketAddr> {
@@ -1258,9 +1542,45 @@ pub fn direct_announcement() -> Option<veloq_link::discovery::Announcement> {
     ))
 }
 
+/// The private names the phone answers while the direct listener is open,
+/// each with the address of every IPv4 listener, which is where the name
+/// resolves. Apple's system responder answers for these in place of the
+/// engine's own, so the app registers exactly this list. Empty while the
+/// listener is closed, so no name outlives the listener that answers it.
+pub fn direct_names() -> Vec<(String, IpAddr)> {
+    let addresses: Vec<IpAddr> = DIRECT
+        .lock_recover()
+        .iter()
+        .map(|listener| listener.address().ip())
+        .filter(IpAddr::is_ipv4)
+        .collect();
+    if addresses.is_empty() {
+        return Vec::new();
+    }
+    let Ok(cert) = certificate() else {
+        return Vec::new();
+    };
+    let links = EngineLinks {
+        phone: pairing::fingerprint_of(&cert.certificate),
+    };
+    let mut listed: Vec<(String, IpAddr)> = links
+        .names()
+        .into_iter()
+        .flat_map(|name| {
+            addresses
+                .iter()
+                .map(move |address| (name.clone(), *address))
+        })
+        .collect();
+    listed.sort();
+    listed.dedup();
+    listed
+}
+
 /// Close every direct listener, telling every client they carried `reason`,
 /// when there is one. The ports are free when this returns.
 fn close_direct(reason: Option<DisconnectReason>) {
+    NAMES.lock_recover().take();
     let held = std::mem::take(&mut *DIRECT.lock_recover());
     super::protocol::set_direct_addresses(Vec::new());
     for listener in held {
@@ -1724,17 +2044,6 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_certificate_reads_back_whole() {
-        let cert = DtlsCert {
-            certificate: vec![1, 2, 3],
-            private_key: vec![9, 8],
-        };
-        let back = decode(&encode(&cert)).expect("decodes");
-        assert_eq!(back.certificate, cert.certificate);
-        assert_eq!(back.private_key, cert.private_key);
-    }
-
-    #[test]
     fn the_phone_fingerprint_is_the_one_its_connections_present() {
         crate::remote::install_crypto();
         let cert = str0m::crypto::from_feature_flags()
@@ -1771,6 +2080,21 @@ mod tests {
     }
 
     #[test]
+    fn a_link_made_for_one_sitting_has_no_wake() {
+        let links = derive_links(
+            &[linked_devices::LiveBrowser {
+                fingerprint: "sha-256 EE:FF".into(),
+                secret: Some(vec![7; 32]),
+                renewed_at: 100,
+                name: "Borrowed".into(),
+                once: true,
+            }],
+            &[1u8, 2, 3],
+        );
+        assert!(links.is_empty());
+    }
+
+    #[test]
     fn a_wake_is_derived_with_the_room_and_only_for_a_browser_with_a_secret() {
         let cert = [1u8, 2, 3];
         let phone = pairing::fingerprint_of(&cert);
@@ -1781,12 +2105,14 @@ mod tests {
                     secret: None,
                     renewed_at: 100,
                     name: "One".into(),
+                    once: false,
                 },
                 linked_devices::LiveBrowser {
                     fingerprint: "sha-256 CC:DD".into(),
                     secret: Some(vec![5; 32]),
                     renewed_at: 100,
                     name: "Two".into(),
+                    once: false,
                 },
             ],
             &cert,
@@ -2670,10 +2996,120 @@ mod tests {
         );
     }
 
+    fn open_engine(name: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join(name);
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        (dir, path)
+    }
+
+    fn forget_secret() {
+        *DEVICE_SECRET.lock_recover() = None;
+    }
+
+    fn raw_files(path: &std::path::Path) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for suffix in ["", "-wal"] {
+            let mut file = path.as_os_str().to_owned();
+            file.push(suffix);
+            bytes.extend(std::fs::read(file).unwrap_or_default());
+        }
+        bytes
+    }
+
+    fn appears(haystack: &[u8], needle: &[u8]) -> bool {
+        haystack.windows(needle.len()).any(|w| w == needle)
+    }
+
     #[test]
-    fn a_truncated_certificate_is_not_read() {
-        assert!(decode(&[5, 0, 0, 0, 1, 2]).is_none());
-        assert!(decode(&[1, 0]).is_none());
+    fn the_private_key_and_a_pairing_secret_stay_out_of_the_library_files() {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, path) = open_engine("sealed-identity.db");
+        set_device_secret(&[7; 32]).unwrap();
+        let cert = certificate().unwrap();
+        assert!(cert.private_key.len() >= 16);
+        crate::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+
+        let raw = raw_files(&path);
+        assert!(appears(&raw, &cert.certificate));
+        assert!(!appears(&raw, &cert.private_key));
+        assert_eq!(certificate().unwrap().private_key, cert.private_key);
+    }
+
+    #[test]
+    fn a_missing_secret_changes_nothing_and_the_public_certificate_still_reads() {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, _path) = open_engine("no-secret.db");
+        set_device_secret(&[7; 32]).unwrap();
+        let cert = certificate().unwrap();
+        crate::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+
+        forget_secret();
+        assert_eq!(public_certificate().unwrap(), cert.certificate);
+        assert_eq!(certificate().unwrap_err(), NO_DEVICE_SECRET);
+        set_device_secret(&[8; 32]).unwrap();
+        assert_eq!(certificate().unwrap_err(), NEEDS_RELINK);
+        let kept = crate::error::with_engine(|engine| {
+            linked_devices::list(&engine.db, &[], now()).unwrap().len()
+        })
+        .unwrap();
+        assert_eq!(kept, 1);
+
+        replace_device_secret(&[8; 32]).unwrap();
+        let kept = crate::error::with_engine(|engine| {
+            linked_devices::list(&engine.db, &[], now()).unwrap().len()
+        })
+        .unwrap();
+        assert_eq!(kept, 0);
+        assert_ne!(public_certificate().unwrap(), cert.certificate);
+        assert!(certificate().is_ok());
+    }
+
+    #[test]
+    fn a_plain_identity_from_a_development_build_is_replaced_with_its_links() {
+        let _serial = crate::test_globals::serial_global_state();
+        let (_dir, path) = open_engine("plain-identity.db");
+        set_device_secret(&[7; 32]).unwrap();
+        let old = DtlsCert {
+            certificate: vec![1, 2, 3, 4],
+            private_key: b"plain-private-key-bytes".to_vec(),
+        };
+        let mut plain = (old.certificate.len() as u32).to_le_bytes().to_vec();
+        plain.extend_from_slice(&old.certificate);
+        plain.extend_from_slice(&old.private_key);
+        crate::error::with_engine(|engine| {
+            linked_devices::store_identity_if_absent(&engine.db, &plain).unwrap();
+            linked_devices::add(&engine.db, "Studio", "sha-256 AA:BB", Some(&[5; 32]), now())
+                .unwrap();
+        })
+        .unwrap();
+
+        let cert = certificate().unwrap();
+        assert_ne!(cert.certificate, old.certificate);
+        let kept = crate::error::with_engine(|engine| {
+            linked_devices::list(&engine.db, &[], now()).unwrap().len()
+        })
+        .unwrap();
+        assert_eq!(kept, 0);
+        assert!(!appears(&raw_files(&path), &cert.private_key));
+    }
+
+    #[test]
+    fn a_device_secret_of_the_wrong_length_is_refused() {
+        assert!(set_device_secret(&[1; 31]).is_err());
+        assert!(replace_device_secret(&[1; 33]).is_err());
     }
 }
 

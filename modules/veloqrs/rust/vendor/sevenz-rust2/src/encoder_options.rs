@@ -1,4 +1,10 @@
-use std::{fmt::Debug, num::NonZeroU64};
+#[cfg(target_has_atomic = "64")]
+use std::sync::atomic::AtomicU64;
+use std::{
+    fmt::Debug,
+    num::NonZeroU64,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 #[cfg(feature = "ppmd")]
 use ppmd_rust::{PPMD7_MAX_MEM_SIZE, PPMD7_MAX_ORDER, PPMD7_MIN_MEM_SIZE, PPMD7_MIN_ORDER};
@@ -56,6 +62,9 @@ impl LzmaOptions {
 pub struct Lzma2Options {
     pub(crate) options: lzma_rust2::Lzma2Options,
     pub(crate) threads: u32,
+    #[cfg(target_has_atomic = "64")]
+    pub(crate) progress: Option<Arc<AtomicU64>>,
+    pub(crate) cancellation: Option<Arc<AtomicBool>>,
 }
 
 impl Default for Lzma2Options {
@@ -63,6 +72,9 @@ impl Default for Lzma2Options {
         Self {
             options: lzma_rust2::Lzma2Options::with_preset(6),
             threads: 1,
+            #[cfg(target_has_atomic = "64")]
+            progress: None,
+            cancellation: None,
         }
     }
 }
@@ -78,6 +90,9 @@ impl Lzma2Options {
         Self {
             options: lzma_rust2::Lzma2Options::with_preset(level),
             threads: 1,
+            #[cfg(target_has_atomic = "64")]
+            progress: None,
+            cancellation: None,
         }
     }
 
@@ -96,7 +111,13 @@ impl Lzma2Options {
         options.set_chunk_size(NonZeroU64::new(
             chunk_size.max(options.lzma_options.dict_size as u64),
         ));
-        Self { options, threads }
+        Self {
+            options,
+            threads,
+            #[cfg(target_has_atomic = "64")]
+            progress: None,
+            cancellation: None,
+        }
     }
 
     /// Sets the dictionary size used when encoding.
@@ -118,6 +139,26 @@ impl Lzma2Options {
             lzma_rust2::LzmaOptions::NICE_LEN_MIN,
             lzma_rust2::LzmaOptions::NICE_LEN_MAX,
         );
+    }
+
+    /// Sets a shared counter for the bytes passed to the LZMA2 encoder.
+    ///
+    /// The encoder only adds to the counter. A successful push adds the uncompressed size of its
+    /// entries, as long as LZMA2 is the only method of the chain that changes the size of the data.
+    #[cfg(target_has_atomic = "64")]
+    pub fn set_progress(&mut self, counter: Arc<AtomicU64>) {
+        self.progress = Some(counter);
+    }
+
+    /// Sets a shared flag that cancels LZMA2 encoding.
+    ///
+    /// Setting the flag to `true` requests cancellation. The running push returns an I/O error
+    /// containing [`EncoderCancelled`](crate::EncoderCancelled) and its entries are left out of the
+    /// archive. The writer accepts new entries once the flag is `false` again.
+    ///
+    /// A failed push can leave bytes behind the end of an archive that is finished right after it.
+    pub fn set_cancellation(&mut self, flag: Arc<AtomicBool>) {
+        self.cancellation = Some(flag);
     }
 }
 

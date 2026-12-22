@@ -16,10 +16,12 @@ import {
 import { ICLOUD_CONTAINER, SETTING_ICLOUD_ENABLED } from './backends/icloudBackend';
 import { getGoogleDriveAccount } from './googleDriveAccount';
 import { carriersOwedObjects } from './ridePacks';
-import { getWebdavConfig } from './webdavConfig';
+import { getWebdavConfig, isWebdavConfigUnread, webdavCandidates } from './webdavConfig';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 export const SETTING_LAST_BACKUP = '__last_auto_backup';
+/** Written with the stamp: whether that record was sealed. Absent on an older stamp. */
+export const SETTING_LAST_RECORD_SEALED = '__last_auto_backup_sealed';
 /** Retired: the carrier set replaced the single chosen backend. */
 export const SETTING_RETIRED_BACKEND_ID = '__backup_backend';
 export const SETTING_AUTO_BACKUP_ENABLED = '__auto_backup_enabled';
@@ -76,6 +78,15 @@ interface DestinationStamp {
 }
 
 /**
+ * Whether a destination's target is not known yet, because its stored config has
+ * not been read. Only the WebDAV server can be unread. Its stamp is kept and shown
+ * as pending, so an unread server is never judged as one no longer set up.
+ */
+function targetUnsettled(id: string): boolean {
+  return id === 'webdav' && isWebdavConfigUnread();
+}
+
+/**
  * The server or folder a destination writes to now, or null when it is not set
  * up. A stamp is shown only while this still matches, so a new server or folder
  * starts with no date rather than the old one's.
@@ -119,6 +130,19 @@ export function stampDestination(id: string, at: number): void {
   writeDestinationStamps({ ...readDestinationStamps(), [id]: { at, to } });
 }
 
+/**
+ * Moves the WebDAV stamp when a stored server switches to its own https form, so
+ * the page keeps the date of the backups already on it. Any other address is a
+ * different server and keeps no stamp.
+ */
+export function carryWebdavStamp(from: string, to: string): void {
+  if (webdavCandidates(from)[0] !== to) return;
+  const stamps = readDestinationStamps();
+  const stamp = stamps.webdav;
+  if (!stamp || stamp.to !== from) return;
+  writeDestinationStamps({ ...stamps, webdav: { at: stamp.at, to } });
+}
+
 /** Whether a run once wrote a backup to iCloud Drive, which stays readable for a restore. */
 export function hasEarlierIcloudBackups(): boolean {
   return readDestinationStamps().icloud !== undefined;
@@ -141,7 +165,9 @@ function stampMatchesTarget(
 export function pruneStaleDestinationStamps(): void {
   const stamps = readDestinationStamps();
   const kept = Object.fromEntries(
-    Object.entries(stamps).filter(([id, stamp]) => stampMatchesTarget(id, stamp))
+    Object.entries(stamps).filter(
+      ([id, stamp]) => targetUnsettled(id) || stampMatchesTarget(id, stamp)
+    )
   );
   if (Object.keys(kept).length === Object.keys(stamps).length) return;
   writeDestinationStamps(kept);
@@ -152,12 +178,14 @@ export function pruneStaleDestinationStamps(): void {
  * server, folder or account, so what it held cannot be reached as it was.
  */
 export function destinationRetargeted(id: BackupDestination): boolean {
+  if (targetUnsettled(id)) return false;
   const stamp = readDestinationStamps()[id];
   return stamp !== undefined && !stampMatchesTarget(id, stamp);
 }
 
 /** When this destination, as it is set up now, last took a backup, or null. */
 export function getDestinationLastBackup(id: BackupDestination): number | null {
+  if (targetUnsettled(id)) return null;
   const stamp = readDestinationStamps()[id];
   return stampMatchesTarget(id, stamp) ? stamp.at : null;
 }

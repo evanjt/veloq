@@ -30,7 +30,7 @@ mod core_exports {
         out.extend(pairing::room_for(secret, &name, &name).into_bytes());
         out.extend(pairing::wake_id(secret, &name, &name).into_bytes());
         out.extend(pairing::wake_key(secret, &name, &name));
-        let direct = pairing::direct_credentials(secret, &name, &name);
+        let direct = pairing::direct_credentials(secret, &name, &name, 0);
         out.extend(format!("{direct:?}").into_bytes());
         out.extend(pairing::fingerprint_of(secret).into_bytes());
         if let Some(code) = pairing::normalised_code(&name) {

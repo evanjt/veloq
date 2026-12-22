@@ -9,10 +9,12 @@ section into its field. Each permission heading names one permission declared in
 Veloq reads these values on the phone, stores them in the athlete's library on
 the phone and shows them there. When the athlete turns on a backup that holds
 these rides and accepts the notice Veloq shows, sealed copies go to the storage
-the athlete chose, readable only with the backup key. Nothing goes to intervals.icu
-or to the developer's server, and the data is not sold. Veloq reads in the
-foreground, when the app opens and when the athlete pulls to refresh, and does not
-read in the background.
+the athlete chose, readable only with the backup key. A browser or computer the
+athlete links to the phone receives these values directly from the phone, end to
+end, and an export the athlete starts carries these rides. Nothing goes to
+intervals.icu or to the developer's server, and the data is not sold. Veloq
+reads in the foreground, when the app opens and when the athlete pulls to
+refresh, and does not read in the background.
 
 ## Policy
 

@@ -1642,6 +1642,10 @@ impl PersistentEngine {
     /// corridor re-emerging on the next detect. Enabling clears the intent,
     /// unhides the row and restores it to memory. Memory, badges and the
     /// registry are brought up to date in one pass over the set.
+    ///
+    /// A pin is kept across hiding, so an undo returns the line the athlete
+    /// chose; the pinned-id reads skip hidden rows, so detection does not freeze
+    /// a line that is out of the library.
     pub fn set_sections_enabled(
         &mut self,
         section_ids: &[String],
@@ -1669,9 +1673,6 @@ impl PersistentEngine {
         } else {
             self.remove_sections_from_memory(section_ids);
             self.section_identity_relinquish_many(section_ids);
-            for id in section_ids {
-                self.drop_section_pin(id);
-            }
         }
         self.refresh_section_badges(section_ids);
         Ok(())

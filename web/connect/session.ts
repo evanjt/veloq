@@ -11,6 +11,7 @@ import { createClient, type Client } from './client';
 import type { Copy } from './copy';
 import { browserCopy, eraseStore, type CopyStore } from './copyStore';
 import { browserKeys, type Keys } from './keys';
+import { browserRecents, type RecentStore } from './recents';
 import { browserEnvironment as loaderEnvironment, reloadForNewerPhone } from './loader';
 import {
   INVITATION_TTL_SECS,
@@ -25,6 +26,7 @@ import {
   pairingCredentials,
   base64url,
   directCredentials,
+  utcDay,
   directDescription,
   directPeerConfiguration,
   parsePhoneAddress,
@@ -103,6 +105,20 @@ const sameAddress = (a: PhoneAddress, b: PhoneAddress) =>
 /** What the lost-link key holds. */
 type LostLink = { previous: string | null };
 
+/** One dial of the kept addresses, see `dialAddresses`. */
+interface AddressDial {
+  addresses: PhoneAddress[];
+  /** The generation the dial belongs to; a dial from an earlier one does nothing. */
+  mine: number;
+  /** The phone's answer for one address, given the media id of the page's offer. */
+  describe(address: PhoneAddress, mid: string): Promise<string>;
+  /** Runs with the address whose channel opened first. */
+  won?(address: PhoneAddress): void;
+  /** Runs with the answer to the first address, once the browser accepts it. */
+  answered?(sdp: string): void;
+  failed(): void;
+}
+
 /** Every browser API the session reaches. */
 export interface Environment {
   WebSocket: typeof WebSocket;
@@ -120,6 +136,8 @@ export interface Environment {
   keys: Keys;
   /** Where the sealed copy of the phone's answers is kept on this computer. */
   copy: CopyStore;
+  /** Where the palette's recent items are kept. Absent, they are kept nowhere. */
+  recents?: RecentStore;
   /** The page builds kept online beside this one, or none when the list cannot be read. */
   builds: () => Promise<Build[]>;
   /** Leave this page for the one at `path`, relative to this page's own address. */
@@ -140,15 +158,45 @@ export interface Environment {
    * first open: the sealing of the copy, and the sync that keeps it.
    */
   deferred: Deferred;
+  /**
+   * Tells the other tabs of this browser that the link was forgotten or the copy switched, and
+   * hears them. Absent, the tab is the only one.
+   */
+  tabs?: {
+    post: (note: TabNote) => void;
+    listen: (heard: (note: TabNote) => void) => void;
+  };
   /** Loads the module that wakes the phone, when a wake is first due; absent, the page never asks. */
   wake?: () => Promise<typeof import('./wake')>;
+  /** Whether the tab is on view, and a call each time that changes. Absent, the tab is always on view. */
+  tab?: {
+    visible: () => boolean;
+    onChange: (listener: () => void) => void;
+  };
 }
+
+/**
+ * How long a tab stays hidden before it leaves the relay room. A browser also reports a
+ * fully covered window as hidden, so this is several minutes rather than one.
+ */
+export const HIDDEN_LEAVE_MS = 3 * 60 * 1000;
+
+/** What one tab tells the others: the link is gone, or the copy was turned off or on. */
+export type TabNote = 'forgotten' | 'copyOff' | 'copyOn';
+
+const TAB_CHANNEL = 'connect-tabs';
 
 /** The modules loaded once a pairing needs them. */
 export type Deferred = {
   copy: () => Promise<typeof import('./copy')>;
   sync: () => Promise<typeof import('./sync')>;
 };
+
+let tabChannel: BroadcastChannel | undefined;
+function channel() {
+  tabChannel ??= new BroadcastChannel(TAB_CHANNEL);
+  return tabChannel;
+}
 
 /** The environment of the window the page runs in. */
 export function browserEnvironment(): Environment {
@@ -169,6 +217,7 @@ export function browserEnvironment(): Environment {
     clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>),
     keys: browserKeys,
     copy: browserCopy,
+    recents: browserRecents,
     builds: async () => {
       const listed = await fetch('builds.json', { cache: 'no-store' });
       return listed.ok ? ((await listed.json()) as Build[]) : [];
@@ -179,6 +228,20 @@ export function browserEnvironment(): Environment {
     debug: new URLSearchParams(location.search).has('debug'),
     deferred: { copy: () => import('./copy'), sync: () => import('./sync') },
     wake: () => import('./wake'),
+    tab: {
+      visible: () => document.visibilityState === 'visible',
+      onChange: (listener) => document.addEventListener('visibilitychange', listener),
+    },
+    ...(typeof BroadcastChannel !== 'undefined'
+      ? {
+          tabs: {
+            post: (note: TabNote) => channel().postMessage(note),
+            listen: (heard: (note: TabNote) => void) => {
+              channel().onmessage = (event: MessageEvent) => heard(event.data as TabNote);
+            },
+          },
+        }
+      : {}),
     // Where the browser has no lock manager each tab syncs on its own, as a single tab does.
     ...(typeof navigator !== 'undefined' && navigator.locks
       ? {
@@ -289,6 +352,10 @@ export interface Session {
    * asked to drop this browser first, and the page forgets on its answer or after a short wait.
    */
   unlink: (alsoPhone?: boolean) => void;
+  /**
+   * The palette's recent items. They are written only while the copy is kept, and erased with it.
+   */
+  recents: RecentStore;
   /** Whether this browser keeps a copy of the phone's answers; on until the athlete turns it off. */
   keepsCopy: () => Promise<boolean>;
   /** Turn the copy on or off; off erases it at once and keeps the link. */
@@ -345,7 +412,40 @@ export interface Session {
   exportLibrary: (options: ExportOptions, sink: ArchiveSink) => Promise<void>;
 }
 
+/**
+ * What a page keeps while the athlete links it for one sitting: writes land in
+ * memory and reads see them, so the page works as a linked one while the
+ * browser's own store holds nothing about the link. Until a sitting begins it
+ * passes every call to the store.
+ */
+function sittingKeys(store: Keys) {
+  const held = new Map<string, unknown>();
+  let sitting = false;
+  const keys: Keys = {
+    read: async <T>(key: string) =>
+      sitting && held.has(key) ? (held.get(key) as T | undefined) : store.read<T>(key),
+    write: async (key, value) => {
+      if (!sitting) return store.write(key, value);
+      held.set(key, value);
+      return undefined;
+    },
+    drop: async (key) => {
+      held.delete(key);
+      return store.drop(key);
+    },
+  };
+  return {
+    keys,
+    /** Begin the sitting, carrying `entries` in memory only. */
+    begin(entries: Record<string, unknown>) {
+      sitting = true;
+      for (const [key, value] of Object.entries(entries)) held.set(key, value);
+    },
+  };
+}
+
 export function createSession(env: Environment): Session {
+  const { keys, begin: beginSitting } = sittingKeys(env.keys);
   let snapshot: Snapshot = {
     state: { name: 'unpaired' },
     code: null,
@@ -412,6 +512,7 @@ export function createSession(env: Environment): Session {
    */
   async function eraseCopy() {
     const open = current;
+    env.recents?.erase();
     holdCopy(null);
     await open?.erase().catch(() => undefined);
     try {
@@ -420,6 +521,28 @@ export function createSession(env: Environment): Session {
       await eraseStore(env.copy).catch(() => undefined);
     }
   }
+  /** Set while a note from another tab is being acted on, so the act is not told back. */
+  let hearing = false;
+  function tell(note: TabNote) {
+    if (!hearing) env.tabs?.post(note);
+  }
+  env.tabs?.listen((note) => {
+    hearing = true;
+    try {
+      if (note === 'forgotten') dispatch({ type: 'forget' });
+      else if (note === 'copyOff') {
+        keeping = false;
+        void eraseCopy();
+      } else {
+        keeping = true;
+        void keys.read<Uint8Array>('roomSecret').then(async (kept) => {
+          if (kept && (await keys.read('phone'))) holdCopy(kept);
+        });
+      }
+    } finally {
+      hearing = false;
+    }
+  });
   /** Answers the phone confirmed as the copy's own: kept already, so not written again. */
   const confirmed = new WeakSet<object>();
   /**
@@ -578,7 +701,7 @@ export function createSession(env: Environment): Session {
       .wake?.()
       .then(({ createWaker }) =>
         createWaker(
-          env,
+          { ...env, keys },
           () => [snapshot, socket, browserFingerprint, copy],
           change,
           dispatch,
@@ -634,7 +757,7 @@ export function createSession(env: Environment): Session {
         await invite();
         break;
       case 'joinLinked':
-        await join(await linkedRoom(effect.phone));
+        await joinKept(effect.phone);
         break;
       case 'offerDirect':
         await offerDirect();
@@ -645,7 +768,8 @@ export function createSession(env: Environment): Session {
         const attempt = state.name === 'inviting' ? state.attempt : -1;
         const dial = () => {
           const now = snapshot.state;
-          if (now.name === 'inviting' && now.attempt === attempt) void offerPairing();
+          if (now.name === 'inviting' && now.attempt === attempt && !now.relayed)
+            void offerPairing();
         };
         if (effect.delay === 0) dial();
         else later(effect.delay, dial);
@@ -668,23 +792,36 @@ export function createSession(env: Environment): Session {
         });
         break;
       case 'remember':
-        if (secret) await env.keys.write('roomSecret', secret);
+        if (effect.once) {
+          // The link is held for this visit only: nothing is written to the
+          // browser, and the certificate it was made under goes, so the next
+          // visit makes a new one.
+          keeping = false;
+          await keys.drop('certificate');
+          await keys.drop(LOST_LINK);
+          beginSitting({ roomSecret: secret, phone: effect.phone });
+          env.recents?.erase();
+          holdCopy(null);
+          break;
+        }
+        if (secret) await keys.write('roomSecret', secret);
         holdCopy(secret);
-        await env.keys.write('phone', effect.phone);
+        await keys.write('phone', effect.phone);
         await renewLink();
-        await env.keys.drop(LOST_LINK);
+        await keys.drop(LOST_LINK);
         break;
       case 'forget':
+        tell('forgotten');
         directKept = undefined;
         await eraseCopy();
-        await env.keys.drop('phone');
-        await env.keys.drop('roomSecret');
-        await env.keys.drop(RENEWED_AT);
-        await env.keys.drop(LOST_LINK);
-        await env.keys.drop(DIRECT);
-        await env.keys.drop(DIRECT_ONLY);
-        await env.keys.drop(PHONE_ADDRESSES);
-        await env.keys.drop(LEGACY_PHONE_ADDRESS);
+        await keys.drop('phone');
+        await keys.drop('roomSecret');
+        await keys.drop(RENEWED_AT);
+        await keys.drop(LOST_LINK);
+        await keys.drop(DIRECT);
+        await keys.drop(DIRECT_ONLY);
+        await keys.drop(PHONE_ADDRESSES);
+        await keys.drop(LEGACY_PHONE_ADDRESS);
         break;
       case 'leaveRelay':
         leaveRelay();
@@ -709,28 +846,82 @@ export function createSession(env: Environment): Session {
         break;
       case 'rejoin':
         later(effect.delay, async () => {
-          if (snapshot.state.name === 'inviting') await join(effect.room);
+          const { state } = snapshot;
+          if (state.name !== 'inviting' || state.relayed) return;
+          if (resting) owed = true;
+          else await join(effect.room);
         });
         break;
       case 'retry':
         later(effect.delay, async () => {
-          const { state } = snapshot;
-          if (state.name !== 'waiting') return;
-          if (await lapsed()) {
-            dispatch({ type: 'lapsed' });
-            return;
-          }
-          const direct = await directMode();
-          if (direct) dispatch({ type: 'tryDirect', direct });
-          else await join(await linkedRoom(state.phone));
+          if (resting) owed = true;
+          else await retryKept();
         });
         break;
     }
   }
 
+  /** Try the phone again from the waiting state: the kept address when one is set, else its room. */
+  async function retryKept() {
+    const { state } = snapshot;
+    if (state.name !== 'waiting') return;
+    if (await lapsed()) {
+      dispatch({ type: 'lapsed' });
+      return;
+    }
+    const direct = await directMode();
+    if (direct) dispatch({ type: 'tryDirect', direct });
+    else await joinKept(state.phone);
+  }
+
+  /**
+   * A tab hidden for `HIDDEN_LEAVE_MS` is resting: it leaves the relay room and joins none, mints
+   * no code, until it is shown. A room costs the relay a join and an alarm on every ten minutes
+   * of waiting, which a tab nobody looks at has no use for.
+   */
+  let resting = false;
+  /** A join, retry or code was held back while resting and is due when the tab is shown. */
+  let owed = false;
+  let hiddenTimer: unknown = null;
+
+  function rest() {
+    hiddenTimer = null;
+    resting = true;
+    const { state } = snapshot;
+    const idle =
+      (state.name === 'inviting' && !state.invitation.presented) || state.name === 'waiting';
+    if (idle && socket) {
+      stopHeartbeat();
+      const left = socket;
+      socket = null;
+      left.close();
+      owed = true;
+    }
+  }
+
+  async function wakeFromRest() {
+    resting = false;
+    if (!owed) return;
+    owed = false;
+    const { state } = snapshot;
+    if (state.name === 'inviting' && !state.invitation.presented) await join(state.invitation.room);
+    else if (state.name === 'waiting') await retryKept();
+    else if (state.name === 'unpaired') await invite();
+  }
+
+  env.tab?.onChange(() => {
+    if (env.tab?.visible()) {
+      if (hiddenTimer !== null) env.clearTimeout(hiddenTimer);
+      hiddenTimer = null;
+      if (resting) void wakeFromRest();
+    } else if (hiddenTimer === null && !resting) {
+      hiddenTimer = env.setTimeout(rest, HIDDEN_LEAVE_MS);
+    }
+  });
+
   /** Note that the link is in use: its life runs from now. */
   async function renewLink() {
-    await env.keys.write(RENEWED_AT, Math.floor(env.now() / 1000));
+    await keys.write(RENEWED_AT, Math.floor(env.now() / 1000));
   }
 
   /**
@@ -738,7 +929,7 @@ export function createSession(env: Environment): Session {
    * its renewal was noted starts a full life now.
    */
   async function lapsed() {
-    const renewedAt = await env.keys.read<number>(RENEWED_AT);
+    const renewedAt = await keys.read<number>(RENEWED_AT);
     if (renewedAt === undefined) {
       await renewLink();
       return false;
@@ -747,16 +938,17 @@ export function createSession(env: Environment): Session {
   }
 
   async function keptCertificate(): Promise<RTCCertificate> {
-    const kept = await env.keys.read<RTCCertificate>('certificate');
+    const kept = await keys.read<RTCCertificate>('certificate');
     if (kept && kept.expires > env.now()) return kept;
-    if (kept && (await env.keys.read('phone'))) {
+    if (kept && (await keys.read('phone'))) {
       const previous = await fingerprintOf(kept).catch(() => null);
-      await env.keys.write(LOST_LINK, { previous } satisfies LostLink);
+      await keys.write(LOST_LINK, { previous } satisfies LostLink);
     }
     const made = await env.generateCertificate();
-    await env.keys.write('certificate', made);
-    await env.keys.drop('phone');
-    await env.keys.drop('roomSecret');
+    await keys.write('certificate', made);
+    await keys.drop('phone');
+    await keys.drop('roomSecret');
+    env.recents?.erase();
     return made;
   }
 
@@ -776,19 +968,19 @@ export function createSession(env: Environment): Session {
 
   /** The kept addresses, newest first. A page that kept one under the old key reads it as a list of one. */
   async function keptAddresses(): Promise<PhoneAddress[]> {
-    const list = await env.keys.read<PhoneAddress[]>(PHONE_ADDRESSES);
+    const list = await keys.read<PhoneAddress[]>(PHONE_ADDRESSES);
     if (list) return list;
-    const old = await env.keys.read<PhoneAddress>(LEGACY_PHONE_ADDRESS);
+    const old = await keys.read<PhoneAddress>(LEGACY_PHONE_ADDRESS);
     if (!old) return [];
-    await env.keys.write(PHONE_ADDRESSES, [old]);
-    await env.keys.drop(LEGACY_PHONE_ADDRESS);
+    await keys.write(PHONE_ADDRESSES, [old]);
+    await keys.drop(LEGACY_PHONE_ADDRESS);
     return [old];
   }
 
   /** Put `address` first in the kept list, drop its repeat and keep the newest five. */
   async function keepAddress(address: PhoneAddress) {
     const rest = (await keptAddresses()).filter((kept) => !sameAddress(kept, address));
-    await env.keys.write(PHONE_ADDRESSES, [address, ...rest].slice(0, KEPT_ADDRESSES));
+    await keys.write(PHONE_ADDRESSES, [address, ...rest].slice(0, KEPT_ADDRESSES));
   }
 
   /**
@@ -808,14 +1000,26 @@ export function createSession(env: Environment): Session {
    * turned direct connection off, and not at all with none kept.
    */
   async function directMode(): Promise<DirectMode | undefined> {
-    if ((await env.keys.read<boolean>(DIRECT)) === false) return undefined;
+    if ((await keys.read<boolean>(DIRECT)) === false) return undefined;
     if ((await keptAddresses()).length === 0) return undefined;
-    return (await env.keys.read<boolean>(DIRECT_ONLY)) ? 'only' : 'first';
+    return (await keys.read<boolean>(DIRECT_ONLY)) ? 'only' : 'first';
+  }
+
+  /** Join the kept room; a link whose secret is gone has ended, so the page forgets it. */
+  async function joinKept(phone: string) {
+    let room: string;
+    try {
+      room = await linkedRoom(phone);
+    } catch {
+      dispatch({ type: 'forget' });
+      return;
+    }
+    await join(room);
   }
 
   /** The room shared with a linked phone. With `debug`, the inputs go to this console only. */
   async function linkedRoom(phone: string) {
-    const kept = await env.keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
+    const kept = await keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
     if (!kept) throw new Error('no pairing secret');
     const room = await roomFor(kept, browserFingerprint, phone);
     if (env.debug) console.warn('link room', { room, browser: browserFingerprint, phone });
@@ -839,6 +1043,10 @@ export function createSession(env: Environment): Session {
    * one it does not know. Otherwise it waits for the phone in the relay room.
    */
   async function invite() {
+    if (resting) {
+      owed = true;
+      return;
+    }
     const mine = generation;
     const room = base64url(crypto.getRandomValues(new Uint8Array(16)));
     const made = crypto.getRandomValues(new Uint8Array(32));
@@ -865,6 +1073,15 @@ export function createSession(env: Environment): Session {
       },
     });
     if (!presented) void join(room);
+    else if (directKept === 'first') {
+      // The phone is tried at its address first, and the room is joined only when that gets no answer.
+      later(DIRECT_LIMIT_MS, () => {
+        const { state } = snapshot;
+        if (state.name === 'inviting' && !state.relayed && state.invitation.room === room) {
+          void join(room);
+        }
+      });
+    }
     later(INVITATION_TTL_SECS * 1000, () => dispatch({ type: 'expired' }));
   }
 
@@ -958,6 +1175,7 @@ export function createSession(env: Environment): Session {
   }
 
   async function offer() {
+    closeCandidates();
     peer?.close();
     const mine = generation;
     const made = new env.RTCPeerConnection(peerConfiguration(certificate, stunServer()));
@@ -986,104 +1204,128 @@ export function createSession(env: Environment): Session {
     closeCandidates();
     peer?.close();
     const mine = generation;
-    const failed = () => mine === generation && dispatch({ type: 'directFailed' });
+    const failed = () =>
+      mine === generation &&
+      snapshot.state.name === 'connecting' &&
+      dispatch({ type: 'directFailed' });
     const state = snapshot.state;
     if (state.name !== 'connecting') return;
     const phone = state.phone;
-    const kept = await env.keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
+    const kept = await keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
     const addresses = await keptAddresses();
     if (mine !== generation) return;
     if (!kept || addresses.length === 0) {
       failed();
       return;
     }
-    let winner: RTCPeerConnection | null = null;
-    let lost = 0;
-    const lose = () => {
-      lost++;
-      if (!winner && lost === addresses.length) failed();
-    };
-    candidates = addresses
-      .map((address) => {
-        const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
-        const opened = made.createDataChannel('veloq');
-        const own = () => mine === generation && peer === made;
-        const asking = createClient(
-          opened,
-          () => own() && dispatch({ type: 'mismatch' }),
-          () => own() && refresh(),
-          (reason) => own() && dispatch({ type: 'farewell', reason }),
-          () => own() && dispatch({ type: 'stale' })
+    dialAddresses({
+      addresses,
+      mine,
+      describe: async (address, mid) => {
+        const credentials = await directCredentials(
+          kept,
+          browserFingerprint,
+          phone,
+          utcDay(Math.floor(env.now() / 1000))
         );
-        opened.onopen = () => {
-          if (mine !== generation || winner) return;
-          winner = made;
-          peer = made;
-          channel = opened;
-          client = asking;
-          closeCandidates(made);
-          void keepAddress(address);
-          dispatch({ type: 'open' });
-        };
-        opened.onclose = () => {
-          if (winner === made) own() && dispatch({ type: 'drop' });
-          else if (!winner) lose();
-        };
-        made.onconnectionstatechange = () => {
-          if (mine !== generation || made.connectionState !== 'failed') return;
-          if (winner === made) {
-            dispatch({ type: 'drop', cause: 'unreachable' });
-          } else if (!winner) {
-            lose();
-          }
-        };
-        return { made, address };
-      })
-      .map(({ made, address }) => {
-        void (async () => {
-          try {
-            const local = await made.createOffer();
-            await made.setLocalDescription(local);
-            const credentials = await directCredentials(kept, browserFingerprint, phone);
-            const sdp = directDescription(
-              credentials,
-              phone,
-              address.address,
-              address.port,
-              offerMid(local.sdp ?? '')
-            );
-            await made.setRemoteDescription({ type: 'answer', sdp });
-            if (mine === generation && !winner && made === peer) {
-              dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) });
-            }
-          } catch {
-            if (!winner) lose();
-          }
-        })();
-        return made;
-      });
-    peer = candidates[0] ?? null;
-    later(DIRECT_LIMIT_MS, () => {
-      if (!winner && snapshot.state.name === 'connecting') failed();
+        return directDescription(credentials, phone, address.address, address.port, mid);
+      },
+      won: (address) => void keepAddress(address),
+      answered: (sdp) => dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) }),
+      failed,
     });
   }
 
-  /** Close every address still being tried, except `keep`. */
-  function closeCandidates(keep?: RTCPeerConnection) {
-    for (const made of candidates) if (made !== keep) made.close();
-    candidates = [];
+  /**
+   * Dial each address in `dial.addresses` on its own connection, with no relay
+   * and no ICE server, and keep the first whose channel opens. The rest are
+   * closed. An address fails when its channel does not open within the limit,
+   * its connection fails first, or the browser refuses its description; `failed`
+   * runs once every address has failed, or the limit passes with none open.
+   */
+  function dialAddresses(dial: AddressDial) {
+    const { mine, addresses } = dial;
+    let winner: RTCPeerConnection | null = null;
+    let lost = 0;
+    let settled = false;
+    const fail = () => {
+      if (settled || winner) return;
+      settled = true;
+      dial.failed();
+    };
+    const lose = () => {
+      lost++;
+      if (lost === addresses.length) fail();
+    };
+    const dials = addresses.map((address) => {
+      const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
+      const opened = made.createDataChannel('veloq');
+      const own = () => mine === generation && peer === made;
+      const asking = createClient(
+        opened,
+        () => own() && dispatch({ type: 'mismatch' }),
+        () => own() && refresh(),
+        (reason) => own() && dispatch({ type: 'farewell', reason }),
+        () => own() && dispatch({ type: 'stale' })
+      );
+      opened.onopen = () => {
+        if (mine !== generation || winner) return;
+        winner = made;
+        peer = made;
+        channel = opened;
+        client = asking;
+        closeCandidates(made);
+        dial.won?.(address);
+        dispatch({ type: 'open' });
+      };
+      opened.onclose = () => {
+        if (winner === made) own() && dispatch({ type: 'drop' });
+        else if (!winner) lose();
+      };
+      made.onconnectionstatechange = () => {
+        if (mine !== generation || made.connectionState !== 'failed') return;
+        if (winner === made) {
+          dispatch({ type: 'drop', cause: 'unreachable' });
+        } else if (!winner) {
+          lose();
+        }
+      };
+      return { made, address };
+    });
+    candidates = dials.map(({ made }) => made);
+    peer = candidates[0] ?? null;
+    const first = peer;
+    for (const { made, address } of dials) {
+      void (async () => {
+        try {
+          const local = await made.createOffer();
+          await made.setLocalDescription(local);
+          const sdp = await dial.describe(address, offerMid(local.sdp ?? ''));
+          await made.setRemoteDescription({ type: 'answer', sdp });
+          if (mine === generation && !winner && made === peer) dial.answered?.(sdp);
+        } catch {
+          if (mine === generation && !winner) lose();
+        }
+      })();
+    }
+    // The limit ends the dial of the first address only while it is still the peer: a dial
+    // superseded by a relayed offer, or by a later dial, has no say in this one.
+    later(DIRECT_LIMIT_MS, () => {
+      if (peer === first) fail();
+    });
   }
 
   /**
-   * Dial the phone's kept address for the pairing on screen, with no relay and
-   * no ICE server. The phone's side is derived from the invitation: the
-   * credentials from its secret and this browser's fingerprint, the
-   * certificate from the key it carries. Until the phone has scanned the code
-   * its listener is silent, so a dial that does not open in time is tried again.
+   * Dial every kept address for the pairing on screen, with no relay and no ICE
+   * server. The phone's side is derived from the invitation: the credentials
+   * from its secret and this browser's fingerprint, the certificate from the key
+   * it carries. Until the phone has scanned the code its listener is silent, so
+   * a dial that does not open in time is tried again.
    */
   async function offerPairing() {
     const state = snapshot.state;
-    if (state.name !== 'inviting' || !state.invitation.presented) return;
+    if (state.name !== 'inviting' || !state.invitation.presented || state.relayed) return;
+    closeCandidates();
     peer?.close();
     const mine = generation;
     const { invitation } = state;
@@ -1092,33 +1334,27 @@ export function createSession(env: Environment): Session {
       mine === generation &&
       snapshot.state.name === 'inviting' &&
       dispatch({ type: 'directFailed' });
-    const [address] = await keptAddresses();
+    const addresses = await keptAddresses();
     if (mine !== generation) return;
-    if (!address) {
+    if (addresses.length === 0) {
       failed();
       return;
     }
-    const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
-    peer = made;
-    attachChannel(made, mine);
-    later(DIRECT_LIMIT_MS, () => {
-      if (peer === made && snapshot.state.name === 'inviting') failed();
+    dialAddresses({
+      addresses,
+      mine,
+      describe: async (address, mid) => {
+        const credentials = await pairingCredentials(invitation.secret, browserFingerprint);
+        return directDescription(credentials, presented, address.address, address.port, mid);
+      },
+      failed,
     });
-    try {
-      const local = await made.createOffer();
-      await made.setLocalDescription(local);
-      const credentials = await pairingCredentials(invitation.secret, browserFingerprint);
-      const sdp = directDescription(
-        credentials,
-        presented,
-        address.address,
-        address.port,
-        offerMid(local.sdp ?? '')
-      );
-      if (peer === made) await made.setRemoteDescription({ type: 'answer', sdp });
-    } catch {
-      if (peer === made) failed();
-    }
+  }
+
+  /** Close every address still being tried, except `keep`. */
+  function closeCandidates(keep?: RTCPeerConnection) {
+    for (const made of candidates) if (made !== keep) made.close();
+    candidates = [];
   }
 
   /** The phone takes no trickled candidates, so the offer waits for all of them. */
@@ -1148,15 +1384,17 @@ export function createSession(env: Environment): Session {
     const shown = state.phone;
     const mine = proof(secret, 'browser', browserFingerprint, shown);
     try {
-      const previous = (await env.keys.read<LostLink>(LOST_LINK))?.previous;
+      const previous = (await keys.read<LostLink>(LOST_LINK))?.previous;
       const reply = (await client.askPairing('pair.prove', {
         proof: await mine,
         name: browserName(env.userAgent),
+        // This page can hold a link for one sitting in memory only.
+        once: true,
         // The certificate of the link this browser lost, so the phone renews it.
         ...(previous ? { previous } : {}),
       })) as { phoneProof?: string; phone?: unknown };
       const named = typeof reply.phone === 'string' ? spelledFingerprint(reply.phone) : null;
-      const phone = state.invitation.presented ? named : shown;
+      const phone = state.invitation.presented && !state.relayed ? named : shown;
       const ok =
         phone !== null &&
         typeof reply.phoneProof === 'string' &&
@@ -1183,7 +1421,7 @@ export function createSession(env: Environment): Session {
       const keepsCopy = (await copy) !== null;
       // Whether the athlete set this page to connect only directly, so the phone
       // never waits for it in a relay room.
-      const onlyDirect = (await env.keys.read<boolean>(DIRECT_ONLY)) === true;
+      const onlyDirect = (await keys.read<boolean>(DIRECT_ONLY)) === true;
       const answer = await client?.ask('link.hello', {
         protocol: PAGE_PROTOCOL,
         minProtocol: PAGE_MIN_PROTOCOL,
@@ -1308,12 +1546,12 @@ export function createSession(env: Environment): Session {
       try {
         certificate = await keptCertificate();
         browserFingerprint = await fingerprintOf(certificate);
-        let phone = (await env.keys.read<string>('phone')) ?? null;
+        let phone = (await keys.read<string>('phone')) ?? null;
         // A pairing kept without its secret has no room to meet in, so it pairs
         // afresh, renewing the link its certificate is still pinned by.
-        if (phone && !(await env.keys.read('roomSecret'))) {
-          await env.keys.write(LOST_LINK, { previous: browserFingerprint } satisfies LostLink);
-          await env.keys.drop('phone');
+        if (phone && !(await keys.read('roomSecret'))) {
+          await keys.write(LOST_LINK, { previous: browserFingerprint } satisfies LostLink);
+          await keys.drop('phone');
           phone = null;
         }
         if (phone && (await lapsed())) {
@@ -1322,9 +1560,12 @@ export function createSession(env: Environment): Session {
           dispatch({ type: 'lapsed' });
           return;
         }
-        keeping = (await env.keys.read<boolean>(KEEP_COPY)) !== false;
-        holdCopy(phone ? await env.keys.read<Uint8Array>('roomSecret') : null);
-        const lost = phone === null && (await env.keys.read(LOST_LINK)) !== undefined;
+        keeping = (await keys.read<boolean>(KEEP_COPY)) !== false;
+        // With the copy off, recent items an earlier page left behind go at this start.
+        if (!keeping) env.recents?.erase();
+        if (!keeping) await eraseStore(env.copy).catch(() => undefined);
+        holdCopy(phone ? await keys.read<Uint8Array>('roomSecret') : null);
+        const lost = phone === null && (await keys.read(LOST_LINK)) !== undefined;
         directKept = await directMode();
         const direct = phone ? directKept : undefined;
         change({ started: true });
@@ -1341,23 +1582,31 @@ export function createSession(env: Environment): Session {
           : Promise.resolve();
       void asking.then(() => dispatch({ type: 'forget' }));
     },
+    recents: {
+      read: () => env.recents?.read() ?? [],
+      write(list) {
+        if (keeping) env.recents?.write(list);
+      },
+      erase: () => env.recents?.erase(),
+    },
     async keepsCopy() {
-      return (await env.keys.read<boolean>(KEEP_COPY)) !== false;
+      return (await keys.read<boolean>(KEEP_COPY)) !== false;
     },
     async setKeepsCopy(on) {
-      await env.keys.write(KEEP_COPY, on);
+      await keys.write(KEEP_COPY, on);
       keeping = on;
+      tell(on ? 'copyOn' : 'copyOff');
       if (!on) {
         await eraseCopy();
         return;
       }
-      const kept = await env.keys.read<Uint8Array>('roomSecret');
-      if (kept && (await env.keys.read('phone'))) holdCopy(kept);
+      const kept = await keys.read<Uint8Array>('roomSecret');
+      if (kept && (await keys.read('phone'))) holdCopy(kept);
     },
     async linkSettings() {
       return {
-        direct: (await env.keys.read<boolean>(DIRECT)) !== false,
-        directOnly: (await env.keys.read<boolean>(DIRECT_ONLY)) === true,
+        direct: (await keys.read<boolean>(DIRECT)) !== false,
+        directOnly: (await keys.read<boolean>(DIRECT_ONLY)) === true,
         address: (await keptAddresses())[0] ?? null,
       };
     },
@@ -1365,15 +1614,15 @@ export function createSession(env: Environment): Session {
       const typed = address.trim();
       const parsed = typed === '' ? null : parsePhoneAddress(typed);
       if (typed !== '' && !parsed) return 'badAddress';
-      await env.keys.write(DIRECT, direct);
-      await env.keys.write(DIRECT_ONLY, direct && directOnly);
+      await keys.write(DIRECT, direct);
+      await keys.write(DIRECT_ONLY, direct && directOnly);
       if (parsed) await keepAddress(parsed);
       await linkChanged();
       return 'saved';
     },
     keptAddresses,
     async forgetAddress(address) {
-      await env.keys.write(
+      await keys.write(
         PHONE_ADDRESSES,
         (await keptAddresses()).filter((kept) => !sameAddress(kept, address))
       );

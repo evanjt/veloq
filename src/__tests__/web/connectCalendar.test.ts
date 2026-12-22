@@ -5,6 +5,17 @@
  */
 
 import {
+  acceptFill,
+  addLine,
+  moveLine,
+  placeLine,
+  typedDraft,
+} from '../../../web/connect/calendarLines';
+import {
+  daySelected,
+  itemSelected,
+  lineOf,
+  sourcePlan,
   calendarRoute,
   dayItems,
   pairIndex,
@@ -220,7 +231,7 @@ describe('planned against done', () => {
       ...over,
     }) as PlannedEvent;
   const day = (activities: CalendarActivity[], events: PlannedEvent[]) =>
-    ({ date: '2026-10-05', activities, events }) as CalendarDay;
+    ({ date: '2026-10-05', activities, events, lines: [] }) as unknown as CalendarDay;
 
   it('collapses a paired event and its activity to one item carrying both', () => {
     const paired = day([activity('i1')], [event(7, { pairedActivityId: 'i1' })]);
@@ -292,7 +303,9 @@ describe('the notes a month earns', () => {
   const ride = { id: 'a2', sportType: 'Ride' };
   const workout = { id: 7, sport: 'Run' };
   const day = (date: string, activities: object[], events: object[]) =>
-    ({ date, activities, events }) as unknown as Parameters<typeof monthNotes>[0][number];
+    ({ date, activities, events, lines: [] }) as unknown as Parameters<
+      typeof monthNotes
+    >[0][number];
 
   it('says nothing is planned for a month with activities and no planned events', () => {
     const days = [day('2026-10-03', [run], [])];
@@ -350,6 +363,7 @@ describe('the year view', () => {
         date: e.day,
         activities: [],
         events: [e],
+        lines: [],
       })),
     }) as unknown as CalendarScreen;
 
@@ -625,5 +639,114 @@ describe('the step bar', () => {
       { seconds: 10, zone: 2, rest: false },
     ]);
     expect(shares.map((block) => block.share)).toEqual([0, 1]);
+  });
+});
+
+describe("the athlete's own lines beside a source's events", () => {
+  const line = (id: string, day: string | null) => ({
+    id,
+    week: '2026-10-05',
+    day,
+    sport: 'Run',
+    text: 'Easy hour',
+    savedWorkoutId: null,
+    savedWorkoutName: null,
+    copiedFromActivityId: null,
+    recordedActivityId: null,
+    position: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const read = {
+    today: '2026-10-07',
+    firstWeekday: 1,
+    plannedWindow: null,
+    planSource: true,
+    days: [
+      {
+        date: '2026-10-06',
+        activities: [],
+        events: [
+          {
+            owner: 'source',
+            id: 7,
+            key: '7',
+            line: null,
+            name: 'Tempo',
+            day: '2026-10-06',
+            sport: 'Ride',
+          },
+          {
+            owner: 'athlete',
+            id: null,
+            key: 'line-a',
+            line: line('line-a', '2026-10-06'),
+            name: 'Easy hour',
+            day: '2026-10-06',
+            sport: 'Run',
+          },
+        ],
+      },
+    ],
+    weeks: [{ start: '2026-10-05', end: '2026-10-11', undated: [line('line-b', null)] }],
+  } as never;
+
+  it('opens each one under its own address on one day', () => {
+    const screen = sourcePlan(read);
+    const items = dayItems(screen.days[0] as CalendarDay, []);
+    expect(items.map((item) => item.kind)).toEqual(['event', 'line']);
+    expect(items.map(itemSelected)).toEqual([
+      { kind: 'event', id: 7 },
+      { kind: 'line', key: 'line-a' },
+    ]);
+    const address = (selected: CalendarAddress['selected']): CalendarAddress => ({
+      month: null,
+      year: null,
+      week: null,
+      sports: [],
+      selected,
+    });
+    for (const selected of [
+      { kind: 'line' as const, key: 'line-a' },
+      { kind: 'event' as const, id: 7 },
+    ]) {
+      expect(readCalendarRoute(calendarRoute(address(selected))).selected).toEqual(selected);
+      expect(daySelected(screen.days, selected)).toBe('2026-10-06');
+    }
+  });
+
+  it('finds a line on a day and a line on none by its key', () => {
+    const screen = sourcePlan(read);
+    expect(lineOf(screen, 'line-a')?.day).toBe('2026-10-06');
+    expect(lineOf(screen, 'line-b')?.day).toBeNull();
+    expect(lineOf(screen, 'missing')).toBeNull();
+  });
+
+  it('is not a done activity for the note a month earns', () => {
+    const screen = sourcePlan(read);
+    const only = { ...screen.days[0], events: [] } as CalendarDay;
+    expect(monthNotes([only], { year: 2026, month: 10 }, [])).toEqual(['noActivities']);
+  });
+
+  it('answers each write with the writes that take it back', () => {
+    const added = addLine(typedDraft('2026-10-05', null, ' Run ', ' Easy hour '));
+    expect(added.writes[0]?.params).toMatchObject({ draft: { sport: 'Run', text: 'Easy hour' } });
+    expect(added.undo([{ before: [], after: [{ id: 'new-1' }] }])).toEqual([
+      { method: 'calendar.weekRemove', params: { id: 'new-1' } },
+    ]);
+    const before = line('line-a', '2026-10-06');
+    const placed = placeLine(before as never, null);
+    expect(placed.undo([{ before: [before], after: [] }])).toEqual([
+      {
+        method: 'calendar.weekEdit',
+        params: { id: 'line-a', draft: expect.objectContaining({ day: '2026-10-06' }) },
+      },
+    ]);
+    expect(moveLine(before as never, 2, true).undo([])).toEqual([
+      { method: 'calendar.weekMove', params: { id: 'line-a', days: -2, withLater: true } },
+    ]);
+    expect(
+      acceptFill('2026-10-12', []).undo([{ before: [], after: [{ id: 'a' }, { id: 'b' }] }])
+    ).toHaveLength(2);
   });
 });

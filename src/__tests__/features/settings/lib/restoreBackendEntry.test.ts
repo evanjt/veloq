@@ -66,7 +66,7 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
       entryId: id,
     });
     expect(outcome).toBe('held');
-    expect(confirmRestore).toHaveBeenCalledWith(null, t);
+    expect(confirmRestore).toHaveBeenCalledWith(null, t, true);
     expect(restoreCheckedFile).not.toHaveBeenCalled();
     expect(FileSystem.deleteAsync).toHaveBeenCalledWith(dest, { idempotent: true });
   });
@@ -86,7 +86,7 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
 
     expect(outcome).toMatchObject({ notRestored: 0, namesNotRestored: 19 });
     const [, dest] = download.mock.calls[0];
-    expect(restoreCheckedFile).toHaveBeenCalledWith(dest, dest, t, { newest: false });
+    expect(restoreCheckedFile).toHaveBeenCalledWith(dest, dest, t, { newest: false }, true);
     expect(dest.endsWith(id.endsWith('.zip') ? '.zip' : '.veloqdb')).toBe(true);
   });
 });

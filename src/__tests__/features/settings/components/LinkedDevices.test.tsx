@@ -11,6 +11,10 @@ import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { useFocusEffect } from 'expo-router';
 
+jest.mock('@/features/settings/lib/deviceApproval', () => ({
+  requestDeviceApproval: jest.fn(async () => ({})),
+}));
+
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jest.fn() }));
 
 jest.mock('expo-router', () => {
@@ -115,6 +119,7 @@ jest.mock('veloqrs', () =>
           beginPairing: jest.fn(),
           pairingAsk: jest.fn(),
           confirmPairingGranting: jest.fn(),
+          confirmPairingOnce: jest.fn(),
           cancelPairing: jest.fn(),
           directAddress: jest.fn(),
         },
@@ -178,7 +183,7 @@ jest.mock('@/shared/native/serviceAnnouncer', () =>
     [
       () => jest.requireActual('@/shared/native/serviceAnnouncer'),
       () => ({
-        serviceAnnouncer: { advertise: jest.fn(), stop: jest.fn() },
+        serviceAnnouncer: { advertise: jest.fn(), stop: jest.fn(), syncNames: jest.fn() },
       }),
     ],
     1
@@ -304,7 +309,10 @@ async function openAdvanced(tree: Pick<Awaited<ReturnType<typeof render>>, 'getB
 }
 
 async function scan(tree: Awaited<ReturnType<typeof render>>, data: string) {
-  await act(async () => fireEvent.press(tree.getByTestId('remote-link-link')));
+  await act(async () => jest.advanceTimersByTime(1_000));
+  // The accessibility click, since a second responder press is not delivered once a lock prompt has awaited.
+  await act(async () => tree.getByTestId('remote-link-link').props.onClick?.({}));
+  await act(async () => undefined);
   const handler = camera.props.onBarcodeScanned;
   expect(handler).toBeDefined();
   await act(async () => handler?.({ data }));
@@ -324,7 +332,11 @@ const mocks = jest.requireMock('veloqrs') as {
   settings: Record<string, jest.Mock>;
 };
 
-const announcer = serviceAnnouncer as unknown as { advertise: jest.Mock; stop: jest.Mock };
+const announcer = serviceAnnouncer as unknown as {
+  advertise: jest.Mock;
+  stop: jest.Mock;
+  syncNames: jest.Mock;
+};
 
 const ANNOUNCED = {
   serviceType: '_veloq._udp',
@@ -334,6 +346,7 @@ const ANNOUNCED = {
     { key: 'v', value: '4' },
     { key: 'fp', value: '1a2b3c4d5e6f7081' },
   ],
+  names: [] as { name: string; address: string }[],
 };
 
 const SERVICE = {
@@ -808,6 +821,42 @@ describe('LinkedDevices', () => {
       expect(none.queryByText('remoteLink.notificationsOff')).toBeNull();
     });
 
+    it('links for one sitting only when the client can hold that and the athlete chooses it', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, onceAble: true });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-allow-once')));
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-allow-import')));
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+      expect(mockRemote.confirmPairingOnce).toHaveBeenCalledWith(['edit']);
+      expect(mockRemote.confirmPairingGranting).not.toHaveBeenCalled();
+    });
+
+    it('links as usual when the athlete leaves the one-sitting choice off', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, onceAble: true });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      await act(async () => fireEvent.press(sheet.getByTestId('pairing-ask-link')));
+      expect(mockRemote.confirmPairingGranting).toHaveBeenCalledWith(true, ['edit', 'import']);
+      expect(mockRemote.confirmPairingOnce).not.toHaveBeenCalled();
+    });
+
+    it('offers no one-sitting choice to a client that did not say it can hold one', async () => {
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      mockRemote.pairingAsk.mockReturnValue({ ...ASK, onceAble: false });
+      await act(async () => jest.advanceTimersByTime(1_000));
+
+      const sheet = await askSheet();
+      expect(sheet.queryByTestId('pairing-allow-once')).toBeNull();
+    });
+
     it('grants only the rights the athlete leaves on', async () => {
       const tree = await render(<LinkedDevices />);
       await scan(tree, GOOD_CODE);
@@ -1004,6 +1053,7 @@ describe('LinkedDevices', () => {
   describe('an invitation carried by the opening link', () => {
     it('begins pairing once, and a re-render does not read it again', async () => {
       const tree = await render(<LinkedDevices inviteCode={GOOD_CODE} />);
+      await act(async () => undefined);
       expect(mockRemote.beginPairing).toHaveBeenCalledTimes(1);
       expect(mockRemote.beginPairing).toHaveBeenCalledWith(GOOD_CODE);
       expect(mockLink.join).toHaveBeenCalledWith(ROOM);
@@ -1016,6 +1066,7 @@ describe('LinkedDevices', () => {
     it('asks the athlete before pinning the browser', async () => {
       mockRemote.pairingAsk.mockReturnValue(ASK);
       await render(<LinkedDevices inviteCode={GOOD_CODE} />);
+      await act(async () => undefined);
       await act(async () => jest.advanceTimersByTime(600));
       expect(mockOpened.map((opened) => opened.route)).toEqual(['sheets/pairing-ask']);
       expect(mockRemote.confirmPairingGranting).not.toHaveBeenCalled();
@@ -1311,6 +1362,41 @@ describe('LinkedDevicesCopy', () => {
 
         appState('active');
         expect(announcer.advertise).toHaveBeenCalledTimes(2);
+      });
+
+      it('registers the private names the engine lists and withdraws one it drops', () => {
+        const first = { name: 'aaaa.local', address: '192.0.2.7' };
+        const second = { name: 'bbbb.local', address: '192.0.2.7' };
+        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [first, second] });
+        const { unmount } = render(<LinkedDevices />);
+        expect(announcer.syncNames).toHaveBeenLastCalledWith([first, second]);
+
+        const calls = announcer.syncNames.mock.calls.length;
+        act(() => {
+          jest.advanceTimersByTime(2_000);
+        });
+        expect(announcer.syncNames).toHaveBeenCalledTimes(calls);
+
+        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [second] });
+        act(() => {
+          jest.advanceTimersByTime(2_000);
+        });
+        expect(announcer.syncNames).toHaveBeenLastCalledWith([second]);
+
+        unmount();
+        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
+      });
+
+      it('registers no name while the app is behind or the listener is closed', () => {
+        const named = { name: 'aaaa.local', address: '192.0.2.7' };
+        mocks.remote.directAnnouncement.mockReturnValue({ ...ANNOUNCED, names: [named] });
+        render(<LinkedDevices />);
+        appState('background');
+        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
+
+        mocks.remote.directAnnouncement.mockReturnValue(undefined);
+        appState('active');
+        expect(announcer.syncNames).toHaveBeenLastCalledWith([]);
       });
 
       it('announces once the listener opens and follows a new port', () => {

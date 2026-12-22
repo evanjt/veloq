@@ -20,7 +20,10 @@ import {
   getRidePackProgress,
 } from '@/features/settings/lib/autobackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
-import { hasOffPhoneBackup } from '@/features/settings/lib/autobackup/backupLedger';
+import {
+  carryWebdavStamp,
+  hasOffPhoneBackup,
+} from '@/features/settings/lib/autobackup/backupLedger';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
 import {
   carriersOwedObjects,
@@ -351,6 +354,7 @@ jest.mock('@/features/settings/lib/autobackup/webdavConfig', () =>
         ...jest.requireActual('@/features/settings/lib/autobackup/webdavConfig'),
         getWebdavConfig: () =>
           mockWebdavUrl ? { url: mockWebdavUrl, username: 'rider', password: 'pw' } : null,
+        isWebdavConfigUnread: () => mockWebdavUnread,
       }),
       () => ({
         ...jest.requireActual('@/features/settings/lib/autobackup/webdavConfig'),
@@ -537,6 +541,11 @@ jest.mock('react-native-cloud-storage', () =>
               throw mockCloudError(local, 'ERR_FILE_EXISTS');
             mockFilesIcloudBackupCarrier.set(`file://${local}`, bytes);
           },
+          readFile: async (path: string) => {
+            const bytes = mockCloud.files.get(path);
+            if (!bytes) throw mockCloudError(`no file ${path}`, 'ERR_FILE_NOT_FOUND');
+            return new TextDecoder().decode(bytes);
+          },
           unlink: async (path: string) => {
             mockCloud.writes.push(`unlink ${path}`);
             mockCloud.unlinks.push(path);
@@ -657,6 +666,7 @@ const webdavUpload = jest.fn(async (_path: string, _entry: unknown) => 'veloq-ba
 const folderUpload = jest.fn(async (_path: string, _entry: unknown) => 'veloq-backup.zip');
 
 let mockWebdavUrl: string | null = 'https://dav.example.org/files/rider';
+let mockWebdavUnread = false;
 
 let mockFolderUri: string | null = 'content://tree/primary%3ALogbook';
 
@@ -1171,6 +1181,7 @@ describe('autoBackupCarriers', () => {
         carriers: { webdav: { status: 'written' }, folder: { status: 'written' } },
       });
       expect(mockSettings.get('__last_auto_backup')).toBeDefined();
+      expect(mockSettings.get('__last_auto_backup_sealed')).toBe('1');
     });
 
     it('owes a carrier whose setup could not be read, and leaves the stamp unwritten', async () => {
@@ -1376,6 +1387,7 @@ describe('autoBackupDestinationStamps', () => {
     mockSettings.clear();
     mockSettings.set('__auto_backup_enabled', '1');
     mockWebdavUrl = 'https://dav.example.org/files/rider';
+    mockWebdavUnread = false;
     mockFolderUri = 'content://tree/primary%3ALogbook';
     webdavUpload.mockImplementation(async () => 'veloq-backup.zip');
     folderUpload.mockImplementation(async () => 'veloq-backup.zip');
@@ -1434,6 +1446,26 @@ describe('autoBackupDestinationStamps', () => {
     expect(getDestinationLastBackup('device')).toBe(later);
   });
 
+  it('keeps the WebDAV stamp when a stored http server moves to its own https form', async () => {
+    mockWebdavUrl = 'http://dav.example.org/files/rider';
+    await performBackup(true);
+
+    carryWebdavStamp('http://dav.example.org/files/rider', 'https://dav.example.org/files/rider');
+    mockWebdavUrl = 'https://dav.example.org/files/rider';
+
+    expect(getDestinationLastBackup('webdav')).toBe(RUN_AT);
+  });
+
+  it('starts an address that is not the https form of the stored server with no stamp', async () => {
+    mockWebdavUrl = 'http://dav.example.org/files/rider';
+    await performBackup(true);
+
+    carryWebdavStamp('http://dav.example.org/files/rider', 'https://dav.example.net/files/other');
+    mockWebdavUrl = 'https://dav.example.net/files/other';
+
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+  });
+
   it('shows no stamp for a WebDAV server or folder other than the one written to', async () => {
     await performBackup(true);
 
@@ -1443,6 +1475,19 @@ describe('autoBackupDestinationStamps', () => {
     expect(getDestinationLastBackup('webdav')).toBeNull();
     expect(getDestinationLastBackup('folder')).toBeNull();
     expect(getDestinationLastBackup('device')).toBe(RUN_AT);
+  });
+
+  it('keeps a WebDAV stamp through a prune while the server config is unread', async () => {
+    await performBackup(true);
+
+    mockWebdavUnread = true;
+    mockWebdavUrl = null;
+    pruneStaleDestinationStamps();
+    expect(getDestinationLastBackup('webdav')).toBeNull();
+
+    mockWebdavUnread = false;
+    mockWebdavUrl = 'https://dav.example.org/files/rider';
+    expect(getDestinationLastBackup('webdav')).toBe(RUN_AT);
   });
 
   it('shows no stamp on a carrier that is no longer set up', async () => {
@@ -2485,7 +2530,8 @@ describe('autoBackupRidePacks', () => {
 
     it('sends no owed pack or manifest from a trigger while a pack restore is owed', async () => {
       alphaPut.mockImplementation(async (name: string) => {
-        if (name === '2025-02.pack') throw new BackupTransferError('Upload', 'transport', 'dropped');
+        if (name === '2025-02.pack')
+          throw new BackupTransferError('Upload', 'transport', 'dropped');
       });
       await performBackup(true);
       alphaPut.mockReset();
@@ -2612,6 +2658,17 @@ describe('autoBackupRidePacks', () => {
       });
 
       await expect(performBackup(true)).rejects.toThrow('keychain locked');
+
+      expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
+    });
+
+    it('records a device failure when the backup key cannot be read on an automatic trigger', async () => {
+      setBackupSealSource(async () => {
+        throw new Error('keystore cannot decrypt');
+      });
+
+      onSyncComplete();
+      await settle();
 
       expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
     });
@@ -2976,10 +3033,41 @@ describe('icloudBackupCarrier', () => {
       }
     });
 
-    it('holds no object write and no per-file delete', () => {
+    it('holds no object write', () => {
       const offered = icloudBackend as unknown as Record<string, unknown>;
-      expect(offered.deleteBackup).toBeUndefined();
       expect(offered.putObject).toBeUndefined();
+    });
+
+    it('deletes one record file by name', async () => {
+      seedEarlierArchives();
+
+      await icloudBackend.deleteBackup?.(OLDER);
+
+      expect(mockCloud.unlinks).toEqual([`/Veloq/${OLDER}`]);
+    });
+
+    it('deletes the older build snapshots that name this athlete, once, and keeps the rest', async () => {
+      const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+      const own = 'veloq-2026-03-01T06-30-00-000Z.veloqdb';
+      const other = 'veloq-2026-03-02T06-30-00-000Z.veloqdb';
+      const bare = 'veloq-2026-03-03T06-30-00-000Z.veloqdb';
+      mockCloud.dirs.add('/Veloq');
+      for (const [name, athleteId] of [
+        [own, 'i123'],
+        [other, 'i999'],
+      ] as const) {
+        mockCloud.files.set(`/Veloq/${name}`, new Uint8Array([1]));
+        mockCloud.files.set(
+          `/Veloq/${name}.meta.json`,
+          text({ id: name, timestamp: '2026-03-01T06:30:00.000Z', athleteId })
+        );
+      }
+      mockCloud.files.set(`/Veloq/${bare}`, new Uint8Array([1]));
+
+      await icloudBackend.removeOlderBuildCopies?.('i123');
+      await icloudBackend.removeOlderBuildCopies?.('i123');
+
+      expect(mockCloud.unlinks.sort()).toEqual([`/Veloq/${own}`, `/Veloq/${own}.meta.json`]);
     });
 
     it('lists and fetches the sealed pack objects an earlier build left beside the record', async () => {

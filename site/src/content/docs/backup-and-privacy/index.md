@@ -19,6 +19,7 @@ Nothing here needs an account with us. We do not hold your training. Where a bac
 - [In five minutes](in-five-minutes/): the Backup & restore screen, and the one thing it asks of you first.
 - [The recovery key](recovery-key/): what it is, where to keep it, and what happens without it.
 - [Moving to another phone](moving-phones/): getting your library back.
+- [If your phone is lost](if-your-phone-is-lost/): what to shut off, and in what order, when the phone is gone.
 - [Exporting your data](exporting/): a file you can keep, open on a computer, or hand to someone.
 - [Leaving home out](leaving-home-out/): keeping where you live out of a shared track.
 - [Deleting your data](deleting/): signing out, and wiping the library.

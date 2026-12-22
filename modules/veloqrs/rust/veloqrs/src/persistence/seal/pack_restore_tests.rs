@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use super::super::pack::{manifest_name, pack_name};
+use super::super::pack::{ManifestPack, manifest_name, pack_name};
 use super::super::ride_bytes::tests::{census_owed, engine, seed_imported_ride, seed_synced_ride};
 use super::super::tests::{Counter, cheap_sealing};
 use super::super::{Dek, Sealing, pack_run::run_pack_backup};
@@ -99,7 +99,8 @@ fn a_pack_stores_the_rides_a_library_lacks_and_a_second_run_stores_none() {
         PackImport {
             stored: 3,
             skipped: 0,
-            refused: 0
+            refused: 0,
+            shortfall: None,
         }
     );
     assert_eq!(count(&target, "activities"), 3);
@@ -111,7 +112,8 @@ fn a_pack_stores_the_rides_a_library_lacks_and_a_second_run_stores_none() {
         PackImport {
             stored: 0,
             skipped: 3,
-            refused: 0
+            refused: 0,
+            shortfall: None,
         }
     );
     assert_eq!(count(&target, "activities"), 3);
@@ -132,7 +134,8 @@ fn a_pack_holding_one_ride_the_library_has_stores_exactly_the_other() {
         PackImport {
             stored: 2,
             skipped: 1,
-            refused: 0
+            refused: 0,
+            shortfall: None,
         }
     );
     assert_eq!(count(&target, "activities"), 3);
@@ -169,6 +172,69 @@ fn a_pack_under_another_key_is_refused_and_writes_nothing() {
 
     assert!(import_pack(&target.db, &bytes, &other).is_err());
     assert_eq!(count(&target, "activities"), 0);
+}
+
+/// Scenario: a valid pack is stored into a library whose database cannot grow.
+///
+/// Expected behaviour: the pack fails as a storage failure of this phone, not
+/// as a count of refused rides, so the caller owes the month and tries again.
+#[test]
+fn a_pack_stored_into_a_database_that_cannot_grow_fails_as_storage_not_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    crate::persistence::originals::keep_fuller(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &(0..600_000u32)
+            .map(|n| (n.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect::<Vec<u8>>(),
+        1,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+    let pages: i64 = target
+        .db
+        .query_row("PRAGMA page_count", [], |r| r.get(0))
+        .unwrap();
+    target
+        .db
+        .execute_batch(&format!("PRAGMA max_page_count = {}", pages + 2))
+        .unwrap();
+    target
+        .db
+        .execute_batch("CREATE TABLE filler (b BLOB)")
+        .unwrap();
+    while target
+        .db
+        .execute("INSERT INTO filler VALUES (zeroblob(512))", [])
+        .is_ok()
+    {}
+    let failed = store_pack_until(&target.db, &bytes, &sealing.dek, &|| false);
+
+    assert!(
+        matches!(failed, Err(StoreFailure::Storage(_))),
+        "a full database must not read as refused rides: {failed:?}"
+    );
+}
+
+#[test]
+fn a_pack_under_another_key_fails_as_unreadable_not_as_storage() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+    let other = Dek::generate(&mut Counter(7)).unwrap();
+
+    assert!(matches!(
+        import_pack(&target.db, &bytes, &other),
+        Err(StoreFailure::Unreadable(_))
+    ));
 }
 
 /// Scenario: a files library whose original carries the athlete's FTP is
@@ -555,4 +621,220 @@ fn a_ride_is_gone_held_back_or_held_by_what_the_library_keeps_of_it() {
     assert_eq!(holds.gone, ["i102", "i999"]);
     assert_eq!(holds.held_back, ["i101", "src-file-aa"]);
     assert!(ride_holds(&library.db, &[]).unwrap().gone.is_empty());
+}
+
+/// The manifest a library's own sealing wrote, read back as the listing a
+/// restore checks each pack against.
+fn listing_of(dir: &Path, sealing: &Sealing) -> Manifest {
+    let bytes = std::fs::read(dir.join(manifest_name(&sealing.key_id))).unwrap();
+    read_manifest(&bytes, &sealing.dek).unwrap()
+}
+
+/// Scenario: the manifest lists a March pack of three rides, and the November
+/// pack of the same library is fetched under the name March holds.
+///
+/// Expected behaviour: the mismatch is reported with the listed and found
+/// counts, and the pack's authenticated rides are still stored.
+#[test]
+fn a_pack_fetched_under_another_months_name_is_stored_and_reported_short() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let keys = ["i100", "i101", "src-file-aa"].map(str::to_string).to_vec();
+    let march = "2023-03".parse().unwrap();
+    let listing = Manifest {
+        key_id: sealing.key_id,
+        packs: vec![ManifestPack::new(
+            &sealing.key_id,
+            march,
+            keys,
+            bytes.len() as u64,
+        )],
+        activity: None,
+    };
+    let name = pack_name(&sealing.key_id, march);
+    let target = engine();
+
+    let done = import_pack_until(
+        &target.db,
+        &bytes,
+        &sealing.dek,
+        Some(Listing {
+            manifest: &listing,
+            name: &name,
+        }),
+        &|| false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        done.shortfall,
+        Some(PackShortfall {
+            listed: 3,
+            found: 3
+        })
+    );
+    assert_eq!(done.stored, 3);
+    assert_eq!(count(&target, "activities"), 3);
+}
+
+/// Scenario: a second run of an older backup puts back the November pack of
+/// two rides where the manifest lists three.
+///
+/// Expected behaviour: the older pack is reported short with both counts and
+/// its two rides are stored, so the restore does not stop at it.
+#[test]
+fn an_older_pack_with_a_ride_fewer_than_listed_is_stored_and_reported_short() {
+    let listed_dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(listed_dir.path());
+    let listing = listing_of(listed_dir.path(), &sealing);
+
+    let older_dir = tempfile::tempdir().unwrap();
+    let older_source = engine();
+    seed_synced_ride(&older_source, "i100", SYNC_A);
+    seed_synced_ride(&older_source, "i101", SYNC_B);
+    run_pack_backup(
+        &older_source.db,
+        older_dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+    )
+    .unwrap();
+    let older = pack_bytes(older_dir.path(), &sealing, "2023-11");
+    let name = pack_name(&sealing.key_id, "2023-11".parse().unwrap());
+    let target = engine();
+
+    let done = import_pack_until(
+        &target.db,
+        &older,
+        &sealing.dek,
+        Some(Listing {
+            manifest: &listing,
+            name: &name,
+        }),
+        &|| false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        done.shortfall,
+        Some(PackShortfall {
+            listed: 3,
+            found: 2
+        })
+    );
+    assert_eq!(done.stored, 2);
+    assert_eq!(count(&target, "activities"), 2);
+}
+
+/// Scenario: the manifest does not name the pack's object at all, as when the
+/// manifest was written before the pack was.
+///
+/// Expected behaviour: nothing is listed for the pack, so the shortfall says
+/// zero listed against the rides found, and the rides are stored.
+#[test]
+fn a_pack_the_listing_does_not_name_is_reported_with_none_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let listing = Manifest {
+        key_id: sealing.key_id,
+        packs: Vec::new(),
+        activity: None,
+    };
+    let name = pack_name(&sealing.key_id, "2023-11".parse().unwrap());
+    let target = engine();
+
+    let done = import_pack_until(
+        &target.db,
+        &bytes,
+        &sealing.dek,
+        Some(Listing {
+            manifest: &listing,
+            name: &name,
+        }),
+        &|| false,
+    )
+    .unwrap();
+
+    assert_eq!(
+        done.shortfall,
+        Some(PackShortfall {
+            listed: 0,
+            found: 3
+        })
+    );
+    assert_eq!(done.stored, 3);
+}
+
+/// Scenario: a pack whose rides, length and name all match the manifest's
+/// listing of it.
+///
+/// Expected behaviour: no shortfall is reported.
+#[test]
+fn a_pack_matching_its_listing_reports_no_shortfall() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let listing = listing_of(dir.path(), &sealing);
+    let name = pack_name(&sealing.key_id, "2023-11".parse().unwrap());
+    let target = engine();
+
+    let done = import_pack_until(
+        &target.db,
+        &bytes,
+        &sealing.dek,
+        Some(Listing {
+            manifest: &listing,
+            name: &name,
+        }),
+        &|| false,
+    )
+    .unwrap();
+
+    assert_eq!(done.shortfall, None);
+    assert_eq!(done.stored, 3);
+}
+
+/// Scenario: a carrier holds this library's two packs and another library's
+/// pack, and no manifest.
+///
+/// Expected behaviour: the offer names this library's packs by the month in
+/// their names, newest first, with the lengths the carrier lists, and counts
+/// no rides, since the manifest is what gives them.
+#[test]
+fn packs_listed_without_their_manifest_are_offered_by_the_month_in_their_name() {
+    let key = [9u8; KEY_ID_LEN];
+    let listed = vec![
+        ListedObject {
+            name: pack_name(&key, "2023-10".parse().unwrap()),
+            bytes: 999.0,
+        },
+        ListedObject {
+            name: pack_name(&[1u8; KEY_ID_LEN], "2023-10".parse().unwrap()),
+            bytes: 999.0,
+        },
+        ListedObject {
+            name: pack_name(&[1u8; KEY_ID_LEN], "2023-11".parse().unwrap()),
+            bytes: 100.0,
+        },
+        ListedObject {
+            name: pack_name(&[1u8; KEY_ID_LEN], "2023-12".parse().unwrap()),
+            bytes: 50.0,
+        },
+        ListedObject {
+            name: manifest_name(&[1u8; KEY_ID_LEN]),
+            bytes: 7.0,
+        },
+    ];
+
+    let offer = pack_offer_from_listing(&listed, &[1u8; KEY_ID_LEN]);
+
+    let months: Vec<&str> = offer.packs.iter().map(|pack| pack.month.as_str()).collect();
+    assert_eq!(months, ["2023-12", "2023-11", "2023-10"]);
+    assert_eq!(offer.packs[0].bytes, 50.0);
+    assert_eq!(offer.rides, 0);
+    assert_eq!(offer.bytes, 1149.0);
+    assert!(offer.activity.is_none());
 }

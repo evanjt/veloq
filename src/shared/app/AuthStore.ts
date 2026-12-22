@@ -130,6 +130,18 @@ export function pushCredentialsToEngine(): void {
 }
 
 /**
+ * Takes the credential out of the sync service and leaves the store's own copy
+ * alone, so a session end can stop the engine starting work before the wipe
+ * while the push release still reads the credential from the store. With no
+ * credential the engine refuses every start. The engine also puts the
+ * backfill cap back; a failed wipe restored by `pushCredentialsToEngine` does
+ * not lift it again.
+ */
+export function dropEngineCredential(): void {
+  sync.clearSyncCredentials();
+}
+
+/**
  * Says once that another account's rides stayed when this one took the source.
  * A notice, not a question: nothing was deleted and nothing waits on the answer.
  */
@@ -625,6 +637,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   enterFilesMode: () => {
+    // A session holding an intervals.icu credential ends through the sign-out,
+    // which deletes it. Starting files mode over it would leave it in SecureStore.
+    const { authMethod } = get();
+    if (authMethod === 'oauth' || authMethod === 'apiKey') return;
     set({
       athleteId: null,
       isAuthenticated: true,
@@ -639,6 +655,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   exitFilesMode: async () => {
+    // A session holding an intervals.icu credential is signed out through
+    // clearCredentials, which deletes the credential and releases the push
+    // registration. Only a session with no credential reaches the files flag.
+    const { authMethod } = get();
+    if (authMethod === 'oauth' || authMethod === 'apiKey') {
+      await get().clearCredentials();
+      return;
+    }
     await holdOutgoingRecording();
     await forgetFilesSession();
     await mirrorLibraryCount();

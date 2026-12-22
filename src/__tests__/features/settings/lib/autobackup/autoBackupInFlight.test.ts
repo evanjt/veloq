@@ -25,6 +25,7 @@ import {
   stopBackupFolder,
 } from '@/features/settings/lib/autobackup/backends/folderBackend';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { NET_DEADLINE_MS } from '@/shared/net/fetchWithDeadline';
 import {
   getGoogleDriveAccount,
   forgetGoogleDrive,
@@ -342,6 +343,13 @@ jest.mock('expo-file-system', () =>
             const name = this.folderName;
             if (name !== null) mockFolder.files.delete(name);
             else mockFiles.delete(this.uri);
+          }
+          rename(newName: string): void {
+            const name = this.folderName;
+            if (name === null || !mockFolder.files.has(name)) return;
+            mockFolder.files.set(newName, mockFolder.files.get(name)!);
+            mockFolder.files.delete(name);
+            this.uri = `${TREE}/${encodeURIComponent(newName)}`;
           }
           async copy(destination: MockFile): Promise<void> {
             destination.write(await this.bytes());
@@ -1487,6 +1495,47 @@ describe('googleDriveBackupCarrier', () => {
       expect(mockDrive.requests).toContain(`GET /drive/v3/files/${[...mockDrive.files.keys()][0]}`);
       expect(getDestinationLastBackup('googleDrive')).not.toBeNull();
       expect(getBackupFailures()).toEqual({});
+    });
+
+    /**
+     * Scenario: a Drive listing answers its headers and then the body stops, on a train with
+     * the link gone. The backup run reads that listing after it uploads, in the retention step.
+     *
+     * Expected behaviour: the run settles inside the transfer ceiling, the listing is reported
+     * as a transport failure rather than left pending, and the next forced backup starts a run of
+     * its own rather than joining the stalled one.
+     */
+    it('settles a run whose listing stalls after its headers, and lets the next forced backup run', async () => {
+      const answer = global.fetch;
+      let stalled = true;
+      global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+        const at = new URL(url);
+        if (stalled && (init.method ?? 'GET') === 'GET' && at.pathname === '/drive/v3/files') {
+          return {
+            ok: true,
+            status: 200,
+            text: () => new Promise<string>(() => {}),
+            json: () => new Promise<unknown>(() => {}),
+          } as unknown as Response;
+        }
+        return answer(url, init);
+      }) as unknown as typeof fetch;
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        const first = performBackup(true);
+        await jest.advanceTimersByTimeAsync(NET_DEADLINE_MS.transfer);
+        await first;
+
+        stalled = false;
+        const second = performBackup(true);
+        await jest.advanceTimersByTimeAsync(0);
+        await second;
+
+        expect(mockDrive.requests.filter((r) => r === 'POST /drive/v3/files')).toHaveLength(2);
+      } finally {
+        jest.useRealTimers();
+        global.fetch = answer;
+      }
     });
 
     describe('sealed pack objects beside the record', () => {

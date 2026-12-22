@@ -730,6 +730,120 @@ pub fn not_activity_fit(file_type: u8) -> Vec<u8> {
     out
 }
 
+/// The serial number `personal_fit` writes in its file id and device info.
+pub const PERSONAL_FIT_SERIAL: u32 = 3_912_345_678;
+
+/// A short ride as a watch writes it, with the messages that describe the athlete and the
+/// watch: a user profile, zones, a serial number and an ANT sensor number beside the records.
+pub fn personal_fit() -> Vec<u8> {
+    fn define(data: &mut Vec<u8>, local: u8, global: u16, fields: &[(u8, u8, u8)]) {
+        data.extend([0x40 | local, 0, 0]);
+        data.extend(global.to_le_bytes());
+        data.push(fields.len() as u8);
+        for &(number, size, base) in fields {
+            data.extend([number, size, base]);
+        }
+    }
+    let mut data = Vec::new();
+    // file_id: type, manufacturer, product, serial_number
+    define(
+        &mut data,
+        0,
+        0,
+        &[(0, 1, 0x00), (1, 2, 0x84), (2, 2, 0x84), (3, 4, 0x8C)],
+    );
+    data.push(0x00);
+    data.extend([4]);
+    data.extend(1u16.to_le_bytes());
+    data.extend(3_000u16.to_le_bytes());
+    data.extend(PERSONAL_FIT_SERIAL.to_le_bytes());
+    // user_profile: weight, gender, age, resting_heart_rate
+    define(
+        &mut data,
+        1,
+        3,
+        &[(4, 1, 0x00), (1, 1, 0x00), (2, 1, 0x02), (8, 1, 0x02)],
+    );
+    data.extend([0x01, 1, 0, 41, 52]);
+    // zones_target: max_heart_rate, threshold_heart_rate, functional_threshold_power
+    define(&mut data, 2, 7, &[(1, 1, 0x02), (2, 1, 0x02), (3, 2, 0x84)]);
+    data.extend([0x02, 188, 171]);
+    data.extend(262u16.to_le_bytes());
+    // device_info: timestamp, serial_number, ant_device_number, manufacturer
+    define(
+        &mut data,
+        3,
+        23,
+        &[(253, 4, 0x86), (3, 4, 0x8C), (21, 2, 0x8B), (2, 2, 0x84)],
+    );
+    data.push(0x03);
+    data.extend(1_000_000_000u32.to_le_bytes());
+    data.extend(PERSONAL_FIT_SERIAL.to_le_bytes());
+    data.extend(48_211u16.to_le_bytes());
+    data.extend(1u16.to_le_bytes());
+    // record: timestamp, heart_rate, power
+    define(
+        &mut data,
+        4,
+        20,
+        &[(253, 4, 0x86), (3, 1, 0x02), (7, 2, 0x84)],
+    );
+    for second in 0..4u32 {
+        data.push(0x04);
+        data.extend((1_000_000_000 + second).to_le_bytes());
+        data.push(140 + second as u8);
+        data.extend((200 + second as u16).to_le_bytes());
+    }
+    // lap and session: timestamp, start_time, total_elapsed_time
+    for (local, global) in [(5u8, 19u16), (6, 18)] {
+        define(
+            &mut data,
+            local,
+            global,
+            &[(253, 4, 0x86), (2, 4, 0x86), (7, 4, 0x86)],
+        );
+        data.push(local);
+        data.extend(1_000_000_003u32.to_le_bytes());
+        data.extend(1_000_000_000u32.to_le_bytes());
+        data.extend(3_000u32.to_le_bytes());
+    }
+    let mut out = vec![14, 0x20];
+    out.extend_from_slice(&2132u16.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b".FIT");
+    let header_crc = fit_crc(&out);
+    out.extend_from_slice(&header_crc.to_le_bytes());
+    out.extend_from_slice(&data);
+    let crc = fit_crc(&out);
+    out.extend_from_slice(&crc.to_le_bytes());
+    out
+}
+
+/// A FIT file of one definition for global message `message` with `fields`
+/// one-byte fields numbered from 0, then `messages` data messages of zeros.
+pub fn wide_fit(message: u16, fields: u8, messages: usize) -> Vec<u8> {
+    let mut data = vec![0x40, 0, 0];
+    data.extend_from_slice(&message.to_le_bytes());
+    data.push(fields);
+    for number in 0..fields {
+        data.extend_from_slice(&[number, 1, 0x02]);
+    }
+    for _ in 0..messages {
+        data.push(0x00);
+        data.resize(data.len() + usize::from(fields), 0);
+    }
+    let mut out = vec![14, 0x20];
+    out.extend_from_slice(&2132u16.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b".FIT");
+    let header_crc = fit_crc(&out);
+    out.extend_from_slice(&header_crc.to_le_bytes());
+    out.extend_from_slice(&data);
+    let crc = fit_crc(&out);
+    out.extend_from_slice(&crc.to_le_bytes());
+    out
+}
+
 /// The FIT CRC-16 of `bytes`.
 fn fit_crc(bytes: &[u8]) -> u16 {
     const TABLE: [u16; 16] = [

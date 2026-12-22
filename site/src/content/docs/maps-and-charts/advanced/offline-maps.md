@@ -10,6 +10,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/basemap/store.rs#put_inner
   - says: The pinned base is the low zooms around the bounds of your own activities, fetched after a sync stores a track, and costs at most the ground budget.
     proof: modules/veloqrs/rust/veloqrs/src/basemap/preseed.rs#GROUND_BUDGET_BYTES
+  - says: The switch that keeps the base is on until turned off, and with it off, or with 3D terrain off for every activity type, a sync fetches no ground or height tiles.
+    proof: modules/veloqrs/rust/veloqrs/src/basemap/preseed.rs#allowed_passes
   - says: The two lowest zooms of the world are carried inside the app, outside the store, its limit and its eviction.
     proof: modules/veloqrs/rust/veloqrs/src/basemap/bundled.rs
   - says: The tile limit has a short list of choices and an installed value off the list is moved to the nearest choice at or below it.
@@ -38,6 +40,8 @@ The base is capped at {{fact maps.groundSeedMb}} MB. The two lowest zooms of the
 ## The limit
 
 **{{label settings.tileCacheLimit}}** is the most the store may hold. The choices are {{fact maps.tileBudgetChoicesMb}} MB, and the default is {{fact maps.tileBudgetDefaultMb}} MB. When the store is full, the tiles read longest ago go first and the pinned base goes last. A phone that carries a figure the list no longer offers is moved to the largest choice at or below it, and one holding a figure that was never a limit takes the default. The row shows how much of the limit is used.
+
+**{{label settings.tileCacheKeepAreas}}**, under the limit, decides whether a sync fetches the base at all. It is on by default. Turning it off stops new fetches of ground and height tiles. Tiles already kept stay until the limit evicts them. The height tiles also wait while 3D terrain is off for every activity type.
 
 ## What is not kept
 

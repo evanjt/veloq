@@ -2093,6 +2093,61 @@ pub struct FfiLinkCalendarFetched {
     pub newest: String,
 }
 
+/// What `calendar.weekAdd` is asked: the line to add at the end of its week.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekAddAsk {
+    pub draft: crate::persistence::week_plan::WeekPlanDraft,
+}
+
+/// What `calendar.weekEdit` is asked: the line and what it becomes.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekEditAsk {
+    pub id: String,
+    pub draft: crate::persistence::week_plan::WeekPlanDraft,
+}
+
+/// What `calendar.weekRemove` is asked: the line to take off its week.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekRemoveAsk {
+    pub id: String,
+}
+
+/// What `calendar.weekMove` is asked: the line, how many days to move it, and
+/// whether the dated lines after it move too.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekMoveAsk {
+    pub id: String,
+    /// Unit: count.
+    pub days: i32,
+    #[serde(default)]
+    pub with_later: bool,
+}
+
+/// What `calendar.weekFillPreview` is asked: the week to fill and the week
+/// the lines come from, each any day of it.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekFillPreviewAsk {
+    /// Unit: iso_date.
+    pub week: String,
+    /// Unit: iso_date.
+    pub from_week: String,
+}
+
+/// What `calendar.weekFillAccept` is asked: the week and the lines a preview
+/// offered, as many of them as the athlete keeps.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkWeekFillAcceptAsk {
+    /// Unit: iso_date.
+    pub week: String,
+    pub drafts: Vec<crate::persistence::week_plan::WeekPlanDraft>,
+}
+
 /// What `insights.workoutSections` is asked: the sport and how many sections
 /// the list holds at most.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -2468,10 +2523,10 @@ pub(super) enum Run {
     /// A write that never touches the library's rows: it works on the spool
     /// of a collection on its way in, for the browser that made it, and so
     /// runs without the engine lock.
-    Spool(fn(&str, Value) -> Result<Value, String>),
+    Spool(fn(&str, Value) -> Result<Value, String>, Logging),
     /// A spool method whose answer is bytes, not JSON, and goes back as raw
     /// frames.
-    SpoolRaw(fn(&str, Value) -> Result<Vec<u8>, String>),
+    SpoolRaw(fn(&str, Value) -> Result<Vec<u8>, String>, Logging),
     /// A request that changes the link itself, for the browser that made it:
     /// answered at once on its own connection, whether or not the app is in
     /// front, and not a write to the library.
@@ -2482,7 +2537,59 @@ pub(super) enum Run {
     Phone {
         kind: crate::remote::phone_ask::Kind,
         writes: bool,
+        logging: Logging,
     },
+}
+
+/// What a spool or phone method leaves in the device's change list when it
+/// succeeds. Every such row says one or the other, so a new method cannot be
+/// added without a decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Logging {
+    /// One line naming what changed.
+    Line {
+        target: LogTarget,
+        summary: &'static str,
+    },
+    /// Nothing is logged, for the stated reason.
+    NotLogged(&'static str),
+}
+
+/// What a logged line names as its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LogTarget {
+    /// The whole library.
+    Library,
+    /// The text of one of the ask's parameters.
+    Param(&'static str),
+}
+
+impl Logging {
+    /// The target and summary of the line a successful call logs, none when
+    /// the method is not logged.
+    pub(super) fn line(self, ask: &Value) -> Option<(String, &'static str)> {
+        match self {
+            Self::Line { target, summary } => Some((
+                match target {
+                    LogTarget::Library => "library".to_owned(),
+                    LogTarget::Param(name) => ask[name].to_string(),
+                },
+                summary,
+            )),
+            Self::NotLogged(_) => None,
+        }
+    }
+}
+
+impl Run {
+    /// How a spool or phone method is logged, none for any other kind.
+    pub(super) fn logging(self) -> Option<Logging> {
+        match self {
+            Run::Spool(_, logging) | Run::SpoolRaw(_, logging) => Some(logging),
+            Run::Phone { logging, .. } => Some(logging),
+            _ => None,
+        }
+    }
 }
 
 /// The `moved` of a write that stored nothing, which is neither logged nor announced.
@@ -2640,7 +2747,7 @@ impl Method {
     /// Whether the write channel, not the read channel, answers this method.
     pub fn is_write(&self) -> bool {
         match self.run {
-            Run::Write(_) | Run::Spool(_) | Run::SpoolRaw(_) | Run::Link(_) => true,
+            Run::Write(_) | Run::Spool(..) | Run::SpoolRaw(..) | Run::Link(_) => true,
             Run::Phone { writes, .. } => writes,
             Run::Read(_) | Run::ReadAs(..) => false,
         }

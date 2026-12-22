@@ -16,7 +16,7 @@ import {
   type PlatformKeyOpener,
   type RecoveryKeyOpener,
 } from '../platformKey';
-import { deviceOwedLedger, type OwedPackLedger } from './owedPackLedger';
+import { deviceOwedLedger, type OwedPackLedger, type OwedParts } from './owedPackLedger';
 import {
   findPackOffer,
   runPackRestore,
@@ -27,6 +27,7 @@ import {
   type StagedFiles,
 } from './packRestore';
 import type { BackupBackend } from '../autobackup/backends/types';
+import { toHex } from '@/shared/format/hex';
 import { plainPath } from '@/shared/native/plainPath';
 import { queryClient } from '@/shared/query/QueryProvider';
 
@@ -41,6 +42,19 @@ type RecordCarrier = PackCarrier & Pick<BackupBackend, 'download'>;
 const deviceOpener: PlatformKeyOpener = {
   open: (keyId, openers) => deviceKey.openSealedBackup(keyId, openers),
 };
+
+/** The recovery keys already held, which never ask: an owed resume runs without a tap. */
+const heldKeysOnly: RecoveryKeyOpener = {
+  openWithRecoveryKey: (keyId, open) => backupKey.openWithHeldRecoveryKey(keyId, open),
+};
+
+/** Whether this phone's own key or a held recovery key opens the key id. */
+async function holdsAnyKey(keyId: string): Promise<boolean> {
+  return (
+    (await deviceKey.readPlatformKey(keyId)) !== undefined ||
+    (await backupKey.holdsRecoveryKey(keyId))
+  );
+}
 
 /** An offer the athlete has yet to answer, with the key it opens under. */
 export interface PendingPackOffer {
@@ -72,8 +86,8 @@ async function sealOfRecord(
 
 /**
  * The offer the carrier makes for the sealed record at `recordPath`, or null when the record is
- * plain or the carrier holds no manifest. A key that is not opened, or a carrier that cannot be
- * reached, leaves the offer owed.
+ * plain or the carrier holds no pack or manifest. A key that is not opened, or a carrier that
+ * cannot be reached, leaves the offer owed.
  */
 export async function offerRestoredPacks(args: {
   engine: PackOfferEngine;
@@ -101,6 +115,11 @@ export async function offerRestoredPacks(args: {
     // empty-on-error: the key or the carrier did not answer, and the offer is owed until both do.
     return null;
   }
+}
+
+/** The ledger's key id field for a seal. */
+function keyIdOf(seal: FfiSeal): { keyId: string } | Record<string, never> {
+  return seal.keyId ? { keyId: toHex(seal.keyId) } : {};
 }
 
 type PackRestoreProgressListener = (progress: PackRestoreProgress) => void;
@@ -168,7 +187,15 @@ async function runAcceptedOffer(args: {
       return true;
     }
   };
-  owed.write({ carrierId: carrier.id, entryId, consented: true });
+  // A run taken up again keeps what the last one left owed until this one says otherwise.
+  const kept = previous?.consented && previous.parts ? { parts: previous.parts } : {};
+  owed.write({
+    carrierId: carrier.id,
+    entryId,
+    consented: true,
+    ...kept,
+    ...keyIdOf(pending.seal),
+  });
   let summary: PackRestoreSummary;
   try {
     summary = await runPackRestore(engine, carrier, pending.seal, pending.offer, {
@@ -186,10 +213,36 @@ async function runAcceptedOffer(args: {
     summary.owedMonths.length > 0 || summary.activity === 'owed' || summary.wellness === 'owed';
   // The wipe forgot the destination and the owed offer with it, so a run that outlived its library
   // writes neither back.
-  if (!owes && !libraryMoved()) owed.write(null);
+  if (!libraryMoved()) {
+    owed.write(
+      owes
+        ? {
+            carrierId: carrier.id,
+            entryId,
+            consented: true,
+            parts: { months: summary.owedMonths, activity: summary.activity === 'owed' },
+            ...keyIdOf(pending.seal),
+          }
+        : null
+    );
+  }
   // The packs stored rides after the record settled, so every read taken before them is stale.
   await queryClient.invalidateQueries();
   return summary;
+}
+
+/** The offer cut down to the parts the ledger names. */
+function narrowedTo(offer: PackOffer, parts: OwedParts | undefined): PackOffer {
+  if (!parts) return offer;
+  const packs = offer.packs.filter((pack) => parts.months.includes(pack.month));
+  const { activity, ...rest } = offer;
+  return {
+    ...rest,
+    packs,
+    rides: packs.reduce((total, pack) => total + pack.rides, 0),
+    bytes: packs.reduce((total, pack) => total + pack.bytes, 0),
+    ...(activity && parts.activity ? { activity } : {}),
+  };
 }
 
 /** The offer cut down to what a run left owed: the months not reached, and the activity object. */
@@ -223,7 +276,10 @@ export async function resumeOwedPackOffer(args: {
   carriers: RecordCarrier[];
   files?: StagedFiles;
   platformKey?: PlatformKeyOpener;
+  /** Defaults to the keys already held, never asking. */
   recoveryKey?: RecoveryKeyOpener;
+  /** Whether a key that opens this key id is held, checked before the record is downloaded. */
+  holdsKey?: (keyId: string) => Promise<boolean>;
   owed?: OwedPackLedger;
   /** A local uri the record is downloaded to. */
   restoreCopy: (name: string) => Promise<string>;
@@ -233,6 +289,8 @@ export async function resumeOwedPackOffer(args: {
   const waiting = owed.read();
   const carrier = waiting && carriers.find((c) => c.id === waiting.carrierId);
   if (!waiting || !carrier) return null;
+  // A record whose key is known and not held would only be downloaded to be refused.
+  if (waiting.keyId && !(await (args.holdsKey ?? holdsAnyKey)(waiting.keyId))) return null;
   const uri = await args.restoreCopy(`pack-owed-${Date.now()}`);
   try {
     await carrier.download(waiting.entryId, uri);
@@ -240,14 +298,14 @@ export async function resumeOwedPackOffer(args: {
       engine,
       plainPath(uri),
       args.platformKey ?? deviceOpener,
-      args.recoveryKey ?? backupKey
+      args.recoveryKey ?? heldKeysOnly
     );
     const offer = seal ? await findPackOffer(engine, carrier, seal, files) : null;
     if (!seal || !offer) {
       owed.write(null);
       return null;
     }
-    const pending = { seal, offer };
+    const pending = { seal, offer: narrowedTo(offer, waiting.parts) };
     if (!waiting.consented) return { kind: 'offer', carrier, entryId: waiting.entryId, pending };
     const summary = await acceptPackOffer({
       engine,
@@ -263,7 +321,7 @@ export async function resumeOwedPackOffer(args: {
         kind: 'offer',
         carrier,
         entryId: waiting.entryId,
-        pending: { seal, offer: owedPart(offer, summary) },
+        pending: { seal, offer: owedPart(pending.offer, summary) },
       };
     }
     return { kind: 'summary', summary };

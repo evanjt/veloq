@@ -365,6 +365,12 @@ pub(super) fn delete_activity_keyed_rows(
         db.prepare_cached(&sql)?.execute(params![id])?;
     }
     super::super::exercise_usage::attach(db, id, &exercises)?;
+    // The athlete's week plan keeps its lines when an activity goes, and only
+    // stops naming it. A removal that keeps the athlete's rows keeps the join
+    // too, for the sync that stores the activity again.
+    if keep == KeepAthleteRows::No {
+        super::super::week_plan::forget_activity(db, id)?;
+    }
     // A critical speed snapshot is the library's reading, so a removed activity
     // leaves it and only stops being named as the one that moved it.
     db.prepare_cached("UPDATE pace_history SET activity_id = NULL WHERE activity_id = ?1")?
@@ -868,6 +874,7 @@ impl PersistentEngine {
              DELETE FROM route_numbers;
              DELETE FROM heatmap_hidden_activities;
              DELETE FROM saved_views;
+             DELETE FROM week_plan_lines;
              DELETE FROM library_sources;
              DELETE FROM athlete_thresholds;
              DELETE FROM profile_values;
@@ -950,6 +957,7 @@ impl PersistentEngine {
              DELETE FROM retired_ground_pairs;
              DELETE FROM route_group_sizes;
              DELETE FROM linked_devices;
+             DELETE FROM removed_links;
              DELETE FROM linked_watches;
              DELETE FROM linked_refusals;
              DELETE FROM import_entries;
@@ -1017,6 +1025,16 @@ impl PersistentEngine {
             crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,
             crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
             crate::net::sync::WELLNESS_ANSWERED_KEY,
+            // A pause the previous athlete chose would start the next
+            // library's downloads held, and only a yes lifts it.
+            crate::net::stream_backfill::STREAM_HOLD_KEY,
+            crate::net::original_backfill::ORIGINALS_HOLD_KEY,
+            // The connector order and the exclusive choice decide where the
+            // next athlete's wellness and thresholds come from.
+            super::super::wellness_order::ORDER_KEY,
+            super::super::wellness_order::EXCLUSIVE_KEY,
+            super::super::kept_ids::KEPT_IDS_KEY,
+            super::super::settings_keys::EXPORT_HOME_CHOSEN,
         ];
         let mut stmt = tx.prepare("DELETE FROM settings WHERE key = ?")?;
         for key in library_keys {
@@ -1036,6 +1054,7 @@ impl PersistentEngine {
             super::super::settings_keys::CURVE_DEPARTED_PREFIX,
             super::super::settings_keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX,
             crate::net::garmin_swap::CHECK_KEY_PREFIX,
+            super::coverage::ACTIVITY_WINDOW_KEY_PREFIX,
         ] {
             tx.execute(
                 "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",

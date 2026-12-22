@@ -802,6 +802,28 @@ fn a_ride_written_again_with_the_same_start_is_one_row() {
     assert_eq!(keys(install).len(), 2);
 }
 
+/// Scenario: a ride is shared as a FIT file, which has no serial number or creation time, and
+/// the athlete imports it into the library that holds the original.
+///
+/// Expected behaviour: the shared file is already in the library and stores no second row.
+#[test]
+fn a_shared_fit_imported_again_is_the_ride_already_held() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_shared_fit.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let original = device_ride(0, 3_912_345_678, 1_773_470_000);
+    let shared = veloq_import::fit_raw::without_personal_data(&original).expect("a whole file");
+    write(files.path(), "a-original.fit", &original);
+    write(files.path(), "b-shared.fit", &shared);
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    assert_eq!(progress.already_stored, 1);
+    assert_eq!(keys(install).len(), 1);
+}
+
 /// Scenario: a head unit's own file and a copy of it that was started
 /// differently (a trimmed start) share the device's serial number and creation
 /// time.
@@ -2060,6 +2082,7 @@ fn lifting_session() -> Vec<u8> {
         weight_kg,
         start_offset_secs: start,
         duration_secs,
+        side: None,
     };
     StrengthSession {
         start_unix: 1_773_471_600,

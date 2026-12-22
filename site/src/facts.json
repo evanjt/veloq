@@ -485,7 +485,7 @@
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 189,
+    "value": 195,
     "from": "web/connect/methods.json",
     "symbol": "methods"
   },

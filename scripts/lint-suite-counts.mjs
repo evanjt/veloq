@@ -11,8 +11,8 @@
 // Each ceiling is today's value. A count over its ceiling fails naming both, and a count under it
 // prints the number to lower the ceiling to, in the change that cut it.
 //
-// The guard and core Rust test counts are not held: the suite budget in config/suite-budget.json
-// judges their cost as time.
+// The guard and core Rust test counts are not held: the lane table prints their cost as time, and
+// no wall time is judged.
 //
 // Usage: node scripts/lint-suite-counts.mjs [--root DIR] [--jest-files FILE]
 // `--jest-files` names a file of one test path per

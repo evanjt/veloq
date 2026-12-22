@@ -13,8 +13,16 @@
 edition = "2024"
 rust-version = "1.93"
 name = "sevenz-rust2"
-version = "0.24.0"
+version = "0.28.0"
 build = false
+include = [
+    "Cargo.lock",
+    "Cargo.toml",
+    "src/**/*.rs",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+]
 autolib = false
 autobins = false
 autoexamples = false
@@ -113,7 +121,7 @@ version = "0.14"
 optional = true
 
 [dependencies.lzma-rust2]
-version = "0.22"
+version = "0.26"
 features = [
     "std",
     "optimization",
@@ -125,7 +133,7 @@ version = "0.15"
 optional = true
 
 [dependencies.ppmd-rust]
-version = "1"
+version = "1.6"
 optional = true
 
 [dependencies.veloq-link]

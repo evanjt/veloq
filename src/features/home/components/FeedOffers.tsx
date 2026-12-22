@@ -10,6 +10,7 @@ import React from 'react';
 
 import {
   GarminOfferCard,
+  HeldKeyCard,
   NotificationsCard,
   RestoreOfferCard,
   RestoredPacksCard,
@@ -30,6 +31,7 @@ export function FeedOffers() {
 
   return (
     <>
+      <HeldKeyCard />
       {/* What a restore found is not an ask. The restore offer draws it while it holds the slot. */}
       {ask === 'restore' ? <RestoreOfferCard /> : <RestoredPacksCard />}
       {ask === 'sectionsChanged' ? <SectionsChangedCard /> : null}

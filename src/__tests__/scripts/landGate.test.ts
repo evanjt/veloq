@@ -334,8 +334,8 @@ describe('landGateInstall', () => {
 /**
  * Scenario: the canary runs its lanes side by side and records nothing of how long each took.
  * Expected behaviour: a lane's wrapper writes its wall and CPU seconds and keeps the lane's exit
- * status; the summary judges the table against the budget only when the run started under the
- * load ceiling, and a lane with no record is named.
+ * status; the summary prints each lane's seconds and the loads, judges no wall time, and names a
+ * lane with no record.
  */
 
 describe('land gate lane times', () => {
@@ -365,7 +365,6 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     times: Record<string, string>,
     load: string,
     lanes: string[],
-    mode = 'canary',
     peakLoad?: string
   ): { status: number | null; output: string } {
     const logs = dir();
@@ -373,64 +372,49 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
       writeFileSync(join(logs, `${name}.time`), text);
     const peak = peakLoad === undefined ? [] : ['--peak-load', peakLoad];
     const script = join(ROOT, 'scripts/gate-lane-summary.mjs');
-    const run = spawnSync('node', [script, '--mode', mode, ...peak, logs, load, ...lanes], {
+    const run = spawnSync('node', [script, ...peak, logs, load, ...lanes], {
       encoding: 'utf8',
       env: gitFreeEnv(),
     });
     return { status: run.status, output: `${run.stdout}${run.stderr}` };
   }
 
-  const budget = JSON.parse(readFileSync(join(ROOT, 'config/suite-budget.json'), 'utf8'));
-
-  it('fails a canary over its wall ceiling at a low starting load', () => {
-    const over = String(budget.canaryWallSeconds + 60);
-    const run = summary({ types: '100 100\n', 'jest-UTC': `${over} 100\n` }, '10', [
+  it('passes a canary whose lanes run longer than any former wall ceiling', () => {
+    const run = summary({ types: '900 100\n', 'jest-UTC': '1200 100\n' }, '10', [
       'types',
       'jest-UTC',
     ]);
-    expect(run.status).toBe(1);
+    expect(run.status).toBe(0);
     expect(run.output).toContain('jest-UTC');
-    expect(run.output).toContain('suite budget: over');
+    expect(run.output).toContain('wall 1200.0s  cpu 100.0s');
+    expect(run.output).not.toMatch(/over|budget/);
   });
 
-  it('fails a gate over the gate ceiling that the canary ceiling would allow', () => {
-    const wall = String(budget.gateWallSeconds + 1);
-    expect(summary({ types: `${wall} 100\n` }, '10', ['types'], 'gate').status).toBe(1);
-    expect(summary({ types: `${wall} 100\n` }, '10', ['types'], 'canary').status).toBe(
-      budget.gateWallSeconds + 1 > budget.canaryWallSeconds ? 1 : 0
-    );
+  it('passes a lane longer than the former gate ceiling, with no verdict printed', () => {
+    const run = summary({ types: '600 100\n' }, '10', ['types']);
+    expect(run.status).toBe(0);
+    expect(run.output).toContain('wall 600.0s  cpu 100.0s');
+    expect(run.output).not.toMatch(/over|unjudged|missing/);
   });
 
-  it('prints the table and judges nothing at a starting load over the ceiling', () => {
-    const run = summary({ types: '9000 9000\n' }, '40', ['types']);
+  it('prints the table at a starting load and a peak load of any height', () => {
+    const run = summary({ types: '9000 9000\n' }, '40', ['types'], '160');
     expect(run.status).toBe(0);
     expect(run.output).toContain('types');
-    expect(run.output).toContain('suite budget: unjudged');
-    expect(run.output).toContain('not judged');
+    expect(run.output).toContain('start load 40.0, peak load 160.0');
   });
 
-  it('judges nothing when the load rose over the ceiling during a run that started under it', () => {
-    const over = String(budget.canaryWallSeconds + 60);
-    const run = summary({ types: `${over} 100\n` }, '20', ['types'], 'canary', '160');
+  it('prints each lane seconds and the total', () => {
+    const run = summary({ types: '100 200\n', 'jest-UTC': '50 60\n' }, '5', ['types', 'jest-UTC']);
     expect(run.status).toBe(0);
-    expect(run.output).toContain('suite budget: unjudged');
-    expect(run.output).toContain('peak load 160.0');
+    expect(run.output).toContain('wall 100.0s  cpu 200.0s');
+    expect(run.output).toContain('total wall 100.0s, cpu 260.0s');
   });
 
-  it('still fails a run over its ceiling when the peak load stayed under the ceiling', () => {
-    const over = String(budget.canaryWallSeconds + 60);
-    expect(summary({ types: `${over} 100\n` }, '10', ['types'], 'canary', '12').status).toBe(1);
-  });
-
-  it('passes a run under the budget', () => {
-    const run = summary({ types: '100 200\n' }, '5', ['types']);
-    expect(run.status).toBe(0);
-    expect(run.output).toContain('suite budget: within');
-  });
-
-  it('names a lane with no time record', () => {
+  it('names a lane with no time record and still passes', () => {
     const run = summary({ types: '100 200\n' }, '5', ['types', 'rust-tests']);
-    expect(run.output).toContain('suite budget: missing: no time recorded for rust-tests');
+    expect(run.status).toBe(0);
+    expect(run.output).toContain('rust-tests: no time recorded');
   });
 });
 

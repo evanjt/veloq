@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next';
 import { FfiBackupScope, type FfiBackupScreenData } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { textStyle } from '@/shared/ui';
+import { ProgressRow, textStyle } from '@/shared/ui';
 import { formatFullDate } from '@/shared/format/format';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { OWED_NOTICE_AFTER_MS } from '@/features/settings/lib/autobackup/backends/errors';
@@ -16,10 +16,12 @@ export type BackupStatus = Pick<
   FfiBackupScreenData,
   | 'lastBackupAt'
   | 'destinations'
-  | 'sealed'
+  | 'recordSealed'
   | 'ridesTotal'
   | 'ridesBackedUp'
   | 'monthsPending'
+  | 'monthsTotal'
+  | 'resealing'
   | 'wellnessUnprotected'
   | 'scopes'
 >;
@@ -58,14 +60,10 @@ function behindDestinations(destinations: Destination[], now: number): Destinati
  * and the places that hold it, whether it is encrypted and how many rides the
  * destination holds. A place behind the newest copy is named on a line of its
  * own with the date it last answered. The record's own stamp decides that a
- * backup happened; rides still on their way show only while a run is going, as
- * a count beside it.
+ * backup happened; the months still on their way are a progress row of their
+ * own, `monthsProgress`.
  */
-function backupStatusText(
-  t: TFunction,
-  status: BackupStatus | undefined,
-  running: boolean
-): string | null {
+function backupStatusText(t: TFunction, status: BackupStatus | undefined): string | null {
   if (!status) return null;
   if (status.lastBackupAt === undefined) {
     return t('backup.lastBackupNever');
@@ -81,16 +79,34 @@ function backupStatusText(
       ? t('backup.statusBackedUp', { date, destinations: holders })
       : t('backup.lastBackup', { date }),
   ];
-  if (status.sealed) parts.push(t('backup.statusEncrypted'));
+  if (status.recordSealed) parts.push(t('backup.statusEncrypted'));
   // Rides are held only while the backup carries activity data.
   if (status.ridesBackedUp > 0 && status.scopes.includes(FfiBackupScope.Activity))
     parts.push(t('backup.statusRides', { count: status.ridesBackedUp }));
-  if (running && status.monthsPending > 0) {
-    parts.push(
-      t('backup.statusUploading', { done: status.ridesBackedUp, total: status.ridesTotal })
-    );
-  }
   return parts.join(', ');
+}
+
+/**
+ * The months every destination holds of the library's total, while some are
+ * still owed: after a key change, the months sealed again under the new key.
+ * Shown whether or not a run is going, since months move over several runs.
+ * Before the first backup nothing is owed until a run starts.
+ */
+function monthsProgress(
+  t: TFunction,
+  status: BackupStatus | undefined,
+  running: boolean
+): { label: string; done: number; total: number; counts: string } | null {
+  if (!status || status.monthsPending <= 0 || status.monthsTotal <= 0) return null;
+  if (status.lastBackupAt === undefined && !running) return null;
+  const total = status.monthsTotal;
+  const done = Math.max(0, total - status.monthsPending);
+  return {
+    label: status.resealing ? t('backup.statusResealing') : t('backup.statusMonthsOwed'),
+    done,
+    total,
+    counts: t('backup.statusMonthsSent', { done, total }),
+  };
 }
 
 const WELLNESS_SOURCE_NAMES: Record<string, string> = {
@@ -128,10 +144,11 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
   const { isDark } = useTheme();
   // Each place's age is read when the line mounts, so the line is not re-dated while it stays on screen.
   const [mountedAt] = useState(() => Date.now());
-  const text = backupStatusText(t, status, running);
+  const text = backupStatusText(t, status);
   if (text === null) return null;
   const behind = behindDestinations(status?.destinations ?? [], mountedAt);
   const wellness = wellnessUnprotectedText(t, status);
+  const months = monthsProgress(t, status, running);
   const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   return (
     <>
@@ -154,6 +171,18 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
         <Text testID={testID ? `${testID}-wellness` : undefined} style={style}>
           {wellness}
         </Text>
+      )}
+      {months !== null && (
+        <ProgressRow
+          label={months.label}
+          done={months.done}
+          total={months.total}
+          counts={months.counts}
+          labelStyle={textStyle('body', 'primary', isDark)}
+          labelTestID={testID ? `${testID}-months-label` : undefined}
+          countsTestID={testID ? `${testID}-months-counts` : undefined}
+          barTestID={testID ? `${testID}-months-bar` : undefined}
+        />
       )}
     </>
   );

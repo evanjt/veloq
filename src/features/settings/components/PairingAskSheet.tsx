@@ -33,7 +33,7 @@ function grantedRights(ask: FfiPairingAsk, off: ReadonlySet<NarrowableRight>): s
 }
 
 /** The athlete's answer to a pairing ask, with the rights an accept grants. */
-export type PairingAnswer = { accept: true; granted: string[] } | { accept: false };
+export type PairingAnswer = { accept: true; granted: string[]; once: boolean } | { accept: false };
 
 /** The ask the engine reports, with the code the athlete typed when one was typed. */
 export type PairingAsk = FfiPairingAsk & { code?: string };
@@ -57,6 +57,7 @@ export function PairingAskSheet({
   const palette = isDark ? darkColors : colors;
   const muted = [styles.detail, { color: palette.textSecondary }];
   const [off, setOff] = useState<ReadonlySet<NarrowableRight>>(STARTS_OFF);
+  const [once, setOnce] = useState(false);
   const computer = ask.kind === 'computer';
 
   const allow = (right: NarrowableRight, on: boolean) =>
@@ -86,6 +87,9 @@ export function PairingAskSheet({
         <Text style={[styles.text, { color: palette.textPrimary }]}>
           {t('remoteLink.scopeRead')}
         </Text>
+        <Text style={[styles.text, { color: palette.textPrimary }]}>
+          {t('remoteLink.scopeHealth')}
+        </Text>
         {NARROWABLE_RIGHTS.filter((right) => ask.scope.includes(right)).map((right) => (
           <SwitchRow
             key={right}
@@ -97,6 +101,16 @@ export function PairingAskSheet({
             testID={`pairing-allow-${right}`}
           />
         ))}
+        {ask.onceAble ? (
+          <SwitchRow
+            title={t('remoteLink.onceTitle')}
+            description={t('remoteLink.onceDetail')}
+            value={once}
+            onValueChange={setOnce}
+            inset="none"
+            testID="pairing-allow-once"
+          />
+        ) : null}
         {ask.renews ? (
           <Text style={muted} testID="pairing-ask-renews">
             {t(computer ? 'remoteLink.renewMessageComputer' : 'remoteLink.renewMessage', {
@@ -114,7 +128,9 @@ export function PairingAskSheet({
         ) : null}
         <Button
           label={t('remoteLink.confirm')}
-          onPress={() => onAnswer({ accept: true, granted: grantedRights(ask, off) })}
+          onPress={() =>
+            onAnswer({ accept: true, granted: grantedRights(ask, off), once: ask.onceAble && once })
+          }
           testID="pairing-ask-link"
         />
         <Button

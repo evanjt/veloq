@@ -23,6 +23,7 @@ import type { RecordingBackup } from '@/types';
 import {
   FfiAbsoluteUnits,
   FfiPlanLineKind,
+  FfiPlanOwner,
   FfiPlannedCategory,
   FfiTargetMetric,
   type FfiPlanLine,
@@ -356,6 +357,8 @@ describe('planFollowRideRun', () => {
   describe('followablePlan', () => {
     const event = (lines: FfiPlanLine[]): FfiPlannedEvent => ({
       id: 7,
+      owner: FfiPlanOwner.Source,
+      key: '7',
       name: 'Track session',
       day: '2026-01-02',
       sport: 'Run',
@@ -506,6 +509,8 @@ describe('strengthFollow', () => {
     const line = (text: string): FfiPlanLine => ({ kind: FfiPlanLineKind.Work, text, targets: [] });
     const event = (id: number, lines: FfiPlanLine[]): FfiPlannedEvent => ({
       id,
+      owner: FfiPlanOwner.Source,
+      key: String(id),
       name: 'Legs',
       day: '2026-01-02',
       sport: 'WeightTraining',

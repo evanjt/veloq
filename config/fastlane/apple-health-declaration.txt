@@ -13,8 +13,9 @@ the iPhone and shows them there. Rows read from Apple Health are never placed in
 iCloud: the device backup leaves out the library database, and the backup in
 iCloud Drive holds only names, sections and settings. When the athlete turns on a
 backup to a folder or a WebDAV server and accepts the notice shown before it
-starts, sealed copies of those rows go to that storage, readable only with the
-backup key. Nothing goes to intervals.icu or to the developer's server.
+starts, sealed copies of those rows go to that storage, readable only with the backup key. A browser or computer the athlete links
+receives these values directly from the iPhone, end to end, and an export the athlete
+starts carries these workouts. Nothing goes to intervals.icu or to the developer's server.
 
 ## Policy
 
@@ -48,8 +49,9 @@ so the build states no update purpose, and it requests no clinical records.
 Rows read from Apple Health are kept on the device and are never placed in iCloud.
 When the athlete turns on a backup to a folder or a WebDAV server and accepts the
 notice shown before it starts, sealed copies of those rows go to that storage,
-readable only with the athlete's backup key. Nothing goes to intervals.icu or to
-the developer's server.
+readable only with the athlete's backup key. A browser or computer the athlete links
+receives these values directly from the iPhone, end to end, and an export the athlete
+starts carries these workouts. Nothing goes to intervals.icu or to the developer's server.
 
 To reach the read, open Settings, Account, Sources, Add a source, choose Apple
 Health and allow the Health sheet. The sheet asks for each type the source reads.

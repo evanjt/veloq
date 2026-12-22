@@ -21,6 +21,13 @@ pub const PAIRING_TTL_SECS: i64 = 120;
 /// renews it, and a link not renewed within this time lapses and is removed.
 pub const LINK_TTL_SECS: i64 = 30 * 86_400;
 
+/// The longest a link made for one sitting lasts from its pairing: four hours.
+pub const ONCE_LIFETIME_SECS: i64 = 4 * 3600;
+
+/// How long a link made for one sitting outlives its connection closing: five
+/// minutes, so a dropped network does not end it.
+pub const ONCE_GRACE_SECS: i64 = 300;
+
 /// The oldest renewal a link may hold at `now` and still be linked: a link
 /// renewed before this lapsed, one renewed at it or after has not. The one
 /// place the lifetime is applied, so a stored comparison and [`lapsed`] agree.
@@ -113,15 +120,40 @@ pub fn normalised_code(typed: &str) -> Option<String> {
     (code.len() == CODE_CHARS && code.bytes().all(|b| CODE_ALPHABET.contains(&b))).then_some(code)
 }
 
-/// The room a code names: an HMAC of the code under a fixed label, so the
-/// script and the phone meet without either holding a QR payload.
+/// Argon2id memory cost, in KiB, of the key a code is stretched into.
+const CODE_KDF_KIB: u32 = 32 * 1024;
+/// Argon2id passes over that memory.
+const CODE_KDF_PASSES: u32 = 3;
+/// Argon2id lanes.
+const CODE_KDF_LANES: u32 = 1;
+/// The fixed salt of the code derivation, so the script and the phone reach
+/// the same key from the same code.
+const CODE_KDF_SALT: &[u8] = b"veloq link code";
+
+/// The key a code stretches into. Each guess costs one Argon2id run of
+/// [`CODE_KDF_KIB`] of memory, so a relay that holds the room id cannot test
+/// the 2^60 codes with a cheap hash, whether in advance or while the athlete
+/// types.
+fn code_key(code: &str) -> [u8; 32] {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params = Params::new(CODE_KDF_KIB, CODE_KDF_PASSES, CODE_KDF_LANES, Some(32))
+        .expect("the cost constants are within Argon2's bounds");
+    let mut key = [0u8; 32];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(code.as_bytes(), CODE_KDF_SALT, &mut key)
+        .expect("a 32-byte output and a 15-byte salt are within Argon2's bounds");
+    key
+}
+
+/// The room a code names, from the stretched key, so the script and the phone
+/// meet without either holding a QR payload.
 pub fn code_room(code: &str) -> String {
-    URL_SAFE_NO_PAD.encode(hmac_sha256(b"veloq link code", &[b"room", code.as_bytes()]))
+    URL_SAFE_NO_PAD.encode(hmac_sha256(&code_key(code), &[b"room"]))
 }
 
 /// The secret a code stands for, which both sides prove they hold.
 pub fn code_secret(code: &str) -> [u8; SECRET_BYTES] {
-    hmac_sha256(b"veloq link code", &[b"secret", code.as_bytes()])
+    hmac_sha256(&code_key(code), &[b"secret"])
 }
 
 /// The port the phone asks for first when it answers a direct link: below the
@@ -154,17 +186,117 @@ fn direct_mac(secret: &[u8], label: &[u8], browser: &str, phone: &str) -> [u8; 3
     )
 }
 
-/// The credentials a direct link checks connectivity under: an HMAC of both
-/// fingerprints under the pairing secret for each, behind a label of its own,
-/// so neither the room nor the secret can be computed from the fragment that
-/// travels in clear.
-pub fn direct_credentials(secret: &[u8], browser: &str, phone: &str) -> DirectCredentials {
-    let ufrag = direct_mac(secret, b"veloq link direct ufrag", browser, phone);
+/// The seconds in a day.
+const DAY_SECS: i64 = 86_400;
+
+/// The UTC day `unix_secs` falls in, counted from 1970-01-01. A direct link's
+/// username fragment and its private name change with it, so neither follows
+/// a pair from one network to the next for long.
+pub fn utc_day(unix_secs: i64) -> i64 {
+    unix_secs.div_euclid(DAY_SECS)
+}
+
+/// The days the phone answers on `today`: yesterday, today and tomorrow, so a
+/// client whose clock sits up to a day either side of the phone's is still
+/// answered, and one further out is not.
+pub fn answered_days(today: i64) -> [i64; 3] {
+    [today - 1, today, today + 1]
+}
+
+/// An HMAC under the pairing secret over a label, then `day` in decimal and
+/// both fingerprints, each behind its length.
+fn daily_mac(secret: &[u8], label: &[u8], browser: &str, phone: &str, day: i64) -> [u8; 32] {
+    let day = day.to_string();
+    hmac_sha256(
+        secret,
+        &[
+            label,
+            &length_prefix(day.as_bytes()),
+            day.as_bytes(),
+            &length_prefix(browser.as_bytes()),
+            browser.as_bytes(),
+            &length_prefix(phone.as_bytes()),
+            phone.as_bytes(),
+        ],
+    )
+}
+
+/// The credentials a direct link checks connectivity under on UTC `day`: an
+/// HMAC under the pairing secret for each, behind a label of its own, so
+/// neither the room nor the secret can be computed from the fragment that
+/// travels in clear. The fragment also covers the day, so it names the link
+/// for one day only; the password, which never travels, does not.
+pub fn direct_credentials(
+    secret: &[u8],
+    browser: &str,
+    phone: &str,
+    day: i64,
+) -> DirectCredentials {
+    let ufrag = daily_mac(secret, b"veloq link direct ufrag day", browser, phone, day);
     let pwd = direct_mac(secret, b"veloq link direct pwd", browser, phone);
     DirectCredentials {
         ufrag: hex(&ufrag[..8]),
         pwd: hex(&pwd),
     }
+}
+
+/// The credentials the phone's listener admits for one link on `today`: those
+/// of each of [`answered_days`].
+pub fn direct_credentials_answered(
+    secret: &[u8],
+    browser: &str,
+    phone: &str,
+    today: i64,
+) -> [DirectCredentials; 3] {
+    answered_days(today).map(|day| direct_credentials(secret, browser, phone, day))
+}
+
+/// A host name made from a digest: its first 16 bytes written as a version 4
+/// UUID, under `.local`. Browsers resolve a `.local` host candidate only when
+/// its name has this shape.
+fn uuid_host(digest: &[u8; 32]) -> String {
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{}-{}-{}-{}-{}.local",
+        hex(&bytes[..4]),
+        hex(&bytes[4..6]),
+        hex(&bytes[6..8]),
+        hex(&bytes[8..10]),
+        hex(&bytes[10..])
+    )
+}
+
+/// The private network name a linked client asks for on UTC `day`, which only
+/// the phone answers: an HMAC of the day and both fingerprints under the
+/// pairing secret, behind a label of its own, shaped as a UUID host. Only the
+/// two that hold the secret can work it out, and it changes every day.
+pub fn link_host(secret: &[u8], browser: &str, phone: &str, day: i64) -> String {
+    uuid_host(&daily_mac(secret, b"veloq link name", browser, phone, day))
+}
+
+/// The names the phone answers for one link on `today`: those of each of
+/// [`answered_days`].
+pub fn link_hosts(secret: &[u8], browser: &str, phone: &str, today: i64) -> [String; 3] {
+    answered_days(today).map(|day| link_host(secret, browser, phone, day))
+}
+
+/// The private network name the client of an invitation asks for while it
+/// pairs: an HMAC of its fingerprint under the invitation's secret, behind a
+/// label of its own, shaped as a UUID host. The phone's certificate is not
+/// known to the client yet, so it is not covered; the invitation lasts minutes,
+/// so no day is either.
+pub fn pairing_host(secret: &[u8], browser: &str) -> String {
+    uuid_host(&hmac_sha256(
+        secret,
+        &[
+            b"veloq link pairing name",
+            &length_prefix(browser.as_bytes()),
+            browser.as_bytes(),
+        ],
+    ))
 }
 
 /// The credentials a first pairing checks connectivity under at the phone's
@@ -337,10 +469,38 @@ mod tests {
         SocketAddr::from(([192, 0, 2, 10], DIRECT_PORT))
     }
 
+    /// What the room was before the derivation was made costly: one HMAC under
+    /// a fixed key, which a relay holding the room id can run over every code
+    /// in advance.
+    fn cheap_room(code: &str) -> String {
+        URL_SAFE_NO_PAD.encode(hmac_sha256(b"veloq link code", &[b"room", code.as_bytes()]))
+    }
+
     #[test]
-    fn the_direct_credentials_of_fixed_inputs_are_the_known_answers() {
-        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE);
-        assert_eq!(credentials.ufrag, "7959c24e78617ef9");
+    fn a_code_is_not_recoverable_from_its_room_by_one_hash_per_guess() {
+        for guess in ["K7QXM2PDW4HN", "AAAAAAAAAAAA", "K7QXM2PDW4HP"] {
+            assert_ne!(code_room(guess), cheap_room(guess));
+        }
+        let secret = hmac_sha256(b"veloq link code", &[b"secret", b"K7QXM2PDW4HN"]);
+        assert_ne!(code_secret("K7QXM2PDW4HN"), secret);
+    }
+
+    #[test]
+    fn a_code_names_one_room_and_one_secret_apart_from_each_other() {
+        let code = "K7QXM2PDW4HN";
+        assert_eq!(code_room(code), code_room(code));
+        assert_eq!(code_secret(code), code_secret(code));
+        assert_ne!(code_room(code), code_room("K7QXM2PDW4HP"));
+        assert_ne!(code_secret(code), code_secret("K7QXM2PDW4HP"));
+        assert_ne!(code_room(code), URL_SAFE_NO_PAD.encode(code_secret(code)));
+    }
+
+    /// A UTC day: 2023-11-14.
+    const TODAY: i64 = 19_675;
+
+    #[test]
+    fn the_direct_password_of_fixed_inputs_is_the_known_answer() {
+        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
         assert_eq!(
             credentials.pwd,
             "e6a33c52552ce4364bc807e2c3cdeaaeb2f40db2f6b239bc4b04d6e9a518a41c"
@@ -348,9 +508,106 @@ mod tests {
     }
 
     #[test]
+    fn the_direct_fragment_changes_each_day_and_the_fixed_one_is_gone() {
+        let today = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
+        let tomorrow = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY + 1);
+        assert_ne!(today.ufrag, tomorrow.ufrag);
+        assert_eq!(today.pwd, tomorrow.pwd);
+        for day in [TODAY - 1, TODAY, TODAY + 1] {
+            assert_ne!(
+                direct_credentials(&[7u8; 32], BROWSER, PHONE, day).ufrag,
+                "7959c24e78617ef9",
+                "the fragment a link used before it carried a day"
+            );
+        }
+    }
+
+    #[test]
+    fn a_utc_day_starts_at_midnight_utc_and_counts_back_before_the_epoch() {
+        assert_eq!(utc_day(0), 0);
+        assert_eq!(utc_day(86_399), 0);
+        assert_eq!(utc_day(86_400), 1);
+        assert_eq!(utc_day(-1), -1);
+        assert_eq!(utc_day(1_700_000_000), TODAY);
+    }
+
+    /// Whether `host` is a version 4 UUID in lower case followed by `.local`.
+    fn is_uuid_host(host: &str) -> bool {
+        let Some(uuid) = host.strip_suffix(".local") else {
+            return false;
+        };
+        let groups: Vec<&str> = uuid.split('-').collect();
+        groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12])
+            && uuid
+                .bytes()
+                .all(|b| b == b'-' || b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && groups[2].starts_with('4')
+            && matches!(groups[3].as_bytes()[0], b'8' | b'9' | b'a' | b'b')
+    }
+
+    #[test]
+    fn the_names_are_version_4_uuids_under_local() {
+        assert!(is_uuid_host(&link_host(&[7u8; 32], BROWSER, PHONE, TODAY)));
+        assert!(is_uuid_host(&pairing_host(&[7u8; 32], BROWSER)));
+        for seed in 0..64u8 {
+            assert!(is_uuid_host(&link_host(&[seed; 32], BROWSER, PHONE, TODAY)));
+            assert!(is_uuid_host(&pairing_host(&[seed; 32], BROWSER)));
+        }
+    }
+
+    #[test]
+    fn the_link_name_changes_each_day_and_with_each_input() {
+        let today = link_host(&[7u8; 32], BROWSER, PHONE, TODAY);
+        assert_eq!(today, link_host(&[7u8; 32], BROWSER, PHONE, TODAY));
+        assert_ne!(today, link_host(&[7u8; 32], BROWSER, PHONE, TODAY + 1));
+        assert_ne!(today, link_host(&[8u8; 32], BROWSER, PHONE, TODAY));
+        assert_ne!(
+            today,
+            link_host(&[7u8; 32], &BROWSER.replace("AA", "CC"), PHONE, TODAY)
+        );
+        assert_ne!(
+            today,
+            link_host(&[7u8; 32], BROWSER, &PHONE.replace("BB", "CC"), TODAY)
+        );
+    }
+
+    #[test]
+    fn the_pairing_name_differs_from_the_link_name_and_names_the_invitation() {
+        let pairing = pairing_host(&[7u8; 32], BROWSER);
+        assert_ne!(pairing, link_host(&[7u8; 32], BROWSER, PHONE, TODAY));
+        assert_ne!(pairing, pairing_host(&[8u8; 32], BROWSER));
+        assert_ne!(
+            pairing,
+            pairing_host(&[7u8; 32], &BROWSER.replace("AA", "CC"))
+        );
+    }
+
+    #[test]
+    fn a_link_is_named_for_yesterday_today_and_tomorrow_only() {
+        let names = link_hosts(&[7u8; 32], BROWSER, PHONE, TODAY);
+        for day in [TODAY - 1, TODAY, TODAY + 1] {
+            assert!(names.contains(&link_host(&[7u8; 32], BROWSER, PHONE, day)));
+        }
+        for day in [TODAY - 2, TODAY + 2] {
+            assert!(!names.contains(&link_host(&[7u8; 32], BROWSER, PHONE, day)));
+        }
+    }
+
+    #[test]
+    fn the_direct_credentials_answered_cover_the_same_three_days() {
+        let answered = direct_credentials_answered(&[7u8; 32], BROWSER, PHONE, TODAY);
+        for day in [TODAY - 1, TODAY, TODAY + 1] {
+            assert!(answered.contains(&direct_credentials(&[7u8; 32], BROWSER, PHONE, day)));
+        }
+        for day in [TODAY - 2, TODAY + 2] {
+            assert!(!answered.contains(&direct_credentials(&[7u8; 32], BROWSER, PHONE, day)));
+        }
+    }
+
+    #[test]
     fn the_pairing_credentials_name_the_invitation_and_differ_from_the_links() {
         let pairing = pairing_credentials(&[7u8; 32], BROWSER);
-        let link = direct_credentials(&[7u8; 32], BROWSER, PHONE);
+        let link = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
         assert_eq!(pairing.ufrag.len(), 16);
         assert_eq!(pairing.pwd.len(), 64);
         assert_ne!(pairing.ufrag, link.ufrag);
@@ -368,15 +625,15 @@ mod tests {
     #[test]
     fn another_browser_fingerprint_gives_another_fragment() {
         let other = BROWSER.replace("AA", "CC");
-        let first = direct_credentials(&[7u8; 32], BROWSER, PHONE);
-        let second = direct_credentials(&[7u8; 32], &other, PHONE);
+        let first = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
+        let second = direct_credentials(&[7u8; 32], &other, PHONE, TODAY);
         assert_ne!(first.ufrag, second.ufrag);
         assert_ne!(first.pwd, second.pwd);
     }
 
     #[test]
     fn the_description_names_the_phone_certificate_and_waits_as_ice_lite() {
-        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE);
+        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
         let sdp = direct_description(&credentials, PHONE, address());
         assert_eq!(offered_fingerprint(&sdp).as_deref(), Some(PHONE));
         assert!(sdp.contains("a=ice-lite\r\n"));
@@ -391,7 +648,7 @@ mod tests {
 
     #[test]
     fn the_credentials_use_only_characters_an_ice_credential_allows() {
-        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE);
+        let credentials = direct_credentials(&[7u8; 32], BROWSER, PHONE, TODAY);
         assert_eq!(credentials.ufrag.len(), 16);
         assert_eq!(credentials.pwd.len(), 64);
         for text in [&credentials.ufrag, &credentials.pwd] {

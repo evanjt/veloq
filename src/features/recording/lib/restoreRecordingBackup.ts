@@ -63,6 +63,7 @@ export function restoreRecordingBackup(
     athleteId: backup.athleteId ?? null,
     mode: backup.mode,
     pairedEventId: backup.pairedEventId ?? null,
+    lineId: typeof backup.lineId === 'string' ? backup.lineId : null,
     // The plan comes back as it was frozen, never re-read from a calendar that
     // may have changed since, and the gap credited as paused keeps its step.
     workout: readWorkoutFollow(backup.workout),

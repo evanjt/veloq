@@ -41,7 +41,7 @@ pub(crate) const K_DUMMY: u8 = 0x19;
 ///
 /// Contains metadata about the archive including files, compression blocks,
 /// and internal structure information necessary for decompression.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct Archive {
     /// Offset from beginning of file + SIGNATURE_HEADER_SIZE to packed streams.
     pub(crate) pack_pos: u64,
@@ -57,6 +57,26 @@ pub struct Archive {
     pub stream_map: StreamMap,
     /// Whether this is a solid archive (better compression, slower random access).
     pub is_solid: bool,
+    /// The memory limit in KiB the archive was read with. Readers built from the archive
+    /// apply it to their decoders.
+    pub(crate) memory_limit_kb: usize,
+}
+
+impl Default for Archive {
+    fn default() -> Self {
+        Self {
+            pack_pos: 0,
+            pack_sizes: Vec::new(),
+            pack_crcs_defined: BitSet::default(),
+            pack_crcs: Vec::new(),
+            sub_streams_info: None,
+            blocks: Vec::new(),
+            files: Vec::new(),
+            stream_map: StreamMap::default(),
+            is_solid: false,
+            memory_limit_kb: crate::reader::MAX_MEM_LIMIT_KB,
+        }
+    }
 }
 
 impl Archive {
@@ -70,6 +90,28 @@ impl Archive {
     /// Used for calculating byte ranges when streaming.
     pub fn pack_sizes(&self) -> &[u64] {
         &self.pack_sizes
+    }
+
+    /// Returns whether a file's owning compression block contains the 7z
+    /// AES256-SHA256 coder.
+    ///
+    /// Returns `false` for an invalid file index or an entry without an owning
+    /// block. An entry without a stream belongs to a block when it lies between
+    /// the files of that block, and it reports the encryption of that block.
+    /// This describes content encryption; encrypted headers must be decoded
+    /// before file metadata is available.
+    pub fn is_file_encrypted(&self, file_index: usize) -> bool {
+        self.stream_map
+            .file_block_index
+            .get(file_index)
+            .and_then(|block_index| *block_index)
+            .and_then(|block_index| self.blocks.get(block_index))
+            .is_some_and(|block| {
+                block
+                    .coders
+                    .iter()
+                    .any(|coder| coder.encoder_method_id() == EncoderMethod::ID_AES256_SHA256)
+            })
     }
 }
 
@@ -199,6 +241,20 @@ impl ArchiveEntry {
             {
                 entry.access_date = date;
                 entry.has_access_date = entry.access_date.0 > 0;
+            }
+            // Store st_mode the way 7-Zip does on Unix: in the high 16 bits,
+            // flagged by 0x8000, next to the DOS directory/archive bit. A mode
+            // without any write bit also sets the DOS read-only bit.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = meta.permissions().mode();
+                let mut attributes = if meta.is_dir() { 0x10 } else { 0x20 };
+                if mode & 0o222 == 0 {
+                    attributes |= 0x1;
+                }
+                entry.has_windows_attributes = true;
+                entry.windows_attributes = attributes | 0x8000 | ((mode & 0xFFFF) << 16);
             }
         }
         entry
@@ -470,6 +526,9 @@ pub struct StreamMap {
     pub(crate) block_first_sub_stream_index: Vec<usize>,
     /// Index of first file for each block.
     pub block_first_file_index: Vec<usize>,
+    /// One past the index of the last file of each block. The span from the first file holds
+    /// every file of the block, including an empty entry between two files with data.
+    pub(crate) block_end_file_index: Vec<usize>,
     /// Block index for each file (None if file has no data).
     pub file_block_index: Vec<Option<usize>>,
 }

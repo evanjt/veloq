@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use fitparser::profile::MesgNum;
-use veloq_import::fit::{decode, finite_number};
+use veloq_import::fit::finite_number;
 
 use crate::fit::write::{
     BASE_ENUM, BASE_STRING, BASE_UINT16, BASE_UINT32, FILE_TYPE_WORKOUT, FIT_EPOCH_UNIX,
@@ -840,7 +840,17 @@ pub(crate) fn read_workout_fit(
     data: &[u8],
     file_stem: &str,
 ) -> Result<ParsedSession, StrengthDocumentRefusal> {
-    let records = decode(data).map_err(|_| StrengthDocumentRefusal::Unreadable)?;
+    let mut records = Vec::new();
+    veloq_import::fit::for_each_record(data, |record| {
+        if matches!(
+            record.kind(),
+            MesgNum::Workout | MesgNum::ExerciseTitle | MesgNum::WorkoutStep
+        ) {
+            records.push(record.clone());
+        }
+        Ok(())
+    })
+    .map_err(|_| StrengthDocumentRefusal::Unreadable)?;
     let mut name = None;
     let mut strength = false;
     let mut titles: HashMap<(u16, u16), String> = HashMap::new();

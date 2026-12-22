@@ -1,0 +1,48 @@
+name: Check Live Connect
+
+# Reads the live connect page back each day and compares every file with the hashes the last
+# deploy's build wrote. It finds a changed page. It does not block one, and it misses a page
+# served to one browser only.
+
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout the check only
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/check-live-connect.mjs
+            scripts/lib/connectRelease.mjs
+            scripts/check-security-txt.mjs
+            scripts/lib/securityTxt.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Take the manifest of the last deploy
+        run: |
+          run_id=$(gh run list --workflow deploy-website.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          gh run download "$run_id" --name connect-manifest --dir manifest
+
+      - name: Verify its attestation
+        run: gh attestation verify manifest/connect-manifest.json --repo "$GITHUB_REPOSITORY"
+
+      - name: Compare the live page with it
+        run: node scripts/check-live-connect.mjs manifest/connect-manifest.json
+
+      # The published contact file carries a date the last build wrote, and it lapses when the site
+      # is not rebuilt. This reads the live file, so it runs even when the page comparison fails.
+      - name: Check the published security contact has not lapsed
+        if: always()
+        run: node scripts/check-security-txt.mjs

@@ -13,7 +13,7 @@ default = []
 client = ["sockets", "dep:getrandom"]
 # The addresses and UDP sockets a connection is made over, which the phone and
 # the client share.
-sockets = ["dep:str0m", "dep:mio", "dep:if-addrs"]
+sockets = ["dep:str0m", "dep:mio", "dep:if-addrs", "dep:socket2"]
 # The portable relay: the room rules and a WebSocket server that applies them.
 relay = ["dep:tungstenite"]
 # Finds phones announcing the link on the local network by DNS service
@@ -24,6 +24,7 @@ discover = ["dep:mdns-sd"]
 vault = []
 
 [dependencies]
+argon2 = { workspace = true }
 base64 = { workspace = true }
 flate2 = "1"
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -32,6 +33,9 @@ getrandom = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
 if-addrs = { version = "0.15", optional = true }
 mio = { version = "1.2", optional = true, default-features = false, features = ["net", "os-poll"] }
+# The multicast DNS socket the phone answers its private names on, which binds
+# the port the system's own responder holds.
+socket2 = { version = "0.6", optional = true, features = ["all"] }
 mdns-sd = { version = "0.22", optional = true, default-features = false }
 
 # SHA-256 and HMAC come from the operating system on Apple targets and from

@@ -154,6 +154,7 @@ describe('Resume crash backup', () => {
         expect(JSON.parse(data).startTime).toBe(original.startTime);
       }
       expect(useRecordingStore.getState().pairedEventId).toBe(42);
+      expect(useRecordingStore.getState().lineId).toBeNull();
       expect(useRecordingStore.getState().totals.elevationGain).toBe(4);
       uninstall();
       useRecordingStore.getState().reset();
@@ -186,6 +187,16 @@ describe('Resume crash backup', () => {
     await saveRecordingBackup(backup('stopped'));
     expect(await resumeRecordingBackup()).toBe('/recording/review');
     expect(useRecordingStore.getState().status).toBe('stopped');
+  });
+
+  it('restores the line a ride started from, and none from a backup without one', async () => {
+    await saveRecordingBackup({ ...backup('stopped'), lineId: 'line-1' });
+    await resumeRecordingBackup();
+    expect(useRecordingStore.getState().lineId).toBe('line-1');
+    useRecordingStore.getState().reset();
+    await saveRecordingBackup(backup('stopped'));
+    await resumeRecordingBackup();
+    expect(useRecordingStore.getState().lineId).toBeNull();
   });
 
   describe('the route choice', () => {

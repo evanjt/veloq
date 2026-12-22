@@ -29,7 +29,7 @@
 //! More than one candidate links nothing: the caller stores the file as a row
 //! of its own and counts the ambiguity, as the Garmin link does.
 
-use rusqlite::{Connection, Result as SqlResult, params};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 /// How far apart two starts may be for one ride. Two devices recording one
 /// ride start seconds apart, and two rides of one athlete are further apart
@@ -288,6 +288,29 @@ pub fn record(conn: &Connection, key: &str, identity: &RideIdentity) -> SqlResul
         identity.elapsed_secs
     ])
     .map(|_| ())
+}
+
+/// Note the Veloq session the file the row `key` was made from names.
+pub fn record_watch_session(conn: &Connection, key: &str, session_id: &str) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE ride_identity SET watch_session_id = ?2 WHERE activity_id = ?1",
+        params![key, session_id],
+    )
+    .map(|_| ())
+}
+
+/// The row stored from a watch's file that names the session `session_id`.
+pub fn row_naming_session(conn: &Connection, session_id: &str) -> SqlResult<Option<String>> {
+    conn.query_row(
+        "SELECT i.activity_id FROM ride_identity i
+         WHERE i.watch_session_id = ?1
+           AND (EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = i.activity_id)
+                OR EXISTS (SELECT 1 FROM activities a WHERE a.id = i.activity_id))
+         ORDER BY i.activity_id LIMIT 1",
+        [session_id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 #[cfg(test)]

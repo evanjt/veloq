@@ -68,12 +68,16 @@ pub use archive::*;
 pub use block::*;
 pub use encryption::Password;
 pub use error::Error;
-pub use reader::{ArchiveReader, BlockDecoder};
+#[cfg(feature = "compress")]
+pub use lzma_rust2::EncoderCancelled;
+pub use reader::{ArchiveReader, BlockDecoder, EntryDecision};
 pub use time::NtTime;
 #[cfg(all(feature = "compress", feature = "util", not(target_arch = "wasm32")))]
 pub use util::compress::*;
 #[cfg(all(feature = "util", not(target_arch = "wasm32")))]
 pub use util::decompress::*;
+#[cfg(feature = "util")]
+pub use util::limits::ExtractLimits;
 #[cfg(all(feature = "util", target_arch = "wasm32"))]
 pub use util::wasm::*;
 #[cfg(feature = "compress")]

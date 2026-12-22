@@ -330,3 +330,320 @@ fn an_xz_stream_with_a_sha256_check_is_verified() {
         walked.iter().map(summary).collect::<Vec<_>>()
     );
 }
+
+/// A 7z archive of `files`, their content coded with `method`.
+fn seven_of(files: &[(&str, &[u8])], method: sevenz_rust2::EncoderMethod) -> Vec<u8> {
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(method)]);
+    for (name, bytes) in files {
+        writer
+            .push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(*bytes))
+            .unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+/// Rewrites the bytes at `offset` past the one place `needle` occurs in `bytes`,
+/// so a coder declares the dictionary the test names.
+fn declare(bytes: &mut [u8], needle: &[u8], offset: usize, with: &[u8]) {
+    let hits: Vec<usize> = bytes
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, window)| *window == needle)
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "the coder's properties occur once in the archive"
+    );
+    let at = hits[0] + offset;
+    bytes[at..at + with.len()].copy_from_slice(with);
+    seal(bytes);
+}
+
+/// Rewrites the unpack size of the one coder block whose properties `needle` names to
+/// `size`, so the decoder's memory is judged by the size the header declares. The
+/// archive's header is its last part, so it grows in place and the start header follows.
+fn declare_unpack_size(bytes: &mut Vec<u8>, needle: &[u8], props_len: usize, size: u64) {
+    let hits: Vec<usize> = bytes
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, window)| *window == needle)
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(
+        hits.len(),
+        1,
+        "the coder's properties occur once in the archive"
+    );
+    let size_at = hits[0] + props_len;
+    assert_eq!(
+        bytes[size_at], 0x0C,
+        "the coder's unpack size follows its properties"
+    );
+    let first = bytes[size_at + 1];
+    assert!(first < 0xC0, "the declared size is one or two bytes long");
+    let old_len = if first < 0x80 { 1 } else { 2 };
+    let header_at = 32 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let header_len = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
+    assert_eq!(header_at as u64 + header_len, bytes.len() as u64);
+    let mut number = vec![0xFF];
+    number.extend_from_slice(&size.to_le_bytes());
+    bytes.splice(size_at + 1..size_at + 1 + old_len, number);
+    let grown = header_len + 9 - old_len as u64;
+    bytes[20..28].copy_from_slice(&grown.to_le_bytes());
+    seal(bytes);
+}
+
+/// Recomputes the next-header CRC and the start-header CRC after a header byte
+/// changed, so the archive still opens and the patched bytes are what is read.
+fn seal(bytes: &mut [u8]) {
+    let offset = u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let size = u64::from_le_bytes(bytes[20..28].try_into().unwrap()) as usize;
+    let next = crc32fast::hash(&bytes[32 + offset..32 + offset + size]);
+    bytes[28..32].copy_from_slice(&next.to_le_bytes());
+    let start = crc32fast::hash(&bytes[12..32]);
+    bytes[8..12].copy_from_slice(&start.to_le_bytes());
+}
+
+/// Whether a 7z keeps its header coded, read from the start header.
+fn header_is_coded(bytes: &[u8]) -> bool {
+    let offset = u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    bytes[32 + offset] == 0x17
+}
+
+/// A zip holding one LZMA member of `plain` whose header declares `dict` bytes
+/// of dictionary.
+fn zip_with_lzma_member(name: &str, plain: &[u8], dict: u32) -> Vec<u8> {
+    let mut encoder = lzma_rust2::LzmaWriter::new_no_header(
+        Vec::new(),
+        &lzma_rust2::LzmaOptions::with_preset(0),
+        true,
+    )
+    .unwrap();
+    encoder.write_all(plain).unwrap();
+    let stream = encoder.finish().unwrap();
+    let mut data = vec![0x09, 0x14, 0x05, 0x00, 0x5D];
+    data.extend_from_slice(&dict.to_le_bytes());
+    data.extend_from_slice(&stream);
+    zip_with_member(name, plain, 14, &data)
+}
+
+/// A zip holding one xz member of `plain` whose first block declares the LZMA2
+/// dictionary byte `dict_prop`, with the block header's CRC resealed.
+fn zip_with_xz_member(name: &str, plain: &[u8], dict_prop: u8) -> Vec<u8> {
+    let mut writer =
+        lzma_rust2::XzWriter::new(Vec::new(), lzma_rust2::XzOptions::with_preset(0)).unwrap();
+    writer.write_all(plain).unwrap();
+    let mut data = writer.finish().unwrap();
+    let header_at = 12;
+    let header_len = (usize::from(data[header_at]) + 1) * 4;
+    assert_eq!(data[header_at + 2], 0x21, "the first filter is LZMA2");
+    data[header_at + 4] = dict_prop;
+    let crc = crc32fast::hash(&data[header_at..header_at + header_len - 4]);
+    data[header_at + header_len - 4..header_at + header_len].copy_from_slice(&crc.to_le_bytes());
+    zip_with_member(name, plain, 95, &data)
+}
+
+/// A zip holding one member stored with `method`, its coded bytes `data`.
+fn zip_with_member(name: &str, plain: &[u8], method: u16, data: &[u8]) -> Vec<u8> {
+    let name = name.as_bytes();
+    let crc = crc32fast::hash(plain);
+    let (coded_len, plain_len) = (data.len() as u32, plain.len() as u32);
+    let mut out = Vec::new();
+    out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&method.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&coded_len.to_le_bytes());
+    out.extend_from_slice(&plain_len.to_le_bytes());
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(name);
+    out.extend_from_slice(data);
+
+    let central_at = out.len() as u32;
+    out.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&20u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&method.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&crc.to_le_bytes());
+    out.extend_from_slice(&coded_len.to_le_bytes());
+    out.extend_from_slice(&plain_len.to_le_bytes());
+    out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    out.extend_from_slice(&[0; 2 + 2 + 2 + 2 + 4 + 4]);
+    out.extend_from_slice(name);
+    let central_size = out.len() as u32 - central_at;
+
+    out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&central_size.to_le_bytes());
+    out.extend_from_slice(&central_at.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// The one failed entry a refused archive becomes, its reason naming the limit.
+fn assert_refused_past_the_window(walked: &[(u64, Entry)]) {
+    assert!(
+        matches!(walked, [(_, Entry::Fit { bytes: Err(reason), .. })] if reason.contains("limit")),
+        "{:?}",
+        walked
+    );
+}
+
+/// The LZMA2 property byte that declares a 1 GiB dictionary.
+const LZMA2_ONE_GIB: u8 = 0x24;
+
+/// Scenario: a 7z whose LZMA2 content declares a 1 GiB dictionary and 1 GiB of
+/// output, where the import reads with a 128 MiB window. A dictionary larger
+/// than the declared output is sized to the output, so both are declared.
+///
+/// Expected behaviour: the archive is one failed entry naming the limit, and its
+/// content is never decoded.
+#[test]
+fn a_seven_zip_whose_lzma2_dictionary_is_past_the_window_is_refused() {
+    let mut bytes = seven_of(
+        &[("notes.txt", b"notes\n")],
+        sevenz_rust2::EncoderMethod::LZMA2,
+    );
+    assert!(!header_is_coded(&bytes));
+    declare(&mut bytes, &[0x21, 0x21, 0x01], 3, &[LZMA2_ONE_GIB]);
+    declare_unpack_size(&mut bytes, &[0x21, 0x21, 0x01], 4, 1 << 30);
+
+    assert_refused_past_the_window(&walk_one("notes.7z", &bytes));
+}
+
+/// Scenario: a 7z whose LZMA content declares a 512 MiB dictionary and 512 MiB
+/// of output.
+///
+/// Expected behaviour: the archive is one failed entry naming the limit.
+#[test]
+fn a_seven_zip_whose_lzma_block_is_past_the_window_is_refused() {
+    let mut bytes = seven_of(
+        &[("notes.txt", b"notes\n")],
+        sevenz_rust2::EncoderMethod::LZMA,
+    );
+    assert!(!header_is_coded(&bytes));
+    declare(
+        &mut bytes,
+        &[0x23, 0x03, 0x01, 0x01, 0x05],
+        6,
+        &[0, 0, 0, 0x20],
+    );
+    declare_unpack_size(&mut bytes, &[0x23, 0x03, 0x01, 0x01, 0x05], 10, 1 << 29);
+
+    assert_refused_past_the_window(&walk_one("notes.7z", &bytes));
+}
+
+/// Scenario: a 7z whose header is coded with LZMA and declares a 512 MiB
+/// dictionary and 512 MiB of output for it.
+///
+/// Expected behaviour: the archive is refused before its entries are listed.
+#[test]
+fn a_seven_zip_whose_coded_header_is_past_the_window_is_refused() {
+    let names: Vec<String> = (0..40).map(|i| format!("day-{i:02}/notes.txt")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+    let mut bytes = seven_of(&files, sevenz_rust2::EncoderMethod::LZMA2);
+    assert!(header_is_coded(&bytes));
+    declare(
+        &mut bytes,
+        &[0x23, 0x03, 0x01, 0x01, 0x05],
+        6,
+        &[0, 0, 0, 0x20],
+    );
+    declare_unpack_size(&mut bytes, &[0x23, 0x03, 0x01, 0x01, 0x05], 10, 1 << 29);
+
+    assert_refused_past_the_window(&walk_one("notes.7z", &bytes));
+}
+
+/// Scenario: a 7z cut short inside its coded content, with its header intact.
+///
+/// Expected behaviour: the archive is one failed entry, and no ride is read from the
+/// cut content.
+#[test]
+fn a_seven_zip_cut_short_in_its_content_is_one_failed_entry() {
+    let ride = vec![b'a'; 4096];
+    let bytes = seven_of(&[("notes.txt", &ride)], sevenz_rust2::EncoderMethod::COPY);
+    let header_at = 32 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let mut cut = bytes[..header_at].to_vec();
+    cut.truncate(32 + 100);
+    let walked = walk_one("notes.7z", &cut);
+    assert!(
+        matches!(walked.as_slice(), [(_, Entry::Fit { bytes: Err(_), .. })]),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}
+
+/// Scenario: a zip whose LZMA member declares a 512 MiB dictionary.
+///
+/// Expected behaviour: the member is one failed entry naming the limit, and it
+/// is never inflated.
+#[test]
+fn a_zip_lzma_member_whose_dictionary_is_past_the_window_is_refused() {
+    let zip = zip_with_lzma_member("notes.txt", b"notes\n", 0x2000_0000);
+
+    assert_refused_past_the_window(&walk_one("notes.zip", &zip));
+}
+
+/// Scenario: a zip whose xz member declares a 512 MiB dictionary.
+///
+/// Expected behaviour: the member is one failed entry naming the limit, and it
+/// is never inflated.
+#[test]
+fn a_zip_xz_member_whose_dictionary_is_past_the_window_is_refused() {
+    let zip = zip_with_xz_member("notes.txt", b"notes\n", 34);
+
+    assert_refused_past_the_window(&walk_one("notes.zip", &zip));
+}
+
+/// Scenario: a zip whose xz member declares a dictionary within the window.
+///
+/// Expected behaviour: the member inflates.
+#[test]
+fn a_zip_xz_member_within_the_window_inflates() {
+    let ride = recorded_ride();
+    let zip = zip_with_xz_member("ride.fit", &ride, 20);
+
+    let walked = walk_one("ride.zip", &zip);
+    assert!(
+        matches!(walked.as_slice(), [(_, Entry::Fit { bytes: Ok(bytes), .. })] if **bytes == *ride),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}
+
+/// Scenario: a 7z whose solid block holds a text file ahead of a ride, with
+/// both within the window.
+///
+/// Expected behaviour: the text file is passed over, read through to reach the
+/// ride, and the ride is read whole.
+#[test]
+fn a_seven_zip_skips_a_file_it_does_not_read_to_reach_the_ride_after_it() {
+    let ride = recorded_ride();
+    let bytes = seven_of(
+        &[("notes.txt", b"notes\n"), ("ride.fit", &ride)],
+        sevenz_rust2::EncoderMethod::LZMA2,
+    );
+
+    let walked = walk_one("rides.7z", &bytes);
+    assert!(
+        matches!(
+            walked.as_slice(),
+            [
+                (_, Entry::Skipped { name: skipped }),
+                (_, Entry::Fit { bytes: Ok(read), .. }),
+            ] if skipped == "rides.7z/notes.txt" && **read == *ride
+        ),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}

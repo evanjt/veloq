@@ -26,6 +26,9 @@ jest.mock('veloqrs', () =>
     )
   )
 );
+jest.mock('@/features/settings/lib/deviceApproval', () => ({
+  requestDeviceApproval: jest.fn(async () => ({})),
+}));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
 jest.mock('@/features/settings/lib/backup/backup', () => {

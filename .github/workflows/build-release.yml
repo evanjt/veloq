@@ -1,0 +1,68 @@
+name: Build Release
+
+# A release tag builds the store artifacts that release.yml publishes. It is its own workflow,
+# and not a trigger of build.yml, because a called workflow gets no more cache access than its
+# caller: a tag run restores caches saved from main, those entries are not verified, and a job
+# on main that saved one under a release's key would put its contents into the signed build.
+# `cache-mode: none` makes the cache service refuse every read and write for this run.
+on:
+  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+
+cache-mode: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build Android
+    uses: ./.github/workflows/build-android.yml
+    with:
+      variant: production
+      release: true
+      allow-stub: false
+      build-type: auto
+    # Named, never inherited. The signing secrets live in the `release`
+    # environment, which the called job names only for a release build.
+    secrets:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
+  build-ios:
+    name: Build iOS
+    uses: ./.github/workflows/build-ios.yml
+    with:
+      variant: production
+      release: true
+      # A release build checks the App Store profiles itself, and so does a
+      # dispatch, which is the way to rehearse the check before a tag.
+      check-signing: false
+      build-type: auto
+    # Named, never inherited. The signing secrets live in the `release` and
+    # `signing-check` environments, which the called job names when it signs.
+    secrets:
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_SSH_PRIVATE_KEY: ${{ secrets.MATCH_SSH_PRIVATE_KEY }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      IOS_DISTRIBUTION_CERT_P12: ${{ secrets.IOS_DISTRIBUTION_CERT_P12 }}
+      IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+      FASTLANE_TEAM_ID: ${{ secrets.FASTLANE_TEAM_ID }}
+
+  # The one job release.yml reads for the tag's build run.
+  build-required:
+    name: Build Required
+    needs: [build-android, build-ios]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          ANDROID: ${{ needs.build-android.result }}
+          IOS: ${{ needs.build-ios.result }}
+        run: for r in "$ANDROID" "$IOS"; do [ "$r" = success ] || exit 1; done

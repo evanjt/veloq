@@ -586,6 +586,55 @@ fn a_privacy_zone_over_the_track_exports_the_trimmed_rebuilt_file_not_the_origin
     }
 }
 
+/// Scenario: a kept original holds a user profile, zones and the watch's serial number, and no
+/// home is set. Expected behaviour: the shared file keeps the activity and holds none of them.
+#[test]
+fn a_shared_fit_carries_no_profile_zones_or_serial_number() {
+    use veloq_import::fit_raw::{Message, RawFit};
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = veloq_import::testkit::personal_fit();
+    seed_kept_original(&engine, "i100", "fit", &original);
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "0",
+        )
+        .unwrap();
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("the ride has a file");
+    };
+
+    let before = crate::fit::parse_fit_activity(&original).unwrap();
+    let after = crate::fit::parse_fit_activity(&file.content).unwrap();
+    assert_eq!(after.samples.len(), before.samples.len());
+    assert_eq!(after.laps.len(), before.laps.len());
+    let shared = RawFit::tokenise(&file.content);
+    assert!(shared.tail.is_empty());
+    let globals: Vec<u16> = shared
+        .segments
+        .iter()
+        .flat_map(|s| &s.messages)
+        .filter_map(|m| match m {
+            Message::Definition(d) => Some(d.global),
+            Message::Data(_) => None,
+        })
+        .collect();
+    assert!(
+        !globals.contains(&3) && !globals.contains(&7),
+        "{globals:?}"
+    );
+    let serial = veloq_import::testkit::PERSONAL_FIT_SERIAL.to_le_bytes();
+    assert!(!file.content.windows(4).any(|w| w == serial));
+    assert_eq!(
+        crate::fit::parse_fit_activity(&file.content)
+            .unwrap()
+            .serial_number,
+        None
+    );
+}
+
 #[test]
 fn a_trim_that_covers_the_whole_track_leaves_no_file() {
     let engine = engine();

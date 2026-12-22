@@ -4,9 +4,14 @@ import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { confirmAction } from '@/shared/ui/dialog';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
+import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { linkDirectOn } from './linkDirect';
 import { answerNextGarminRequest } from '../garmin/garminLinkRequests';
-import { getExpoPushToken } from '../notifications/pushTokenRegistration';
+import {
+  endPushRegistrationUnlessNeeded,
+  getExpoPushToken,
+} from '../notifications/pushTokenRegistration';
+import { getNotificationPreferences } from '../../stores/NotificationPreferencesStore';
 import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLink';
 
 /** Its own tag, so releasing it never releases recording's keep-awake. */
@@ -22,9 +27,7 @@ const link = createRemoteLink({
     setInFront: (inFront) => remote.setInFront(inFront),
     connectedClients: () => remote.connectedClients(),
     transferUnderWay: () => remote.transferUnderWay(),
-    directListen: (open) => {
-      remote.directListen(open).catch(() => {});
-    },
+    directListen: (open) => remote.directListen(open).then((opened) => opened !== undefined),
     setWakeToken: (token) =>
       remote.setWakeToken(
         token,
@@ -33,6 +36,9 @@ const link = createRemoteLink({
   },
   // Needs no sign-in and no notification preference: a link works for any source.
   wakeToken: getExpoPushToken,
+  multicast: { hold: serviceAnnouncer.holdMulticast },
+  releaseWakeToken: () =>
+    endPushRegistrationUnlessNeeded({ pushOn: getNotificationPreferences().enabled }),
   open: relaySocket,
   keepAwake: {
     on: () => {

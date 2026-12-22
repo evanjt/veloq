@@ -1889,6 +1889,9 @@ function plannedPlain(
 ): CalendarEvent {
   return {
     id,
+    owner: 'source',
+    key: String(id),
+    line: null,
     name,
     day: isoDay(LIBRARY_END + offset * DAY),
     sport,
@@ -2009,6 +2012,7 @@ function calendarScreen(): Result<'calendar.screen'> {
       partial: monday <= LIBRARY_END && LIBRARY_END < sunday,
       plannedDuration: planned.reduce((sum, event) => sum + (event.movingTime ?? 0), 0),
       plannedLoad: planned.reduce((sum, event) => sum + (event.trainingLoad ?? 0), 0),
+      undated: [],
       comparison: {
         current: { startTs: seconds(monday), endTs: seconds(sunday + DAY) - 1 },
         previous: { startTs: seconds(monday - 7 * DAY), endTs: seconds(monday) - 1 },
@@ -2041,6 +2045,9 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
     events: [
       {
         id: 1,
+        owner: 'source',
+        key: '1',
+        line: null,
         name: 'Threshold intervals',
         day: day(1),
         sport: 'Ride',
@@ -2095,6 +2102,9 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
       },
       {
         id: 2,
+        owner: 'source',
+        key: '2',
+        line: null,
         name: 'Lake half marathon',
         day: day(24),
         sport: 'Run',
@@ -2921,6 +2931,17 @@ export function moreResults(
     'views.reorder': done,
     'views.remove': done,
     'link.unlink': done,
+    'calendar.weekAdd': { before: [], after: [] },
+    'calendar.weekEdit': { before: [], after: [] },
+    'calendar.weekMove': { before: [], after: [] },
+    'calendar.weekRemove': { before: [], after: [] },
+    'calendar.weekFillAccept': { before: [], after: [] },
+    'calendar.weekFillPreview': {
+      fromWeek: '2026-01-05',
+      fromEnd: '2026-01-11',
+      fromActivities: false,
+      lines: [],
+    },
     'calendar.fetchWindow': {
       oldest: new Date(LIBRARY_END - 30 * DAY).toISOString().slice(0, 10),
       newest: new Date(LIBRARY_END).toISOString().slice(0, 10),

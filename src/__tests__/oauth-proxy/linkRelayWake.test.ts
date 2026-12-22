@@ -178,12 +178,16 @@ describe('linkRelayWake', () => {
         wakeOrigins(
           'https://connect.example.net, http://localhost:8080,https://connect.example.net'
         )
-      ).toEqual(['https://veloq.fit', 'https://connect.example.net', 'http://localhost:8080']);
+      ).toEqual([
+        ...WAKE_ORIGINS,
+        'https://connect.example.net',
+        'http://localhost:8080',
+      ]);
     });
 
     it('ignores a wildcard, a path and a scheme that is not a web page', () => {
       expect(wakeOrigins('*, https://a.example.net/connect/, ftp://a.example.net, null')).toEqual([
-        'https://veloq.fit',
+        ...WAKE_ORIGINS,
       ]);
     });
   });
@@ -596,6 +600,25 @@ describe('linkRelayWake', () => {
         expect(link.reached).toEqual([]);
       });
 
+      it('answers the command on its default loopback port, by either name, and no other port', async () => {
+        const link = env(true);
+        for (const origin of ['http://127.0.0.1:29171', 'http://localhost:29171']) {
+          const preflight = await worker.fetch(
+            call('OPTIONS', { Origin: origin, 'Access-Control-Request-Method': 'POST' }),
+            link
+          );
+          expect(preflight.status).toBe(204);
+          expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+          const wake = await worker.fetch(call('POST', { Origin: origin }), link);
+          expect(wake.headers.get('Access-Control-Allow-Origin')).toBe(origin);
+        }
+        const otherPort = await worker.fetch(
+          call('POST', { Origin: 'http://127.0.0.1:8787' }),
+          link
+        );
+        expect(otherPort.headers.get('Access-Control-Allow-Origin')).toBeNull();
+      });
+
       it('allows the page origin on a wake answer and none on a registration or removal', async () => {
         const link = env(true);
         const wake = await worker.fetch(call('POST', { Origin: ORIGIN }), link);
@@ -741,6 +764,46 @@ describe('linkRelaySeats', () => {
         }
         expect(response.status).toBe(200);
         expect(accepted).toEqual([server]);
+      });
+
+      function roomWith(sockets: ReturnType<typeof socket>[], deleteAll = jest.fn()) {
+        workers().WebSocket = { READY_STATE_OPEN: 1 };
+        workers().WebSocketRequestResponsePair = function (request: string, response: string) {
+          return { request, response };
+        };
+        const ctx = {
+          setWebSocketAutoResponse: () => undefined,
+          getWebSockets: () => sockets,
+          getWebSocketAutoResponseTimestamp: () => null,
+          storage: { deleteAll },
+        };
+        return new LinkRoom(ctx, {});
+      }
+
+      it('closes a peer with 1008 once it has sent more frames than the budget, whatever they are', () => {
+        const junk = socket({ open: true });
+        const room = roomWith([junk]);
+        for (let i = 0; i < MAX_MESSAGES_PER_PEER; i += 1) room.webSocketMessage(junk, 'rubbish');
+        expect(junk.close).not.toHaveBeenCalled();
+        room.webSocketMessage(junk, 'rubbish');
+        expect(junk.close).toHaveBeenCalledWith(1008, 'Message budget spent');
+      });
+
+      it('counts an oversized frame against the budget without reading it', () => {
+        const junk = socket({ open: true });
+        const room = roomWith([junk]);
+        const huge = 'x'.repeat(MAX_MESSAGE_BYTES + 1);
+        for (let i = 0; i <= MAX_MESSAGES_PER_PEER; i += 1) room.webSocketMessage(junk, huge);
+        expect(junk.close).toHaveBeenCalledWith(1008, 'Message budget spent');
+      });
+
+      it('empties the room storage when the room expires', async () => {
+        const open = socket({ open: true });
+        const deleteAll = jest.fn();
+        const room = roomWith([open], deleteAll);
+        await room.alarm();
+        expect(open.close).toHaveBeenCalledWith(1001, 'Room expired');
+        expect(deleteAll).toHaveBeenCalledTimes(1);
       });
     });
   });

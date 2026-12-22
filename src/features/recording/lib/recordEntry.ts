@@ -7,6 +7,7 @@
  * owns the screen.
  */
 import type { RoutePath } from '@/shared/app/navigation';
+import type { FfiWeekPlanLine } from 'veloqrs';
 import type { ActivityType } from '@/types';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
 
@@ -41,10 +42,19 @@ export function entrySportChips(
   return [chosen, ...base.slice(0, count - 1)];
 }
 
-/** The route a Start takes: the recording screen, which begins on arrival. */
-export function recordingEntryHref(type: ActivityType, pairedEventId?: number): RoutePath {
+/**
+ * The route a Start takes: the recording screen, which begins on arrival. A
+ * source's workout travels as its event number, and a line of the athlete's
+ * week plan as its key, apart from it: only the number is ever sent to the source.
+ */
+export function recordingEntryHref(
+  type: ActivityType,
+  pairedEventId?: number,
+  lineId?: string
+): RoutePath {
   const paired = pairedEventId != null ? `&pairedEventId=${pairedEventId}` : '';
-  return `/recording/${type}?from=${ENTRY_SCREEN_ENTRY}${paired}`;
+  const line = lineId ? `&lineId=${encodeURIComponent(lineId)}` : '';
+  return `/recording/${type}?from=${ENTRY_SCREEN_ENTRY}${paired}${line}`;
 }
 
 /**
@@ -105,4 +115,34 @@ export function resolveEntryGps({
   if (timedOut || precision === 'approximate')
     return entryGpsState(null, rejectThreshold, precision);
   return 'checking';
+}
+
+/**
+ * The lines of the athlete's week plan the record screen offers with Start:
+ * today's, and the ones on no day of the week, less any already recorded from.
+ * `lines` is the week as the engine lists it and `today` is `YYYY-MM-DD`.
+ */
+export function startableLines(
+  lines: readonly FfiWeekPlanLine[],
+  today: string
+): FfiWeekPlanLine[] {
+  return lines.filter(
+    (line) => line.recordedActivityId == null && (line.day == null || line.day === today)
+  );
+}
+
+/** Where a strength session started from a line takes its sets from. */
+export interface LineStrengthStart {
+  kind: 'Workout' | 'Activity';
+  id: string;
+}
+
+/**
+ * A saved workout starts from its sets and a copied session from the one it was
+ * copied from. A line of text alone starts a plain recording of its sport.
+ */
+export function lineStrengthStart(line: FfiWeekPlanLine): LineStrengthStart | null {
+  if (line.savedWorkoutId) return { kind: 'Workout', id: line.savedWorkoutId };
+  if (line.copiedFromActivityId) return { kind: 'Activity', id: line.copiedFromActivityId };
+  return null;
 }

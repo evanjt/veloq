@@ -799,15 +799,10 @@ impl PersistentEngine {
 
             // Durable pin intent, read here so the snapshot never touches
             // SQLite under the engine `Mutex`.
-            let pinned: HashSet<String> = conn
-                .prepare("SELECT section_id FROM section_pins")
-                .ok()
-                .and_then(|mut stmt| {
-                    stmt.query_map([], |row| row.get::<_, String>(0))
-                        .map(|rows| rows.flatten().collect())
-                        .ok()
-                })
-                .unwrap_or_default();
+            let pinned: HashSet<String> =
+                crate::persistence::sections::pooled::pinned_section_ids(&conn)
+                    .into_iter()
+                    .collect();
 
             // Occasion floor input, same query and epoch floor as the real
             // detect. Dates before 2000 read as unknown.

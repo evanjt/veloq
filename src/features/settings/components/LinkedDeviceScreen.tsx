@@ -5,6 +5,7 @@ import { remote, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { goBack } from '@/shared/app/navigation';
 import { confirmAction } from '@/shared/ui/dialog';
 import { useLinkedDeviceChanges } from '../hooks/useLinkedDeviceChanges';
+import { changeLinkedDeviceScope } from '../lib/deviceLink/changeLinkedDeviceScope';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { LinkedDeviceDetail } from './LinkedDeviceDetail';
 
@@ -64,8 +65,7 @@ export function LinkedDeviceScreen({ id }: { id: string }) {
           reload();
         }}
         onSetScope={(scope) => {
-          remote.setLinkedDeviceScope(device.id, scope);
-          reload();
+          void changeLinkedDeviceScope(device.id, device.scope, scope).then(reload);
         }}
         onDisconnect={() => {
           remote.disconnectLinkedDevice(device.id);

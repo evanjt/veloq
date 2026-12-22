@@ -113,3 +113,52 @@ describe('tileCacheSettings', () => {
     });
   });
 });
+
+describe('keepAreasSwitch', () => {
+  /**
+   * Scenario: the athlete turns off keeping maps for their areas. The engine
+   * reads the same stored object, so the choice must sit beside the limit
+   * and survive a change to it.
+   *
+   * Expected behaviour: the switch is on until stored off, a stored off reads
+   * back, and a limit change keeps the switch.
+   */
+
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    jest.clearAllMocks();
+  });
+
+  it('is on when nothing is stored', async () => {
+    await useTileCacheSettings.getState().initialise();
+
+    expect(useTileCacheSettings.getState().keepAreas).toBe(true);
+  });
+
+  it('reads a stored off', async () => {
+    await AsyncStorage.setItem(TILE_CACHE_KEY, JSON.stringify({ keepAreas: false }));
+
+    await useTileCacheSettings.getState().initialise();
+
+    expect(useTileCacheSettings.getState().keepAreas).toBe(false);
+  });
+
+  it('stores the switch beside the limit and keeps the limit when it changes', async () => {
+    await AsyncStorage.setItem(TILE_CACHE_KEY, JSON.stringify({ budgetMb: 200 }));
+
+    await useTileCacheSettings.getState().setKeepAreas(false);
+
+    const stored = JSON.parse((await AsyncStorage.getItem(TILE_CACHE_KEY))!);
+    expect(stored).toEqual({ budgetMb: 200, keepAreas: false });
+    expect(useTileCacheSettings.getState().keepAreas).toBe(false);
+  });
+
+  it('keeps the switch when the limit changes', async () => {
+    await useTileCacheSettings.getState().setKeepAreas(false);
+
+    await useTileCacheSettings.getState().setBudgetMb(300);
+
+    const stored = JSON.parse((await AsyncStorage.getItem(TILE_CACHE_KEY))!);
+    expect(stored.keepAreas).toBe(false);
+  });
+});

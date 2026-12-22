@@ -82,6 +82,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ['oldest_activity_date', 'Demo library boundary'],
   ['sync.last_success_at', 'Engine sync history'],
   ['__last_auto_backup', 'Engine backup history'],
+  ['__last_auto_backup_sealed', 'Engine backup history: whether the stamped record was sealed'],
   ['__backup_backend', 'Engine-only backup preference'],
   ['__auto_backup_enabled', 'Engine-only backup preference'],
   [

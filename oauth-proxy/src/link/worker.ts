@@ -11,6 +11,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 import { sendPush } from '../expoPush';
+import { readCappedText, REQUEST_BODY_LIMIT_BYTES } from '../http';
 
 import {
   PING,
@@ -104,11 +105,12 @@ export class LinkRoom extends DurableObject<LinkEnv> {
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
     const attachment = socket.deserializeAttachment() as Attachment;
     const outcome = relay(socket, message, this.live(), attachment.sent);
-    if (outcome === 'forwarded') {
-      socket.serializeAttachment({ ...attachment, sent: attachment.sent + 1 } satisfies Attachment);
-    } else if (outcome === 'over budget') {
+    if (outcome === 'over budget') {
       socket.close(1008, 'Message budget spent');
+      return;
     }
+    // Every frame spends budget, forwarded or dropped, so a peer sending junk is closed.
+    socket.serializeAttachment({ ...attachment, sent: attachment.sent + 1 } satisfies Attachment);
   }
 
   webSocketClose(socket: WebSocket, code: number): void {
@@ -121,6 +123,8 @@ export class LinkRoom extends DurableObject<LinkEnv> {
 
   async alarm(): Promise<void> {
     for (const peer of this.ctx.getWebSockets()) peer.close(1001, 'Room expired');
+    // The alarm is the room's only stored state; deleting it leaves the object nothing to keep.
+    await this.ctx.storage.deleteAll();
   }
 
   /** The sockets that hold a seat: open, not displaced, and not silent past the limit. */
@@ -165,8 +169,10 @@ export class LinkRoom extends DurableObject<LinkEnv> {
 export class LinkWake extends DurableObject<LinkEnv> {
   async fetch(request: Request): Promise<Response> {
     const id = new URL(request.url).pathname.split('/').pop() ?? '';
+    const body = await readCappedText(request, REQUEST_BODY_LIMIT_BYTES);
+    if (body === null) return new Response('Bad request', { status: 400 });
     const answer = await handleWake(
-      { method: request.method, id, body: await request.text() },
+      { method: request.method, id, body },
       Date.now(),
       this.store(),
       pushOnce

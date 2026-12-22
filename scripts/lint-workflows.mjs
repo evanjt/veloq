@@ -75,7 +75,8 @@
 //   advisories test.yml runs `cargo audit --deny warnings`, in a step of its own
 //              or through a local workflow it calls, and a scheduled workflow
 //              runs it too, since an advisory is published against a lockfile
-//              that has not changed
+//              that has not changed. A scheduled workflow also judges every npm
+//              lockfile with scripts/npm-advisories.mjs, which no push runs
 //   deploys    a workflow only a tag starts never skips a store deploy: no step sets
 //              `skip=true` for a missing credential and no job runs only when an
 //              earlier job found its artefact, so a green run means an upload.
@@ -125,6 +126,9 @@
 //              since dependency install and build scripts would run beside the
 //              identity token or the write access. A read-only job builds and
 //              uploads, and the publishing job downloads
+//   attests    a job that attaches files to a release attests the same paths
+//              before it creates the release, holding attestations: write and
+//              id-token: write, so gh attestation verify checks every download
 //
 // Usage: node scripts/lint-workflows.mjs [--root <dir>]
 
@@ -149,7 +153,13 @@ const SCHEDULE_ALLOWED = {
     'the advisory database moves without a push, so an unchanged lockfile is scanned again against it',
   '.github/workflows/codeql.yml':
     'the query packs move without a push, so an unchanged sha is scanned again with newer queries',
+  '.github/workflows/npm-advisories.yml':
+    'the advisory database moves without a push, so unchanged lockfiles are judged again against it',
 };
+
+/** The workflow that judges the npm lockfiles, and the command a scheduled run must reach. */
+const NPM_ADVISORIES_WORKFLOW = '.github/workflows/npm-advisories.yml';
+const NPM_JUDGE = /npm-advisories\.mjs\s+judge\b/;
 
 /** Workflows that must keep an aggregator, since branch protection names it. */
 const AGGREGATED = ['.github/workflows/test.yml', '.github/workflows/build.yml'];
@@ -170,7 +180,7 @@ const BUILD_DEFINITIONS = [
 ];
 
 /** The one workflow that may call a build definition with release true. */
-const RELEASE_CALLER = '.github/workflows/build.yml';
+const RELEASE_CALLER = '.github/workflows/build-release.yml';
 
 /** The commands that generate or compile the native app, and how to name each. */
 const NATIVE_BUILDS = [
@@ -1090,6 +1100,28 @@ function checkAdvisoriesScanned(file, workflow, workflows) {
   }
 }
 
+/**
+ * A scheduled workflow judges the npm lockfiles. An advisory is published against
+ * a lockfile that has not changed, and only a schedule reads it again, so a scan
+ * that runs on pushes and pull requests alone misses every advisory published later.
+ */
+function checkNpmAdvisoriesScanned(workflows) {
+  const scheduledScan = [...workflows.values()].some(
+    (workflow) =>
+      'schedule' in triggersOf(workflow) &&
+      Object.values(workflow.jobs ?? {}).some((job) =>
+        (job.steps ?? []).some((step) => NPM_JUDGE.test(text(step.run)))
+      )
+  );
+  if (!scheduledScan) {
+    fail(
+      NPM_ADVISORIES_WORKFLOW,
+      'on.schedule',
+      'no scheduled workflow runs `node scripts/npm-advisories.mjs judge`, so a high advisory in an npm package the app, Connect or the auth worker builds from is reported only on the next push that touches a lockfile.'
+    );
+  }
+}
+
 function stepsOf(file, steps, prefix, isBenchWorkflow, isDefinition = false) {
   (steps ?? []).forEach((step, i) => {
     checkRustProfile(file, `${prefix}step ${step.name ?? step.uses ?? i + 1}`, step.env, step.run);
@@ -1419,6 +1451,21 @@ function startsOnTagOnly(triggers) {
 }
 
 /**
+ * A tag run restores caches saved from main, and a cache entry is neither signed
+ * nor verified, so a job on main that saved one under a release's key puts its
+ * contents into the signed build or beside the store keys. `cache-mode: none`
+ * makes the cache service refuse every read and write for the run.
+ */
+function checkTagCacheMode(file, workflow) {
+  if (text(workflow['cache-mode']).trim() === 'none') return;
+  fail(
+    file,
+    'cache-mode',
+    'a release tag starts this workflow, and a tag run restores unsigned caches from main. Set cache-mode: none at the top of the workflow.'
+  );
+}
+
+/**
  * A tag release is read by its colour, so a deploy that skips itself for a
  * missing credential, or is never started for a missing artefact, ends green
  * with nothing uploaded.
@@ -1705,6 +1752,61 @@ function checkPublisher(file, id, job, workflowPermissions) {
   }
 }
 
+/** A job that attaches files to a release attests the same files before the release is created. */
+function checkAttestation(file, id, job, workflowPermissions) {
+  const steps = job.steps ?? [];
+  const release = steps.findIndex(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('softprops/action-gh-release@')
+  );
+  if (release === -1) return;
+  const attached = listedPaths(steps[release].with?.files);
+  const attest = steps.findIndex(
+    (step) =>
+      typeof step.uses === 'string' && step.uses.startsWith('actions/attest-build-provenance@')
+  );
+  if (attest === -1 || attest > release) {
+    fail(
+      file,
+      `job ${id}`,
+      `attaches ${attached.join(', ')} to a release without attesting it first. Add actions/attest-build-provenance over the same paths before the release step, so gh attestation verify can check each download.`
+    );
+    return;
+  }
+  const attested = listedPaths(steps[attest].with?.['subject-path']);
+  const unattested = attached.filter((path) => !attested.includes(path));
+  if (unattested.length > 0) {
+    fail(
+      file,
+      `job ${id}`,
+      `attaches ${unattested.join(', ')} to the release without attesting it. The attestation must name every path the release attaches.`
+    );
+  }
+  for (const name of ['attestations', 'id-token']) {
+    if (!holdsWrite(job, workflowPermissions, name)) {
+      fail(
+        file,
+        `job ${id}`,
+        `attests the release files without ${name}: write, so the attestation cannot be signed.`
+      );
+    }
+  }
+}
+
+/** The lines of a multi-line or single path input, trimmed. */
+function listedPaths(value) {
+  return String(value ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+/** Whether a job's own permissions, or the workflow's where it has none, grant write to one scope. */
+function holdsWrite(job, workflowPermissions, name) {
+  const own = job.permissions ?? workflowPermissions;
+  if (own === 'write-all') return true;
+  return Boolean(own && typeof own === 'object' && own[name] === 'write');
+}
+
 const PUSH_GATE_STEPS = 'scripts/lib/push-gate-steps.txt';
 const PUSH_GATE_WORKFLOWS = ['.github/workflows/test.yml', '.github/workflows/vault.yml'];
 
@@ -1766,6 +1868,7 @@ for (const [file, { doc, isAction }] of parsed) {
   const onMain = runsOnMainPush(triggers);
   if (onMain) checkCancel(file, 'concurrency', doc.concurrency);
   checkDefinition(file, triggers);
+  if (triggers.push?.tags) checkTagCacheMode(file, doc);
   for (const [id, job] of Object.entries(doc.jobs ?? {})) {
     checkRustProfile(file, `job ${id} env`, job.env);
     if (onMain) checkCancel(file, `job ${id} concurrency`, job.concurrency);
@@ -1783,16 +1886,19 @@ for (const [file, { doc, isAction }] of parsed) {
     checkSubmodules(file, id, job.steps ?? []);
     checkSecretScope(file, id, job);
     checkPublisher(file, id, job, doc.permissions);
+    checkAttestation(file, id, job, doc.permissions);
     checkPinned(file, `job ${id}`, job.uses);
-    if (startsOnTagOnly(triggers)) checkTagDeploys(file, id, job);
+    if (startsOnTagOnly(triggers) && file !== RELEASE_CALLER) checkTagDeploys(file, id, job);
   }
-  if (startsOnTagOnly(triggers)) checkMainGates(file, doc.jobs ?? {});
+  // The release caller only builds; release.yml reads the gates before anything is published.
+  if (startsOnTagOnly(triggers) && file !== RELEASE_CALLER) checkMainGates(file, doc.jobs ?? {});
   checkSchedule(file, doc, triggers);
   checkAggregators(file, doc);
   checkBenchesChecked(file, doc);
   checkAdvisoriesScanned(file, doc, workflows);
 }
 checkNightlyBuilds(workflows);
+checkNpmAdvisoriesScanned(workflows);
 checkPushBuilds(workflows);
 checkPushGateSteps(workflows);
 

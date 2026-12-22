@@ -943,7 +943,8 @@ fn write_route_groups(
 ///
 /// An excluded row is the athlete taking one attempt out of a route, the one
 /// record among the match rows. A pair that survives keeps its row, and so its
-/// exclusion; a pair that does not survive takes the exclusion with it.
+/// exclusion. A pair that does not survive takes the exclusion with it, except
+/// where `excluded` names the pair a regroup moved it to (`carried_choices`).
 ///
 /// With `only`, the rows of the routes it names are written, and a row naming
 /// one of their members under another route is deleted. Every other route's
@@ -954,6 +955,7 @@ fn write_activity_matches(
     groups: &[RouteGroup],
     matches: &HashMap<String, Vec<ActivityMatchInfo>>,
     only: Option<&HashSet<String>>,
+    excluded: &HashSet<(String, String)>,
 ) -> SqlResult<()> {
     let in_scope = |route: &str| only.is_none_or(|routes| routes.contains(route));
     let groups: Vec<&RouteGroup> = groups.iter().filter(|g| in_scope(&g.group_id)).collect();
@@ -1040,14 +1042,15 @@ fn write_activity_matches(
     drop((delete, update));
 
     let mut insert = conn.prepare(
-        "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
-         VALUES (?, ?, ?, ?)",
+        "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction, excluded)
+         VALUES (?, ?, ?, ?, ?)",
     )?;
     // Written in the routes' order, as the rows a regroup adds are read back.
     for group in groups {
         for id in &group.activity_ids {
             if let Some((p, d)) = wanted.remove(&(group.group_id.as_str(), id.as_str())) {
-                insert.execute(params![group.group_id, id, p, d])?;
+                let keep_out = excluded.contains(&(group.group_id.clone(), id.clone()));
+                insert.execute(params![group.group_id, id, p, d, i64::from(keep_out)])?;
             }
         }
     }
@@ -1084,6 +1087,7 @@ pub(super) fn write_group_catalogue(
     match_config: &tracematch::MatchConfig,
     stored: Option<&StoredCatalogue<'_>>,
 ) -> SqlResult<()> {
+    let carried = carried_choices(conn, groups, stored.map(|s| s.groups))?;
     write_route_groups(conn, groups, stored.map(|s| s.groups))?;
 
     // A name outlives its route only while the id survives. The remap keeps that
@@ -1109,6 +1113,12 @@ pub(super) fn write_group_catalogue(
         delete_name.execute(params![id])?;
     }
     drop(delete_name);
+    let mut carry_name =
+        conn.prepare("INSERT OR IGNORE INTO route_names (route_id, custom_name) VALUES (?, ?)")?;
+    for (route, name) in &carried.names {
+        carry_name.execute(params![route, name])?;
+    }
+    drop(carry_name);
     mint_route_numbers(conn, groups, stored.map(|s| s.groups))?;
 
     let rewritten: Option<HashSet<String>> = stored.map(|stored| {
@@ -1122,10 +1132,124 @@ pub(super) fn write_group_catalogue(
         );
         routes
     });
-    write_activity_matches(conn, groups, matches, rewritten.as_ref())?;
+    write_activity_matches(conn, groups, matches, rewritten.as_ref(), &carried.excluded)?;
 
     super::route_identity::write_identity(conn, identity)?;
     stamp_groups_match_rule(conn, match_config)
+}
+
+/// What the athlete set on routes a regroup absorbed, to carry onto the route
+/// that took them.
+struct CarriedChoices {
+    /// A typed name for a route that has none, from the absorbed route that
+    /// shares the most members with it.
+    names: Vec<(String, String)>,
+    /// Each (route, activity) pair whose exclusion moves with the activity.
+    excluded: HashSet<(String, String)>,
+}
+
+/// Read, before the catalogue write replaces them, the stored typed names and
+/// exclusions of routes `groups` took over. A group takes over a stored route
+/// when it holds more than half of that route's members. An excluded activity
+/// stays excluded in the group it moved to; a dissolved route's name goes to
+/// the taking group that has none, the one sharing the most members winning
+/// and the smaller id breaking a tie. A route whose members went to no group
+/// carries nothing, so a reissued id inherits no name.
+fn carried_choices(
+    conn: &Connection,
+    groups: &[RouteGroup],
+    prior: Option<&[RouteGroup]>,
+) -> SqlResult<CarriedChoices> {
+    let mut carried = CarriedChoices {
+        names: Vec::new(),
+        excluded: HashSet::new(),
+    };
+    let mut stored_names: HashMap<String, String> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT route_id, custom_name FROM route_names")?;
+    for row in stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        let (id, name): (String, String) = row?;
+        stored_names.insert(id, name);
+    }
+    let mut excluded: Vec<(String, String)> = Vec::new();
+    let mut stmt =
+        conn.prepare("SELECT route_id, activity_id FROM activity_matches WHERE excluded = 1")?;
+    for row in stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+        excluded.push(row?);
+    }
+    if stored_names.is_empty() && excluded.is_empty() {
+        return Ok(carried);
+    }
+
+    let mut members: HashMap<String, HashSet<String>> = HashMap::new();
+    match prior {
+        Some(prior) => {
+            for group in prior {
+                members.insert(
+                    group.group_id.clone(),
+                    group.activity_ids.iter().cloned().collect(),
+                );
+            }
+        }
+        None => {
+            let mut stmt = conn.prepare("SELECT route_id, activity_id FROM activity_matches")?;
+            for row in stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))? {
+                let (route, activity): (String, String) = row?;
+                members.entry(route).or_default().insert(activity);
+            }
+        }
+    }
+    let home: HashMap<&str, usize> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(i, g)| g.activity_ids.iter().map(move |id| (id.as_str(), i)))
+        .collect();
+    let live: HashSet<&str> = groups.iter().map(|g| g.group_id.as_str()).collect();
+    // The group that holds more than half of a stored route, and how many.
+    let taker = |route: &str| -> Option<(usize, usize)> {
+        let held = members.get(route)?;
+        let mut shared: HashMap<usize, usize> = HashMap::new();
+        for id in held {
+            if let Some(&i) = home.get(id.as_str()) {
+                *shared.entry(i).or_default() += 1;
+            }
+        }
+        shared
+            .into_iter()
+            .filter(|&(_, n)| n * 2 > held.len())
+            .max_by_key(|&(i, n)| (n, std::cmp::Reverse(i)))
+    };
+
+    for (route, activity) in excluded {
+        let Some(&i) = home.get(activity.as_str()) else {
+            continue;
+        };
+        if groups[i].group_id != route && taker(&route).is_some_and(|(took, _)| took == i) {
+            carried
+                .excluded
+                .insert((groups[i].group_id.clone(), activity));
+        }
+    }
+
+    let mut best: HashMap<usize, (usize, &str)> = HashMap::new();
+    for route in stored_names.keys().filter(|id| !live.contains(id.as_str())) {
+        let Some((i, n)) = taker(route) else { continue };
+        if stored_names.contains_key(&groups[i].group_id) {
+            continue;
+        }
+        let better = match best.get(&i) {
+            None => true,
+            Some(&(m, id)) => n > m || (n == m && route.as_str() < id),
+        };
+        if better {
+            best.insert(i, (n, route.as_str()));
+        }
+    }
+    for (i, (_, route)) in best {
+        carried
+            .names
+            .push((groups[i].group_id.clone(), stored_names[route].clone()));
+    }
+    Ok(carried)
 }
 
 /// Each route whose representative the athlete chose, with that representative.

@@ -507,6 +507,20 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'undo',
     reason: 'the same days are fetched again from the source, which holds the events',
   },
+  'calendar.weekAdd': { safe: 'undo', reason: 'calendar.weekRemove takes the added line off' },
+  'calendar.weekEdit': {
+    safe: 'undo',
+    reason: 'the engine answers the line as it stood, and calendar.weekEdit writes it back',
+  },
+  'calendar.weekMove': { safe: 'undo', reason: 'calendar.weekMove moves it back by as many days' },
+  'calendar.weekRemove': {
+    safe: 'confirm',
+    reason: 'the line is gone, and a line added again does not keep the activity recorded from it',
+  },
+  'calendar.weekFillAccept': {
+    safe: 'undo',
+    reason: 'calendar.weekRemove takes off each line the fill added, after a preview lists them',
+  },
   'settings.set': { safe: 'undo', reason: 'a setting is one value the athlete can set back' },
   'settings.setThreshold': {
     safe: 'undo',

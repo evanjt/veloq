@@ -76,6 +76,10 @@ describe('registering past the cap', () => {
       DEVICE_TOKENS: memoryKv(),
       OAUTH_STATES: memoryKv(),
       REGISTER_LIMIT: { limit: async () => ({ success: true }) },
+      LEGACY_BUDGET: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: async () => new Response(null, { status: 204 }) }),
+      },
     };
     const stored = Array.from({ length: 10 }, (_, i) => ({
       token: `ExponentPushToken[v${i}]`,

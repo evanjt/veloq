@@ -11,7 +11,7 @@ import { restoreCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupEntry, RestoreSource } from '../autobackup';
 import { isBackupTransferError } from '../autobackup/backends/errors';
 import { confirmRestore, restoreCheckedFile } from './checkedRestore';
-import { backupExtension } from './backupFileKind';
+import { backupExtension, isSealedBackupName } from './backupFileKind';
 import { discardHeldImport, holdImportWhileSignedOut } from '../heldImport';
 import { RestoreRefusedError, restoreRefusal } from './restoreRefusal';
 import type { RestoreOutcome } from './restoreNotice';
@@ -58,13 +58,15 @@ export async function restoreBackendEntry(
     await backend.download(entry.id, destPath);
     const origin = { carrierId: backend.id, entryId: entry.id };
     if (await holdImportWhileSignedOut(destPath, entry.id, origin)) {
-      if (await confirmRestore(null, t)) return 'held';
+      // A held record has no engine check yet; its name decides, and a sealed name's magic was checked.
+      const plainFromDestination = !isSealedBackupName(entry.id);
+      if (await confirmRestore(null, t, plainFromDestination)) return 'held';
       await discardHeldImport();
       return 'declined';
     }
     // The copy's name carries the kind the entry's name gave it.
     const newest = await isNewestAtDestination(backend, entry);
-    const outcome = await restoreCheckedFile(destPath, destPath, t, { newest });
+    const outcome = await restoreCheckedFile(destPath, destPath, t, { newest }, true);
     if (outcome !== 'declined') {
       await offerBesideRestoredRecord({
         carrier: backend,

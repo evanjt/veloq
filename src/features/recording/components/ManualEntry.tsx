@@ -10,6 +10,7 @@ import { styles } from '../RecordingScreen.styles';
 export function ManualEntry({
   activityType,
   pairedEventId,
+  lineId,
   prefill,
   rpe,
   above,
@@ -17,6 +18,7 @@ export function ManualEntry({
 }: {
   activityType: ActivityType;
   pairedEventId?: number | undefined;
+  lineId?: string | undefined;
   prefill?: ManualPrefill | undefined;
   rpe?: number | null | undefined;
   above?: ReactNode;
@@ -32,6 +34,7 @@ export function ManualEntry({
       <ManualEntryForm
         activityType={activityType}
         pairedEventId={pairedEventId}
+        lineId={lineId}
         prefill={prefill}
         rpe={rpe}
         above={above}

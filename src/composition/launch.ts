@@ -32,9 +32,17 @@ import {
   TERRAIN_PREVIEW_DIR,
   discardLegacyTerrainPreviews,
 } from '@/shared/storage/terrainPreviewRoot';
-import { excludeAthleteFoldersFromDeviceBackup } from '@/shared/storage/athleteDataFolders';
+import {
+  excludeAthleteFoldersFromDeviceBackup,
+  sweepAgedAthleteFolders,
+} from '@/shared/storage/athleteDataFolders';
 import { openLibraryAsync, routeDbFilePaths } from '@/shared/storage/routeDbLocation';
-import { getEngine, getRouteDbPath, resolveRouteDbPath } from '@/shared/native/engine';
+import {
+  getEngine,
+  getRouteDbPath,
+  isEngineReady,
+  resolveRouteDbPath,
+} from '@/shared/native/engine';
 import {
   captureQuarantineReport,
   excludeLocalBackupsFromDeviceBackup,
@@ -44,6 +52,10 @@ import {
   sweepIdleBackupFiles,
 } from '@/features/settings';
 import { migrateSettingsToSqlite } from '@/shared/storage/migrateSettingsToSqlite';
+import {
+  forgetLegacyAthleteIdMirror,
+  forgetRetiredCaches,
+} from '@/shared/storage/libraryMirror';
 import { initialiseI18n } from '@/i18n';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
@@ -292,6 +304,11 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
   // A library kept without an intervals.icu credential opens as itself; its
   // sources, which only the open engine lists, say whether it is more.
   await useAuthStore.getState().settleWithLibrary();
+  // The retired caches hold athlete data no current build reads, so they go on every launch.
+  // The 0.4.x athlete id goes only with the engine open, since the login screen reads it
+  // only while the library is closed.
+  await forgetRetiredCaches();
+  if (isEngineReady()) await forgetLegacyAthleteIdMirror();
   // Before any store or provider reads a preference: a store that finds its key
   // absent writes defaults and the repair then skips it, and the terrain override
   // cleanup must be what the map provider loads, or its next save writes the
@@ -316,6 +333,9 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
       '[launch] backup cache sweep failed:',
       errorMessage(reason, UNKNOWN_STARTUP_ERROR)
     );
+  });
+  void sweepAgedAthleteFolders().catch((reason) => {
+    console.warn('[launch] aged folder sweep failed:', errorMessage(reason, UNKNOWN_STARTUP_ERROR));
   });
   markLaunch('stores');
   const failed = await runStoreInitialisers(null);

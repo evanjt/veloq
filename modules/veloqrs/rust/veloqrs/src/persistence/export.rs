@@ -634,6 +634,7 @@ pub(crate) fn activity_strength(
                 weight_kg: set.weight_kg,
                 start_offset_secs,
                 duration_secs,
+                side: None,
             }
         })
         .collect();
@@ -721,11 +722,16 @@ pub(crate) fn activity_fit_file_from(
         },
     };
     let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
-    // A kept FIT original is the file as the device wrote it. It is exported as it is unless the
-    // privacy trim cut the track, and then only the rebuilt, trimmed file is safe to hand out.
-    let content = match kept_fit_original(conn, activity_id) {
-        Some(original) if !cut => original,
-        _ => match (recording, strength) {
+    // A kept FIT original is the file as the device wrote it, and it holds the athlete's age,
+    // sex, zones and the watch's serial number. A file handed to somebody else keeps only the
+    // messages that describe the activity. The rebuilt file is the fallback when the trim cut the
+    // track or the original does not tokenise whole.
+    let shared = kept_fit_original(conn, activity_id)
+        .filter(|_| !cut)
+        .and_then(|original| veloq_import::fit_raw::without_personal_data(&original));
+    let content = match shared {
+        Some(original) => original,
+        None => match (recording, strength) {
             (Some(recording), Some(strength)) if !has_fix(&recording) => {
                 trackless_strength_fit(strength, &recording)
             }

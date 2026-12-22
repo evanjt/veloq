@@ -23,10 +23,12 @@ import {
   isIcloudSupported,
   isIcloudSwitchOn,
   setIcloudSwitch,
-  getWebdavConfig,
+  useWebdavConfigState,
   clearWebdavConfig,
   type BackupFailure,
   type BackupRunResult,
+  getRidePackProgress,
+  subscribeRidePackProgress,
 } from '@/features/settings/lib/autobackup';
 import {
   cancelRecordBackup,
@@ -97,6 +99,19 @@ export function useRecoveryKeyStatus(): RecoveryStatus | null {
   return keyStatus;
 }
 
+/**
+ * How many months the running upload has carried, read again each time one lands, so the counts
+ * read from the engine move with it. Zero while nothing is carried.
+ */
+export function useCarriedMonths(running: boolean): number {
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (!running) return undefined;
+    return subscribeRidePackProgress(() => setDone(getRidePackProgress()?.done ?? 0));
+  }, [running]);
+  return running ? done : 0;
+}
+
 /** The running of Back Up Now and the auto-backup switch, for the summary. */
 export function useBackupRun() {
   const { t } = useTranslation();
@@ -115,17 +130,27 @@ export function useBackupRun() {
   const [backupError, setBackupError] = useState<string | null>(null);
   // The athlete stopped the last Back Up Now. Kept until the next one starts.
   const [backupCancelled, setBackupCancelled] = useState(false);
+  // The athlete stopped the month upload part way: what was unsent stays owed.
+  const [backupStopped, setBackupStopped] = useState(false);
   const [runResult, setRunResult] = useState<BackupRunResult | null>(null);
 
+  const stopAskedRef = useRef(false);
   const runBackup = useCallback(
     async (start = forcedBackup) => {
       setBackingUp(true);
       setBackupResult(null);
       setBackupError(null);
       setBackupCancelled(false);
+      setBackupStopped(false);
       setRunResult(null);
+      stopAskedRef.current = false;
       try {
         const result = await start();
+        // The month upload ended on the athlete's stop: what was unsent stays owed and goes later.
+        if (stopAskedRef.current) {
+          setBackupStopped(true);
+          return;
+        }
         // Nothing leaves the phone until the recovery key is saved, which is
         // not a failure: the key screen opens and the run waits on it.
         if (result.waitingOnRecoveryKey) {
@@ -167,7 +192,7 @@ export function useBackupRun() {
   // run's own rejection.
   const handleBackupNow = useCallback(async () => {
     if (backingUp) {
-      cancelRecordBackup();
+      if (cancelRecordBackup()) stopAskedRef.current = true;
       return;
     }
     await runBackup();
@@ -181,6 +206,7 @@ export function useBackupRun() {
     backupResult,
     backupError,
     backupCancelled,
+    backupStopped,
     runResult,
     handleToggleAutoBackup,
     handleBackupNow,
@@ -192,10 +218,13 @@ export function useBackupRun() {
  * server, with the failures and last-backup stamps read for them. `backingUp`
  * is a key of the engine reads, since a run moves the stamps.
  */
-export function useBackupDestinations(backingUp: boolean) {
+export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   const { t } = useTranslation();
   const describeBackupError = useDescribeBackupError();
-  const [webdavSet, setWebdavSet] = useState(() => getWebdavConfig() !== null);
+  // The stored server is read through the owner's subscription, so a read that lands after
+  // mount is shown without a remount. Until it settles the server is pending, not absent.
+  const webdav = useWebdavConfigState();
+  const webdavSet = webdav.config !== null;
   const [folderName, setFolderName] = useState(() => getBackupFolderName());
   const [sharedFolder, setSharedFolder] = useState(() => isSharedBackupFolder());
   const driveSupported = isGoogleDriveSupported();
@@ -218,6 +247,7 @@ export function useBackupDestinations(backingUp: boolean) {
     [],
     [
       backingUp,
+      carriedMonths,
       carrierGeneration,
       scopeGeneration,
       catchUpGeneration,
@@ -299,16 +329,15 @@ export function useBackupDestinations(backingUp: boolean) {
     setSharedFolder(false);
   }, []);
 
+  // The stored server is the owner's state, so removing it re-renders the row by itself.
   const handleRemoveWebdav = useCallback(async () => {
     await clearWebdavConfig();
-    setWebdavSet(false);
   }, []);
 
-  // The sheet saves or removes the server itself, so the row reads what is stored once it closes.
-  // Removing one carrier leaves the switch and the other carriers as they were.
+  // The sheet saves or removes the server itself. Removing one carrier leaves the switch and the
+  // other carriers as they were.
   const handleOpenWebdav = useCallback(async () => {
     await openSheet('sheets/webdav', null);
-    setWebdavSet(getWebdavConfig() !== null);
   }, [openSheet]);
 
   // The engine lists the destinations that took a backup. The target each was
@@ -383,6 +412,8 @@ export function useBackupDestinations(backingUp: boolean) {
 
   return {
     webdavSet,
+    webdavUnread: webdav.unread,
+    webdavUrl: webdav.config?.url ?? null,
     folderName,
     sharedFolder,
     scopes,

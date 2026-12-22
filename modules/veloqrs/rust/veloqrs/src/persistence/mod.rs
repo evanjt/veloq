@@ -144,6 +144,7 @@ pub use source_kind::{Origin, SourceKind};
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
+pub mod week_plan;
 pub use recordings::FfiRecordingEntry;
 #[doc(hidden)]
 pub use records::complete_traversal_clause;

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <script>
+(function () {
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try {
+      window[name].getItem('veloq-probe');
+      return;
+    } catch (refused) {}
+    var held = {};
+    var standIn = {
+      getItem: function (key) {
+        return Object.prototype.hasOwnProperty.call(held, key) ? held[key] : null;
+      },
+      setItem: function (key, value) {
+        held[key] = String(value);
+      },
+      removeItem: function (key) {
+        delete held[key];
+      },
+      clear: function () {
+        held = {};
+      },
+      key: function (index) {
+        return Object.keys(held)[index] || null;
+      },
+      get length() {
+        return Object.keys(held).length;
+      },
+    };
+    Object.defineProperty(window, name, { value: standIn, configurable: true });
+  });
+})();
+</script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Report a security problem - Veloq</title>
+    <meta
+      name="description"
+      content="How to report a security problem in Veloq privately, which versions get fixes, and what Veloq is and is not designed to resist."
+    />
+    <meta name="theme-color" content="#2F6699" />
+    <link rel="icon" type="image/png" href="../icon.png" />
+    <style>
+      :root {
+        --primary: #2f6699;
+        --bg: #fafafa;
+        --text: #1a1a1a;
+        --text-muted: #666666;
+        --card: #ffffff;
+        --border: #e0e0e0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+      }
+      main {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 24px 64px;
+      }
+      h1 {
+        font-size: 1.9rem;
+        margin: 0 0 8px;
+      }
+      h2 {
+        font-size: 1.2rem;
+        margin: 32px 0 8px;
+        color: var(--primary);
+      }
+      p,
+      li {
+        font-size: 1rem;
+      }
+      .lead {
+        color: var(--text-muted);
+        margin-top: 0;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 20px;
+      }
+      a {
+        color: var(--primary);
+      }
+      footer {
+        margin-top: 48px;
+        font-size: 0.9rem;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Report a security problem</h1>
+      <p class="lead">Veloq is a serverless app. Your library lives on your phone.</p>
+
+      <h2>Where to write</h2>
+      <div class="card">
+        <p>
+          Email <a href="mailto:developer@veloq.fit">developer@veloq.fit</a>. Please do not open a
+          public GitHub issue for a security problem: anyone can read one before a fix exists.
+        </p>
+      </div>
+
+      <h2>What to include</h2>
+      <ul>
+        <li>The Veloq version and build. The settings screen shows both at its foot.</li>
+        <li>The phone's make, and its Android or iOS version.</li>
+        <li>The steps that reproduce the problem, what you expected, and what happened.</li>
+        <li>What you think someone could gain from it.</li>
+      </ul>
+      <p>
+        Do not send your library, a backup or a key. A short description, or a small file with the
+        athlete's data removed, is enough.
+      </p>
+
+      <h2>Which versions get fixes</h2>
+      <p>
+        Only the newest release gets security fixes. Older releases are fixed by updating to it.
+      </p>
+
+      <h2>What to expect</h2>
+      <p>
+        There is no reward programme, and no response time is promised. Reports are read and
+        answered as time allows.
+      </p>
+
+      <h2>What Veloq is designed to resist</h2>
+      <ul>
+        <li>
+          A compromised helper server. The sign-in proxy at auth.veloq.fit and the push-token
+          service hold no training data, and should not be able to open a library.
+        </li>
+        <li>Another app on the phone reading or changing the library, its keys or its settings.</li>
+        <li>
+          A malformed or hostile file from outside, such as an export, a backup or a shared file. It
+          should be refused, not allowed to crash the app or alter the library.
+        </li>
+        <li>Data leaving the phone before the athlete turns on the feature that sends it.</li>
+      </ul>
+
+      <h2>What Veloq does not defend against</h2>
+      <ul>
+        <li>
+          A phone that is unlocked in someone else's hands, or one with root access or malware,
+          which can read whatever Veloq can read.
+        </li>
+        <li>
+          The athlete's own accounts on intervals.icu, Garmin and other services they connect. Each
+          keeps its own copy of its data.
+        </li>
+        <li>
+          A computer the athlete has linked. It can do what the athlete allowed it, for as long as
+          the link stands.
+        </li>
+        <li>
+          Anyone holding the athlete's recovery key or an export file, which open what they were
+          made for.
+        </li>
+      </ul>
+
+      <footer>
+        <a href="../">Veloq</a> · <a href="../privacy/">Privacy</a> ·
+        <a href="../terms/">Terms</a>
+      </footer>
+    </main>
+  </body>
+</html>

@@ -72,6 +72,9 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
     },
     writeProvisionalActivity: async () => null,
     attachEngineActivity: async () => null,
+    joinWeekPlanLine: (lineId, activityId) => {
+      calls.push(`join:${lineId}:${activityId}`);
+    },
     uploadNow: async () => {
       calls.push('upload');
       return { outcome: FfiUploadOutcome.Uploaded } as never;
@@ -110,6 +113,57 @@ describe('saveReviewedRecording', () => {
     expect(calls.indexOf('save')).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf('save')).toBeLessThan(calls.indexOf('clearBackup'));
     expect(calls.indexOf('clearBackup')).toBeGreaterThan(-1);
+  });
+
+  describe('a ride started from a week plan line', () => {
+    const withEngineId = {
+      writeProvisionalActivity: async () => 'eng-7',
+      attachEngineActivity: async () => ({ ...entry, engineActivityId: 'eng-7' }) as never,
+    };
+
+    it('joins the saved activity to the line and sends no paired event', async () => {
+      const saved: Array<{ pairedEventId?: number | undefined }> = [];
+      const { effects, calls } = harness({
+        ...withEngineId,
+        saveRecording: async (params) => {
+          saved.push(params);
+          return entry;
+        },
+      });
+      await saveReviewedRecording({ ...review, lineId: 'line-1' }, effects);
+      expect(calls).toContain('join:line-1:eng-7');
+      expect(saved[0].pairedEventId).toBeUndefined();
+    });
+
+    it('joins nothing for a ride started from no line', async () => {
+      const { effects, calls } = harness(withEngineId);
+      await saveReviewedRecording(review, effects);
+      expect(calls.some((c) => c.startsWith('join:'))).toBe(false);
+    });
+
+    it('keeps a source workout paired beside a line', async () => {
+      const saved: Array<{ pairedEventId?: number | undefined }> = [];
+      const { effects } = harness({
+        ...withEngineId,
+        saveRecording: async (params) => {
+          saved.push(params);
+          return entry;
+        },
+      });
+      await saveReviewedRecording({ ...review, pairedEventId: 42, lineId: 'line-1' }, effects);
+      expect(saved[0].pairedEventId).toBe(42);
+    });
+
+    it('still saves when the join is refused', async () => {
+      const { effects, calls } = harness({
+        ...withEngineId,
+        joinWeekPlanLine: () => {
+          throw new Error('line is gone');
+        },
+      });
+      await saveReviewedRecording({ ...review, lineId: 'line-1' }, effects);
+      expect(calls).toContain('upload');
+    });
   });
 
   it('leaves the backup in place when the library does not take the recording', async () => {

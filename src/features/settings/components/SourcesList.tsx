@@ -30,6 +30,7 @@ import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
 import { pullSources } from '@/shared/native/pullSources';
 import { useOAuthLogin } from '@/features/auth';
 import { parseScopes } from '@/features/auth/light';
+import { useSwitchToApiKey } from '@/features/recording';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import {
   APPLE_HEALTH_AVAILABLE,
@@ -180,6 +181,8 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
   const { t } = useTranslation();
   const removeSource = useAuthStore((s) => s.removeSource);
   const exitFilesMode = useAuthStore((s) => s.exitFilesMode);
+  const authMethod = useAuthStore((s) => s.authMethod);
+  const { switchToApiKey: switchKeySession, error: switchError } = useSwitchToApiKey();
   const { data, reload } = useAccountScreen();
   const [error, setError] = useState<string | null>(null);
   const { handleOAuthLogin, isLoading } = useOAuthLogin({ setError });
@@ -223,9 +226,16 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
   }, [kind, reload, t]);
 
   const switchToApiKey = useCallback(() => {
+    // Only a session holding an intervals.icu credential is signed out through
+    // the switch, which deletes it. A Garmin session holds none, and its sign-out
+    // would disconnect Garmin, so a session without a credential keeps the files exit.
+    if (authMethod === 'oauth' || authMethod === 'apiKey') {
+      void switchKeySession();
+      return;
+    }
     setLoginEntrySection('apiKey');
     void exitFilesMode();
-  }, [exitFilesMode]);
+  }, [authMethod, exitFilesMode, switchKeySession]);
 
   const provider = data?.providers.find((held) => held.kind === kind);
   const shown = provider ?? data?.removed.find((held) => held.kind === kind);
@@ -258,7 +268,7 @@ export function SourceDetail({ kind }: { kind: FfiSourceKind }) {
 
   return (
     <View testID={`source-detail-${id}`}>
-      <SourceError error={error} />
+      <SourceError error={error ?? switchError} />
       <SettingsCard>
         <View style={styles.row}>
           <Text

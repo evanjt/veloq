@@ -87,6 +87,7 @@ impl Reach {
             direct_only: self.direct_only,
             direct_wait: veloq_link_client::flow::DIRECT_WAIT,
             discover_wait: veloq_link_client::flow::DISCOVER_WAIT,
+            lookup: veloq_link_client::flow::lookup_names,
             endpoints: endpoints.clone(),
         };
         Ok((settings, endpoints))
@@ -212,6 +213,7 @@ mod tests {
             direct_only: false,
             direct_wait: Duration::ZERO,
             discover_wait: Duration::ZERO,
+            lookup: |_, _| Vec::new(),
             endpoints: Endpoints::default(),
         }
     }

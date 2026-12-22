@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { useAuthStore } from '@/shared/app/AuthStore';
+import { dropEngineCredential, pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
 import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 
@@ -38,13 +38,26 @@ async function tearDown(
 ): Promise<void> {
   // Cancel in-flight queries first to prevent re-fetches during teardown.
   await deps.queryClient.cancelQueries();
-  if (clearAll) await clearAccountData(deps.queryClient);
-  else await clearAuthOnly(deps.queryClient);
+  if (clearAll) {
+    // The engine refuses to start a sync without a credential, so a sync
+    // cannot begin on the library while it is being wiped.
+    dropEngineCredential();
+    try {
+      await clearAccountData(deps.queryClient);
+    } catch (error) {
+      pushCredentialsToEngine();
+      throw error;
+    }
+  } else {
+    await clearAuthOnly(deps.queryClient);
+  }
   // Recordings stay on device and keep their place in the queue. The hold at
   // the next sign-in keeps one athlete's rides out of another's account.
-  deps.resetSyncDateRange();
   deps.resetUploadPermission();
   await finish();
+  // The range resets once the athlete is gone: while still signed in, a
+  // changed range starts a window sync.
+  deps.resetSyncDateRange();
 }
 
 /**

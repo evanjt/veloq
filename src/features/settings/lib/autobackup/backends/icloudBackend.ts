@@ -20,14 +20,27 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
-import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
+import {
+  backupFileName,
+  backupMimeType,
+  backupNameTimestamp,
+  isLegacyDatabaseName,
+} from './backupName';
 import { BackupTransferError, missingObjectFailure } from './errors';
 import { prunable, type KeyIdOf } from './retention';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
-import type { BackupCarrier, BackupEntry, BackupObject } from './types';
+import {
+  backupEntryFromSidecar,
+  type BackupCarrier,
+  type BackupEntry,
+  type BackupObject,
+} from './types';
 import { fileUri, plainPath } from '@/shared/native/plainPath';
 import { settings } from 'veloqrs';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
+import { debug } from '@/shared/debug/debug';
+
+const log = debug.create('IcloudBackend');
 
 /** The switch for writing to iCloud, on unless the athlete turned it off. */
 export const SETTING_ICLOUD_ENABLED = '__backup_icloud_enabled';
@@ -50,6 +63,9 @@ export function isIcloudSwitchOn(): boolean {
 export function setIcloudSwitch(on: boolean): boolean {
   return writeSettingNow(SETTING_ICLOUD_ENABLED, on ? '1' : '0');
 }
+
+/** Set once the app data scope has been read for snapshots an older build left. */
+const SETTING_ICLOUD_APP_DATA_CHECKED = '__backup_icloud_app_data_checked';
 
 /** The container the config plugin entitles the app to. */
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
@@ -86,6 +102,12 @@ function cloudStorage(): {
   } catch {
     return null;
   }
+}
+
+/** A scope of the cloud storage module by name, read from the module so it loads only on iOS. */
+function scopeOf(name: 'AppData'): CloudStorageModule['CloudStorageScope']['AppData'] {
+  const mod = require('react-native-cloud-storage') as CloudStorageModule;
+  return mod.CloudStorageScope[name];
 }
 
 function remotePath(name: string): string {
@@ -254,6 +276,49 @@ export const icloudBackend: BackupCarrier = {
     for (const name of doomed) {
       await attempt('Delete old backups', () => api.cs.unlink(remotePath(name), api.scope));
     }
+  },
+
+  /** Delete one record file from the Documents scope. */
+  async deleteBackup(backupId: string): Promise<void> {
+    const api = cloudStorage();
+    if (!api) return;
+    await attempt('Delete backup', () => api.cs.unlink(remotePath(backupId), api.scope));
+  },
+
+  /**
+   * An older build kept whole-database snapshots and their sidecars in the
+   * module's default app data scope, which `listBackups` does not read. Those
+   * whose sidecar names this athlete are deleted. A snapshot with no readable
+   * sidecar cannot be shown to be this library's and stays. The scope is read
+   * once: the switch is set when the listing has been read to its end.
+   */
+  async removeOlderBuildCopies(athleteId: string): Promise<void> {
+    if (settings.getSetting(SETTING_ICLOUD_APP_DATA_CHECKED) === '1') return;
+    const api = cloudStorage();
+    if (!api) return;
+    const { cs } = api;
+    const appData = scopeOf('AppData');
+    if (!(await waitForCloud())) return;
+    const operation = 'Delete older backups';
+    if (!(await attempt(operation, () => cs.exists(REMOTE_DIR, appData)))) {
+      writeSettingNow(SETTING_ICLOUD_APP_DATA_CHECKED, '1');
+      return;
+    }
+    const names = await attempt(operation, () => cs.readdir(REMOTE_DIR, appData));
+    for (const name of names.filter(isLegacyDatabaseName)) {
+      const path = remotePath(name);
+      try {
+        const sidecar = backupEntryFromSidecar(
+          JSON.parse(await cs.readFile(`${path}.meta.json`, { scope: appData }))
+        );
+        if (sidecar?.athleteId !== athleteId) continue;
+        await cs.unlink(`${path}.meta.json`, appData);
+        await cs.unlink(path, appData);
+      } catch (error) {
+        log.warn(`Deleting older backup ${name} failed:`, errorMessage(error));
+      }
+    }
+    writeSettingNow(SETTING_ICLOUD_APP_DATA_CHECKED, '1');
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

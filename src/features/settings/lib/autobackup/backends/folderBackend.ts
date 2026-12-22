@@ -96,6 +96,59 @@ function treeFiles(operation: string): File[] {
   return children.filter((child): child is File => child instanceof File);
 }
 
+const STAGING_SUFFIX = '.part';
+const PREVIOUS_SUFFIX = '.prev';
+
+function isSwapName(name: string): boolean {
+  return name.endsWith(STAGING_SUFFIX) || name.endsWith(PREVIOUS_SUFFIX);
+}
+
+function deleteQuietly(file: File): void {
+  try {
+    file.delete();
+  } catch {
+    // A folder that refused the write may refuse the delete as well.
+  }
+}
+
+/**
+ * Replace the file `name` in a storage-access folder without a moment when no
+ * whole copy exists. The new bytes are written under a staging name and read
+ * back by size, the held copy is renamed to a previous name, the staged file
+ * takes the name, and only then does the previous copy go. A previous copy a
+ * stopped run left is put back first when the name is missing.
+ */
+function swapIntoTree(dir: Directory, operation: string, name: string, bytes: Uint8Array): void {
+  const staging = name + STAGING_SUFFIX;
+  const previous = name + PREVIOUS_SUFFIX;
+  let files = treeFiles(operation);
+  const find = (n: string) => files.find((file) => file.name === n);
+  if (!find(name)) find(previous)?.rename(name);
+  for (const leftover of [find(staging), find(previous)]) if (leftover) deleteQuietly(leftover);
+  const target = dir.createFile(staging, OBJECT_MIME_TYPE);
+  try {
+    target.write(bytes);
+    if (target.size !== bytes.length) throw new Error('The backup object was written short');
+  } catch (e) {
+    deleteQuietly(target);
+    throw e;
+  }
+  files = treeFiles(operation);
+  const held = find(name);
+  if (held) held.rename(previous);
+  try {
+    find(staging)?.rename(name);
+  } catch (e) {
+    // The earlier copy goes back under its name; the staged file stays for the next run.
+    files = treeFiles(operation);
+    if (!find(name)) find(previous)?.rename(name);
+    throw e;
+  }
+  files = treeFiles(operation);
+  const old = find(previous);
+  if (old) deleteQuietly(old);
+}
+
 /**
  * Open the platform's folder picker and hold the folder chosen. Returns its
  * display name, or null when the athlete dismissed the picker, in which case
@@ -262,11 +315,11 @@ export const folderBackend: BackupBackend = {
 
   /**
    * An object of the same name is replaced: on a storage-access folder it is
-   * deleted before the new one is written, and the iOS folder and the shared
+   * set aside under a temporary name while the new one, written and read back
+   * under another, is renamed into place, so a kill at any step leaves a whole
+   * copy in the folder. The iOS folder and the shared
    * Documents/Veloq take a replace option on their native write. A second file
    * under a taken name would otherwise be refused or kept under a numbered one.
-   * The object is rewritten from the staged pack on the next run if the write
-   * fails after the delete.
    */
   async putObject(name: string, localPath: string): Promise<void> {
     const operation = 'Copy backup object';
@@ -281,20 +334,7 @@ export const folderBackend: BackupBackend = {
     const dir = reachableTree(operation);
     // Read first, so a file that cannot be read replaces nothing.
     const bytes = await new File(localPath).bytes();
-    for (const file of treeFiles(operation)) {
-      if (file.name === name) file.delete();
-    }
-    const target = dir.createFile(name, OBJECT_MIME_TYPE);
-    try {
-      target.write(bytes);
-    } catch (e) {
-      try {
-        target.delete();
-      } catch {
-        // A folder that refused the write may refuse the delete as well.
-      }
-      throw e;
-    }
+    swapIntoTree(dir, operation, name, bytes);
   },
 
   /** An object has no sidecar, so removing it is removing the file of that name, which is a success when none is there. */
@@ -305,7 +345,7 @@ export const folderBackend: BackupBackend = {
   async listObjects(prefix: string): Promise<BackupObject[]> {
     const files = await folderFiles('List backup objects');
     return files
-      .filter((file) => file.name.startsWith(prefix))
+      .filter((file) => file.name.startsWith(prefix) && !isSwapName(file.name))
       .map((file) => ({ name: file.name, sizeBytes: file.size }));
   },
 

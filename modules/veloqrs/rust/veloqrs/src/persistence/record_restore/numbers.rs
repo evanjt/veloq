@@ -44,6 +44,9 @@ pub(super) struct HeldBack {
     /// Sections some row of whose ledger waits for its line. A ledger lands
     /// whole and in the record's order, so none of their rows lands yet.
     pub(super) ledgers: BTreeSet<String>,
+    /// Sessions the library already holds. A session is placed whole or not at
+    /// all, so every row of one of these keeps the library's copy.
+    pub(super) sessions: BTreeSet<String>,
 }
 
 /// Where [`PersistentEngine::named_section`] puts a recorded ledger row.

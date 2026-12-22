@@ -10,8 +10,11 @@ import {
   getWebdavConfig,
   setWebdavConfig,
   clearWebdavConfig,
+  carryWebdavStamp,
   testWebdavConnection,
+  useWebdavConfigState,
   webdavUrlProblem,
+  type WebdavTestOutcome,
 } from '@/features/settings/lib/autobackup';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { NextcloudQrScanner } from './NextcloudQrScanner';
@@ -47,21 +50,45 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   const { isDark } = useTheme();
   const { t } = useTranslation();
 
-  // WebDAV config state, read at first render so the fields paint filled in
-  // rather than empty and then replaced a frame later. `getWebdavConfig` is the
-  // in-memory cache `initWebdavConfig` filled at startup, so this is a property
-  // read and not a SecureStore round trip.
-  const [storedWebdav] = useState(getWebdavConfig);
+  // The stored config, read at first render so the fields paint filled in rather
+  // than empty. A config the keychain has not answered for yet settles while the
+  // form is open, and the hook re-renders it then.
+  const { config: storedWebdav } = useWebdavConfigState();
   // Whether credentials are stored, held as state because a successful store sets
   // no other state, so a read of the cache at render would not run again until
   // something else re-rendered the form.
   const [webdavStored, setWebdavStored] = useState(storedWebdav !== null);
+  // Set by any edit of the fields. A config that lands after this never overwrites
+  // the athlete's text.
+  const [typed, setTyped] = useState(false);
   const [webdavUrl, setWebdavUrl] = useState(storedWebdav?.url ?? '');
   const [webdavUser, setWebdavUser] = useState(storedWebdav?.username ?? '');
   const [webdavPass, setWebdavPass] = useState(storedWebdav?.password ?? '');
+  const editUrl = useCallback((value: string) => {
+    setTyped(true);
+    setWebdavUrl(value);
+  }, []);
+  const editUser = useCallback((value: string) => {
+    setTyped(true);
+    setWebdavUser(value);
+  }, []);
+  const editPass = useCallback((value: string) => {
+    setTyped(true);
+    setWebdavPass(value);
+  }, []);
+  // A config that settles while the form is open fills the empty fields, and is
+  // stored already, so Remove is offered. Text the athlete has typed is left alone.
+  useEffect(() => {
+    if (typed || !storedWebdav) return;
+    setWebdavUrl(storedWebdav.url);
+    setWebdavUser(storedWebdav.username);
+    setWebdavPass(storedWebdav.password);
+    setWebdavStored(true);
+  }, [storedWebdav, typed]);
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionResult, setConnectionResult] = useState<'success' | 'error' | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionNotice, setConnectionNotice] = useState<string | null>(null);
   const [showQrScanner, setShowQrScanner] = useState(false);
   const urlInputRef = useRef<TextFieldHandle>(null);
   const focusUrlOnCloseRef = useRef(false);
@@ -102,13 +129,20 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   const showRefusal = useCallback((message: string): WebdavCommit => {
     setConnectionResult('error');
     setConnectionError(message);
+    setConnectionNotice(null);
     return { kind: 'refused', message };
   }, []);
 
   // A refused keychain write leaves nothing stored, so the form says so rather
   // than showing filled fields over an unconfigured backup.
   const storeWebdav = useCallback(
-    async (url: string, user: string, password: string): Promise<WebdavCommit> => {
+    async (
+      url: string,
+      user: string,
+      password: string,
+      notice: string | null = null
+    ): Promise<WebdavCommit> => {
+      const previous = getWebdavConfig()?.url;
       try {
         await setWebdavConfig(url, user, password);
       } catch {
@@ -116,13 +150,55 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           t('backup.webdavSaveFailed', 'Could not save the server details on this device')
         );
       }
+      // A stored http server that moves to its https form keeps its backup date.
+      if (previous && previous !== url && isPlainHttp(previous)) carryWebdavStamp(previous, url);
       setWebdavStored(true);
+      setConnectionError(null);
+      setConnectionResult(notice ? 'success' : null);
+      setConnectionNotice(notice);
       // Refresh the offer list since WebDAV is now configured
       onConfigChange();
       void askHealthBackupNotice(t);
       return { kind: 'stored' };
     },
     [t, onConfigChange, showRefusal]
+  );
+
+  // What the screen says about an address that a test reached: an https form
+  // that answered, or a plain http address that is the only one answering.
+  const addressNote = useCallback(
+    (typed: string, outcome: WebdavTestOutcome): string | null => {
+      if (outcome.kind !== 'ok' || !isPlainHttp(typed)) return null;
+      return outcome.viaHttps
+        ? t(
+            'backup.webdavSwitchedHttps',
+            'Switched to https. Your password is now encrypted on the way.'
+          )
+        : t(
+            'backup.webdavOnlyHttp',
+            'This server only answers over http://. Your backups are encrypted before they leave the phone, but your password is not. Someone on the same network could read it.'
+          );
+    },
+    [t]
+  );
+
+  // The address an http draft is stored under, found by one probe of the server.
+  // Only an http address is probed, so Done still saves with no network, and a
+  // probe that finds no server keeps the typed address.
+  const settleAddress = useCallback(
+    async (
+      url: string,
+      user: string,
+      password: string
+    ): Promise<{ url: string; notice: string | null }> => {
+      if (!isPlainHttp(url)) return { url, notice: null };
+      const outcome = await testWebdavConnection({ url, username: user, password });
+      return {
+        url: outcome.kind === 'ok' ? outcome.url : url,
+        notice: addressNote(url, outcome),
+      };
+    },
+    [addressNote]
   );
 
   const draftFields = useCallback(
@@ -163,9 +239,21 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       ) {
         return { kind: 'stored' };
       }
-      return storeWebdav(webdavUrl, webdavUser, webdavPass);
+      const settled = await settleAddress(webdavUrl, webdavUser, webdavPass);
+      if (settled.url !== webdavUrl) setWebdavUrl(settled.url);
+      return storeWebdav(settled.url, webdavUser, webdavPass, settled.notice);
     },
-    [webdavUrl, webdavUser, webdavPass, t, draftFields, urlProblemText, showRefusal, storeWebdav]
+    [
+      webdavUrl,
+      webdavUser,
+      webdavPass,
+      t,
+      draftFields,
+      urlProblemText,
+      showRefusal,
+      storeWebdav,
+      settleAddress,
+    ]
   );
   useImperativeHandle(ref, () => ({ commit }), [commit]);
 
@@ -188,6 +276,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     setWebdavPass(stored?.password ?? '');
     setConnectionResult(null);
     setConnectionError(null);
+    setConnectionNotice(null);
   }, []);
 
   const handleRemoveWebdav = useCallback(async () => {
@@ -198,6 +287,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     setWebdavPass('');
     setConnectionResult(null);
     setConnectionError(null);
+    setConnectionNotice(null);
     onRemoved();
   }, [onRemoved]);
 
@@ -207,7 +297,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   // in, which stays mounted so a second test's outcome is heard as a change.
   const connectionStatus =
     connectionResult === 'success'
-      ? t('backup.connectionSuccess')
+      ? (connectionNotice ?? t('backup.connectionSuccess'))
       : connectionResult === 'error'
         ? connectionError || t('backup.connectionFailed')
         : null;
@@ -215,6 +305,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   const handleQrScanned = useCallback(
     (login: NextcloudLogin) => {
       const { url: webdavEndpoint, user, password } = login;
+      setTyped(true);
       setWebdavUrl(webdavEndpoint);
       setWebdavUser(user);
       setWebdavPass(password);
@@ -226,9 +317,17 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
         return;
       }
       setConnectionResult(null);
-      void storeWebdav(webdavEndpoint, user, password);
+      setConnectionNotice(null);
+      // The scanned address is probed before it is stored, so an http address in the code
+      // is stored under its https form when that answers.
+      setTestingConnection(true);
+      void settleAddress(webdavEndpoint, user, password).then(async (settled) => {
+        setTestingConnection(false);
+        setWebdavUrl(settled.url);
+        await storeWebdav(settled.url, user, password, settled.notice);
+      });
     },
-    [urlProblemText, storeWebdav]
+    [urlProblemText, settleAddress, storeWebdav]
   );
 
   // What stops the draft being tested: a missing field, or an address that is not a server.
@@ -246,6 +345,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   const handleTestConnection = useCallback(async () => {
     setConnectionResult(null);
     setConnectionError(null);
+    setConnectionNotice(null);
     const problem = draftProblem();
     if (problem) {
       showRefusal(problem);
@@ -259,12 +359,23 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     });
     setTestingConnection(false);
     if (outcome.kind === 'ok') {
+      if (outcome.url !== webdavUrl.trim()) setWebdavUrl(outcome.url);
       setConnectionResult('success');
+      setConnectionNotice(addressNote(webdavUrl, outcome));
       return;
     }
     setConnectionResult('error');
     setConnectionError(webdavTestMessage(outcome, t, urlProblemText(webdavUrl)));
-  }, [draftProblem, showRefusal, webdavUrl, webdavUser, webdavPass, t, urlProblemText]);
+  }, [
+    draftProblem,
+    showRefusal,
+    webdavUrl,
+    webdavUser,
+    webdavPass,
+    t,
+    urlProblemText,
+    addressNote,
+  ]);
 
   return (
     <>
@@ -291,7 +402,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           testID="backup-webdav-url"
           label={t('backup.serverUrl')}
           value={webdavUrl}
-          onChangeText={setWebdavUrl}
+          onChangeText={editUrl}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -307,7 +418,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           >
             {t(
               'backup.webdavPlainHttpWarning',
-              'This address uses http://, so your password and backups travel unencrypted. Use it only with a server you trust on a network you trust.'
+              'This address uses http://, so your password travels unencrypted. New backups are encrypted before they leave the phone. Use it only with a server you trust on a network you trust.'
             )}
           </Txt>
         ) : null}
@@ -315,7 +426,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           testID="backup-webdav-username"
           label={t('backup.username')}
           value={webdavUser}
-          onChangeText={setWebdavUser}
+          onChangeText={editUser}
           autoCapitalize="none"
           autoCorrect={false}
           textContentType="username"
@@ -325,7 +436,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
           testID="backup-webdav-password"
           label={t('backup.password')}
           value={webdavPass}
-          onChangeText={setWebdavPass}
+          onChangeText={editPass}
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry

@@ -8,6 +8,7 @@ import {
 import { ApiKeyLoginForm } from '@/features/auth/components/ApiKeyLoginForm';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { Alert } from 'react-native';
+import { bumpWebdavConfig } from '@/__tests__/__shared__/webdavConfigVersion';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -66,6 +67,12 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         username: 'heron',
         password: 'reed-marsh-wader',
       }),
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => ({
+          url: 'https://files.example.org/remote.php/dav',
+          username: 'heron',
+          password: 'reed-marsh-wader',
+        })),
       setWebdavConfig: jest.fn(),
       clearWebdavConfig: jest.fn(),
       testWebdavConnection: jest.fn(),
@@ -73,6 +80,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       getWebdavConfig: () => mockStored,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => mockStored),
       setWebdavConfig: (...args: unknown[]) => mockSave(...args),
       clearWebdavConfig: () => mockClear(),
       testWebdavConnection: jest.fn(),
@@ -80,6 +89,10 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       getWebdavConfig: () => mockStoredWebdavDraft,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(
+          () => mockStoredWebdavDraft
+        ),
       setWebdavConfig: (...args: unknown[]) => mockSave(...args),
       clearWebdavConfig: jest.fn(async () => {}),
       testWebdavConnection: (...args: unknown[]) => mockTest(...args),
@@ -87,15 +100,23 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       getWebdavConfig: () => mockStoredWebdavPlainHttpWarning,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(
+          () => mockStoredWebdavPlainHttpWarning
+        ),
       setWebdavConfig: (...args: unknown[]) =>
         (mockSaveWebdavPlainHttpWarning as (...a: unknown[]) => unknown)(...args),
       clearWebdavConfig: jest.fn(async () => {}),
-      testWebdavConnection: jest.fn(),
+      testWebdavConnection: (probe: unknown) => mockPlainHttpProbe(probe),
       webdavUrlProblem: jest.requireActual('@/features/settings/lib/autobackup/webdavConfig')
         .webdavUrlProblem,
     }),
     () => ({
       getWebdavConfig: () => mockStoredWebdavRemoveAfterSave,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(
+          () => mockStoredWebdavRemoveAfterSave
+        ),
       setWebdavConfig: (...args: Parameters<typeof mockSaveWebdavRemoveAfterSave>) =>
         mockSaveWebdavRemoveAfterSave(...args),
       clearWebdavConfig: () => mockClearWebdavRemoveAfterSave(),
@@ -104,6 +125,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       getWebdavConfig: () => null,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => null),
       setWebdavConfig: (...args: unknown[]) => mockSave(...args),
       clearWebdavConfig: jest.fn(async () => {}),
       testWebdavConnection: jest.fn(),
@@ -115,6 +138,12 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         username: 'keeper',
         password: 'lighthouse',
       }),
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => ({
+          url: 'https://files.example.org/dav/',
+          username: 'keeper',
+          password: 'lighthouse',
+        })),
       setWebdavConfig: jest.fn(async () => {}),
       clearWebdavConfig: jest.fn(async () => {}),
       testWebdavConnection: () => mockTest(),
@@ -122,6 +151,8 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       getWebdavConfig: () => null,
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => null),
       setWebdavConfig: jest.fn(),
       clearWebdavConfig: jest.fn(),
       testWebdavConnection: jest.fn(),
@@ -133,9 +164,26 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         username: 'keeper',
         password: 'lantern',
       }),
+      useWebdavConfigState:
+        require('@/__tests__/__shared__/webdavConfigVersion').settledWebdavState(() => ({
+          url: 'https://cloud.example.org/dav/',
+          username: 'keeper',
+          password: 'lantern',
+        })),
       setWebdavConfig: jest.fn(async () => {}),
       clearWebdavConfig: jest.fn(async () => {}),
       testWebdavConnection: jest.fn(async () => ({ kind: 'ok' })),
+      webdavUrlProblem: () => null,
+    }),
+    () => ({
+      getWebdavConfig: () => mockLiveWebdav.config,
+      useWebdavConfigState: () => {
+        require('@/__tests__/__shared__/webdavConfigVersion').useWebdavConfigVersion();
+        return mockLiveWebdav;
+      },
+      setWebdavConfig: jest.fn(async () => {}),
+      clearWebdavConfig: jest.fn(async () => {}),
+      testWebdavConnection: jest.fn(),
       webdavUrlProblem: () => null,
     }),
   ])
@@ -169,6 +217,12 @@ jest.mock('@/features/settings/lib/autobackup/autoBackup', () => ({
 }));
 
 type StoredConfig = { url: string; username: string; password: string; plainLan: boolean };
+
+/** The stored config as the late read leaves it: unread until the keychain answers. */
+let mockLiveWebdav: {
+  config: { url: string; username: string; password: string } | null;
+  unread: boolean;
+} = { config: null, unread: true };
 
 let mockStored: StoredConfig | null = null;
 
@@ -208,6 +262,13 @@ function typeDraft() {
 }
 
 const mockSaveWebdavPlainHttpWarning = jest.fn(async () => {});
+
+// The probe Done runs on an http draft. The default is a server that does not answer.
+const mockPlainHttpProbe = jest.fn(
+  async (_probe: unknown): Promise<{ kind: string; url?: string; viaHttps?: boolean }> => ({
+    kind: 'transport',
+  })
+);
 
 let mockStoredWebdavPlainHttpWarning: { url: string; username: string; password: string } | null =
   null;
@@ -457,7 +518,51 @@ describe('WebdavConfigForm', () => {
 
       beforeEach(() => {
         mockSaveWebdavPlainHttpWarning.mockClear();
+        mockPlainHttpProbe.mockReset();
+        mockPlainHttpProbe.mockResolvedValue({ kind: 'transport' });
         mockStoredWebdavPlainHttpWarning = null;
+      });
+
+      it('saves the https form of a typed http address when https answers, and says so', async () => {
+        mockPlainHttpProbe.mockResolvedValue({
+          kind: 'ok',
+          url: 'https://cloud.example.com/dav',
+          viaHttps: true,
+        });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'http://cloud.example.com/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        expect(mockSaveWebdavPlainHttpWarning).toHaveBeenCalledWith(
+          'https://cloud.example.com/dav',
+          'athlete',
+          'pw'
+        );
+        await waitFor(() => expect(screen.getByText('backup.webdavSwitchedHttps')).toBeTruthy());
+      });
+
+      it('keeps a typed http address that only answers over http, and says it is unencrypted on the wire', async () => {
+        mockPlainHttpProbe.mockResolvedValue({
+          kind: 'ok',
+          url: 'http://cloud.example.com/dav',
+          viaHttps: false,
+        });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'http://cloud.example.com/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        expect(mockSaveWebdavPlainHttpWarning).toHaveBeenCalledWith(
+          'http://cloud.example.com/dav',
+          'athlete',
+          'pw'
+        );
+        await waitFor(() => expect(screen.getByText('backup.webdavOnlyHttp')).toBeTruthy());
       });
 
       it('warns on a typed plain http address and saves it when Done is pressed', async () => {
@@ -597,4 +702,73 @@ describe('WebdavConfigForm', () => {
       });
     });
   });
+});
+
+describe('WebdavConfigForm while the stored server is read late', () => {
+  beforeAll(() => {
+    useVariant('veloqrs', 0);
+    useVariant('@/features/settings/components/NextcloudQrScanner', 0);
+    useVariant('@/features/settings/lib/autobackup', 9);
+    useVariant('@/shared/app', 0);
+  });
+
+  beforeEach(() => {
+    mockLiveWebdav = { config: null, unread: true };
+  });
+
+  vaultIt(
+    'fills the fields and offers Remove once a config read lands while the form is open',
+    async () => {
+      await render(
+        <WebdavConfigForm ref={createRef()} onConfigChange={jest.fn()} onRemoved={jest.fn()} />
+      );
+      expect(screen.queryByTestId('backup-remove-webdav')).toBeNull();
+
+      await act(async () => {
+        mockLiveWebdav = {
+          config: { url: 'https://late.example.org/dav/', username: 'heron', password: 'reed' },
+          unread: false,
+        };
+        bumpWebdavConfig();
+      });
+
+      expect(screen.getByTestId('backup-webdav-url').props.value).toBe(
+        'https://late.example.org/dav/'
+      );
+      expect(screen.getByTestId('backup-webdav-username').props.value).toBe('heron');
+      expect(screen.getByTestId('backup-remove-webdav')).toBeTruthy();
+    }
+  );
+
+  vaultIt('keeps the text the athlete typed when a config lands under it', async () => {
+    await render(
+      <WebdavConfigForm ref={createRef()} onConfigChange={jest.fn()} onRemoved={jest.fn()} />
+    );
+    await typeInto('backup-webdav-url', 'https://typed.example.org/dav/');
+
+    await act(async () => {
+      mockLiveWebdav = {
+        config: { url: 'https://late.example.org/dav/', username: 'heron', password: 'reed' },
+        unread: false,
+      };
+      bumpWebdavConfig();
+    });
+
+    expect(screen.getByTestId('backup-webdav-url').props.value).toBe(
+      'https://typed.example.org/dav/'
+    );
+    expect(screen.getByTestId('backup-webdav-username').props.value).toBe('');
+  });
+
+  vaultIt(
+    'offers no Remove while the stored config is still unread, against an empty form',
+    async () => {
+      await render(
+        <WebdavConfigForm ref={createRef()} onConfigChange={jest.fn()} onRemoved={jest.fn()} />
+      );
+
+      expect(screen.getByTestId('backup-webdav-url').props.value).toBe('');
+      expect(screen.queryByTestId('backup-remove-webdav')).toBeNull();
+    }
+  );
 });

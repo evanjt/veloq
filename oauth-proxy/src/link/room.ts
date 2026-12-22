@@ -143,6 +143,8 @@ export async function limited(limiter: AddressLimiter, request: Request): Promis
 
 function isSetupMessage(message: string | ArrayBuffer): message is string {
   if (typeof message !== 'string') return false;
+  // A string's length never exceeds its encoded bytes, so a long one is refused unencoded.
+  if (message.length > MAX_MESSAGE_BYTES) return false;
   if (new TextEncoder().encode(message).length > MAX_MESSAGE_BYTES) return false;
   try {
     const parsed: unknown = JSON.parse(message);
@@ -167,8 +169,8 @@ export function announce(peers: readonly Peer[]): void {
 
 /**
  * Pass a message from one peer to the others in its room, when it is a
- * connection setup message and the sender has budget left. `sent` is how many the
- * sender has had forwarded so far.
+ * connection setup message and the sender has budget left. `sent` is how many frames
+ * the sender has sent so far, of any kind.
  */
 export function relay(
   from: Peer,

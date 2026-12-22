@@ -24,6 +24,7 @@ const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
 const DEFAULT = [
   block('chart', true, true),
   block('wellness'),
+  block('plan'),
   block('week'),
   block('calendar'),
   block('season'),
@@ -34,7 +35,7 @@ const DEFAULT = [
 describe('fitness layout', () => {
   it('gives each page its own cards in the engine order', () => {
     expect(fitnessBlocksOnPage(DEFAULT, 'fitness')).toEqual(['chart', 'wellness']);
-    expect(fitnessBlocksOnPage(DEFAULT, 'calendar')).toEqual(['week', 'calendar', 'season']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'calendar')).toEqual(['plan', 'week', 'calendar', 'season']);
     expect(fitnessBlocksOnPage(DEFAULT, 'performance')).toEqual(['performance']);
     expect(fitnessBlocksOnPage(DEFAULT, 'trends')).toEqual(['trends']);
   });
@@ -93,6 +94,7 @@ describe('fitness layout', () => {
       'wellness',
     ]);
     expect(fitnessBlocksOnPage(DEFAULT, 'calendar', { wellness: false })).toEqual([
+      'plan',
       'week',
       'calendar',
       'season',

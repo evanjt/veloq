@@ -13,6 +13,7 @@ export {
   PerformanceCurveSection,
   FitnessTrendSections,
   WellnessTrendsCard,
+  WeekPlanCard,
 } from './components/sections';
 
 export {

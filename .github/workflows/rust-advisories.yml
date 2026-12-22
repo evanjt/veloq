@@ -22,7 +22,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # The lockfile and the config are all it reads, so no submodule.
+      # The lockfile, the manifest, the config and the scan script are all it
+      # reads, so no submodule.
       - name: Checkout repository
         uses: actions/checkout@v7
 
@@ -34,7 +35,11 @@ jobs:
       - name: Scan the lockfile
         if: github.event_name != 'pull_request'
         working-directory: modules/veloqrs/rust
-        run: cargo audit --deny warnings
+        # The scan reads a copy of the lockfile that gives each path-patched crate its
+        # registry source, since cargo-audit skips a package that has none.
+        run: |
+          node "$GITHUB_WORKSPACE/scripts/scan-lockfile.mjs" Cargo.toml Cargo.lock "$RUNNER_TEMP/scan.lock"
+          cargo audit --deny warnings --file "$RUNNER_TEMP/scan.lock"
 
       - name: Setup Node
         if: github.event_name == 'pull_request'
@@ -53,7 +58,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --depth=1 origin "$BASE_SHA"
+          git show "$BASE_SHA:modules/veloqrs/rust/Cargo.toml" > "$RUNNER_TEMP/base.toml"
           git show "$BASE_SHA:modules/veloqrs/rust/Cargo.lock" > "$RUNNER_TEMP/base.lock"
-          cargo audit --json --file "$RUNNER_TEMP/base.lock" > "$RUNNER_TEMP/base.json" || true
-          cargo audit --json > "$RUNNER_TEMP/head.json" || true
+          node "$GITHUB_WORKSPACE/scripts/scan-lockfile.mjs" "$RUNNER_TEMP/base.toml" "$RUNNER_TEMP/base.lock" "$RUNNER_TEMP/base-scan.lock"
+          node "$GITHUB_WORKSPACE/scripts/scan-lockfile.mjs" Cargo.toml Cargo.lock "$RUNNER_TEMP/head-scan.lock"
+          cargo audit --json --file "$RUNNER_TEMP/base-scan.lock" > "$RUNNER_TEMP/base.json" || true
+          cargo audit --json --file "$RUNNER_TEMP/head-scan.lock" > "$RUNNER_TEMP/head.json" || true
           node "$GITHUB_WORKSPACE/scripts/new-advisories.mjs" "$RUNNER_TEMP/base.json" "$RUNNER_TEMP/head.json"
