@@ -6,7 +6,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import {
   GARMIN_KEY_STORAGE_KEY,
   secureStoreIo,
-  CREDENTIAL_KEYCHAIN_OPTIONS,
+  SHARED_KEYCHAIN_OPTIONS,
   type CredentialKeychainIo,
 } from '@/shared/app/credentialKeychain';
 import * as engineKey from '@/shared/native/garminKey';
@@ -760,7 +760,7 @@ describe('GarminConnector', () => {
         expect(io.write).toHaveBeenCalledWith(
           GARMIN_KEY_STORAGE_KEYGarminConnector,
           'abc123',
-          CREDENTIAL_KEYCHAIN_OPTIONS
+          SHARED_KEYCHAIN_OPTIONS
         );
       });
 

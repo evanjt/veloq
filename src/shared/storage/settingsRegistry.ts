@@ -51,7 +51,7 @@ export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
   entry('veloq-map-routes-detail-activity', 'initialiseHeatmapPreference'),
   entry('veloq-map-routes-detail-section', 'initialiseHeatmapPreference'),
   entry('veloq-map-routes-detail-route', 'initialiseHeatmapPreference'),
-  entry('veloq-debug-mode', 'initialiseDebugStore', legacy),
+  entry('veloq-debug-mode', 'initialiseDebugStore'),
   entry('veloq-experimental', 'initialiseDebugStore'),
   entry('dashboard_summary_card', 'initialiseDashboardPreferences', legacy),
   entry('@terrain_camera_overrides', 'reloadCameraOverrides', legacy),

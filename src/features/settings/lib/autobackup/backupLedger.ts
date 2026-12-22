@@ -190,18 +190,50 @@ export function getDestinationLastBackup(id: BackupDestination): number | null {
   return stampMatchesTarget(id, stamp) ? stamp.at : null;
 }
 
+/** The places a run writes to that the athlete sets up, off the phone. */
+const OFF_PHONE_PLACES = ['webdav', 'folder', 'googleDrive'] as const;
+
+/**
+ * The off-phone places set up now, each with when it last took a copy, or null
+ * when it has none for the server, folder or account it is set up to.
+ */
+function setUpOffPhonePlaces(): { id: BackupDestination; at: number | null }[] {
+  return OFF_PHONE_PLACES.filter((id) => destinationTarget(id) !== null).map((id) => ({
+    id,
+    at: getDestinationLastBackup(id),
+  }));
+}
+
 /**
  * Whether a backup a run wrote is held somewhere off the phone that is still
  * set up: a folder, a WebDAV server, Google Drive, or the iCloud copies of an
  * earlier build. The device's own zip is left out, since the wipe deletes it.
  */
 export function hasOffPhoneBackup(): boolean {
-  return (
-    hasEarlierIcloudBackups() ||
-    (['webdav', 'folder', 'googleDrive'] as const).some(
-      (id) => getDestinationLastBackup(id) !== null
-    )
-  );
+  return hasEarlierIcloudBackups() || setUpOffPhonePlaces().some((place) => place.at !== null);
+}
+
+/**
+ * The date the settings row shows for a backup:
+ * - `unknown`: the WebDAV config is still unread, so no place can be judged yet.
+ * - `phoneOnly`: no off-phone place is set up, so the backup is on this phone alone.
+ * - `never`: a place set up has not yet taken a copy.
+ * - `date`: the oldest stamp among the places set up, so the row is no newer than
+ *   the place that has gone longest without a copy.
+ */
+export type BackupRowDate =
+  { kind: 'unknown' } | { kind: 'phoneOnly' } | { kind: 'never' } | { kind: 'date'; at: number };
+
+export function backupRowDate(): BackupRowDate {
+  if (targetUnsettled('webdav')) return { kind: 'unknown' };
+  const places = setUpOffPhonePlaces();
+  if (places.length === 0) return { kind: 'phoneOnly' };
+  let oldest = Infinity;
+  for (const place of places) {
+    if (place.at === null) return { kind: 'never' };
+    oldest = Math.min(oldest, place.at);
+  }
+  return { kind: 'date', at: oldest };
 }
 
 export interface BackupFailure {

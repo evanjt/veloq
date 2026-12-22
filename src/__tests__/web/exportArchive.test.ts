@@ -240,6 +240,8 @@ async function linkedSession(phone: Phone, received: ArrayBuffer[]): Promise<Ses
     ],
     ['phone', PHONE],
     ['roomSecret', SECRET],
+    // Direct connection off: the page waits in the relay room at once.
+    ['direct', false],
   ]);
   const relays: { sent: string[]; onopen: (() => void) | null }[] = [];
   const channel = {

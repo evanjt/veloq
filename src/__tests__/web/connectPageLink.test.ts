@@ -27,8 +27,9 @@ import {
   pairingCertificate,
   pairingCredentials,
   pairingToBeSigned,
-  PAIRING_REDIAL_MS,
   ADDRESS_REDIAL_MS,
+  NAME_PORTS,
+  PAIRING_ROOM_MS,
   refusedHello,
   isSame,
   changedRevision,
@@ -49,7 +50,7 @@ import * as copyModule from '../../../web/connect/copy';
 import { createSession, type Environment } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';
 import { createClient, type Channel } from '../../../web/connect/client';
-import { HIDDEN_LEAVE_MS } from '../../../web/connect/session';
+import { HIDDEN_LEAVE_MS, IDLE_REST_MS } from '../../../web/connect/session';
 import { HEARTBEAT_MS, PING, SILENCE_LIMIT_MS } from '../../shared/link/relayHeartbeat';
 
 const BROWSER = 'sha-256 AA:AA';
@@ -119,12 +120,22 @@ function frame(id: number, seq: number, flags: number, body: Uint8Array, version
 
 const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
+/**
+ * A session over stand-ins for every browser API. `relayOnly` keeps direct
+ * connection off, so the page goes straight to the relay room as a page
+ * with no local route does.
+ */
 function standInSession(
   phone: string | null,
   withSecret = true,
-  { expires = 1e12, certificate = true }: { expires?: number; certificate?: boolean } = {}
+  {
+    expires = 1e12,
+    certificate = true,
+    relayOnly = false,
+  }: { expires?: number; certificate?: boolean; relayOnly?: boolean } = {}
 ) {
   const kept = new Map<string, unknown>([
+    ...(relayOnly ? [['direct', false] as const] : []),
     ...(certificate
       ? [
           [
@@ -336,7 +347,7 @@ async function settle(condition: () => boolean) {
 }
 
 async function linkedSession() {
-  const stand = standInSession(PHONE);
+  const stand = standInSession(PHONE, true, { relayOnly: true });
   await stand.session.start();
   await settle(() => stand.sockets.length === 1);
   const [relay] = stand.sockets;
@@ -919,6 +930,7 @@ describe('connectPageLink', () => {
       expect(session.get().held).toBe(true);
 
       session.dispatch({ type: 'forget' });
+      await settle(() => session.get().state.name === 'inviting');
       expect(session.get().state.name).toBe('inviting');
       expect(session.get().held).toBe(false);
     });
@@ -957,7 +969,9 @@ describe('connectPageLink', () => {
      */
 
     it('closes the socket after the limit and opens none while hidden', async () => {
-      const { session, sockets, clock, setShown } = standInSession(PHONE);
+      const { session, sockets, clock, setShown } = standInSession(PHONE, true, {
+        relayOnly: true,
+      });
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
@@ -972,7 +986,9 @@ describe('connectPageLink', () => {
     });
 
     it('joins the same room once when the tab is shown again', async () => {
-      const { session, sockets, clock, setShown } = standInSession(PHONE);
+      const { session, sockets, clock, setShown } = standInSession(PHONE, true, {
+        relayOnly: true,
+      });
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
@@ -984,7 +1000,9 @@ describe('connectPageLink', () => {
     });
 
     it('does nothing when the tab is shown again before the limit', async () => {
-      const { session, sockets, clock, setShown } = standInSession(PHONE);
+      const { session, sockets, clock, setShown } = standInSession(PHONE, true, {
+        relayOnly: true,
+      });
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
@@ -997,7 +1015,7 @@ describe('connectPageLink', () => {
     });
 
     it('mints no new code for a hidden pairing page until it is shown', async () => {
-      const { session, sockets, clock, setShown } = standInSession(null);
+      const { session, sockets, clock, setShown } = standInSession(null, true, { relayOnly: true });
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
@@ -1011,6 +1029,62 @@ describe('connectPageLink', () => {
       setShown(true);
       await settle(() => sockets.length === resting + 1);
       expect(session.get().state.name).toBe('inviting');
+    });
+
+    describe('a visible page that has waited ten minutes with no phone rests', () => {
+      /**
+       * Scenario: the tab stays on view while no phone answers. Expected behaviour: after the idle
+       * limit it joins no room and mints no code until the athlete resumes it.
+       */
+
+      it('opens no further socket after a waiting page closes until it is resumed', async () => {
+        const { session, sockets, clock } = standInSession(PHONE);
+        await session.start();
+        await settle(() => sockets.length === 1);
+        sockets[0].onopen?.();
+        advanceHeard(clock, sockets[0], IDLE_REST_MS);
+        expect(session.get().resting).toBe(true);
+        sockets.forEach((socket) => socket.onclose?.());
+        clock.advance(60 * 60 * 1000);
+        await settle(() => sockets.length > 1);
+        expect(sockets).toHaveLength(1);
+        session.resume();
+        await settle(() => sockets.length === 2);
+        expect(session.get().resting).toBe(false);
+        expect(sockets[1].url).toBe(sockets[0].url);
+      });
+
+      it('mints no further code on a visible pairing page until it is resumed', async () => {
+        const { session, sockets, clock } = standInSession(null);
+        await session.start();
+        await settle(() => sockets.length === 1);
+        sockets[0].onopen?.();
+        advanceHeard(clock, sockets[0], IDLE_REST_MS);
+        await settle(() => session.get().resting);
+        await settle(() => sockets.every((socket) => socket.closed));
+        const rested = sockets.length;
+        clock.advance(60 * 60 * 1000);
+        await settle(() => sockets.length > rested);
+        expect(sockets).toHaveLength(rested);
+        session.resume();
+        await settle(() => sockets.length === rested + 1);
+        expect(session.get().state.name).toBe('inviting');
+      });
+
+      it('names the rest in the waiting sentence', () => {
+        const waiting = { name: 'waiting', phone: PHONE, attempt: 0 } as const;
+        expect(waitingKey(waiting, true)).toBe('connectPage.waiting.resting');
+      });
+
+      it('does not rest a page whose phone has answered', async () => {
+        const { session, sockets, clock } = standInSession(PHONE);
+        await session.start();
+        await settle(() => sockets.length === 1);
+        sockets[0].onopen?.();
+        session.dispatch({ type: 'peer' });
+        advanceHeard(clock, sockets[0], IDLE_REST_MS);
+        expect(session.get().resting).toBe(false);
+      });
     });
   });
 
@@ -1026,7 +1100,7 @@ describe('connectPageLink', () => {
     const silenceDetected = Math.ceil(SILENCE_LIMIT_MS / HEARTBEAT_MS) * HEARTBEAT_MS;
 
     it('pings the room each heartbeat while it waits in it', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
+      const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
       await session.start();
       await settle(() => sockets.length === 1);
       const [relay] = sockets;
@@ -1038,7 +1112,7 @@ describe('connectPageLink', () => {
     });
 
     it('replaces a socket silent for the silence limit with one for the same room', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
+      const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
       await session.start();
       await settle(() => sockets.length === 1);
       const [silent] = sockets;
@@ -1053,7 +1127,7 @@ describe('connectPageLink', () => {
     });
 
     it('answers a phone that joins the rejoined room on the new socket', async () => {
-      const { session, sockets, clock } = standInSession(PHONE);
+      const { session, sockets, clock } = standInSession(PHONE, true, { relayOnly: true });
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
@@ -1076,7 +1150,7 @@ describe('connectPageLink', () => {
 
     /** A session whose kept link was last renewed `ageMs` ago, on a clock well past the epoch. */
     function agedLink(ageMs: number | null) {
-      const stand = standInSession(PHONE);
+      const stand = standInSession(PHONE, true, { relayOnly: true });
       stand.clock.advance(100 * DAY_MS);
       if (ageMs !== null) stand.kept.set('renewedAt', seconds(stand.clock) - ageMs / 1000);
       return stand;
@@ -1093,7 +1167,7 @@ describe('connectPageLink', () => {
     });
 
     it('drops the link and pairs afresh with the lapsed notice a second past the lifetime', async () => {
-      const { session, sockets, kept } = agedLink(LIFETIME_MS + 1000);
+      const { session, sockets, kept, clock } = agedLink(LIFETIME_MS + 1000);
       await session.start();
       await settle(() => session.get().state.name === 'inviting');
       await settle(() => !kept.has('phone') && !kept.has('roomSecret') && !kept.has('renewedAt'));
@@ -1102,7 +1176,11 @@ describe('connectPageLink', () => {
       expect(kept.has('roomSecret')).toBe(false);
       expect(kept.has('renewedAt')).toBe(false);
       // Only the new invitation's room is opened, never the old link's.
-      expect(sockets).toHaveLength(1);
+      expect(sockets).toHaveLength(0);
+      clock.advance(PAIRING_ROOM_MS);
+      await settle(() => sockets.length === 1);
+      const { room } = JSON.parse(session.get().code ?? '{}') as { room: string };
+      expect(sockets.map((socket) => socket.url.endsWith(`/${room}`))).toEqual([true]);
     });
 
     it('moves the lapse on when the phone answers hello', async () => {
@@ -1130,16 +1208,22 @@ describe('connectPageLink', () => {
       expect(kept.get('renewedAt')).toBe(seconds(clock));
     });
 
-    it('ends a page left waiting across the lapse at its next retry', async () => {
+    it('ends a page left waiting across the lapse when it is resumed', async () => {
       const { session, sockets, kept, clock } = agedLink(29 * DAY_MS);
       await session.start();
       await settle(() => sockets.length === 1);
       sockets[0].onclose?.();
+      clock.advance(IDLE_REST_MS);
+      await settle(() => session.get().resting);
       clock.advance(2 * DAY_MS);
+      session.resume();
       await settle(() => session.get().state.name === 'inviting');
       expect(session.get().state).toMatchObject({ name: 'inviting', notice: 'lapsed' });
       expect(kept.has('phone')).toBe(false);
+      clock.advance(PAIRING_ROOM_MS);
+      await settle(() => sockets.length === 2);
       expect(sockets).toHaveLength(2);
+      expect(sockets.at(-1)?.url).not.toBe(sockets[0].url);
     });
   });
 
@@ -1187,15 +1271,9 @@ describe('connectPageLink', () => {
         inputs.phoneFingerprint,
         inputs.day
       );
-      expect(
-        directDescription(
-          credentials,
-          inputs.phoneFingerprint,
-          phoneAddress.address,
-          phoneAddress.port,
-          '0'
-        )
-      ).toBe(outputs.direct.description);
+      expect(directDescription(credentials, inputs.phoneFingerprint, [phoneAddress], '0')).toBe(
+        outputs.direct.description
+      );
     });
   });
 
@@ -1218,7 +1296,7 @@ describe('connectPageLink', () => {
         PHONE,
         utcDay(Math.floor(fakeClock().now() / 1000))
       );
-      return directDescription(credentials, PHONE, ADDRESS.address, ADDRESS.port, '0');
+      return directDescription(credentials, PHONE, [ADDRESS], '0');
     }
 
     it('connects with no relay socket, the derived description and no ICE server', async () => {
@@ -1239,33 +1317,38 @@ describe('connectPageLink', () => {
     it('joins the linked room when nothing opens in time and direct only is off', async () => {
       const { session, sockets, peers, clock } = directSession();
       await session.start();
-      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+      await settle(() => peers.length === 2 && peers.every((peer) => peer.remoteDescription));
       clock.advance(DIRECT_LIMIT_MS);
       await settle(() => sockets.length === 1);
       expect(sockets[0].url).toMatch(/^wss:\/\/auth\.veloq\.fit\/link\//);
       expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
       sockets[0].onopen?.();
       session.dispatch({ type: 'peer' });
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
-      expect(peers[1].config).toMatchObject({ iceServers: [] });
+      // The phone came to the room: its address and name are dialled again first.
+      await settle(() => peers.length === 4 && peers.every((peer) => peer.remoteDescription));
+      expect(peers[2].config).toMatchObject({ iceServers: [] });
+      expect(peers[3].config).toMatchObject({ iceServers: [] });
       expect(sockets[0].sent).toHaveLength(0);
       clock.advance(DIRECT_LIMIT_MS);
       await settle(() => sockets[0].sent.length === 1);
-      expect(peers[2].config).toMatchObject({ iceServers: [{ urls: expect.any(String) }] });
-      peers[2].channel.onopen?.();
+      const relayed = peers.filter(
+        (peer) => (peer.config as { iceServers: unknown[] }).iceServers.length > 0
+      );
+      expect(relayed).toHaveLength(1);
+      relayed[0].channel.onopen?.();
       expect(session.get().state.name).toBe('connected');
     });
 
     it('opens on the kept address when the phone joins the room and the address now answers', async () => {
       const { session, sockets, peers, clock } = directSession();
       await session.start();
-      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+      await settle(() => peers.length === 2 && peers.every((peer) => peer.remoteDescription));
       clock.advance(DIRECT_LIMIT_MS);
       await settle(() => sockets.length === 1);
       sockets[0].onopen?.();
       session.dispatch({ type: 'peer' });
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
-      peers[1].channel.onopen?.();
+      await settle(() => peers.length === 4 && peers.every((peer) => peer.remoteDescription));
+      peers[2].channel.onopen?.();
       expect(session.get().state).toMatchObject({ name: 'connected', setUp: 'direct' });
       expect(sockets[0].sent).toHaveLength(0);
     });
@@ -1329,10 +1412,11 @@ describe('connectPageLink', () => {
       expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
       expect(sockets).toHaveLength(0);
       clock.advance(retryDelay(0));
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      // The address and the name are dialled again together.
+      await settle(() => peers.length === 4 && peers.every((peer) => peer.remoteDescription));
       expect(sockets).toHaveLength(0);
-      expect(peers[1].config).toMatchObject({ iceServers: [] });
-      peers[1].channel.onopen?.();
+      expect(peers[2].config).toMatchObject({ iceServers: [] });
+      peers[2].channel.onopen?.();
       expect(session.get().state.name).toBe('connected');
     });
 
@@ -1364,7 +1448,7 @@ describe('connectPageLink', () => {
         PHONE,
         utcDay(Math.floor(fakeClock().now() / 1000))
       );
-      return directDescription(credentials, PHONE, address.address, address.port, '0');
+      return directDescription(credentials, PHONE, [address], '0');
     }
 
     it('tries the phone directly by default when an address is kept and direct was never set', async () => {
@@ -1398,10 +1482,18 @@ describe('connectPageLink', () => {
       const stand = directSession();
       stand.kept.set('phoneAddresses', [ADDRESS, SECOND]);
       await stand.session.start();
-      await settle(() => stand.peers.length === 2 && stand.peers.every((p) => p.remoteDescription));
+      await settle(() => stand.peers.length === 3 && stand.peers.every((p) => p.remoteDescription));
+      const day = utcDay(Math.floor(fakeClock().now() / 1000));
+      const name = await linkHost(new Uint8Array(32).fill(9), BROWSER, PHONE, day);
       expect(stand.peers.map((p) => p.remoteDescription?.sdp)).toEqual([
         await descriptionFor(ADDRESS),
         await descriptionFor(SECOND),
+        directDescription(
+          await directCredentials(new Uint8Array(32).fill(9), BROWSER, PHONE, day),
+          PHONE,
+          NAME_PORTS.map((port) => ({ address: name, port })),
+          '0'
+        ),
       ]);
       stand.peers[1].channel.onopen?.();
       expect(stand.session.get().state).toMatchObject({ name: 'connected', phone: PHONE });
@@ -1562,15 +1654,19 @@ describe('connectPageLink', () => {
       expect(stand.peers[0].remoteDescription?.sdp).not.toContain('192.0.2.10');
     });
 
-    it('joins the room at the next start once the last kept address is forgotten', async () => {
+    it('dials only the name at the next start once the last kept address is forgotten', async () => {
       const stand = standInSession(PHONE);
       stand.kept.set('direct', true);
       stand.kept.set('phoneAddresses', [ADDRESS]);
       await stand.session.forgetAddress(ADDRESS);
       expect(stand.kept.get('phoneAddresses')).toEqual([]);
       await stand.session.start();
+      await settle(() => stand.peers.length === 1 && stand.peers[0].remoteDescription !== null);
+      expect(stand.peers[0].remoteDescription?.sdp).not.toContain(ADDRESS.address);
+      expect(stand.sockets).toHaveLength(0);
+      stand.clock.advance(DIRECT_LIMIT_MS);
       await settle(() => stand.sockets.length === 1);
-      expect(stand.peers).toHaveLength(0);
+      expect(stand.peers).toHaveLength(1);
     });
   });
 
@@ -1679,10 +1775,16 @@ describe('connectPageLink', () => {
       const { session, sockets, peers, kept, clock, presented, secret } = stand;
       expect(stand.code.dtls).toBeDefined();
       const credentials = await pairingCredentials(secret, BROWSER);
+      const name = await pairingHost(secret, BROWSER);
       expect(peers[0].config).toMatchObject({ iceServers: [] });
       expect(peers[0].remoteDescription).toEqual({
         type: 'answer',
-        sdp: directDescription(credentials, presented, ADDRESS.address, ADDRESS.port, '0'),
+        sdp: directDescription(
+          credentials,
+          presented,
+          [...NAME_PORTS.map((port) => ({ address: name, port })), ADDRESS],
+          '0'
+        ),
       });
 
       peers[0].channel.onopen?.();
@@ -1749,30 +1851,35 @@ describe('connectPageLink', () => {
       const { session, sockets, peers, clock } = await unpairedAtAddress({ directOnly: true });
       clock.advance(DIRECT_LIMIT_MS);
       expect(session.get().state.name).toBe('inviting');
-      clock.advance(PAIRING_REDIAL_MS);
       await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
       expect(peers[1].remoteDescription).toEqual(peers[0].remoteDescription);
-      clock.advance(DIRECT_LIMIT_MS);
+      clock.advance(PAIRING_ROOM_MS * 2);
+      await settle(() => sockets.length > 0);
       expect(sockets).toHaveLength(0);
     });
 
     it('joins the room once the local limit passes with no answer, and pairs there when the phone scans', async () => {
       const stand = await unpairedAtAddress();
       const { session, sockets, peers, clock, secret, kept } = stand;
-      clock.advance(DIRECT_LIMIT_MS);
+      clock.advance(PAIRING_ROOM_MS);
       await settle(() => sockets.length === 1);
       expect(sockets[0].url).toMatch(/^wss:\/\/auth\.veloq\.fit\/link\//);
       sockets[0].onopen?.();
       sockets[0].onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
       await settle(() => sockets[0].sent.length === 1);
       expect(JSON.parse(sockets[0].sent[0])).toMatchObject({ type: 'offer' });
-      expect(peers[1].config).toMatchObject({ iceServers: [{ urls: expect.any(String) }] });
+      const relayed = peers.filter(
+        (peer) => (peer.config as { iceServers: unknown[] }).iceServers.length > 0
+      );
+      expect(relayed).toHaveLength(1);
       sockets[0].onmessage?.({ data: JSON.stringify({ type: 'answer', sdp: answerSdp(OWN) }) });
       await settle(() => session.get().state.name === 'proving');
-      clock.advance(PAIRING_REDIAL_MS);
-      expect(peers).toHaveLength(2);
-      peers[1].channel.onopen?.();
-      const asked = await answer(peers[1], 'pair.prove', {
+      const dialled = peers.length;
+      clock.advance(DIRECT_LIMIT_MS * 2);
+      await settle(() => peers.length > dialled);
+      expect(peers).toHaveLength(dialled);
+      relayed[0].channel.onopen?.();
+      const asked = await answer(relayed[0], 'pair.prove', {
         phoneProof: await proof(secret, 'phone', BROWSER, OWN),
         phone: OWN,
       });
@@ -1781,7 +1888,7 @@ describe('connectPageLink', () => {
       });
       await settle(() => session.get().state.name === 'confirming');
       clock.advance(1_000);
-      await answer(peers[1], 'pair.status', 'confirmed');
+      await answer(relayed[0], 'pair.status', 'confirmed');
       await settle(() => kept.get('phone') === OWN);
 
       expect(session.get().state).toMatchObject({ name: 'connected', phone: OWN });
@@ -1789,24 +1896,24 @@ describe('connectPageLink', () => {
       expect(kept.get('phone')).toBe(OWN);
     });
 
-    it('dials every kept address, and pairs at the one that opens', async () => {
+    it('dials every kept address in the one dial, and pairs where it opens', async () => {
       const stand = await unpairedAtAddress({ addresses: [ADDRESS, SECOND] });
       const { session, sockets, peers, secret, presented, kept } = stand;
-      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
-      expect(peers[1].remoteDescription).toEqual({
+      const name = await pairingHost(secret, BROWSER);
+      expect(peers).toHaveLength(1);
+      expect(peers[0].remoteDescription).toEqual({
         type: 'answer',
         sdp: directDescription(
           await pairingCredentials(secret, BROWSER),
           presented,
-          SECOND.address,
-          SECOND.port,
+          [...NAME_PORTS.map((port) => ({ address: name, port })), ADDRESS, SECOND],
           '0'
         ),
       });
       expect(sockets).toHaveLength(0);
 
-      peers[1].channel.onopen?.();
-      const asked = await answer(peers[1], 'pair.prove', {
+      peers[0].channel.onopen?.();
+      const asked = await answer(peers[0], 'pair.prove', {
         phoneProof: await proof(secret, 'phone', BROWSER, OWN),
         phone: OWN,
       });
@@ -1815,7 +1922,7 @@ describe('connectPageLink', () => {
       });
       await settle(() => session.get().state.name === 'confirming');
       stand.clock.advance(1_000);
-      await answer(peers[1], 'pair.status', 'confirmed');
+      await answer(peers[0], 'pair.status', 'confirmed');
       await settle(() => kept.get('phone') === OWN);
 
       expect(session.get().state).toMatchObject({ name: 'connected', phone: OWN, setUp: 'direct' });
@@ -1823,11 +1930,197 @@ describe('connectPageLink', () => {
     });
   });
 
+  describe('a page dials the phone by its private name before it reaches the helper server', () => {
+    const ADDRESS = { address: '192.0.2.10', port: 29170 };
+    const ROOM_SECRET = new Uint8Array(32).fill(9);
+
+    /** An unpaired session with `settings` kept, started, its code read. */
+    async function unpaired(settings: Record<string, unknown> = {}) {
+      const stand = standInSession(null, false);
+      for (const [key, value] of Object.entries(settings)) stand.kept.set(key, value);
+      await stand.session.start();
+      await settle(() => stand.session.get().code !== null);
+      const code = JSON.parse(stand.session.get().code ?? '{}') as {
+        secret: string;
+        dtls?: string;
+        direct?: string;
+      };
+      const secret = new Uint8Array(Buffer.from(code.secret, 'base64url'));
+      return { ...stand, code, secret };
+    }
+
+    /** The certificate the code gives the phone to present, as the page names it. */
+    async function presentedBy(dtlsText: string) {
+      const dtls = new Uint8Array(Buffer.from(dtlsText, 'base64url'));
+      return certificateFingerprint(
+        pairingCertificate(dtls.slice(32, 96), dtls.slice(96)) as Uint8Array<ArrayBuffer>
+      );
+    }
+
+    /** The newest dial once its description is set. */
+    async function newestDial(peers: StandInPeerView[], count: number) {
+      await settle(() => peers.length === count && peers[count - 1].remoteDescription !== null);
+      return peers[count - 1];
+    }
+
+    it('carries the certificate key, dials the pairing name on the listener ports, and opens no socket for fifteen seconds', async () => {
+      const { code, secret, peers, sockets, clock } = await unpaired();
+      expect(code.dtls).toBeDefined();
+      const dial = await newestDial(peers, 1);
+      const name = await pairingHost(secret, BROWSER);
+      expect(dial.config).toMatchObject({ iceServers: [] });
+      expect(dial.remoteDescription?.sdp).toBe(
+        directDescription(
+          await pairingCredentials(secret, BROWSER),
+          await presentedBy(code.dtls ?? ''),
+          NAME_PORTS.map((port) => ({ address: name, port })),
+          '0'
+        )
+      );
+      clock.advance(PAIRING_ROOM_MS - 1);
+      await settle(() => sockets.length > 0);
+      expect(sockets).toHaveLength(0);
+      clock.advance(1);
+      await settle(() => sockets.length === 1);
+      expect(sockets[0].url).toMatch(/^wss:\/\/auth\.veloq\.fit\/link\//);
+    });
+
+    it('opens no socket at all once a dial opened at five seconds', async () => {
+      const { session, peers, sockets, clock } = await unpaired();
+      await newestDial(peers, 1);
+      clock.advance(5_000);
+      const dial = await newestDial(peers, 2);
+      dial.channel.onopen?.();
+      expect(session.get().state.name).toBe('proving');
+      clock.advance(PAIRING_ROOM_MS * 2);
+      await settle(() => sockets.length > 0);
+      expect(sockets).toHaveLength(0);
+    });
+
+    it('dials again with no pause each time a dial does not open in time', async () => {
+      const { peers, clock } = await unpaired();
+      const first = await newestDial(peers, 1);
+      clock.advance(DIRECT_LIMIT_MS - 1);
+      expect(peers).toHaveLength(1);
+      clock.advance(1);
+      const second = await newestDial(peers, 2);
+      expect(second.remoteDescription).toEqual(first.remoteDescription);
+    });
+
+    it('lists every kept address after the name, in the one description', async () => {
+      const SECOND = { address: '198.51.100.7', port: 29171 };
+      const { code, secret, peers } = await unpaired({ phoneAddresses: [ADDRESS, SECOND] });
+      const dial = await newestDial(peers, 1);
+      const name = await pairingHost(secret, BROWSER);
+      expect(dial.remoteDescription?.sdp).toBe(
+        directDescription(
+          await pairingCredentials(secret, BROWSER),
+          await presentedBy(code.dtls ?? ''),
+          [...NAME_PORTS.map((port) => ({ address: name, port })), ADDRESS, SECOND],
+          '0'
+        )
+      );
+    });
+
+    it('tells the phone it connects only directly, and never joins the room', async () => {
+      const { code, peers, sockets, clock } = await unpaired({ directOnly: true });
+      expect(code.dtls).toBeDefined();
+      expect(code.direct).toBe('only');
+      await newestDial(peers, 1);
+      clock.advance(PAIRING_ROOM_MS * 4);
+      await settle(() => sockets.length > 0);
+      expect(sockets).toHaveLength(0);
+    });
+
+    it('joins the room at once with no certificate when direct connection is off', async () => {
+      const { code, peers, sockets } = await unpaired({ direct: false });
+      await settle(() => sockets.length === 1);
+      expect(code).not.toHaveProperty('dtls');
+      expect(code).not.toHaveProperty('direct');
+      expect(peers).toHaveLength(0);
+    });
+
+    it('closes the room when a dial opens after the page joined it', async () => {
+      const { code, session, peers, sockets, clock } = await unpaired();
+      await newestDial(peers, 1);
+      clock.advance(PAIRING_ROOM_MS);
+      await settle(() => sockets.length === 1);
+      sockets[0].onopen?.();
+      const dial = await newestDial(peers, 2);
+      dial.channel.onopen?.();
+      expect(sockets[0].closed).toBe(true);
+      expect(session.get().state).toMatchObject({
+        name: 'proving',
+        phone: await presentedBy(code.dtls ?? ''),
+      });
+    });
+
+    it('pairs through the room when the phone meets it there, and stops dialling', async () => {
+      const { session, peers, sockets, clock } = await unpaired();
+      await newestDial(peers, 1);
+      clock.advance(PAIRING_ROOM_MS);
+      await settle(() => sockets.length === 1);
+      sockets[0].onopen?.();
+      session.dispatch({ type: 'peer' });
+      await settle(() => sockets[0].sent.length === 1);
+      const relayed = peers.filter(
+        (peer) => (peer.config as { iceServers: unknown[] }).iceServers.length > 0
+      );
+      expect(relayed).toHaveLength(1);
+      sockets[0].onmessage?.({
+        data: JSON.stringify({ type: 'answer', sdp: `a=fingerprint:${PHONE}\r\n` }),
+      });
+      await settle(() => session.get().state.name === 'proving');
+      expect(session.get().state).toMatchObject({ name: 'proving', phone: PHONE });
+      const dialled = peers.length;
+      clock.advance(DIRECT_LIMIT_MS * 3);
+      await settle(() => peers.length > dialled);
+      expect(peers).toHaveLength(dialled);
+      expect(sockets[0].closed).toBe(false);
+    });
+
+    it("reconnects by the day's name on the listener ports, and joins the room only when that fails", async () => {
+      const { session, peers, sockets, clock } = standInSession(PHONE);
+      await session.start();
+      const dial = await newestDial(peers, 1);
+      const day = utcDay(Math.floor(clock.now() / 1000));
+      const name = await linkHost(ROOM_SECRET, BROWSER, PHONE, day);
+      expect(dial.config).toMatchObject({ iceServers: [] });
+      expect(dial.remoteDescription?.sdp).toBe(
+        directDescription(
+          await directCredentials(ROOM_SECRET, BROWSER, PHONE, day),
+          PHONE,
+          NAME_PORTS.map((port) => ({ address: name, port })),
+          '0'
+        )
+      );
+      expect(sockets).toHaveLength(0);
+      clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => sockets.length === 1);
+      expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+    });
+
+    it('reconnects by the name beside every kept address, in the same dial', async () => {
+      const stand = standInSession(PHONE);
+      stand.kept.set('phoneAddresses', [ADDRESS]);
+      await stand.session.start();
+      await settle(() => stand.peers.length === 2 && stand.peers.every((p) => p.remoteDescription));
+      const day = utcDay(Math.floor(stand.clock.now() / 1000));
+      const name = await linkHost(ROOM_SECRET, BROWSER, PHONE, day);
+      const sdps = stand.peers.map((p) => p.remoteDescription?.sdp ?? '');
+      expect(sdps[0]).toContain(`${ADDRESS.address} ${ADDRESS.port} typ host`);
+      expect(sdps[1]).toContain(`${name} ${NAME_PORTS[0]} typ host`);
+      stand.peers[1].channel.onopen?.();
+      expect(stand.session.get().state).toMatchObject({ name: 'connected', phone: PHONE });
+      expect(stand.sockets).toHaveLength(0);
+    });
+  });
+
   describe('a code on screen follows how the page reaches the phone', () => {
     const ADDRESS = '192.0.2.10:29170';
 
-    it('replaces a relay code with one for the address once direct connection and an address are set', async () => {
-      const { session, sockets, peers } = standInSession(null, false);
+    it('replaces a relay code with one the listener is dialled for once direct connection is on', async () => {
+      const { session, sockets, peers } = standInSession(null, false, { relayOnly: true });
       await session.start();
       await settle(() => sockets.length === 1);
       expect(JSON.parse(session.get().code ?? '{}')).not.toHaveProperty('dtls');
@@ -1838,6 +2131,23 @@ describe('connectPageLink', () => {
       expect(JSON.parse(session.get().code ?? '{}')).toHaveProperty('dtls');
       expect(sockets[0].closed).toBe(true);
       expect(sockets).toHaveLength(1);
+    });
+
+    it('replaces the code with one saying the page connects only directly once that is set', async () => {
+      const { session, sockets, peers } = standInSession(null, false);
+      await session.start();
+      await settle(() => peers.length === 1);
+      const first = JSON.parse(session.get().code ?? '{}') as { room: string; direct?: string };
+      expect(first.direct).toBeUndefined();
+
+      await session.setLinkSettings({ direct: true, directOnly: true, address: '' });
+      await settle(() => {
+        const { code } = session.get();
+        return code !== null && (JSON.parse(code) as { room: string }).room !== first.room;
+      });
+
+      expect(JSON.parse(session.get().code ?? '{}')).toMatchObject({ direct: 'only' });
+      expect(sockets).toHaveLength(0);
     });
   });
 });

@@ -234,7 +234,8 @@ impl PersistentEngine {
                 }
                 match self.set_route_name(target_id, before.as_deref()) {
                     Ok(()) => Ok(true),
-                    Err(crate::persistence::RouteNameError::Taken(_)) => Ok(false),
+                    Err(crate::persistence::RouteNameError::Taken(_))
+                    | Err(crate::persistence::RouteNameError::NotFound(_)) => Ok(false),
                     Err(crate::persistence::RouteNameError::Failed(error)) => Err(error),
                 }
             }

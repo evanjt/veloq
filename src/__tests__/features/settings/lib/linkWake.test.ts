@@ -26,6 +26,7 @@ import {
 } from '@/features/settings/lib/notifications/notificationService';
 import { runLinkWake } from '@/features/settings/lib/deviceLink/linkWakeRuntime';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { initialLockState, useAppLock } from '@/shared/app/appLock';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('expo-notifications', () =>
@@ -506,6 +507,55 @@ describe('linkWake', () => {
     });
   });
 
+  describe('a quiet wake with Veloq active on Android', () => {
+    const { runLinkWake: run } = jest.requireActual(
+      '@/features/settings/lib/deviceLink/linkWakeRuntime'
+    ) as typeof import('@/features/settings/lib/deviceLink/linkWakeRuntime');
+    const serveWake = remoteLink.serveWake as jest.Mock;
+    const originalOS = Platform.OS;
+    const originalState: string = AppState.currentState ?? 'active';
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      (Platform as { OS: string }).OS = 'android';
+      (AppState as { currentState: string }).currentState = 'active';
+      (remote.wakeRoom as jest.Mock).mockImplementation((id: string) =>
+        id === 'live-id' ? ROOM : undefined
+      );
+      jest.spyOn(nativeEngine, 'isEngineReady').mockReturnValue(true);
+    });
+
+    afterEach(() => {
+      (Platform as { OS: string }).OS = originalOS;
+      (AppState as { currentState: string }).currentState = originalState;
+      useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+      (remote.wakeRoom as jest.Mock).mockImplementation(() => undefined);
+      jest.restoreAllMocks();
+    });
+
+    it('joins the room once unlocked, and serves nothing', async () => {
+      useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+
+      await run({ id: 'live-id', kind: 'quiet' }, Date.now());
+
+      expect(remoteLink.wake).toHaveBeenCalledWith(ROOM);
+      expect(serveWake).not.toHaveBeenCalled();
+    });
+
+    it('serves the room read-only and never rejoins it while locked', async () => {
+      useAppLock.setState(
+        { ...initialLockState({ on: true, askAfterMs: 0 }), locked: true },
+        true
+      );
+      const handedAt = Date.now() - 1_000;
+
+      await run({ id: 'live-id', kind: 'quiet' }, handedAt);
+
+      expect(remoteLink.wake).not.toHaveBeenCalled();
+      expect(serveWake).toHaveBeenCalledWith(ROOM, handedAt + WAKE_WINDOW_MS);
+    });
+  });
+
   describe('a quiet wake out of front on iPhone', () => {
     const { runLinkWake: run } = jest.requireActual(
       '@/features/settings/lib/deviceLink/linkWakeRuntime'
@@ -611,6 +661,33 @@ describe('linkWake', () => {
       await run({ id: 'live-id', kind: 'quiet' }, NOW);
 
       expect(mockAppGroupCalls).toEqual(['begin', 'resume', 'serve', 'end']);
+    });
+
+    describe('with Veloq active but locked', () => {
+      beforeEach(() => {
+        (AppState as { currentState: string }).currentState = 'active';
+        useAppLock.setState(
+          { ...initialLockState({ on: true, askAfterMs: 0 }), locked: true },
+          true
+        );
+      });
+
+      afterEach(() => {
+        useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+      });
+
+      it('serves the room read-only and never rejoins it', async () => {
+        await run({ id: 'live-id', kind: 'quiet' }, NOW - 5_000);
+
+        expect(remoteLink.wake).not.toHaveBeenCalled();
+        expect(serveWake).toHaveBeenCalledWith(ROOM, NOW + WAKE_SERVE_MS);
+      });
+
+      it('leaves the engine running, since it is open already', async () => {
+        await run({ id: 'live-id', kind: 'quiet' }, NOW - 5_000);
+
+        expect(mockAppGroupCalls).toEqual(['begin', 'resume', 'serve', 'end']);
+      });
     });
   });
 

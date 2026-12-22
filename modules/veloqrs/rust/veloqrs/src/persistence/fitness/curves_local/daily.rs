@@ -19,7 +19,7 @@ pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<usize> {
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<SqlResult<_>>()?;
     let served = served_eftp_days(conn)?;
-    let held = FitState::load(conn, EFTP_STATE_KEY, &eftp_digest(conn)?);
+    let held = FitState::load(conn, EFTP_FIT_STATE_KEY, &eftp_digest(conn)?);
     let mut dirty = held
         .as_ref()
         .map(|held| held.changed_days(&rides, |_| false, EFTP_WINDOW_DAYS));
@@ -94,7 +94,7 @@ pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<usize> {
         served.into_keys().collect(),
         eftp_digest(conn)?,
     )
-    .save(conn, EFTP_STATE_KEY)?;
+    .save(conn, EFTP_FIT_STATE_KEY)?;
     Ok(fitted)
 }
 
@@ -105,7 +105,8 @@ fn rides_between(rides: &[RideCurve], from: i64, to: i64) -> Vec<&RideCurve> {
     rides[lo..hi].iter().collect()
 }
 
-const EFTP_STATE_KEY: &str = "curves_local.fit.eftp";
+pub(crate) const EFTP_FIT_STATE_KEY: &str = "curves_local.fit.eftp";
+pub(crate) const PACE_FIT_STATE_PREFIX: &str = "curves_local.fit.pace.";
 
 /// What the last fit of a figure was made from: each ride's start and a hash of
 /// its curve, the days intervals.icu served, and a digest of the figures it
@@ -329,7 +330,7 @@ pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<usize> {
             .map(|ride| ride.id)
             .collect();
         let is_unserved = |ride: &RideCurve| unserved.contains(&ride.id);
-        let key = format!("curves_local.fit.pace.{sport}");
+        let key = format!("{PACE_FIT_STATE_PREFIX}{sport}");
         let held = FitState::load(conn, &key, &pace_digest(conn, sport, window)?);
         let dirty = held
             .as_ref()

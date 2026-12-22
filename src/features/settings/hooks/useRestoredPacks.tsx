@@ -8,14 +8,13 @@ import React, { useEffect } from 'react';
 import { Card } from '@/shared/ui';
 
 import { PackRestoreCard } from '../components/PackRestoreCard';
-import { acceptShownPackOffer } from '../lib/backup/offerBesideRecord';
+import { acceptShownPackOffer, declineShownPackOffer } from '../lib/backup/offerBesideRecord';
 import { resumeOwedPacksOnDevice } from '../lib/backup/owedPackResume';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
 export function useRestoredPacks() {
   const run = useWhatsNewStore((s) => s.packOffer);
   const onPackOffer = useWhatsNewStore((s) => s.showPackOffer);
-  const clear = useWhatsNewStore((s) => s.clearPackOffer);
 
   useEffect(() => {
     // An offer or run a carrier could not answer earlier, picked up now that it may.
@@ -29,7 +28,7 @@ export function useRestoredPacks() {
       progress={run.progress}
       summary={run.summary}
       onAccept={acceptShownPackOffer}
-      onDismiss={clear}
+      onDismiss={declineShownPackOffer}
     />
   ) : null;
 

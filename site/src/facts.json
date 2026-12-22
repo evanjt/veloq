@@ -485,7 +485,7 @@
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 195,
+    "value": 196,
     "from": "web/connect/methods.json",
     "symbol": "methods"
   },
@@ -508,6 +508,11 @@
     "value": 4,
     "from": "web/connect/methods.json",
     "symbol": "protocol"
+  },
+  "link.removedKeepDays": {
+    "value": 90,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs",
+    "symbol": "REMOVED_KEEP_DAYS"
   },
   "maps.groundSeedMb": {
     "value": 10,

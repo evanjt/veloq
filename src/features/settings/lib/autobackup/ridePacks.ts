@@ -13,6 +13,9 @@
  * carrier takes is reported with the carriers that took it and those that
  * missed it, because the backup status counts what each destination holds, and
  * counts a month for the library only once every carrier the run reached has it.
+ * Before the months are sealed, the run reads which rides each carrier's
+ * manifest lists, and the engine refuses a run that would replace them with a
+ * set leaving one out that this library has no record of deleting.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
@@ -21,8 +24,10 @@ import { settings, type FfiSeal, type FfiSourceKind } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { fromHex } from '@/shared/format/hex';
+import { engineErrorMessage } from '@/shared/native/engineError';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
+import { plainPath } from '@/shared/native/plainPath';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import type { BackupCarrier } from './backends/types';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
@@ -34,6 +39,12 @@ const SETTING_OWED_OBJECTS = '__backup_owed_objects';
 
 /** The retired key ids, as JSON: each id in hex with the destination ids set up then. */
 const SETTING_RETIRED_KEYS = '__backup_retired_keys';
+
+/** The destinations the athlete chose Delete anyway for, as JSON: `{ keyId, destination }` entries. */
+const SETTING_DELETE_ANYWAY = '__backup_delete_anyway';
+
+/** What the last removal pass left held, as JSON, so the screens read it without running one. */
+const SETTING_RETIREMENT_HOLDS = '__backup_retirement_holds';
 
 const STAGING_DIRECTORY = 'veloq-ride-packs';
 
@@ -119,6 +130,8 @@ export function carrierOwesObjects(id: string): boolean {
 export function forgetOwedObjects(): void {
   settings.deleteSetting(SETTING_OWED_OBJECTS);
   settings.deleteSetting(SETTING_RETIRED_KEYS);
+  settings.deleteSetting(SETTING_DELETE_ANYWAY);
+  settings.deleteSetting(SETTING_RETIREMENT_HOLDS);
 }
 
 /** The prefix of the wellness object's name, which the engine names by key. */
@@ -278,6 +291,75 @@ export function strikeRetiredDestination(keyIdHex: string, destination: string):
   writeRetired(retired);
 }
 
+/** A destination whose old set the athlete chose to delete without the comparison. */
+export interface DeleteAnywayChoice {
+  keyId: string;
+  destination: string;
+}
+
+/** Why a destination keeps a retired key's set. */
+export type HoldReason = 'missing' | 'owing' | 'unreadable';
+
+/** A destination held on a retired key, with how many activities hold it there. */
+export interface RetirementHold {
+  keyId: string;
+  destination: string;
+  reason: HoldReason;
+  /** Activities missing from the new set or owing; 0 when a manifest could not be read. */
+  count: number;
+}
+
+function parseList<T>(raw: string | null | undefined, keep: (entry: unknown) => entry is T): T[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(keep) : [];
+  } catch {
+    return [];
+  }
+}
+
+const isChoice = (entry: unknown): entry is DeleteAnywayChoice =>
+  typeof entry === 'object' &&
+  entry !== null &&
+  typeof (entry as DeleteAnywayChoice).keyId === 'string' &&
+  typeof (entry as DeleteAnywayChoice).destination === 'string';
+
+const isHold = (entry: unknown): entry is RetirementHold =>
+  isChoice(entry) &&
+  typeof (entry as RetirementHold).count === 'number' &&
+  ['missing', 'owing', 'unreadable'].includes((entry as RetirementHold).reason);
+
+/** The Delete anyway choices still standing: one whose destination left the retired record is gone. */
+export function readDeleteAnyway(): DeleteAnywayChoice[] {
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  return parseList(settings.getSetting(SETTING_DELETE_ANYWAY), isChoice).filter((choice) =>
+    (retired[choice.keyId] ?? []).includes(choice.destination)
+  );
+}
+
+/** Record that the athlete chose Delete anyway for a retired key at a destination. */
+export function chooseDeleteAnyway(keyId: string, destination: string): void {
+  const choices = readDeleteAnyway().filter(
+    (choice) => choice.keyId !== keyId || choice.destination !== destination
+  );
+  choices.push({ keyId, destination });
+  writeSettingNow(SETTING_DELETE_ANYWAY, JSON.stringify(choices));
+}
+
+/** What the last removal pass left held, without a destination that has since left the record. */
+export function readRetirementHolds(): RetirementHold[] {
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  return parseList(settings.getSetting(SETTING_RETIREMENT_HOLDS), isHold).filter((hold) =>
+    (retired[hold.keyId] ?? []).includes(hold.destination)
+  );
+}
+
+/** Keep what a removal pass left held. */
+export function writeRetirementHolds(holds: readonly RetirementHold[]): void {
+  writeSettingNow(SETTING_RETIREMENT_HOLDS, holds.length === 0 ? '' : JSON.stringify(holds));
+}
+
 /** Take a retired key id off the record, once no destination is left under it. */
 export function dropRetiredKey(keyIdHex: string): void {
   const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
@@ -349,9 +431,77 @@ async function whileCarrying<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The engine reads that find which rides a carrier's manifest lists. */
+export interface ManifestReader {
+  packManifestName(seal: FfiSeal): string;
+  /** Rejects when the seal does not open the manifest. */
+  readManifestRides(path: string, seal: FfiSeal): Promise<string[]>;
+}
+
+/** The rides the carriers' manifests list together, and the carriers whose manifest was not read. */
+export interface CarrierListing {
+  rides: string[];
+  /** The carriers whose manifest opened and lists at least one ride. */
+  holders: string[];
+  failures: ObjectFailures;
+}
+
+/** What the engine's refusal of a run that would leave the carriers' rides out says. */
+const PACKS_HELD_WORDS = 'this library does not, so its packs are left as they are';
+
+/** Whether an error is the engine holding a pack run for rides the carriers list. */
+export function isPacksHeldRefusal(error: unknown): boolean {
+  return engineErrorMessage(error).includes(PACKS_HELD_WORDS);
+}
+
+/**
+ * The rides the manifests `carriers` hold under `seal` list together, which
+ * the pack run must not leave out unless the library knows it deleted them. A
+ * carrier holding no manifest lists nothing, and a manifest the seal does not
+ * open lists nothing a restore could reach through it. A carrier whose
+ * manifest cannot be listed or fetched is a failure, so the run is held rather
+ * than judged without it.
+ */
+export async function readCarrierListing(
+  reader: ManifestReader,
+  carriers: readonly BackupCarrier[],
+  seal: FfiSeal
+): Promise<CarrierListing> {
+  const name = reader.packManifestName(seal);
+  const rides = new Set<string>();
+  const holders: string[] = [];
+  const failures: ObjectFailures = {};
+  for (const carrier of carriers) {
+    let copy: string | null = null;
+    try {
+      const held = await carrier.listObjects(name);
+      if (!held.some((object) => object.name === name)) continue;
+      copy = await readBackCopyUri(`listing-${carrier.id}-${name}`);
+      await carrier.fetchObject(name, copy);
+    } catch (error) {
+      log.warn(`Reading ${name} at ${carrier.id} failed:`, errorMessage(error));
+      failures[carrier.id] = error;
+      if (copy) await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
+      continue;
+    }
+    try {
+      const listed = await reader.readManifestRides(plainPath(copy), seal);
+      for (const ride of listed) rides.add(ride);
+      if (listed.length > 0) holders.push(carrier.id);
+    } catch (error) {
+      log.warn(`${name} at ${carrier.id} does not open under the held key:`, errorMessage(error));
+    } finally {
+      await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
+    }
+  }
+  return { rides: [...rides].sort(), holders, failures };
+}
+
 /** What the engine staged, by the one call the run makes. */
 interface Staging {
   staged: { name: string; onlyFor?: string[] }[];
+  /** Objects an earlier run listed that this run's manifest no longer lists. */
+  removed?: string[];
 }
 
 /** The engine call that stages the packs, or the wellness object, off the JS thread. */

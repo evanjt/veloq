@@ -1026,6 +1026,18 @@ fn body_number(path: &str) -> String {
     format!("CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '{path}') END")
 }
 
+/// Free text as a spreadsheet reads it: one that starts with `=`, `+`, `-`,
+/// `@`, a tab or a carriage return gets an apostrophe before it, so the cell
+/// shows the text rather than running it as a formula. Only text a person may
+/// have written goes through this; a signed figure stays a figure.
+pub(crate) fn formula_safe(text: &str) -> String {
+    if text.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
 /// One CSV cell under RFC 4180: quoted when it holds a comma, a quote or a
 /// line break, a quote inside it doubled.
 pub(crate) fn csv_cell(cell: &str) -> String {
@@ -1094,13 +1106,13 @@ fn write_table(
                             .and_then(crate::persistence::export::wall_clock)
                             .unwrap_or_default(),
                         csv_cell(sport.as_deref().unwrap_or_default()),
-                        csv_cell(
+                        csv_cell(&formula_safe(
                             row.get::<_, Option<String>>(4)
                                 .ok()
                                 .flatten()
                                 .as_deref()
                                 .unwrap_or_default(),
-                        ),
+                        )),
                         csv_number(number(5)?),
                         csv_number(number(6)?),
                         csv_number(number(7)?),

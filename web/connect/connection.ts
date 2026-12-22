@@ -4,6 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
+import { isLocalAddress, type LinkPath, type LinkSetUp } from '../../src/shared/link/linkPath';
 import type { State } from './link';
 
 /** The word the page shows for each link state, as a key of the page's strings. */
@@ -24,9 +25,10 @@ export const STATUS: Record<State['name'], ParseKeys> = {
  * first, since only a change of network mends it; then why the phone left, since
  * it names what to do; then the long wait; then the standing line. A woken
  * phone whose window closed asks nothing of the athlete, so it reads as the
- * standing line rather than as the phone put away.
+ * standing line rather than as the phone put away. A resting page says it stopped trying.
  */
-export function waitingKey(state: State): ParseKeys {
+export function waitingKey(state: State, resting = false): ParseKeys {
+  if (resting) return 'connectPage.waiting.resting';
   if (state.name !== 'waiting' && state.name !== 'connecting') return 'connectPage.waiting.body';
   if (state.unreachable) return 'connectPage.waiting.unreachable';
   if (state.name === 'connecting') return 'connectPage.waiting.body';
@@ -113,8 +115,11 @@ export function chipOf(
 /** One entry of a `getStats()` report: its id, its type and its fields. */
 export type StatRow = { id: string; type: string; [field: string]: unknown };
 
-/** Direct when both candidates are local, through STUN when either is a reflexive address. */
-export type Path = 'direct' | 'stun' | 'unknown';
+/**
+ * The path in use: over the local network, over the internet, through STUN when either candidate
+ * is a reflexive address, or not known from the report.
+ */
+export type Path = LinkPath;
 
 export type Endpoint = { address: string | null; port: number | null; kind: string | null };
 
@@ -144,11 +149,17 @@ function endpointOf(row: StatRow | undefined): Endpoint | null {
   };
 }
 
+/**
+ * The path a pair of candidates runs over. A pair of host or peer-reflexive candidates is on this
+ * network only when its far address is local. A public far address reads as over the internet,
+ * since the report does not show whether it is on the same network.
+ */
 function pathOf(local: Endpoint | null, remote: Endpoint | null): Path {
   const kinds = [local?.kind, remote?.kind];
   if (kinds.includes('srflx')) return 'stun';
-  if (kinds.every((kind) => kind === 'host' || kind === 'prflx')) return 'direct';
-  return 'unknown';
+  if (!kinds.every((kind) => kind === 'host' || kind === 'prflx')) return 'unknown';
+  if (!remote?.address) return 'unknown';
+  return isLocalAddress(remote.address) ? 'local' : 'internet';
 }
 
 /**
@@ -189,21 +200,20 @@ export function endpointText(endpoint: Endpoint | null): string | null {
 }
 
 /**
- * The route the open connection is in use by: the phone at the address the direct connection
- * reached, the relay, a direct connection whose report is still being read, or none while the
- * link is not connected.
+ * The connection in use: its path, read from the pair in use, and how it was set up, read from
+ * the link. A connection whose report is still unread is checking; none while the link is not
+ * connected.
  */
 export type RouteInUse =
   | { route: 'none' }
   | { route: 'checking' }
-  | { route: 'direct'; address: string | null }
-  | { route: 'relay' };
+  | { route: 'open'; path: Path; setUp: LinkSetUp; address: string | null };
 
 export function routeInUse(state: State, facts: Facts | null): RouteInUse {
   if (state.name !== 'connected') return { route: 'none' };
-  if (state.setUp !== 'direct') return { route: 'relay' };
   if (facts === null) return { route: 'checking' };
-  return { route: 'direct', address: endpointText(facts.remote) };
+  const setUp: LinkSetUp = state.setUp === 'direct' ? 'direct' : 'relay';
+  return { route: 'open', path: facts.path, setUp, address: endpointText(facts.remote) };
 }
 
 /** A byte counter pair at one moment of the report's clock. */

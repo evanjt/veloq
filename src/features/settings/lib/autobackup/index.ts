@@ -10,6 +10,7 @@ export {
   setAutoBackupEnabled,
   turnOnAutoBackup,
   getLastBackupTimestamp,
+  backupRowDate,
   getDestinationLastBackup,
   pruneStaleDestinationStamps,
   hasEarlierIcloudBackups,
@@ -17,8 +18,11 @@ export {
   isPlatformRecordAnswered,
   getLastBackupFailure,
   getBackupFailures,
+  objectFailureId,
   getRecordedFailures,
   cleanUpRetiredBackupSettings,
+  deleteRetiredAnyway,
+  getRetiredRidesBack,
   forgetBackupCarrier,
   onBackupCarrierSignedIn,
   getWebdavConfig,
@@ -28,7 +32,14 @@ export {
   clearWebdavConfig,
   webdavUrlProblem,
 } from './autoBackup';
-export { getRidePackProgress, requestRidePackStop, subscribeRidePackProgress } from './ridePacks';
+export {
+  getRidePackProgress,
+  readRetiredKeys,
+  readRetirementHolds,
+  requestRidePackStop,
+  subscribeRidePackProgress,
+  type RetirementHold,
+} from './ridePacks';
 export { carryWebdavStamp } from './backupLedger';
 export {
   testWebdavConnection,
@@ -48,4 +59,4 @@ export {
 } from './backends';
 export { failureMessageKey } from './backends/errors';
 export type { BackupBackend, BackupEntry, RestoreSource } from './backends';
-export type { BackupFailure, BackupRunResult } from './autoBackup';
+export type { BackupFailure, BackupRunResult, BackupRowDate } from './autoBackup';

@@ -130,7 +130,7 @@ fn a_client_paired_for_import_sends_two_rides_resumes_a_dropped_send_and_exports
     set_in_front(true);
     let settings = Settings {
         addresses: || vec![IpAddr::from([127, 0, 0, 1])],
-        stun: None,
+        resolve_stun: |_| None,
         wait: WAIT,
         name: "Transfer test".into(),
         version: "test".into(),
@@ -274,7 +274,7 @@ fn paired_client_holding(
     set_in_front(true);
     let settings = Settings {
         addresses: || vec![IpAddr::from([127, 0, 0, 1])],
-        stun: None,
+        resolve_stun: |_| None,
         wait: WAIT,
         name: "Transfer test".into(),
         version: "test".into(),
@@ -519,7 +519,7 @@ fn a_client_pairs_by_a_typed_code_and_reads() {
     set_in_front(true);
     let settings = Settings {
         addresses: || vec![IpAddr::from([127, 0, 0, 1])],
-        stun: None,
+        resolve_stun: |_| None,
         wait: WAIT,
         name: "Code test".into(),
         version: "test".into(),

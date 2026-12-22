@@ -21,7 +21,7 @@ import {
   rememberFilesSession,
 } from '@/shared/storage/filesSession';
 import {
-  CREDENTIAL_KEYCHAIN_OPTIONS,
+  SHARED_KEYCHAIN_OPTIONS,
   GARMIN_KEY_STORAGE_KEY,
   deleteCredential,
   readCredentialsWithMigration,
@@ -452,13 +452,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     await Promise.all([
       SecureStore.setItemAsync(API_KEY_STORAGE_KEY, trimmedApiKey, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       SecureStore.setItemAsync(ATHLETE_ID_STORAGE_KEY, trimmedAthleteId, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       SecureStore.setItemAsync(API_KEY_ATHLETE_STORAGE_KEY, trimmedAthleteId, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       // Clear OAuth token when using API key auth
       deleteCredential(secureStoreIo, ACCESS_TOKEN_STORAGE_KEY),
@@ -494,10 +494,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     await Promise.all([
       SecureStore.setItemAsync(ACCESS_TOKEN_STORAGE_KEY, trimmedAccessToken, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       SecureStore.setItemAsync(ATHLETE_ID_STORAGE_KEY, trimmedAthleteId, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       // Clear API key when using OAuth
       deleteCredential(secureStoreIo, API_KEY_STORAGE_KEY),
@@ -541,10 +541,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     await Promise.all([
       SecureStore.setItemAsync(GARMIN_KEY_STORAGE_KEY, trimmedKey, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       SecureStore.setItemAsync(ATHLETE_ID_STORAGE_KEY, athleteId, {
-        ...CREDENTIAL_KEYCHAIN_OPTIONS,
+        ...SHARED_KEYCHAIN_OPTIONS,
       }),
       // No intervals.icu credential belongs to this session.
       deleteCredential(secureStoreIo, API_KEY_STORAGE_KEY),

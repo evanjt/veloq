@@ -504,6 +504,7 @@ fn from_destination(source: &PersistentEngine, dir: &Path, arrival: Arrival) -> 
         &sealing,
         &mut Counter(9),
         &|| None,
+        &[],
     )
     .unwrap();
     let manifest = std::fs::read(staging.join(manifest_name(&sealing.key_id))).unwrap();

@@ -135,6 +135,7 @@ function session(
     held,
     started: true,
     woken: null,
+    resting: false,
   };
   return {
     subscribe: () => () => {},
@@ -179,6 +180,7 @@ function connectedSession(queries: Session['queries']): Session {
     held: false,
     started: true,
     woken: null,
+    resting: false,
   };
   return {
     subscribe: () => () => {},
@@ -261,6 +263,7 @@ function unpairedSession(queries: QueryClient): Session {
     held: false,
     started: true,
     woken: null,
+    resting: false,
   };
   return {
     subscribe: () => () => {},

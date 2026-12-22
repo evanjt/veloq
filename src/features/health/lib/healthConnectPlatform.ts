@@ -125,7 +125,6 @@ export const HEALTH_CONNECT_PERMISSIONS = [
   'Speed',
   'CyclingPedalingCadence',
   'Distance',
-  'ElevationGained',
   'RestingHeartRate',
   'HeartRateVariabilityRmssd',
   'SleepSession',
@@ -145,7 +144,7 @@ export async function healthConnectSessionsGranted(api: HealthConnectApi): Promi
 }
 
 /** The series a session read takes, by the record type the platform names. */
-const SESSION_SERIES = ['HeartRate', 'Power', 'Speed', 'CyclingPedalingCadence', 'Distance'];
+export const SESSION_SERIES = ['HeartRate', 'Power', 'Speed', 'CyclingPedalingCadence', 'Distance'];
 
 function holdsSessionRead(granted: Granted[]): boolean {
   return granted.some((p) => p.accessType === 'read' && p.recordType === 'ExerciseSession');

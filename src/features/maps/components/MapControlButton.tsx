@@ -46,6 +46,12 @@ interface MapControlButtonProps {
   selected?: boolean;
   disabled?: boolean;
   accessibilityState?: AccessibilityState;
+  /**
+   * Lets a child overhang the disc, such as a count badge at its corner. The disc otherwise clips
+   * to its box on Android, and the button draws no ripple then, since a ripple would spill past
+   * the round edge.
+   */
+  overhang?: boolean;
   /** Where the button sits; the disc itself is the button's to draw. */
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
@@ -58,6 +64,7 @@ export function MapControlButton({
   selected,
   disabled,
   accessibilityState,
+  overhang = false,
   style,
   testID,
   children,
@@ -72,7 +79,14 @@ export function MapControlButton({
       {...(selected === undefined ? {} : { selected })}
       {...(disabled === undefined ? {} : { disabled })}
       {...(accessibilityState === undefined ? {} : { accessibilityState })}
-      style={[styles.disc, elevatedGround('mapOverlay', isDark), style]}
+      {...(overhang ? { ripple: 'none' as const } : {})}
+      style={[
+        styles.disc,
+        // iOS clips a view's own shadow to its bounds when it clips its children.
+        { overflow: overhang || Platform.OS === 'ios' ? 'visible' : 'hidden' },
+        elevatedGround('mapOverlay', isDark),
+        style,
+      ]}
     >
       {children}
     </IconButton>
@@ -102,7 +116,5 @@ const styles = StyleSheet.create({
     width: MAP_CONTROL_SIZE,
     height: MAP_CONTROL_SIZE,
     borderRadius: layout.borderRadiusFull,
-    // iOS clips a view's own shadow to its bounds when it clips its children.
-    overflow: Platform.OS === 'ios' ? 'visible' : 'hidden',
   },
 });

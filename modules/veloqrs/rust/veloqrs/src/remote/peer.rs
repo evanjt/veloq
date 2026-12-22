@@ -259,6 +259,11 @@ pub(super) enum Wake {
 pub trait Gate: Send + Sync + 'static {
     /// Whether a peer presenting this certificate fingerprint may connect.
     fn is_pinned(&self, fingerprint: &str) -> bool;
+    /// Whether the pair behind this fingerprint sets up under a seal, so a
+    /// plain offer naming it is refused whatever it copies.
+    fn requires_sealed(&self, _fingerprint: &str) -> bool {
+        false
+    }
     /// The answer to one request from a peer that may connect. `presented`
     /// is the certificate the peer's connection presented, `local` the
     /// phone's own.
@@ -303,6 +308,12 @@ pub enum Refusal {
     Network(String),
     /// The engine could not read or keep what the connection needs.
     Engine(String),
+    /// A connection for this browser is already being set up, so this offer
+    /// is refused before any of that work starts.
+    Busy,
+    /// A plain offer from a pair that sets up under a seal, which anyone who
+    /// read an earlier offer could have copied.
+    NotSealed,
 }
 
 /// How a connection is ended from outside its own thread: the flag its loop
@@ -463,6 +474,9 @@ pub fn check_pinned(offer: &str, gate: &dyn Gate) -> Result<SdpOffer, Refusal> {
     let offered = offered_fingerprint(&offer.to_sdp_string()).ok_or(Refusal::NotPinned)?;
     if !gate.is_pinned(&offered) {
         return Err(Refusal::NotPinned);
+    }
+    if gate.requires_sealed(&offered) {
+        return Err(Refusal::NotSealed);
     }
     Ok(offer)
 }

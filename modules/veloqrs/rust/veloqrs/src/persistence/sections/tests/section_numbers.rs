@@ -8,6 +8,8 @@ use rusqlite::params;
 use tracematch::{Direction, FrequentSection, GpsPoint, SectionPortion};
 
 use crate::persistence::PersistentEngine;
+use crate::persistence::sections::SectionNameError;
+use crate::persistence::sections::numbers::{numbered_label, unnamed_labels, unnamed_labels_for};
 
 fn track(offset: f64) -> Vec<GpsPoint> {
     (0..50)
@@ -182,6 +184,88 @@ fn every_writer_takes_the_next_number_after_the_highest_issued_without_naming_on
     );
 }
 
+/// Scenario: an earlier build stored a number past a `u32` on one unnamed
+/// section, the way a restore used to place it.
+///
+/// Expected behaviour: that section shows no label, and each other unnamed
+/// section keeps its own, on the list read and on the read by id.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_stored_number_past_a_label_drops_only_its_own_label() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = engine_with_rides(0);
+    insert_row(&engine, "high", "auto", None);
+    insert_row(&engine, "first", "auto", None);
+    insert_row(&engine, "second", "auto", None);
+    engine
+        .db
+        .execute(
+            "UPDATE section_numbers SET number = 4294967296 WHERE section_id = 'high'",
+            [],
+        )
+        .unwrap();
+
+    let word = crate::persistence::get_section_word();
+    let ids = ["high", "first", "second"];
+    for labels in [
+        unnamed_labels(&engine.db),
+        unnamed_labels_for(&engine.db, &ids),
+    ] {
+        assert!(!labels.contains_key("high"), "{labels:?}");
+        assert_eq!(labels.get("first"), Some(&numbered_label(&word, 2)));
+        assert_eq!(labels.get("second"), Some(&numbered_label(&word, 3)));
+    }
+}
+
+/// Scenario: an earlier build stored a number past a `u32` on one section, and
+/// an unnumbered section is left to number when the schema check runs.
+///
+/// Expected behaviour: the check numbers the unnumbered section and completes,
+/// so the library still opens, and the stored number stays as it was.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_stored_number_past_a_label_does_not_stop_the_schema_check() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = engine_with_rides(0);
+    insert_row(&engine, "high", "auto", None);
+    insert_row(&engine, "unnumbered", "auto", None);
+    engine
+        .db
+        .execute(
+            "UPDATE section_numbers SET number = 4294967296 WHERE section_id = 'high'",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "DELETE FROM section_numbers WHERE section_id = 'unnumbered'",
+            [],
+        )
+        .unwrap();
+
+    crate::persistence::sections::numbers::ensure_section_numbers(&engine.db, false)
+        .expect("the schema check completes");
+    let kept: i64 = engine
+        .db
+        .query_row(
+            "SELECT number FROM section_numbers WHERE section_id = 'high'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 4294967296);
+    let fresh: i64 = engine
+        .db
+        .query_row(
+            "SELECT number FROM section_numbers WHERE section_id = 'unnumbered'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(fresh > 0 && fresh < 4294967296, "{fresh}");
+}
+
 #[test]
 fn deleting_a_section_keeps_its_number_retired() {
     let _serial = crate::test_globals::serial_global_state();
@@ -217,4 +301,15 @@ fn the_record_backup_carries_the_numbers_of_retired_sections() {
         })
         .collect();
     assert!(carried.contains(&("mine_b".to_string(), 2)), "{carried:?}");
+}
+
+#[test]
+fn a_name_for_a_section_that_no_longer_exists_is_refused() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = engine_with_rides(0);
+
+    assert_eq!(
+        engine.set_section_name("gone", Some("Kiln track")),
+        Err(SectionNameError::NotFound("gone".to_string()))
+    );
 }

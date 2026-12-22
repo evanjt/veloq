@@ -2,12 +2,13 @@
  * Scenario: the link pane under settings is opened on the scripted demo phone, with direct
  * connection on as a fresh browser keeps it.
  *
- * Expected behaviour: the advanced group starts collapsed; the pane names the route in use, which is
- * the relay on the demo phone; the address field and the only-direct switch are disabled while the
- * first switch is off; turning it off disables both and clears only-direct; an address that does not
- * parse shows the refusal and one that parses clears it; a kept address the athlete removes leaves
- * the list; the only-direct note invites turning it on while it is off, and an info line says the
- * helper server is not used while it is on, and that line stays after a reload.
+ * Expected behaviour: the advanced group starts collapsed; the pane names the path in use and how
+ * it was set up, which on the demo phone is set up by the helper server; the address field and the
+ * only-direct switch are disabled while the first switch is off; turning it off disables both and
+ * clears only-direct; an address that does not parse shows the refusal and one that parses clears
+ * it; a kept address the athlete removes leaves the list; the only-direct note invites turning it on
+ * while it is off, and an info line says the helper server is not used while it is on, and that
+ * line stays after a reload.
  *
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
@@ -144,8 +145,12 @@ describeWithChromium('the link pane in settings', () => {
   it(
     'names the route the link is in use by, and drops a kept address from the list',
     async () => {
-      expect(await connect.evaluate(`document.querySelector('#link-route').textContent`)).toBe(
-        'Connected through the relay'
+      await connect.until(
+        `document.querySelector('#link-route')?.textContent.startsWith('Direct over the internet · ')`,
+        TIMEOUT_MS
+      );
+      expect(await connect.evaluate(`document.querySelector('#link-route').textContent`)).toContain(
+        '192.0.2.10:29170'
       );
       await fill('link-address', '192.0.2.10:29170');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
@@ -168,7 +173,7 @@ describeWithChromium('the link pane in settings', () => {
       await connect.until(`document.querySelector('#link-kept li') !== null`);
       await connect.evaluate(`location.reload()`);
       await connect.until(
-        `document.querySelector('#link-route')?.textContent === 'Connected directly to 192.0.2.10:29170'`,
+        `document.querySelector('#link-route')?.textContent === 'Direct over the internet · Directly, no helper server · 192.0.2.10:29170'`,
         TIMEOUT_MS
       );
       expect(await connect.evaluate(`document.querySelector('#link-kept').textContent`)).toContain(

@@ -5,7 +5,7 @@ import { useRecordingPreferences } from '@/features/recording/stores/RecordingPr
 import type { ActivityType } from '@/features/activity';
 import { planRecordingStart } from '../lib/armCountdown';
 import { getRecordingMode } from '../lib/recordingModes';
-import { readPlannedWorkout } from '../lib/plannedWorkout';
+import { readLinePlan, readPlannedWorkout } from '../lib/plannedWorkout';
 import type { RecordingMode, RecordingStatus } from '../types';
 
 interface InitRecordingState {
@@ -67,6 +67,8 @@ export function useInitRecordingEffect(
     // session follows its plan on its own screen.
     if (pairedEventId != null && chosenMode !== 'manual') {
       useRecordingStore.getState().followWorkout(readPlannedWorkout(pairedEventId));
+    } else if (lineId && chosenMode !== 'manual') {
+      useRecordingStore.getState().followWorkout(readLinePlan(lineId));
     }
     useRecordingPreferences.getState().addRecentType(chosen);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- The chosen sport is read from the store when recording starts.

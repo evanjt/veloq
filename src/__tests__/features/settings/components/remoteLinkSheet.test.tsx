@@ -69,6 +69,7 @@ beforeEach(async () => {
       live: [],
     })),
     refusedToday: 0,
+    removed: [],
   });
   useRemoteLinkStatus.setState({ connected: 1, linked: 2, rooms: 2 });
 });
@@ -91,6 +92,7 @@ describe('RemoteLinkSheet', () => {
         },
       ],
       refusedToday: 0,
+      removed: [],
     });
     const tree = render(<RemoteLinkSheet />);
     fireEvent.press(tree.getByTestId('live-connection-disconnect-3'));

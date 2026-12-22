@@ -167,6 +167,19 @@ pub fn downloads_hold() -> Option<DownloadsHold> {
     )
 }
 
+/// The hold on the original files right now, if any: the downloads' hold with
+/// the originals' own tenth of the day counted in.
+pub fn original_files_hold() -> Option<DownloadsHold> {
+    use crate::net::governor::{GOVERNOR, Intent};
+    let now = Utc::now();
+    hold_from(
+        now,
+        GOVERNOR.cooldown_until(now),
+        GOVERNOR.deferred_until(Intent::OriginalFile, now),
+        GOVERNOR.pool_hold_until(now),
+    )
+}
+
 fn retry_with(hold: Option<DownloadsHold>, restart: impl FnOnce()) -> RetryNow {
     match hold {
         Some(hold) => RetryNow::Held(hold),

@@ -261,6 +261,7 @@ async function sendExpoPush(
       path: 'webhook',
       platform: device.platform,
       legacy: device.legacy,
+      accessToken: env.EXPO_ACCESS_TOKEN,
     });
     if (sent.outcome === 'unregistered') alive = false;
     if (sent.ticketId) await keepForReceipt(env, sent.ticketId, device);

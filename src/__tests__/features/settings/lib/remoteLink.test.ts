@@ -1,6 +1,8 @@
 import {
   createRemoteLink,
   DIRECT_GRACE_MS,
+  MAX_OFFER_BYTES,
+  PAIRING_LOCAL_WAIT_MS,
   WAKE_OFFER_WAIT_MS,
   WAKE_WINDOW_MS,
   type RelaySocket,
@@ -68,7 +70,7 @@ function harness(
   wakeToken?: () => Promise<string | null>
 ) {
   const opened: FakeSocket[] = [];
-  const toggle = { direct: false };
+  const toggle = { direct: false, refused: false, promptUp: false };
   const keepAwake = { on: jest.fn(), off: jest.fn() };
   const multicast = { hold: jest.fn() };
   const engine: RemoteLinkEngine & { rooms: string[]; relays: Record<string, string> } = {
@@ -85,12 +87,15 @@ function harness(
     connectedClients: jest.fn(() => []),
     transferUnderWay: jest.fn(() => false),
     directListen: jest.fn(async (open: boolean) => open),
+    pairingAdmitted: jest.fn(() => false),
     setWakeToken: jest.fn(),
   };
   const link = createRemoteLink({
     engine,
     multicast,
     direct: () => toggle.direct,
+    refused: () => toggle.refused,
+    promptUp: () => toggle.promptUp,
     wakeToken,
     diagnose,
     open: (url) => {
@@ -268,6 +273,47 @@ describe('remote link', () => {
     socket.receive(JSON.stringify({ type: 'ice' }));
     await flush();
     expect(socket.sent).toHaveLength(1);
+  });
+
+  it('answers one offer at a time for a room, and of those that wait only the newest', async () => {
+    const { engine, link, live } = harness([ROOM_A]);
+    link.foreground();
+    const [socket] = live();
+    let finish: (answer: string) => void = () => {};
+    (engine.acceptOffer as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const offers = Array.from({ length: 100 }, (_, at) =>
+      JSON.stringify({ type: 'offer', sdp: `v=0 linked ${at}` })
+    );
+    for (const offer of offers) socket.receive(offer);
+    expect(engine.acceptOffer).toHaveBeenCalledTimes(1);
+
+    finish(JSON.stringify({ type: 'answer', sdp: 'v=0 first' }));
+    await flush();
+    expect(engine.acceptOffer).toHaveBeenCalledTimes(2);
+    expect(engine.acceptOffer).toHaveBeenLastCalledWith(offers[99]);
+    expect(socket.sent).toEqual([
+      JSON.stringify({ type: 'answer', sdp: 'v=0 first' }),
+      JSON.stringify({ type: 'answer', sdp: 'v=0 answer' }),
+    ]);
+  });
+
+  it('drops an offer over the size cap before the engine reads it, and passes one of exactly the cap', () => {
+    const { engine, link, live } = harness([ROOM_A]);
+    link.foreground();
+    const [socket] = live();
+    const offer = (sdp: string) => JSON.stringify({ type: 'offer', sdp });
+    const room = MAX_OFFER_BYTES - offer('').length;
+
+    socket.receive(offer('x'.repeat(room + 1)));
+    expect(engine.acceptOffer).not.toHaveBeenCalled();
+
+    socket.receive(offer('x'.repeat(room)));
+    expect(engine.acceptOffer).toHaveBeenCalledTimes(1);
   });
 
   it('closes the room of a browser that was removed', () => {
@@ -468,6 +514,7 @@ describe('remote link', () => {
       clients: up(1),
       transferUnderWay: false,
       rooms: 0,
+      directRefused: false,
     });
     jest.advanceTimersByTime(5_000);
     expect(seen.at(-1)).toEqual({
@@ -475,6 +522,7 @@ describe('remote link', () => {
       clients: up(1),
       transferUnderWay: false,
       rooms: 1,
+      directRefused: false,
     });
     expect(keepAwake.on).toHaveBeenCalledTimes(1);
     expect(keepAwake.off).not.toHaveBeenCalled();
@@ -881,5 +929,127 @@ describe('relay room after the direct listener', () => {
     link.refresh();
     jest.advanceTimersByTime(DIRECT_GRACE_MS * 2);
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe('a pairing room after a scan', () => {
+  const DIALLED = { direct: true, onlyDirect: false };
+
+  /** A phone in front with the direct switch on and its listener open, nothing linked. */
+  async function listening() {
+    const made = harness([]);
+    made.toggle.direct = true;
+    made.link.foreground();
+    await flush();
+    return made;
+  }
+
+  it('is joined six seconds after the scan, not before, while the page may dial the listener', async () => {
+    const { link, live } = await listening();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS - 1);
+    expect(live()).toHaveLength(0);
+    jest.advanceTimersByTime(1);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is never joined once the listener admitted the page', async () => {
+    const { engine, link, live } = await listening();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    (engine.pairingAdmitted as jest.Mock).mockReturnValue(true);
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS * 3);
+    expect(live()).toHaveLength(0);
+  });
+
+  it('is joined at once when the invitation gave the phone no certificate', async () => {
+    const { link, live } = await listening();
+    link.join(ROOM_A, { direct: false, onlyDirect: false });
+    await flush();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is joined at once with the direct switch off', async () => {
+    const { link, live } = harness([]);
+    link.foreground();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is joined at once when the engine opened no listener', async () => {
+    const { engine, link, live, toggle } = harness([]);
+    (engine.directListen as jest.Mock).mockImplementation(async () => false);
+    toggle.direct = true;
+    link.foreground();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is never joined for a page that connects only directly, while the listener opens for it', async () => {
+    const { engine, link, live } = await listening();
+    link.join(ROOM_A, { direct: true, onlyDirect: true });
+    await flush();
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS * 3);
+    expect(live()).toHaveLength(0);
+    expect((engine.directListen as jest.Mock).mock.calls.at(-1)).toEqual([true]);
+  });
+
+  it("is not joined at the wait's end once the pairing was left", async () => {
+    const { link, live } = await listening();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    link.leave(ROOM_A);
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS);
+    expect(live()).toHaveLength(0);
+  });
+});
+
+describe('relay room when local network access is refused', () => {
+  it('sits in the room at once and reports the refusal', () => {
+    const { link, toggle, live } = harness([ROOM_A]);
+    const states: boolean[] = [];
+    link.subscribe((state) => states.push(state.directRefused));
+    toggle.direct = true;
+    toggle.refused = true;
+    link.foreground();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+    expect(states.at(-1)).toBe(true);
+  });
+
+  it('leaves the wait for a direct connection when the refusal shows up during it', () => {
+    const { link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    expect(live()).toHaveLength(0);
+    toggle.refused = true;
+    jest.advanceTimersByTime(2_000);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('reports no refusal once the listener is not wanted', () => {
+    const { link, toggle } = harness([ROOM_A]);
+    const states: boolean[] = [];
+    link.subscribe((state) => states.push(state.directRefused));
+    toggle.direct = true;
+    toggle.refused = true;
+    link.foreground();
+    toggle.direct = false;
+    link.refresh();
+    expect(states.at(-1)).toBe(false);
+  });
+
+  it('does not run the wait for a direct connection out while the system prompt is up', () => {
+    const { link, toggle, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    toggle.promptUp = true;
+    link.foreground();
+    jest.advanceTimersByTime(DIRECT_GRACE_MS * 3);
+    expect(live()).toHaveLength(0);
+    toggle.promptUp = false;
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live()).toHaveLength(1);
   });
 });

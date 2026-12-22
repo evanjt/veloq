@@ -3182,6 +3182,7 @@ fn a_record_and_pack_run_restored_give_back_the_recorded_session_whole() {
         &sealing,
         &mut Counter(7),
         &|| None,
+        &[],
     )
     .unwrap();
     let name = activity_name(&sealing.key_id);
@@ -3249,6 +3250,7 @@ fn a_pack_runs_activity_object_restores_the_library_wide_mirror_rows() {
         &sealing,
         &mut Counter(7),
         &|| None,
+        &[],
     )
     .unwrap();
 

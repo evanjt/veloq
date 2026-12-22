@@ -17,6 +17,12 @@ import {
   dropOwedUnderKey,
   readRetiredKeys,
   retireBackupKey,
+  chooseDeleteAnyway,
+  dropRetiredKey,
+  readDeleteAnyway,
+  readRetirementHolds,
+  strikeRetiredDestination,
+  writeRetirementHolds,
 } from '@/features/settings/lib/autobackup/ridePacks';
 import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
 
@@ -271,6 +277,38 @@ describe('retired keys', () => {
   });
 });
 
+describe('what a retired key still holds', () => {
+  const hold = { keyId: 'aa', destination: 'dav', reason: 'missing', count: 3 } as const;
+
+  it('keeps the held destinations until the destination leaves the retired record', () => {
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ aa: ['dav', 'folder'] }));
+    writeRetirementHolds([hold]);
+    expect(readRetirementHolds()).toEqual([hold]);
+
+    strikeRetiredDestination('aa', 'dav');
+
+    expect(readRetirementHolds()).toEqual([]);
+  });
+
+  it('keeps a Delete anyway choice once, and forgets it with its destination', () => {
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ aa: ['dav'] }));
+    chooseDeleteAnyway('aa', 'dav');
+    chooseDeleteAnyway('aa', 'dav');
+    expect(readDeleteAnyway()).toEqual([{ keyId: 'aa', destination: 'dav' }]);
+
+    dropRetiredKey('aa');
+
+    expect(readDeleteAnyway()).toEqual([]);
+  });
+
+  it('reads nothing from a damaged record', () => {
+    mockSettings.set('__backup_delete_anyway', '{not json');
+    mockSettings.set('__backup_retirement_holds', '[1]');
+    expect(readDeleteAnyway()).toEqual([]);
+    expect(readRetirementHolds()).toEqual([]);
+  });
+});
+
 describe('stopping a run that is carrying months', () => {
   const months = ['m1', 'm2', 'm3'].map((m) => `veloq-pack-k-${m}.sealed`);
   const stageMonths = async () => ({
@@ -331,7 +369,13 @@ describe('stopping a run that is carrying months', () => {
       const p = getRidePackProgress();
       seen.push(p ? `${p.done}/${p.total}` : 'none');
     });
-    await carryStagedPacks(stageMonths, {} as never, [carrier('c', { fraction: 1 })], [], () => true);
+    await carryStagedPacks(
+      stageMonths,
+      {} as never,
+      [carrier('c', { fraction: 1 })],
+      [],
+      () => true
+    );
     off();
     expect(seen).toEqual(['0/3', '1/3', '2/3', '3/3', 'none']);
   });

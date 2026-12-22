@@ -7,7 +7,11 @@
 import fs from 'fs';
 import path from 'path';
 
-import { HEALTH_CONNECT_PERMISSIONS as READ_REQUEST } from '@/features/health/lib/healthConnectPlatform';
+import {
+  HEALTH_CONNECT_PERMISSIONS as READ_REQUEST,
+  SESSION_SERIES,
+} from '@/features/health/lib/healthConnectPlatform';
+import { WELLNESS_TYPES } from '@/features/health/lib/healthConnectSync';
 
 type Config = { entitlements?: Record<string, unknown> };
 type Mod = { modResults: Record<string, unknown> };
@@ -74,6 +78,18 @@ describe('Health Connect permission declaration', () => {
     for (const [name, body] of sections) {
       expect({ name, empty: body.trim() === '' }).toEqual({ name, empty: false });
     }
+  });
+
+  it('requests only record types a reader asks for', () => {
+    // ReadHealthDataHistory is not a record type. It is the grant the history reads need.
+    const read = new Set([
+      'ExerciseSession',
+      'ReadHealthDataHistory',
+      ...SESSION_SERIES,
+      ...WELLNESS_TYPES,
+    ]);
+    const requested = READ_REQUEST.map((request) => request.recordType);
+    expect(requested.filter((recordType) => !read.has(recordType))).toEqual([]);
   });
 
   it('adds every declared permission to a manifest that has none', () => {
@@ -157,7 +173,6 @@ const PERMISSION_ENFORCED_FOR: Record<string, string[]> = {
   CyclingPedalingCadence: ['READ_EXERCISE'],
   StepsCadence: ['READ_STEPS'],
   Distance: ['READ_DISTANCE'],
-  ElevationGained: ['READ_ELEVATION_GAINED'],
   RestingHeartRate: ['READ_RESTING_HEART_RATE'],
   HeartRateVariabilityRmssd: ['READ_HEART_RATE_VARIABILITY'],
   SleepSession: ['READ_SLEEP'],

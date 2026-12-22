@@ -52,6 +52,20 @@ const GUARDS = [
     catches: 'an unreviewed dependency install script leaving native package binaries absent',
   },
   {
+    name: 'check:install-scripts:site',
+    kind: 'correctness',
+    cmd: node('check-install-scripts.mjs', '--root', 'site'),
+    catches:
+      'an unreviewed install script in the site dependencies, which CI installs without scripts',
+  },
+  {
+    name: 'check:install-scripts:oauth-proxy',
+    kind: 'correctness',
+    cmd: node('check-install-scripts.mjs', '--root', 'oauth-proxy'),
+    catches:
+      'an unreviewed install script in the OAuth proxy dependencies, which CI installs without scripts',
+  },
+  {
     name: 'check:script-modes',
     kind: 'correctness',
     cmd: node('check-script-modes.mjs'),

@@ -78,7 +78,9 @@ export function LibraryRebuiltNotice() {
     const ridesLost = quarantineRidesLost(report);
     const lines = [
       keptLine,
-      ...(ridesLost > 0 ? [t('engine.quarantine.ridesLost', { count: ridesLost })] : []),
+      ...(ridesLost > 0
+        ? [t('engine.quarantine.ridesLost', { count: ridesLost }), t('engine.quarantine.ridesLostBackup')]
+        : []),
       ...(quarantineSettingsUnread(report) ? [t('engine.quarantine.settingsUnread')] : []),
       t('engine.quarantine.resyncing'),
     ];

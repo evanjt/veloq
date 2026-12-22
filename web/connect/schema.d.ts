@@ -1386,6 +1386,12 @@ export type FfiBackupScreenData = {
    */
   sealed: boolean;
   /**
+   * Whether the last record backup was sealed under a backup key, from the
+   * mark its stamp wrote. Packs are not needed, so it is true with no pack
+   * sealed, when activity data is off.
+   */
+  recordSealed: boolean;
+  /**
    * What a backup carries, metadata first: the athlete's choice, or the
    * platform's default while none was made.
    */
@@ -5713,8 +5719,9 @@ export type FfiLinkActivityEditAsk = {
  */
 export type FfiLinkActivityFit = {
   /**
-   * `ready`, `noRows` when the library holds no samples for the activity, or
-   * `trimmedAway` when the trim leaves too little of its track.
+   * `ready`, `noRows` when the library holds no samples for the activity,
+   * `trimmedAway` when the trim leaves too little of its track, or `noOriginal`
+   * when the original was asked for and the activity keeps none.
    */
   outcome: string;
   /**
@@ -12380,6 +12387,17 @@ export type FfiRoutesScreenData = {
    */
   routeUsualTimeMaxS: number | null;
   /**
+   * The least and greatest climb per kilometre over the routes the minimum
+   * leaves, by the figure the filter reads, whatever the sport, search or
+   * filters. `None` when no route has one.
+   * Unit: metre_per_kilometre.
+   */
+  routeClimbPerKmMin: number | null;
+  /**
+   * Unit: metre_per_kilometre.
+   */
+  routeClimbPerKmMax: number | null;
+  /**
    * The families that have a route the minimum leaves, in stack order.
    */
   routeSportFamilies: FfiSportFamily[];
@@ -15553,6 +15571,12 @@ export type FfiWeekPlanDraft = {
   text: string;
   savedWorkoutId: string | null;
   copiedFromActivityId: string | null;
+  /**
+   * The athlete's yes to following the line's steps. `None` leaves an
+   * edited line's yes as it is while its reading is the same, and a new
+   * line without one. A yes on a line with no steps is not kept.
+   */
+  follow: boolean | null;
 };
 
 /**
@@ -15623,6 +15647,16 @@ export type FfiWeekPlanLine = {
    */
   recordedActivityId: string | null;
   /**
+   * The steps the line's text reads as for its sport, read from the stored
+   * text each time and never stored. Empty when the line stays text.
+   */
+  steps: FfiWeekPlanStep[];
+  /**
+   * Whether the athlete accepted `steps`, so a recording of the line follows
+   * them. Never true for a line with no steps.
+   */
+  follow: boolean;
+  /**
    * Where the line sits among its week's lines, in the order they were added.
    * Unit: count.
    */
@@ -15635,6 +15669,30 @@ export type FfiWeekPlanLine = {
    * Unit: epoch_second.
    */
   updatedAt: number;
+};
+
+/**
+ * One step a line's text reads as.
+ */
+export type FfiWeekPlanStep = {
+  /**
+   * A rest between works, not a work.
+   */
+  rest: boolean;
+  /**
+   * The step's time, `None` when it is set by distance or waits.
+   * Unit: second.
+   */
+  seconds: number | null;
+  /**
+   * The step's distance, `None` when it is set by time or waits.
+   * Unit: metre.
+   */
+  metres: number | null;
+  /**
+   * The words of the line the step came from, targets included.
+   */
+  text: string;
 };
 
 /**
@@ -16954,6 +17012,14 @@ export type Methods = {
     hold: 'held';
   };
   'export.activityFit': {
+    params: FfiLinkActivityAsk;
+    result: FfiLinkActivityFit;
+    reads: 'activities' | 'series';
+    item: { domain: 'activities'; argument: 'id' };
+    clock: never;
+    hold: 'held';
+  };
+  'export.activityOriginalFit': {
     params: FfiLinkActivityAsk;
     result: FfiLinkActivityFit;
     reads: 'activities' | 'series';

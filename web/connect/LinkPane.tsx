@@ -6,6 +6,7 @@ import { Alert, Button, Switch, TextField } from './ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PATH_KEY, SET_UP_KEY } from '../../src/shared/link/linkPath';
 import { routeInUse, type Facts } from './connection';
 import { phoneAddressText, type PhoneAddress } from './link';
 import { readLocalPhones, type LocalPhone } from './localPhones';
@@ -98,15 +99,13 @@ export function LinkPane({ session }: { session: Session }) {
   if (!draft) return <div id="link-pane" />;
   const route = routeInUse(state, facts);
   const routeLine =
-    route.route === 'direct'
-      ? route.address === null
-        ? t('connectPage.settings.link.inUse.directUnknown')
-        : t('connectPage.settings.link.inUse.direct', { address: route.address })
-      : route.route === 'relay'
-        ? t('connectPage.settings.link.inUse.relay')
-        : route.route === 'checking'
-          ? t('connectPage.connection.checking')
-          : t('connectPage.settings.link.inUse.none');
+    route.route === 'open'
+      ? [t(PATH_KEY[route.path]), t(SET_UP_KEY[route.setUp]), route.address]
+          .filter(Boolean)
+          .join(' · ')
+      : route.route === 'checking'
+        ? t('connectPage.connection.checking')
+        : t('connectPage.settings.link.inUse.none');
   return (
     <div id="link-pane">
       {typeof location !== 'undefined' && servedElsewhere(location.origin) ? (

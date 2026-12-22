@@ -6,7 +6,7 @@
 
 import { queryValue, type Route } from './router';
 import type { Methods } from './schema';
-import { csvField } from './ui/tableCsv';
+import { csvField, formulaSafe } from './ui/tableCsv';
 
 type ScreenRead = Methods['calendar.screen']['result'];
 type ReadDay = ScreenRead['days'][number];
@@ -652,7 +652,7 @@ export function calendarCsv(
               words.day(day.date),
               words.done,
               '',
-              item.activity.name,
+              formulaSafe(item.activity.name),
               words.sport(item.activity.sportType),
               words.time(item.activity.movingTime),
               words.distance(item.activity.distance),
@@ -664,7 +664,7 @@ export function calendarCsv(
                 words.day(day.date),
                 words.planned,
                 item.kind === 'line' ? words.owners.athlete : words.owners.source,
-                event.name,
+                formulaSafe(event.name),
                 words.sport(event.sport),
                 figure(event.movingTime, words.time),
                 figure(event.distance, words.distance),

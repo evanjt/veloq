@@ -8,6 +8,10 @@ claims:
     proof: src/features/settings/components/RecoveryKeyScreen.tsx#RecoveryKeyScreen
   - says: The key can be copied, saved to a password manager, or saved as a file, and is marked saved by typing two of its groups back, or by skipping that check on your word.
     proof: src/features/settings/components/RecoveryKeyScreen.tsx#pickConfirmGroups
+  - says: Copying the key marks it sensitive on Android, and on iPhone keeps it off other devices and removes it from the clipboard after two minutes.
+    proof: src/features/settings/components/RecoveryKeyScreen.tsx#KEY_CLIPBOARD_LIFE_MS
+  - says: The key file is written to a folder of its own and deleted at once when you save it to the phone or back out, or the next time Veloq is in front a minute after you shared it, and any copy an older version left is removed at launch.
+    proof: src/shared/native/shareFile.ts#shareSecretText
   - says: Skipping the check marks the key saved on your word, which releases the backups and exports that were waiting for it.
     proof: src/features/settings/lib/backup/backupKey.ts#markRecoverySaved
   - says: Changing the key makes a new key and encrypts everything again under it, the old key opens nothing made after the change, and a file already exported or copied elsewhere still opens with the old key.
@@ -42,9 +46,9 @@ The key is shown after the phone confirms it is you, with the lock you already u
 
 Pick whichever you will find in a year:
 
-- **{{label backup.recoveryKeyCopy}}** puts it on the clipboard, for pasting somewhere.
+- **{{label backup.recoveryKeyCopy}}** puts it on the clipboard, for pasting somewhere. Android is told the text is sensitive, so it is hidden from previews. On iPhone it stays off your other devices and is removed after two minutes. Android has no such timer, so the key stays there until something else is copied.
 - **{{label backup.recoveryKeySavePasswordManager}}** hands it to your password manager.
-- **{{label backup.recoveryKeySaveFile}}** writes a small text file you can send to yourself or print.
+- **{{label backup.recoveryKeySaveFile}}** writes a small text file you can send to yourself or print. Veloq deletes its copy once you save the file to the phone or back out. When you send it through another app, the copy is deleted the next time Veloq is in front, a minute or more later, so the other app has time to read it. Older versions left a copy in the cache, and Veloq removes it at launch.
 
 Keep it somewhere other than the phone. A key that only lives on the phone you lose is not a recovery key.
 

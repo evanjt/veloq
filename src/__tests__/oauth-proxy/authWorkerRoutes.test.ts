@@ -15,6 +15,8 @@ const ADDRESS = '203.0.113.7';
 
 const PAGE = 'https://veloq.fit';
 
+const EXPO_TOKEN = 'expo-access-token-test';
+
 const DEPLOYED_BUILD = '5b1e9c0f2a7d';
 
 function env() {
@@ -215,6 +217,7 @@ describe('authWorkerRoutes', () => {
           ) as typeof fetch;
           const env = {
             WEBHOOK_SECRET: 'test-secret',
+            EXPO_ACCESS_TOKEN: 'expo-access-token-test',
             OAUTH_STATES: store(),
             DEVICE_TOKENS: store({
               [`athlete:${ATHLETE}`]: JSON.stringify([
@@ -543,7 +546,7 @@ describe('authWorkerRoutes', () => {
           deleteAll: async () => data.clear(),
           setAlarm: async () => {},
         };
-        const room = new worker.LinkWake({ storage }, {});
+        const room = new worker.LinkWake({ storage }, { EXPO_ACCESS_TOKEN: EXPO_TOKEN });
         return { idFromName: (name: string) => name, get: () => room };
       }
 
@@ -625,6 +628,7 @@ describe('authWorkerRoutes', () => {
             }),
             {
               WEBHOOK_SECRET: 'test-secret',
+              EXPO_ACCESS_TOKEN: EXPO_TOKEN,
               OAUTH_STATES: kv(),
               DEVICE_TOKENS: kv({
                 [`athlete:${ATHLETE}`]: JSON.stringify([
@@ -717,9 +721,10 @@ describe('authWorkerRoutes', () => {
         legacy,
       });
 
-      function environment(devices: ReturnType<typeof device>[]) {
+      function environment(devices: ReturnType<typeof device>[], withExpoToken = true) {
         return {
           WEBHOOK_SECRET: 'test-secret',
+          EXPO_ACCESS_TOKEN: withExpoToken ? EXPO_TOKEN : undefined,
           OAUTH_STATES: memoryStore(),
           DEVICE_TOKENS: memoryStore({
             [`athlete:${ATHLETE}`]: JSON.stringify(devices),
@@ -850,6 +855,64 @@ describe('authWorkerRoutes', () => {
           expect(kept.metadata).toMatchObject({ platform: 'ios', legacy: false });
           const put = env.DEVICE_TOKENS.put.mock.calls.find(([key]) => key === 'receipt:ticket-1')!;
           expect(put[2]).toEqual(expect.objectContaining({ expirationTtl: expect.any(Number) }));
+        });
+
+        describe('the Expo access token', () => {
+          const bearer = (init: RequestInit | undefined) =>
+            (init?.headers as Record<string, string> | undefined)?.Authorization;
+
+          const expoCalls = () =>
+            (global.fetch as jest.Mock).mock.calls.filter(([input]) =>
+              String(input).startsWith('https://exp.host/')
+            ) as [RequestInfo | URL, RequestInit | undefined][];
+
+          const accepted = () =>
+            jest.fn(
+              async () =>
+                new Response(JSON.stringify({ data: { status: 'ok', id: 'ticket-1' } }), {
+                  status: 200,
+                })
+            ) as typeof fetch;
+
+          it('sends the webhook push with the access token as a bearer header', async () => {
+            global.fetch = accepted();
+
+            await worker.fetch(delivery(), environment([device(TOKEN, 'android')]));
+
+            const calls = expoCalls();
+            expect(calls).not.toHaveLength(0);
+            for (const [, init] of calls) expect(bearer(init)).toBe(`Bearer ${EXPO_TOKEN}`);
+          });
+
+          it('reads the receipts with the access token as a bearer header', async () => {
+            const env = environment([device(TOKEN, 'ios')]);
+            env.DEVICE_TOKENS.values.set('receipt:ticket-apns', {
+              value: '',
+              metadata: { athleteId: ATHLETE, token: TOKEN, platform: 'ios', legacy: false },
+            });
+            global.fetch = jest.fn(
+              async () => new Response(JSON.stringify({ data: {} }), { status: 200 })
+            ) as typeof fetch;
+
+            await worker.scheduled({}, env);
+
+            const calls = expoCalls();
+            expect(calls.map(([input]) => String(input))).toEqual([
+              'https://exp.host/--/api/v2/push/getReceipts',
+            ]);
+            expect(bearer(calls[0][1])).toBe(`Bearer ${EXPO_TOKEN}`);
+          });
+
+          it('reports a send with no access token as a fault and still sends it', async () => {
+            global.fetch = accepted();
+
+            await worker.fetch(delivery(), environment([device(TOKEN, 'android')], false));
+
+            const calls = expoCalls();
+            expect(calls).not.toHaveLength(0);
+            for (const [, init] of calls) expect(bearer(init)).toBeUndefined();
+            expect(refusals(errors)).toEqual([{ kind: 'expo_token_missing' }]);
+          });
         });
 
         describe('the scheduled receipt check', () => {
@@ -1657,6 +1720,26 @@ describe('authWorkerRoutes', () => {
           expect(env.DEVICE_TOKENS.get).not.toHaveBeenCalled();
           expect(env.DEVICE_TOKENS.put).not.toHaveBeenCalled();
           expect(intervalsLookups()).toHaveLength(0);
+        });
+
+        it('counts every address of one IPv6 block against one register budget', async () => {
+          const env = makeEnv();
+          const used = new Map<string, number>();
+          env.REGISTER_LIMIT = {
+            limit: jest.fn(async ({ key }: { key: string }) => {
+              const count = (used.get(key) ?? 0) + 1;
+              used.set(key, count);
+              return { success: count <= 10 };
+            }),
+          };
+          const statuses: number[] = [];
+          for (let n = 0; n < 11; n++) {
+            const ip = `2001:db8:1:2::${(n + 1).toString(16)}`;
+            const token = `ExponentPushToken[block-${n}]`;
+            statuses.push((await worker.fetch(register(`i${n}`, { token, ip }), env)).status);
+          }
+
+          expect(statuses).toEqual([...Array<number>(10).fill(200), 429]);
         });
       });
 

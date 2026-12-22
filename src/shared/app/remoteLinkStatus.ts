@@ -11,6 +11,8 @@ interface RemoteLinkStatus {
   linked: number;
   /** How many rooms the phone is open in on the relay, waiting for a browser. */
   rooms: number;
+  /** Whether the system refused this phone local network access, so linked devices connect through the helper server. */
+  directRefused: boolean;
 }
 
 export const useRemoteLinkStatus = create<RemoteLinkStatus>(() => ({
@@ -19,4 +21,5 @@ export const useRemoteLinkStatus = create<RemoteLinkStatus>(() => ({
   transferUnderWay: false,
   linked: 0,
   rooms: 0,
+  directRefused: false,
 }));

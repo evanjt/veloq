@@ -36,7 +36,7 @@ fn sealed_library(dir: &Path) -> (Sealing, u32) {
     seed_synced_ride(&source, "i101", SYNC_B);
     seed_imported_ride(&source, "src-file-aa");
     let sealing = cheap_sealing(b"1234");
-    let run = run_pack_backup(&source.db, dir, &sealing, &mut Counter(40), &|| None).unwrap();
+    let run = run_pack_backup(&source.db, dir, &sealing, &mut Counter(40), &|| None, &[]).unwrap();
     (sealing, run.months)
 }
 
@@ -195,7 +195,15 @@ fn a_pack_stored_into_a_database_that_cannot_grow_fails_as_storage_not_refused()
     )
     .unwrap();
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
     let target = engine();
     let pages: i64 = target
@@ -264,7 +272,15 @@ fn a_restored_original_gives_back_the_thresholds_its_file_carries() {
     )
     .unwrap();
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let target = engine();
     assert_eq!(thresholds_for(&target.db, "Ride", 1_699_960_000).ftp, None);
 
@@ -320,7 +336,15 @@ fn a_file_held_beside_the_original_survives_a_pack_and_its_restore() {
     )
     .unwrap();
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let held_first = original_of(&source.db, "src-file-aa").unwrap().unwrap();
     let held_beside = extra_originals_of(&source.db, "src-file-aa").unwrap();
     assert!(!held_beside.is_empty());
@@ -355,7 +379,15 @@ fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
     let source = engine();
     let packed = seed_imported_ride(&source, "src-file-aa");
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let pack = pack_bytes(dir.path(), &sealing, "2023-11");
 
     let target = engine();
@@ -432,7 +464,15 @@ fn a_gpx_or_tcx_original_keeps_its_format_through_a_pack_and_its_restore() {
     )
     .unwrap();
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let target = engine();
 
     import_pack(
@@ -494,7 +534,15 @@ fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
         .store_trackless_streams("src-file-aa", &an_hour_at_250_watts())
         .unwrap();
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&source.db, dir.path(), &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
     let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
     let target = engine();
 
@@ -586,9 +634,9 @@ fn a_manifest_names_every_ride_it_packs_and_opens_only_under_its_key() {
 /// owing a repair, a ride whose original is lost, one deleted here and one
 /// it never held.
 ///
-/// Expected behaviour: the owing ride and the one without its original are
-/// held back, the deleted and unknown rides are gone, the whole one is
-/// neither.
+/// Expected behaviour: the owing ride, the one without its original and the
+/// one this library never held are held back, only the ride this library
+/// removed is gone, the whole one is neither.
 #[test]
 fn a_ride_is_gone_held_back_or_held_by_what_the_library_keeps_of_it() {
     let mut library = engine();
@@ -618,9 +666,48 @@ fn a_ride_is_gone_held_back_or_held_by_what_the_library_keeps_of_it() {
 
     let holds = ride_holds(&library.db, &keys).unwrap();
 
-    assert_eq!(holds.gone, ["i102", "i999"]);
-    assert_eq!(holds.held_back, ["i101", "src-file-aa"]);
+    assert_eq!(holds.gone, ["i102"]);
+    assert_eq!(holds.held_back, ["i101", "i999", "src-file-aa"]);
     assert!(ride_holds(&library.db, &[]).unwrap().gone.is_empty());
+}
+
+/// Scenario: a library rebuilt without rides an old set holds is asked where
+/// those rides stand.
+///
+/// Expected behaviour: with no record that this library removed them, none is
+/// gone, so no pack holding the only copy is counted as deletable.
+#[test]
+fn a_fresh_library_reads_no_unheld_ride_as_gone() {
+    let library = engine();
+    let keys = vec!["i1".to_string(), "i2".to_string()];
+
+    let holds = ride_holds(&library.db, &keys).unwrap();
+
+    assert!(holds.gone.is_empty());
+    assert_eq!(holds.held_back, ["i1", "i2"]);
+}
+
+/// Scenario: a ride is removed here, then the same id is synced back.
+///
+/// Expected behaviour: the library holds it again, so it is neither gone nor
+/// held back.
+#[test]
+fn a_ride_removed_then_held_again_is_neither_gone_nor_held_back() {
+    let mut library = engine();
+    seed_synced_ride(&library, "i100", SYNC_A);
+    library.remove_activity("i100").unwrap();
+    library
+        .db
+        .execute(
+            "DELETE FROM activity_census WHERE intervals_id = 'i100'",
+            [],
+        )
+        .unwrap();
+    seed_synced_ride(&library, "i100", SYNC_A);
+
+    let holds = ride_holds(&library.db, &["i100".to_string()]).unwrap();
+
+    assert!(holds.gone.is_empty() && holds.held_back.is_empty());
 }
 
 /// The manifest a library's own sealing wrote, read back as the listing a
@@ -699,6 +786,7 @@ fn an_older_pack_with_a_ride_fewer_than_listed_is_stored_and_reported_short() {
         &sealing,
         &mut Counter(40),
         &|| None,
+        &[],
     )
     .unwrap();
     let older = pack_bytes(older_dir.path(), &sealing, "2023-11");

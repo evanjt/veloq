@@ -47,6 +47,14 @@ fn draft(day: Option<&str>, sport: &str, text: &str) -> WeekPlanDraft {
         text: text.to_owned(),
         saved_workout_id: None,
         copied_from_activity_id: None,
+        follow: None,
+    }
+}
+
+fn followed(day: &str, sport: &str, text: &str, follow: Option<bool>) -> WeekPlanDraft {
+    WeekPlanDraft {
+        follow,
+        ..draft(Some(day), sport, text)
     }
 }
 
@@ -524,4 +532,121 @@ fn recording_an_activity_joins_it_to_the_line_and_refuses_a_line_that_is_gone() 
         record(&line.id, "  ").is_err(),
         "an empty activity id joins nothing"
     );
+}
+
+/// Scenario: a typed interval line is saved with and without the athlete's yes.
+/// Expected behaviour: the reading comes back either way, and only the yes
+/// makes the recorder follow it.
+#[test]
+fn a_line_answers_its_reading_and_follows_only_once_accepted() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let text = "4x8min hard, 2min easy";
+    let accepted = add(&engine, followed(TUESDAY, "Run", text, Some(true)));
+    assert!(accepted.follow);
+    assert_eq!(accepted.steps.len(), 8);
+    assert_eq!(accepted.steps[0].seconds, Some(480.0));
+    assert!(!accepted.steps[0].rest);
+    assert!(accepted.steps[1].rest);
+
+    let plain = add(&engine, followed(TUESDAY, "Run", text, None));
+    assert!(!plain.follow);
+    assert_eq!(plain.steps.len(), 8);
+}
+
+/// Scenario: words typed in the sheet are read before any line is saved.
+/// Expected behaviour: the reading is the one a saved line would answer, and
+/// words that stay text, or a sport with no reading, answer no steps.
+#[test]
+fn typed_words_read_as_a_saved_line_would() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let text = "4x8min hard, 2min easy";
+    let steps = read_text_steps(&engine.db, "Run", text);
+    assert_eq!(steps.len(), 8);
+    let saved = add(&engine, followed(TUESDAY, "Run", text, None));
+    assert_eq!(steps, saved.steps);
+    assert!(read_text_steps(&engine.db, "Run", "Easy spin").is_empty());
+    assert!(read_text_steps(&engine.db, "WeightTraining", text).is_empty());
+}
+
+/// Scenario: a line that reads as text, or a sport with no reading, is saved
+/// with the yes.
+/// Expected behaviour: it has no steps and the yes is not kept.
+#[test]
+fn a_line_that_stays_text_has_no_steps_and_no_yes() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let text_only = add(&engine, followed(TUESDAY, "Run", "Easy spin", Some(true)));
+    assert!(text_only.steps.is_empty());
+    assert!(!text_only.follow);
+    let strength = add(
+        &engine,
+        followed(TUESDAY, "WeightTraining", "4x8min", Some(true)),
+    );
+    assert!(strength.steps.is_empty());
+    assert!(!strength.follow);
+}
+
+/// Scenario: an accepted line has its text edited.
+/// Expected behaviour: the yes stays while the reading is the same and clears
+/// when it changes, and the athlete's own switch in the edit wins.
+#[test]
+fn editing_the_text_clears_the_yes_only_when_the_reading_changes() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let line = add(
+        &engine,
+        followed(TUESDAY, "Run", "4x8min hard, 2min easy", Some(true)),
+    );
+    let edit = |text: &str, follow: Option<bool>| {
+        let change = apply(
+            &engine.db,
+            WeekPlanCommand::Edit {
+                id: line.id.clone(),
+                draft: followed(TUESDAY, "Run", text, follow),
+            },
+            300,
+        )
+        .unwrap();
+        change.after.into_iter().next().unwrap()
+    };
+    assert!(edit("4 x 8 min hard, 2 min easy", None).follow);
+    let changed = edit("5x8min hard, 2min easy", None);
+    assert_eq!(changed.steps.len(), 10);
+    assert!(!changed.follow);
+    assert!(edit("5x8min hard, 2min easy", Some(true)).follow);
+    assert!(!edit("easy spin", Some(true)).follow);
+}
+
+/// Scenario: a library holding a line from before the yes existed is opened.
+/// Expected behaviour: the line is kept and not accepted.
+#[test]
+fn a_line_stored_before_the_yes_existed_opens_unaccepted() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE link_clock (revision INTEGER NOT NULL);
+         CREATE TABLE link_marks (domain TEXT, item TEXT, revision INTEGER,
+             PRIMARY KEY (domain, item));
+         INSERT INTO link_clock VALUES (0);",
+    )
+    .unwrap();
+    conn.execute_batch(include_str!(
+        "../../migrations/m20261222_083857_week_plan_lines.sql"
+    ))
+    .unwrap();
+    conn.execute(
+        "INSERT INTO week_plan_lines (id, week_start, day, sport, text, position)
+         VALUES ('plan-old', '2026-01-05', '2026-01-06', 'Run', '4x8min hard, 2min easy', 0)",
+        [],
+    )
+    .unwrap();
+    conn.execute_batch(include_str!(
+        "../../migrations/m20261222_111140_week_plan_follow.sql"
+    ))
+    .unwrap();
+    let follow: i64 = conn
+        .query_row(
+            "SELECT follow FROM week_plan_lines WHERE id = 'plan-old'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(follow, 0);
 }

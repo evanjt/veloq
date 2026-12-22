@@ -369,10 +369,14 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
             state={state}
             code={snapshot.code}
             view={view}
+            resting={snapshot.resting}
+            onResume={session.resume}
             settings={view === 'scan' ? <LinkPane session={session} /> : null}
           />
         ) : null}
-        {banner ? <LinkBanner state={state} onRetry={session.retry} /> : null}
+        {banner ? (
+          <LinkBanner state={state} onRetry={session.retry} resting={snapshot.resting} />
+        ) : null}
         {banner && !Page ? <LoadingFrame /> : null}
         {copyShown ? (
           <p id="needs-phone" className="notice needs-phone" role="status">

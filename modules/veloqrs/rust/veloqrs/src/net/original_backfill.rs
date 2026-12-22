@@ -244,11 +244,44 @@ pub(crate) fn apply_batch(
     Ok(applied)
 }
 
+/// What a batch's refusals say about when to ask again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    /// The latest time a governor deferral named.
+    pub deferred_until: Option<chrono::DateTime<chrono::Utc>>,
+    /// A 429 was among the refusals.
+    pub rate_limited: bool,
+}
+
+/// The refusal a batch met, or `None` when none of its requests was refused.
+pub(crate) fn refusal_in(results: &[(String, Fetched)]) -> Option<Refusal> {
+    let mut found: Option<Refusal> = None;
+    for (_, fetched) in results {
+        let Fetched::Failed(e) = fetched else {
+            continue;
+        };
+        if !e.is_refusal() {
+            continue;
+        }
+        let refusal = found.get_or_insert(Refusal {
+            deferred_until: None,
+            rate_limited: false,
+        });
+        match e {
+            NetError::Deferred { until } => {
+                refusal.deferred_until = refusal.deferred_until.max(Some(*until));
+            }
+            _ => refusal.rate_limited = true,
+        }
+    }
+    found
+}
+
 /// Why a pass ended before its queue did.
 #[derive(Debug)]
 enum Stopped {
     Unauthorized,
-    Refused,
+    Refused(Refusal),
     Offline,
     StorageFull,
     Superseded,
@@ -262,7 +295,7 @@ impl Stopped {
         use crate::persistence::job_failures::FfiJobFailureReason as Reason;
         match self {
             Self::Unauthorized => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
-            Self::Refused => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
+            Self::Refused(_) => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
             Self::Offline | Self::NothingToWorkWith => (RunOutcome::Deferred, FfiRunEnd::Offline),
             Self::StorageFull => (RunOutcome::Failed, FfiRunEnd::error(Reason::StorageFull)),
             Self::Superseded => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
@@ -331,9 +364,7 @@ async fn drain(
         {
             return (total, Some(Stopped::Unauthorized));
         }
-        let refused = results
-            .iter()
-            .any(|(_, f)| matches!(f, Fetched::Failed(e) if e.is_refusal()));
+        let refused = refusal_in(&results);
         for (_, f) in &results {
             match f {
                 Fetched::Failed(e) if e.is_connectivity() => consecutive_failures += 1,
@@ -355,8 +386,8 @@ async fn drain(
                 total.absent += a.absent;
             }
         }
-        if refused {
-            return (total, Some(Stopped::Refused));
+        if let Some(refusal) = refused {
+            return (total, Some(Stopped::Refused(refusal)));
         }
         if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
             return (total, Some(Stopped::NothingToWorkWith));
@@ -464,8 +495,15 @@ pub fn autostart_original_backfill() -> bool {
     let whole = should_autostart(originals, permission, false);
     let waiting = queue_of(&climbs, Vec::new(), false).len();
     let settleable = climbs.iter().any(|climb| climb.local);
-    if !whole && !climbs_may_start(waiting, permission) && !settleable {
-        return false;
+    let climbs_may = climbs_may_start(waiting, permission);
+    let hold = crate::net::resume::original_files_hold().map(|hold| hold.until);
+    match start_of(whole || climbs_may, settleable, hold) {
+        Start::No => return false,
+        Start::SettleOnly => {
+            settle_local_climbs(engine_install());
+            return false;
+        }
+        Start::Pass => {}
     }
     let Some(Ok(session)) = crate::net::sync::current_session() else {
         return false;
@@ -485,6 +523,28 @@ pub fn autostart_original_backfill() -> bool {
         RUNNING.store(false, Ordering::SeqCst);
     });
     true
+}
+
+/// What an automatic start does: run a pass, settle the climbs that need no
+/// request, or nothing.
+#[derive(Debug, PartialEq, Eq)]
+enum Start {
+    Pass,
+    SettleOnly,
+    No,
+}
+
+/// The start for a library with files to ask for (`asks`) or climbs a local
+/// file settles (`settleable`). While the governor holds the original files,
+/// every request would be deferred, so nothing is asked for and the pass is
+/// not started to record that.
+fn start_of(asks: bool, settleable: bool, hold: Option<chrono::DateTime<chrono::Utc>>) -> Start {
+    match (hold.is_some(), asks || settleable, settleable) {
+        (_, false, _) => Start::No,
+        (false, true, _) => Start::Pass,
+        (true, true, true) => Start::SettleOnly,
+        (true, true, false) => Start::No,
+    }
 }
 
 fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesPermission) {
@@ -514,10 +574,12 @@ fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesP
         Some(Stopped::Unauthorized) => {
             crate::runtime::block_on(crate::net::sync::park_auth_expired(session));
         }
-        Some(Stopped::Refused) => {
-            let at = session
-                .transport()
-                .refusals_lift_at(None, true, chrono::Utc::now());
+        Some(Stopped::Refused(refusal)) => {
+            let at = session.transport().refusals_lift_at(
+                refusal.deferred_until,
+                refusal.rate_limited,
+                chrono::Utc::now(),
+            );
             crate::net::resume::resume_at(at);
         }
         _ => {}

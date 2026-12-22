@@ -29,7 +29,7 @@ import {
 import { renderHook, act } from '@testing-library/react-native';
 import { useTimer } from '@/features/recording/hooks/useTimer';
 import { useRecordingMetrics } from '@/features/recording/hooks/useRecordingMetrics';
-import { FfiFollowStatus } from 'veloqrs';
+import { FfiFollowStatus, engine } from 'veloqrs';
 import { sessionGuidanceCue } from '@/features/recording/lib/guidanceCue';
 import { liveMock, settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { saveRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
@@ -952,6 +952,118 @@ describe('RecordingStore', () => {
             useRecordingStore.getState().reset();
             useRecordingStore.getState().startRecording('Ride', 'gps');
             expect(useRecordingStore.getState().fixClock.offset).toBe(0);
+          });
+        });
+
+        describe('when the phone clock is set during a ride', () => {
+          const T = 1_700_000_000_000;
+          // Phone clock minus boot clock: the boot clock never steps, so a step moves this.
+          let phoneAheadOfBoot = 0;
+          let phoneNow = T;
+
+          beforeEach(() => {
+            restoreAddGpsPoint();
+            jest.useFakeTimers({ now: T });
+            phoneAheadOfBoot = 0;
+            phoneNow = T;
+            jest
+              .spyOn(engine, 'bootElapsedMs')
+              .mockImplementation(() => Date.now() - phoneAheadOfBoot);
+          });
+
+          afterEach(() => {
+            jest.useRealTimers();
+            restoreAddGpsPoint = fixesArriveWhenMade();
+          });
+
+          const tick = (seconds: number) => {
+            phoneNow += seconds * 1000;
+            jest.setSystemTime(phoneNow);
+          };
+          const step = (ms: number) => {
+            phoneAheadOfBoot += ms;
+            phoneNow += ms;
+            jest.setSystemTime(phoneNow);
+          };
+          const fix = (i: number) => {
+            tick(1);
+            useRecordingStore
+              .getState()
+              .addGpsPoint(makePoint({ latitude: 45 + i * 0.00005, timestamp: phoneNow }));
+          };
+          const largestGap = (time: number[]) =>
+            Math.max(...time.slice(1).map((t, i) => t - time[i]!));
+
+          it('keeps recording after the clock is set back', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            for (let i = 0; i < 30; i++) fix(i);
+            step(-600_000);
+            for (let i = 30; i < 60; i++) fix(i);
+            const { time } = useRecordingStore.getState().streams;
+            expect(time.length).toBeGreaterThanOrEqual(58);
+            expect(time.at(-1)).toBeGreaterThan(58);
+            expect(time.at(-1)).toBeLessThan(62);
+          });
+
+          it('opens no hole when the clock is set forward', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            for (let i = 0; i < 30; i++) fix(i);
+            step(600_000);
+            for (let i = 30; i < 60; i++) fix(i);
+            const { time } = useRecordingStore.getState().streams;
+            expect(time.at(-1)).toBeGreaterThan(58);
+            expect(time.at(-1)).toBeLessThan(62);
+            expect(largestGap(time)).toBeLessThan(2);
+          });
+
+          it('keeps sampling indoors after the clock is set back', () => {
+            useRecordingStore.getState().startRecording('WeightTraining', 'indoor');
+            for (let i = 0; i < 30; i++) {
+              tick(1);
+              useRecordingStore.getState().addIndoorSample();
+            }
+            step(-600_000);
+            for (let i = 0; i < 30; i++) {
+              tick(1);
+              useRecordingStore.getState().addIndoorSample();
+            }
+            const { time } = useRecordingStore.getState().streams;
+            expect(time).toHaveLength(60);
+            expect(time.at(-1)).toBeCloseTo(60, 0);
+          });
+
+          it('closes a pause open across a step with its real length', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            tick(10);
+            useRecordingStore.getState().pauseRecording();
+            tick(5);
+            step(600_000);
+            tick(5);
+            useRecordingStore.getState().resumeRecording();
+            const state = useRecordingStore.getState();
+            expect(state.pausedDuration).toBeGreaterThan(9_000);
+            expect(state.pausedDuration).toBeLessThan(11_000);
+            expect(state.pauseIntervals[0]!.start).toBeCloseTo(10, 0);
+            expect(state.pauseIntervals[0]!.end).toBeCloseTo(20, 0);
+          });
+
+          it('reads the same moving clock just before and just after a step', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            tick(30);
+            useRecordingStore.getState().observeClock();
+            const before = movingMsAt(useRecordingStore.getState(), Date.now());
+            step(-600_000);
+            useRecordingStore.getState().observeClock();
+            const after = movingMsAt(useRecordingStore.getState(), Date.now());
+            expect(Math.abs(after - before)).toBeLessThan(100);
+          });
+
+          it('shifts nothing when the phone sleeps and its clock keeps pace', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            const { startTime } = useRecordingStore.getState();
+            tick(600);
+            useRecordingStore.getState().observeClock();
+            expect(useRecordingStore.getState().startTime).toBe(startTime);
           });
         });
 

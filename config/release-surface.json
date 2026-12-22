@@ -26,7 +26,6 @@
     "android.permission.VIBRATE": "haptics and notifications",
     "android.permission.WAKE_LOCK": "keeps recording and sync awake, added by the work and push libraries",
     "android.permission.health.READ_DISTANCE": "Health Connect read access, declared in the app configuration",
-    "android.permission.health.READ_ELEVATION_GAINED": "Health Connect read access, declared in the app configuration",
     "android.permission.health.READ_EXERCISE": "Health Connect read access, declared in the app configuration",
     "android.permission.health.READ_EXERCISE_ROUTES": "Health Connect read access, declared in the app configuration",
     "android.permission.health.READ_HEALTH_DATA_HISTORY": "Health Connect read access, declared in the app configuration",

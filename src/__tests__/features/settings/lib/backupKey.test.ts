@@ -1,6 +1,12 @@
+import * as SecureStore from 'expo-secure-store';
 import type { FfiSeal } from 'veloqrs';
-import { createBackupKeyOwner, pickConfirmGroups } from '@/features/settings/lib/backup/backupKey';
+import {
+  backupKeyVault,
+  createBackupKeyOwner,
+  pickConfirmGroups,
+} from '@/features/settings/lib/backup/backupKey';
 import type { BackupKeyEngine, BackupKeyVault } from '@/features/settings/lib/backup/backupKey';
+import { KEYCHAIN_ACCESS_GROUP } from '@/shared/app/credentialKeychain';
 import { toHex } from '@/shared/format/hex';
 
 const seal = (): FfiSeal => ({
@@ -79,6 +85,27 @@ describe('the key a linked browser export seals under', () => {
     await backup.changeRecoveryKey();
     expect(held[held.length - 1]).not.toBeNull();
     expect(held.slice(writes).every((seal) => seal !== null)).toBe(true);
+  });
+});
+
+/**
+ * Scenario: the backup key entry is read only by the app, and the device's extensions cannot
+ * reach it, so it is kept in the app's own keychain group.
+ *
+ * Expected behaviour: the entry is written with no access group, and a save deletes any copy the
+ * shared group still holds.
+ */
+describe('the keychain the backup key entry is kept in', () => {
+  it('writes the entry with no access group and clears the shared copy', async () => {
+    await backupKeyVault.write('entry');
+
+    expect(SecureStore.setItemAsync).toHaveBeenLastCalledWith('backup_key', 'entry', {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+    });
+    expect(SecureStore.deleteItemAsync).toHaveBeenLastCalledWith(
+      'backup_key',
+      expect.objectContaining({ accessGroup: KEYCHAIN_ACCESS_GROUP })
+    );
   });
 });
 
@@ -174,7 +201,7 @@ describe('backupKey', () => {
     opts: {
       available?: boolean;
       authenticated?: boolean;
-      ask?: (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
+      ask?: (attempt: (typed: string) => Promise<boolean>, writtenAt?: string) => Promise<boolean>;
       now?: Date;
       retireKey?: (keyId: string) => Promise<void>;
       inSlot?: <T>(write: () => Promise<T>) => Promise<T>;
@@ -301,6 +328,21 @@ describe('backupKey', () => {
     });
   });
 
+  describe('the day a backup was written, told to the recovery key prompt', () => {
+    it('hands the written time to the prompt, and nothing when the backup names none', async () => {
+      const ask = jest.fn(async () => false);
+      const { instance } = owner({ ask });
+
+      await instance
+        .openWithRecoveryKey('0102030405060708', async () => 1, '2026-11-20T08:00:00Z')
+        .catch(() => {});
+      await instance.openWithRecoveryKey('0102030405060708', async () => 1).catch(() => {});
+
+      expect(ask).toHaveBeenNthCalledWith(1, expect.any(Function), '2026-11-20T08:00:00Z');
+      expect(ask).toHaveBeenNthCalledWith(2, expect.any(Function), undefined);
+    });
+  });
+
   describe('the recovery key row', () => {
     it('reads Not saved yet, then Saved on the date once two groups are typed back', async () => {
       const { instance } = owner();
@@ -316,7 +358,11 @@ describe('backupKey', () => {
           instance.heldKeyId()!
         )
       ).toBe(true);
-      expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+        madeOn: '2026-12-03',
+      });
     });
 
     it('stores the saved day as the local calendar day, not the UTC day, after local midnight', async () => {
@@ -329,7 +375,11 @@ describe('backupKey', () => {
         ],
         instance.heldKeyId()!
       );
-      expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+        madeOn: '2026-12-03',
+      });
     });
 
     it('stores the saved day as the local calendar day, not the UTC day, late in the evening', async () => {
@@ -342,7 +392,11 @@ describe('backupKey', () => {
         ],
         instance.heldKeyId()!
       );
-      expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-02' });
+      expect(await instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-02',
+        madeOn: '2026-12-02',
+      });
     });
 
     it('does not mark it saved on a wrong group', async () => {
@@ -432,7 +486,11 @@ describe('backupKey', () => {
         savedOn: '2026-12-03',
       });
 
-      expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+        madeOn: '2026-12-03',
+      });
       expect(await instance.recoverySetupDue()).toBe(false);
       expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual([
         'recovery',
@@ -932,7 +990,11 @@ describe('backupKey', () => {
       expect(state.seal?.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
       expect(setOf(ctx.held)).toBe('library-south');
       expect(state.recoveryRequired).toBe(false);
-      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await ctx.instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+        madeOn: '2026-12-03',
+      });
       expect((await ctx.instance.showRecoveryKey())?.groups.join('')).toBe(RECOVERY);
       expect(ctx.retired).toEqual([]);
     });
@@ -974,7 +1036,11 @@ describe('backupKey', () => {
       expect(ctx.instance.heldKeyId()).toBe(before);
       expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
       expect(setOf(ctx.held)).toBe('library-east');
-      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await ctx.instance.recoveryStatus()).toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+        madeOn: '2026-12-03',
+      });
     });
 
     it('changes nothing when the library cannot be read', async () => {

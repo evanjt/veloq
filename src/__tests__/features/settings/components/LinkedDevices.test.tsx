@@ -1,6 +1,7 @@
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { useCameraPermissions } from 'expo-camera';
 import { goBack } from '@/shared/app/navigation';
+import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { LinkedDevices } from '@/features/settings/components/LinkedDevices';
 import { LinkedDeviceScreen } from '@/features/settings/components/LinkedDeviceScreen';
 import { PairingAskSheet } from '@/features/settings/components/PairingAskSheet';
@@ -10,6 +11,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { serviceAnnouncer } from '@/shared/native/serviceAnnouncer';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { useFocusEffect } from 'expo-router';
+import { linkedDeviceRoute } from '@/features/settings/lib/deviceLink/linkedDeviceRoute';
 
 jest.mock('@/features/settings/lib/deviceApproval', () => ({
   requestDeviceApproval: jest.fn(async () => ({})),
@@ -117,6 +119,7 @@ jest.mock('veloqrs', () =>
           setLinkEndpoints: jest.fn(),
           setLinkOnlyDirect: jest.fn(),
           setLinkHelperServer: jest.fn(),
+          clearRemovedLinks: jest.fn(),
           probeRelay: jest.fn(),
           removeLinkedDevice: jest.fn(),
           putBackRemoteWrite: jest.fn(),
@@ -135,7 +138,7 @@ jest.mock('veloqrs', () =>
     () =>
       require('@/__tests__/__shared__/veloqrsStub').withOverrides({
         remote: {
-          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0 })),
+          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0, removed: [] })),
           removeLinkedDevice: jest.fn(),
           disconnectLinkedDevice: jest.fn(),
           renameLinkedDevice: jest.fn(),
@@ -147,7 +150,7 @@ jest.mock('veloqrs', () =>
     () =>
       require('@/__tests__/__shared__/veloqrsStub').withOverrides({
         remote: {
-          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0 })),
+          linkedDevicesScreen: jest.fn(() => ({ browsers: [], refusedToday: 0, removed: [] })),
           directAddress: jest.fn(),
           directAnnouncement: jest.fn(),
         },
@@ -288,6 +291,7 @@ const held: {
   relay: string | undefined;
   stun: string | undefined;
   helperServer: boolean;
+  removed: unknown[];
 } = {
   devices: [],
   writes: () => [],
@@ -297,6 +301,7 @@ const held: {
   relay: undefined,
   stun: undefined,
   helperServer: true,
+  removed: [],
 };
 
 const ROOM = 'room-0123456789abcdefghij';
@@ -428,6 +433,7 @@ describe('LinkedDevices', () => {
     held.relay = undefined;
     held.stun = undefined;
     held.helperServer = true;
+    held.removed = [];
     mockRemote.linkedDevicesScreen.mockImplementation(() => ({
       browsers: (held.devices as { id: string }[]).map((device) => ({
         device,
@@ -439,6 +445,7 @@ describe('LinkedDevices', () => {
       relay: held.relay,
       stun: held.stun,
       helperServer: held.helperServer,
+      removed: held.removed,
     }));
     mockRemote.setLinkEndpoints.mockImplementation((relay?: string, stun?: string) => ({
       relay,
@@ -448,7 +455,7 @@ describe('LinkedDevices', () => {
     mockRemote.pairingAsk.mockReturnValue(null);
     mockRemote.beginPairing.mockImplementation((qr: string) => {
       if (qr !== GOOD_CODE) throw new Error('pairing refused: Malformed');
-      return { room: ROOM, kind: 'browser' };
+      return { room: ROOM, kind: 'browser', direct: false, onlyDirect: false };
     });
   });
 
@@ -642,11 +649,13 @@ describe('LinkedDevices', () => {
 
       const list = await render(<LinkedDevices />);
       expect(
-        within(list.getByTestId('linked-device-7')).getByText('remoteLink.routeRelay · 203.0.113.9')
+        within(list.getByTestId('linked-device-7')).getByText(
+          'connectPage.connection.pathInternet · connectPage.connection.setUpRelay · 203.0.113.9'
+        )
       ).toBeTruthy();
       expect(
         within(list.getByTestId('linked-device-8')).getByText(
-          'remoteLink.routeDirect · 198.51.100.20'
+          'connectPage.connection.pathDirect · connectPage.connection.setUpDirect · 198.51.100.20'
         )
       ).toBeTruthy();
       expect(
@@ -656,19 +665,19 @@ describe('LinkedDevices', () => {
 
       const relayed = await render(<LinkedDeviceScreen id="7" />);
       expect(relayed.getByTestId('linked-device-route-7').props.children).toBe(
-        'remoteLink.routeRelay · 203.0.113.9'
+        'connectPage.connection.pathInternet · connectPage.connection.setUpRelay · 203.0.113.9'
       );
       relayed.unmount();
       const direct = await render(<LinkedDeviceScreen id="8" />);
       expect(direct.getByTestId('linked-device-route-8').props.children).toBe(
-        'remoteLink.routeDirect · 198.51.100.20'
+        'connectPage.connection.pathDirect · connectPage.connection.setUpDirect · 198.51.100.20'
       );
       direct.unmount();
       const never = await render(<LinkedDeviceScreen id="9" />);
       expect(never.queryByTestId('linked-device-route-9')).toBeNull();
     });
 
-    it('gives only the address for a connection kept before its route was', async () => {
+    it('gives the path and the address for a connection kept before its route was', async () => {
       held.connections = () => [
         {
           deviceId: '7',
@@ -683,7 +692,9 @@ describe('LinkedDevices', () => {
         },
       ];
       const tree = await render(<LinkedDeviceScreen id="7" />);
-      expect(tree.getByTestId('linked-device-route-7').props.children).toBe('203.0.113.9');
+      expect(tree.getByTestId('linked-device-route-7').props.children).toBe(
+        'connectPage.connection.pathInternet · 203.0.113.9'
+      );
     });
 
     it('states when a link lapses and that a connection renews it, and nothing for a watch', async () => {
@@ -758,10 +769,22 @@ describe('LinkedDevices', () => {
       expect(tree.getByText('remoteLink.invalidCode')).toBeTruthy();
     });
 
+    it('hands the link how the scanned client reaches the phone, so the room waits for its dial', async () => {
+      mockRemote.beginPairing.mockReturnValue({
+        room: ROOM,
+        kind: 'browser',
+        direct: true,
+        onlyDirect: true,
+      });
+      const tree = await render(<LinkedDevices />);
+      await scan(tree, GOOD_CODE);
+      expect(mockLink.join).toHaveBeenCalledWith(ROOM, { direct: true, onlyDirect: true });
+    });
+
     it('links a proved browser only after the athlete accepts', async () => {
       const tree = await render(<LinkedDevices />);
       await scan(tree, GOOD_CODE);
-      expect(mockLink.join).toHaveBeenCalledWith(ROOM);
+      expect(mockLink.join).toHaveBeenCalledWith(ROOM, { direct: false, onlyDirect: false });
       expect(tree.getByTestId('remote-link-waiting')).toBeTruthy();
 
       await act(async () => jest.advanceTimersByTime(1_000));
@@ -834,6 +857,27 @@ describe('LinkedDevices', () => {
       held.devices = [];
       const none = await render(<LinkedDevices />);
       expect(none.queryByText('remoteLink.notificationsOff')).toBeNull();
+    });
+
+    it('explains local network access in one line before the scanner opens, on the first link only', async () => {
+      held.devices = [];
+      const tree = await render(<LinkedDevices />);
+      await act(async () => jest.advanceTimersByTime(1_000));
+      await act(async () => tree.getByTestId('remote-link-link').props.onClick?.({}));
+      const asked = mockConfirmAction.mock.calls.at(-1)[0] as { message: string } & Confirm;
+      expect(asked.message).toBe('remoteLink.localNetworkAsk');
+      expect(camera.props.onBarcodeScanned).toBeUndefined();
+    });
+
+    it('says in one line that local network access is off when the system refused it, with a way to Settings', async () => {
+      useRemoteLinkStatus.setState({ directRefused: true });
+      const off = await render(<LinkedDevices />);
+      expect(off.getByText('remoteLink.localNetworkOff')).toBeTruthy();
+      expect(off.getByTestId('linked-devices-local-network-off-settings')).toBeTruthy();
+
+      useRemoteLinkStatus.setState({ directRefused: false });
+      const on = await render(<LinkedDevices />);
+      expect(on.queryByText('remoteLink.localNetworkOff')).toBeNull();
     });
 
     it('links for one sitting only when the client can hold that and the athlete chooses it', async () => {
@@ -1010,12 +1054,17 @@ describe('LinkedDevices', () => {
     });
 
     it('hands the typed text to beginPairing, waits in the room and shows the code on the ask', async () => {
-      mockRemote.beginPairing.mockReturnValue({ room: ROOM, kind: 'browser' });
+      mockRemote.beginPairing.mockReturnValue({
+        room: ROOM,
+        kind: 'browser',
+        direct: false,
+        onlyDirect: false,
+      });
       const tree = await render(<LinkedDevices />);
       await type(tree, `  ${TYPED}  `);
 
       expect(mockRemote.beginPairing).toHaveBeenCalledWith(TYPED);
-      expect(mockLink.join).toHaveBeenCalledWith(ROOM);
+      expect(mockLink.join).toHaveBeenCalledWith(ROOM, { direct: false, onlyDirect: false });
       expect(tree.getByTestId('remote-link-waiting')).toBeTruthy();
 
       mockRemote.pairingAsk.mockReturnValue(ASK);
@@ -1029,7 +1078,12 @@ describe('LinkedDevices', () => {
       ['computer', 'remoteLink.waitingComputer', 'remoteLink.waiting'],
       ['browser', 'remoteLink.waiting', 'remoteLink.waitingComputer'],
     ])('words the wait for a scanned %s invitation', async (kind, shown, absent) => {
-      mockRemote.beginPairing.mockReturnValue({ room: ROOM, kind });
+      mockRemote.beginPairing.mockReturnValue({
+        room: ROOM,
+        kind,
+        direct: false,
+        onlyDirect: false,
+      });
       const tree = await render(<LinkedDevices />);
       await type(tree, TYPED);
 
@@ -1071,7 +1125,7 @@ describe('LinkedDevices', () => {
       await act(async () => undefined);
       expect(mockRemote.beginPairing).toHaveBeenCalledTimes(1);
       expect(mockRemote.beginPairing).toHaveBeenCalledWith(GOOD_CODE);
-      expect(mockLink.join).toHaveBeenCalledWith(ROOM);
+      expect(mockLink.join).toHaveBeenCalledWith(ROOM, { direct: false, onlyDirect: false });
       expect(tree.getByTestId('remote-link-waiting')).toBeTruthy();
 
       await tree.rerender(<LinkedDevices inviteCode={GOOD_CODE} />);
@@ -1131,6 +1185,50 @@ describe('LinkedDevices', () => {
       expect(
         within(tree.getByTestId('linked-device-7')).queryByText('remoteLink.scopeReadOnly')
       ).toBeNull();
+    });
+  });
+
+  describe('removed computers', () => {
+    const REMOVED = {
+      id: '3',
+      name: 'Safari on Mac',
+      kind: 'browser',
+      linkedAt: 1_700_000_000,
+      removedAt: 1_700_100_000,
+      removedBy: 'phone',
+      writes: [
+        {
+          id: '9',
+          deviceId: '3',
+          method: 'labels.remove',
+          targetId: 'l1',
+          summary: 'Removed a label',
+          at: 1_700_050_000,
+          canPutBack: false,
+          putBackAt: undefined,
+        },
+      ],
+    };
+
+    it('lists a removed computer with its change, and Clear empties the list', async () => {
+      held.removed = [REMOVED];
+      mockRemote.clearRemovedLinks.mockImplementation(() => {
+        held.removed = [];
+      });
+      const tree = await render(<LinkedDevices />);
+      const section = tree.getByTestId('linked-devices-removed');
+      expect(within(section).getByText('Safari on Mac')).toBeTruthy();
+      expect(within(section).getByText('Removed a label')).toBeTruthy();
+
+      await act(async () => fireEvent.press(tree.getByTestId('linked-devices-removed-clear')));
+
+      expect(mockRemote.clearRemovedLinks).toHaveBeenCalledTimes(1);
+      expect(tree.queryByTestId('linked-devices-removed')).toBeNull();
+    });
+
+    it('shows no Removed section when none were removed', async () => {
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByTestId('linked-devices-removed')).toBeNull();
     });
   });
 
@@ -1234,7 +1332,7 @@ describe('LinkedDevices', () => {
       expect(tree.getByTestId('live-connection-11')).toBeTruthy();
       expect(
         within(tree.getByTestId('live-connection-12')).getByText(
-          'remoteLink.routeRelay · 198.51.100.20'
+          'connectPage.connection.pathInternet · connectPage.connection.setUpRelay · 198.51.100.20'
         )
       ).toBeTruthy();
       expect(tree.getByTestId('live-connections-disconnect-7')).toBeTruthy();
@@ -1473,5 +1571,43 @@ describe('LinkedDevicesCopy', () => {
         expect(announcer.stop).toHaveBeenCalledTimes(2);
       });
     });
+  });
+});
+
+describe('linkedDeviceRoute', () => {
+  const t = ((key: string) => key) as never;
+
+  it('names a relayed connection over a link-local address as on this network, set up by the helper server', () => {
+    expect(linkedDeviceRoute({ route: 'relay', remoteAddress: '169.254.20.5' }, t)).toBe(
+      'connectPage.connection.pathDirect · connectPage.connection.setUpRelay · 169.254.20.5'
+    );
+  });
+
+  it('never names a relayed connection as going through the relay, whatever its address', () => {
+    expect(linkedDeviceRoute({ route: 'relay', remoteAddress: '203.0.113.9' }, t)).toBe(
+      'connectPage.connection.pathInternet · connectPage.connection.setUpRelay · 203.0.113.9'
+    );
+  });
+
+  it("takes the engine's word for this network from a stored row over the address", () => {
+    expect(
+      linkedDeviceRoute({ route: 'direct', remoteAddress: '203.0.113.9', thisNetwork: true }, t)
+    ).toBe('connectPage.connection.pathDirect · connectPage.connection.setUpDirect · 203.0.113.9');
+  });
+
+  it('gives the path and the address alone for a connection kept before its route was', () => {
+    expect(linkedDeviceRoute({ route: undefined, remoteAddress: '203.0.113.9' }, t)).toBe(
+      'connectPage.connection.pathInternet · 203.0.113.9'
+    );
+  });
+
+  it('gives the set-up alone for a relayed connection with no address', () => {
+    expect(linkedDeviceRoute({ route: 'relay', remoteAddress: '' }, t)).toBe(
+      'connectPage.connection.setUpRelay'
+    );
+  });
+
+  it('gives nothing for a device that never connected', () => {
+    expect(linkedDeviceRoute(undefined, t)).toBeNull();
   });
 });

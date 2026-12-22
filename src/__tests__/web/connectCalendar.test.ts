@@ -12,6 +12,8 @@ import {
   typedDraft,
 } from '../../../web/connect/calendarLines';
 import {
+  calendarCsv,
+  type CsvWords,
   daySelected,
   itemSelected,
   lineOf,
@@ -639,6 +641,67 @@ describe('the step bar', () => {
       { seconds: 10, zone: 2, rest: false },
     ]);
     expect(shares.map((block) => block.share)).toEqual([0, 1]);
+  });
+});
+
+describe('the calendar as CSV', () => {
+  const words = {
+    header: {
+      day: 'Day',
+      kind: 'Kind',
+      owner: 'Owner',
+      name: 'Name',
+      sport: 'Sport',
+      time: 'Time',
+      distance: 'Distance',
+      load: 'Load',
+    },
+    done: 'Done',
+    planned: 'Planned',
+    owners: { athlete: 'Athlete', source: 'Coach' },
+    day: (day: string) => day,
+    sport: (sport: string) => sport,
+    time: (seconds: number) => String(seconds),
+    distance: (metres: number) => String(metres),
+  } satisfies CsvWords;
+
+  it('writes a name a spreadsheet would run as a formula with an apostrophe before it', () => {
+    const day = {
+      date: '2026-10-06',
+      activities: [
+        {
+          id: 'a1',
+          name: '-10 min easy',
+          sportType: 'Run',
+          movingTime: 600,
+          distance: 2000,
+          trainingLoad: 5,
+        },
+      ],
+      events: [
+        {
+          owner: 'source',
+          id: 7,
+          key: '7',
+          line: null,
+          name: '=HYPERLINK("https://example.test/?"&B2,"Session")',
+          day: '2026-10-06',
+          sport: 'Run',
+          movingTime: 3600,
+          distance: null,
+          trainingLoad: null,
+        },
+      ],
+      lines: [],
+    };
+    expect(calendarCsv([day as never], [], words)).toBe(
+      [
+        'Day,Kind,Owner,Name,Sport,Time,Distance,Load',
+        "2026-10-06,Done,,'-10 min easy,Run,600,2000,5",
+        '2026-10-06,Planned,Coach,"\'=HYPERLINK(""https://example.test/?""&B2,""Session"")",Run,3600,,',
+        '',
+      ].join('\r\n')
+    );
   });
 });
 

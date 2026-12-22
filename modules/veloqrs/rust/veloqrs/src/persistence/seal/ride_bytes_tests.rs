@@ -635,6 +635,46 @@ fn a_shared_fit_carries_no_profile_zones_or_serial_number() {
     );
 }
 
+/// Scenario: a kept original holds a user profile, zones and the watch's serial number, and the
+/// athlete asks for the original by name.
+///
+/// Expected behaviour: the file is the kept bytes exactly, which the shared file is not; a ride
+/// with no kept FIT original has none to give.
+#[test]
+fn the_original_is_the_kept_bytes_and_the_shared_file_is_not() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = veloq_import::testkit::personal_fit();
+    seed_kept_original(&engine, "i100", "fit", &original);
+
+    let kept = crate::persistence::export::activity_original_fit_from(&engine.db, "i100").unwrap();
+    let crate::persistence::export::ActivityFit::Ready(shared) = exported_fit(&engine, "i100")
+    else {
+        panic!("the ride has a file");
+    };
+
+    assert_eq!(kept.expect("a kept original").content, original);
+    assert_ne!(shared.content, original);
+
+    seed_synced_ride(&engine, "i200", "2023-11-14T11:05:00Z");
+    assert!(
+        crate::persistence::export::activity_original_fit_from(&engine.db, "i200")
+            .unwrap()
+            .is_none()
+    );
+    seed_kept_original(&engine, "i200", "gpx", b"<gpx/>");
+    assert!(
+        crate::persistence::export::activity_original_fit_from(&engine.db, "i200")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        crate::persistence::export::activity_original_fit_from(&engine.db, "i-unknown")
+            .unwrap()
+            .is_none()
+    );
+}
+
 #[test]
 fn a_trim_that_covers_the_whole_track_leaves_no_file() {
     let engine = engine();

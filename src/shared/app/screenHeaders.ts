@@ -131,6 +131,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'insights-category': { titleKey: 'insights.title', dynamic: true },
   'import-entries': { titleKey: 'importEntries.title' },
   licenses: { titleKey: 'licenses.title', largeTitle: true },
+  'app-lock-settings': { titleKey: 'appLock.settings.title', largeTitle: true },
   'linked-devices': { titleKey: 'remoteLink.title', largeTitle: true },
   'linked-devices/[id]': { titleKey: 'remoteLink.title' },
   'map-settings': { titleKey: 'settings.maps', largeTitle: true },

@@ -183,7 +183,7 @@ fn on_this_computer(address: Option<SocketAddr>, kept: &[SocketAddr]) -> bool {
 }
 
 /// How to reach the phone, from what was chosen and the addresses a pairing
-/// kept. Resolving the STUN server waits on the network.
+/// kept. The STUN server is named here and resolved only by a relayed offer.
 fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
     let env = Endpoints::from_env().map_err(|e| e.to_string())?;
     let endpoints = Endpoints::checked(
@@ -194,17 +194,14 @@ fn settings(reach: &Reach, kept: &[SocketAddr]) -> Result<Settings, String> {
     let loopback = on_this_computer(reach.address, kept);
     // A phone on this computer answers on loopback, where no STUN server is
     // needed or reachable.
-    let (addresses, stun): (fn() -> Vec<IpAddr>, _) = if loopback {
-        (|| vec![IpAddr::from([127, 0, 0, 1])], None)
+    let (addresses, resolve_stun): (fn() -> Vec<IpAddr>, fn(&str) -> Option<Stun>) = if loopback {
+        (|| vec![IpAddr::from([127, 0, 0, 1])], |_| None)
     } else {
-        (
-            offered_addresses,
-            Stun::resolve_named(endpoints.stun_server(), false),
-        )
+        (offered_addresses, veloq_link_client::flow::resolve_stun)
     };
     Ok(Settings {
         addresses,
-        stun,
+        resolve_stun,
         wait: WAIT,
         name: reach.name.clone(),
         version: env!("CARGO_PKG_VERSION").into(),

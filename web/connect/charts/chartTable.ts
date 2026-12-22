@@ -33,6 +33,7 @@ export function chartColumns(table: ChartTable): Column<ChartRow>[] {
     header,
     label: header,
     numeric: n > 0,
+    freeText: n === 0,
     cell: (row) => row.cells[n] ?? '',
   }));
 }

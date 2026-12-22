@@ -26,6 +26,13 @@ pub fn set_engine_log_level(level: EngineLogLevel) {
     });
 }
 
+/// Milliseconds since the device booted, counting the time it slept, and unmoved by
+/// the phone's date and time being set. `NaN` when the platform gives no reading.
+#[uniffi::export]
+pub fn boot_elapsed_ms() -> f64 {
+    crate::clock::boot_elapsed_ms()
+}
+
 /// Kilograms in the athlete's weight unit, unrounded: pounds when `is_metric` is false.
 #[uniffi::export]
 pub fn weight_in_display_unit(kg: f64, is_metric: bool) -> f64 {

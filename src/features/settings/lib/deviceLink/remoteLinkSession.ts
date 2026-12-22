@@ -1,5 +1,5 @@
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { DisconnectReason, LinkWakePlatform, remote } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { confirmAction } from '@/shared/ui/dialog';
@@ -17,8 +17,16 @@ import { createRemoteLink, type RelaySocket, type RemoteLink } from './remoteLin
 /** Its own tag, so releasing it never releases recording's keep-awake. */
 const KEEP_AWAKE_TAG = 'veloq-remote-link';
 
+/** Whether the listener or the system's name registration was refused local network access. */
+function localNetworkRefused(): boolean {
+  return remote.directAnnouncement()?.refused === true || serviceAnnouncer.registrationFailed();
+}
+
 const link = createRemoteLink({
   direct: linkDirectOn,
+  refused: localNetworkRefused,
+  // iOS puts the app out of the active state while its local network prompt is up.
+  promptUp: () => Platform.OS === 'ios' && AppState.currentState === 'inactive',
   engine: {
     linkedRooms: () => remote.linkedRooms(),
     relayForRoom: (room) => remote.relayForRoom(room),
@@ -28,6 +36,7 @@ const link = createRemoteLink({
     connectedClients: () => remote.connectedClients(),
     transferUnderWay: () => remote.transferUnderWay(),
     directListen: (open) => remote.directListen(open).then((opened) => opened !== undefined),
+    pairingAdmitted: () => remote.pairingAsk() !== null,
     setWakeToken: (token) =>
       remote.setWakeToken(
         token,
@@ -123,8 +132,8 @@ function pollPhoneRequests(connected: number): void {
   }, PHONE_REQUEST_POLL_MS);
 }
 
-link.subscribe(({ connected, clients, transferUnderWay, rooms }) => {
-  useRemoteLinkStatus.setState({ connected, clients, transferUnderWay, rooms });
+link.subscribe(({ connected, clients, transferUnderWay, rooms, directRefused }) => {
+  useRemoteLinkStatus.setState({ connected, clients, transferUnderWay, rooms, directRefused });
   pollPhoneRequests(connected);
 });
 

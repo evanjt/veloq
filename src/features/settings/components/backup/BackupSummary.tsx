@@ -109,6 +109,8 @@ export function BackupSummaryView({
               <BackupStatusLine
                 testID="backup-last-run-text"
                 status={backupStatus}
+                failures={carrierFailures}
+                onTryAgain={run.handleBackupNow}
                 running={run.backingUp}
               />
               {lead === 'saveKey' ? (

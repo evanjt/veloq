@@ -18,6 +18,7 @@ import {
   type Rate,
   type Traffic,
 } from './connection';
+import { PATH_KEY, SET_UP_KEY } from '../../src/shared/link/linkPath';
 import { HeldCopyDetails, SyncLabel } from './syncLabelChunk';
 import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
 import { elapsed, localDateTime, rate } from './format';
@@ -40,12 +41,6 @@ const CHIP_LABELS: ParseKeys[] = [
     'connectPage.sync.syncing',
   ]),
 ];
-
-const PATH: Record<Facts['path'], ParseKeys> = {
-  direct: 'connectPage.connection.pathDirect',
-  stun: 'connectPage.connection.pathStun',
-  unknown: 'connectPage.connection.pathUnknown',
-};
 
 export function ConnectionChip({
   session,
@@ -207,15 +202,9 @@ function ConnectionDetails({
         <dt>{t('connectPage.connection.connectedFor')}</dt>
         <dd>{elapsed(now - since)}</dd>
         <dt>{t('connectPage.connection.path')}</dt>
-        <dd>{facts ? t(PATH[facts.path]) : t('connectPage.connection.checking')}</dd>
+        <dd>{facts ? t(PATH_KEY[facts.path]) : t('connectPage.connection.checking')}</dd>
         <dt>{t('connectPage.connection.setUp')}</dt>
-        <dd id="connection-set-up">
-          {t(
-            setUp === 'direct'
-              ? 'connectPage.connection.setUpDirect'
-              : 'connectPage.connection.setUpRelay'
-          )}
-        </dd>
+        <dd id="connection-set-up">{t(SET_UP_KEY[setUp === 'direct' ? 'direct' : 'relay'])}</dd>
         <dt>{t('connectPage.connection.thisBrowser')}</dt>
         <dd>{endpointText(facts?.local ?? null) ?? t('connectPage.connection.notKnown')}</dd>
         <dt>{t('connectPage.connection.phone')}</dt>

@@ -9,7 +9,6 @@ use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::request::Farewell;
-use veloq_link::stun::Stun;
 use veloq_link_client::flow::{Settings, browse, pair_asking, reconnect_kept};
 use veloq_link_client::relay::Relay;
 use veloq_link_client::saved::Saved;
@@ -79,7 +78,7 @@ impl Reach {
             .unwrap_or_else(|_| "a computer".into());
         let settings = Settings {
             addresses: offered_addresses,
-            stun: Stun::resolve_named(endpoints.stun_server(), false),
+            resolve_stun: veloq_link_client::flow::resolve_stun,
             wait: ASK_WAIT,
             name: format!("veloq on {host}"),
             version: env!("CARGO_PKG_VERSION").into(),
@@ -205,7 +204,7 @@ mod tests {
     fn settings() -> Settings {
         Settings {
             addresses: || vec![IpAddr::from([127, 0, 0, 1])],
-            stun: None,
+            resolve_stun: |_| None,
             wait: Duration::from_secs(1),
             name: "a test".into(),
             version: "1".into(),

@@ -35,6 +35,8 @@ import {
 
 const mockStagesNothing = {
   runPackBackup: async () => ({ staged: [] }),
+  packManifestName: () => 'veloq-packs-held.manifest.sealed',
+  readManifestRides: async () => [],
   runWellnessBackup: async () => ({ staged: [] }),
 };
 
@@ -1523,7 +1525,14 @@ describe('googleDriveBackupCarrier', () => {
       jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
       try {
         const first = performBackup(true);
-        await jest.advanceTimersByTimeAsync(NET_DEADLINE_MS.transfer);
+        let settled = false;
+        void first.finally(() => {
+          settled = true;
+        });
+        // Each listing the run makes stalls, and each ends at its own deadline.
+        for (let deadline = 0; deadline < 4 && !settled; deadline += 1) {
+          await jest.advanceTimersByTimeAsync(NET_DEADLINE_MS.transfer);
+        }
         await first;
 
         stalled = false;

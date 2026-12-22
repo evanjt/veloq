@@ -11,4 +11,5 @@ export const engine = {
   weightToKilograms: (entered: number, isMetric: boolean): number =>
     isMetric ? entered : entered / POUNDS_PER_KILOGRAM,
   weightUnitSymbol: (isMetric: boolean): string => (isMetric ? 'kg' : 'lb'),
+  bootElapsedMs: (): number => Date.now(),
 };

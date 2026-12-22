@@ -21,7 +21,7 @@ import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
 import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
-import { useLockCovered } from '@/shared/app/appLock';
+import { useLockCovered, whenFrontUnlocked } from '@/shared/app/appLock';
 import { AppLockGate } from '@/composition/AppLockGate';
 import { refreshSampleWidgets } from '@/features/home';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
@@ -167,6 +167,28 @@ configureReanimatedLogger({ level: ReanimatedLogLevel.error, strict: false });
  * so back on Android leaves the app and iOS draws no back control.
  */
 export const unstable_settings = { initialRouteName: '(tabs)' };
+
+/** The join of the linked rooms waiting for Veloq to be in front and unlocked. */
+let cancelFrontJoin: (() => void) | null = null;
+
+/**
+ * Join the linked rooms once Veloq is in front and unlocked, and not while a lock screen covers it.
+ * `afterJoin` runs once they are joined.
+ */
+function joinLinkedRooms(afterJoin?: () => void): void {
+  cancelFrontJoin?.();
+  cancelFrontJoin = whenFrontUnlocked(() => {
+    remoteLink.foreground();
+    afterJoin?.();
+  });
+}
+
+/** Leave the linked rooms, and cancel a join still waiting for the unlock. */
+function leaveLinkedRooms(): void {
+  cancelFrontJoin?.();
+  cancelFrontJoin = null;
+  remoteLink.background();
+}
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const routeParts = useSegments();
@@ -440,13 +462,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
         handleAppBackground();
-        remoteLink.background();
+        leaveLinkedRooms();
       }
       if (state === 'active') {
         onAppForeground();
-        remoteLink.foreground();
         // Coming to front joins every linked room, so the fallback entry is done.
-        void dismissLinkWakeNotifications();
+        joinLinkedRooms(() => void dismissLinkWakeNotifications());
         const today = formatLocalDate(new Date());
         if (today !== lastForegroundDateRef.current) {
           lastForegroundDateRef.current = today;
@@ -642,7 +663,7 @@ export default function RootLayout() {
   const engineReadyNonce = useEngineStatus((s) => s.readyNonce);
   useEffect(() => {
     if (engineReadyNonce === 0 || AppState.currentState !== 'active') return;
-    remoteLink.foreground();
+    joinLinkedRooms();
   }, [engineReadyNonce]);
 
   // Re-register push token on app open (refreshes TTL on server)

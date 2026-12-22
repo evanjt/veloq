@@ -519,6 +519,11 @@ export const FACTS: FactSpec[] = [
     times: 1 / 86_400,
   }),
   textFact(
+    'link.removedKeepDays',
+    `${ENGINE}/persistence/link/devices.rs`,
+    rustConst('REMOVED_KEEP_DAYS')
+  ),
+  textFact(
     'link.exploreMostActivities',
     `${ENGINE}/persistence/fitness/activity_columns.rs`,
     rustConst('MAX_ROWS')

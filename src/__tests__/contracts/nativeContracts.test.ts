@@ -1706,6 +1706,11 @@ const CONTRACTS: Contract[] = [
       b: { file, has: 'Function("syncNames")' },
     },
     {
+      agree: `the service announcer calls the registrationFailed ${file} defines`,
+      a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.registrationFailed?.()' },
+      b: { file, has: 'Function("registrationFailed")' },
+    },
+    {
       agree: `the service announcer calls the holdMulticast ${file} defines`,
       a: { file: 'src/shared/native/serviceAnnouncer.ts', has: '?.holdMulticast(hold)' },
       b: { file, has: 'Function("holdMulticast")' },

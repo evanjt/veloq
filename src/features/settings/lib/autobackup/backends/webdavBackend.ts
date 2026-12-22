@@ -17,7 +17,9 @@ import {
 import {
   ensureWebdavConfigRead,
   getWebdavConfig,
+  isPlainHttp,
   isWebdavConfigUnread,
+  moveWebdavUrl,
   webdavCandidates,
   webdavConfigProblem,
   type WebdavConfig,
@@ -216,11 +218,13 @@ async function testAddress(
  */
 export async function testWebdavConnection(candidate?: WebdavConfig): Promise<WebdavTestOutcome> {
   const config = candidate ?? getWebdavConfig();
-  const problem = webdavConfigProblem(config);
-  if (problem) return { kind: 'urlProblem', problem };
   if (!config) return { kind: 'urlProblem', problem: 'empty' };
 
+  // A bare address is checked as its first candidate, the https form.
   const candidates = webdavCandidates(config.url);
+  const problem = webdavConfigProblem({ ...config, url: candidates[0] ?? config.url });
+  if (problem) return { kind: 'urlProblem', problem };
+
   let answer: WebdavTestOutcome = { kind: 'transport' };
   for (const [index, url] of candidates.entries()) {
     const gated = candidates.length > 1 && index === 0 && /^https:/i.test(url);
@@ -230,6 +234,31 @@ export async function testWebdavConnection(candidate?: WebdavConfig): Promise<We
     if (outcome.kind !== 'transport' || answer.kind === 'transport') answer = outcome;
   }
   return answer;
+}
+
+/**
+ * A stored http server whose https form answers, switched to that form before
+ * the password is next sent. The https address is taken only after it answers an
+ * unauthenticated PROPFIND as WebDAV and then accepts the stored credential with a
+ * 207; nothing is sent over http, and a failed probe leaves the stored address as
+ * it was. Returns the move made, or null.
+ */
+export async function upgradeStoredHttpAddress(): Promise<{ from: string; to: string } | null> {
+  const config = getWebdavConfig();
+  if (!config || webdavConfigProblem(config) || !isPlainHttp(config.url)) return null;
+  const secure = webdavCandidates(config.url)[0];
+  if (!secure || !/^https:/i.test(secure)) return null;
+  if (!(await answersAsWebdav(secure))) return null;
+  try {
+    const res = await propfindAt(secure, authHeaders(config.username, config.password));
+    if (res.status !== 207) return null;
+  } catch {
+    return null;
+  }
+  // A run that began on a config another save has since replaced moves nothing.
+  if (getWebdavConfig()?.url !== config.url) return null;
+  await moveWebdavUrl(secure);
+  return { from: config.url, to: secure };
 }
 
 async function downloadNamed(operation: string, name: string, destPath: string): Promise<void> {
@@ -257,6 +286,8 @@ export const webdavBackend: BackupBackend = {
   async settle(): Promise<void> {
     await ensureWebdavConfigRead();
   },
+
+  upgradeAddress: upgradeStoredHttpAddress,
 
   unread(): boolean {
     return isWebdavConfigUnread();

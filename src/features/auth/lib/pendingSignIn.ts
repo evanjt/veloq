@@ -1,11 +1,11 @@
-import * as SecureStore from 'expo-secure-store';
-
 import {
-  CREDENTIAL_KEYCHAIN_OPTIONS,
   PENDING_API_KEY,
-  deleteCredential,
+  appKeychainVault,
   secureStoreIo,
 } from '@/shared/app/credentialKeychain';
+
+/** Read and written by the app alone, so it is kept in the app's own keychain group. */
+const pendingKey = appKeychainVault(secureStoreIo, PENDING_API_KEY);
 
 /**
  * A key typed while the radio was down, waiting for the real check.
@@ -31,12 +31,12 @@ export function signInPlan(isOnline: boolean, apiKey: string): SignInPlan {
 }
 
 export async function savePendingApiKey(apiKey: string): Promise<void> {
-  await SecureStore.setItemAsync(PENDING_API_KEY, apiKey.trim(), CREDENTIAL_KEYCHAIN_OPTIONS);
+  await pendingKey.write(apiKey.trim());
 }
 
 export async function readPendingApiKey(): Promise<string | null> {
   try {
-    return await SecureStore.getItemAsync(PENDING_API_KEY, CREDENTIAL_KEYCHAIN_OPTIONS);
+    return await pendingKey.read();
   } catch {
     return null;
   }
@@ -44,7 +44,7 @@ export async function readPendingApiKey(): Promise<string | null> {
 
 export async function clearPendingApiKey(): Promise<void> {
   try {
-    await deleteCredential(secureStoreIo, PENDING_API_KEY);
+    await pendingKey.remove();
   } catch {
     // Best effort: a key that will not delete is re-checked on the next edge
     // and dropped then.

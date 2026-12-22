@@ -15,6 +15,7 @@ use std::collections::HashSet;
 use veloq_link::client::Error;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{direct_credentials_answered, utc_day};
+use veloq_link::stun::Stun;
 use veloq_link_client::flow::{Settings, pair, read_library, reconnect, reconnect_kept};
 use veloq_link_client::relay::Relay;
 use veloq_link_client::saved::Saved;
@@ -234,10 +235,26 @@ fn in_process(phone: &Arc<Phone>) -> InProcess {
     }
 }
 
+thread_local! {
+    /// How many times the running test resolved the STUN server's name.
+    static RESOLVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a lookup of the STUN server's name and answers none, so no offer
+/// carries a public address.
+fn counted_resolve(_: &str) -> Option<Stun> {
+    RESOLVED.with(|count| count.set(count.get() + 1));
+    None
+}
+
+fn resolved() -> usize {
+    RESOLVED.with(std::cell::Cell::get)
+}
+
 fn settings() -> Settings {
     Settings {
         addresses: || vec![loopback()],
-        stun: None,
+        resolve_stun: counted_resolve,
         wait: Duration::from_secs(10),
         name: "Example client".into(),
         version: "test".into(),
@@ -258,6 +275,8 @@ fn paired() -> (Arc<Phone>, InProcess, veloq_link_client::saved::Saved) {
     assert_eq!(hello.protocol, crate::remote::protocol::PROTOCOL_VERSION);
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     drop(connection);
+    // The pairing's own lookup is cleared, so a test counts only the lookups it makes.
+    RESOLVED.with(|count| count.set(0));
     (phone, relay, saved)
 }
 
@@ -339,6 +358,7 @@ fn a_client_holding_the_listeners_address_reconnects_with_a_relay_that_fails_and
         reconnect(&mut down, &settings(), &saved).expect("the client reaches the listener");
 
     assert_eq!(down.calls, 0);
+    assert_eq!(resolved(), 0);
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     let feed: Value = serde_json::from_str(FEED).unwrap();
     let page = connection
@@ -423,14 +443,17 @@ fn direct_only_with_no_listener_open_fails_naming_the_address_and_never_calls_th
     assert_eq!(failure, Error::Unreachable(address));
     assert!(failure.to_string().contains(&address.to_string()));
     assert_eq!(down.calls, 0);
+    assert_eq!(resolved(), 0);
 }
 
 fn announced(fingerprint: &str, address: SocketAddr) -> veloq_link::discovery::Phone {
+    let salt = veloq_link::discovery::salt_hex(&[0x2b; veloq_link::discovery::SALT_BYTES]);
     veloq_link::discovery::Phone {
         addresses: vec![address.ip()],
         port: address.port(),
         protocol: crate::remote::protocol::PROTOCOL_VERSION,
-        fingerprint: veloq_link::discovery::fingerprint_tag(fingerprint),
+        fingerprint: veloq_link::discovery::fingerprint_tag(&salt, fingerprint),
+        salt,
     }
 }
 
@@ -610,6 +633,7 @@ fn with_every_local_address_dead_the_relay_is_called_once_and_direct_only_never_
 
     let _ = reconnect_kept(&mut down, &looking(), &mut saved, &mut |_| Vec::new());
     assert_eq!(down.calls, 1);
+    assert_eq!(resolved(), 1);
 
     let only = Settings {
         direct_only: true,
@@ -617,6 +641,7 @@ fn with_every_local_address_dead_the_relay_is_called_once_and_direct_only_never_
     };
     let _ = reconnect_kept(&mut down, &only, &mut saved, &mut |_| Vec::new());
     assert_eq!(down.calls, 1);
+    assert_eq!(resolved(), 1);
 }
 
 /// The phone's side of a relay it was told about: it joins the room the

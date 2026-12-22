@@ -50,7 +50,7 @@ pub(super) fn check_record_row(row: &RecordRow) -> Result<(), String> {
         {
             Err("Unreadable heart rate row".to_string())
         }
-        "section_numbers" | "route_numbers" => number_row(row)
+        "section_numbers" | "route_numbers" => recorded_number_row(row)
             .map(drop)
             .ok_or_else(|| format!("Unreadable {} row", row.table)),
         _ => Ok(()),

@@ -552,10 +552,11 @@ fn an_inner_archive_larger_than_the_budget_still_yields_its_rides() {
 
 fn walk_entries(root: &Path, budget: u64) -> (Vec<walk::Entry>, u64) {
     let mut entries = Vec::new();
-    let (walked, peak) = walk::walk_within(root, 0, budget, &mut |_, entry| {
-        entries.push(entry);
-        std::ops::ControlFlow::Continue(())
-    });
+    let (walked, peak) =
+        walk::walk_within(root, 0, budget, walk::MAX_SPILL_BYTES, &mut |_, entry| {
+            entries.push(entry);
+            std::ops::ControlFlow::Continue(())
+        });
     assert!(walked.is_ok(), "{walked:?}");
     (entries, peak)
 }

@@ -265,7 +265,9 @@ const mockSaveWebdavPlainHttpWarning = jest.fn(async () => {});
 
 // The probe Done runs on an http draft. The default is a server that does not answer.
 const mockPlainHttpProbe = jest.fn(
-  async (_probe: unknown): Promise<{ kind: string; url?: string; viaHttps?: boolean }> => ({
+  async (
+    _probe: unknown
+  ): Promise<{ kind: string; url?: string; viaHttps?: boolean; problem?: string }> => ({
     kind: 'transport',
   })
 );
@@ -581,6 +583,99 @@ describe('WebdavConfigForm', () => {
           'athlete',
           'pw'
         );
+      });
+
+      it('saves the https form of a bare address when https answers, with no plain http warning', async () => {
+        mockPlainHttpProbe.mockResolvedValue({
+          kind: 'ok',
+          url: 'https://nas.example/dav',
+          viaHttps: true,
+        });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'nas.example/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        expect(mockPlainHttpProbe).toHaveBeenCalledWith({
+          url: 'nas.example/dav',
+          username: 'athlete',
+          password: 'pw',
+        });
+        expect(mockSaveWebdavPlainHttpWarning).toHaveBeenCalledWith(
+          'https://nas.example/dav',
+          'athlete',
+          'pw'
+        );
+        expect(screen.queryByText(WARNING)).toBeNull();
+      });
+
+      it('saves a bare address as its http form, with the unencrypted warning, when only http answers', async () => {
+        mockPlainHttpProbe.mockResolvedValue({
+          kind: 'ok',
+          url: 'http://nas.example/dav',
+          viaHttps: false,
+        });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'nas.example/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        expect(mockSaveWebdavPlainHttpWarning).toHaveBeenCalledWith(
+          'http://nas.example/dav',
+          'athlete',
+          'pw'
+        );
+        await waitFor(() => expect(screen.getByText('backup.webdavOnlyHttp')).toBeTruthy());
+      });
+
+      it('shows the connection failure and saves nothing for a bare address that no server answers', async () => {
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'nas.example/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        await waitFor(() => expect(screen.getByText('backup.connectionFailed')).toBeTruthy());
+        expect(mockSaveWebdavPlainHttpWarning).not.toHaveBeenCalled();
+      });
+
+      it('names the address as invalid, and saves nothing, when a bare address is not a server address', async () => {
+        mockPlainHttpProbe.mockResolvedValue({ kind: 'urlProblem', problem: 'invalid' });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'my nas/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByTestId('backup-webdav-done'));
+
+        await waitFor(() => expect(screen.getByText('backup.webdavInvalidUrl')).toBeTruthy());
+        expect(mockSaveWebdavPlainHttpWarning).not.toHaveBeenCalled();
+      });
+
+      it('tests a bare address and fills the https form it resolves to, without storing it', async () => {
+        mockPlainHttpProbe.mockResolvedValue({
+          kind: 'ok',
+          url: 'https://nas.example/dav',
+          viaHttps: true,
+        });
+        await render(<WebdavConfigForm onConfigChange={jest.fn()} onRemoved={jest.fn()} />);
+        await typeInto('backup-webdav-url', 'nas.example/dav');
+        await typeInto('backup-webdav-username', 'athlete');
+        await typeInto('backup-webdav-password', 'pw');
+
+        await fireEvent.press(screen.getByText('backup.testConnection'));
+
+        await waitFor(() =>
+          expect(screen.getByTestId('backup-webdav-url').props.value).toBe(
+            'https://nas.example/dav'
+          )
+        );
+        expect(mockSaveWebdavPlainHttpWarning).not.toHaveBeenCalled();
       });
 
       it('refuses an address that is neither http nor https', async () => {

@@ -118,6 +118,8 @@ interface VeloqAppLockModule {
   setLockScreenShown(shown: boolean): void;
   /** Send the app to the background, as system back does from the lock screen. Android only. */
   moveToBack?(): void;
+  /** Whether the lock being on blocks the athlete's own screenshots: Android 12 and older. */
+  screenshotsBlockedWhileOn?(): boolean;
 }
 
 const native = requireOptionalNativeModule<VeloqAppLockModule>('VeloqAppLock');
@@ -286,6 +288,18 @@ export function hideAppPicture(reason: string, on: boolean): void {
   }
 }
 
+/**
+ * Whether turning the lock on blocks screenshots of Veloq. The native module owns the rule, so
+ * the words on the settings screen and the behaviour come from one place.
+ */
+export function screenshotsBlockedWhileOn(): boolean {
+  try {
+    return native?.screenshotsBlockedWhileOn?.() ?? false;
+  } catch {
+    return false;
+  }
+}
+
 /** Feed the app's foreground and background changes to the decision. Returns the unsubscribe. */
 export function startAppLock(): () => void {
   const sub = AppState.addEventListener('change', (next) => {
@@ -293,6 +307,16 @@ export function startAppLock(): () => void {
     else if (next === 'active') dispatch({ type: 'active', at: monotonicNow() });
   });
   return () => sub.remove();
+}
+
+/**
+ * Calls `listener` each time Veloq goes to the background as an absence. A prompt or a system
+ * screen Veloq opened is held and never reaches it. Returns the unsubscribe.
+ */
+export function onAbsence(listener: () => void): () => void {
+  return useAppLock.subscribe((state, before) => {
+    if (state.awayAt !== null && before.awayAt === null) listener();
+  });
 }
 
 export function setAppLockSettings(settings: AppLockSettings): void {
@@ -331,6 +355,37 @@ export async function requestUnlock(
     dispatch({ type: 'promptClosed', result });
   }
   return result;
+}
+
+/**
+ * Whether Veloq is in front and unlocked. The one rule for when a linked computer may write: a
+ * locked app that is active is still out of front for the link, so its reads are served and its
+ * writes refused until the athlete unlocks it.
+ */
+export function isFrontUnlocked(): boolean {
+  return AppState.currentState === 'active' && !useAppLock.getState().locked;
+}
+
+/**
+ * Calls `run` once Veloq is in front and unlocked: at once when it is, otherwise when an unlock
+ * comes while it is still in front. Returns the cancel, which a background event calls so a call
+ * still waiting for the unlock never runs.
+ */
+export function whenFrontUnlocked(run: () => void): () => void {
+  let done = false;
+  let stop: () => void = () => undefined;
+  const attempt = (): void => {
+    if (done || !isFrontUnlocked()) return;
+    done = true;
+    stop();
+    run();
+  };
+  attempt();
+  if (!done) stop = useAppLock.subscribe(attempt);
+  return () => {
+    done = true;
+    stop();
+  };
 }
 
 /** Resolves at once when Veloq is not locked, and once it is unlocked otherwise. */

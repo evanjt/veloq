@@ -44,6 +44,8 @@ export interface LinkEnv {
   LINK_LIMIT: RateLimit;
   /** Extra origins a self-hosted page is served from, comma-separated. Unset for the deployed relay. */
   WAKE_ORIGINS?: string;
+  /** The push-only Expo access token every request to Expo carries. */
+  EXPO_ACCESS_TOKEN?: string;
 }
 
 interface Attachment {
@@ -175,7 +177,7 @@ export class LinkWake extends DurableObject<LinkEnv> {
       { method: request.method, id, body },
       Date.now(),
       this.store(),
-      pushOnce
+      (message, platform) => pushOnce(message, platform, this.env.EXPO_ACCESS_TOKEN)
     );
     return new Response(answer.body || null, { status: answer.status });
   }
@@ -198,9 +200,10 @@ export class LinkWake extends DurableObject<LinkEnv> {
 /** Hands one message to the push service and reads whether the device is still registered. */
 async function pushOnce(
   message: Record<string, unknown>,
-  platform: WakePlatform
+  platform: WakePlatform,
+  accessToken: string | undefined
 ): Promise<PushOutcome> {
-  return (await sendPush(message, { path: 'wake', platform, legacy: false })).outcome;
+  return (await sendPush(message, { path: 'wake', platform, legacy: false, accessToken })).outcome;
 }
 
 /** The headers that let the connect page read a wake answer, for its own origin only. */

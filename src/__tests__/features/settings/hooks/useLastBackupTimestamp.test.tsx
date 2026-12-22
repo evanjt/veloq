@@ -2,9 +2,9 @@
  * Scenario: the settings screen watches eight preference stores, so toggling
  * any of them re-renders it.
  *
- * Expected behaviour: the last backup time is read when the screen appears,
- * not when it paints. The read is an engine call holding the write lock on the
- * JavaScript thread, and a re-render is not new information.
+ * Expected behaviour: the date the backup row shows is read when the screen
+ * appears, not when it paints, and the read is the ledger's, never the whole
+ * backup screen. A re-render is not new information.
  */
 
 import { renderHook, act } from '@testing-library/react-native';
@@ -14,9 +14,10 @@ import { useFocusEffect } from 'expo-router';
 import {
   useAutoBackupEnabled,
   useBackupPausedForKey,
-  useLastBackupTimestamp,
+  useBackupRowDate,
 } from '@/features/settings/hooks/useLastBackupTimestamp';
 import {
+  backupRowDate,
   isAutoBackupEnabled,
   isBackupPausedForRecoveryKey,
   subscribeBackupPausedForKey,
@@ -36,16 +37,14 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/features/settings/lib/autobackup', () => ({
+  backupRowDate: jest.fn(),
   isAutoBackupEnabled: jest.fn(() => true),
   isBackupPausedForRecoveryKey: jest.fn(() => false),
   subscribeBackupPausedForKey: jest.fn(() => () => {}),
 }));
 
 const mockScreen = settings.getBackupScreenData as jest.Mock;
-const mockLastBackup = settings.getLastBackupAt as jest.Mock;
-const mockRead = {
-  mockReturnValue: (at: number | null) => mockLastBackup.mockReturnValue(at ?? undefined),
-};
+const mockRow = backupRowDate as jest.MockedFunction<typeof backupRowDate>;
 const mockEnabled = isAutoBackupEnabled as jest.MockedFunction<typeof isAutoBackupEnabled>;
 const mockPaused = isBackupPausedForRecoveryKey as jest.MockedFunction<
   typeof isBackupPausedForRecoveryKey
@@ -57,7 +56,7 @@ const mockSubscribe = subscribeBackupPausedForKey as jest.MockedFunction<
 beforeEach(() => {
   jest.clearAllMocks();
   focusCallback = null;
-  mockRead.mockReturnValue(1_700_000_000_000);
+  mockRow.mockReturnValue({ kind: 'date', at: 1_700_000_000_000 });
   mockPaused.mockReturnValue(false);
   // Stand in for the navigator. The real one runs the callback in an effect
   // after the focus, so running it during render would be a different hook.
@@ -67,33 +66,33 @@ beforeEach(() => {
   });
 });
 
-describe('the settings backup time is read on focus', () => {
-  it('reads the one stamp and never the whole backup screen', async () => {
-    await renderHook(() => useLastBackupTimestamp());
+describe('the settings backup row is read on focus', () => {
+  it('reads the ledger once and never the whole backup screen', async () => {
+    await renderHook(() => useBackupRowDate());
 
-    expect(mockLastBackup).toHaveBeenCalledTimes(1);
+    expect(mockRow).toHaveBeenCalledTimes(1);
     expect(mockScreen).not.toHaveBeenCalled();
   });
 
   it('reads again when the screen is focused after a backup elsewhere', async () => {
-    const { result } = await renderHook(() => useLastBackupTimestamp());
-    mockRead.mockReturnValue(1_700_000_999_000);
+    const { result } = await renderHook(() => useBackupRowDate());
+    mockRow.mockReturnValue({ kind: 'date', at: 1_700_000_999_000 });
 
     await act(() => focusCallback?.());
 
-    expect(result.current).toBe(1_700_000_999_000);
+    expect(result.current).toEqual({ kind: 'date', at: 1_700_000_999_000 });
   });
 
-  it('reports never backed up as null rather than a date at the epoch', async () => {
-    mockRead.mockReturnValue(null);
-    const { result } = await renderHook(() => useLastBackupTimestamp());
+  it('reports a place set up with no copy as never, not as a date at the epoch', async () => {
+    mockRow.mockReturnValue({ kind: 'never' });
+    const { result } = await renderHook(() => useBackupRowDate());
 
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual({ kind: 'never' });
   });
 
-  it('reports the backup time as unknown before the first focus, not never', async () => {
+  it('reports the backup row as unknown before the first focus, not never', async () => {
     (useFocusEffect as jest.Mock).mockImplementation(() => {});
-    const { result } = await renderHook(() => useLastBackupTimestamp());
+    const { result } = await renderHook(() => useBackupRowDate());
 
     expect(result.current).toBeUndefined();
   });

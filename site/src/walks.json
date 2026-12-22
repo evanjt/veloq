@@ -16,6 +16,23 @@
     ],
     "route": "backup-settings"
   },
+  "settings-app-lock": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-app-lock",
+        "label": "appLock.settings.title"
+      }
+    ],
+    "route": "app-lock-settings"
+  },
   "settings-linked-devices": {
     "steps": [
       {

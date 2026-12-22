@@ -32,6 +32,9 @@ import {
   utcDay,
   directDescription,
   directPeerConfiguration,
+  linkHost,
+  NAME_PORTS,
+  pairingHost,
   parsePhoneAddress,
   invitation as invitationText,
   normaliseFingerprint,
@@ -50,6 +53,7 @@ import {
   withoutHiddenCandidates,
   wireOf,
   type Build,
+  type DirectCredentials,
   type DirectMode,
   type PhoneAddress,
   type Effect,
@@ -108,20 +112,6 @@ const sameAddress = (a: PhoneAddress, b: PhoneAddress) =>
 
 /** What the lost-link key holds. */
 type LostLink = { previous: string | null };
-
-/** One dial of the kept addresses, see `dialAddresses`. */
-interface AddressDial {
-  addresses: PhoneAddress[];
-  /** The generation the dial belongs to; a dial from an earlier one does nothing. */
-  mine: number;
-  /** The phone's answer for one address, given the media id of the page's offer. */
-  describe(address: PhoneAddress, mid: string): Promise<string>;
-  /** Runs with the address whose channel opened first. */
-  won?(address: PhoneAddress): void;
-  /** Runs with the answer to the first address, once the browser accepts it. */
-  answered?(sdp: string): void;
-  failed(): void;
-}
 
 /** Every browser API the session reaches. */
 export interface Environment {
@@ -184,6 +174,15 @@ export interface Environment {
  * fully covered window as hidden, so this is several minutes rather than one.
  */
 export const HIDDEN_LEAVE_MS = 3 * 60 * 1000;
+
+/**
+ * How long a page waits for a phone, on view or not, before it rests: a tab left open for hours
+ * would otherwise rejoin a room every ten minutes and mint a code every two.
+ */
+export const IDLE_REST_MS = 10 * 60 * 1000;
+
+/** The states in which no phone has answered, so a long enough stay rests the page. */
+const IDLE_STATES = new Set<State['name']>(['unpaired', 'inviting', 'waiting']);
 
 /** What one tab tells the others: the link is gone, or the copy was turned off or on. */
 export type TabNote = 'forgotten' | 'copyOff' | 'copyOn';
@@ -343,6 +342,11 @@ export type Snapshot = {
   started: boolean;
   /** The wake the page last asked for in this wait and whether the phone has answered it; null when none. */
   woken: Woken | null;
+  /**
+   * The page has stopped rejoining and minting codes because no phone answered for a while. It
+   * carries on when the athlete asks, the tab is shown again or the phone is woken.
+   */
+  resting: boolean;
 };
 
 export interface Session {
@@ -381,6 +385,8 @@ export interface Session {
   forgetAddress: (address: PhoneAddress) => Promise<void>;
   /** Try the phone now rather than when the wait ends, from waiting, connecting or an update. */
   retry: () => void;
+  /** End a rest: join the room or mint the code the page held back. Does nothing when not resting. */
+  resume: () => void;
   /** Ask the phone for a notification the athlete sees, from waiting; one request for each call. */
   wakePhone: () => void;
   /**
@@ -463,10 +469,13 @@ export function createSession(env: Environment): Session {
     held: false,
     started: false,
     woken: null,
+    resting: false,
   };
   const listeners = new Set<() => void>();
   /** Bumped on every hang-up, so a callback from an old connection does nothing. */
   let generation = 0;
+  /** Counts the pairings ended, which a transfer reads to know its phone has gone. */
+  let pairing = 0;
   /** Stops the import on its way, or null while none is. */
   let stopCurrentImport: (() => void) | null = null;
   let confirmCurrentImport: (() => void) | null = null;
@@ -649,6 +658,8 @@ export function createSession(env: Environment): Session {
   let peer: RTCPeerConnection | null = null;
   /** The direct connections dialled together, until one opens. */
   let candidates: RTCPeerConnection[] = [];
+  /** Counts the dials, so a dial that was replaced or closed never reports a failure. */
+  let dialRun = 0;
   let channel: RTCDataChannel | null = null;
   let client: Client | null = null;
   let timers: unknown[] = [];
@@ -726,7 +737,10 @@ export function createSession(env: Environment): Session {
   }
 
   function dispatch(event: Event) {
-    if (event.type === 'start') watchWait('unpaired');
+    if (event.type === 'start') {
+      watchWait('unpaired');
+      watchIdle('unpaired');
+    }
     const result = step(snapshot.state, event);
     const wasConnected = snapshot.state.name === 'connected';
     const { connectedSince, held } = snapshot;
@@ -744,8 +758,14 @@ export function createSession(env: Environment): Session {
     )
       void renewLink();
     const nextHeld = result.state.name === 'connected' || (held && !PAIRING.has(result.state.name));
+    // A pairing that went on through the relay room stops dialling the listener.
+    if (snapshot.state.name === 'inviting' && result.state.name !== 'inviting') {
+      closeCandidates(peer ?? undefined);
+    }
     change({ state: result.state, connectedSince: since, held: nextHeld });
     watchWait(snapshot.state.name);
+    watchIdle(snapshot.state.name);
+    showResting();
     // Reads asked while the phone's methods were unknown go out now.
     if (result.state.name === 'connected') queries.connected();
     if (result.state.name === 'connected' && !wasConnected) {
@@ -817,19 +837,9 @@ export function createSession(env: Environment): Session {
       case 'offerDirect':
         await offerDirect();
         break;
-      case 'offerPairing': {
-        // Two failures of one dial ask for two redials; only the newer is made.
-        const { state } = snapshot;
-        const attempt = state.name === 'inviting' ? state.attempt : -1;
-        const dial = () => {
-          const now = snapshot.state;
-          if (now.name === 'inviting' && now.attempt === attempt && !now.relayed)
-            void offerPairing();
-        };
-        if (effect.delay === 0) dial();
-        else later(effect.delay, dial);
+      case 'offerPairing':
+        await offerPairing();
         break;
-      }
       case 'offer':
         await offer();
         break;
@@ -866,7 +876,10 @@ export function createSession(env: Environment): Session {
         break;
       case 'forget':
         tell('forgotten');
-        directKept = undefined;
+        endTransfers();
+        change({ upload: null, libraryExport: null });
+        // The switches are dropped below, so the next code is made under their defaults.
+        directKept = 'first';
         await eraseCopy();
         await keys.drop('phone');
         await keys.drop('roomSecret');
@@ -898,14 +911,18 @@ export function createSession(env: Environment): Session {
       case 'signOut':
         signOut();
         break;
-      case 'rejoin':
-        later(effect.delay, async () => {
+      case 'rejoin': {
+        const rejoin = async () => {
           const { state } = snapshot;
           if (state.name !== 'inviting' || state.relayed) return;
+          if (state.invitation.room !== effect.room) return;
           if (resting) owed = true;
           else await join(effect.room);
-        });
+        };
+        if (effect.delay === 0) await rejoin();
+        else later(effect.delay, rejoin);
         break;
+      }
       case 'retry':
         later(effect.delay, async () => {
           if (resting) owed = true;
@@ -951,10 +968,44 @@ export function createSession(env: Environment): Session {
       left.close();
       owed = true;
     }
+    // A waiting page between two tries has no socket, and its next try is held back too.
+    if (IDLE_STATES.has(state.name)) owed = true;
+    showResting();
+  }
+
+  /** What the page says of a rest: only a page with no phone is resting, whatever the tab did. */
+  function showResting() {
+    const shown = resting && IDLE_STATES.has(snapshot.state.name);
+    if (shown !== snapshot.resting) change({ resting: shown });
+  }
+
+  /** One timer for the whole wait for a phone: a retry or a new code in between does not restart it. */
+  let idleTimer: unknown = null;
+  function watchIdle(name: State['name']) {
+    if (IDLE_STATES.has(name)) {
+      if (idleTimer !== null || resting) return;
+      idleTimer = env.setTimeout(() => {
+        idleTimer = null;
+        rest();
+      }, IDLE_REST_MS);
+    } else if (idleTimer !== null) {
+      env.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+  }
+
+  /** The athlete, a shown tab or a wake ends the rest. */
+  function resume() {
+    if (!resting) return;
+    if (hiddenTimer !== null) env.clearTimeout(hiddenTimer);
+    hiddenTimer = null;
+    void wakeFromRest();
   }
 
   async function wakeFromRest() {
     resting = false;
+    showResting();
+    watchIdle(snapshot.state.name);
     if (!owed) return;
     owed = false;
     const { state } = snapshot;
@@ -1043,18 +1094,21 @@ export function createSession(env: Environment): Session {
   async function linkChanged() {
     directKept = await directMode();
     const { state } = snapshot;
-    if (state.name === 'inviting' && !!state.invitation.presented !== !!directKept) {
+    if (
+      state.name === 'inviting' &&
+      (!!state.invitation.presented !== !!directKept ||
+        !!state.invitation.onlyDirect !== (directKept === 'only'))
+    ) {
       dispatch({ type: 'reinvite' });
     }
   }
 
   /**
-   * How the page tries the phone now: the kept addresses unless the athlete
-   * turned direct connection off, and not at all with none kept.
+   * How the page tries the phone now: by its private name and the kept
+   * addresses, unless the athlete turned direct connection off.
    */
   async function directMode(): Promise<DirectMode | undefined> {
     if ((await keys.read<boolean>(DIRECT)) === false) return undefined;
-    if ((await keptAddresses()).length === 0) return undefined;
     return (await keys.read<boolean>(DIRECT_ONLY)) ? 'only' : 'first';
   }
 
@@ -1090,10 +1144,12 @@ export function createSession(env: Environment): Session {
   }
 
   /**
-   * Show a new invitation. With direct connection on and an address kept, the
-   * page pairs at that address with no relay: the invitation carries the key of
-   * the certificate the phone presents there, since the page cannot connect to
-   * one it does not know. Otherwise it waits for the phone in the relay room.
+   * Show a new invitation. With direct connection on, the page dials the
+   * phone's listener by the pairing's private name and every kept address:
+   * the invitation carries the key of the certificate the phone presents
+   * there, since the page cannot connect to one it does not know, and says
+   * when the page never waits in the relay room. With it off, the page waits
+   * for the phone in the relay room.
    */
   async function invite() {
     if (resting) {
@@ -1106,13 +1162,14 @@ export function createSession(env: Environment): Session {
     const presented = directKept ? await newPairingKey().catch(() => null) : null;
     if (mine !== generation) return;
     secret = made;
+    const onlyDirect = directKept === 'only';
     const now = Math.floor(env.now() / 1000);
     const text = invitationText({
       room,
       secret: made,
       fp: browserFingerprint,
       now,
-      ...(presented ? { dtls: presented.dtls } : {}),
+      ...(presented ? { dtls: presented.dtls, onlyDirect } : {}),
       ...invitationEndpoints(),
     });
     change({ code: text });
@@ -1123,18 +1180,9 @@ export function createSession(env: Environment): Session {
         secret: made,
         exp: now + INVITATION_TTL_SECS,
         ...(presented ? { presented: presented.fingerprint } : {}),
+        ...(onlyDirect ? { onlyDirect } : {}),
       },
     });
-    if (!presented) void join(room);
-    else if (directKept === 'first') {
-      // The phone is tried at its address first, and the room is joined only when that gets no answer.
-      later(DIRECT_LIMIT_MS, () => {
-        const { state } = snapshot;
-        if (state.name === 'inviting' && !state.relayed && state.invitation.room === room) {
-          void join(room);
-        }
-      });
-    }
     later(INVITATION_TTL_SECS * 1000, () => dispatch({ type: 'expired' }));
   }
 
@@ -1220,10 +1268,11 @@ export function createSession(env: Environment): Session {
       (reason) => mine === generation && dispatch({ type: 'farewell', reason }),
       () => mine === generation && dispatch({ type: 'stale' })
     );
-    opened.onopen = () => mine === generation && dispatch({ type: 'open' });
-    opened.onclose = () => mine === generation && dispatch({ type: 'drop' });
+    opened.onopen = () => mine === generation && peer === made && dispatch({ type: 'open' });
+    // A connection given up for a channel that opened at the listener is not a drop.
+    opened.onclose = () => mine === generation && peer === made && dispatch({ type: 'drop' });
     made.onconnectionstatechange = () => {
-      if (mine !== generation || made.connectionState !== 'failed') return;
+      if (mine !== generation || peer !== made || made.connectionState !== 'failed') return;
       // The phone's answer arrived, so the relay and the phone are fine and only the path failed.
       dispatch(made.remoteDescription ? { type: 'drop', cause: 'unreachable' } : { type: 'drop' });
     };
@@ -1248,16 +1297,119 @@ export function createSession(env: Environment): Session {
     });
   }
 
+  /** A route dialled at the phone's listener: its candidates, and the kept address it is, if one. */
+  type Route = { candidates: PhoneAddress[]; kept?: PhoneAddress };
+
+  /** The phone's private name on each port its listener is likely to hold. */
+  const atName = (name: string): PhoneAddress[] =>
+    NAME_PORTS.map((port) => ({ address: name, port }));
+
   /**
-   * Connect to the phone at the address kept for it, with no relay and no ICE
-   * server. The page's offer is its own and the phone's side is a description
-   * derived from the pairing, so nothing is sent anywhere. A channel not open
-   * within the limit, a connection that fails first and a description the
-   * browser refuses are all the address failing.
+   * Dial the phone's listener with no relay and no ICE server: one connection
+   * for each route, its description listing the route's candidates under
+   * `credentials`, the phone presenting `phone`. The page's offer is its own
+   * and the phone's side is derived, so nothing is sent anywhere. The first
+   * channel to open takes the link if `won` still wants it, and every other
+   * connection is closed. `failed` runs once, when every route failed or none
+   * opened within the limit; a dial replaced by a newer one reports nothing.
+   */
+  function dialListener(
+    routes: Route[],
+    credentials: DirectCredentials,
+    phone: string,
+    won: (route: Route) => boolean,
+    failed: () => void
+  ) {
+    closeCandidates();
+    const mine = generation;
+    const run = dialRun;
+    let winner: RTCPeerConnection | null = null;
+    let over = false;
+    const fail = () => {
+      if (over || winner || mine !== generation || run !== dialRun) return;
+      over = true;
+      failed();
+    };
+    let lost = 0;
+    candidates = routes.flatMap((route) => {
+      let made: RTCPeerConnection;
+      let opened: RTCDataChannel;
+      try {
+        made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
+        opened = made.createDataChannel('veloq');
+      } catch {
+        // A browser that refuses the connection, as one with WebRTC switched off does,
+        // leaves the route to fail at the limit, so the dial is not made again at once.
+        return [];
+      }
+      const own = () => mine === generation && peer === made;
+      const asking = createClient(
+        opened,
+        () => own() && dispatch({ type: 'mismatch' }),
+        () => own() && refresh(),
+        (reason) => own() && dispatch({ type: 'farewell', reason }),
+        () => own() && dispatch({ type: 'stale' })
+      );
+      let gone = false;
+      const lose = () => {
+        if (gone || winner) return;
+        gone = true;
+        if (++lost === routes.length) fail();
+      };
+      opened.onopen = () => {
+        if (mine !== generation || run !== dialRun || winner || over || !won(route)) {
+          made.close();
+          return;
+        }
+        winner = made;
+        closeCandidates(made);
+        peer = made;
+        channel = opened;
+        client = asking;
+        dispatch({ type: 'open' });
+      };
+      opened.onclose = () => {
+        if (winner === made) own() && dispatch({ type: 'drop' });
+        else lose();
+      };
+      made.onconnectionstatechange = () => {
+        if (mine !== generation || made.connectionState !== 'failed') return;
+        if (winner === made) own() && dispatch({ type: 'drop', cause: 'unreachable' });
+        else lose();
+      };
+      void (async () => {
+        try {
+          const local = await made.createOffer();
+          await made.setLocalDescription(local);
+          const sdp = directDescription(
+            credentials,
+            phone,
+            route.candidates,
+            offerMid(local.sdp ?? '')
+          );
+          await made.setRemoteDescription({ type: 'answer', sdp });
+        } catch {
+          lose();
+        }
+      })();
+      return [made];
+    });
+    later(DIRECT_LIMIT_MS, () => {
+      if (!winner) fail();
+    });
+  }
+
+  /**
+   * Reconnect at the phone's listener: by the day's private name and at every
+   * kept address together. A channel not open within the limit, a connection
+   * that fails first and a description the browser refuses are all the route
+   * failing; a page whose clock is days out names a name the phone does not
+   * answer, and falls back as any other failure does.
    */
   async function offerDirect() {
     closeCandidates();
     peer?.close();
+    peer = null;
     const mine = generation;
     const failed = () =>
       mine === generation &&
@@ -1273,150 +1425,84 @@ export function createSession(env: Environment): Session {
     const kept = await keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
     const addresses = await keptAddresses();
     if (mine !== generation) return;
-    if (!kept || addresses.length === 0) {
+    if (!kept) {
       failed();
       return;
     }
-    dialAddresses({
-      addresses,
-      mine,
-      describe: async (address, mid) => {
-        const credentials = await directCredentials(
-          kept,
-          browserFingerprint,
-          phone,
-          utcDay(Math.floor(env.now() / 1000))
-        );
-        return directDescription(credentials, phone, address.address, address.port, mid);
-      },
-      won: (address) => {
+    const day = utcDay(Math.floor(env.now() / 1000));
+    const [credentials, name] = await Promise.all([
+      directCredentials(kept, browserFingerprint, phone, day),
+      linkHost(kept, browserFingerprint, phone, day),
+    ]);
+    const dialling = snapshot.state.name;
+    if (mine !== generation || (dialling !== 'connecting' && dialling !== 'waiting')) return;
+    const routes: Route[] = [
+      ...addresses.map((address) => ({ candidates: [address], kept: address })),
+      { candidates: atName(name) },
+    ];
+    dialListener(
+      routes,
+      credentials,
+      phone,
+      (route) => {
         won?.();
-        void keepAddress(address);
+        if (route.kept) void keepAddress(route.kept);
+        return true;
       },
-      answered: (sdp) => dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) }),
-      failed,
-    });
+      failed
+    );
+  }
+
+  /** Close every address still being tried, except `keep`, so no earlier dial reports again. */
+  function closeCandidates(keep?: RTCPeerConnection) {
+    dialRun++;
+    for (const made of candidates) if (made !== keep) made.close();
+    candidates = [];
   }
 
   /**
-   * Dial each address in `dial.addresses` on its own connection, with no relay
-   * and no ICE server, and keep the first whose channel opens. The rest are
-   * closed. An address fails when its channel does not open within the limit,
-   * its connection fails first, or the browser refuses its description; `failed`
-   * runs once every address has failed, or the limit passes with none open.
-   */
-  function dialAddresses(dial: AddressDial) {
-    const { mine, addresses } = dial;
-    let winner: RTCPeerConnection | null = null;
-    let lost = 0;
-    let settled = false;
-    const fail = () => {
-      if (settled || winner) return;
-      settled = true;
-      dial.failed();
-    };
-    const lose = () => {
-      lost++;
-      if (lost === addresses.length) fail();
-    };
-    const dials = addresses.map((address) => {
-      const made = new env.RTCPeerConnection(directPeerConfiguration(certificate));
-      const opened = made.createDataChannel('veloq');
-      const own = () => mine === generation && peer === made;
-      const asking = createClient(
-        opened,
-        () => own() && dispatch({ type: 'mismatch' }),
-        () => own() && refresh(),
-        (reason) => own() && dispatch({ type: 'farewell', reason }),
-        () => own() && dispatch({ type: 'stale' })
-      );
-      opened.onopen = () => {
-        if (mine !== generation || winner) return;
-        winner = made;
-        peer = made;
-        channel = opened;
-        client = asking;
-        closeCandidates(made);
-        dial.won?.(address);
-        dispatch({ type: 'open' });
-      };
-      opened.onclose = () => {
-        if (winner === made) own() && dispatch({ type: 'drop' });
-        else if (!winner) lose();
-      };
-      made.onconnectionstatechange = () => {
-        if (mine !== generation || made.connectionState !== 'failed') return;
-        if (winner === made) {
-          dispatch({ type: 'drop', cause: 'unreachable' });
-        } else if (!winner) {
-          lose();
-        }
-      };
-      return { made, address };
-    });
-    candidates = dials.map(({ made }) => made);
-    peer = candidates[0] ?? null;
-    const first = peer;
-    for (const { made, address } of dials) {
-      void (async () => {
-        try {
-          const local = await made.createOffer();
-          await made.setLocalDescription(local);
-          const sdp = await dial.describe(address, offerMid(local.sdp ?? ''));
-          await made.setRemoteDescription({ type: 'answer', sdp });
-          if (mine === generation && !winner && made === peer) dial.answered?.(sdp);
-        } catch {
-          if (mine === generation && !winner) lose();
-        }
-      })();
-    }
-    // The limit ends the dial of the first address only while it is still the peer: a dial
-    // superseded by a relayed offer, or by a later dial, has no say in this one.
-    later(DIRECT_LIMIT_MS, () => {
-      if (peer === first) fail();
-    });
-  }
-
-  /**
-   * Dial every kept address for the pairing on screen, with no relay and no ICE
-   * server. The phone's side is derived from the invitation: the credentials
-   * from its secret and this browser's fingerprint, the certificate from the key
-   * it carries. Until the phone has scanned the code its listener is silent, so
-   * a dial that does not open in time is tried again.
+   * Dial the phone's listener for the pairing on screen, by the pairing's
+   * private name and every kept address in one description. The phone's side
+   * is derived from the invitation: the credentials from its secret and this
+   * browser's fingerprint, the certificate from the key it carries. Until the
+   * phone has scanned the code its listener is silent, so a dial that does not
+   * open in time is made again at once. A channel that opens here gives up the
+   * relay route, whose connection is closed.
    */
   async function offerPairing() {
     const state = snapshot.state;
     if (state.name !== 'inviting' || !state.invitation.presented || state.relayed) return;
-    closeCandidates();
-    peer?.close();
     const mine = generation;
     const { invitation } = state;
     const presented = state.invitation.presented;
-    const failed = () =>
-      mine === generation &&
-      snapshot.state.name === 'inviting' &&
-      dispatch({ type: 'directFailed' });
-    const addresses = await keptAddresses();
-    if (mine !== generation) return;
-    if (addresses.length === 0) {
-      failed();
-      return;
-    }
-    dialAddresses({
-      addresses,
-      mine,
-      describe: async (address, mid) => {
-        const credentials = await pairingCredentials(invitation.secret, browserFingerprint);
-        return directDescription(credentials, presented, address.address, address.port, mid);
+    // Once the phone met the page in the room, the offer through it is the route.
+    const current = () => {
+      const now = snapshot.state;
+      return (
+        mine === generation &&
+        now.name === 'inviting' &&
+        now.invitation === invitation &&
+        !now.relayed
+      );
+    };
+    const [addresses, credentials, name] = await Promise.all([
+      keptAddresses(),
+      pairingCredentials(invitation.secret, browserFingerprint),
+      pairingHost(invitation.secret, browserFingerprint),
+    ]);
+    if (!current()) return;
+    dialListener(
+      [{ candidates: [...atName(name), ...addresses] }],
+      credentials,
+      presented,
+      () => {
+        if (!current()) return false;
+        peer?.close();
+        peer = null;
+        return true;
       },
-      failed,
-    });
-  }
-
-  /** Close every address still being tried, except `keep`. */
-  function closeCandidates(keep?: RTCPeerConnection) {
-    for (const made of candidates) if (made !== keep) made.close();
-    candidates = [];
+      () => current() && dispatch({ type: 'directFailed' })
+    );
   }
 
   /** The phone takes no trickled candidates, so the offer waits for all of them. */
@@ -1571,10 +1657,19 @@ export function createSession(env: Environment): Session {
     queries.disconnected();
   }
 
+  /** Ends the import and the export of the phone that has gone, so no later phone is given them. */
+  function endTransfers() {
+    stopCurrentImport?.();
+    stopCurrentImport = null;
+    confirmCurrentImport = null;
+    pairing++;
+  }
+
   /** Forget every fetched row, release the page's hold and clear the pairing line. */
   function signOut() {
     queries.reset();
-    change({ code: null, libraryChanges: 0, missingMethod: null, held: false });
+    endTransfers();
+    change({ upload: null, libraryExport: null, code: null, libraryChanges: 0, missingMethod: null, held: false });
   }
 
   // The methods below call this rather than `this.subscribe`, since a page hands them on unbound.
@@ -1588,6 +1683,7 @@ export function createSession(env: Environment): Session {
     TransferHost & { setExport: (state: LibraryExport) => void } => ({
     connected: () => snapshot.state.name === 'connected',
     generation: () => generation,
+    pairing: () => pairing,
     client: () => client,
     channel: () => channel,
     subscribe,
@@ -1694,11 +1790,20 @@ export function createSession(env: Environment): Session {
       );
       await linkChanged();
     },
-    wakePhone: () => wake('press'),
-    retry: () =>
+    wakePhone: () => {
+      resume();
+      wake('press');
+    },
+    resume,
+    retry: () => {
+      if (resting) {
+        resume();
+        return;
+      }
       void directMode().then((direct) =>
         dispatch({ type: 'retry', ...(direct ? { direct } : {}) })
-      ),
+      );
+    },
     async connectionFacts() {
       if (!peer || snapshot.state.name !== 'connected') return null;
       try {

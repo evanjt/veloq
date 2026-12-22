@@ -10,6 +10,7 @@
 
 import {
   acceptPackOffer,
+  declineHeldPacks,
   offerRestoredPacks,
   resumeOwedPackOffer,
   type PackOfferEngine,
@@ -604,4 +605,49 @@ describe('resumeOwedPackOffer with the key prompt dismissed', () => {
       expect(next?.kind).toBe(consented ? 'summary' : 'offer');
     }
   );
+});
+
+describe('declineHeldPacks', () => {
+  /**
+   * Scenario: a pack run was held for rides the carrier lists and the library lacks, and the
+   * athlete declines the restore offered for them.
+   * Expected behaviour: the engine is told, under the key the packs open with, that the rides are
+   * let go, and the offer is no longer owed, so the pack runs are no longer held. A write the
+   * engine refuses keeps the offer owed. An offer that was not a hold lets nothing go.
+   */
+  beforeEach(() => {
+    (settings.setSetting as jest.Mock).mockReset();
+  });
+
+  it('lets the rides go under the offer key and clears the offer', () => {
+    const owed = store();
+    owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, held: true, keyId: 'ab12' });
+
+    expect(declineHeldPacks(owed)).toBe(true);
+
+    expect(settings.setSetting).toHaveBeenCalledWith('__pack_rides_released', 'ab12');
+    expect(owed.value).toBeNull();
+  });
+
+  it('keeps the offer owed when the engine refuses the write', () => {
+    (settings.setSetting as jest.Mock).mockImplementation(() => {
+      throw new Error('refused');
+    });
+    const owed = store();
+    const offer = { carrierId: 'webdav', entryId: 'rec', consented: false, held: true, keyId: 'ab12' };
+    owed.write(offer);
+
+    expect(declineHeldPacks(owed)).toBe(false);
+
+    expect(owed.value).toEqual(offer);
+  });
+
+  it('lets nothing go for an offer that is not a hold, or a hold with no key', () => {
+    const owed = store();
+    owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, keyId: 'ab12' });
+    expect(declineHeldPacks(owed)).toBe(false);
+    owed.write({ carrierId: 'webdav', entryId: 'rec', consented: false, held: true });
+    expect(declineHeldPacks(owed)).toBe(false);
+    expect(settings.setSetting).not.toHaveBeenCalled();
+  });
 });

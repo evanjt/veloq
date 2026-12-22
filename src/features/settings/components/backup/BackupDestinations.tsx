@@ -12,9 +12,11 @@ import { colors, darkColors, iconSize } from '@/theme';
 import { destinationActions } from '@/features/settings/lib/backup/backupDestinationActions';
 import { SettingsCard } from '../SettingsCard';
 import { settingsStyles } from '../settingsStyles';
+import { objectFailureId } from '@/features/settings/lib/autobackup';
 import { CarrierFailure } from './CarrierFailure';
 import { DestinationActionsControl } from './DestinationActionsControl';
 import { DestinationLastBackup } from './DestinationLastBackup';
+import { RetiredKeyHolds } from './RetiredKeyHolds';
 import { backupStyles as styles } from './backupStyles';
 import { useBackupDestinations, type BackupDestinationsState } from './useBackupSectionState';
 
@@ -75,6 +77,12 @@ export function BackupDestinationsView({
     onIcloudChange,
     handlers,
   } = destinations;
+  // A destination's record failure is shown first, else what stopped its objects.
+  const shown = {
+    folder: carrierFailures.folder ?? carrierFailures[objectFailureId('folder')],
+    googleDrive: carrierFailures.googleDrive ?? carrierFailures[objectFailureId('googleDrive')],
+    webdav: carrierFailures.webdav ?? carrierFailures[objectFailureId('webdav')],
+  };
   const ridesNotOnIntervals = backupStatus?.ridesNotOnIntervals ?? 0;
 
   return (
@@ -151,10 +159,10 @@ export function BackupDestinationsView({
               handlers={handlers}
             />
           </Row>
-          {carrierFailures.folder ? (
+          {shown.folder ? (
             <View style={styles.failure}>
               <CarrierFailure
-                failure={carrierFailures.folder}
+                failure={shown.folder}
                 testID="backup-carrier-failure-folder"
               />
             </View>
@@ -189,10 +197,10 @@ export function BackupDestinationsView({
                   busy={signingInToDrive}
                 />
               </Row>
-              {driveAccount && carrierFailures.googleDrive ? (
+              {driveAccount && shown.googleDrive ? (
                 <View style={styles.failure}>
                   <CarrierFailure
-                    failure={carrierFailures.googleDrive}
+                    failure={shown.googleDrive}
                     testID="backup-carrier-failure-google-drive"
                   />
                 </View>
@@ -229,15 +237,16 @@ export function BackupDestinationsView({
               handlers={handlers}
             />
           </Row>
-          {carrierFailures.webdav ? (
+          {shown.webdav ? (
             <View style={styles.failure}>
               <CarrierFailure
-                failure={carrierFailures.webdav}
+                failure={shown.webdav}
                 testID="backup-carrier-failure-webdav"
               />
             </View>
           ) : null}
         </View>
+        <RetiredKeyHolds />
       </SettingsCard>
     </>
   );

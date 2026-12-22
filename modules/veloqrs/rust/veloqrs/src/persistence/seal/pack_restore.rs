@@ -196,10 +196,13 @@ pub fn read_manifest_rides(bytes: &[u8], dek: &Dek) -> Result<Vec<String>, Strin
 #[uniffi(name = "FfiRideHolds")]
 #[serde(rename_all = "camelCase")]
 pub struct RideHolds {
-    /// Rides the library holds no row of: deleted here, or never held.
+    /// Rides the library holds no row of and records removing itself. A ride
+    /// with no row and no such record may never have been held, and is held
+    /// back.
     pub gone: Vec<String>,
     /// Rides with a part owed a repair or marked lost, or whose kept original
-    /// is lost: a sealed pack may hold the only whole copy.
+    /// is lost, or that have no row and no record of a removal here: a sealed
+    /// pack may hold the only whole copy.
     pub held_back: Vec<String>,
 }
 
@@ -222,6 +225,9 @@ pub fn ride_holds(conn: &Connection, keys: &[String]) -> Result<RideHolds, Strin
                  OR EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
         )
         .map_err(sql)?;
+    let mut removed = conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM removed_rides WHERE activity_id = ?1)")
+        .map_err(sql)?;
     let mut holds = RideHolds::default();
     let keys: BTreeSet<&String> = keys.iter().collect();
     for key in keys {
@@ -231,7 +237,14 @@ pub fn ride_holds(conn: &Connection, keys: &[String]) -> Result<RideHolds, Strin
             .query_row([key], |row| row.get::<_, bool>(0))
             .map_err(sql)?
         {
-            holds.gone.push(key.clone());
+            let removed_here = removed
+                .query_row([key], |row| row.get::<_, bool>(0))
+                .map_err(sql)?;
+            if removed_here {
+                holds.gone.push(key.clone());
+            } else {
+                holds.held_back.push(key.clone());
+            }
         }
     }
     Ok(holds)

@@ -378,6 +378,7 @@ jest.mock('@/features/settings/hooks/exportIndex', () =>
 jest.mock('@/features/settings/lib/autobackup', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/settings/lib/autobackup', [
     () => ({
+      readRetirementHolds: () => [],
       isAutoBackupEnabled: () => mockAutoEnabled,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -392,6 +393,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       getUnplacedBackupRecords: async () => mockUnplaced(),
       getLastBackupFailure: () => null,
       getBackupFailures: () => mockFailures,
+      objectFailureId: (id: string) => `${id}:objects`,
       pickBackupFolder: () => mockPickFolder(),
       getBackupFolderName: () => mockFolderName,
       forgetBackupFolder: () => {
@@ -461,6 +463,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       webdavUrlProblem: () => null,
     }),
     () => ({
+      readRetirementHolds: () => [],
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -470,6 +473,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       hasEarlierIcloudBackups: () => false,
       getUnplacedBackupRecords: async () => [],
       getBackupFailures: () => ({}),
+      objectFailureId: (id: string) => `${id}:objects`,
       getBackupFolderName: () => null,
       pickBackupFolder: jest.fn(),
       forgetBackupFolder: jest.fn(),
@@ -492,6 +496,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
     }),
     () => ({
+      readRetirementHolds: () => [],
       isAutoBackupEnabled: () => mockAutoBackupOn(),
       isBackupPausedForRecoveryKey: () => mockPausedForKey(),
       subscribeBackupPausedForKey: () => () => {},
@@ -501,6 +506,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       hasEarlierIcloudBackups: () => false,
       getUnplacedBackupRecords: async () => [],
       getBackupFailures: () => ({}),
+      objectFailureId: (id: string) => `${id}:objects`,
       getBackupFolderName: () => null,
       pickBackupFolder: jest.fn(),
       forgetBackupFolder: jest.fn(),
@@ -523,6 +529,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       icloudBackend: { id: 'icloud', name: 'iCloud Drive' },
     }),
     () => ({
+      readRetirementHolds: () => [],
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
       subscribeBackupPausedForKey: () => () => {},
@@ -532,6 +539,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       hasEarlierIcloudBackups: () => false,
       getUnplacedBackupRecords: async () => [],
       getBackupFailures: () => ({}),
+      objectFailureId: (id: string) => `${id}:objects`,
       getBackupFolderName: () => null,
       pickBackupFolder: jest.fn(),
       forgetBackupFolder: jest.fn(),
@@ -805,7 +813,12 @@ const mockPausedForKey = jest.fn(() => false);
 const mockOpenSheet = jest.fn();
 
 const mockRecoveryStatus = jest.fn(
-  async () => ({ saved: true, savedOn: '2026-12-01' }) as { saved: boolean; savedOn?: string }
+  async () =>
+    ({ saved: true, savedOn: '2026-12-01' }) as {
+      saved: boolean;
+      savedOn?: string;
+      madeOn?: string;
+    }
 );
 
 const mockShowRecoveryKey = jest.fn();
@@ -1423,6 +1436,7 @@ describe('BackupSection', () => {
       );
       expect(restoreRecordBackup).toHaveBeenCalledWith(mockDownload.mock.calls[0][1], {
         newest: true,
+        writtenAt: '2026-09-30T10:00:00.000Z',
       });
     });
 
@@ -1544,7 +1558,7 @@ describe('BackupSection', () => {
       );
     });
 
-    describe('a database snapshot not shown to be this library\'s', () => {
+    describe("a database snapshot not shown to be this library's", () => {
       const snapshot = {
         id: 'older.veloqdb',
         timestamp: '2026-09-30T10:00:00.000Z',
@@ -2226,6 +2240,30 @@ describe('BackupSection', () => {
         );
       });
 
+      it('names a full destination with the months it was not sent, and a press tries again', async () => {
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockFailures = { 'webdav:objects': { kind: 'quota', status: 507, at: Date.now() } };
+        showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.getByTestId('backup-last-run-text-full-webdav')).toHaveTextContent(
+          /backup\.statusDestinationFull:\{"destination":.*"done":21,"total":24\}/
+        );
+        expect(screen.getByTestId('backup-last-run-text-full-webdav-retry')).toBeTruthy();
+      });
+
+      it('names no full destination for a failure that passes on its own', async () => {
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockFailures = { 'webdav:objects': { kind: 'network', status: null, at: Date.now() } };
+        showStatus({ monthsTotal: 24, monthsPending: 3, resealing: false });
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.queryByTestId('backup-last-run-text-full-webdav')).toBeNull();
+        expect(screen.getByTestId('backup-last-run-text-months-counts')).toHaveTextContent(
+          'backup.statusMonthsSent:{"done":21,"total":24}'
+        );
+      });
+
       it('shows no progress once every month is held', async () => {
         showStatus({ monthsTotal: 24, monthsPending: 0, resealing: false });
         await render(<BackupSection part="summary" />);
@@ -2888,6 +2926,18 @@ describe('BackupSectionParts', () => {
     await renderScreen();
     expect(screen.getByTestId('backup-recovery-key')).toHaveTextContent(
       /backup\.recoveryKeySavedOn:\{"date":"1 Dec 2026"\}$/
+    );
+  });
+
+  it('shows the day the key was made beside the day it was saved', async () => {
+    mockRecoveryStatus.mockResolvedValue({
+      saved: true,
+      savedOn: '2026-12-01',
+      madeOn: '2026-11-20',
+    });
+    await renderScreen();
+    expect(screen.getByTestId('backup-recovery-key')).toHaveTextContent(
+      /backup\.recoveryKeySavedOn:\{"date":"1 Dec 2026"\}.*backup\.recoveryKeyMadeOn:\{"date":"20 Nov 2026"\}$/
     );
   });
 

@@ -173,7 +173,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn direct_mac(secret: &[u8], label: &[u8], browser: &str, phone: &str) -> [u8; 32] {
+pub(crate) fn direct_mac(secret: &[u8], label: &[u8], browser: &str, phone: &str) -> [u8; 32] {
     hmac_sha256(
         secret,
         &[

@@ -255,7 +255,7 @@ describe('libraryRebuiltNotice', () => {
       expect(lastAlert().body).not.toContain('engine.quarantine.keptNothing');
     });
 
-    it('names the rides carried and says which were lost and how to bring them back', async () => {
+    it('names the rides carried, says which were lost and how a file or a backup brings them back', async () => {
       mockTake.mockReturnValue({ ...none, ridesCarried: 3, ridesLost: 2 });
       captureQuarantineReport();
       await render(<LibraryRebuiltNotice />);
@@ -263,6 +263,7 @@ describe('libraryRebuiltNotice', () => {
       expect(lastAlert().body).toBe(
         'engine.quarantine.kept.lead(engine.quarantine.kept.ridesCarried:3)\n' +
           'engine.quarantine.ridesLost:2\n' +
+          'engine.quarantine.ridesLostBackup\n' +
           'engine.quarantine.resyncing'
       );
     });

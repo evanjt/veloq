@@ -1170,6 +1170,7 @@ function FeedTable({
     sortable: FEED_SORTABLE.includes(column.key),
     clip: column.key === 'name',
     primary: column.key === 'name',
+    freeText: column.key === 'name',
     ...(column.key === 'name' ? { cellProps: (card: Card) => ({ title: card.name }) } : {}),
     cell: (card: Card) => {
       if (column.key === 'name') {

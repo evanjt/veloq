@@ -411,7 +411,23 @@
     "unlock": "解锁",
     "prompt": "解锁 Veloq",
     "failed": "未成功。请重试，或使用手机密码。",
-    "turnedOff": "应用锁已关闭。这部手机已不再设置屏幕锁。"
+    "turnedOff": "应用锁已关闭。这部手机已不再设置屏幕锁。",
+    "settings": {
+      "title": "应用锁",
+      "switch": "要求解锁 Veloq",
+      "switchHint": "使用这部手机的面容或指纹解锁，或其密码。Veloq 自己不保存任何密码。",
+      "noScreenLock": "请先在这部手机上设置密码、PIN 或图案。",
+      "ask": {
+        "every": "每次返回时",
+        "1m": "离开 1 分钟后",
+        "5m": "离开 5 分钟后",
+        "15m": "离开 15 分钟后"
+      },
+      "protects": "这可以防止拿着已解锁手机的人翻看 Veloq。它会隐藏界面，但不会加密手机上的文件。",
+      "recording": "记录从不等待。无需解锁即可开始、暂停和保存活动。传感器和存储设置仍需解锁。",
+      "surfaces": "小组件和通知仍按你的选择显示内容。已链接的电脑和浏览器仍可读取，但在你解锁 Veloq 之前无法更改任何内容。",
+      "screenshots": "开启期间，手机无法截取 Veloq 的屏幕。"
+    }
   },
   "attribution": {
     "demoData": "演示模式使用真实活动轨迹。已获得作者许可使用。",
@@ -453,6 +469,7 @@
     "title": "备份与恢复",
     "lastBackup": "上次备份：{{date}}",
     "lastBackupNever": "从未备份",
+    "onPhoneOnly": "仅保存在此手机上",
     "wellnessUnprotected": "{{date}}之前来自{{sources}}的健康数据无法从该处重新读取，也未备份。",
     "wellnessSourceFiles": "导入的文件",
     "pausedForKey": "保存恢复密钥之前，备份已暂停",
@@ -475,6 +492,8 @@
     "statusRides_other": "{{count}}次骑行",
     "statusResealing": "正在用新密钥重新加密",
     "statusMonthsOwed": "待发送的骑行",
+    "statusDestinationFull": "{{destination}}已满。已发送 {{done}}/{{total}} 个月。",
+    "statusTryAgain": "重试",
     "statusMonthsSent": "已发送 {{done}}/{{total}} 个月",
     "backupNow": "立即备份",
     "carrierFolderNone": "未选择文件夹",
@@ -602,6 +621,7 @@
     "backupFailedIcloudScope": "此文件夹位于 iCloud Drive，只能保存名称、路段和设置。请选择其他位置的文件夹，或关闭活动数据和健康数据。",
     "backupFailedDevice": "Veloq 无法在此手机上写入备份。请检查是否有可用存储空间，然后重新备份。",
     "backupFailedUnverified": "已写入备份，但无法读回进行核对。稍后会重试。",
+    "backupFailedPacksHeld": "Veloq 暂停了骑行备份：备份中有此资料库没有的活动。请从备份中恢复它们，或放弃它们。",
     "backupFailedAddress": "WebDAV 服务器地址必须是有效的 https:// 或 http:// 地址。请在备份设置中检查。",
     "lastAttemptFailed": "上次尝试于 {{date}} 失败",
     "exportInfo": "导出会把全部内容保存为 .zip 文件，可保存或分享。未在住址周围裁剪的轨迹仍会显示你的居住位置。导入可在本机或其他设备上打开它。",
@@ -703,7 +723,16 @@
     "restoreSiblingsHint": "骑行和健康数据保存在此备份旁的单独文件中。要找回它们，请在备份页面的历史记录中从备份文件夹或服务器恢复。",
     "recoveryKeyStays": "你的恢复密钥保持不变。",
     "recoveryKeyNew": "这部手机有一个新的恢复密钥，尚未保存。请在备份界面保存。",
-    "recoveryKeyNewOlder": "由于所恢复的备份不是其存放位置上最新的一份，这部手机有一个新的恢复密钥，尚未保存。请在备份界面保存。"
+    "recoveryKeyNewOlder": "由于所恢复的备份不是其存放位置上最新的一份，这部手机有一个新的恢复密钥，尚未保存。请在备份界面保存。",
+    "retiredHold_one": "{{destination}} 上有 {{count}} 项活动仍在旧密钥下",
+    "retiredHold_other": "{{destination}} 上有 {{count}} 项活动仍在旧密钥下",
+    "retiredHoldUnreadable": "无法检查 {{destination}} 上旧密钥的活动",
+    "retiredGetBack": "找回",
+    "retiredDeleteAnyway": "仍然删除",
+    "retiredDeleteAnywayTitle": "删除旧备份？",
+    "retiredDeleteAnywayMessage": "这会删除 {{destination}} 上旧密钥的备份，包括新备份中没有的活动。",
+    "retiredHoldFailed": "无法读取旧备份",
+    "recoveryKeyRetiredDestinations": "旧密钥的备份仍保留在 {{destinations}}。"
   },
   "backupDestinations": {
     "device": "此设备",
@@ -905,6 +934,7 @@
       "keptNothing": "部分数据无法读取，因此活动库已重建。未能保留任何数据。",
       "ridesLost_one": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
       "ridesLost_other": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
+      "ridesLostBackup": "重建之前所做的备份可以找回它们。",
       "settingsUnread": "无法读取你的导出与备份选项。请在设置中检查“不含住所”和“自动备份”。",
       "kept": {
         "lead": "部分数据无法读取，因此活动库已重建。已保留：{{kept}}。",
@@ -4178,7 +4208,7 @@
     "bluetooth": "Veloq在记录期间使用蓝牙连接心率、功率和踏频传感器。",
     "camera": "Veloq使用相机扫描Nextcloud应用密码的二维码。",
     "microphone": "Veloq不会录制声音。相机仅用于扫描二维码。",
-    "faceId": "Veloq在显示备份的恢复密钥、链接设备、为已链接的设备授予更多权限或以未加密形式导出资料库前会请求面容ID验证。",
+    "faceId": "Veloq在显示备份的恢复密钥、链接设备、为已链接的设备授予更多权限或以未加密形式导出资料库前会请求面容ID验证。如果开启应用锁，打开 Veloq 时也会请求面容ID验证。",
     "motion": "Veloq不读取运动数据。",
     "localNetwork": "Veloq 允许同一网络中的电脑或浏览器找到这部手机并与之连接，以便在那里显示你的活动。",
     "healthShare": "Veloq 会从“健康”读取你的体能训练，包括路线、心率、功率、踏频、速度和距离，并将其添加到这台手机上的资料库中。开启“来自‘健康’的身心状态”后，Veloq 还会每天读取静息心率、HRV、睡眠和体重，并在这台手机上显示。选择“所有已记录的数据”即可导入完整历史，而不只是最近 30 天。"
@@ -4415,8 +4445,6 @@
     "noConnections": "暂无连接",
     "thisNetwork": "此网络",
     "internet": "互联网",
-    "routeDirect": "此网络内直连",
-    "routeRelay": "通过中继",
     "changesTitle": "更改",
     "kindTool": "电脑工具",
     "clientOn": "{{os}} 上的 {{browser}}",
@@ -4441,7 +4469,10 @@
     "notificationsOff": "通知已关闭，因此已关联的设备无法请求此手机打开 Veloq。",
     "copyConfirm": "在解除关联之前，此浏览器会在那台电脑上保留一份已加密封存的资料库副本。",
     "onceTitle": "仅此一次",
-    "onceDetail": "仅为一次使用关联这台电脑。连接关闭几分钟后或数小时后结束,且不保留任何内容。"
+    "onceDetail": "仅为一次使用关联这台电脑。连接关闭几分钟后或数小时后结束,且不保留任何内容。",
+    "localNetworkAskTitle": "在此 Wi-Fi 上连接？",
+    "localNetworkAsk": "此 Wi-Fi 上的电脑会直接连接到这部手机。接下来 iPhone 会询问 Veloq 是否可以使用本地网络。",
+    "localNetworkOff": "Veloq 的本地网络访问已关闭，因此已关联的设备会通过辅助服务器连接。请在“设置”中开启。"
   },
   "connectPage": {
     "undo": {
@@ -4555,6 +4586,7 @@
     "waiting": {
       "body": "请在手机上打开 Veloq 并保持解锁。此页面会自动连接，无论在同一 Wi-Fi 还是大多数其他网络。",
       "long": "仍在等待。Veloq 必须在手机上打开，而不是只在后台运行。",
+      "resting": "等待手机时间过长，已暂停。选择“重试”即可连接。",
       "background": "Veloq 在你的手机上进入了后台。打开它，此页面会继续连接。",
       "disconnected": "已在手机上断开连接。选择“重试”即可连接。",
       "switchedOff": "手机上已关闭“已关联的设备”。请在“设置”中的“已关联的设备”里打开它。",
@@ -4831,6 +4863,7 @@
       "checking": "正在检查",
       "notMeasured": "未测量",
       "pathDirect": "直连，同一网络",
+      "pathInternet": "直连，经互联网",
       "pathStun": "跨网络，通过 STUN",
       "pathUnknown": "暂时未知",
       "trafficLabel": "最近三分钟每秒字节数",
@@ -5370,10 +5403,7 @@
         "directOnlyOn": "不使用 Veloq 的辅助服务器。只能在本网络中直接连接手机。",
         "ownHostNote": "此页面所在的地址与 Veloq 网站不同。浏览器按地址保存关联，因此此页面起初没有关联，需要重新与手机关联。",
         "inUse": {
-          "none": "未连接",
-          "direct": "已直接连接到 {{address}}",
-          "directUnknown": "已直接连接",
-          "relay": "已通过辅助服务器连接"
+          "none": "未连接"
         },
         "advanced": "高级",
         "kept": "为此手机保存的地址，按此顺序尝试。",

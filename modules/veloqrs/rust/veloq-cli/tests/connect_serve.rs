@@ -27,6 +27,7 @@ fn phone() -> Phone {
         addresses: vec![IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10))],
         port: 29_170,
         protocol: 4,
+        salt: "0123456789abcdef0123456789abcdef".into(),
         fingerprint: "0123456789abcdef".into(),
     }
 }

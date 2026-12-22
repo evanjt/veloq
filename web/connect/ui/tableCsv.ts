@@ -8,6 +8,15 @@ export function csvField(text: string): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/**
+ * Free text as a spreadsheet reads it: one that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+ * return gets an apostrophe before it, so the cell shows the text rather than running it as a
+ * formula. Only text a person may have written goes through this; a signed figure stays a figure.
+ */
+export function formulaSafe(text: string): string {
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
 /** A column's name in the header: its chooser label, else its header when that is text. */
 function headText<Row>(column: Column<Row>): string {
   if (column.label !== undefined) return column.label;
@@ -17,12 +26,18 @@ function headText<Row>(column: Column<Row>): string {
 
 /**
  * A cell's text: the column's `text` when it gives one, else the cell itself when it is text or
- * a number, else nothing, so a node without a text form is written as an empty field.
+ * a number, else nothing, so a node without a text form is written as an empty field. A column
+ * marked `freeText` has its text passed through `formulaSafe`.
  */
 function cellText<Row>(column: Column<Row>, row: Row): string {
-  if (column.text) return column.text(row);
-  const content = column.cell(row);
-  return typeof content === 'string' || typeof content === 'number' ? String(content) : '';
+  let text = '';
+  if (column.text) {
+    text = column.text(row);
+  } else {
+    const content = column.cell(row);
+    if (typeof content === 'string' || typeof content === 'number') text = String(content);
+  }
+  return column.freeText ? formulaSafe(text) : text;
 }
 
 /**

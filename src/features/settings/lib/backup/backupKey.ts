@@ -3,7 +3,7 @@
  *
  * A library has one data key, a recovery key and, where the device can keep
  * one that reaches a new phone, a platform key. All three are made together
- * when backup first runs, held in one keychain entry beside the credentials,
+ * when backup first runs, held in one keychain entry the app alone reads,
  * and no question is asked. The engine does the cryptography; this module
  * decides when to make, keep, show, change and remove the key.
  *
@@ -14,7 +14,6 @@
  * one of those a run writes nothing. The key never passes through a log.
  */
 
-import * as SecureStore from 'expo-secure-store';
 import { engine, type FfiBackupKey, type FfiSeal } from 'veloqrs';
 
 import { platformKey } from '@/features/settings/lib/platformKey';
@@ -32,13 +31,22 @@ import {
   isWrongSecretError,
   RestoreRefusedError,
 } from '@/features/settings/lib/backup/restoreRefusal';
-import { CREDENTIAL_KEYCHAIN_OPTIONS } from '@/shared/app/credentialKeychain';
+import { appKeychainVault, secureStoreIo } from '@/shared/app/credentialKeychain';
 import { readLibraryId } from '@/shared/native/libraryId';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { fromHex, toHex } from '@/shared/format/hex';
 
 /** The keychain item holding the backup key entry. */
 export const BACKUP_KEY_STORAGE_KEY = 'backup_key';
+
+/**
+ * Where the entry is kept. Only the app reads it, so it is in the app's own
+ * keychain group, which the widget, share and push extensions cannot search.
+ */
+export const backupKeyVault: BackupKeyVault = appKeychainVault(
+  secureStoreIo,
+  BACKUP_KEY_STORAGE_KEY
+);
 
 const GROUP = 4;
 
@@ -49,7 +57,7 @@ export interface BackupKeyEngine {
   wrapBackupKey(seal: FfiSeal, platformKey: ArrayBuffer): FfiSeal;
 }
 
-/** Where the entry is kept: the keychain, with the credentials. */
+/** Where the entry is kept: the keychain, in the app's own group. */
 export interface BackupKeyVault {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
@@ -128,9 +136,13 @@ interface SerialSeal {
  * answers false for a key that does not open the backup, so the question stays
  * open and says so. Resolves false when the athlete cancels.
  */
-export type AskRecoveryKey = (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
+export type AskRecoveryKey = (
+  attempt: (typed: string) => Promise<boolean>,
+  writtenAt?: string
+) => Promise<boolean>;
 
-export type RecoveryStatus = { saved: false } | { saved: true; savedOn: string };
+export type RecoveryStatus =
+  { saved: false } | { saved: true; savedOn: string; madeOn?: string | undefined };
 
 /** How many groups the athlete types back to mark the key saved. */
 export const CONFIRM_GROUP_COUNT = 2;
@@ -394,7 +406,10 @@ export function createBackupKeyOwner(deps: {
 
   async function recoveryStatus(): Promise<RecoveryStatus> {
     const held = await readEntry();
-    return held?.savedOn ? { saved: true, savedOn: held.savedOn } : { saved: false };
+    if (!held?.savedOn) return { saved: false };
+    return held.madeOn
+      ? { saved: true, savedOn: held.savedOn, madeOn: held.madeOn }
+      : { saved: true, savedOn: held.savedOn };
   }
 
   /**
@@ -702,11 +717,13 @@ export function createBackupKeyOwner(deps: {
    * id in this session, or this library's own, is tried first and asks
    * nothing. Otherwise the athlete is asked until a key opens it or they
    * cancel, which refuses the restore. A refusal other than a wrong key ends
-   * the question and is thrown.
+   * the question and is thrown. `writtenAt` is when the backup was written,
+   * where the caller knows it, and the prompt names its day.
    */
   async function openWithRecoveryKey<T>(
     keyId: string,
-    open: (secret: ArrayBuffer) => Promise<T>
+    open: (secret: ArrayBuffer) => Promise<T>,
+    writtenAt?: string
   ): Promise<T> {
     const silent = await openWithHeldKeys(keyId, open);
     if (silent) return silent.opened;
@@ -721,7 +738,7 @@ export function createBackupKeyOwner(deps: {
       }
       return true;
     };
-    if (askRecoveryKey) await askRecoveryKey(attempt);
+    if (askRecoveryKey) await askRecoveryKey(attempt, writtenAt);
     const settled = outcome as { opened: T } | { failed: unknown } | null;
     if (settled && 'failed' in settled) throw settled.failed;
     if (!settled) throw new RestoreRefusedError('recoveryKeyNeeded');
@@ -764,12 +781,7 @@ export function setRecoveryKeyAuthenticator(next: () => Promise<boolean>): void 
 
 export const backupKey = createBackupKeyOwner({
   engine,
-  vault: {
-    read: () => SecureStore.getItemAsync(BACKUP_KEY_STORAGE_KEY, CREDENTIAL_KEYCHAIN_OPTIONS),
-    write: (value) =>
-      SecureStore.setItemAsync(BACKUP_KEY_STORAGE_KEY, value, CREDENTIAL_KEYCHAIN_OPTIONS),
-    remove: () => SecureStore.deleteItemAsync(BACKUP_KEY_STORAGE_KEY, CREDENTIAL_KEYCHAIN_OPTIONS),
-  },
+  vault: backupKeyVault,
   platform: platformKey,
   authenticate: () => authenticator(),
   askRecoveryKey,

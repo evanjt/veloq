@@ -30,16 +30,17 @@ binding = "DEVICE_TOKENS"
 id = "36c0a670f2924225b557104215bcff62"
 
 # Caps how many link requests one address makes a minute, before a room or a
-# wake record is billed. The limiter counts per address and keeps nothing else.
+# wake record is billed. An IPv6 address counts as its /64. The limiter counts
+# per address and keeps nothing else.
 [[ratelimits]]
 name = "LINK_LIMIT"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
 
 # One budget per route the worker rate limits, each counted per address a
-# minute. The limiter counts per address and keeps nothing else, and no route
-# writes KV to count. The namespace ids are account-scoped and must not clash
-# with another limiter on the account.
+# minute (an IPv6 address counts as its /64). The limiter counts per address and
+# keeps nothing else, and no route writes KV to count. The namespace ids are
+# account-scoped and must not clash with another limiter on the account.
 [[ratelimits]]
 name = "STATE_LIMIT"
 namespace_id = "1002"
@@ -105,3 +106,4 @@ new_sqlite_classes = ["OAuthRecords"]
 # - INTERVALS_CLIENT_ID
 # - INTERVALS_CLIENT_SECRET
 # - WEBHOOK_SECRET (shared secret from intervals.icu webhook config)
+# - EXPO_ACCESS_TOKEN (push-only Expo access token, sent on every request to Expo)

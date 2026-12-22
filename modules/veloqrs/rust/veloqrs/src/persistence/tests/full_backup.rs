@@ -863,6 +863,7 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
                 text: "Lakeside intervals".into(),
                 saved_workout_id: None,
                 copied_from_activity_id: None,
+                follow: None,
             },
         },
         now,

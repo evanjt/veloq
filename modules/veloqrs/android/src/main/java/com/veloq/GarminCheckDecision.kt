@@ -76,6 +76,21 @@ internal object GarminCheckDecision {
   fun keptToken(token: String?, keptFor: String?, garminKey: String): String? =
     if (token != null && keptFor != null && keptFor == keyFingerprint(garminKey)) token else null
 
+  /**
+   * Post each owed entry and confirm it only when the platform accepted the post, so an entry
+   * refused for notifications being off stays owed and is offered again on the next check. Returns
+   * how many were accepted.
+   */
+  fun postOwed(owed: List<Owed>, post: (Owed) -> Boolean, confirm: (Owed) -> Unit): Int {
+    var accepted = 0
+    for (entry in owed) {
+      if (!post(entry)) continue
+      confirm(entry)
+      accepted++
+    }
+    return accepted
+  }
+
   /** A digest of the key, so the store can tell keys apart without holding one. */
   fun keyFingerprint(garminKey: String): String =
     MessageDigest.getInstance("SHA-256").digest(garminKey.toByteArray(Charsets.UTF_8))

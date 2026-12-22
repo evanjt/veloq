@@ -4,6 +4,8 @@ description: Scan one code and a browser can read your library. What to tap on e
 sidebar:
   order: 2
 claims:
+  - says: A removed computer's name and its changes stay for ninety days unless cleared, and its deletes, imports and exports stay for ninety days.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/link/devices.rs#REMOVED_KEEP_DAYS
   - says: Connect is not behind an experimental switch, and Linked devices is always in Settings.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
   - says: A link code lasts two minutes and can be used once.
@@ -64,6 +66,8 @@ Either end can end it.
 - On the phone, open **{{label remoteLink.title}}**, pick the device and **{{label remoteLink.remove}}**. The page erases its copy the next time it reaches the phone, or when the link lapses.
 
 Nothing on your phone is deleted by either.
+
+A removed computer moves to **{{label remoteLink.removedTitle}}** at the foot of the list, with what it changed. Its name stays for up to {{fact link.removedKeepDays}} days unless you tap **{{label remoteLink.removedClear}}**. Deletes, imports and exports it made stay for {{fact link.removedKeepDays}} days too.
 
 ## If it will not link
 

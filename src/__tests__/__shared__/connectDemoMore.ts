@@ -2324,6 +2324,11 @@ export function keyedResults(): Record<string, Rows<unknown>> {
         ? { outcome: 'noRows' }
         : { outcome: 'ready', file: { filename: `${a.id}.fit`, content: 'RklU' } }
     ),
+    'export.activityOriginalFit': forActivities((a) =>
+      a.route === null
+        ? { outcome: 'noOriginal' }
+        : { outcome: 'ready', file: { filename: `${a.id}.fit`, content: 'RklU' } }
+    ),
     'export.strengthJson': forActivities((a) =>
       a.sport.family === 'strength'
         ? { outcome: 'ready', file: { filename: `${a.id}.json`, content: '{}' } }
@@ -2650,6 +2655,7 @@ export function moreResults(
     'geo.track': first('geo.track'),
     'export.activityGpx': first('export.activityGpx'),
     'export.activityFit': first('export.activityFit'),
+    'export.activityOriginalFit': first('export.activityOriginalFit'),
     'export.strengthJson': first('export.strengthJson'),
     'export.strengthCsv': first('export.strengthCsv'),
     'export.routeGpx': first('export.routeGpx'),

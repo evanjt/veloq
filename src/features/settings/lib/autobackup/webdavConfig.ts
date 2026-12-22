@@ -43,6 +43,18 @@ export function webdavUrlProblem(url: string): WebdavUrlProblem | null {
   return 'not-http';
 }
 
+/** The `scheme://` an address carries when it names its protocol. */
+const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+/**
+ * Whether an address has no scheme of its own. A bare address is not a problem:
+ * `webdavCandidates` supplies the scheme, and the form probes it before it is stored.
+ */
+export function isBareWebdavAddress(url: string): boolean {
+  const trimmed = url.trim();
+  return trimmed !== '' && !SCHEME_PREFIX.test(trimmed);
+}
+
 /**
  * The addresses to try for a typed server, in order. An http address, or one with
  * no scheme, comes first in its https form, on the same port when it names one and
@@ -54,7 +66,7 @@ export function webdavCandidates(url: string): string[] {
   const typed = url.trim();
   if (!typed) return [typed];
   if (/^https:\/\//i.test(typed)) return [typed];
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) && !/^http:\/\//i.test(typed)) return [typed];
+  if (SCHEME_PREFIX.test(typed) && !/^http:\/\//i.test(typed)) return [typed];
   const plain = /^http:\/\//i.test(typed) ? typed : `http://${typed}`;
   const secure = plain.replace(/^http:\/\/([^/?#]*?)(?::80)?(?=[/?#]|$)/i, 'https://$1');
   return [secure, plain];
@@ -180,6 +192,26 @@ export async function setWebdavConfig(
     SecureStore.setItemAsync(WEBDAV_PASSWORD_KEY, password, opts),
   ]);
   settleWebdavConfig({ url, username, password });
+}
+
+/**
+ * Switches the stored server to another address of the same server, keeping the
+ * credential. The cache moves first, so the run in hand uses the new address even
+ * when the keychain is locked and refuses the write; the address is then stored by
+ * a later run. Returns whether the keychain now holds it.
+ */
+export async function moveWebdavUrl(url: string): Promise<boolean> {
+  const current = _webdavCache;
+  if (!current || webdavUrlProblem(url)) return false;
+  settleWebdavConfig({ ...current, url });
+  try {
+    await SecureStore.setItemAsync(WEBDAV_URL_KEY, url, {
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

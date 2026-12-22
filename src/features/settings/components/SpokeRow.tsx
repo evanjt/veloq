@@ -16,6 +16,7 @@ type SpokeRoute =
   | 'detection-settings'
   | 'backup-settings'
   | 'linked-devices'
+  | 'app-lock-settings'
   | 'import-collection'
   | 'cache-settings'
   | 'experimental';

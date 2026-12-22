@@ -199,17 +199,30 @@ pub(super) fn is_number_row(row: &RecordRow) -> bool {
     matches!(row.table.as_str(), "section_numbers" | "route_numbers")
 }
 
-/// The store, the backed-up library's id and the number a number row carries.
-pub(super) fn number_row(row: &RecordRow) -> Option<(NumberStore, &str, u32)> {
+/// The highest number a restore places. A row carrying a larger one places
+/// nothing, and its ground takes a fresh number when it forms.
+pub(super) const MAX_RESTORED_NUMBER: u32 = 1_000_000;
+
+/// The store, the backed-up library's id and the number as the record wrote
+/// it, when the row names a store and id and carries a positive whole number.
+pub(super) fn recorded_number_row(row: &RecordRow) -> Option<(NumberStore, &str, i64)> {
     let store = match row.table.as_str() {
         "route_numbers" => NumberStore::Routes,
         "section_numbers" => NumberStore::Sections,
         _ => return None,
     };
     let id = string(&row.values, store.key())?;
-    let number = integer(&row.values, "number")
-        .and_then(|n| u32::try_from(n).ok())
-        .filter(|n| *n > 0)?;
+    let number = integer(&row.values, "number").filter(|n| *n > 0)?;
+    Some((store, id, number))
+}
+
+/// The store, the backed-up library's id and the number a number row places,
+/// which is at most [`MAX_RESTORED_NUMBER`].
+pub(super) fn number_row(row: &RecordRow) -> Option<(NumberStore, &str, u32)> {
+    let (store, id, number) = recorded_number_row(row)?;
+    let number = u32::try_from(number)
+        .ok()
+        .filter(|n| *n <= MAX_RESTORED_NUMBER)?;
     Some((store, id, number))
 }
 

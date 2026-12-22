@@ -1538,6 +1538,27 @@
       }
     },
     {
+      "name": "export.activityOriginalFit",
+      "write": false,
+      "reads": [
+        "activities",
+        "series"
+      ],
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
+      "clock": [],
+      "hold": "held",
+      "description": "One activity's kept original FIT file, byte for byte: it holds the athlete's age, sex, zones and the device's serial number, and the export privacy trim is not applied; the outcome tells an activity that keeps no FIT original.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkActivityAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkActivityFit"
+      }
+    },
+    {
       "name": "export.strengthJson",
       "write": false,
       "reads": [
@@ -6094,6 +6115,10 @@
           "type": "boolean",
           "description": "Whether the library has been sealed under a backup key."
         },
+        "recordSealed": {
+          "type": "boolean",
+          "description": "Whether the last record backup was sealed under a backup key, from the\nmark its stamp wrote. Packs are not needed, so it is true with no pack\nsealed, when activity data is off."
+        },
         "scopes": {
           "type": "array",
           "items": {
@@ -6172,6 +6197,7 @@
         "lastBackupAt",
         "destinations",
         "sealed",
+        "recordSealed",
         "scopes",
         "ridesTotal",
         "ridesBackedUp",
@@ -13725,7 +13751,7 @@
       "properties": {
         "outcome": {
           "type": "string",
-          "description": "`ready`, `noRows` when the library holds no samples for the activity, or\n`trimmedAway` when the trim leaves too little of its track."
+          "description": "`ready`, `noRows` when the library holds no samples for the activity,\n`trimmedAway` when the trim leaves too little of its track, or `noOriginal`\nwhen the original was asked for and the activity keeps none."
         },
         "file": {
           "anyOf": [
@@ -27065,6 +27091,29 @@
           ],
           "unit": "second"
         },
+        "routeClimbPerKmMin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The least and greatest climb per kilometre over the routes the minimum\nleaves, by the figure the filter reads, whatever the sport, search or\nfilters. `None` when no route has one.",
+          "unit": "metre_per_kilometre"
+        },
+        "routeClimbPerKmMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre_per_kilometre"
+        },
         "routeSportFamilies": {
           "type": "array",
           "items": {
@@ -27152,6 +27201,8 @@
         "routeLengthMaxM",
         "routeUsualTimeMinS",
         "routeUsualTimeMaxS",
+        "routeClimbPerKmMin",
+        "routeClimbPerKmMax",
         "routeSportFamilies",
         "unacceptedAutoCount",
         "acceptedAutoCount",
@@ -32942,6 +32993,17 @@
               "type": "null"
             }
           ]
+        },
+        "follow": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The athlete's yes to following the line's steps. `None` leaves an\nedited line's yes as it is while its reading is the same, and a new\nline without one. A yes on a line with no steps is not kept."
         }
       },
       "required": [
@@ -32950,7 +33012,8 @@
         "sport",
         "text",
         "savedWorkoutId",
-        "copiedFromActivityId"
+        "copiedFromActivityId",
+        "follow"
       ],
       "additionalProperties": false,
       "description": "A line as the athlete writes it, or as a fill offers it."
@@ -33064,6 +33127,17 @@
           ],
           "description": "The activity recorded from the line."
         },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanStep"
+          },
+          "description": "The steps the line's text reads as for its sport, read from the stored\ntext each time and never stored. Empty when the line stays text."
+        },
+        "follow": {
+          "type": "boolean",
+          "description": "Whether the athlete accepted `steps`, so a recording of the line follows\nthem. Never true for a line with no steps."
+        },
         "position": {
           "type": "number",
           "description": "Where the line sits among its week's lines, in the order they were added.",
@@ -33088,12 +33162,59 @@
         "savedWorkoutName",
         "copiedFromActivityId",
         "recordedActivityId",
+        "steps",
+        "follow",
         "position",
         "createdAt",
         "updatedAt"
       ],
       "additionalProperties": false,
       "description": "One line of the athlete's week plan."
+    },
+    "FfiWeekPlanStep": {
+      "type": "object",
+      "properties": {
+        "rest": {
+          "type": "boolean",
+          "description": "A rest between works, not a work."
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step's time, `None` when it is set by distance or waits.",
+          "unit": "second"
+        },
+        "metres": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step's distance, `None` when it is set by time or waits.",
+          "unit": "metre"
+        },
+        "text": {
+          "type": "string",
+          "description": "The words of the line the step came from, targets included."
+        }
+      },
+      "required": [
+        "rest",
+        "seconds",
+        "metres",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "One step a line's text reads as."
     },
     "FfiWeeklyHours": {
       "type": "object",

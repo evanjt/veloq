@@ -931,6 +931,17 @@ const READS: &[Method] = &[
         run: Run::Read(export_activity_fit),
     },
     Method {
+        name: "export.activityOriginalFit",
+        doc: "One activity's kept original FIT file, byte for byte: it holds the athlete's age, sex, zones and the device's serial number, and the export privacy trim is not applied; the outcome tells an activity that keeps no FIT original.",
+        params: "FfiLinkActivityAsk",
+        result: "FfiLinkActivityFit",
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+        ),
+        scope: Scope::Read,
+        run: Run::Read(export_activity_original_fit),
+    },
+    Method {
         name: "export.strengthJson",
         doc: "One activity's strength session as a JSON file, in the openweight workout log's shape; the outcome tells an activity with no sets.",
         params: "FfiLinkActivityAsk",

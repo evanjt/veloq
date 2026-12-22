@@ -6,7 +6,8 @@
 //! zip and a 7z are read through their own directory and a tar front to back,
 //! and an entry is read into memory only when it is the next one to import,
 //! never the archive whole. A nested zip or 7z too large for the memory budget
-//! is copied to an unnamed temporary file and walked from there.
+//! is copied to an unnamed temporary file and walked from there, as far as the
+//! spill allowance, and refused past it.
 //!
 //! Every file that is not a container is one entry, numbered from zero in a
 //! fixed order (directories by name, archives in their own order, a nested
@@ -24,6 +25,7 @@
 //! `pack.zip/ride.fit`, and an archive that is the collection names its entries
 //! from itself, `ride.fit`. The names are what the import screen shows.
 
+use crate::space::{FREE_SPACE_MARGIN, free_space};
 use sevenz_rust2::Password;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write};
@@ -41,6 +43,10 @@ pub const MAX_ENTRY_BYTES: u64 = 32 * 1024 * 1024;
 /// holds it is still held, so a cap per level alone would multiply by depth. An
 /// archive past what is left spills to disk instead.
 const MAX_NESTED_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The most one nested archive past the memory budget may copy to temporary
+/// storage, and the cap on [`spill_allowance`] where the volume has room.
+pub const MAX_SPILL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 /// Containers inside containers, counting the outermost. A compressed layer
 /// counts as one, so a stream that decompresses to itself ends here.
@@ -508,6 +514,8 @@ struct Walk<'a> {
     budget: u64,
     held: u64,
     peak: u64,
+    /// The most one archive past the budget may copy to temporary storage.
+    spill: u64,
     /// The collection's root, which entry names are relative to.
     root: PathBuf,
 }
@@ -625,18 +633,9 @@ impl Walk<'_> {
             self.held -= charged;
             return flow;
         }
-        let spilled = tempfile::tempfile().and_then(|mut file| {
-            file.write_all(&head)?;
-            drop(head);
-            std::io::copy(reader, &mut file)?;
-            file.seek(SeekFrom::Start(0))?;
-            Ok(file)
-        });
-        match spilled {
+        match spill(head, reader, self.spill) {
             Ok(file) => self.seekable(kind, name, name, BufReader::new(file), depth + 1),
-            Err(e) => {
-                Ok(self.emit(|| failed(name, &format!("the archive could not be spilled: {e}"))))
-            }
+            Err(reason) => Ok(self.emit(|| failed(name, &reason))),
         }
     }
 
@@ -903,6 +902,32 @@ impl Walk<'_> {
     }
 }
 
+/// Copies an archive past the memory budget into an unnamed temporary file, its
+/// `head` first and no more than `limit` bytes in all. Refusing drops the file,
+/// which frees its space at once, so the copy never fills the volume.
+fn spill(head: Vec<u8>, reader: &mut dyn Read, limit: u64) -> Result<File, String> {
+    let too_large = || {
+        format!(
+            "the archive is larger than the {} MiB this import copies to storage",
+            limit >> 20
+        )
+    };
+    let could_not = |e: std::io::Error| format!("the archive could not be spilled: {e}");
+    let Some(remaining) = limit.checked_sub(head.len() as u64) else {
+        return Err(too_large());
+    };
+    let mut file = tempfile::tempfile().map_err(could_not)?;
+    file.write_all(&head).map_err(could_not)?;
+    drop(head);
+    std::io::copy(&mut (&mut *reader).take(remaining), &mut file).map_err(could_not)?;
+    let mut probe = [0u8; 1];
+    if reader.read(&mut probe).map_err(could_not)? > 0 {
+        return Err(too_large());
+    }
+    file.seek(SeekFrom::Start(0)).map_err(could_not)?;
+    Ok(file)
+}
+
 fn failed(name: &str, reason: &str) -> Entry {
     Entry::Fit {
         name: name.to_string(),
@@ -1095,7 +1120,27 @@ pub fn walk(
     resume_at: u64,
     visit: &mut dyn FnMut(u64, Entry) -> ControlFlow<()>,
 ) -> Result<ControlFlow<()>, WalkError> {
-    walk_within(root, resume_at, MAX_NESTED_ARCHIVE_BYTES, visit).0
+    walk_within(
+        root,
+        resume_at,
+        MAX_NESTED_ARCHIVE_BYTES,
+        spill_allowance(),
+        visit,
+    )
+    .0
+}
+
+/// The most a walk may copy to temporary storage: [`MAX_SPILL_BYTES`], or the
+/// free space on the volume holding temporary files less [`FREE_SPACE_MARGIN`]
+/// when that is less. Where the free space cannot be read, the cap alone holds.
+pub fn spill_allowance() -> u64 {
+    spill_allowance_within(free_space(&std::env::temp_dir()))
+}
+
+fn spill_allowance_within(free: Option<u64>) -> u64 {
+    free.map_or(MAX_SPILL_BYTES, |free| {
+        MAX_SPILL_BYTES.min(free.saturating_sub(FREE_SPACE_MARGIN))
+    })
 }
 
 /// [`walk`] that reads only the entries `wanted` names, numbering the rest
@@ -1113,6 +1158,7 @@ pub fn walk_only(
         visit,
         indexes: None,
         budget: MAX_NESTED_ARCHIVE_BYTES,
+        spill: spill_allowance(),
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1120,12 +1166,13 @@ pub fn walk_only(
     walk.path(root, 0)
 }
 
-/// [`walk`] under a given nested-archive budget, with the most bytes the
-/// nested archives held at once.
+/// [`walk`] under a given nested-archive budget and spill limit, with the most
+/// bytes the nested archives held at once.
 pub fn walk_within(
     root: &Path,
     resume_at: u64,
     budget: u64,
+    spill: u64,
     visit: &mut dyn FnMut(u64, Entry) -> ControlFlow<()>,
 ) -> (Result<ControlFlow<()>, WalkError>, u64) {
     let mut walk = Walk {
@@ -1135,6 +1182,7 @@ pub fn walk_within(
         visit,
         indexes: None,
         budget,
+        spill,
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1158,6 +1206,7 @@ pub(crate) fn walk_indexes(
         visit: &mut rides,
         indexes: Some(index),
         budget: MAX_NESTED_ARCHIVE_BYTES,
+        spill: spill_allowance(),
         held: 0,
         peak: 0,
         root: root.to_path_buf(),
@@ -1266,11 +1315,115 @@ fn list(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) -> Result<(), Wal
 
 #[cfg(test)]
 mod tests {
-    use super::drained_within;
+    use super::{
+        Entry, FREE_SPACE_MARGIN, MAX_SPILL_BYTES, drained_within, spill, spill_allowance_within,
+        walk_within,
+    };
+    use std::io::{Read, Write};
+    use std::ops::ControlFlow;
 
     #[test]
     fn a_drain_is_refused_one_byte_past_its_cap() {
         assert!(drained_within(&mut &[0u8; 10][..], 10).unwrap());
         assert!(!drained_within(&mut &[0u8; 11][..], 10).unwrap());
+    }
+
+    /// Scenario: a zip holds a zip of two mebibytes of incompressible bytes, the
+    /// walk has no memory budget for it and may copy one mebibyte to storage.
+    ///
+    /// Expected behaviour: the inner zip is one failed entry naming the limit.
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    #[test]
+    fn a_nested_archive_past_the_spill_limit_is_one_failed_entry() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let inner = zip_of(&[("ride.bin", noise(2 << 20))]);
+        std::fs::write(
+            dir.path().join("outer.zip"),
+            zip_of(&[("inner.zip", inner)]),
+        )
+        .unwrap();
+
+        let mut entries = Vec::new();
+        let (walked, _) = walk_within(dir.path(), 0, 0, 1 << 20, &mut |_, entry| {
+            entries.push(entry);
+            ControlFlow::Continue(())
+        });
+
+        assert!(walked.is_ok(), "{walked:?}");
+        let [
+            Entry::Fit {
+                bytes: Err(reason), ..
+            },
+        ] = entries.as_slice()
+        else {
+            panic!("{entries:?}");
+        };
+        assert!(reason.contains("1 MiB"), "{reason}");
+    }
+
+    /// Scenario: an archive of one mebibyte, and one a byte longer, are each
+    /// copied to storage under a limit of one mebibyte.
+    ///
+    /// Expected behaviour: the one that fits is copied whole, and the one a
+    /// byte over is refused, naming the limit.
+    #[test]
+    fn a_spill_is_copied_up_to_its_limit_and_refused_past_it() {
+        let limit = 1u64 << 20;
+        for (total, fits) in [(limit, true), (limit + 1, false)] {
+            let bytes = vec![7u8; total as usize];
+            match spill(bytes[..1024].to_vec(), &mut &bytes[1024..], limit) {
+                Ok(mut file) => {
+                    assert!(fits, "{total} bytes spilled past the limit");
+                    let mut copied = Vec::new();
+                    file.read_to_end(&mut copied).unwrap();
+                    assert_eq!(copied.len(), total as usize);
+                }
+                Err(reason) => {
+                    assert!(!fits, "{total} bytes refused under the limit: {reason}");
+                    assert!(reason.contains("1 MiB"), "{reason}");
+                }
+            }
+        }
+    }
+
+    /// Scenario: the volume holding temporary files has none, a little, or a
+    /// great deal of free space, or its free space cannot be read.
+    ///
+    /// Expected behaviour: the allowance is the free space less the margin, never
+    /// more than the cap, and the cap alone where the free space is unknown.
+    #[test]
+    fn the_spill_allowance_is_the_cap_or_the_free_space_less_the_margin() {
+        let mebibyte = 1u64 << 20;
+        assert_eq!(spill_allowance_within(None), MAX_SPILL_BYTES);
+        assert_eq!(spill_allowance_within(Some(1 << 40)), MAX_SPILL_BYTES);
+        assert_eq!(
+            spill_allowance_within(Some(FREE_SPACE_MARGIN + mebibyte)),
+            mebibyte
+        );
+        assert_eq!(spill_allowance_within(Some(FREE_SPACE_MARGIN)), 0);
+        assert_eq!(spill_allowance_within(Some(1)), 0);
+    }
+
+    fn zip_of(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in files {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    fn noise(len: usize) -> Vec<u8> {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        (0..len)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect()
     }
 }

@@ -42,11 +42,20 @@ pub struct FfiLinkAnnouncement {
     /// The private names to register with the system's responder where the
     /// engine may not answer them itself, one for each name and address.
     pub names: Vec<FfiLinkName>,
+    /// Whether the system refused the listener a send, which is what a denied
+    /// local network permission looks like. The app then connects through the
+    /// helper server at once and tells the athlete.
+    pub refused: bool,
 }
 
 impl FfiLinkAnnouncement {
-    fn new(announced: veloq_link::discovery::Announcement, names: Vec<(String, IpAddr)>) -> Self {
+    fn new(
+        announced: veloq_link::discovery::Announcement,
+        names: Vec<(String, IpAddr)>,
+        refused: bool,
+    ) -> Self {
         Self {
+            refused,
             service_type: veloq_link::discovery::SERVICE_TYPE.into(),
             name: announced.name,
             port: announced.port,
@@ -188,6 +197,12 @@ impl RemoteManager {
             },
             Refusal::Malformed(msg) => VeloqError::ParseError { msg },
             Refusal::Network(msg) | Refusal::Engine(msg) => VeloqError::database(msg),
+            Refusal::NotSealed => VeloqError::ParseError {
+                msg: "this browser must set up its connection sealed".into(),
+            },
+            Refusal::Busy => VeloqError::Busy {
+                msg: "a connection for this browser is already being set up".into(),
+            },
         })
     }
 
@@ -218,7 +233,11 @@ impl RemoteManager {
     /// service discovery as it is.
     fn direct_announcement(&self) -> Option<FfiLinkAnnouncement> {
         crate::remote::service::direct_announcement().map(|announced| {
-            FfiLinkAnnouncement::new(announced, crate::remote::service::direct_names())
+            FfiLinkAnnouncement::new(
+                announced,
+                crate::remote::service::direct_names(),
+                crate::remote::service::direct_refused(),
+            )
         })
     }
 
@@ -272,6 +291,14 @@ impl RemoteManager {
             crate::persistence::link_endpoints::set_helper_server(conn, on)
         })
         .ok_or_else(crate::error::engine_refused)??;
+        Ok(())
+    }
+
+    /// Forget every removed computer and what it changed. The screen read
+    /// lists them again as none.
+    fn clear_removed_links(&self) -> Result<(), VeloqError> {
+        crate::persistence::settings_conn::with_settings_conn(linked_devices::clear_removed)
+            .ok_or_else(crate::error::engine_refused)??;
         Ok(())
     }
 

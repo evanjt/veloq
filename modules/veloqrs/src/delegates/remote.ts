@@ -47,7 +47,7 @@ export function linkedDevicesScreen(
   writesLimit: number,
   connectionsLimit: number
 ): FfiLinkedDevicesScreen {
-  if (!host.ready) return { browsers: [], refusedToday: 0, helperServer: true };
+  if (!host.ready) return { browsers: [], refusedToday: 0, helperServer: true, removed: [] };
   return host.timed('linkedDevicesScreen', () =>
     host.engine.remote().linkedDevicesScreen(writesLimit, connectionsLimit)
   );
@@ -159,6 +159,12 @@ export function setLinkOnlyDirect(host: DelegateHost, id: string, onlyDirect: bo
 export function setLinkHelperServer(host: DelegateHost, on: boolean): void {
   if (!host.ready) throw new Error('Engine not initialised');
   host.timed('setLinkHelperServer', () => host.engine.remote().setLinkHelperServer(on));
+}
+
+/** Forget every removed computer and what it changed. */
+export function clearRemovedLinks(host: DelegateHost): void {
+  if (!host.ready) throw new Error('Engine not initialised');
+  host.timed('clearRemovedLinks', () => host.engine.remote().clearRemovedLinks());
 }
 
 /** Whether the saved relay takes a WebSocket within a short limit. */

@@ -86,7 +86,13 @@ describe.each(['veloq-2026-10-01.zip', 'veloq-2026-08-01.veloqdb'])('restoring %
 
     expect(outcome).toMatchObject({ notRestored: 0, namesNotRestored: 19 });
     const [, dest] = download.mock.calls[0];
-    expect(restoreCheckedFile).toHaveBeenCalledWith(dest, dest, t, { newest: false }, true);
+    expect(restoreCheckedFile).toHaveBeenCalledWith(
+      dest,
+      dest,
+      t,
+      { newest: false, writtenAt: '2026-10-01T08:00:00.000Z' },
+      true
+    );
     expect(dest.endsWith(id.endsWith('.zip') ? '.zip' : '.veloqdb')).toBe(true);
   });
 });
@@ -109,13 +115,19 @@ describe('whether the record is the newest at its destination', () => {
     const picked = entry('e1.zip');
     const carrier = listing('2026-09-01T08:00:00.000Z', picked.timestamp);
 
-    expect(await restoredWith(carrier, picked)).toEqual({ newest: true });
+    expect(await restoredWith(carrier, picked)).toEqual({
+      newest: true,
+      writtenAt: expect.any(String),
+    });
   });
 
   it('is not when the destination lists a later backup', async () => {
     const carrier = listing('2026-10-02T08:00:00.000Z', '2026-10-01T08:00:00.000Z');
 
-    expect(await restoredWith(carrier, entry('e1.zip'))).toEqual({ newest: false });
+    expect(await restoredWith(carrier, entry('e1.zip'))).toEqual({
+      newest: false,
+      writtenAt: expect.any(String),
+    });
   });
 
   it('is not when the listing cannot be read', async () => {
@@ -127,7 +139,10 @@ describe('whether the record is the newest at its destination', () => {
       },
     } as unknown as BackupBackend;
 
-    expect(await restoredWith(carrier, entry('e1.zip'))).toEqual({ newest: false });
+    expect(await restoredWith(carrier, entry('e1.zip'))).toEqual({
+      newest: false,
+      writtenAt: expect.any(String),
+    });
   });
 
   it('is not when the backup records no time', async () => {

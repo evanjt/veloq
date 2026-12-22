@@ -1,4 +1,5 @@
 import {
+  appKeychainVault,
   deleteCredential,
   KEYCHAIN_ACCESS_GROUP,
   readCredentialsWithMigration,
@@ -72,8 +73,10 @@ function fakeKeychain(initial: {
   for (const [key, value] of Object.entries(initial.shared ?? {})) {
     items.set(slot(KEYCHAIN_ACCESS_GROUP, key), value);
   }
+  // A read with no access group matches every group the app holds, and the order is not
+  // promised. The shared copy is offered first so nothing relies on the app group answering.
   const groupsFor = (options: { accessGroup?: string }) =>
-    options.accessGroup ? [options.accessGroup] : [APP_ID_GROUP, KEYCHAIN_ACCESS_GROUP];
+    options.accessGroup ? [options.accessGroup] : [KEYCHAIN_ACCESS_GROUP, APP_ID_GROUP];
   const inGroup = (group: string) => {
     const out: Record<string, string> = {};
     for (const [id, value] of items) {
@@ -111,6 +114,18 @@ function fakeKeychain(initial: {
 const mockSetItemAsync = SecureStore.setItemAsync as jest.MockedFunction<
   typeof SecureStore.setItemAsync
 >;
+
+function expectEveryWriteAppOnlyAndAfterFirstUnlock(expectedKeys: string[]) {
+  const calls = mockSetItemAsync.mock.calls;
+  expect(calls.map(([key]) => key).sort()).toEqual([...expectedKeys].sort());
+  for (const [key, , options] of calls) {
+    expect({ key, options }).toEqual({
+      key,
+      options: { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY },
+    });
+    expect(options).not.toHaveProperty('accessGroup');
+  }
+}
 
 function expectEveryWriteSharedAndAfterFirstUnlock(expectedKeys: string[]) {
   const calls = mockSetItemAsync.mock.calls;
@@ -292,6 +307,123 @@ describe('credentialKeychain', () => {
   });
 
   /**
+   * Scenario: the backup key entry and the key held offline are read only by the app, so they are
+   * written with no access group. A value a build left in the shared group moves across on read,
+   * and a value written again replaces the shared copy so a stale one cannot be read back.
+   *
+   * Expected behaviour: a write carries no access group, a value held only in the shared group is
+   * returned and then lives in the app's own group, removal clears both, and a failed move keeps
+   * the shared copy for the next launch.
+   */
+  describe('app-only secrets', () => {
+    const KEY = 'backup_key';
+
+    it('writes the value with no access group and after first unlock', async () => {
+      const keychain = fakeKeychain({});
+
+      await appKeychainVault(keychain.io, KEY).write('entry-1');
+
+      expect(keychain.io.write).toHaveBeenCalledTimes(1);
+      const [, , options] = keychain.io.write.mock.calls[0];
+      expect(options).toEqual({
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      });
+      expect(options).not.toHaveProperty('accessGroup');
+    });
+
+    it('reads a value held only in the shared group, moves it, and returns the same value', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'entry-1' } });
+
+      const first = await appKeychainVault(keychain.io, KEY).read();
+      const second = await appKeychainVault(keychain.io, KEY).read();
+
+      expect(first).toBe('entry-1');
+      expect(second).toBe('entry-1');
+      expect(keychain.shared).toEqual({});
+      expect(keychain.legacy).toEqual({ [KEY]: 'entry-1' });
+    });
+
+    it('deletes the shared copy only after the app copy is written', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'entry-1' } });
+
+      await appKeychainVault(keychain.io, KEY).read();
+
+      const writeOrder = keychain.io.write.mock.invocationCallOrder[0];
+      const removeOrder = keychain.io.remove.mock.invocationCallOrder[0];
+      expect(keychain.io.remove.mock.calls[0][1]).toMatchObject({
+        accessGroup: KEYCHAIN_ACCESS_GROUP,
+      });
+      expect(writeOrder).toBeLessThan(removeOrder);
+    });
+
+    it('writes the value back from memory when the move leaves nothing in the app group', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'entry-1' } });
+      const landInShared = keychain.io.write.getMockImplementation()!;
+      keychain.io.write.mockImplementationOnce((key, value) =>
+        landInShared(key, value, { accessGroup: KEYCHAIN_ACCESS_GROUP })
+      );
+
+      const value = await appKeychainVault(keychain.io, KEY).read();
+
+      expect(value).toBe('entry-1');
+      expect(keychain.legacy).toEqual({ [KEY]: 'entry-1' });
+      expect(keychain.shared).toEqual({});
+    });
+
+    it('keeps the shared copy when the write into the app group fails', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'entry-1' } });
+      keychain.io.write.mockRejectedValueOnce(new Error('keychain busy'));
+
+      await expect(appKeychainVault(keychain.io, KEY).read()).rejects.toThrow('keychain busy');
+
+      expect(keychain.shared).toEqual({ [KEY]: 'entry-1' });
+      expect(keychain.legacy).toEqual({});
+      expect(keychain.io.remove).not.toHaveBeenCalled();
+    });
+
+    it('moves the value on the next launch when the shared copy would not delete', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'entry-1' } });
+      keychain.io.remove.mockRejectedValueOnce(new Error('keychain busy'));
+
+      await expect(appKeychainVault(keychain.io, KEY).read()).rejects.toThrow('keychain busy');
+      const value = await appKeychainVault(keychain.io, KEY).read();
+
+      expect(value).toBe('entry-1');
+      expect(keychain.shared).toEqual({});
+    });
+
+    it('does not return a stale shared copy after a newer value is written', async () => {
+      const keychain = fakeKeychain({ shared: { [KEY]: 'old' } });
+
+      await appKeychainVault(keychain.io, KEY).write('new');
+      const value = await appKeychainVault(keychain.io, KEY).read();
+
+      expect(value).toBe('new');
+      expect(keychain.shared).toEqual({});
+    });
+
+    it('reads null when nothing is held in either group', async () => {
+      const keychain = fakeKeychain({});
+
+      expect(await appKeychainVault(keychain.io, KEY).read()).toBeNull();
+      expect(keychain.io.write).not.toHaveBeenCalled();
+    });
+
+    it('removes the value from both groups with no access group, so sign-out clears both', async () => {
+      const keychain = fakeKeychain({
+        legacy: { [KEY]: 'app-copy' },
+        shared: { [KEY]: 'shared-copy' },
+      });
+
+      await appKeychainVault(keychain.io, KEY).remove();
+
+      expect(keychain.legacy).toEqual({});
+      expect(keychain.shared).toEqual({});
+      expect(await appKeychainVault(keychain.io, KEY).read()).toBeNull();
+    });
+  });
+
+  /**
    * Scenario: a credential written without the shared access group and the
    * after-first-unlock attribute lands in the app's own group, where a
    * notification extension cannot read it on a locked phone.
@@ -322,10 +454,10 @@ describe('credentialKeychain', () => {
       expectEveryWriteSharedAndAfterFirstUnlock(['intervals_access_token', 'intervals_athlete_id']);
     });
 
-    it('writes the key held offline with the shared options', async () => {
+    it('writes the key held offline with no access group, so only the app reads it', async () => {
       await savePendingApiKey(' key-1 ');
 
-      expectEveryWriteSharedAndAfterFirstUnlock(['intervals_pending_api_key']);
+      expectEveryWriteAppOnlyAndAfterFirstUnlock(['intervals_pending_api_key']);
     });
   });
 });

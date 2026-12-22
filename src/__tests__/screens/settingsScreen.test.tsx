@@ -8,10 +8,11 @@ import BackupExportRoute from '@/app/backup-export';
 import BackupRestoreRoute from '@/app/backup-restore';
 import BackupHistoryRoute from '@/app/backup-history';
 import {
-  getLastBackupTimestamp,
+  backupRowDate,
   isAutoBackupEnabled,
   isBackupPausedForRecoveryKey,
 } from '@/features/settings/lib/autobackup';
+import type { BackupRowDate } from '@/features/settings/lib/autobackup/backupLedger';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -74,12 +75,12 @@ jest.mock('@/shared/storage/librarySize', () => ({
 jest.mock('@/features/settings/lib/autobackup', () =>
   require('../__shared__/moduleVariants').variants('@/features/settings/lib/autobackup', [
     () => ({
-      getLastBackupTimestamp: jest.fn(),
+      backupRowDate: jest.fn(),
       isAutoBackupEnabled: jest.fn(),
       isBackupPausedForRecoveryKey: jest.fn(),
     }),
     () => ({
-      getLastBackupTimestamp: jest.fn().mockResolvedValue(null),
+      backupRowDate: jest.fn().mockResolvedValue(null),
     }),
   ])
 );
@@ -117,8 +118,8 @@ jest.mock('@/features/settings', () =>
       // being tested against, so it stands in as the read.
       useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
-      useLastBackupTimestamp: () =>
-        jest.requireMock('@/features/settings/lib/autobackup').getLastBackupTimestamp(),
+      useBackupRowDate: () =>
+        jest.requireMock('@/features/settings/lib/autobackup').backupRowDate(),
       useAutoBackupEnabled: () =>
         jest.requireMock('@/features/settings/lib/autobackup').isAutoBackupEnabled(),
       useBackupPausedForKey: () =>
@@ -163,7 +164,7 @@ jest.mock('@/features/settings', () =>
       useNotificationPreferences: jest.requireActual(
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
-      useLastBackupTimestamp: () => null,
+      useBackupRowDate: () => ({ kind: 'never' }),
       useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
       useAutoBackupEnabled: () => true,
@@ -208,7 +209,7 @@ jest.mock('@/features/settings', () =>
       useNotificationPreferences: jest.requireActual(
         '@/features/settings/stores/NotificationPreferencesStore'
       ).useNotificationPreferences,
-      useLastBackupTimestamp: () => null,
+      useBackupRowDate: () => ({ kind: 'never' }),
       useBackupPausedForKey: () => false,
       useAccountScreen: () => ({ data: undefined, reload: () => undefined }),
       useExperimental: () => false,
@@ -247,7 +248,7 @@ jest.mock('@/shared/app/navigation', () =>
   )
 );
 
-const readTimestamp = getLastBackupTimestamp as jest.MockedFunction<() => number | null>;
+const readRow = backupRowDate as jest.MockedFunction<() => BackupRowDate>;
 
 const readEnabled = isAutoBackupEnabled as jest.MockedFunction<() => boolean>;
 
@@ -306,25 +307,37 @@ describe('settingsBackupSubtitle', () => {
     it('picks up a backup taken since the screen mounted', async () => {
       const first = Date.UTC(2026, 0, 15, 12);
       const second = Date.UTC(2026, 5, 20, 12);
-      readTimestamp.mockReturnValue(first);
+      readRow.mockReturnValue({ kind: 'date', at: first });
       const screen = await render(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe(japaneseDay(first));
 
-      readTimestamp.mockReturnValue(second);
+      readRow.mockReturnValue({ kind: 'date', at: second });
       await screen.rerender(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe(japaneseDay(second));
     });
 
+    it('says never when a place set up has not yet taken a copy', async () => {
+      readRow.mockReturnValue({ kind: 'never' });
+      const screen = await render(<SettingsScreen />);
+      expect(backupSubtitle(screen)).toBe('backup.lastBackupNever');
+    });
+
+    it('says the backup is on this phone only when no place off the phone is set up', async () => {
+      readRow.mockReturnValue({ kind: 'phoneOnly' });
+      const screen = await render(<SettingsScreen />);
+      expect(backupSubtitle(screen)).toBe('backup.onPhoneOnly');
+    });
+
     it('says off when auto backup is off, even after a manual backup', async () => {
       readEnabled.mockReturnValue(false);
-      readTimestamp.mockReturnValue(Date.UTC(2026, 0, 15, 12));
+      readRow.mockReturnValue({ kind: 'date', at: Date.UTC(2026, 0, 15, 12) });
       const screen = await render(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe('common.off');
     });
 
     it('says the backup is paused for the recovery key in place of the date', async () => {
       readPaused.mockReturnValue(true);
-      readTimestamp.mockReturnValue(Date.UTC(2026, 0, 15, 12));
+      readRow.mockReturnValue({ kind: 'date', at: Date.UTC(2026, 0, 15, 12) });
       const screen = await render(<SettingsScreen />);
       expect(backupSubtitle(screen)).toBe('backup.pausedForKey');
     });

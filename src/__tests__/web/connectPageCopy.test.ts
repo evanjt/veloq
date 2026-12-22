@@ -119,18 +119,22 @@ function standInSession(
     tabs?: Environment['tabs'];
   } = {}
 ) {
-  const kept = options.kept ?? new Map<string, unknown>([
-    [
-      'certificate',
-      {
-        expires: options.certificateExpires ?? 1e12,
-        getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }],
-      },
-    ],
-    ['phone', PHONE],
-    ['roomSecret', SECRET],
-    ['renewedAt', options.renewedAt ?? 1],
-  ]);
+  const kept =
+    options.kept ??
+    new Map<string, unknown>([
+      [
+        'certificate',
+        {
+          expires: options.certificateExpires ?? 1e12,
+          getFingerprints: () => [{ algorithm: 'sha-256', value: 'AA:AA' }],
+        },
+      ],
+      ['phone', PHONE],
+      ['roomSecret', SECRET],
+      ['renewedAt', options.renewedAt ?? 1],
+      // Direct connection off: the page waits in the relay room at once.
+      ['direct', false],
+    ]);
   const peers: unknown[] = [];
   const sockets: unknown[] = [];
   class StandInSocket {
@@ -650,6 +654,8 @@ function twoTabs() {
     ['phone', PHONE],
     ['roomSecret', SECRET],
     ['renewedAt', 1],
+    // Direct connection off: each tab waits in the relay room at once.
+    ['direct', false],
   ]);
   const listeners: ((note: TabNote) => void)[] = [];
   const tab = (index: number): Environment['tabs'] => ({
@@ -669,16 +675,12 @@ function twoTabs() {
 describe('two tabs of one browser', () => {
   it('turning the copy off in one closes the copy the other holds', async () => {
     const { first, second, records, store } = twoTabs();
-    await (
-      await openCopy(store, SECRET, () => 1_000)
-    ).write('feed.page', FEED_ASK, FEED_ANSWER);
+    await (await openCopy(store, SECRET, () => 1_000)).write('feed.page', FEED_ASK, FEED_ANSWER);
     await first.session.start();
     await second.session.start();
     await first.session.setKeepsCopy(false);
     await settle(() => records.size === 0);
-    await (
-      await openCopy(store, SECRET, () => 1_000)
-    ).write('feed.page', FEED_ASK, FEED_ANSWER);
+    await (await openCopy(store, SECRET, () => 1_000)).write('feed.page', FEED_ASK, FEED_ANSWER);
     const view = second.session.queries.observe('feed.page', FEED_ASK);
     const stop = view.subscribe(() => {});
     await new Promise((resolve) => setTimeout(resolve, 20));

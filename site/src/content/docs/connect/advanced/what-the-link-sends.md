@@ -58,7 +58,7 @@ The room holds two peers, and a third that joins pushes out the oldest. It takes
 
 The page's content security policy lets it reach itself, the helper server and the map and elevation tile hosts, and nothing else.
 
-A phone and a computer on one network can connect without the relay at all, and the connection list then says **{{label remoteLink.routeDirect}}**. Through the relay it says **{{label remoteLink.routeRelay}}**. The relay passes setup only: **{{label remoteLink.howRelay}}** There is no relay of data, so if the two devices cannot form a direct path, the link does not work.
+A phone and a computer on one network can connect without the relay at all, and the connection then reads **{{label connectPage.connection.pathDirect}}**. Across the internet it reads **{{label connectPage.connection.pathInternet}}**. A connection the relay introduced says it was set up by **{{label connectPage.connection.setUpRelay}}**, whichever path it then runs over. The relay passes setup only: **{{label remoteLink.howRelay}}** There is no relay of data, so if the two devices cannot form a direct path, the link does not work.
 
 ## Waking the phone
 

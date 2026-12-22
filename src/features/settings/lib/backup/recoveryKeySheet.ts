@@ -11,6 +11,8 @@ export interface RecoveryKeySheetInput {
    * first-launch restore, where the library can begin empty.
    */
   startWithout?: boolean;
+  /** When the backup was written, as an ISO string, where the file or offer gives it. */
+  writtenAt?: string | undefined;
 }
 
 /** How the sheet closed when a key opened the backup or the athlete chose to start without it. */
@@ -23,9 +25,14 @@ let firstLaunch: { startedWithout: boolean } | null = null;
  * Ask for the recovery key in its sheet. False when the athlete cancels or
  * starts without the backup, which refuses the restore.
  */
-export async function askRecoveryKey(attempt: RecoveryKeySheetInput['attempt']): Promise<boolean> {
+export async function askRecoveryKey(
+  attempt: RecoveryKeySheetInput['attempt'],
+  writtenAt?: string
+): Promise<boolean> {
   const scope = firstLaunch;
-  const input: RecoveryKeySheetInput = scope ? { attempt, startWithout: true } : { attempt };
+  const input: RecoveryKeySheetInput = scope
+    ? { attempt, writtenAt, startWithout: true }
+    : { attempt, writtenAt };
   const result = await openSheet('sheets/recovery-key', input);
   if (result.kind !== 'selected') return false;
   if (result.value === 'startWithout') {

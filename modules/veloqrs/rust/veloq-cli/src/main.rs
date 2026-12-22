@@ -18,7 +18,7 @@ use veloq_cli::methods;
 use veloq_cli::report::Printer;
 use veloq_cli::serve::{DEFAULT_PORT, Phones, Site, bind, serve};
 use veloq_cli::watch::{self, Linked, Watch, notifier};
-use veloq_link::discovery::{browse, fingerprint_tag};
+use veloq_link::discovery::browse;
 use veloq_link::driver::{Driver, Options};
 use veloq_link::relay::{Notice, Observer};
 use veloq_link_client::cli::clock;
@@ -453,7 +453,6 @@ fn phones(global: &Global, listen: Duration) -> Result<ExitCode, String> {
     let path = state(global);
     let saved = Saved::load(&path)?;
     let found = browse(listen)?;
-    let paired_tag = saved.as_ref().map(|saved| fingerprint_tag(&saved.phone));
     let mut lines = Vec::new();
     for phone in &found {
         let paired = saved.as_ref().is_some_and(|saved| phone.is(&saved.phone));
@@ -473,7 +472,7 @@ fn phones(global: &Global, listen: Duration) -> Result<ExitCode, String> {
             "paired": true,
             "address": saved.phone_addresses.first().map(|a| a.to_string()),
             "protocol": Value::Null,
-            "fingerprint": paired_tag,
+            "fingerprint": Value::Null,
         }));
     }
     if global.json {

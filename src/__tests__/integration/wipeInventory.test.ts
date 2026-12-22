@@ -611,16 +611,33 @@ describe('wipeInsightFingerprint', () => {
     });
 
     it('deletes a key queued offline, so a reconnect cannot sign its owner in', async () => {
+      // Items live in an access group. A read or delete that names none matches every group, one
+      // that names a group matches only that group, as the iOS keychain does.
+      const SHARED = 'group.com.veloq.app';
+      const APP = 'app-own';
       const keychain = new Map<string, string>();
-      jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
-        keychain.set(key, value);
-      });
+      const slot = (group: string, key: string) => `${group}\u0000${key}`;
+      const groupsFor = (options?: { accessGroup?: string }) =>
+        options?.accessGroup ? [options.accessGroup] : [SHARED, APP];
+      jest
+        .mocked(SecureStore.setItemAsync)
+        .mockImplementation(async (key, value, options?: { accessGroup?: string }) => {
+          keychain.set(slot(options?.accessGroup ?? APP, key), value);
+        });
       jest
         .mocked(SecureStore.getItemAsync)
-        .mockImplementation(async (key) => keychain.get(key) ?? null);
-      jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
-        keychain.delete(key);
-      });
+        .mockImplementation(async (key, options?: { accessGroup?: string }) => {
+          for (const group of groupsFor(options)) {
+            const value = keychain.get(slot(group, key));
+            if (value !== undefined) return value;
+          }
+          return null;
+        });
+      jest
+        .mocked(SecureStore.deleteItemAsync)
+        .mockImplementation(async (key, options?: { accessGroup?: string }) => {
+          for (const group of groupsFor(options)) keychain.delete(slot(group, key));
+        });
       await savePendingApiKey('queued-key');
       expect(await readPendingApiKey()).toBe('queued-key');
 

@@ -16,7 +16,7 @@ import {
 } from 'veloqrs';
 
 import {
-  CREDENTIAL_KEYCHAIN_OPTIONS,
+  SHARED_KEYCHAIN_OPTIONS,
   GARMIN_KEY_STORAGE_KEY,
   deleteCredential,
   readCredentialsWithMigration,
@@ -196,7 +196,7 @@ export async function connectGarminKey(pasted: string, deps: Deps = {}): Promise
   if (status === GarminKeyStatus.Connected) {
     const io = deps.io ?? secureStoreIo;
     try {
-      await io.write(GARMIN_KEY_STORAGE_KEY, key, CREDENTIAL_KEYCHAIN_OPTIONS);
+      await io.write(GARMIN_KEY_STORAGE_KEY, key, SHARED_KEYCHAIN_OPTIONS);
     } catch (error) {
       await Promise.allSettled([Promise.resolve().then(() => engine.clearGarminKey())]);
       throw error;

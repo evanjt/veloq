@@ -10,7 +10,8 @@
 # The emulator records every packet with -tcpdump, and the stages are cut out by clock time. DNS
 # names are read, so the capture holds Play services' own lookups too: those are the `shared`
 # list, and anything else in a stage is the app's. Stages: first-launch (no account, left idle),
-# then demo with the map shown (the smoke flow). The QR scanner stage is not driven yet.
+# demo with the map shown (the smoke flow), then scanner (the QR scanner opened from Linked devices,
+# which starts ML Kit, and left open). The push on and off stage is not driven yet.
 #
 # A host with no emulator tooling or no tcpdump fails the lane by name.
 export LANG=en_AU.UTF-8
@@ -56,11 +57,16 @@ first_end=$(date +%s)
 scripts/with-maestro.sh test -e "APP_ID=$app_id" .maestro/smoke.yaml
 demo_end=$(date +%s)
 
+# Runs in the session smoke left, so the scanner window begins where the demo window ends.
+scripts/with-maestro.sh test -e "APP_ID=$app_id" .maestro/egress-scanner.yaml
+scanner_end=$(date +%s)
+
 sleep 2
 window() {
   tcpdump -tt -nr "$pcap" udp port 53 2>/dev/null | awk -v a="$1" -v b="$2" '$1 >= a && $1 <= b'
 }
 window "$first_start" "$first_end" >"$work/first-launch.txt"
 window "$first_end" "$demo_end" >"$work/demo.txt"
+window "$demo_end" "$scanner_end" >"$work/scanner.txt"
 
-node scripts/egress-compare.mjs "first-launch=$work/first-launch.txt" "demo=$work/demo.txt"
+node scripts/egress-compare.mjs "first-launch=$work/first-launch.txt" "demo=$work/demo.txt" "scanner=$work/scanner.txt"

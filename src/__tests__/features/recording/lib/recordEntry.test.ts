@@ -1,5 +1,6 @@
 import {
   entryGpsState,
+  followableLine,
   lineStrengthStart,
   recordingEntryHref,
   startableLines,
@@ -23,6 +24,8 @@ function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     savedWorkoutName: undefined,
     copiedFromActivityId: undefined,
     recordedActivityId: undefined,
+    steps: [],
+    follow: false,
     position: 0,
     createdAt: 0,
     updatedAt: 0,
@@ -149,5 +152,35 @@ describe('GPS readiness under an approximate location grant', () => {
   it('keeps a precise grant on the fix alone', () => {
     expect(entryGpsState(500, 30, 'precise')).toBe('weak');
     expect(entryGpsState(8, 30, 'precise')).toBe('ready');
+  });
+});
+
+describe('the steps a recording follows from a line', () => {
+  const steps = [
+    { rest: false, seconds: 480, text: '8min hard' },
+    { rest: true, seconds: 120, text: '2min easy' },
+    { rest: false, metres: 400, text: '400m' },
+  ];
+
+  it('follows the steps of an accepted line', () => {
+    const plan = followableLine(line({ text: '4x8min hard, 2min easy', steps, follow: true }));
+    expect(plan?.name).toBe('4x8min hard, 2min easy');
+    expect(plan?.lines).toEqual([
+      { kind: 'work', text: '8min hard', durationSeconds: 480 },
+      { kind: 'rest', text: '2min easy', durationSeconds: 120 },
+      { kind: 'work', text: '400m', durationSeconds: null, distanceMetres: 400 },
+    ]);
+  });
+
+  it('follows nothing for a line that was read but not accepted, or has no steps', () => {
+    expect(followableLine(line({ steps, follow: false }))).toBeNull();
+    expect(followableLine(line({ steps: [], follow: true }))).toBeNull();
+    expect(followableLine(undefined)).toBeNull();
+  });
+
+  it('lists a swim by its steps and never counts it down by distance', () => {
+    const plan = followableLine(line({ sport: 'Swim', steps, follow: true }));
+    expect(plan?.lines.map((l) => l.distanceMetres)).toEqual([undefined, undefined, undefined]);
+    expect(plan?.lines[2].durationSeconds).toBeNull();
   });
 });

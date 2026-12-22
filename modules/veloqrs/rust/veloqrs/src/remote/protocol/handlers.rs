@@ -397,6 +397,20 @@ pub(super) fn export_activity_fit(conn: &Connection, ask: Value) -> Result<Value
     })
 }
 
+/// One activity's kept FIT original, as stored.
+pub(super) fn export_activity_original_fit(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkActivityAsk = params(ask)?;
+    let (outcome, file) =
+        match crate::persistence::export::activity_original_fit_from(conn, &ask.id)? {
+            Some(file) => ("ready", Some(file)),
+            None => ("noOriginal", None),
+        };
+    to_result(&FfiLinkActivityFit {
+        outcome: outcome.to_string(),
+        file,
+    })
+}
+
 /// One activity's strength session as the JSON file the phone's share writes.
 pub(super) fn export_strength_json(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkActivityAsk = params(ask)?;
@@ -3706,8 +3720,9 @@ pub fn answer_write(
             ranks: false,
         };
     };
-    // The gate has already refused a peer that is not linked; a linked one is
-    // held to the scopes the athlete granted it.
+    // Read under the engine lock, which the gate's own check ran before the
+    // wait for. A device removed or lapsed in that wait holds nothing, and a
+    // failed read is treated the same way.
     let held = crate::persistence::linked_devices::scope_of(
         &engine.db,
         browser,
@@ -3715,9 +3730,7 @@ pub fn answer_write(
     )
     .ok()
     .flatten();
-    if let Some(refusal) =
-        held.and_then(|held| crate::remote::scope::refusal(Some(held), &request.method))
-    {
+    if let Some(refusal) = crate::remote::scope::refusal(held, &request.method) {
         return Answered {
             reply: reply(request.id, Err(refusal)),
             moved: None,

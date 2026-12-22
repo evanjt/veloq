@@ -120,8 +120,18 @@ export const DIRECT_LIMIT_MS = 3_000;
 /** How long Unlink waits for the phone to answer that it dropped this browser before the page forgets anyway. */
 export const UNLINK_WAIT_MS = 5_000;
 
-/** How long a pairing at the kept address waits after a failed dial before it dials again. */
-export const PAIRING_REDIAL_MS = 1_000;
+/**
+ * How long a code on screen leaves the phone to the local network before the
+ * page also waits for it in the relay room. The phone waits less after its
+ * scan before it joins, so a pairing on one network never reaches the relay.
+ */
+export const PAIRING_ROOM_MS = 15_000;
+
+/**
+ * The ports the page dials at the phone's private name: the listener's first
+ * and the two after it, which it takes when another app holds the first.
+ */
+export const NAME_PORTS: readonly number[] = [29_170, 29_171, 29_172];
 
 /** How long a page waiting in the relay room after a failed kept address waits before it dials the address again. */
 export const ADDRESS_REDIAL_MS = 5_000;
@@ -434,17 +444,21 @@ export async function newPairingKey(): Promise<{ dtls: Uint8Array; fingerprint: 
 
 /**
  * The remote description the page sets for a direct link: the phone as an
- * ICE-lite agent at `address` and `port` under `credentials`, sending the
- * first DTLS message. `mid` is the media id of the page's own offer.
+ * ICE-lite agent under `credentials`, sending the first DTLS message, at each
+ * of `candidates` in turn, an address or the phone's private name. `mid` is
+ * the media id of the page's own offer.
  */
 export function directDescription(
   credentials: DirectCredentials,
   phone: string,
-  address: string,
-  port: number,
+  candidates: readonly PhoneAddress[],
   mid: string
 ): string {
-  const family = address.includes(':') ? 'IP6' : 'IP4';
+  const first = candidates[0]?.address ?? '0.0.0.0';
+  // A name is resolved by the browser per candidate, so the connection line names no address.
+  const [family, connection] = first.endsWith('.local')
+    ? ['IP4', '0.0.0.0']
+    : [first.includes(':') ? 'IP6' : 'IP4', first];
   return [
     'v=0',
     'o=- 1 2 IN IP4 127.0.0.1',
@@ -453,7 +467,7 @@ export function directDescription(
     'a=ice-lite',
     `a=group:BUNDLE ${mid}`,
     'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
-    `c=IN ${family} ${address}`,
+    `c=IN ${family} ${connection}`,
     `a=mid:${mid}`,
     `a=ice-ufrag:${credentials.ufrag}`,
     `a=ice-pwd:${credentials.pwd}`,
@@ -461,12 +475,23 @@ export function directDescription(
     'a=setup:active',
     'a=sctp-port:5000',
     'a=max-message-size:262144',
-    ['a=candidate:1 1 udp 2130706431', address, String(port), 'typ host'].join(' '),
+    ...candidates.map(({ address, port }, at) =>
+      [
+        `a=candidate:${at + 1} 1 udp`,
+        String(HOST_PRIORITY - at),
+        address,
+        String(port),
+        'typ host',
+      ].join(' ')
+    ),
     'a=end-of-candidates',
   ]
     .map((line) => `${line}\r\n`)
     .join('');
 }
+
+/** The priority of a direct link's first candidate; each after it is one lower, so they are tried in order. */
+const HOST_PRIORITY = 2_130_706_431;
 
 /** The media id of an offer's data section, `0` when it names none. */
 export function offerMid(sdp: string): string {
@@ -497,6 +522,7 @@ const ASKED_RIGHTS = ['read', 'edit', 'import', 'delete'] as const;
 /**
  * The text the QR code carries. `dtls` is the key of the certificate the phone
  * presents while the page pairs at its listener, given only when it does.
+ * `onlyDirect` tells the phone the page never waits in the room.
  */
 export function invitation({
   room,
@@ -504,6 +530,7 @@ export function invitation({
   fp,
   now,
   dtls,
+  onlyDirect,
   relay,
   stun,
 }: {
@@ -512,6 +539,7 @@ export function invitation({
   fp: string;
   now: number;
   dtls?: Uint8Array;
+  onlyDirect?: boolean;
   /** The relay's rooms as a WebSocket address, when the page uses one of its own. */
   relay?: string;
   /** The STUN server as `host:port`, when the page uses one of its own. */
@@ -526,6 +554,7 @@ export function invitation({
     fp,
     exp: now + INVITATION_TTL_SECS,
     ...(dtls ? { dtls: base64url(dtls) } : {}),
+    ...(dtls && onlyDirect ? { direct: 'only' } : {}),
     ...(relay ? { relay } : {}),
     ...(stun ? { stun } : {}),
   });
@@ -541,10 +570,12 @@ export type Invitation = {
   secret: Uint8Array<ArrayBuffer>;
   exp: number;
   /**
-   * Set when the page pairs at the phone's kept address with no relay: the
+   * Set when the page dials the phone's listener for this pairing: the
    * fingerprint of the certificate the invitation gave the phone to present.
    */
   presented?: string;
+  /** Set when the page never waits in the relay room for this pairing. */
+  onlyDirect?: true;
 };
 
 /** Why the phone said it was leaving, as the engine spells it. */
@@ -667,8 +698,8 @@ export type Effect =
   | { do: 'invite' }
   | { do: 'joinLinked'; phone: string }
   | { do: 'offerDirect' }
-  /** Dial the phone's kept address for the pairing on screen, after `delay`. */
-  | { do: 'offerPairing'; delay: number }
+  /** Dial the phone's listener for the pairing on screen, by its private name and every kept address. */
+  | { do: 'offerPairing' }
   | { do: 'offer' }
   | { do: 'prove' }
   | { do: 'pollStatus' }
@@ -766,56 +797,40 @@ export function step(state: State, event: Event): Step {
         // The new code starts at once, so the reason the last one ended is
         // carried onto it to be read there.
         const inviting: State = { name: 'inviting', invitation: event.invitation, attempt: 0 };
-        const effects: Effect[] = event.invitation.presented
-          ? [{ do: 'offerPairing', delay: 0 }]
-          : [];
+        const { room, presented, onlyDirect } = event.invitation;
+        // A code the phone can be dialled for leaves it to the local network a
+        // while before the room is joined. A page that connects only directly
+        // never joins it. Any other code waits in the room at once.
+        const joins: Effect[] = onlyDirect
+          ? []
+          : [{ do: 'rejoin', room, delay: presented ? PAIRING_ROOM_MS : 0 }];
+        const effects: Effect[] = presented ? [{ do: 'offerPairing' }, ...joins] : joins;
         return to(state.notice ? { ...inviting, notice: state.notice } : inviting, effects);
       }
       return to(state);
 
-    case 'inviting':
-      // A pairing at the kept address has no relay: the phone's listener stays
-      // silent until the code is scanned, so the address is dialled again until
-      // a channel opens or the code expires. Once the room has the phone, the
-      // offer through it is the route, and the address is not dialled again.
-      if (state.invitation.presented) {
+    case 'inviting': {
+      // The phone's listener stays silent until the code is scanned, so it is
+      // dialled again until a channel opens there, the phone joins the room, or
+      // the code expires. A channel opened there leaves the relay room. Once the
+      // room has the phone, the offer through it is the route, and the listener
+      // is not dialled again.
+      const { presented } = state.invitation;
+      if (presented) {
         if (event.type === 'peer') {
           return state.relayed ? to(state) : to({ ...state, relayed: true }, [{ do: 'offer' }]);
         }
-        if (event.type === 'answered' && event.fingerprint) {
-          return to({
-            name: 'proving',
-            invitation: state.invitation,
-            phone: event.fingerprint,
-            relayed: true,
-          });
-        }
-        if (event.type === 'relayClosed' && !state.relayed) {
-          return to(state, [
-            { do: 'rejoin', room: state.invitation.room, delay: retryDelay(state.attempt) },
-          ]);
-        }
-        if (event.type === 'directFailed' || event.type === 'drop') {
-          if (state.relayed) {
-            // The offer through the room failed, which no redial of the address mends.
-            return event.type === 'drop'
-              ? afresh(event.cause === 'unreachable' ? 'unreachable' : undefined)
-              : to(state);
-          }
-          return to({ ...state, attempt: state.attempt + 1 }, [
-            { do: 'offerPairing', delay: PAIRING_REDIAL_MS },
-          ]);
+        if (event.type === 'directFailed') {
+          return state.relayed ? to(state) : to(state, [{ do: 'offerPairing' }]);
         }
         if (event.type === 'open') {
           if (state.relayed) return to(state);
-          return to(
-            { name: 'proving', invitation: state.invitation, phone: state.invitation.presented },
-            [{ do: 'prove' }]
-          );
+          return to({ name: 'proving', invitation: state.invitation, phone: presented }, [
+            { do: 'leaveRelay' },
+            { do: 'prove' },
+          ]);
         }
-        if (event.type === 'expired') return afresh();
-        if (event.type === 'reinvite') return afresh(state.notice);
-        return to(state);
+        if (event.type === 'relayClosed' && state.relayed) return to(state);
       }
       if (event.type === 'reinvite') return afresh(state.notice);
       if (event.type === 'peer') return to(state, [{ do: 'offer' }]);
@@ -828,10 +843,19 @@ export function step(state: State, event: Event): Step {
         ]);
       }
       if (event.type === 'answered' && event.fingerprint) {
-        return to({ name: 'proving', invitation: state.invitation, phone: event.fingerprint });
+        return to({
+          name: 'proving',
+          invitation: state.invitation,
+          phone: event.fingerprint,
+          ...(presented ? { relayed: true as const } : {}),
+        });
       }
-      if (event.type === 'expired' || event.type === 'drop') return afresh();
+      if (event.type === 'drop') {
+        return afresh(event.cause === 'unreachable' ? 'unreachable' : undefined);
+      }
+      if (event.type === 'expired') return afresh();
       return to(state);
+    }
 
     case 'proving':
       if (event.type === 'open') return to(state, [{ do: 'prove' }]);

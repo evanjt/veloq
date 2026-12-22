@@ -497,7 +497,9 @@ table linked_connections
   fk device_id -> linked_devices.id on_update=NO ACTION on_delete=CASCADE
 table linked_devices
   column created_at type=INTEGER notnull=1 default=<none> pk=0
+  column ends_at type=INTEGER notnull=0 default=<none> pk=0
   column fingerprint type=TEXT notnull=1 default=<none> pk=0
+  column grace_until type=INTEGER notnull=0 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
   column kind type=TEXT notnull=1 default='browser' pk=0
   column last_seen_at type=INTEGER notnull=0 default=<none> pk=0
@@ -664,17 +666,21 @@ table remote_writes
   column id type=INTEGER notnull=0 default=<none> pk=1
   column kept type=INTEGER notnull=1 default=0 pk=0
   column method type=TEXT notnull=1 default=<none> pk=0
+  column put_back_at type=INTEGER notnull=0 default=<none> pk=0
   column summary type=TEXT notnull=1 default=<none> pk=0
   column target_id type=TEXT notnull=1 default=<none> pk=0
+  column undo type=TEXT notnull=0 default=<none> pk=0
   index idx_remote_writes_device unique=0 origin=c partial=0 cols=[device_id,id]
   fk device_id -> linked_devices.id on_update=NO ACTION on_delete=CASCADE
 table removed_link_writes
   column at type=INTEGER notnull=1 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
   column method type=TEXT notnull=1 default=<none> pk=0
+  column put_back_at type=INTEGER notnull=0 default=<none> pk=0
   column removed_id type=INTEGER notnull=1 default=<none> pk=0
   column summary type=TEXT notnull=1 default=<none> pk=0
   column target_id type=TEXT notnull=1 default=<none> pk=0
+  column undo type=TEXT notnull=0 default=<none> pk=0
   index idx_removed_link_writes_removed unique=0 origin=c partial=0 cols=[removed_id,id]
   fk removed_id -> removed_links.id on_update=NO ACTION on_delete=CASCADE
 table removed_links
@@ -684,6 +690,10 @@ table removed_links
   column name type=TEXT notnull=1 default=<none> pk=0
   column removed_at type=INTEGER notnull=1 default=<none> pk=0
   column removed_by type=TEXT notnull=1 default=<none> pk=0
+table removed_rides
+  column activity_id type=TEXT notnull=0 default=<none> pk=1
+  column removed_at type=INTEGER notnull=1 default=<none> pk=0
+  index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table retired_ground_lines
   column fingerprint type=INTEGER notnull=1 default=<none> pk=0
   column section_id type=TEXT notnull=1 default=<none> pk=1
@@ -1135,6 +1145,7 @@ table week_plan_lines
   column copied_from_activity_id type=TEXT notnull=0 default=<none> pk=0
   column created_at type=INTEGER notnull=1 default=0 pk=0
   column day type=TEXT notnull=0 default=<none> pk=0
+  column follow type=INTEGER notnull=1 default=0 pk=0
   column id type=TEXT notnull=0 default=<none> pk=1
   column position type=INTEGER notnull=1 default=<none> pk=0
   column recorded_activity_id type=TEXT notnull=0 default=<none> pk=0
@@ -1579,4 +1590,4 @@ trigger shown_names_stamp_sections_ad :: CREATE TRIGGER shown_names_stamp_sectio
 trigger shown_names_stamp_sections_ai :: CREATE TRIGGER shown_names_stamp_sections_ai AFTER INSERT ON sections WHEN NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk') AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named') BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 trigger shown_names_stamp_sections_au :: CREATE TRIGGER shown_names_stamp_sections_au AFTER UPDATE OF name, disabled, polyline_blob ON sections WHEN OLD.name IS NOT NEW.name OR OLD.disabled IS NOT NEW.disabled OR (OLD.polyline_blob IS NOT NEW.polyline_blob AND EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'shown_names_stamp'; END
 view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h.kind AS source_kind, h.account_ref, h.upstream_ref, h.first_seen, h.gone_at, CASE WHEN h.gone_at IS NULL AND ls.enabled AND (h.account_ref = '' OR ls.account_ref = h.account_ref) THEN 1 ELSE 0 END AS connected FROM ride_sources h LEFT JOIN library_sources ls ON ls.kind = h.kind
-user_version 204
+user_version 208

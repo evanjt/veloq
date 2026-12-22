@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useFocusEffect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloqrs';
 import { useTheme } from '@/shared/app';
+import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { navigateTo } from '@/shared/app/navigation';
 import { engineErrorMessage } from '@/shared/native/engineError';
 import {
@@ -37,6 +38,7 @@ import { linkDirectOn, setLinkDirect } from '../lib/deviceLink/linkDirect';
 import { linkedDeviceRoute } from '../lib/deviceLink/linkedDeviceRoute';
 import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
 import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
+import { formatDateTime } from '@/shared/format/format';
 import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { LiveConnections } from './LiveConnections';
@@ -58,6 +60,13 @@ const HOW_KEYS = [
   'remoteLink.howRelay',
   'remoteLink.howAccess',
 ] as const;
+
+/** The words for who removed a computer, by the engine's `removedBy`. */
+const REMOVED_BY_KEYS = {
+  phone: 'remoteLink.removedBy.phone',
+  itself: 'remoteLink.removedBy.itself',
+  lapsed: 'remoteLink.removedBy.lapsed',
+} as const;
 
 /** How often the shown address is read again while the setting is on. */
 const ADDRESS_POLL_MS = 2_000;
@@ -148,6 +157,26 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
   }, [reload, t]);
   const pairing = useDevicePairing(linked, inviteCode);
   useLinkAnnouncement();
+  const [explained, setExplained] = useState(false);
+  const localNetworkRefused = useRemoteLinkStatus((s) => s.directRefused);
+  const startLinking = () => {
+    // iOS asks for local network access once a link is being made, so the
+    // first one is explained before the scanner opens.
+    if (Platform.OS === 'ios' && !explained && browsers.length === 0) {
+      confirmAction({
+        title: t('remoteLink.localNetworkAskTitle'),
+        message: t('remoteLink.localNetworkAsk'),
+        confirmLabel: t('common.allow'),
+        cancelLabel: t('common.cancel'),
+        onConfirm: () => {
+          setExplained(true);
+          void pairing.scan();
+        },
+      });
+      return;
+    }
+    void pairing.scan();
+  };
 
   const reread = useCallback(() => setScreen(readScreen()), []);
   useLinkedDeviceChanges(reread);
@@ -182,6 +211,11 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
 
   const clearOnlyDirect = (device: FfiLinkedDevice) => {
     remote.setLinkOnlyDirect(device.id, false);
+    reload();
+  };
+
+  const clearRemoved = () => {
+    remote.clearRemovedLinks();
     reload();
   };
 
@@ -325,6 +359,43 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
         <EmptyState variant="inline" testID="linked-devices-empty" title={t('remoteLink.empty')} />
       )}
 
+      {screen.removed.length > 0 ? (
+        <View style={styles.actions} testID="linked-devices-removed">
+          <Text style={[styles.name, { color: palette.textPrimary }]}>
+            {t('remoteLink.removedTitle')}
+          </Text>
+          {screen.removed.map((link) => (
+            <View key={link.id} testID={`linked-devices-removed-${link.id}`}>
+              <Text style={[styles.name, { color: palette.textPrimary }]}>{link.name}</Text>
+              <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                {t(
+                  REMOVED_BY_KEYS[link.removedBy as keyof typeof REMOVED_BY_KEYS] ??
+                    REMOVED_BY_KEYS.phone
+                )}
+                , {formatDateTime(Number(link.removedAt) * 1000)}
+              </Text>
+              {link.writes.length === 0 ? (
+                <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                  {t('remoteLink.removedNoChanges')}
+                </Text>
+              ) : (
+                link.writes.map((write) => (
+                  <Text key={write.id} style={[styles.detail, { color: palette.textSecondary }]}>
+                    {write.summary}
+                  </Text>
+                ))
+              )}
+            </View>
+          ))}
+          <Button
+            label={t('remoteLink.removedClear')}
+            onPress={clearRemoved}
+            variant="ghost"
+            testID="linked-devices-removed-clear"
+          />
+        </View>
+      ) : null}
+
       {browsers.length > 0 && outcome !== null && outcome !== 'granted' ? (
         <PermissionNotice
           testID="linked-devices-notifications-off"
@@ -332,6 +403,16 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
           icon="bell-off-outline"
           reason={t('remoteLink.notificationsOff')}
           onAllow={() => void request()}
+        />
+      ) : null}
+
+      {localNetworkRefused ? (
+        <PermissionNotice
+          testID="linked-devices-local-network-off"
+          outcome="blocked"
+          icon="wifi-off"
+          reason={t('remoteLink.localNetworkOff')}
+          onAllow={() => {}}
         />
       ) : null}
 
@@ -348,11 +429,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
               {t(computer ? 'remoteLink.expiredComputer' : 'remoteLink.expired')}
             </Text>
           ) : null}
-          <Button
-            label={t('remoteLink.link')}
-            onPress={() => void pairing.scan()}
-            testID="remote-link-link"
-          />
+          <Button label={t('remoteLink.link')} onPress={startLinking} testID="remote-link-link" />
         </View>
       )}
 

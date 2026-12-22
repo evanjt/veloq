@@ -38,6 +38,11 @@ class VeloqDiscoveryModule : Module() {
     Function("syncNames") { _: List<Map<String, String>> ->
     }
 
+    // Android's refusal shows on the engine's send, which the engine reports.
+    Function("registrationFailed") { ->
+      false
+    }
+
     Function("holdMulticast") { hold: Boolean ->
       holdMulticast(hold)
     }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { act, render, fireEvent, screen, within } from '@testing-library/react-native';
 import { MapControlStack } from '@/features/maps/components/regional/MapControlStack';
 import { mapPalette } from '@/theme';
@@ -128,6 +128,34 @@ describe('mapControlStack', () => {
       await fireEvent.press(mark);
       expect(open).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('map-layers-menu')).toBeNull();
+    });
+
+    it('draws the jobs mark glyph with no clipping ancestor on Android, so its count badge overhangs', async () => {
+      const original = Platform.OS;
+      Platform.OS = 'android';
+      try {
+        await renderStack({
+          jobsMark: {
+            label: 'Jobs running',
+            glyph: <View testID="map-jobs-count" />,
+            open: jest.fn(),
+          },
+        });
+        const clipping: string[] = [];
+        for (let at = screen.getByTestId('map-jobs-count').parent; at; at = at.parent) {
+          if (
+            typeof at.type === 'string' &&
+            StyleSheet.flatten(at.props.style)?.overflow === 'hidden'
+          ) {
+            clipping.push(String(at.props.testID ?? at.type));
+          }
+        }
+        expect(clipping).toEqual([]);
+        const other = screen.getByTestId('map-location');
+        expect(StyleSheet.flatten(other.props.style)?.overflow).toBe('hidden');
+      } finally {
+        Platform.OS = original;
+      }
     });
 
     it('hands the jobs mark box to the anchor publisher, and lets go of it when the column unmounts', async () => {

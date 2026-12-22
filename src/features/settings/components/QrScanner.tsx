@@ -114,7 +114,7 @@ export function QrScanner({
   }
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} testID={`${testID}-open`}>
       <CameraView
         style={StyleSheet.absoluteFill}
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}

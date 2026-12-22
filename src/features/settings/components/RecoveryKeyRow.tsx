@@ -44,7 +44,12 @@ export function RecoveryKeyRow({ status }: { status: RecoveryStatus | null }) {
   const { t } = useTranslation();
 
   const state = status?.saved
-    ? t('backup.recoveryKeySavedOn', { date: formatFullDate(status.savedOn) })
+    ? [
+        t('backup.recoveryKeySavedOn', { date: formatFullDate(status.savedOn) }),
+        ...(status.madeOn
+          ? [t('backup.recoveryKeyMadeOn', { date: formatFullDate(status.madeOn) })]
+          : []),
+      ].join(' · ')
     : t('backup.recoveryKeyNotSaved');
 
   return (

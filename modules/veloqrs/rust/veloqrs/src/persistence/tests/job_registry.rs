@@ -528,6 +528,28 @@ mod controls {
     }
 
     #[test]
+    fn the_original_files_download_waits_for_the_reset_once_its_own_tenth_is_spent() {
+        use crate::net::resume::{DownloadsHold, HoldCause};
+        let reset = chrono::Utc::now() + chrono::Duration::hours(6);
+        let owed = owing(|o| o.originals = 40);
+        let live = LiveJobs {
+            originals_hold: Some(DownloadsHold {
+                until: reset,
+                cause: HoldCause::Budget,
+            }),
+            ..LiveJobs::resting()
+        };
+        let rows = rows_of(&live, &owed, &[]);
+        let row = row_of(&rows, BackgroundJob::OriginalFiles);
+        assert_eq!(row.state, FfiJobState::Waiting);
+        assert_eq!(row.waits_on, FfiJobWait::DailyShare);
+        assert_eq!(
+            row.until_ms,
+            Some(crate::WholeNumber(reset.timestamp_millis()))
+        );
+    }
+
+    #[test]
     fn cancelling_a_running_rebuild_leaves_it_owed_and_waiting_for_the_next_launch() {
         let owed = owing(|o| o.cutover = true);
         let running = LiveJobs {
@@ -1278,6 +1300,7 @@ const THREAD_NAMES: &[(&str, Option<BackgroundJob>)] = &[
     ("veloq-wake-res", None),  // timer thread
     ("veloq-ret-pairs", None), // a map read
     ("veloq-sweep", None),     // the sweep after an activity leaves
+    ("veloq-spools", None),    // launch sweep of spools a killed process left
 ];
 
 fn spawned_thread_names(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {

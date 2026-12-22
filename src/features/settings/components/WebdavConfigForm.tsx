@@ -20,7 +20,11 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 import { NextcloudQrScanner } from './NextcloudQrScanner';
 import { InfoButton } from '@/shared/ui/InfoButton';
 import { webdavTestMessage } from '../lib/autobackup/webdavTestMessage';
-import { isPlainHttp } from '../lib/autobackup/webdavConfig';
+import {
+  isBareWebdavAddress,
+  isPlainHttp,
+  type WebdavUrlProblem,
+} from '../lib/autobackup/webdavConfig';
 import type { NextcloudLogin } from '../lib/autobackup/nextcloudLogin';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 
@@ -110,11 +114,11 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     if (!showQrScanner && Platform.OS !== 'ios') focusUrlIfAsked();
   }, [showQrScanner, focusUrlIfAsked]);
 
-  // A plain http address is allowed, with a warning, because people self-host
-  // WebDAV. An address that is not http or https is refused before it is stored.
-  const urlProblemText = useCallback(
-    (url: string): string | null => {
-      const problem = webdavUrlProblem(url);
+  // The form's words for an address problem. A plain http address is allowed, with a
+  // warning, because people self-host WebDAV. An address that is not http or https is
+  // refused before it is stored.
+  const problemText = useCallback(
+    (problem: WebdavUrlProblem | null): string | null => {
       if (problem === 'not-http') {
         return t('backup.webdavSchemeRequired', 'Use an http:// or https:// address');
       }
@@ -124,6 +128,26 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       return null;
     },
     [t]
+  );
+
+  // A bare address has no scheme yet, so it is probed before it is checked, and is not
+  // refused here.
+  const urlProblemText = useCallback(
+    (url: string): string | null =>
+      isBareWebdavAddress(url) ? null : problemText(webdavUrlProblem(url)),
+    [problemText]
+  );
+
+  // The sentence for a failed test. An address the probe found invalid is named in the
+  // form's words, since the typed text of a bare address has no problem of its own.
+  const failureText = useCallback(
+    (outcome: Exclude<WebdavTestOutcome, { kind: 'ok' }>): string =>
+      webdavTestMessage(
+        outcome,
+        t,
+        outcome.kind === 'urlProblem' ? problemText(outcome.problem) : null
+      ),
+    [t, problemText]
   );
 
   const showRefusal = useCallback((message: string): WebdavCommit => {
@@ -164,41 +188,50 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     [t, onConfigChange, showRefusal]
   );
 
-  // What the screen says about an address that a test reached: an https form
-  // that answered, or a plain http address that is the only one answering.
+  // What the screen says about an address that a test reached. A typed http address
+  // that answers over https is switched; one that only answers over http is named as
+  // unencrypted. A bare address that resolves to http is named the same way, and one
+  // that resolves to https is not a downgrade, so it says nothing.
   const addressNote = useCallback(
     (typed: string, outcome: WebdavTestOutcome): string | null => {
-      if (outcome.kind !== 'ok' || !isPlainHttp(typed)) return null;
+      if (outcome.kind !== 'ok') return null;
+      const onlyHttp = () =>
+        t(
+          'backup.webdavOnlyHttp',
+          'This server only answers over http://. Your backups are encrypted before they leave the phone, but your password is not. Someone on the same network could read it.'
+        );
+      if (isBareWebdavAddress(typed)) return outcome.viaHttps ? null : onlyHttp();
+      if (!isPlainHttp(typed)) return null;
       return outcome.viaHttps
         ? t(
             'backup.webdavSwitchedHttps',
             'Switched to https. Your password is now encrypted on the way.'
           )
-        : t(
-            'backup.webdavOnlyHttp',
-            'This server only answers over http://. Your backups are encrypted before they leave the phone, but your password is not. Someone on the same network could read it.'
-          );
+        : onlyHttp();
     },
     [t]
   );
 
-  // The address an http draft is stored under, found by one probe of the server.
-  // Only an http address is probed, so Done still saves with no network, and a
-  // probe that finds no server keeps the typed address.
+  // The address a draft is stored under, found by one probe of the server. An http
+  // address is probed, so Done still saves it with no network, and a probe that finds
+  // no server keeps the typed address. A bare address has no scheme to store under, so
+  // one that no server answers is refused with the test's own message.
   const settleAddress = useCallback(
     async (
       url: string,
       user: string,
       password: string
-    ): Promise<{ url: string; notice: string | null }> => {
-      if (!isPlainHttp(url)) return { url, notice: null };
+    ): Promise<{ url: string; notice: string | null; refusal: string | null }> => {
+      const bare = isBareWebdavAddress(url);
+      if (!bare && !isPlainHttp(url)) return { url, notice: null, refusal: null };
       const outcome = await testWebdavConnection({ url, username: user, password });
-      return {
-        url: outcome.kind === 'ok' ? outcome.url : url,
-        notice: addressNote(url, outcome),
-      };
+      if (outcome.kind === 'ok') {
+        return { url: outcome.url, notice: addressNote(url, outcome), refusal: null };
+      }
+      if (bare) return { url, notice: null, refusal: failureText(outcome) };
+      return { url, notice: null, refusal: null };
     },
-    [addressNote]
+    [addressNote, failureText]
   );
 
   const draftFields = useCallback(
@@ -240,6 +273,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
         return { kind: 'stored' };
       }
       const settled = await settleAddress(webdavUrl, webdavUser, webdavPass);
+      if (settled.refusal) return showRefusal(settled.refusal);
       if (settled.url !== webdavUrl) setWebdavUrl(settled.url);
       return storeWebdav(settled.url, webdavUser, webdavPass, settled.notice);
     },
@@ -323,11 +357,15 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       setTestingConnection(true);
       void settleAddress(webdavEndpoint, user, password).then(async (settled) => {
         setTestingConnection(false);
+        if (settled.refusal) {
+          showRefusal(settled.refusal);
+          return;
+        }
         setWebdavUrl(settled.url);
         await storeWebdav(settled.url, user, password, settled.notice);
       });
     },
-    [urlProblemText, settleAddress, storeWebdav]
+    [urlProblemText, settleAddress, storeWebdav, showRefusal]
   );
 
   // What stops the draft being tested: a missing field, or an address that is not a server.
@@ -365,17 +403,8 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
       return;
     }
     setConnectionResult('error');
-    setConnectionError(webdavTestMessage(outcome, t, urlProblemText(webdavUrl)));
-  }, [
-    draftProblem,
-    showRefusal,
-    webdavUrl,
-    webdavUser,
-    webdavPass,
-    t,
-    urlProblemText,
-    addressNote,
-  ]);
+    setConnectionError(failureText(outcome));
+  }, [draftProblem, showRefusal, webdavUrl, webdavUser, webdavPass, failureText, addressNote]);
 
   return (
     <>

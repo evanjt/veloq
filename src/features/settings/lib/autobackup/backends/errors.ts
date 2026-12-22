@@ -10,7 +10,8 @@
  * trigger sends again. An address the athlete stored that may not carry the
  * credential, `address`, stays until they change it. A run that could not write
  * the record archive on the phone itself, `device`, is kept under the id
- * `device` until a later run writes one.
+ * `device` until a later run writes one. A pack run the engine holds for rides a carrier lists and
+ * the library lacks, `packs_held`, stays until the athlete restores them or lets them go.
  */
 
 import { errorMessage } from '@/shared/format/errorMessage';
@@ -27,7 +28,8 @@ export type BackupFailureKind =
   | 'icloud_scope'
   | 'unverified'
   | 'address'
-  | 'device';
+  | 'device'
+  | 'packs_held';
 
 const PERMANENT_KINDS: readonly BackupFailureKind[] = [
   'address',
@@ -38,6 +40,7 @@ const PERMANENT_KINDS: readonly BackupFailureKind[] = [
   'folder_unavailable',
   'icloud_unavailable',
   'icloud_scope',
+  'packs_held',
 ];
 
 /** Whether a failure of this kind is still there on the next attempt without the athlete acting. */
@@ -126,7 +129,8 @@ export type BackupFailureMessageKey =
   | 'backup.backupFailedIcloudScope'
   | 'backup.backupFailedUnverified'
   | 'backup.backupFailedAddress'
-  | 'backup.backupFailedDevice';
+  | 'backup.backupFailedDevice'
+  | 'backup.backupFailedPacksHeld';
 
 const MESSAGE_KEYS: Record<BackupFailureKind, BackupFailureMessageKey> = {
   auth: 'backup.backupFailedAuth',
@@ -141,6 +145,7 @@ const MESSAGE_KEYS: Record<BackupFailureKind, BackupFailureMessageKey> = {
   unverified: 'backup.backupFailedUnverified',
   address: 'backup.backupFailedAddress',
   device: 'backup.backupFailedDevice',
+  packs_held: 'backup.backupFailedPacksHeld',
 };
 
 /** Translation key describing a failure in terms of what the user can do about it. */

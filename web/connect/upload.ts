@@ -264,6 +264,8 @@ export type TransferHost = {
   connected: () => boolean;
   /** Counts the links made, so a transfer knows the link it started on has gone. */
   generation: () => number;
+  /** Counts the pairings ended, so a transfer knows the phone it began with is no longer linked. */
+  pairing: () => number;
   client: () => Client | null;
   channel: () => RTCDataChannel | null;
   subscribe: (listener: () => void) => () => void;
@@ -325,6 +327,8 @@ function importEndPhase(job: Methods['import.status']['result']): Upload['phase'
  */
 export async function importArchive(host: ImportHost, file: File): Promise<void> {
   let cancelled = false;
+  /** The pairing the import began under: a phone linked after it ends is never sent this archive. */
+  const paired = host.pairing();
   /** The id `import.begin` answered, once it has. */
   let importId: number | null = null;
   /** Whether the archive was committed, so a retry follows it rather than sending again. */
@@ -359,6 +363,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
   });
   // An update is a new state of the transfer: the phone is away only when the update says so.
   const show = (next: Partial<Upload>) =>
+    host.pairing() === paired &&
     host.setUpload({
       name: file.name,
       size: file.size,
@@ -381,6 +386,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
     }
     for (;;) {
       await whenConnected(host);
+      if (host.pairing() !== paired) return;
       if (cancelled) {
         show({ phase: 'cancelled' });
         return;
@@ -513,6 +519,6 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
       }
     }
   } finally {
-    host.hold(null);
+    if (host.pairing() === paired) host.hold(null);
   }
 }

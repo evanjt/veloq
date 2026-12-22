@@ -22,7 +22,7 @@ claims:
     proof: src/plugins/with-ios-health.js
   - says: The camera scans the QR code of a Nextcloud app password and a link code.
     proof: src/features/settings/components/LinkedDevices.tsx#QrScanner
-  - says: Face ID, Touch ID, a fingerprint or the phone's PIN is asked before the recovery key is shown.
+  - says: Face ID, Touch ID, a fingerprint or the phone's PIN is asked before the recovery key is shown, and to open Veloq when App lock is on.
     proof: src/features/settings/lib/deviceAuthentication.ts
 ---
 
@@ -38,7 +38,9 @@ Veloq runs on {{fact os.iosMin}} and later on iPhone, and on Android {{fact os.a
 | Notifications | Yes | Yes | You turn notifications on |
 | Health | Apple Health, read only | Health Connect, read only | You add it as a source |
 | Local network | Yes | Not asked | A computer on your network finds your phone to link |
-| Face ID, fingerprint or PIN | Face ID or Touch ID, else the passcode | Fingerprint or PIN | You show the recovery key |
+| Face ID, fingerprint or PIN | Face ID or Touch ID, else the passcode | Fingerprint or PIN | You show the recovery key, or open Veloq with App lock on |
+
+A recent iPhone can also require Face ID for any app from its Home Screen. That is the phone's own lock and is separate from Veloq's [App lock](../../../backup-and-privacy/app-lock/).
 
 ## Location
 

@@ -305,6 +305,7 @@ function StrengthPane({
       header: t('connectPage.strength.exercise'),
       sortable: true,
       clip: true,
+      freeText: true,
       cell: (row) => row.name,
     },
     {

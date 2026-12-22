@@ -57,9 +57,9 @@ pub const MAX_BEGIN_BYTES: u64 = (1 << 53) - 1;
 /// How long a spool may go unwritten before [`sweep`] deletes it.
 pub const STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// The free space left untouched after a spool is accounted for, so the
-/// database can still write while an import is in flight.
-pub const FREE_SPACE_MARGIN: u64 = 256 * 1024 * 1024;
+/// The free space an import leaves untouched, owned by the walk that copies
+/// archives to storage so both stop at one line.
+pub use veloq_import::space::FREE_SPACE_MARGIN;
 
 /// What a begin refused for lack of room starts its error with, followed by
 /// the bytes free on the phone's volume, so the page can draw the figure.
@@ -173,35 +173,7 @@ fn extension_of(name: &str) -> Option<&'static str> {
     .find_map(|(extension, suffix)| lower.ends_with(suffix).then_some(extension))
 }
 
-/// The bytes free to this process on the volume holding `root`, `None` where
-/// that cannot be read.
-#[cfg(unix)]
-pub(super) fn free_space(root: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let mut probe = root;
-    while !probe.exists() {
-        probe = probe.parent()?;
-    }
-    let path = std::ffi::CString::new(probe.as_os_str().as_bytes()).ok()?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
-    // SAFETY: `path` is a valid NUL-terminated string and `stat` is a writable
-    // `statvfs` the call fills on success.
-    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    // SAFETY: statvfs returned 0, so the struct is initialised.
-    let stat = unsafe { stat.assume_init() };
-    // The fields are `u64` on 64-bit targets and `u32` on 32-bit ones, so the
-    // conversion is a no-op on some targets and widening on the rest.
-    #[allow(clippy::useless_conversion)]
-    let (blocks, block_bytes) = (u64::from(stat.f_bavail), u64::from(stat.f_frsize));
-    Some(blocks.saturating_mul(block_bytes))
-}
-
-#[cfg(not(unix))]
-fn free_space(_root: &Path) -> Option<u64> {
-    None
-}
+pub(super) use veloq_import::space::free_space;
 
 fn spool_dir(root: &Path) -> PathBuf {
     root.join(IMPORTS)

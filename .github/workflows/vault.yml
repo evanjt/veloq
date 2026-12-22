@@ -11,6 +11,10 @@ on:
     branches: [main, 'ci/**']
   workflow_dispatch:
 
+# These runs read the caches main saved and save none: Test saves them on main, and a refused
+# save is not read back by any step here.
+cache-mode: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # A push to main runs to the end, so every landed sha has its own result.

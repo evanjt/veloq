@@ -30,6 +30,7 @@ import type {
   FfiWeekPlanCommand,
   FfiWeekPlanFill,
   FfiWeekPlanLine,
+  FfiWeekPlanStep,
   FfiWellnessRow,
   FfiWellnessSummary,
   FfiWidgetContext,
@@ -579,6 +580,19 @@ export function weekPlanFill(
 ): FfiWeekPlanFill | undefined {
   if (!host.ready) return undefined;
   return host.timed('weekPlanFill', () => host.engine.fitness().weekPlanFill(week, fromWeek));
+}
+
+/** The steps `text` reads as for `sport`, empty when the line stays text. Writes nothing. */
+export function readWeekPlanSteps(
+  host: DelegateHost,
+  sport: string,
+  text: string
+): FfiWeekPlanStep[] {
+  if (!host.ready) return [];
+  return (
+    host.timed('readWeekPlanSteps', () => host.engine.fitness().readWeekPlanSteps(sport, text)) ??
+    []
+  );
 }
 
 /** A sample library for the widgets: the rows a scratch database is filled with. */

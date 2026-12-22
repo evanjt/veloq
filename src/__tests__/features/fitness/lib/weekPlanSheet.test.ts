@@ -34,6 +34,7 @@ function form(over: Partial<LineForm> = {}): LineForm {
     dayOffset: 1,
     nextWeek: false,
     withLater: false,
+    follow: null,
     ...over,
   };
 }
@@ -59,6 +60,13 @@ describe('lineForm', () => {
 });
 
 describe('saveCommands', () => {
+  it('writes only the switch when it is the one change, and nothing while it is left', () => {
+    const same = form({ text: 'Tempo' });
+    expect(saveCommands(MONDAY, line(), same)).toEqual([]);
+    const [edit] = saveCommands(MONDAY, line(), { ...same, follow: true });
+    expect(edit).toMatchObject({ tag: 'Edit', inner: { draft: { follow: true } } });
+  });
+
   it('adds a line with its text trimmed, on its day', () => {
     const commands = saveCommands(MONDAY, null, form({ text: '  Long run ', sport: 'Run' }));
     expect(commands).toEqual([

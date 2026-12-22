@@ -1133,6 +1133,8 @@ export const engine = {
   weightToKilograms: (entered: number, isMetric: boolean): number =>
     isMetric ? entered : entered / POUNDS_PER_KILOGRAM,
   weightUnitSymbol: (isMetric: boolean): string => (isMetric ? 'kg' : 'lb'),
+  // A boot clock that keeps pace with the phone clock: no step is ever seen unless a test moves it.
+  bootElapsedMs: (): number => Date.now(),
   ...pushCalls,
   // The sync status reader subscribes on the first mount that wants it, so a
   // closed engine still has to hand back an unsubscribe rather than throw.
@@ -1438,6 +1440,7 @@ export const fitness = {
   getActivityIntervals: jest.fn(),
   getPlannedEvents: jest.fn(() => []),
   getWeekPlan: jest.fn(() => []),
+  readWeekPlanSteps: jest.fn(() => []),
   changeWeekPlan: jest.fn(() => ({ before: [], after: [] })),
   weekPlanFill: jest.fn(),
   getWellnessSparklines: jest.fn(),
@@ -1490,7 +1493,9 @@ export const remote = {
     relay: undefined,
     stun: undefined,
     helperServer: true,
+    removed: [],
   })),
+  clearRemovedLinks: jest.fn(),
   linkedRooms: jest.fn(() => []),
   relayForRoom: jest.fn(() => 'wss://auth.veloq.fit/link/'),
   setLinkEndpoints: jest.fn((relay?: string, stun?: string) => ({ relay, stun })),

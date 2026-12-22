@@ -403,7 +403,23 @@
     "unlock": "Desbloquear",
     "prompt": "Desbloquear o Veloq",
     "failed": "Não funcionou. Tente de novo ou use a senha do seu celular.",
-    "turnedOff": "O bloqueio do app está desativado. Este celular não tem mais bloqueio de tela."
+    "turnedOff": "O bloqueio do app está desativado. Este celular não tem mais bloqueio de tela.",
+    "settings": {
+      "title": "Bloqueio do app",
+      "switch": "Pedir para desbloquear o Veloq",
+      "switchHint": "Usa o desbloqueio por rosto ou digital deste celular, ou a senha dele. O Veloq não guarda senha própria.",
+      "noScreenLock": "Defina primeiro uma senha, PIN ou padrão neste celular.",
+      "ask": {
+        "every": "Toda vez que você voltar",
+        "1m": "Depois de 1 minuto fora",
+        "5m": "Depois de 5 minutos fora",
+        "15m": "Depois de 15 minutos fora"
+      },
+      "protects": "Isso impede que alguém com seu celular desbloqueado navegue pelo Veloq. As telas ficam ocultas. Os arquivos do celular não são criptografados.",
+      "recording": "A gravação nunca espera. Você pode iniciar, pausar e salvar uma atividade sem desbloquear. As configurações de sensores e armazenamento continuam esperando.",
+      "surfaces": "Widgets e notificações continuam mostrando o que você escolheu. Computadores e navegadores vinculados ainda podem ler, mas não alteram nada até você desbloquear o Veloq.",
+      "screenshots": "Enquanto estiver ativado, o celular não pode tirar capturas de tela do Veloq."
+    }
   },
   "attribution": {
     "demoData": "O modo demo utiliza trajetos de atividade reais. Utilizados com permissão do autor.",
@@ -446,6 +462,7 @@
     "title": "Backup e restauração",
     "lastBackup": "Último backup: {{date}}",
     "lastBackupNever": "Nunca realizado",
+    "onPhoneOnly": "Somente neste celular",
     "wellnessUnprotected": "Os dias de bem-estar de {{sources}} anteriores a {{date}} não podem ser lidos de novo de lá e não têm backup.",
     "wellnessSourceFiles": "Arquivos importados",
     "pausedForKey": "Os backups estão pausados até você salvar sua chave de recuperação",
@@ -468,6 +485,8 @@
     "statusRides_other": "{{count}} pedaladas",
     "statusResealing": "Criptografando de novo com a nova chave",
     "statusMonthsOwed": "Pedaladas ainda a enviar",
+    "statusDestinationFull": "{{destination}} está cheio. {{done}} de {{total}} meses enviados.",
+    "statusTryAgain": "Tentar de novo",
     "statusMonthsSent": "{{done}} de {{total}} meses enviados",
     "backupNow": "Fazer backup agora",
     "carrierFolderNone": "Nenhuma pasta escolhida",
@@ -596,6 +615,7 @@
     "backupFailedIcloudScope": "Esta pasta está no iCloud Drive, que só aceita nomes, seções e ajustes. Escolha uma pasta em outro lugar ou desative os dados de atividade e o bem-estar.",
     "backupFailedDevice": "O Veloq não conseguiu gravar o backup neste telefone. Verifique se há armazenamento livre e faça o backup novamente.",
     "backupFailedUnverified": "O Veloq gravou o backup, mas não conseguiu lê-lo de volta para verificá-lo. Tentará novamente mais tarde.",
+    "backupFailedPacksHeld": "O Veloq está retendo o backup dos treinos: o backup contém atividades que esta biblioteca não tem. Restaure-as do backup ou deixe-as ir.",
     "backupFailedAddress": "O endereço do servidor WebDAV precisa ser um endereço https:// ou http:// válido. Verifique nas configurações de backup.",
     "lastAttemptFailed": "A última tentativa falhou em {{date}}",
     "exportInfo": "A exportação salva tudo em um .zip que você pode guardar ou compartilhar. Os trajetos que não foram cortados em volta de casa ainda mostram onde você mora. A importação abre o arquivo neste celular ou em outro.",
@@ -905,6 +925,7 @@
       "ridesLost_one": "Não foi possível manter {{count}} atividade lida de um arquivo. Importe o arquivo de novo para recuperá-la.",
       "ridesLost_many": "Não foi possível manter {{count}} de atividades lidas de arquivos. Importe os arquivos de novo para recuperá-las.",
       "ridesLost_other": "Não foi possível manter {{count}} atividades lidas de arquivos. Importe os arquivos de novo para recuperá-las.",
+      "ridesLostBackup": "Um backup feito antes da reconstrução pode trazê-las de volta.",
       "settingsUnread": "Não foi possível ler suas opções de exportação e backup. Confira Deixar a casa de fora e Backup automático em Configurações.",
       "kept": {
         "lead": "Alguns dados não puderam ser lidos, por isso a biblioteca foi reconstruída. Mantido: {{kept}}.",
@@ -3965,7 +3986,7 @@
     "bluetooth": "O Veloq usa o Bluetooth para se conectar a sensores de frequência cardíaca, potência e cadência durante a gravação.",
     "camera": "O Veloq usa a câmera para ler o código QR de uma senha de app do Nextcloud.",
     "microphone": "O Veloq não grava áudio. A câmera só é usada para ler códigos QR.",
-    "faceId": "O Veloq pede o Face ID antes de mostrar a chave de recuperação do seu backup, vincular um dispositivo, dar mais permissões a um dispositivo vinculado ou exportar sua biblioteca sem criptografia.",
+    "faceId": "O Veloq pede o Face ID antes de mostrar a chave de recuperação do seu backup, vincular um dispositivo, dar mais permissões a um dispositivo vinculado ou exportar sua biblioteca sem criptografia. Também pede o Face ID para abrir o Veloq se você ativar o bloqueio do app.",
     "motion": "O Veloq não lê dados de movimento.",
     "localNetwork": "O Veloq permite que um computador ou navegador na mesma rede encontre este celular e se conecte a ele para mostrar suas atividades lá.",
     "healthShare": "O Veloq lê seus treinos do app Saúde, com rotas, frequência cardíaca, potência, cadência, velocidade e distância, e os adiciona à sua biblioteca neste celular. Se você ativar o bem-estar do Apple Saúde, o Veloq também lê a frequência cardíaca em repouso, a VFC, o sono e o peso corporal de cada dia, e os mostra neste celular. Escolha Todos os dados registrados para trazer todo o seu histórico, e não só os últimos 30 dias."
@@ -4218,7 +4239,10 @@
     "wakeBody": "Ele não conseguiu atualizar por um dia.",
     "copyConfirm": "Este navegador guarda uma cópia selada da sua biblioteca nesse computador até ser desvinculado.",
     "onceTitle": "Somente desta vez",
-    "onceDetail": "Vincular este computador para uma única sessão. O vínculo termina alguns minutos depois que a conexão fecha, ou após algumas horas, e nada é guardado."
+    "onceDetail": "Vincular este computador para uma única sessão. O vínculo termina alguns minutos depois que a conexão fecha, ou após algumas horas, e nada é guardado.",
+    "localNetworkAskTitle": "Conectar neste Wi-Fi?",
+    "localNetworkAsk": "Um computador neste Wi-Fi se conecta diretamente a este celular. Em seguida, o iPhone pergunta se o Veloq pode usar a rede local.",
+    "localNetworkOff": "O acesso à rede local está desativado para o Veloq, então os dispositivos vinculados se conectam pelo servidor auxiliar. Ative nos Ajustes."
   },
   "connectPage": {
     "undo": {
@@ -4319,6 +4343,7 @@
     "waiting": {
       "body": "Abra o Veloq no celular e mantenha-o desbloqueado. Esta página se conecta sozinha, na mesma rede Wi-Fi e na maioria das outras redes.",
       "long": "Ainda aguardando. O Veloq precisa estar aberto no celular, não só em segundo plano.",
+      "resting": "Em pausa após uma longa espera pelo celular. Escolha Tentar novamente para conectar.",
       "background": "O Veloq foi para segundo plano no seu celular. Abra-o e esta página continua.",
       "disconnected": "Desconectado no celular. Escolha Tentar novamente para conectar.",
       "switchedOff": "Dispositivos vinculados está desativado no celular. Ative em Ajustes, Dispositivos vinculados.",
@@ -4485,6 +4510,7 @@
       "checking": "Verificando",
       "notMeasured": "Não medido",
       "pathDirect": "Direto, na mesma rede",
+      "pathInternet": "Direto, pela internet",
       "pathStun": "Entre redes, via STUN",
       "pathUnknown": "Ainda não conhecido",
       "trafficLabel": "Bytes por segundo nos últimos três minutos",
@@ -4897,10 +4923,7 @@
         "directOnlyOn": "O servidor auxiliar do Veloq não é usado. Só é possível uma conexão direta com o telefone nesta rede.",
         "ownHostNote": "Esta página é servida de um endereço diferente do site do Veloq. Um navegador guarda seu vínculo por endereço, então esta começa sem vínculo e precisa ser vinculada ao telefone de novo.",
         "inUse": {
-          "none": "Não conectado",
-          "direct": "Conectado diretamente a {{address}}",
-          "directUnknown": "Conectado diretamente",
-          "relay": "Conectado pelo servidor auxiliar"
+          "none": "Não conectado"
         },
         "advanced": "Avançado",
         "kept": "Endereços guardados para este telefone, testados nesta ordem.",

@@ -258,7 +258,8 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
         Some(seal.clone()),
     ))
     .unwrap();
-    crate::runtime::block_on(engine.run_pack_backup(dir.clone(), seal.clone())).unwrap();
+    crate::runtime::block_on(engine.run_pack_backup(dir.clone(), seal.clone(), Vec::new()))
+        .unwrap();
     crate::runtime::block_on(engine.run_wellness_backup(dir.clone(), seal.clone(), true)).unwrap();
     drop(source_dir);
 

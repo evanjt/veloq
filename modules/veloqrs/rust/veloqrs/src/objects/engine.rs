@@ -1039,10 +1039,17 @@ impl VeloqEngine {
     /// of its own and the call resolves when it ends. The caller carries each
     /// staged object and calls only for a library sealed under `seal`. A stopped
     /// run answers `Cancelled`, stages nothing and leaves the state as it was.
+    ///
+    /// `carrier_rides` are the rides the manifests the carriers hold under
+    /// `seal` list. A library that has not sealed under `seal` before cannot
+    /// tell a ride it deleted from one it lost, so a run there that would leave
+    /// one of them out is refused, stages nothing, and leaves the carriers'
+    /// packs as they are.
     async fn run_pack_backup(
         &self,
         staging_dir: String,
         seal: FfiSeal,
+        carrier_rides: Vec<String>,
     ) -> Result<crate::persistence::seal::pack_run::PackRun, VeloqError> {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
         let slot = InFlight::claim(&PACK_BACKUP_IN_FLIGHT, "A pack backup is already running")?;
@@ -1068,6 +1075,7 @@ impl VeloqEngine {
                             None
                         }
                     },
+                    &carrier_rides,
                 );
                 drop(run);
                 drop(slot);

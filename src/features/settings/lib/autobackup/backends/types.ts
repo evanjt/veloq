@@ -72,6 +72,13 @@ export interface BackupBackend {
   settle?(): Promise<void>;
 
   /**
+   * Moves a stored address to a safer form of the same server before the run
+   * sends a credential to it. Returns the move made, so the run can carry what is
+   * keyed on the old address, or null when nothing moved.
+   */
+  upgradeAddress?(): Promise<{ from: string; to: string } | null>;
+
+  /**
    * The failure to show the athlete when `takes` is false for a reason they can
    * change, or null when the carrier is simply not the place for these scopes.
    */

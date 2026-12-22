@@ -32,6 +32,8 @@ export interface LineForm {
   nextWeek: boolean;
   /** A moved line takes the later lines of its sport with it. */
   withLater: boolean;
+  /** The athlete's yes to the steps, or null while the switch is left as the line has it. */
+  follow: boolean | null;
 }
 
 /** The sport an added line starts on. */
@@ -63,6 +65,7 @@ export function lineForm(monday: string, line: FfiWeekPlanLine | null): LineForm
     dayOffset: dayOffsetOf(monday, line?.day),
     nextWeek: false,
     withLater: false,
+    follow: null,
   };
 }
 
@@ -80,6 +83,7 @@ function draftOf(
   const draft: FfiWeekPlanDraft = { week, sport: form.sport, text: form.text.trim() };
   if (form.dayOffset != null) draft.day = shiftDay(week, form.dayOffset);
   if (form.savedWorkoutId != null) draft.savedWorkoutId = form.savedWorkoutId;
+  if (form.follow != null) draft.follow = form.follow;
   if (copiedFromActivityId != null) draft.copiedFromActivityId = copiedFromActivityId;
   return draft;
 }
@@ -115,7 +119,8 @@ export function saveCommands(
     draft.day === line.day &&
     draft.sport === line.sport &&
     draft.text === line.text &&
-    draft.savedWorkoutId === line.savedWorkoutId;
+    draft.savedWorkoutId === line.savedWorkoutId &&
+    draft.follow === undefined;
   const commands: FfiWeekPlanCommand[] = [];
   if (!unchanged) commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft }) as never);
   if (later) {

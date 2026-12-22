@@ -23,6 +23,7 @@ import {
   MAX_PEERS,
   PING_INTERVAL_MS,
   ROOM_TTL_MS,
+  clientAddress,
 } from '../../../oauth-proxy/src/link/room';
 
 const vectors = require('../../../modules/veloqrs/rust/veloqrs/examples/link/vectors.json') as {
@@ -156,6 +157,36 @@ function throwing(): Peer {
     },
   };
 }
+
+type WakeObject = { fetch(request: Request): Promise<Response> };
+
+describe('clientAddress', () => {
+  const keyFor = (cfConnectingIp: string) =>
+    clientAddress(
+      new Request('https://auth.veloq.fit/link/rooms', {
+        headers: { 'CF-Connecting-IP': cfConnectingIp },
+      })
+    );
+
+  it('keys an IPv6 address by its /64, so every address in one block shares a budget', () => {
+    expect(keyFor('2001:db8:1:2::1')).toBe(keyFor('2001:db8:1:2:ffff::9'));
+    expect(keyFor('2001:db8:1:2::1')).toBe(keyFor('2001:DB8:0001:0002:0000:0000:0000:0001'));
+    expect(keyFor('2001:db8:1:3::1')).not.toBe(keyFor('2001:db8:1:2::1'));
+  });
+
+  it('keys an IPv4-mapped IPv6 address as the IPv4 address it carries', () => {
+    expect(keyFor('::ffff:192.0.2.1')).toBe(keyFor('192.0.2.1'));
+    expect(keyFor('::ffff:192.0.2.1')).toBe('192.0.2.1');
+  });
+
+  it('keeps an IPv4 address as it is', () => {
+    expect(keyFor('198.51.100.20')).toBe('198.51.100.20');
+  });
+
+  it('shares one fixed key when the header is missing', () => {
+    expect(clientAddress(new Request('https://auth.veloq.fit/link/rooms'))).toBe('unknown');
+  });
+});
 
 describe('linkRelayWake', () => {
   /**
@@ -356,6 +387,44 @@ describe('linkRelayWake', () => {
         expect(answer.status).toBe(404);
         expect(push.sent).toEqual([]);
         expect(store.state).toBeUndefined();
+      });
+    });
+
+    describe('wake object', () => {
+      it('sends the wake push with the Expo access token as a bearer header', async () => {
+        const { LinkWake } = require('../../../oauth-proxy/src/link/worker') as {
+          LinkWake: new (ctx: unknown, env: unknown) => WakeObject;
+        };
+        const storage = {
+          get: async () => record(),
+          put: async () => undefined,
+          deleteAll: async () => undefined,
+          setAlarm: async () => undefined,
+        };
+        const sent: RequestInit[] = [];
+        const originalFetch = global.fetch;
+        const now = jest.spyOn(Date, 'now').mockReturnValue(NOW_MS);
+        global.fetch = jest.fn(async (_input, init) => {
+          sent.push(init as RequestInit);
+          return new Response(JSON.stringify({ data: { status: 'ok', id: 'ticket-wake' } }));
+        }) as typeof fetch;
+
+        try {
+          const wake = new LinkWake({ storage }, { EXPO_ACCESS_TOKEN: 'expo-access-token-test' });
+          const response = await wake.fetch(
+            new Request(`https://auth.veloq.fit/link/wake/${VECTOR.id}`, {
+              method: 'POST',
+              body: JSON.stringify({ at: VECTOR.at, kind: 'quiet', proof: VECTOR.quietProofHex }),
+            })
+          );
+          expect(response.status).toBe(202);
+        } finally {
+          global.fetch = originalFetch;
+          now.mockRestore();
+        }
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0].headers).toMatchObject({ Authorization: 'Bearer expo-access-token-test' });
       });
     });
 

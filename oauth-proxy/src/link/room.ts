@@ -119,12 +119,59 @@ export async function admitsAddress(limiter: AddressLimiter, address: string): P
 }
 
 /**
- * The client's address as Cloudflare reports it. The header is set on every request and a client
- * cannot choose it; any other address header is the client's own. A request without one shares
- * one fixed key rather than skipping the limit.
+ * The client's address as Cloudflare reports it, reduced to the key its limit counts. The header is
+ * set on every request and a client cannot choose it; any other address header is the client's own.
+ * A request without one shares one fixed key rather than skipping the limit.
  */
 export function clientAddress(request: Request): string {
-  return request.headers.get('CF-Connecting-IP') || 'unknown';
+  const address = request.headers.get('CF-Connecting-IP');
+  return address ? limitKey(address) : 'unknown';
+}
+
+/**
+ * The key a limit counts an address under. One holder usually owns every address in its IPv6 /64,
+ * so an IPv6 address is keyed by that prefix. An IPv4-mapped address is keyed as the IPv4 address
+ * it carries. An IPv4 address is kept as it is, and so is one that does not parse.
+ */
+function limitKey(address: string): string {
+  const groups = address.includes(':') ? expandIpv6(address) : null;
+  if (!groups) return address;
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+  }
+  const prefix = groups
+    .slice(0, 4)
+    .map((group) => group.toString(16))
+    .join(':');
+  return `${prefix}::/64`;
+}
+
+/** The eight 16-bit groups of an IPv6 address, with `::` and an embedded IPv4 tail expanded. */
+function expandIpv6(address: string): number[] | null {
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(address);
+  let text = address;
+  if (dotted) {
+    const octets = dotted.slice(1).map(Number);
+    if (octets.some((octet) => octet > 255)) return null;
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    text = `${address.slice(0, dotted.index)}${high}:${low}`;
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const head = parseGroups(halves[0]);
+  const tail = halves.length === 2 ? parseGroups(halves[1]) : [];
+  if (!head || !tail) return null;
+  const elided = 8 - head.length - tail.length;
+  if (halves.length === 2 ? elided < 1 : elided !== 0) return null;
+  return [...head, ...new Array<number>(halves.length === 2 ? elided : 0).fill(0), ...tail];
+}
+
+function parseGroups(part: string): number[] | null {
+  if (part === '') return [];
+  const groups = part.split(':');
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) return null;
+  return groups.map((group) => parseInt(group, 16));
 }
 
 /**

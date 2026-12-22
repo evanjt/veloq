@@ -81,6 +81,9 @@ pub struct Invitation {
     /// The certificate the phone presents at its direct listener while this
     /// client pairs, when the client named one.
     pub presented: Option<PairingKey>,
+    /// The client connects only at the phone's listener and never waits in the
+    /// room, so the phone does not either. Read only beside `presented`.
+    pub only_direct: bool,
 }
 
 #[derive(Deserialize)]
@@ -95,6 +98,8 @@ struct Scanned {
     relay: Option<String>,
     stun: Option<String>,
     dtls: Option<String>,
+    /// `only` from a client that never meets in the room.
+    direct: Option<String>,
 }
 
 /// The kinds of client an invitation may name.
@@ -154,6 +159,7 @@ impl Invitation {
         if scanned.exp <= now {
             return Err(PairingRefusal::Expired);
         }
+        let only_direct = presented.is_some() && scanned.direct.as_deref() == Some("only");
         Ok(Self {
             room: scanned.room,
             secret,
@@ -164,6 +170,7 @@ impl Invitation {
             relay: endpoints.relay,
             stun: endpoints.stun,
             presented,
+            only_direct,
         })
     }
 }
@@ -184,6 +191,7 @@ impl Invitation {
             relay: None,
             stun: None,
             presented: None,
+            only_direct: false,
         })
     }
 }

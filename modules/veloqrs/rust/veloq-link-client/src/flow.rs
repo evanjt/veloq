@@ -28,8 +28,11 @@ pub struct Settings {
     /// caller has a reason to differ. A direct connection takes the one that
     /// routes to the phone's address instead.
     pub addresses: fn() -> Vec<IpAddr>,
-    /// The server that reports the client's public address, when it resolves.
-    pub stun: Option<Stun>,
+    /// Resolves the STUN server named by [`Endpoints::stun_server`] to the
+    /// address an offer asks. Called only by `meet`, the one path that makes an
+    /// offer through the relay, so a run that connects directly never looks the
+    /// name up: [`resolve_stun`] unless a caller has a reason to differ.
+    pub resolve_stun: fn(&str) -> Option<Stun>,
     /// How long to wait for the phone to join and for a read to answer.
     pub wait: Duration,
     /// What to call this client on the phone's prompt.
@@ -53,7 +56,7 @@ pub struct Settings {
     /// [`lookup_names`] unless a caller has a reason to differ.
     pub lookup: fn(&[String], Duration) -> Vec<SocketAddr>,
     /// The relay and STUN server this client chose, which the invitation carries
-    /// to the phone. The caller points its relay and `stun` at the same ones.
+    /// to the phone. The caller points its relay at the same one.
     pub endpoints: Endpoints,
 }
 
@@ -203,8 +206,8 @@ fn meet(
     phone: Option<&str>,
     wait: Duration,
 ) -> Result<Connection, Error> {
-    let (mut connection, offer) =
-        Connection::offer(identity, &(settings.addresses)(), settings.stun)?;
+    let stun = (settings.resolve_stun)(settings.endpoints.stun_server());
+    let (mut connection, offer) = Connection::offer(identity, &(settings.addresses)(), stun)?;
     let instead = |step: Error| {
         move |error: Error| match error {
             Error::TimedOut => step,
@@ -485,6 +488,12 @@ pub fn browse(wait: Duration) -> Vec<Phone> {
 #[cfg(not(feature = "discover"))]
 pub fn browse(_: Duration) -> Vec<Phone> {
     Vec::new()
+}
+
+/// The STUN server `name` (`host:port`) resolved to an IPv4 address, waiting
+/// at most [`veloq_link::stun::RESOLVE_WAIT`] for the name to resolve.
+pub fn resolve_stun(name: &str) -> Option<Stun> {
+    Stun::resolve_named(name, false)
 }
 
 /// The listener addresses of the phone that answer `names` on the local

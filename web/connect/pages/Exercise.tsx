@@ -103,6 +103,7 @@ function ExercisePane({
       key: 'activity',
       header: t('connectPage.strength.colActivity'),
       clip: true,
+      freeText: true,
       cell: (row) => row.activityName,
     },
     {

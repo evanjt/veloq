@@ -411,7 +411,23 @@
     "unlock": "Unlock",
     "prompt": "Unlock Veloq",
     "failed": "That didn't work. Try again, or use your phone's passcode.",
-    "turnedOff": "App lock is off. This phone no longer has a screen lock."
+    "turnedOff": "App lock is off. This phone no longer has a screen lock.",
+    "settings": {
+      "title": "App lock",
+      "switch": "Ask to unlock Veloq",
+      "switchHint": "Uses this phone's face or fingerprint unlock, or its passcode. Veloq keeps no passcode of its own.",
+      "noScreenLock": "Set a passcode, PIN or pattern on this phone first.",
+      "ask": {
+        "every": "Every time you come back",
+        "1m": "After 1 minute away",
+        "5m": "After 5 minutes away",
+        "15m": "After 15 minutes away"
+      },
+      "protects": "This stops someone holding your unlocked phone from looking through Veloq. It hides the screens. It does not encrypt the files on the phone.",
+      "recording": "Recording never waits for it. You can start, pause and save an activity without unlocking. Sensor and storage settings still wait.",
+      "surfaces": "Widgets and notifications still show what you chose for them. Linked computers and browsers can still read, but can't change anything until you unlock Veloq.",
+      "screenshots": "While this is on, your phone can't take screenshots of Veloq."
+    }
   },
   "attribution": {
     "demoData": "Demo mode uses real activity traces. Used with permission from the author.",
@@ -452,6 +468,7 @@
     "title": "Backup & restore",
     "lastBackup": "Last backup: {{date}}",
     "lastBackupNever": "Never backed up",
+    "onPhoneOnly": "Only on this phone",
     "wellnessUnprotected": "Wellness days from {{sources}} before {{date}} cannot be read again from there and are not backed up.",
     "wellnessSourceFiles": "Imported files",
     "pausedForKey": "Backups are paused until you save your recovery key",
@@ -474,6 +491,8 @@
     "statusRides_other": "{{count}} activities",
     "statusResealing": "Encrypting again with the new key",
     "statusMonthsOwed": "Activities still to send",
+    "statusDestinationFull": "{{destination}} is full. {{done}} of {{total}} months sent.",
+    "statusTryAgain": "Try again",
     "statusMonthsSent": "{{done}} of {{total}} months sent",
     "stoppedForNow": "Stopped for now, the rest goes later",
     "backupNow": "Back up now",
@@ -607,6 +626,7 @@
     "backupFailedIcloudScope": "This folder is in iCloud Drive, which takes names, sections and settings only. Choose a folder elsewhere or turn off activity data and wellness.",
     "backupFailedDevice": "Veloq could not write the backup on this phone. Check that it has free storage, then back up again.",
     "backupFailedUnverified": "Veloq wrote the backup but could not read it back to check it. It will try again later.",
+    "backupFailedPacksHeld": "Veloq is holding back the ride backup: the backup holds activities this library does not. Restore them from the backup, or let them go.",
     "backupFailedAddress": "The WebDAV server address must be a valid https:// or http:// address. Check it in Backup settings.",
     "lastAttemptFailed": "Last attempt failed on {{date}}",
     "exportInfo": "Export saves everything as a .zip you can keep or share. Tracks you have not trimmed around home still show where you live. Import opens it on this phone or another.",
@@ -695,6 +715,7 @@
     "recoveryKeyStartWithout": "Start without it",
     "recoveryKeyStartWithoutNote": "Veloq starts with an empty library. Activities come back from intervals.icu and the other sources you connect. Edits, section names and settings that only this backup held do not. Nothing is deleted, and the backup stays where it is.",
     "recoveryKeyMadeOn": "Key made {{date}}",
+    "recoveryKeyWrittenOn": "Written {{date}}. Look for the recovery key saved on or before that day.",
     "recoveryKeyCannotReset": "Veloq cannot reset or recover this key. While you have this phone, you can always make a new one. If you lose both this phone and this key, nobody can open the backup, including us.",
     "autoBackupScopeRides": "Backs up your activities, section names, edits and settings, each day after sync.",
     "autoBackupScopeMetadataLeaves_one": "Backs up your section names, edits and settings, each day after sync. {{count}} activity that no connected source returns is left out. Turn on activity data under Destinations to include it.",
@@ -708,7 +729,16 @@
     "restoreSiblingsHint": "Activities and wellness are kept in separate files beside this backup. To get them back, restore from the backup folder or server under History on the backup screen.",
     "recoveryKeyStays": "Your recovery key stays the same.",
     "recoveryKeyNew": "This phone has a new recovery key, not yet saved. Save it on the backup screen.",
-    "recoveryKeyNewOlder": "This phone has a new recovery key, not yet saved, because the backup you restored is not the newest at its destination. Save it on the backup screen."
+    "recoveryKeyNewOlder": "This phone has a new recovery key, not yet saved, because the backup you restored is not the newest at its destination. Save it on the backup screen.",
+    "retiredHold_one": "{{count}} activity at {{destination}} is still held under your old key",
+    "retiredHold_other": "{{count}} activities at {{destination}} are still held under your old key",
+    "retiredHoldUnreadable": "The old key's activities at {{destination}} could not be checked",
+    "retiredGetBack": "Get them back",
+    "retiredDeleteAnyway": "Delete anyway",
+    "retiredDeleteAnywayTitle": "Delete the old backup?",
+    "retiredDeleteAnywayMessage": "This deletes the old key's backup at {{destination}}, including any activity the new backup does not hold.",
+    "retiredHoldFailed": "The old backup could not be read",
+    "recoveryKeyRetiredDestinations": "An old key's backup is still kept at {{destinations}}."
   },
   "backupDestinations": {
     "device": "this device",
@@ -910,6 +940,7 @@
       "keptNothing": "Some data could not be read, so the library was rebuilt. None of it could be kept.",
       "ridesLost_one": "{{count}} activity read from a file could not be kept. Import its file again to bring it back.",
       "ridesLost_other": "{{count}} activities read from files could not be kept. Import their files again to bring them back.",
+      "ridesLostBackup": "A backup made before the rebuild can bring them back.",
       "settingsUnread": "Your export and backup choices could not be read. Check Leave home out and Automatic backup in Settings.",
       "kept": {
         "lead": "Some data could not be read, so the library was rebuilt. Kept: {{kept}}.",
@@ -4183,7 +4214,7 @@
     "bluetooth": "Veloq uses Bluetooth to connect to heart rate, power, and cadence sensors during recording.",
     "camera": "Veloq uses the camera to scan the QR code of a Nextcloud app password.",
     "microphone": "Veloq does not record sound. The camera is used only to scan QR codes.",
-    "faceId": "Veloq asks for Face ID before it shows your backup's recovery key, links a device, gives a linked device more rights or exports your library unencrypted.",
+    "faceId": "Veloq asks for Face ID before it shows your backup's recovery key, links a computer or browser, gives a linked device more rights or exports your library unencrypted. It also asks for Face ID to open Veloq if you turn on App lock.",
     "motion": "Veloq does not read motion data.",
     "localNetwork": "Veloq lets a computer or browser on the same network find this phone and connect to it, to show your activities there.",
     "healthShare": "Veloq reads your workouts from Apple Health, with their routes, heart rate, power, cadence, speed and distance, and adds them to your library on this phone. If you turn on wellness from Apple Health, it also reads your resting heart rate, heart rate variability, sleep and body weight for each day, and shows them on this phone. Choose All Recorded Data to bring in your full history rather than only the last 30 days."
@@ -4373,6 +4404,14 @@
     "disconnectDevice": "Disconnect all from {{name}}",
     "sheetTitle": "Linked devices",
     "noChanges": "No changes yet",
+    "removedTitle": "Removed",
+    "removedClear": "Clear removed",
+    "removedBy": {
+      "phone": "Removed on this phone",
+      "itself": "Removed by the computer",
+      "lapsed": "Lapsed from disuse"
+    },
+    "removedNoChanges": "Made no changes",
     "putBack": "Put back",
     "putBackStatus": "Put back",
     "putBackDone": "Change put back",
@@ -4420,8 +4459,6 @@
     "noConnections": "No connections yet",
     "thisNetwork": "This network",
     "internet": "Internet",
-    "routeDirect": "Direct on this network",
-    "routeRelay": "Through the relay",
     "changesTitle": "Changes",
     "kindTool": "Computer tool",
     "clientOn": "{{browser}} on {{os}}",
@@ -4444,6 +4481,9 @@
     "notifyAskTitle": "Allow notifications?",
     "notifyAsk": "A linked device can ask this phone to show a notification when it has not been able to update for a day.",
     "notificationsOff": "Notifications are off, so a linked device cannot ask this phone to open Veloq.",
+    "localNetworkAskTitle": "Connect on this Wi-Fi?",
+    "localNetworkAsk": "A computer on this Wi-Fi connects straight to this phone. Your iPhone asks next whether Veloq may use the local network.",
+    "localNetworkOff": "Local network access is off for Veloq, so linked devices connect through the helper server. Turn it on in Settings.",
     "copyConfirm": "This browser keeps a sealed copy of your library on that computer until it is unlinked.",
     "onceTitle": "Just this once",
     "onceDetail": "Link this computer for one sitting only. It ends a few minutes after the connection closes, or after a few hours, and keeps nothing."
@@ -4560,6 +4600,7 @@
     "waiting": {
       "body": "Open Veloq on your phone and keep it unlocked. This page connects on its own, on the same Wi-Fi and on most other networks.",
       "long": "Still waiting. Veloq has to be open on the phone, not just in the background.",
+      "resting": "Paused after a long wait for the phone. Choose Try again to connect.",
       "background": "Veloq went to the background on your phone. Open it and this page carries on.",
       "disconnected": "Disconnected on the phone. Choose Try again to connect.",
       "switchedOff": "Linked devices is switched off on the phone. Turn it on under Settings, Linked devices.",
@@ -4835,7 +4876,8 @@
       "roundTrip": "Round trip",
       "checking": "Checking",
       "notMeasured": "Not measured",
-      "pathDirect": "Direct, on the same network",
+      "pathDirect": "Direct on this network",
+      "pathInternet": "Direct over the internet",
       "pathStun": "Across networks, through STUN",
       "pathUnknown": "Not known yet",
       "trafficLabel": "Bytes per second over the last three minutes",
@@ -5375,10 +5417,7 @@
         "directOnlyOn": "Veloq's helper server is not used. Only a direct connection to the phone on this network is possible.",
         "ownHostNote": "This page is served from a different address than the Veloq site. A browser keeps its link per address, so this one starts unlinked and has to link to the phone again.",
         "inUse": {
-          "none": "Not connected",
-          "direct": "Connected directly to {{address}}",
-          "directUnknown": "Connected directly",
-          "relay": "Connected through the relay"
+          "none": "Not connected"
         },
         "advanced": "Advanced",
         "kept": "Addresses kept for this phone, tried in this order.",
@@ -8474,6 +8513,8 @@
     "nextWeek": "Next week",
     "withLater": "This and everything after",
     "remove": "Remove",
+    "followSteps": "Follow these steps",
+    "stepRest": "Rest",
     "addHelp": "This list is kept on this phone and in its backup. It is not sent to a Garmin watch.",
     "fillAdd": "Add",
     "fillFrom": "Lines from {{from}} to {{to}}",

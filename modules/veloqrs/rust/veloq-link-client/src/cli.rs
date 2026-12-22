@@ -7,7 +7,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use veloq_link::client::{Connection, Error, Hello, offered_addresses};
 use veloq_link::endpoints::Endpoints;
-use veloq_link::stun::Stun;
 use veloq_link::window::wall_seconds;
 
 use crate::flow::{Settings, browse, pair, reconnect_kept};
@@ -135,7 +134,7 @@ pub fn open() -> Result<(Connection, Hello), String> {
     .map_err(|e| e.to_string())?;
     let settings = Settings {
         addresses: offered_addresses,
-        stun: Stun::resolve_named(endpoints.stun_server(), false),
+        resolve_stun: crate::flow::resolve_stun,
         wait: Duration::from_secs(20),
         name: format!(
             "{} on {}",

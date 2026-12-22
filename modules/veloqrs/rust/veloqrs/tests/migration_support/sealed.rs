@@ -283,6 +283,7 @@ pub fn write_release_folder(work: &Path, dest: &Path) -> ReleaseFolder {
         &sealing,
         &mut Stream::new(stream_of(0xa5, 96)),
         &|| None,
+        &[],
     )
     .expect("the pack run");
     assert_eq!(run.months, 1, "the seeded ride fills one month");

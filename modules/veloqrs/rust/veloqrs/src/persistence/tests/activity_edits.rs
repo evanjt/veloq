@@ -407,6 +407,7 @@ fn a_full_restore_keeps_what_the_source_last_said_for_an_edited_ride() {
         &sealing,
         &mut Counter(40),
         &|| None,
+        &[],
     )
     .unwrap();
     let manifest = std::fs::read(sealed.path().join(manifest_name(&sealing.key_id))).unwrap();

@@ -20,6 +20,7 @@ interface VeloqDiscoveryModule {
   advertise(type: string, name: string, port: number, txt: Record<string, string>): void;
   stop(): void;
   holdMulticast(hold: boolean): void;
+  registrationFailed(): boolean;
 }
 
 /**
@@ -42,6 +43,18 @@ export const serviceAnnouncer = {
    */
   syncNames(names: AnnouncedName[]): void {
     requireOptionalNativeModule<VeloqDiscoveryModule>('VeloqDiscovery')?.syncNames(names);
+  },
+  /**
+   * Whether the system reported an error for the announcement made last. On
+   * iOS that is how a refused local network permission shows, so it is read
+   * without telling its causes apart. Android reports none here.
+   */
+  registrationFailed(): boolean {
+    return (
+      requireOptionalNativeModule<VeloqDiscoveryModule>(
+        'VeloqDiscovery'
+      )?.registrationFailed?.() === true
+    );
   },
   /**
    * Hold or let go of the Wi-Fi multicast lock, without which Android may drop

@@ -346,7 +346,7 @@ mod engine {
     use crate::persistence::linked_devices;
     use crate::remote::service::{
         certificate, direct_address, direct_announcement, direct_listen_on, direct_names,
-        disconnect, now, set_in_front,
+        direct_refused, disconnect, now, set_in_front,
     };
     use serde_json::{Value, json};
     use veloq_link::request::hello_params;
@@ -536,8 +536,13 @@ mod engine {
         let client = Identity::generate().unwrap();
         let (phone, ids) = library(&dir, &[&client]);
         assert_eq!(direct_names(), Vec::new(), "no names while closed");
+        assert!(!direct_refused(), "nothing is refused while closed");
 
         let address = direct_listen_on(true, loopback).expect("the listener opens");
+        assert!(
+            !direct_refused(),
+            "a listener nothing was refused is not refused"
+        );
         let mut expected: Vec<_> =
             veloq_link::pairing::link_hosts(&SECRET, &client.fingerprint(), &phone, utc_day(now()))
                 .into_iter()
@@ -568,12 +573,57 @@ mod engine {
         let address = direct_listen_on(true, loopback).expect("the listener opens");
         let announced = direct_announcement().expect("an open listener is announced");
 
-        assert_eq!(
-            announced,
-            veloq_link::discovery::announcement(&phone, address.port())
+        assert_eq!(announced.port, address.port());
+        let found = read_back(&announced, address);
+        assert!(
+            found.is(&phone),
+            "a client holding the fingerprint finds the phone"
         );
         direct_listen_on(false, loopback);
         assert_eq!(direct_announcement(), None, "closing ends the announcement");
+    }
+
+    #[test]
+    fn each_opening_of_the_listener_announces_a_fresh_salt() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, _) = library(&dir, &[&client]);
+
+        direct_listen_on(true, loopback).expect("the listener opens");
+        let first = direct_announcement().expect("an open listener is announced");
+        assert_eq!(
+            direct_announcement(),
+            Some(first.clone()),
+            "one opening announces the same salt each time"
+        );
+        direct_listen_on(false, loopback);
+
+        let reopened = direct_listen_on(true, loopback).expect("the listener reopens");
+        let second = direct_announcement().expect("an open listener is announced");
+        assert_ne!(first.txt, second.txt, "a reopened listener shares no tag");
+        assert_ne!(first.name, second.name, "nor a name");
+        assert!(read_back(&second, reopened).is(&phone));
+        direct_listen_on(false, loopback);
+    }
+
+    /// The phone a client reads from `announced` when it browses at `address`.
+    fn read_back(
+        announced: &veloq_link::discovery::Announcement,
+        address: SocketAddr,
+    ) -> veloq_link::discovery::Phone {
+        veloq_link::discovery::phone_from(
+            |key| {
+                announced
+                    .txt
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, value)| value.clone())
+            },
+            [address.ip()],
+            address.port(),
+        )
+        .expect("the announcement reads as a phone")
     }
 
     /// Open the listener, connect a client, run `close`, and expect the client

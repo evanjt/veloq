@@ -34,6 +34,7 @@ npx wrangler login
 npx wrangler secret put INTERVALS_CLIENT_ID       # OAuth client ID
 npx wrangler secret put INTERVALS_CLIENT_SECRET   # OAuth client secret
 npx wrangler secret put WEBHOOK_SECRET            # shared secret from the intervals.icu webhook config
+npx wrangler secret put EXPO_ACCESS_TOKEN         # Expo access token with push rights only
 npm run deploy
 ```
 
@@ -129,6 +130,7 @@ and an Expo error code passes only when it is plain letters. A guard
 | `push_refused` | `stage` (`ticket` or `receipt`), `path`, Expo's `code`, `platform`, `legacy` |
 | `push_failed` | `path`, `status` or `name` |
 | `receipt_check_failed` | `status` or `name` |
+| `expo_token_missing` | none: a send or receipt read went to Expo with no `EXPO_ACCESS_TOKEN` set |
 | `upstream_failed` | `upstream` (`intervals_token` or `kv`), `status` or `name` |
 | `webhook_refused` | `code`: `bad_secret` or `misconfigured` |
 | `oauth_refused` | `code`: `missing_state`, `unknown_state` or `verifier_mismatch` |

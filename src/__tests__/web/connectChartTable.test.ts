@@ -31,6 +31,16 @@ describe('chartCsv', () => {
     ]);
     expect(chartCsv(table)).toBe('Day,Load (TSS)\r\nd0,"1,234"\r\nd1,\r\n');
   });
+
+  it('writes a label that a spreadsheet would run as a formula as text, and leaves a signed figure a figure', () => {
+    const table = chartTable(['Session', 'Delta (W)'], [0, 1], (i) => [
+      i === 0 ? '=HYPERLINK("https://example.test/")' : '-x',
+      '-5',
+    ]);
+    expect(chartCsv(table)).toBe(
+      'Session,Delta (W)\r\n"\'=HYPERLINK(""https://example.test/"")",-5\r\n\'-x,-5\r\n'
+    );
+  });
 });
 
 describe('chartFileName', () => {

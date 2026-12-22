@@ -50,6 +50,7 @@ function ColumnButton({
   active = false,
   disabled = false,
   expanded,
+  overhang = false,
   onPress,
   accessibilityLabel,
   children,
@@ -58,6 +59,7 @@ function ColumnButton({
   active?: boolean;
   disabled?: boolean;
   expanded?: boolean;
+  overhang?: boolean;
   onPress: () => void;
   accessibilityLabel: string;
   children: React.ReactNode;
@@ -68,6 +70,7 @@ function ColumnButton({
       selected={active}
       onPress={onPress}
       disabled={disabled}
+      overhang={overhang}
       accessibilityLabel={accessibilityLabel}
       {...(expanded === undefined ? {} : { accessibilityState: { expanded } })}
     >
@@ -349,6 +352,7 @@ export function MapControlStack({
                 >
                   <ColumnButton
                     testID="map-jobs"
+                    overhang
                     onPress={closing(jobsMark.open)}
                     accessibilityLabel={jobsMark.label}
                   >

@@ -1247,6 +1247,7 @@ impl PersistentEngine {
                             text: owned("text").unwrap_or_default(),
                             saved_workout_id: owned("saved_workout_id"),
                             copied_from_activity_id: owned("copied_from_activity_id"),
+                            follow: Some(integer(&row.values, "follow").unwrap_or(0) != 0),
                         },
                         recorded_activity_id: string(&row.values, "recorded_activity_id"),
                         created_at: integer(&row.values, "created_at").unwrap_or(0),

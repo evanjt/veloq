@@ -390,7 +390,23 @@
     "unlock": "Entsperre",
     "prompt": "Veloq entsperre",
     "failed": "Das het nöd klappt. Probier's nomal oder nimm de Code vo dim Handy.",
-    "turnedOff": "D App-Sperri isch us. Das Handy het kei Bildschirmsperri meh."
+    "turnedOff": "D App-Sperri isch us. Das Handy het kei Bildschirmsperri meh.",
+    "settings": {
+      "title": "App-Sperri",
+      "switch": "Zum Entsperre vo Veloq uffordere",
+      "switchHint": "Bruucht s'Gsicht- oder Fingerabdruck-Entsperre vo dim Handy oder de Code. Veloq speichered kei eigete Code.",
+      "noScreenLock": "Stell zersch en Code, PIN oder es Muster uf dim Handy y.",
+      "ask": {
+        "every": "Jedes Mal, wenn du zruggchunsch",
+        "1m": "Nach 1 Minute weg",
+        "5m": "Nach 5 Minute weg",
+        "15m": "Nach 15 Minute weg"
+      },
+      "protects": "Das haltet öpper, wo dis entsperrte Handy i de Hand het, devo ab, dur Veloq z'blättere. D Bildschirm sind verdeckt. D Dateie uf em Handy werded nöd verschlüsslet.",
+      "recording": "D Ufzeichnig wartet nie. Du chasch e Aktivität ohni Entsperre starte, pausiere und speichere. D Sensor- und Speicher-Istellige wartet witerhin.",
+      "surfaces": "Widgets und Benachrichtigige zeiged witerhin, was du dafür gwählt hesch. Verbundeni Computer und Browser chönd witerhin läse, aber nüt ändere, bis du Veloq entsperrsch.",
+      "screenshots": "Solang das ischaltet isch, cha s Handy kei Screenshots vo Veloq mache."
+    }
   },
   "attribution": {
     "demoData": "Demo bruucht echti Aktivitätsspure. Mit Erlaubnis vom Autor bruucht.",
@@ -432,6 +448,7 @@
     "title": "Sicherung & Wiederherstellen",
     "lastBackup": "Letschts Backup: {{date}}",
     "lastBackupNever": "No nie gsicheret",
+    "onPhoneOnly": "Nur auf diesem Telefon",
     "wellnessUnprotected": "Wellnesstäg us {{sources}} vor em {{date}} chönd det nöd nomal gläse wärde und sind nöd gsicheret.",
     "wellnessSourceFiles": "Importierti Dateie",
     "pausedForKey": "Backups sind pausiert, bis du deinen Wiederherstellungsschlüssel speicherst",
@@ -454,6 +471,8 @@
     "statusRides_other": "{{count}} Fahrte",
     "statusResealing": "Wird mit em neue Schlüssel neu verschlüsslet",
     "statusMonthsOwed": "Fahrte, wo no gschickt wärde",
+    "statusDestinationFull": "{{destination}} isch voll. {{done}} vo {{total}} Monet gschickt.",
+    "statusTryAgain": "Nomal probiere",
     "statusMonthsSent": "{{done}} vo {{total}} Mönet gschickt",
     "backupNow": "Jetzt sichere",
     "carrierFolderNone": "Kein Ordner gewählt",
@@ -581,6 +600,7 @@
     "backupFailedIcloudScope": "Dieser Ordner liegt in iCloud Drive, das nur Namen, Abschnitte und Einstellungen aufnimmt. Wähle einen Ordner an anderer Stelle oder schalte Aktivitätsdaten und Wellness aus.",
     "backupFailedDevice": "Veloq het s Backup nöd uf däm Telefon chönne schriibe. Lueg, öb gnueg Spicherplatz frei isch, und sicher denn nomal.",
     "backupFailedUnverified": "Veloq hät s Backup gschribe, aber nöd zum Prüefe zruggläse chöne. Es probierts spöter nomol.",
+    "backupFailedPacksHeld": "Veloq hält die Fahrten-Sicherung zurück: Die Sicherung enthält Aktivitäten, die diese Bibliothek nicht hat. Stelle sie aus der Sicherung wieder her oder lass sie los.",
     "lastAttemptFailed": "Letschte Versuech am {{date}} hät nöd klappet",
     "scanNextcloudQr": "Nextcloud App-Passwort scanne",
     "nextcloudQrHint": "Nextcloud → Iistellige → Sicherheit → Nöis App-Passwort → QR-Code scanne",
@@ -877,6 +897,7 @@
       "keptNothing": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Nichts davon konnte behalten werden.",
       "ridesLost_one": "{{count}} aus einer Datei gelesene Aktivität konnte nicht behalten werden. Importiere die Datei erneut, um sie zurückzuholen.",
       "ridesLost_other": "{{count}} aus Dateien gelesene Aktivitäten konnten nicht behalten werden. Importiere die Dateien erneut, um sie zurückzuholen.",
+      "ridesLostBackup": "Eine Sicherung von vor dem Neuaufbau kann sie zurückbringen.",
       "settingsUnread": "Deine Export- und Sicherungseinstellungen konnten nicht gelesen werden. Prüfe unter Einstellungen Zuhause auslassen und Automatische Sicherung.",
       "kept": {
         "lead": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Behalten: {{kept}}.",
@@ -3410,7 +3431,7 @@
     "bluetooth": "Veloq bruucht Bluetooth zum sich während de Ufzeichnig mit Herzfrequenz-, Leistigs- und Trittfrequenzsensore verbinde.",
     "camera": "Veloq bruucht d Kamera zum de QR-Code vomene Nextcloud-App-Passwort scanne.",
     "microphone": "Veloq nimmt kei Ton uf. D Kamera wird nur zum QR-Codes scanne bruucht.",
-    "faceId": "Veloq frogt nach Face ID, bevor's de Wiederherstelligsschlüssel vo dim Backup aazeigt, es Gerät verbindet, emne verbundene Gerät meh Rächt git oder dini Bibliothek unverschlüsslet exportiert.",
+    "faceId": "Veloq frogt nach Face ID, bevor's de Wiederherstelligsschlüssel vo dim Backup aazeigt, es Gerät verbindet, emne verbundene Gerät meh Rächt git oder dini Bibliothek unverschlüsslet exportiert. Es frogt au nach Face ID zum Veloq öffne, wenn du d App-Sperri ischaltisch.",
     "motion": "Veloq liist kei Bewegigsdate.",
     "localNetwork": "Veloq lat en Computer oder Browser im gliiche Netzwerk das Telefon finde und sich dermit verbinde, zum det dini Aktivitäte aazeige.",
     "healthShare": "Veloq liest dini Trainings us Apple Health mit Route, Herzfrequenz, Leistig, Trittfrequenz, Gschwindigkeit und Distanz und füegt sie dinere Bibliothek uf däm Telefon dezue. Wänn du Wellness us Apple Health aschaltest, liest Veloq au Ruhepuls, HRV, Schlaf und Körpergewicht für jede Tag und zeigt sie uf däm Telefon. Wähl «Alle erfassten Daten», zum dini ganzi Gschicht z übernäh und nöd nur di letschte 30 Täg."
@@ -3636,7 +3657,10 @@
     "wakeBody": "Er het sit eme Tag nöd chöne aktualisiert werde.",
     "copyConfirm": "Dieser Browser behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird.",
     "onceTitle": "Nur dieses Mal",
-    "onceDetail": "Diesen Computer nur für eine Sitzung verbinden. Die Verbindung endet wenige Minuten nach dem Schliessen oder nach einigen Stunden, und nichts wird gespeichert."
+    "onceDetail": "Diesen Computer nur für eine Sitzung verbinden. Die Verbindung endet wenige Minuten nach dem Schliessen oder nach einigen Stunden, und nichts wird gespeichert.",
+    "localNetworkAskTitle": "Im gliiche WLAN verbinde?",
+    "localNetworkAsk": "En Computer im gliiche WLAN verbindet sich diräkt mit dem Telefon. Dis iPhone fragt als Nächschts, öb Veloq s lokale Netzwerk dörf bruuche.",
+    "localNetworkOff": "De Zuegriff uf s lokale Netzwerk isch für Veloq us, drum verbinde sich verknüpfti Gerät über de Hilfsserver. Schalt en i de Iistellige ii."
   },
   "connectPage": {
     "undo": {
@@ -3737,6 +3761,7 @@
     "waiting": {
       "body": "Öffne Veloq uf dim Handy und lass es entsperrt. Die Siite verbindet sich vo sälber, im gliiche WLAN und i de meischte andere Netzwerk.",
       "long": "Immer no am Warte. Veloq muess uf em Handy offe sii, nöd nume im Hindergrund.",
+      "resting": "Pousiert nach langem Warte uf s Handy. Drück Nomal probiere, zum verbinde.",
       "background": "Veloq isch uf dim Handy is Hindergrund gwächslet. Öffne es, dänn gaht es uf dere Siite wiiter.",
       "disconnected": "Uf em Handy trennt. Wähl Nomal probiere, zum verbinde.",
       "switchedOff": "Verchnüpfti Grät isch uf em Handy usgschaltet. Schalt es under Istellige, Verchnüpfti Grät ii.",
@@ -3909,6 +3934,7 @@
       "checking": "Wird prüeft",
       "notMeasured": "Nöd gmässe",
       "pathDirect": "Diräkt, im gliiche Netzwerk",
+      "pathInternet": "Diräkt, übers Internet",
       "pathStun": "Über Netzwerk wäg, per STUN",
       "pathUnknown": "No nöd bekannt",
       "trafficLabel": "Bytes pro Sekunde i de letschte drü Minute",
@@ -4285,10 +4311,7 @@
         "directOnlyOn": "Dr Hilfsserver vo Veloq wird nid bruucht. Nume e direkti Verbindig zum Telefon im gliche Netzwärk isch möglich.",
         "ownHostNote": "Die Siite wird vo ere andere Adrässe als d Veloq-Website uusgliferet. Ä Browser speicheret sini Verchnüpfig pro Adrässe, drum fangt die ohni Verchnüpfig a und muess nomal mit em Telefon verchnüpft wärde.",
         "inUse": {
-          "none": "Nicht verbunden",
-          "direct": "Direkt verbunden mit {{address}}",
-          "directUnknown": "Direkt verbunden",
-          "relay": "Über den Hilfsserver verbunden"
+          "none": "Nicht verbunden"
         },
         "advanced": "Erweitert",
         "kept": "Für dieses Telefon gespeicherte Adressen, in dieser Reihenfolge probiert.",

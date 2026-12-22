@@ -51,4 +51,5 @@ swift-rs = { version = "1.0.9", features = ["build"] }
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 str0m = { workspace = true, features = ["rust-crypto"], optional = true }
 hmac = "0.13"
+aes-gcm = { workspace = true }
 sha2 = "0.11"

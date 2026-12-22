@@ -224,8 +224,9 @@ async function renewByReleaseKey(
  * a release key renews a verified row on the key alone (`renewByReleaseKey`).
  */
 export async function handleDeviceRegister(request: Request, env: Env): Promise<Response> {
-  // Spent before the credential is forwarded to intervals.icu, so no address
-  // can make the proxy send lookups at any volume.
+  // Spent before the credential is forwarded to intervals.icu. Each address block
+  // (an IPv6 /64, or an IPv4 address) has its own budget, so a caller holding
+  // several blocks has one budget per block.
   if (!(await limited(env.REGISTER_LIMIT, request))) {
     return deviceRateLimited();
   }

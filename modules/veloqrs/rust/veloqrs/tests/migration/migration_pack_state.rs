@@ -47,8 +47,14 @@ fn an_upgraded_library_is_sealed_month_by_month_and_keeps_every_ride() {
 
     let staging = TempDir::new().expect("staging");
     let sealing = Sealing::new(b"upgrade", &mut OsRandom).expect("sealing");
-    let run = run_pack_backup_at(path.to_str().unwrap(), staging.path(), &sealing, &|| None)
-        .expect("the run");
+    let run = run_pack_backup_at(
+        path.to_str().unwrap(),
+        staging.path(),
+        &sealing,
+        &|| None,
+        &[],
+    )
+    .expect("the run");
     assert_eq!(i64::from(run.rides), bodies);
 
     let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("open engine again");

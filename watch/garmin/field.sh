@@ -30,6 +30,18 @@ if [ ! -f "$KEY" ]; then
     exit 1
 fi
 
+# Every bitmap a drawables file names must be tracked, or a fresh clone cannot build the field.
+for drawables in "$APP"/resources*/drawables.xml; do
+    [ -f "$drawables" ] || continue
+    for file in $(sed -n 's/.*<bitmap [^>]*filename="\([^"]*\)".*/\1/p' "$drawables"); do
+        path="$(dirname "$drawables")/$file"
+        if ! git -C "$HERE" ls-files --error-unmatch "$path" > /dev/null 2>&1; then
+            echo "Error: $path is not tracked by git; a fresh clone cannot build the field."
+            exit 1
+        fi
+    done
+done
+
 products() {
     sed -n 's/.*<iq:product id="\([^"]*\)".*/\1/p' "$APP/manifest.xml"
 }

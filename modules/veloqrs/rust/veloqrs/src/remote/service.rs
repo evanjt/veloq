@@ -23,6 +23,31 @@ use veloq_link::endpoints::Endpoints;
 /// The connections being served, each under the fingerprint it presented.
 static PEERS: Mutex<Vec<(Option<String>, Peer)>> = Mutex::new(Vec::new());
 
+/// The fingerprints an answer is being built for, from before its disk and
+/// network work until the answer is kept. A second offer under one of them is
+/// refused before that work starts.
+static SETTING_UP: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Holds one fingerprint in [`SETTING_UP`] until it is dropped.
+struct SetupGuard(String);
+
+impl SetupGuard {
+    fn begin(fingerprint: &str) -> Result<Self, Refusal> {
+        let mut setting = SETTING_UP.lock_recover();
+        if setting.iter().any(|held| held == fingerprint) {
+            return Err(Refusal::Busy);
+        }
+        setting.push(fingerprint.to_owned());
+        Ok(Self(fingerprint.to_owned()))
+    }
+}
+
+impl Drop for SetupGuard {
+    fn drop(&mut self) {
+        SETTING_UP.lock_recover().retain(|held| held != &self.0);
+    }
+}
+
 /// One connection that is up.
 struct Up {
     live: LiveConnection,
@@ -47,6 +72,11 @@ static IN_FRONT: AtomicBool = AtomicBool::new(false);
 /// The direct listeners while they are open, one on each of the phone's usable
 /// addresses, the one that routes to the internet first.
 static DIRECT: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
+
+/// The salt the direct listeners announce, drawn when they open from nothing
+/// and kept until they close, so each opening announces a tag no earlier one
+/// shares.
+static ANNOUNCE_SALT: Mutex<Option<[u8; veloq_link::discovery::SALT_BYTES]>> = Mutex::new(None);
 
 /// Held for the whole of a [`direct_listen`] call, so two calls do not open
 /// two sets of listeners. [`disconnect`] and [`set_in_front`] never take it.
@@ -639,7 +669,8 @@ fn pairing_answer(presented: &str, local: &str, request: &serde_json::Value) -> 
     .to_string()
 }
 
-/// An opened pairing: where the client waits and what its invitation says it is.
+/// An opened pairing: where the client waits, what its invitation says it is
+/// and how it reaches the phone.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiPairingRoom")]
@@ -647,6 +678,11 @@ pub struct PairingRoom {
     pub room: String,
     /// `browser` or `computer`.
     pub kind: String,
+    /// The invitation gave the phone a certificate to present at its listener,
+    /// so the client dials the listener before it waits in the room.
+    pub direct: bool,
+    /// The client never waits in the room, so the phone does not either.
+    pub only_direct: bool,
 }
 
 /// Open a pairing from a scanned QR code, replacing any open one. Returns the
@@ -665,6 +701,8 @@ pub fn begin_pairing(qr: &str) -> Result<PairingRoom, PairingRefusal> {
     let opened = PairingRoom {
         room: invitation.room.clone(),
         kind: invitation.kind.clone(),
+        direct: invitation.presented.is_some(),
+        only_direct: invitation.only_direct,
     };
     *PAIRING.lock_recover() = Some(Pairing::new(invitation));
     ANNOUNCE_PAIRING.store(true, Ordering::Release);
@@ -1136,6 +1174,7 @@ pub(crate) fn accept_offer_with<G: Gate>(
         .ok()
         .and_then(|value| value.get("sdp")?.as_str().map(peer::offered_fingerprint))
         .flatten();
+    let _setup = fingerprint.as_deref().map(SetupGuard::begin).transpose()?;
     let (cert, addresses, stun) = prepare()?;
     let (answer, served) = peer::accept(offer, cert, &addresses, gate, stun)?;
     let replaced: Vec<Peer> = {
@@ -1445,11 +1484,19 @@ pub fn direct_listen_on(
     for listener in gone {
         listener.close_silently();
     }
-    let missing: Vec<IpAddr> = wanted
+    let mut missing: Vec<IpAddr> = wanted
         .iter()
         .filter(|ip| !kept.iter().any(|at| at.ip() == **ip))
         .copied()
         .collect();
+    if kept.is_empty() {
+        // A listener that opens from nothing draws the salt its announcement
+        // carries. Without one, nothing opens.
+        match announce_salt() {
+            Some(salt) => *ANNOUNCE_SALT.lock_recover() = Some(salt),
+            None => missing.clear(),
+        }
+    }
     if !missing.is_empty()
         && let Ok(cert) = certificate()
     {
@@ -1469,6 +1516,14 @@ pub fn direct_listen_on(
         return None;
     }
     first
+}
+
+/// A fresh salt for an opening of the direct listeners, or None when the system
+/// will not draw one.
+fn announce_salt() -> Option<[u8; veloq_link::discovery::SALT_BYTES]> {
+    let mut salt = [0; veloq_link::discovery::SALT_BYTES];
+    getrandom::fill(&mut salt).ok()?;
+    Some(salt)
 }
 
 /// Open a listener on each of `missing` that can be bound, on the port
@@ -1537,15 +1592,24 @@ pub fn direct_address() -> Option<SocketAddr> {
     DIRECT.lock_recover().first().map(Listener::address)
 }
 
+/// Whether the system refused a send from an open direct listener, which is
+/// what a denied local network permission looks like where the platform says so.
+pub fn direct_refused() -> bool {
+    DIRECT.lock_recover().iter().any(Listener::refused)
+}
+
 /// What the phone announces on the local network while the direct listener is
-/// open: the listener's port and the phone's fingerprint tag, nothing else.
-/// None while it is closed, so nothing is announced that no listener answers.
+/// open: the listener's port, the salt drawn when it opened and the phone's
+/// fingerprint tag under that salt, nothing else. None while it is closed, so
+/// nothing is announced that no listener answers.
 pub fn direct_announcement() -> Option<veloq_link::discovery::Announcement> {
     let port = direct_address()?.port();
     let cert = certificate().ok()?;
+    let salt = (*ANNOUNCE_SALT.lock_recover())?;
     Some(veloq_link::discovery::announcement(
         &pairing::fingerprint_of(&cert.certificate),
         port,
+        &salt,
     ))
 }
 

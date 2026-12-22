@@ -382,7 +382,7 @@ fn unkept_ride(engine: &mut PersistentEngine) -> String {
 /// Seal the library's rides into `dir`, as a backup run stages them.
 fn seal_packs(engine: &PersistentEngine, dir: &std::path::Path) -> Sealing {
     let sealing = cheap_sealing(b"1234");
-    run_pack_backup(&engine.db, dir, &sealing, &mut Counter(40), &|| None).unwrap();
+    run_pack_backup(&engine.db, dir, &sealing, &mut Counter(40), &|| None, &[]).unwrap();
     sealing
 }
 
@@ -691,6 +691,7 @@ fn a_month_holding_a_damaged_original_is_not_sealed_again() {
         &sealing,
         &mut Counter(80),
         &|| None,
+        &[],
     )
     .unwrap();
 

@@ -96,7 +96,8 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
 
     /**
      * One check: the key and the kept token go to the engine, a new token is kept, and each owed
-     * entry is posted and then confirmed, so a post the process does not live to make stays owed.
+     * entry is posted and then confirmed only when the platform accepted the post, so a post that
+     * was refused, or that the process does not live to make, stays owed.
      */
     private fun check(app: Context, key: String, deadlineMs: Long): GarminCheckDecision.Answer? {
       PushBridge.holdGarminKey(key)
@@ -106,11 +107,11 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
         return null
       }
       answer.token?.let { GarminTokenStore.write(app, key, it) }
-      for (owed in answer.owed) {
-        ActivityNotificationPoster.post(app, owed.key, null, owed.title, owed.body)
-        PushBridge.confirmPulledRide(owed.key, owed.title, owed.body)
-      }
-      Log.i(TAG, "background Garmin check: ${answer.outcome}, ${answer.owed.size} posted")
+      val posted = GarminCheckDecision.postOwed(
+        answer.owed,
+        post = { owed -> ActivityNotificationPoster.post(app, owed.key, null, owed.title, owed.body) },
+        confirm = { owed -> PushBridge.confirmPulledRide(owed.key, owed.title, owed.body) })
+      Log.i(TAG, "background Garmin check: ${answer.outcome}, $posted posted")
       return answer
     }
 

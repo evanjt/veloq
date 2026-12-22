@@ -10,6 +10,7 @@ let ticker: ReturnType<typeof setInterval> | null = null;
 let tickedAt = Date.now();
 
 function advance(): void {
+  useRecordingStore.getState().observeClock();
   tickedAt = Date.now();
   listeners.forEach((notify) => notify());
 }

@@ -135,6 +135,45 @@ fn the_originals_pass_starts_at_any_size_and_only_the_stop_holds_it() {
 }
 
 #[test]
+fn a_batch_refused_by_the_governor_names_when_it_may_resume() {
+    let now = chrono::Utc::now();
+    let early = now + chrono::Duration::hours(2);
+    let late = now + chrono::Duration::hours(5);
+    let results = vec![
+        ("a".to_string(), Fetched::NoFile),
+        (
+            "b".to_string(),
+            Fetched::Failed(NetError::Deferred { until: early }),
+        ),
+        (
+            "c".to_string(),
+            Fetched::Failed(NetError::Deferred { until: late }),
+        ),
+    ];
+    let refusal = refusal_in(&results).expect("a deferral is a refusal");
+    assert_eq!(refusal.deferred_until, Some(late));
+    assert!(!refusal.rate_limited);
+
+    let limited = vec![("a".to_string(), Fetched::Failed(NetError::RateLimited))];
+    let refusal = refusal_in(&limited).unwrap();
+    assert_eq!(refusal.deferred_until, None);
+    assert!(refusal.rate_limited);
+
+    assert!(refusal_in(&[("a".to_string(), Fetched::NoFile)]).is_none());
+}
+
+#[test]
+fn a_spent_tenth_starts_no_pass_but_still_settles_what_needs_no_request() {
+    let later = Some(chrono::Utc::now() + chrono::Duration::hours(3));
+    assert_eq!(start_of(true, false, later), Start::No);
+    assert_eq!(start_of(true, true, later), Start::SettleOnly);
+    assert_eq!(start_of(false, true, later), Start::SettleOnly);
+    assert_eq!(start_of(true, false, None), Start::Pass);
+    assert_eq!(start_of(false, true, None), Start::Pass);
+    assert_eq!(start_of(false, false, None), Start::No);
+}
+
+#[test]
 fn the_climb_files_are_asked_for_at_any_size_but_never_past_the_stop() {
     assert!(climbs_may_start(3, SeriesPermission::Granted));
     assert!(climbs_may_start(10_000, SeriesPermission::Granted));

@@ -43,8 +43,9 @@ fn a_pack_run_resolves_with_the_staged_objects_and_a_second_stages_the_manifest_
     let engine = VeloqEngine;
     let dir = staging.path().to_string_lossy().into_owned();
 
-    let first = crate::runtime::block_on(engine.run_pack_backup(dir.clone(), seal.clone()))
-        .expect("the first run");
+    let first =
+        crate::runtime::block_on(engine.run_pack_backup(dir.clone(), seal.clone(), Vec::new()))
+            .expect("the first run");
 
     assert_eq!((first.months, first.rides), (2, 2));
     assert_eq!(first.staged.len(), 3);
@@ -61,7 +62,8 @@ fn a_pack_run_resolves_with_the_staged_objects_and_a_second_stages_the_manifest_
             .mark_pack_carried(pack.name.clone(), vec!["folder".to_string()], Vec::new())
             .expect("the carried mark");
     }
-    let second = crate::runtime::block_on(engine.run_pack_backup(dir, seal)).expect("the second");
+    let second = crate::runtime::block_on(engine.run_pack_backup(dir, seal, Vec::new()))
+        .expect("the second");
     let names: Vec<&str> = second.staged.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, [first.staged[2].name.as_str()]);
     assert!(second.removed.is_empty());

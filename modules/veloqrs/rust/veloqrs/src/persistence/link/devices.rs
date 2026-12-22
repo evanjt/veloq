@@ -657,7 +657,9 @@ pub fn remove_by(conn: &Connection, id: &str, by: RemovedBy, now: i64) -> SqlRes
 }
 
 /// One computer that is no longer linked, with what it changed.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiRemovedLink")]
 pub struct RemovedLink {
     pub id: String,
     pub name: String,
@@ -1207,6 +1209,9 @@ pub struct LinkedDevicesScreen {
     /// Whether the phone waits in relay rooms at all. Off, every room is left
     /// out and a linked browser reaches the phone only on the same network.
     pub helper_server: bool,
+    /// Computers no longer linked, newest first, each with what it changed.
+    /// Kept for a limited time unless cleared.
+    pub removed: Vec<RemovedLink>,
 }
 
 /// The linked-devices screen: each browser with its recent changes,
@@ -1247,6 +1252,7 @@ pub fn screen(
         relay: endpoints.relay,
         stun: endpoints.stun,
         helper_server: crate::persistence::link_endpoints::helper_server(conn)?,
+        removed: removed_links(conn)?,
     })
 }
 
@@ -1745,6 +1751,34 @@ mod tests {
             let removed = removed_links(&engine.db).unwrap();
             assert_eq!(removed[0].removed_by, "itself");
             assert_eq!(removed[0].writes[0].summary, "Removed a label");
+        }
+
+        #[test]
+        fn the_screen_lists_a_removed_computer_with_its_change_until_cleared() {
+            let engine = PersistentEngine::in_memory().expect("engine");
+            linked_with_secret(&engine, "Kite", A, PAIRED);
+            record_write(
+                &engine.db,
+                A,
+                "labels.remove",
+                "l1",
+                "Removed a label",
+                PAIRED + 1,
+            )
+            .unwrap();
+            let id = id_of(&engine.db, A).unwrap().unwrap();
+            remove_by(&engine.db, &id, RemovedBy::Phone, PAIRED + 2).unwrap();
+            let shown = super::super::screen(&engine.db, &[], PAIRED + 3, 5, 5).unwrap();
+            assert_eq!(shown.removed.len(), 1);
+            assert_eq!(shown.removed[0].name, "Kite");
+            assert_eq!(shown.removed[0].writes[0].summary, "Removed a label");
+            clear_removed(&engine.db).unwrap();
+            assert!(
+                super::super::screen(&engine.db, &[], PAIRED + 3, 5, 5)
+                    .unwrap()
+                    .removed
+                    .is_empty()
+            );
         }
 
         #[test]

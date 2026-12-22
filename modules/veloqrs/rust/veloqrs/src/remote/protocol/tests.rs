@@ -702,15 +702,36 @@ fn the_calls_that_change_what_the_phone_holds_leave_a_line() {
 }
 
 #[test]
-fn a_write_from_an_unlinked_peer_is_logged_nowhere() {
+fn a_write_from_an_unlinked_peer_is_refused_and_logged_nowhere() {
     let mut engine = engine_with_a_section();
-    let reply = answer_write(
-        &mut engine,
-        "sha-256 FF:FF",
-        &rename_request(1, "s_a", "Col"),
+    let got: Value = serde_json::from_str(
+        &answer_write(
+            &mut engine,
+            "sha-256 FF:FF",
+            &rename_request(1, "s_a", "Col"),
+        )
+        .reply,
     )
-    .reply;
-    assert!(reply.contains("result"));
+    .expect("a JSON reply");
+    assert_eq!(got["id"], 1);
+    assert_eq!(got["error"], crate::remote::scope::NOT_LINKED);
+    assert_eq!(name_of(&engine, "s_a").as_deref(), Some("Climb 1"));
+    assert_eq!(writes_logged(&engine), 0);
+}
+
+#[test]
+fn a_write_from_a_lapsed_link_is_refused_and_logged_nowhere() {
+    let mut engine = engine_with_a_section();
+    engine
+        .db
+        .execute(
+            "UPDATE linked_devices SET ends_at = 1, grace_until = 1 WHERE fingerprint = ?1",
+            [BROWSER],
+        )
+        .expect("lapse the link");
+    let got = written(&mut engine, &rename_request(1, "s_a", "Col"));
+    assert_eq!(got["error"], crate::remote::scope::NOT_LINKED);
+    assert_eq!(name_of(&engine, "s_a").as_deref(), Some("Climb 1"));
     assert_eq!(writes_logged(&engine), 0);
 }
 
@@ -936,6 +957,7 @@ fn sample_params(method: &str) -> &'static str {
         | "geo.activityOverlay"
         | "export.activityGpx"
         | "export.activityFit"
+        | "export.activityOriginalFit"
         | "export.strengthJson"
         | "export.strengthCsv" => r#"{"id":"i1"}"#,
         "export.estimate" => r#"{"form":"decrypted"}"#,
@@ -1967,6 +1989,14 @@ fn engine_with_a_route_and_a_section() -> PersistentEngine {
             .expect("activity");
     }
     engine.set_activity_metrics(metrics).expect("metrics");
+    crate::persistence::linked_devices::add(
+        &engine.db,
+        "Laptop",
+        BROWSER,
+        None,
+        crate::remote::service::now(),
+    )
+    .expect("link the browser");
     engine
         .db
         .execute(
@@ -2283,14 +2313,6 @@ fn a_saved_workout_downloads_in_each_form_and_an_unknown_one_is_refused() {
 /// second named route, and one route attempt under the first route.
 fn engine_for_edits() -> PersistentEngine {
     let engine = engine_with_a_route_and_a_section();
-    crate::persistence::linked_devices::add(
-        &engine.db,
-        "Laptop",
-        BROWSER,
-        None,
-        crate::remote::service::now(),
-    )
-    .expect("link the browser");
     engine
         .db
         .execute(
@@ -4470,8 +4492,6 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = engine_with_every_domain();
     let cut = create_a_section(&mut engine, 5, 30);
-    crate::persistence::linked_devices::add(&engine.db, "Laptop", BROWSER, None, 1_700_000_000)
-        .expect("link the browser that reads");
     let reader = Caller {
         browser: BROWSER,
         ..Caller::default()

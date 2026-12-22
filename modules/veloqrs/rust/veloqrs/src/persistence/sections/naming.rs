@@ -17,6 +17,8 @@ mod section_number_tests;
 pub enum SectionNameError {
     /// Another section already shows the name.
     Taken(String),
+    /// No section in the catalogue has this id, so there is no row to name.
+    NotFound(String),
     Failed(String),
 }
 
@@ -30,6 +32,7 @@ impl std::fmt::Display for SectionNameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Taken(name) => write!(f, "Another section is already named {name}"),
+            Self::NotFound(id) => write!(f, "No section {id} to name"),
             Self::Failed(msg) => f.write_str(msg),
         }
     }
@@ -53,7 +56,9 @@ impl PersistentEngine {
     /// name and no retry can save it.
     /// A name another section already shows is refused, and so is a
     /// name for an auto section whose line cannot be read, since the intent it
-    /// would write has no ground to resolve onto. A refusal changes nothing.
+    /// would write has no ground to resolve onto. A name for a section the
+    /// catalogue does not hold is refused as not found, since a detection or
+    /// regroup may have just retired its id. A refusal changes nothing.
     ///
     /// Naming an auto section also pins it at its current line, in the same
     /// transaction, so detection leaves what the athlete named whole. A
@@ -121,7 +126,10 @@ impl PersistentEngine {
             .optional()
             .map_err(|e| e.to_string())?;
         let Some((section_type, is_user_defined)) = row else {
-            return Ok(());
+            return match name {
+                Some(_) => Err(SectionNameError::NotFound(section_id.to_string())),
+                None => Ok(()),
+            };
         };
         let name = match name.and_then(|n| label_number(n, &get_section_word()).map(|v| (n, v))) {
             Some((n, typed)) => {

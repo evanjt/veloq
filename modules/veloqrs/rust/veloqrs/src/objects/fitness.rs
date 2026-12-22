@@ -145,6 +145,16 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// The steps `text` reads as for `sport`, as a saved line with those words
+    /// would answer them, empty when the line stays text. Writes nothing.
+    fn read_week_plan_steps(
+        &self,
+        sport: String,
+        text: String,
+    ) -> Result<Vec<crate::persistence::week_plan::WeekPlanStep>, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::read_text_steps(conn, &sport, &text))
+    }
+
     /// What filling the week holding `week` from the week holding `from_week`
     /// would add, both any day of their week. Writes nothing.
     fn week_plan_fill(

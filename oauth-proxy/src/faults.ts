@@ -23,6 +23,7 @@ export type Fault =
     }
   | { kind: 'push_failed'; path: PushPath; status?: number; name?: string }
   | { kind: 'receipt_check_failed'; status?: number; name?: string }
+  | { kind: 'expo_token_missing' }
   | {
       kind: 'upstream_failed';
       upstream: 'intervals_token' | 'kv' | 'rate_limit';
@@ -69,6 +70,8 @@ function record(fault: Fault): Record<string, unknown> {
         status: count(fault.status),
         name: fault.name && field(fault.name, NAME),
       };
+    case 'expo_token_missing':
+      return { kind: fault.kind };
     case 'receipt_check_failed':
       return {
         kind: fault.kind,

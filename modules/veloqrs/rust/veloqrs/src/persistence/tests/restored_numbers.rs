@@ -11,7 +11,7 @@ use tracematch::GpsPoint;
 use crate::RouteGroup;
 use crate::persistence::PersistentEngine;
 use crate::persistence::record_backup::collect_record_payload;
-use crate::persistence::sections::numbers::unnamed_label;
+use crate::persistence::sections::numbers::{unnamed_label, unnamed_labels};
 
 fn line(offset: f64) -> Vec<GpsPoint> {
     road(0, 30, offset)
@@ -454,6 +454,36 @@ fn a_later_pass_never_moves_a_number_an_earlier_pass_restored() {
         second,
         "a third pass moves nothing"
     );
+}
+
+/// Scenario: a crafted record carries a section that left its list with the
+/// number `u32::MAX`. Two sections with no name of their own are then detected
+/// on this library.
+///
+/// Expected behaviour: the departed number is not placed, the two sections take
+/// the next numbers, and both show a label.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_departed_number_past_the_bound_is_not_placed_and_labels_still_read() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut restored = PersistentEngine::in_memory().unwrap();
+    let mut entry = number_entry(
+        "section_numbers",
+        "section_id",
+        "old-departed",
+        u32::MAX,
+        serde_json::Value::Null,
+    );
+    entry["values"][super::super::record_backup::DEPARTED] = serde_json::json!(1);
+    restore_entries(&mut restored, vec![entry]);
+
+    add_section(&restored, "new-a", 0.0);
+    add_section(&restored, "new-b", 0.05);
+
+    assert_eq!(section_numbers(&restored)["new-b"], 2);
+    let labels = unnamed_labels(&restored.db);
+    assert!(labels.contains_key("new-a"), "{labels:?}");
+    assert!(labels.contains_key("new-b"), "{labels:?}");
 }
 
 /// The number row of a section the backed-up library listed, which carries the

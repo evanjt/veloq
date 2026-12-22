@@ -33,6 +33,7 @@
     { "key": "__detection_enabled", "reason": "the detection default, rewritten at launch" },
     { "key": "__activity_body_fields", "reason": "the names of the activity fields the app asks for, not values" },
     { "key": "__notification_templates", "reason": "the notification wording for the phone's locale" },
+    { "key": "__widget_context", "reason": "the words, date names and palette the app writes for the widget at launch, rewritten by the app after the wipe" },
     { "key": "__library_id", "reason": "the random id of the emptied library file" },
     { "key": "veloq-device-unit-system", "reason": "a device choice of units, not the athlete's" },
     { "key": "veloq-resolved-unit-system", "reason": "a device choice of units, not the athlete's" },

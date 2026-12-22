@@ -1551,7 +1551,8 @@ pub(crate) fn settle_day(conn: &Connection, now: i64) -> SqlResult<bool> {
 
 mod daily;
 pub(crate) use daily::{
-    body_with_local_eftp, critical_speed_of_trailing_days, highest_eftp_of_year,
+    EFTP_FIT_STATE_KEY, PACE_FIT_STATE_PREFIX, body_with_local_eftp,
+    critical_speed_of_trailing_days, highest_eftp_of_year,
 };
 use daily::{rebuild_daily_eftp, rebuild_pace_history};
 

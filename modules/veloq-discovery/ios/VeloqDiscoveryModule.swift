@@ -14,6 +14,10 @@ public final class VeloqDiscoveryModule: Module {
   /// address record, and the record held for each name and address.
   private var connection: DNSServiceRef?
   private var records: [String: DNSRecordRef] = [:]
+  /// Whether the system reported an error for the announcement made last. A
+  /// refused local network permission arrives this way, and the cause is not
+  /// read from the number.
+  private var failed = false
 
   public func definition() -> ModuleDefinition {
     Name("VeloqDiscovery")
@@ -35,6 +39,12 @@ public final class VeloqDiscoveryModule: Module {
 
     // The system's responder answers for the app on iOS, which holds no
     // multicast socket and so needs no lock.
+    Function("registrationFailed") { () -> Bool in
+      self.lock.lock()
+      defer { self.lock.unlock() }
+      return self.failed
+    }
+
     Function("holdMulticast") { (hold: Bool) in _ = hold }
 
     OnDestroy {
@@ -58,11 +68,16 @@ public final class VeloqDiscoveryModule: Module {
     lock.lock()
     defer { lock.unlock() }
     release()
+    failed = false
     var made: DNSServiceRef?
     let error = DNSServiceRegister(
       &made, 0, 0, name, type, nil, nil, port.bigEndian,
-      TXTRecordGetLength(&record), TXTRecordGetBytesPtr(&record), nil, nil)
-    guard error == DNSServiceErrorType(kDNSServiceErr_NoError), let made else { return }
+      TXTRecordGetLength(&record), TXTRecordGetBytesPtr(&record), Self.announced,
+      Unmanaged.passUnretained(self).toOpaque())
+    guard error == DNSServiceErrorType(kDNSServiceErr_NoError), let made else {
+      failed = true
+      return
+    }
     DNSServiceSetDispatchQueue(made, DispatchQueue.main)
     service = made
   }
@@ -123,6 +138,15 @@ public final class VeloqDiscoveryModule: Module {
         records[key] = record
       }
     }
+  }
+
+  /// The system's answer to the announcement. Any error marks it failed.
+  private static let announced: DNSServiceRegisterReply = { _, _, error, _, _, _, context in
+    guard error != DNSServiceErrorType(kDNSServiceErr_NoError), let context else { return }
+    let module = Unmanaged<VeloqDiscoveryModule>.fromOpaque(context).takeUnretainedValue()
+    module.lock.lock()
+    module.failed = true
+    module.lock.unlock()
   }
 
   /// The reply to a registration. It reads nothing yet: a `kDNSServiceErr_PolicyDenied`

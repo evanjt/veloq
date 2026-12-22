@@ -5,7 +5,8 @@ import type { TFunction } from 'i18next';
 import { FfiBackupScope, type FfiBackupScreenData } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { ProgressRow, textStyle } from '@/shared/ui';
+import { Button, ProgressRow, textStyle } from '@/shared/ui';
+import { objectFailureId, type BackupFailure } from '@/features/settings/lib/autobackup';
 import { formatFullDate } from '@/shared/format/format';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { OWED_NOTICE_AFTER_MS } from '@/features/settings/lib/autobackup/backends/errors';
@@ -132,14 +133,30 @@ function wellnessUnprotectedText(t: TFunction, status: BackupStatus | undefined)
   });
 }
 
+/**
+ * The destinations whose objects stopped for want of space, from the failures
+ * the athlete is told about. Only a full destination is named: a failure that
+ * passes on its own shows through the months count alone.
+ */
+function fullDestinations(failures: Record<string, BackupFailure>, status: BackupStatus): string[] {
+  const ids = (status.destinations ?? []).map((destination) => destination.id);
+  return Object.keys(failures)
+    .filter((key) => key.endsWith(':objects') && failures[key].kind === 'quota')
+    .map((key) => ids.find((id) => objectFailureId(id) === key) ?? key.slice(0, -':objects'.length));
+}
+
 interface BackupStatusLineProps {
   status: BackupStatus | undefined;
+  /** The failures told to the athlete, by carrier id. */
+  failures?: Record<string, BackupFailure>;
+  /** Starts a run again, for a destination that was full. */
+  onTryAgain?: () => void;
   /** A backup run is in progress. */
   running: boolean;
   testID?: string;
 }
 
-export function BackupStatusLine({ status, running, testID }: BackupStatusLineProps) {
+export function BackupStatusLine({ status, failures, onTryAgain, running, testID }: BackupStatusLineProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   // Each place's age is read when the line mounts, so the line is not re-dated while it stays on screen.
@@ -150,6 +167,8 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
   const wellness = wellnessUnprotectedText(t, status);
   const months = monthsProgress(t, status, running);
   const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
+  const full = status && failures ? fullDestinations(failures, status) : [];
+  const sent = Math.max(0, (status?.monthsTotal ?? 0) - (status?.monthsPending ?? 0));
   return (
     <>
       <Text testID={testID} style={style}>
@@ -166,6 +185,26 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
             date: formatFullDate(new Date(destination.lastAt)),
           })}
         </Text>
+      ))}
+      {full.map((id) => (
+        <React.Fragment key={id}>
+          <Text testID={testID ? `${testID}-full-${id}` : undefined} style={style}>
+            {t('backup.statusDestinationFull', {
+              destination: destinationName(t, id),
+              done: sent,
+              total: status?.monthsTotal ?? 0,
+            })}
+          </Text>
+          {onTryAgain ? (
+            <Button
+              {...(testID ? { testID: `${testID}-full-${id}-retry` } : {})}
+              label={t('backup.statusTryAgain')}
+              variant="secondary"
+              size="sm"
+              onPress={onTryAgain}
+            />
+          ) : null}
+        </React.Fragment>
       ))}
       {wellness !== null && (
         <Text testID={testID ? `${testID}-wellness` : undefined} style={style}>

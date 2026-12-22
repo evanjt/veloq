@@ -9,11 +9,13 @@
 
 import { createHash } from 'crypto';
 
+import { exportLibrary } from '../../../web/connect/exportArchive';
 import {
   FRAME_HEADER,
   PAYLOAD_BYTES,
   Sha256,
   heldDigests,
+  importArchive,
   importFrame,
   sendArchive,
   type UploadChannel,
@@ -243,5 +245,83 @@ describe('asking the phone which files it holds', () => {
 
     expect(link.asked.map((batch) => batch.length)).toEqual([1000, 1000, 500]);
     expect([...held].sort()).toEqual([files[0], files[1200], files[2499]].sort());
+  });
+});
+
+/** A link a test connects and re-pairs by hand: a different phone is a new pairing. */
+function relink() {
+  const listeners = new Set<() => void>();
+  let connected = false;
+  let pairing = 0;
+  const asked: string[] = [];
+  const client = {
+    ask: jest.fn(async (method: string) => {
+      asked.push(method);
+      return {};
+    }),
+  };
+  let uploaded: unknown = null;
+  let exported: unknown = null;
+  const notify = () => [...listeners].forEach((listener) => listener());
+  const host = {
+    connected: () => connected,
+    generation: () => pairing,
+    pairing: () => pairing,
+    client: () => (connected ? client : null),
+    channel: () => null,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    upload: () => uploaded as never,
+    setUpload: (next: unknown) => void (uploaded = next),
+    notice: () => undefined,
+    hold: () => undefined,
+    setExport: (next: unknown) => void (exported = next),
+  };
+  return {
+    host,
+    asked,
+    upload: () => uploaded as { phase: string } | null,
+    export: () => exported as { phase: string } | null,
+    connect: () => {
+      connected = true;
+      notify();
+    },
+    pairAnother: () => {
+      connected = false;
+      pairing += 1;
+      notify();
+    },
+  };
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('a transfer when the browser is unlinked', () => {
+  it('sends nothing of an import to a phone linked after it', async () => {
+    const link = relink();
+    const { blob } = blobOf(bytes(10));
+    const run = importArchive(link.host as never, blob as never);
+    await flush();
+    link.pairAnother();
+    link.connect();
+    await run;
+
+    expect(link.asked).toEqual([]);
+    expect(link.upload()?.phase).not.toBe('sending');
+  });
+
+  it('writes nothing of an export from a phone linked after it, and aborts the sink', async () => {
+    const link = relink();
+    const sink = { write: jest.fn(), close: jest.fn(), abort: jest.fn(async () => undefined) };
+    const run = exportLibrary(link.host as never, {} as never, sink as never);
+    await flush();
+    link.pairAnother();
+    link.connect();
+    await run;
+
+    expect(link.asked).toEqual([]);
+    expect(sink.abort).toHaveBeenCalledTimes(1);
   });
 });

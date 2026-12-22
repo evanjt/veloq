@@ -117,7 +117,10 @@ async function standIn({
     ['phone', inputs.phoneFingerprint],
     ['roomSecret', SECRET],
     ['renewedAt', outputs.wake.at],
-    ...(addresses ? [['phoneAddresses', [{ address: '192.0.2.10', port: 29170 }]] as const] : []),
+    ...(addresses
+      ? ([['phoneAddresses', [{ address: '192.0.2.10', port: 29170 }]]] as const)
+      : // Direct connection off: the page waits in the relay room at once.
+        ([['direct', false]] as const)),
   ]);
   const sockets: {
     url: string;
@@ -323,7 +326,7 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(page.posts).toHaveLength(1);
   });
 
-  it('asks again only when twenty minutes have passed, at the next open or while still visible', async () => {
+  it('asks again only when twenty minutes have passed and the page is resumed from its rest', async () => {
     const page = await standIn();
     await page.open();
     await page.clock.advance(2_000);
@@ -331,6 +334,13 @@ describe('the page asks the helper server to wake the phone when it finds none i
     await page.clock.advance(19 * MINUTE);
     expect(page.posts).toHaveLength(1);
     await page.clock.advance(MINUTE + 1);
+    expect(page.posts).toHaveLength(1);
+    const rested = page.sockets.length;
+    page.session.resume();
+    await settle();
+    expect(page.sockets).toHaveLength(rested + 1);
+    await page.open();
+    await page.clock.advance(2_000);
     expect(page.posts.map((post) => post.body.kind)).toEqual(['quiet', 'quiet']);
   });
 

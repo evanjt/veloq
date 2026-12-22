@@ -21,6 +21,7 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import {
+  backupRowDate,
   carryWebdavStamp,
   hasOffPhoneBackup,
 } from '@/features/settings/lib/autobackup/backupLedger';
@@ -29,6 +30,7 @@ import {
   carriersOwedObjects,
   forgetOwedObjectsOutside,
   holdsObjects,
+  readRetirementHolds,
 } from '@/features/settings/lib/autobackup/ridePacks';
 import {
   transferFailure,
@@ -36,6 +38,7 @@ import {
   transportFailure,
   isMissingObject,
 } from '@/features/settings/lib/autobackup/backends/errors';
+import * as keyRetirement from '@/features/settings/lib/autobackup/keyRetirement';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import * as webdavConfig from '@/features/settings/lib/autobackup/webdavConfig';
@@ -51,6 +54,8 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 
 const mockStagesNothing = {
   runPackBackup: async () => ({ staged: [] }),
+  packManifestName: () => 'veloq-packs-held.manifest.sealed',
+  readManifestRides: async () => [],
   runWellnessBackup: async () => ({ staged: [] }),
 };
 
@@ -168,7 +173,10 @@ jest.mock('@/shared/native/engine', () =>
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         runRecordBackup: (path: string) => mockRunRecordBackupAutoBackupRidePacks(path),
-        runPackBackup: (dir: string, seal: unknown) => mockRunPackBackup(dir, seal),
+        runPackBackup: (dir: string, seal: unknown, carrierRides: string[]) =>
+          mockRunPackBackup(dir, seal, carrierRides),
+        packManifestName: () => CARRIED_MANIFEST,
+        readManifestRides: (path: string, seal: unknown) => mockReadManifestRides(path, seal),
         runWellnessBackup: (dir: string, seal: unknown, chosen: boolean) =>
           mockRunWellnessBackup(dir, seal, chosen),
         markPackCarried: (name: string, took: string[], missed: string[]) =>
@@ -877,6 +885,23 @@ const mockRunRecordBackupAutoBackupRidePacks = jest.fn(async (_path: string) => 
 
 const mockRunPackBackup = jest.fn();
 
+/** The records each carrier lists, newest first, by carrier id. */
+const mockBackupEntries = new Map<string, BackupEntry[]>();
+
+/** The manifest name the held key gives, which a carrier holding the set lists. */
+const CARRIED_MANIFEST = 'veloq-packs-held.manifest.sealed';
+
+/** The objects each carrier holds before the run, by carrier id. */
+const mockHeldObjects = new Map<string, string[]>();
+
+/** The rides each fetched manifest lists, by the carrier id in its copy's path. */
+const mockManifestRides = new Map<string, string[]>();
+
+const mockReadManifestRides = jest.fn(async (path: string, _seal: unknown) => {
+  const carrier = [...mockManifestRides.keys()].find((id) => path.includes(`listing-${id}-`));
+  return carrier ? (mockManifestRides.get(carrier) ?? []) : [];
+});
+
 const mockRunWellnessBackup = jest.fn();
 
 const mockWellnessChosen = { value: false };
@@ -917,7 +942,7 @@ function carrierAutoBackupRidePacks(
     isRemote: true,
     takes: () => true,
     isAvailable: async () => true,
-    listBackups: async () => [],
+    listBackups: async () => mockBackupEntries.get(id) ?? [],
     upload: async () => {
       mockCalls.push(`${id}:record`);
       return 'veloq-backup.zip';
@@ -927,12 +952,21 @@ function carrierAutoBackupRidePacks(
       mockCalls.push(`${id}:${name}`);
       return putObject(name, path);
     },
-    listObjects: async () => [],
+    listObjects: async (prefix) =>
+      (mockHeldObjects.get(id) ?? [])
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => ({ name, sizeBytes: 10 })),
     fetchObject: async (name) => {
       mockCalls.push(`${id}:fetch:${name}`);
+      if (name === CARRIED_MANIFEST && mockManifestFetchFails.has(id)) {
+        throw new BackupTransferError('Download', 'auth', 'Download failed: 403', 403);
+      }
     },
   };
 }
+
+/** The carriers whose manifest fetch fails. */
+const mockManifestFetchFails = new Set<string>();
 
 const okPut = async () => {};
 
@@ -1510,6 +1544,46 @@ describe('autoBackupDestinationStamps', () => {
     expect(getDestinationLastBackup('device')).toBeNull();
     expect(getDestinationLastBackup('webdav')).toBeNull();
     expect(getDestinationLastBackup('folder')).toBeNull();
+  });
+
+  describe('the date the settings row shows', () => {
+    const DAY_MS = 86_400_000;
+
+    it('shows the phone alone when no place off the phone is set up', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = null;
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('device')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+    });
+
+    it('shows the oldest stamp among the places set up, so a WebDAV copy 60 days old is not hidden by a folder copy today', async () => {
+      (Date.now as jest.Mock).mockReturnValue(RUN_AT - 60 * DAY_MS);
+      await performBackup(true);
+      (Date.now as jest.Mock).mockReturnValue(RUN_AT);
+      webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'date', at: RUN_AT - 60 * DAY_MS });
+    });
+
+    it('shows never when a place set up has not yet taken a copy', async () => {
+      folderUpload.mockRejectedValue(new BackupTransferError('upload', 'auth', 'rejected', 401));
+
+      await performBackup(true);
+
+      expect(backupRowDate()).toEqual({ kind: 'never' });
+    });
+
+    it('shows nothing yet while the WebDAV config is unread', () => {
+      mockWebdavUnread = true;
+
+      expect(backupRowDate()).toEqual({ kind: 'unknown' });
+    });
   });
 
   describe('pruning the stamps of a target that changed', () => {
@@ -2433,6 +2507,10 @@ describe('autoBackupRidePacks', () => {
       carrierAutoBackupRidePacks('beta', betaPut)
     );
     mockPacksOwedRepair.mockReturnValue([]);
+    mockHeldObjects.clear();
+    mockManifestRides.clear();
+    mockBackupEntries.clear();
+    mockManifestFetchFails.clear();
     mockRunPackBackup.mockImplementation(async () => {
       mockCalls.push('packs');
       return staged('2025-01.pack', '2025-02.pack', 'manifest.bin');
@@ -2456,6 +2534,39 @@ describe('autoBackupRidePacks', () => {
     setBackupSealSource(null);
     setHeldBackupKeyIdSource(null);
     forgetBackupCarrier();
+  });
+
+  describe('removing a retired key after the packs are carried', () => {
+    const OLD = '0102030405060708';
+
+    it('hands the objects the run supersedes, and the choices Delete anyway recorded, to the remover', async () => {
+      setHeldBackupKeyIdSource(() => 'aabbccddeeff0011');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [OLD]: ['alpha'] }));
+      mockSettings.set(
+        '__backup_delete_anyway',
+        JSON.stringify([{ keyId: OLD, destination: 'alpha' }])
+      );
+      mockRunPackBackup.mockImplementation(async () => ({
+        ...staged('2025-02.pack', 'manifest.bin'),
+        removed: ['2025-01.pack'],
+      }));
+      const remover = jest.spyOn(keyRetirement, 'removeRetiredKeySets').mockResolvedValue({
+        holds: [{ keyId: OLD, destination: 'alpha', reason: 'missing', count: 2 }],
+      });
+
+      await performBackup(true);
+
+      expect(remover).toHaveBeenCalledWith(
+        expect.objectContaining({
+          superseded: ['2025-01.pack'],
+          deleteAnyway: [{ keyId: OLD, destination: 'alpha' }],
+        })
+      );
+      expect(readRetirementHolds()).toEqual([
+        { keyId: OLD, destination: 'alpha', reason: 'missing', count: 2 },
+      ]);
+      remover.mockRestore();
+    });
   });
 
   describe('carrying the month packs', () => {
@@ -2487,7 +2598,7 @@ describe('autoBackupRidePacks', () => {
 
       expect(mockCalls.indexOf('alpha:record')).toBeLessThan(mockCalls.indexOf('packs'));
       expect(mockCalls.indexOf('beta:record')).toBeLessThan(mockCalls.indexOf('packs'));
-      expect(mockRunPackBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL);
+      expect(mockRunPackBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL, []);
       expect(getLastBackupTimestamp()).not.toBeNull();
       for (const put of [alphaPut, betaPut]) {
         expect(put.mock.calls.map((c) => c[0])).toEqual([
@@ -2642,6 +2753,84 @@ describe('autoBackupRidePacks', () => {
       await performBackup(true);
 
       expect(getBackupFailures()['alpha:objects']).toBeUndefined();
+    });
+
+    /**
+     * Scenario: the carriers hold manifests under the held key, as a library
+     * rebuilt with its key kept finds them.
+     * Expected behaviour: the engine's run is given every ride those manifests
+     * list, so it can refuse to seal over rides this library lacks.
+     */
+    it('gives the pack run every ride the carriers list in their manifests', async () => {
+      mockHeldObjects.set('alpha', [CARRIED_MANIFEST]);
+      mockHeldObjects.set('beta', [CARRIED_MANIFEST]);
+      mockManifestRides.set('alpha', ['ride-b', 'ride-a']);
+      mockManifestRides.set('beta', ['ride-c', 'ride-a']);
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).toHaveBeenCalledWith('/docs/veloq-ride-packs/', SEAL, [
+        'ride-a',
+        'ride-b',
+        'ride-c',
+      ]);
+      expect(mockCalls.indexOf(`alpha:fetch:${CARRIED_MANIFEST}`)).toBeLessThan(
+        mockCalls.indexOf('packs')
+      );
+    });
+
+    /**
+     * Scenario: a carrier lists a manifest under the held key and the fetch of
+     * it fails.
+     * Expected behaviour: no pack or manifest is staged or put, since the run
+     * cannot tell what that carrier holds, and the record still went out.
+     */
+    it('stages and puts no pack while the manifest a carrier holds cannot be read', async () => {
+      mockHeldObjects.set('alpha', [CARRIED_MANIFEST]);
+      mockManifestFetchFails.add('alpha');
+
+      await performBackup(true);
+
+      expect(mockRunPackBackup).not.toHaveBeenCalled();
+      expect(alphaPut).not.toHaveBeenCalled();
+      expect(betaPut).not.toHaveBeenCalled();
+      expect(mockCalls).toContain('alpha:record');
+      expect(getBackupFailures()['alpha:objects']).toMatchObject({ kind: 'auth' });
+    });
+
+    /**
+     * Scenario: the carrier's manifest lists rides this library lacks and the
+     * engine refuses the run for them.
+     * Expected behaviour: the backup row words the hold, not a device failure,
+     * and an owed offer for the carrier's newest record is written, unanswered.
+     */
+    it('words a run held for the carrier rides as a hold and offers their restore', async () => {
+      mockHeldObjects.set('alpha', [CARRIED_MANIFEST]);
+      mockManifestRides.set('alpha', ['ride-a', 'ride-b']);
+      mockBackupEntries.set(
+        'alpha',
+        ['record-new', 'record-old'].map((id) => ({
+          id,
+          timestamp: '',
+          sizeBytes: 1,
+          appVersion: '0.5.0',
+        }))
+      );
+      mockRunPackBackup.mockRejectedValue(
+        new Error(
+          'The backup holds 2 activities this library does not, so its packs are left as they are until they are restored'
+        )
+      );
+
+      await performBackup(true);
+
+      expect(getBackupFailures().device).toBeUndefined();
+      expect(getBackupFailures()['alpha:objects']).toMatchObject({ kind: 'packs_held' });
+      expect(JSON.parse(mockSettings.get('__pack_restore_owed') as string)).toMatchObject({
+        carrierId: 'alpha',
+        entryId: 'record-new',
+        consented: false,
+      });
     });
 
     it('records a device failure when staging the packs fails', async () => {

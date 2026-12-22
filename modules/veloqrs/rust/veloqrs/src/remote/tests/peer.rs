@@ -20,6 +20,7 @@ struct TestGate {
     /// Pin checks to answer before every later one is refused, for a device
     /// removed while its connection comes up.
     allow_checks: Option<AtomicUsize>,
+    sealed_only: bool,
     connected: AtomicUsize,
     /// The route each connection came up by.
     routes: Mutex<Vec<Route>>,
@@ -41,6 +42,7 @@ impl TestGate {
         Arc::new(Self {
             pinned: Mutex::new(fingerprint.into_iter().map(String::from).collect()),
             allow_checks: None,
+            sealed_only: false,
             connected: AtomicUsize::new(0),
             routes: Mutex::new(Vec::new()),
             disconnected: AtomicUsize::new(0),
@@ -63,6 +65,9 @@ impl Gate for TestGate {
             return false;
         }
         self.pinned.lock().unwrap().iter().any(|p| p == fingerprint)
+    }
+    fn requires_sealed(&self, _fingerprint: &str) -> bool {
+        self.sealed_only
     }
     fn answer(&self, _presented: &str, _local: &str, request: &str) -> String {
         let reply = self.reply(request);
@@ -448,6 +453,7 @@ fn a_device_removed_while_it_connects_gets_no_byte() {
     let gate = Arc::new(TestGate {
         pinned: Mutex::new(vec![browser.fingerprint.clone()]),
         allow_checks: Some(AtomicUsize::new(1)),
+        sealed_only: false,
         connected: AtomicUsize::new(0),
         routes: Mutex::new(Vec::new()),
         disconnected: AtomicUsize::new(0),
@@ -754,6 +760,22 @@ fn an_unpinned_offer_is_refused_before_any_network_or_disk_work() {
 }
 
 #[test]
+fn a_plain_offer_copying_a_sealed_pairs_fingerprint_is_refused_before_any_work() {
+    let (browser, offer) = Browser::new();
+    let gate = Arc::new(TestGate {
+        sealed_only: true,
+        ..Arc::into_inner(TestGate::pinning(Some(&browser.fingerprint))).unwrap()
+    });
+    let prepared = AtomicUsize::new(0);
+    let refused = crate::remote::service::accept_offer_with(&offer, gate, || {
+        prepared.fetch_add(1, Ordering::Relaxed);
+        Err(Refusal::Network("not reached".into()))
+    });
+    assert_eq!(refused.err(), Some(Refusal::NotSealed));
+    assert_eq!(prepared.load(Ordering::Relaxed), 0);
+}
+
+#[test]
 fn a_pinned_offer_runs_the_preparation_once() {
     let (browser, offer) = Browser::new();
     let gate = TestGate::pinning(Some(&browser.fingerprint));
@@ -764,6 +786,36 @@ fn a_pinned_offer_runs_the_preparation_once() {
     });
     assert_eq!(refused.err(), Some(Refusal::Network("stop here".into())));
     assert_eq!(prepared.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_second_setup_for_a_browser_is_refused_before_its_preparation() {
+    let (browser, offer) = Browser::new();
+    let gate = TestGate::pinning(Some(&browser.fingerprint));
+    let prepared = AtomicUsize::new(0);
+    let mut second = None;
+    let first = crate::remote::service::accept_offer_with(&offer, gate.clone(), || {
+        prepared.fetch_add(1, Ordering::Relaxed);
+        second = Some(crate::remote::service::accept_offer_with(
+            &offer,
+            gate.clone(),
+            || {
+                prepared.fetch_add(1, Ordering::Relaxed);
+                Err(Refusal::Network("not reached".into()))
+            },
+        ));
+        Err(Refusal::Network("stop here".into()))
+    });
+    assert_eq!(second.map(|answer| answer.err()), Some(Some(Refusal::Busy)));
+    assert_eq!(first.err(), Some(Refusal::Network("stop here".into())));
+    assert_eq!(prepared.load(Ordering::Relaxed), 1);
+
+    let after = crate::remote::service::accept_offer_with(&offer, gate, || {
+        prepared.fetch_add(1, Ordering::Relaxed);
+        Err(Refusal::Network("stop here".into()))
+    });
+    assert_eq!(after.err(), Some(Refusal::Network("stop here".into())));
+    assert_eq!(prepared.load(Ordering::Relaxed), 2);
 }
 
 #[test]

@@ -7,14 +7,16 @@
  * first-launch restore it also offers Start without it, which refuses the
  * restore too and deletes nothing.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
+import { formatFullDate } from '@/shared/format/format';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { goBack } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
+import { hideAppPicture } from '@/shared/app/appLock';
 import { VELOQ_LOST_PHONE_URL } from '@/shared/app/supportLinks';
 import { Button, ExternalLinkRow, SheetActions, SheetHeader, TextField } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -28,7 +30,15 @@ function RecoveryKeySheetContent() {
   const [wrong, setWrong] = useState(false);
   const [opening, setOpening] = useState(false);
   const [lost, setLost] = useState(false);
+  // The typed key is on this sheet, so the task switcher does not show the app while it is open.
+  useEffect(() => {
+    hideAppPicture('recoveryKeyEntry', true);
+    return () => hideAppPicture('recoveryKeyEntry', false);
+  }, []);
   if (!input) return null;
+
+  const writtenOn =
+    input.writtenAt && !Number.isNaN(Date.parse(input.writtenAt)) ? input.writtenAt : null;
 
   const canOpen = text.trim() !== '' && !opening && !lost;
 
@@ -107,6 +117,11 @@ function RecoveryKeySheetContent() {
         <Text style={[styles.intro, { color: secondary }]}>
           {t('backup.recoveryKeyPromptBody')}
         </Text>
+        {writtenOn ? (
+          <Text testID="recovery-key-written" style={[styles.intro, { color: secondary }]}>
+            {t('backup.recoveryKeyWrittenOn', { date: formatFullDate(writtenOn) })}
+          </Text>
+        ) : null}
         <TextField
           testID="recovery-key-input"
           label={t('backup.recoveryKeyLabel')}

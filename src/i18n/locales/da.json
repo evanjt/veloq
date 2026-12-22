@@ -411,7 +411,23 @@
     "unlock": "Lås op",
     "prompt": "Lås Veloq op",
     "failed": "Det virkede ikke. Prøv igen, eller brug telefonens adgangskode.",
-    "turnedOff": "Applåsen er slået fra. Telefonen har ikke længere en skærmlås."
+    "turnedOff": "Applåsen er slået fra. Telefonen har ikke længere en skærmlås.",
+    "settings": {
+      "title": "Applås",
+      "switch": "Bed om oplåsning af Veloq",
+      "switchHint": "Bruger telefonens ansigts- eller fingeraflåsning eller dens adgangskode. Veloq gemmer ingen adgangskode selv.",
+      "noScreenLock": "Indstil først en adgangskode, PIN eller et mønster på telefonen.",
+      "ask": {
+        "every": "Hver gang du vender tilbage",
+        "1m": "Efter 1 minut væk",
+        "5m": "Efter 5 minutter væk",
+        "15m": "Efter 15 minutter væk"
+      },
+      "protects": "Det forhindrer en, der holder din oplåste telefon, i at kigge rundt i Veloq. Skærmene skjules. Filerne på telefonen krypteres ikke.",
+      "recording": "Optagelse venter aldrig. Du kan starte, pause og gemme en aktivitet uden at låse op. Indstillinger for sensorer og lager venter stadig.",
+      "surfaces": "Widgets og notifikationer viser stadig det, du har valgt. Linkede computere og browsere kan stadig læse, men kan ikke ændre noget, før du låser Veloq op.",
+      "screenshots": "Mens det er slået til, kan telefonen ikke tage skærmbilleder af Veloq."
+    }
   },
   "attribution": {
     "demoData": "Demotilstand bruger rigtige aktivitetsspor. Brugt med tilladelse fra forfatteren.",
@@ -453,6 +469,7 @@
     "title": "Sikkerhedskopi og gendannelse",
     "lastBackup": "Sidste backup: {{date}}",
     "lastBackupNever": "Aldrig sikkerhedskopieret",
+    "onPhoneOnly": "Kun på denne telefon",
     "wellnessUnprotected": "Velværedage fra {{sources}} før {{date}} kan ikke læses igen derfra og er ikke sikkerhedskopieret.",
     "wellnessSourceFiles": "Importerede filer",
     "pausedForKey": "Sikkerhedskopiering er sat på pause, indtil du gemmer din gendannelsesnøgle",
@@ -475,6 +492,8 @@
     "statusRides_other": "{{count}} ture",
     "statusResealing": "Krypterer igen med den nye nøgle",
     "statusMonthsOwed": "Ture der mangler at blive sendt",
+    "statusDestinationFull": "{{destination}} er fuld. {{done}} af {{total}} måneder sendt.",
+    "statusTryAgain": "Prøv igen",
     "statusMonthsSent": "{{done}} af {{total}} måneder sendt",
     "backupNow": "Sikkerhedskopiér nu",
     "carrierFolderNone": "Ingen mappe valgt",
@@ -602,6 +621,7 @@
     "backupFailedIcloudScope": "Denne mappe ligger i iCloud Drive, som kun tager navne, sektioner og indstillinger. Vælg en mappe et andet sted, eller slå aktivitetsdata og velvære fra.",
     "backupFailedDevice": "Veloq kunne ikke skrive backuppen på denne telefon. Tjek, at der er ledig lagerplads, og tag derefter backup igen.",
     "backupFailedUnverified": "Veloq skrev backuppen, men kunne ikke læse den tilbage for at tjekke den. Den prøver igen senere.",
+    "backupFailedPacksHeld": "Veloq tilbageholder rutebackuppen: backuppen indeholder aktiviteter, som dette bibliotek ikke har. Gendan dem fra backuppen, eller lad dem gå.",
     "backupFailedAddress": "WebDAV-serveradressen skal være en gyldig https://- eller http://-adresse. Tjek den under backupindstillinger.",
     "lastAttemptFailed": "Sidste forsøg mislykkedes den {{date}}",
     "exportInfo": "Eksport gemmer alt som en .zip-fil, du kan beholde eller dele. Spor, der ikke er beskåret omkring dit hjem, viser stadig, hvor du bor. Import åbner den på denne telefon eller en anden.",
@@ -703,7 +723,16 @@
     "restoreSiblingsHint": "Ture og velværedata ligger i separate filer ved siden af denne sikkerhedskopi. Gendan fra sikkerhedskopimappen eller serveren under historikken på skærmen Sikkerhedskopiering for at få dem tilbage.",
     "recoveryKeyStays": "Din gendannelsesnøgle forbliver den samme.",
     "recoveryKeyNew": "Denne telefon har en ny gendannelsesnøgle, som endnu ikke er gemt. Gem den på sikkerhedskopiskærmen.",
-    "recoveryKeyNewOlder": "Denne telefon har en ny gendannelsesnøgle, som endnu ikke er gemt, fordi den gendannede sikkerhedskopi ikke er den nyeste på sin destination. Gem den på sikkerhedskopiskærmen."
+    "recoveryKeyNewOlder": "Denne telefon har en ny gendannelsesnøgle, som endnu ikke er gemt, fordi den gendannede sikkerhedskopi ikke er den nyeste på sin destination. Gem den på sikkerhedskopiskærmen.",
+    "retiredHold_one": "{{count}} aktivitet på {{destination}} ligger stadig under din gamle nøgle",
+    "retiredHold_other": "{{count}} aktiviteter på {{destination}} ligger stadig under din gamle nøgle",
+    "retiredHoldUnreadable": "Den gamle nøgles aktiviteter på {{destination}} kunne ikke kontrolleres",
+    "retiredGetBack": "Hent dem tilbage",
+    "retiredDeleteAnyway": "Slet alligevel",
+    "retiredDeleteAnywayTitle": "Slet den gamle sikkerhedskopi?",
+    "retiredDeleteAnywayMessage": "Det sletter den gamle nøgles sikkerhedskopi på {{destination}}, også aktiviteter som den nye sikkerhedskopi ikke har.",
+    "retiredHoldFailed": "Den gamle sikkerhedskopi kunne ikke læses",
+    "recoveryKeyRetiredDestinations": "En gammel nøgles sikkerhedskopi findes stadig på {{destinations}}."
   },
   "backupDestinations": {
     "device": "denne enhed",
@@ -905,6 +934,7 @@
       "keptNothing": "Nogle data kunne ikke læses, så biblioteket blev genopbygget. Intet kunne beholdes.",
       "ridesLost_one": "{{count}} aktivitet læst fra en fil kunne ikke beholdes. Importér filen igen for at få den tilbage.",
       "ridesLost_other": "{{count}} aktiviteter læst fra filer kunne ikke beholdes. Importér filerne igen for at få dem tilbage.",
+      "ridesLostBackup": "En backup lavet før genopbygningen kan bringe dem tilbage.",
       "settingsUnread": "Dine valg for eksport og sikkerhedskopi kunne ikke læses. Tjek Udelad hjemmet og Automatisk sikkerhedskopi under Indstillinger.",
       "kept": {
         "lead": "Nogle data kunne ikke læses, så biblioteket blev genopbygget. Beholdt: {{kept}}.",
@@ -4178,7 +4208,7 @@
     "bluetooth": "Veloq bruger Bluetooth til at forbinde til puls-, watt- og kadencesensorer under optagelsen.",
     "camera": "Veloq bruger kameraet til at scanne QR-koden for en Nextcloud-appadgangskode.",
     "microphone": "Veloq optager ikke lyd. Kameraet bruges kun til at scanne QR-koder.",
-    "faceId": "Veloq beder om Face ID, før den viser gendannelsesnøglen til din sikkerhedskopi, linker en enhed, giver en linket enhed flere rettigheder eller eksporterer dit bibliotek ukrypteret.",
+    "faceId": "Veloq beder om Face ID, før den viser gendannelsesnøglen til din sikkerhedskopi, linker en enhed, giver en linket enhed flere rettigheder eller eksporterer dit bibliotek ukrypteret. Den beder også om Face ID for at åbne Veloq, hvis du slår applås til.",
     "motion": "Veloq læser ikke bevægelsesdata.",
     "localNetwork": "Veloq lader en computer eller browser på samme netværk finde denne telefon og forbinde til den for at vise dine aktiviteter der.",
     "healthShare": "Veloq læser dine træninger fra Apple Sundhed med ruter, puls, kraft, kadence, hastighed og distance og føjer dem til dit bibliotek på denne telefon. Hvis du slår velvære fra Apple Health til, læser Veloq desuden hvilepuls, HRV, søvn og kropsvægt for hver dag og viser dem på denne telefon. Vælg Alle registrerede data for at hente hele din historik og ikke kun de seneste 30 dage."
@@ -4415,8 +4445,6 @@
     "noConnections": "Ingen forbindelser endnu",
     "thisNetwork": "Dette netværk",
     "internet": "Internet",
-    "routeDirect": "Direkte på dette netværk",
-    "routeRelay": "Gennem relæet",
     "changesTitle": "Ændringer",
     "kindTool": "Computerværktøj",
     "clientOn": "{{browser}} på {{os}}",
@@ -4441,7 +4469,10 @@
     "notificationsOff": "Notifikationer er slået fra, så en tilknyttet enhed kan ikke bede denne telefon om at åbne Veloq.",
     "copyConfirm": "Denne browser gemmer en forseglet kopi af dit bibliotek på den computer, indtil forbindelsen fjernes.",
     "onceTitle": "Kun denne ene gang",
-    "onceDetail": "Forbind computeren kun til én session. Forbindelsen ophører få minutter efter, at den lukkes, eller efter nogle timer, og intet gemmes."
+    "onceDetail": "Forbind computeren kun til én session. Forbindelsen ophører få minutter efter, at den lukkes, eller efter nogle timer, og intet gemmes.",
+    "localNetworkAskTitle": "Forbind på dette Wi-Fi?",
+    "localNetworkAsk": "En computer på dette Wi-Fi forbinder direkte til telefonen. Din iPhone spørger derefter, om Veloq må bruge det lokale netværk.",
+    "localNetworkOff": "Adgang til lokalt netværk er slået fra for Veloq, så tilknyttede enheder forbinder via hjælpeserveren. Slå den til i Indstillinger."
   },
   "connectPage": {
     "undo": {
@@ -4555,6 +4586,7 @@
     "waiting": {
       "body": "Åbn Veloq på din telefon, og lad den være låst op. Denne side forbinder af sig selv, på samme Wi-Fi og på de fleste andre netværk.",
       "long": "Venter stadig. Veloq skal være åben på telefonen, ikke kun i baggrunden.",
+      "resting": "Sat på pause efter lang ventetid på telefonen. Vælg Prøv igen for at oprette forbindelse.",
       "background": "Veloq gik i baggrunden på din telefon. Åbn den, så fortsætter denne side.",
       "disconnected": "Afbrudt på telefonen. Vælg Prøv igen for at forbinde.",
       "switchedOff": "Tilknyttede enheder er slået fra på telefonen. Slå det til under Indstillinger, Tilknyttede enheder.",
@@ -4831,6 +4863,7 @@
       "checking": "Kontrollerer",
       "notMeasured": "Ikke målt",
       "pathDirect": "Direkte, på samme netværk",
+      "pathInternet": "Direkte, over internettet",
       "pathStun": "Mellem netværk, via STUN",
       "pathUnknown": "Endnu ikke kendt",
       "trafficLabel": "Bytes pr. sekund de seneste tre minutter",
@@ -5370,10 +5403,7 @@
         "directOnlyOn": "Veloqs hjælpeserver bruges ikke. Kun en direkte forbindelse til telefonen på dette netværk er mulig.",
         "ownHostNote": "Denne side leveres fra en anden adresse end Veloq-webstedet. En browser gemmer sit link pr. adresse, så denne starter uden link og skal knyttes til telefonen igen.",
         "inUse": {
-          "none": "Ikke forbundet",
-          "direct": "Forbundet direkte til {{address}}",
-          "directUnknown": "Forbundet direkte",
-          "relay": "Forbundet via hjælpeserveren"
+          "none": "Ikke forbundet"
         },
         "advanced": "Avanceret",
         "kept": "Adresser gemt for denne telefon, prøvet i denne rækkefølge.",

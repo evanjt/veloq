@@ -411,7 +411,23 @@
     "unlock": "Ontgrendelen",
     "prompt": "Veloq ontgrendelen",
     "failed": "Dat lukte niet. Probeer het opnieuw of gebruik de toegangscode van je telefoon.",
-    "turnedOff": "App-vergrendeling staat uit. Deze telefoon heeft geen schermvergrendeling meer."
+    "turnedOff": "App-vergrendeling staat uit. Deze telefoon heeft geen schermvergrendeling meer.",
+    "settings": {
+      "title": "App-vergrendeling",
+      "switch": "Vraag om Veloq te ontgrendelen",
+      "switchHint": "Gebruikt de gezichts- of vingerafdrukontgrendeling van deze telefoon, of de toegangscode. Veloq bewaart zelf geen code.",
+      "noScreenLock": "Stel eerst een toegangscode, pincode of patroon in op deze telefoon.",
+      "ask": {
+        "every": "Elke keer dat je terugkomt",
+        "1m": "Na 1 minuut weg",
+        "5m": "Na 5 minuten weg",
+        "15m": "Na 15 minuten weg"
+      },
+      "protects": "Dit voorkomt dat iemand met je ontgrendelde telefoon door Veloq kan kijken. De schermen worden verborgen. De bestanden op de telefoon worden niet versleuteld.",
+      "recording": "Opnemen wacht nooit. Je kunt een activiteit starten, pauzeren en opslaan zonder te ontgrendelen. Instellingen voor sensoren en opslag wachten wel.",
+      "surfaces": "Widgets en meldingen tonen nog steeds wat je ervoor hebt gekozen. Gekoppelde computers en browsers kunnen nog lezen, maar niets wijzigen tot je Veloq ontgrendelt.",
+      "screenshots": "Zolang dit aan staat, kan je telefoon geen schermafbeeldingen van Veloq maken."
+    }
   },
   "attribution": {
     "demoData": "Demo-modus gebruikt echte activiteitssporen. Gebruikt met toestemming van de auteur.",
@@ -453,6 +469,7 @@
     "title": "Back-up en herstel",
     "lastBackup": "Laatste back-up: {{date}}",
     "lastBackupNever": "Nog nooit een back-up gemaakt",
+    "onPhoneOnly": "Alleen op deze telefoon",
     "wellnessUnprotected": "Welzijnsdagen van {{sources}} van vóór {{date}} kunnen daar niet opnieuw worden gelezen en zijn niet in de back-up opgenomen.",
     "wellnessSourceFiles": "Geïmporteerde bestanden",
     "pausedForKey": "Back-ups zijn gepauzeerd totdat je je herstelsleutel opslaat",
@@ -475,6 +492,8 @@
     "statusRides_other": "{{count}} ritten",
     "statusResealing": "Opnieuw versleutelen met de nieuwe sleutel",
     "statusMonthsOwed": "Ritten die nog verstuurd worden",
+    "statusDestinationFull": "{{destination}} is vol. {{done}} van {{total}} maanden verzonden.",
+    "statusTryAgain": "Opnieuw proberen",
     "statusMonthsSent": "{{done}} van {{total}} maanden verstuurd",
     "backupNow": "Nu back-up maken",
     "carrierFolderNone": "Geen map gekozen",
@@ -602,6 +621,7 @@
     "backupFailedIcloudScope": "Deze map staat in iCloud Drive, dat alleen namen, secties en instellingen opneemt. Kies een map elders of zet activiteitsgegevens en welzijn uit.",
     "backupFailedDevice": "Veloq kon de back-up niet op deze telefoon schrijven. Controleer of er vrije opslag is en maak daarna opnieuw een back-up.",
     "backupFailedUnverified": "Veloq heeft de back-up geschreven, maar kon hem niet teruglezen om te controleren. Het probeert het later opnieuw.",
+    "backupFailedPacksHeld": "Veloq houdt de ritback-up tegen: de back-up bevat activiteiten die deze bibliotheek niet heeft. Herstel ze uit de back-up of laat ze los.",
     "backupFailedAddress": "Het adres van de WebDAV-server moet een geldig https://- of http://-adres zijn. Controleer het in de back-upinstellingen.",
     "lastAttemptFailed": "Laatste poging mislukt op {{date}}",
     "exportInfo": "Exporteren slaat alles op in een .zip-bestand dat je kunt bewaren of delen. Tracks die rond je thuisadres niet zijn ingekort, laten nog steeds zien waar je woont. Importeren opent het op deze telefoon of een andere.",
@@ -703,7 +723,16 @@
     "restoreSiblingsHint": "Ritten en welzijnsgegevens staan in aparte bestanden naast deze back-up. Herstel vanuit de back-upmap of server onder de geschiedenis op het back-upscherm om ze terug te krijgen.",
     "recoveryKeyStays": "Je herstelsleutel blijft hetzelfde.",
     "recoveryKeyNew": "Deze telefoon heeft een nieuwe herstelsleutel, die nog niet is bewaard. Bewaar hem op het back-upscherm.",
-    "recoveryKeyNewOlder": "Deze telefoon heeft een nieuwe herstelsleutel, die nog niet is bewaard, omdat de herstelde back-up niet de nieuwste op zijn bestemming is. Bewaar hem op het back-upscherm."
+    "recoveryKeyNewOlder": "Deze telefoon heeft een nieuwe herstelsleutel, die nog niet is bewaard, omdat de herstelde back-up niet de nieuwste op zijn bestemming is. Bewaar hem op het back-upscherm.",
+    "retiredHold_one": "{{count}} activiteit op {{destination}} staat nog onder je oude sleutel",
+    "retiredHold_other": "{{count}} activiteiten op {{destination}} staan nog onder je oude sleutel",
+    "retiredHoldUnreadable": "De activiteiten van de oude sleutel op {{destination}} konden niet worden gecontroleerd",
+    "retiredGetBack": "Terughalen",
+    "retiredDeleteAnyway": "Toch verwijderen",
+    "retiredDeleteAnywayTitle": "Oude back-up verwijderen?",
+    "retiredDeleteAnywayMessage": "Dit verwijdert de back-up van de oude sleutel op {{destination}}, ook activiteiten die de nieuwe back-up niet heeft.",
+    "retiredHoldFailed": "De oude back-up kon niet worden gelezen",
+    "recoveryKeyRetiredDestinations": "De back-up van een oude sleutel staat nog op {{destinations}}."
   },
   "backupDestinations": {
     "device": "dit apparaat",
@@ -905,6 +934,7 @@
       "keptNothing": "Sommige gegevens waren onleesbaar, dus de bibliotheek is opnieuw opgebouwd. Er kon niets worden bewaard.",
       "ridesLost_one": "{{count}} activiteit uit een bestand kon niet worden bewaard. Importeer het bestand opnieuw om die terug te halen.",
       "ridesLost_other": "{{count}} activiteiten uit bestanden konden niet worden bewaard. Importeer de bestanden opnieuw om ze terug te halen.",
+      "ridesLostBackup": "Een back-up van vóór de herbouw kan ze terugbrengen.",
       "settingsUnread": "Je export- en back-upinstellingen konden niet worden gelezen. Controleer Thuis weglaten en Automatische back-up in Instellingen.",
       "kept": {
         "lead": "Sommige gegevens waren onleesbaar, dus de bibliotheek is opnieuw opgebouwd. Bewaard: {{kept}}.",
@@ -4178,7 +4208,7 @@
     "bluetooth": "Veloq gebruikt Bluetooth om tijdens het opnemen verbinding te maken met hartslag-, vermogens- en cadanssensoren.",
     "camera": "Veloq gebruikt de camera om de QR-code van een Nextcloud-app-wachtwoord te scannen.",
     "microphone": "Veloq neemt geen geluid op. De camera wordt alleen gebruikt om QR-codes te scannen.",
-    "faceId": "Veloq vraagt om Face ID voordat de herstelsleutel van je back-up wordt getoond, een apparaat wordt gekoppeld, een gekoppeld apparaat meer rechten krijgt of je bibliotheek onversleuteld wordt geëxporteerd.",
+    "faceId": "Veloq vraagt om Face ID voordat de herstelsleutel van je back-up wordt getoond, een apparaat wordt gekoppeld, een gekoppeld apparaat meer rechten krijgt of je bibliotheek onversleuteld wordt geëxporteerd. Het vraagt ook om Face ID om Veloq te openen als je app-vergrendeling aanzet.",
     "motion": "Veloq leest geen bewegingsgegevens.",
     "localNetwork": "Veloq laat een computer of browser op hetzelfde netwerk deze telefoon vinden en ermee verbinden, om daar je activiteiten te tonen.",
     "healthShare": "Veloq leest je trainingen uit Apple Gezondheid, met hun routes, hartslag, vermogen, cadans, snelheid en afstand, en voegt ze toe aan je bibliotheek op deze telefoon. Als je welzijn uit Apple Gezondheid aanzet, leest Veloq ook rusthartslag, HRV, slaap en lichaamsgewicht per dag en toont die op deze telefoon. Kies Alle vastgelegde gegevens om je hele geschiedenis op te halen en niet alleen de laatste 30 dagen."
@@ -4415,8 +4445,6 @@
     "noConnections": "Nog geen verbindingen",
     "thisNetwork": "Dit netwerk",
     "internet": "Internet",
-    "routeDirect": "Direct op dit netwerk",
-    "routeRelay": "Via de relay",
     "changesTitle": "Wijzigingen",
     "kindTool": "Computerprogramma",
     "clientOn": "{{browser}} op {{os}}",
@@ -4441,7 +4469,10 @@
     "notificationsOff": "Meldingen staan uit, dus een gekoppeld apparaat kan deze telefoon niet vragen Veloq te openen.",
     "copyConfirm": "Deze browser bewaart een verzegelde kopie van je bibliotheek op die computer totdat de koppeling wordt verbroken.",
     "onceTitle": "Alleen deze keer",
-    "onceDetail": "Koppel deze computer voor één sessie. De koppeling eindigt enkele minuten nadat de verbinding sluit, of na enkele uren, en er wordt niets bewaard."
+    "onceDetail": "Koppel deze computer voor één sessie. De koppeling eindigt enkele minuten nadat de verbinding sluit, of na enkele uren, en er wordt niets bewaard.",
+    "localNetworkAskTitle": "Verbinden op dit wifi-netwerk?",
+    "localNetworkAsk": "Een computer op dit wifi-netwerk verbindt rechtstreeks met deze telefoon. Je iPhone vraagt daarna of Veloq het lokale netwerk mag gebruiken.",
+    "localNetworkOff": "Toegang tot het lokale netwerk staat uit voor Veloq, dus gekoppelde apparaten verbinden via de hulpserver. Zet het aan in Instellingen."
   },
   "connectPage": {
     "undo": {
@@ -4555,6 +4586,7 @@
     "waiting": {
       "body": "Open Veloq op je telefoon en houd hem ontgrendeld. Deze pagina maakt zelf verbinding, via hetzelfde wifi-netwerk en via de meeste andere netwerken.",
       "long": "Nog steeds aan het wachten. Veloq moet op de telefoon geopend zijn, niet alleen op de achtergrond.",
+      "resting": "Gepauzeerd na lang wachten op de telefoon. Kies Opnieuw proberen om te verbinden.",
       "background": "Veloq is op je telefoon naar de achtergrond gegaan. Open de app en deze pagina gaat verder.",
       "disconnected": "Op de telefoon losgekoppeld. Kies Opnieuw proberen om te verbinden.",
       "switchedOff": "Gekoppelde apparaten staat uit op de telefoon. Zet het aan onder Instellingen, Gekoppelde apparaten.",
@@ -4831,6 +4863,7 @@
       "checking": "Controleren",
       "notMeasured": "Niet gemeten",
       "pathDirect": "Direct, op hetzelfde netwerk",
+      "pathInternet": "Direct, via internet",
       "pathStun": "Tussen netwerken, via STUN",
       "pathUnknown": "Nog niet bekend",
       "trafficLabel": "Bytes per seconde in de afgelopen drie minuten",
@@ -5370,10 +5403,7 @@
         "directOnlyOn": "De hulpserver van Veloq wordt niet gebruikt. Alleen een directe verbinding met de telefoon op dit netwerk is mogelijk.",
         "ownHostNote": "Deze pagina wordt geserveerd vanaf een ander adres dan de Veloq-site. Een browser bewaart zijn koppeling per adres, dus deze begint zonder koppeling en moet opnieuw met de telefoon worden gekoppeld.",
         "inUse": {
-          "none": "Niet verbonden",
-          "direct": "Direct verbonden met {{address}}",
-          "directUnknown": "Direct verbonden",
-          "relay": "Verbonden via de hulpserver"
+          "none": "Niet verbonden"
         },
         "advanced": "Geavanceerd",
         "kept": "Adressen die voor deze telefoon bewaard zijn, in deze volgorde geprobeerd.",

@@ -17,7 +17,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # A scheduled run reports the outcome an earlier run measured this sha at instead of reading
+      # the site again. A dispatch measures regardless.
+      - name: Look for a run on this sha
+        id: measured
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .live-fence-measured
+          key: live-fence-outcome-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: live-fence-outcome-${{ github.sha }}-
+
+      # A skipped job concludes success, so the skip fails on its own when the sha was measured red.
+      - name: Report the earlier result
+        if: steps.measured.outputs.cache-matched-key != ''
+        run: |
+          outcome=$(cat .live-fence-measured/outcome 2>/dev/null || true)
+          if [ "$outcome" != success ]; then
+            echo "::error::sha already measured red in an earlier run (${outcome:-no outcome recorded})"
+            exit 1
+          fi
+          echo "sha already measured green in an earlier run"
+
       - name: Checkout the check only
+        if: steps.measured.outputs.cache-matched-key == ''
         uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -26,4 +49,19 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Read the header on each path
+        id: fence
+        if: steps.measured.outputs.cache-matched-key == ''
         run: node scripts/check-live-fence.mjs
+
+      - name: Record the outcome
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.fence.outcome == 'success' || steps.fence.outcome == 'failure') }}
+        run: |
+          mkdir -p .live-fence-measured
+          echo "${{ steps.fence.outcome }}" > .live-fence-measured/outcome
+
+      - name: Save the record
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.fence.outcome == 'success' || steps.fence.outcome == 'failure') }}
+        uses: actions/cache/save@v6
+        with:
+          path: .live-fence-measured
+          key: live-fence-outcome-${{ github.sha }}-${{ github.run_id }}

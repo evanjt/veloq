@@ -20,7 +20,30 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      # A scheduled run reports the outcome an earlier run measured this sha at instead of reading
+      # the site again. A dispatch measures regardless.
+      - name: Look for a run on this sha
+        id: measured
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .live-connect-measured
+          key: live-connect-outcome-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: live-connect-outcome-${{ github.sha }}-
+
+      # A skipped job concludes success, so the skip fails on its own when the sha was measured red.
+      - name: Report the earlier result
+        if: steps.measured.outputs.cache-matched-key != ''
+        run: |
+          outcome=$(cat .live-connect-measured/outcome 2>/dev/null || true)
+          if [ "$outcome" != success ]; then
+            echo "::error::sha already measured red in an earlier run (${outcome:-no outcome recorded})"
+            exit 1
+          fi
+          echo "sha already measured green in an earlier run"
+
       - name: Checkout the check only
+        if: steps.measured.outputs.cache-matched-key == ''
         uses: actions/checkout@v7
         with:
           sparse-checkout: |
@@ -31,14 +54,20 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Take the manifest of the last deploy
+        id: manifest
+        if: steps.measured.outputs.cache-matched-key == ''
         run: |
           run_id=$(gh run list --workflow deploy-website.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           gh run download "$run_id" --name connect-manifest --dir manifest
 
       - name: Verify its attestation
+        id: attestation
+        if: steps.measured.outputs.cache-matched-key == ''
         run: gh attestation verify manifest/connect-manifest.json --repo "$GITHUB_REPOSITORY"
 
       - name: Compare the live page with it
+        id: compare
+        if: steps.measured.outputs.cache-matched-key == ''
         run: node scripts/check-live-connect.mjs manifest/connect-manifest.json
 
       # The published contact file carries a date the last build wrote, and it lapses when the site
@@ -46,3 +75,18 @@ jobs:
       - name: Check the published security contact has not lapsed
         if: always()
         run: node scripts/check-security-txt.mjs
+
+      # The security contact check above is left out of the record: the file lapses with time, so
+      # a renewed contact on an unchanged sha must be read again.
+      - name: Record the outcome
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.compare.outcome == 'success' || steps.compare.outcome == 'failure') }}
+        run: |
+          mkdir -p .live-connect-measured
+          echo "${{ (steps.manifest.outcome == 'success' && steps.attestation.outcome == 'success' && steps.compare.outcome == 'success') && 'success' || 'failure' }}" > .live-connect-measured/outcome
+
+      - name: Save the record
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.compare.outcome == 'success' || steps.compare.outcome == 'failure') }}
+        uses: actions/cache/save@v6
+        with:
+          path: .live-connect-measured
+          key: live-connect-outcome-${{ github.sha }}-${{ github.run_id }}

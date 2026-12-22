@@ -54,6 +54,8 @@ export interface RemoteLinkEngine {
    * link and no pairing.
    */
   directListen(open: boolean): Promise<boolean>;
+  /** Whether a client proved the open pairing's secret and waits for the athlete's answer. */
+  pairingAdmitted(): boolean;
   /**
    * The push token a linked browser's wake is sent to, none to remove every
    * registration. The engine reconciles on its own thread.
@@ -79,6 +81,13 @@ interface RemoteLinkOptions {
   engine: RemoteLinkEngine;
   /** Whether the athlete allows connecting directly on this network. Off by default. */
   direct?: () => boolean;
+  /** Whether the system refused the direct listener local network access. */
+  refused?: () => boolean;
+  /**
+   * Whether the system's local network prompt is on screen. The wait for a
+   * direct connection does not run out while it is.
+   */
+  promptUp?: () => boolean;
   open: (url: string) => RelaySocket;
   keepAwake: KeepAwake;
   /** Held while the engine's listener is open, none where nothing needs holding. */
@@ -106,6 +115,11 @@ interface RemoteLinkState {
   transferUnderWay: boolean;
   /** Rooms the phone is open in on the relay, waiting for a browser to join. */
   rooms: number;
+  /**
+   * Whether the system refused the direct listener local network access, so
+   * nothing on this network can reach it and the relay carries every link.
+   */
+  directRefused: boolean;
 }
 
 export interface RemoteLink {
@@ -134,12 +148,31 @@ export interface RemoteLink {
    * `WindowClosed` to any browser still connected, and resolve each.
    */
   closeWakes(): void;
-  /** Wait in a pairing room until `leave`, whether or not anything is linked. */
-  join(room: string): void;
+  /**
+   * Wait in a pairing room until `leave`, whether or not anything is linked.
+   * `pairing` says how the scanned invitation's client reaches the phone; with
+   * none the room is joined at once.
+   */
+  join(room: string, pairing?: PairingRoute): void;
   leave(room: string): void;
   /** Called with the connected and open-room counts whenever either changes. */
   subscribe(listener: (state: RemoteLinkState) => void): () => void;
 }
+
+/** How a scanned invitation's client reaches the phone, as the engine read it. */
+export interface PairingRoute {
+  /** The invitation gave the phone a certificate to present at its listener, so the client dials it. */
+  direct: boolean;
+  /** The client never waits in the room, so the phone does not either. */
+  onlyDirect: boolean;
+}
+
+/**
+ * How long after a scan the phone leaves its listener to a client that dials
+ * it before it also waits in the pairing room. The client waits longer before
+ * it joins, so a pairing on one network never reaches the relay.
+ */
+export const PAIRING_LOCAL_WAIT_MS = 6_000;
 
 const FIRST_RETRY_MS = 5_000;
 const LAST_RETRY_MS = 60_000;
@@ -162,6 +195,24 @@ export const WAKE_WINDOW_MS = 15_000;
 /** How long a wake waits in its room for the browser's offer before it leaves. */
 export const WAKE_OFFER_WAIT_MS = 6_000;
 
+/**
+ * The largest offer the phone hands to the engine, in UTF-8 bytes. It is the
+ * relay's own message cap, so a real offer is well under it, and a larger one
+ * is refused here whatever the relay let through.
+ */
+export const MAX_OFFER_BYTES = 16 * 1024;
+
+/**
+ * The offers one room answers. One is answered at a time, and while one is
+ * being answered only the newest offer that arrived after it is kept, since a
+ * browser that reconnects sends a fresh offer and an older one is never
+ * wanted again.
+ */
+interface OfferSlot {
+  answering: boolean;
+  waiting: { offer: string; current: () => RelaySocket | false } | null;
+}
+
 interface Seat {
   socket: RelaySocket | null;
   retry: ReturnType<typeof setTimeout> | null;
@@ -169,6 +220,7 @@ interface Seat {
   watcher: HeartbeatWatcher | null;
   /** Waits for a direct connection before the room is joined; null once over or never needed. */
   grace: ReturnType<typeof setTimeout> | null;
+  offers: OfferSlot;
 }
 
 /** One room served out of front for one wake's window. */
@@ -179,6 +231,7 @@ interface Wake {
   poll: ReturnType<typeof setInterval> | null;
   /** Whether a browser's channel opened during the window. */
   connected: boolean;
+  offers: OfferSlot;
   resolve: (connected: boolean) => void;
 }
 
@@ -189,15 +242,18 @@ function sameClients(a: FfiConnectedClient[], b: FfiConnectedClient[]): boolean 
   );
 }
 
+// A string's length never exceeds its encoded bytes, so a longer one is refused
+// before it is encoded.
 function offerOf(data: unknown): string | null {
-  if (typeof data !== 'string') return null;
+  if (typeof data !== 'string' || data.length > MAX_OFFER_BYTES) return null;
   try {
     const parsed: unknown = JSON.parse(data);
     const type = (parsed as { type?: unknown } | null)?.type;
-    return type === 'offer' ? data : null;
+    if (type !== 'offer') return null;
   } catch {
     return null;
   }
+  return new TextEncoder().encode(data).length > MAX_OFFER_BYTES ? null : data;
 }
 
 export function createRemoteLink({
@@ -205,6 +261,8 @@ export function createRemoteLink({
   open,
   keepAwake,
   direct = () => false,
+  refused,
+  promptUp,
   wakeToken,
   releaseWakeToken,
   diagnose,
@@ -213,6 +271,8 @@ export function createRemoteLink({
   const seats = new Map<string, Seat>();
   const wakes = new Map<string, Wake>();
   const pairing = new Set<string>();
+  /** Pairing rooms scanned for a client that dials the listener first, each with its wait. */
+  const pairingWaits = new Map<string, ReturnType<typeof setTimeout>>();
   const listeners = new Set<(state: RemoteLinkState) => void>();
   let inFront = false;
   let awake = false;
@@ -222,8 +282,10 @@ export function createRemoteLink({
     clients: [],
     transferUnderWay: false,
     rooms: 0,
+    directRefused: false,
   };
   let listening = false;
+  let directRefused = false;
   /** Counts the listener calls, so only the newest one's answer moves the lock. */
   let listenCall = 0;
 
@@ -249,11 +311,12 @@ export function createRemoteLink({
     if (
       sameClients(clients, state.clients) &&
       transferUnderWay === state.transferUnderWay &&
-      rooms === state.rooms
+      rooms === state.rooms &&
+      directRefused === state.directRefused
     ) {
       return;
     }
-    state = { connected, clients, transferUnderWay, rooms };
+    state = { connected, clients, transferUnderWay, rooms, directRefused };
     syncAwake();
     for (const listener of listeners) listener(state);
   };
@@ -268,46 +331,81 @@ export function createRemoteLink({
   // and the setting. While it is wanted it is asked for again, so the engine
   // rebinds it when the phone's address changed. It is asked to close only
   // after it was opened, so a phone with the setting off is never touched.
-  const syncDirect = () => {
+  // Resolves whether the listener is open after the call.
+  const syncDirect = (): Promise<boolean> => {
     const wanted = inFront && direct();
-    if (!wanted && !listening) return;
+    if (!wanted && !listening) return Promise.resolve(false);
     listening = wanted;
     const call = ++listenCall;
     const holdIfNewest = (open: boolean) => {
       if (call === listenCall) multicast?.hold(open);
+      return open;
     };
     if (!wanted) holdIfNewest(false);
-    try {
-      engine.directListen(wanted).then(holdIfNewest, (error: unknown) => {
-        holdIfNewest(false);
-        diagnose?.(`direct listener: ${errorMessage(error)}`);
-      });
-    } catch (error) {
+    const failed = (error: unknown) => {
       holdIfNewest(false);
       diagnose?.(`direct listener: ${errorMessage(error)}`);
+      return false;
+    };
+    try {
+      return engine.directListen(wanted).then(holdIfNewest, failed);
+    } catch (error) {
+      return Promise.resolve(failed(error));
+    }
+  };
+
+  // A refusal is read while the listener is wanted and goes once it is not.
+  // Refused, no device on this network can connect, so no room waits for one.
+  const readRefused = () => {
+    if (!listening || !refused) return false;
+    try {
+      return refused();
+    } catch {
+      return false;
     }
   };
 
   const tick = () => {
+    directRefused = readRefused();
+    if (directRefused) sitWaiting();
     publish(engine.connectedClients(), engine.transferUnderWay());
-    syncDirect();
+    void syncDirect();
     if (seats.size === 0 && state.connected === 0 && !state.transferUnderWay && !listening) {
       stopPoll();
     }
   };
 
   // The engine refuses any browser not linked. The answer goes back only on a
-  // socket that is still the one the offer came on.
-  const answer = (offer: string, current: () => RelaySocket | false) => {
-    engine.acceptOffer(offer).then(
-      (reply) => {
-        const socket = current();
-        if (socket) socket.send(reply);
-      },
-      (error: unknown) => {
-        diagnose?.(`offer refused: ${errorMessage(error)}`);
-      }
-    );
+  // socket that is still the one the offer came on. The engine takes an offer
+  // on its own thread and sets up a connection for each, so one is answered at
+  // a time for a slot, and an offer that arrives meanwhile replaces the one
+  // already waiting.
+  const answerWaiting = (slot: OfferSlot) => {
+    const next = slot.waiting;
+    if (next === null) return;
+    slot.waiting = null;
+    slot.answering = true;
+    // The executor makes the call, so a call that throws is a refusal and the
+    // slot is always released below.
+    new Promise<string>((resolve) => resolve(engine.acceptOffer(next.offer)))
+      .then(
+        (reply) => {
+          const socket = next.current();
+          if (socket) socket.send(reply);
+        },
+        (error: unknown) => {
+          diagnose?.(`offer refused: ${errorMessage(error)}`);
+        }
+      )
+      .finally(() => {
+        slot.answering = false;
+        answerWaiting(slot);
+      });
+  };
+
+  const answer = (slot: OfferSlot, offer: string, current: () => RelaySocket | false) => {
+    slot.waiting = { offer, current };
+    if (!slot.answering) answerWaiting(slot);
   };
 
   // The relay a room is joined on, none when the engine cannot say. A room is
@@ -344,7 +442,7 @@ export function createRemoteLink({
     socket.onmessage = ({ data }) => {
       seat.watcher?.heard();
       const offer = offerOf(data);
-      if (offer !== null) answer(offer, () => seat.socket === socket && socket);
+      if (offer !== null) answer(seat.offers, offer, () => seat.socket === socket && socket);
     };
     // The relay ends a room on its own after a while, so a closed room is
     // rejoined for as long as it is still wanted.
@@ -436,7 +534,14 @@ export function createRemoteLink({
       // answers a linked browser's write only once told otherwise. Say so before
       // the room opens, so the wake's connection is served out of front.
       engine.setInFront(false);
-      const wake: Wake = { socket: null, timers: [], poll: null, connected: false, resolve };
+      const wake: Wake = {
+        socket: null,
+        timers: [],
+        poll: null,
+        connected: false,
+        offers: { answering: false, waiting: null },
+        resolve,
+      };
       wakes.set(room, wake);
       const socket = open(relay + room);
       wake.socket = socket;
@@ -445,7 +550,7 @@ export function createRemoteLink({
         const offer = offerOf(data);
         if (offer === null || offered) return;
         offered = true;
-        answer(offer, () => wake.socket === socket && socket);
+        answer(wake.offers, offer, () => wake.socket === socket && socket);
         // The channel opens after the answer; once it has, the relay room is
         // no longer needed, and once the browser has gone the wake is done.
         wake.poll = setInterval(() => {
@@ -476,6 +581,10 @@ export function createRemoteLink({
     seat.grace = setTimeout(() => {
       seat.grace = null;
       if (!inFront || seats.get(room) !== seat) return;
+      if (promptUp?.() === true) {
+        waitForDirect(room, seat);
+        return;
+      }
       let covered = false;
       try {
         covered = engine.connectedClients().length >= engine.linkedRooms().length;
@@ -486,8 +595,19 @@ export function createRemoteLink({
     }, DIRECT_GRACE_MS);
   };
 
+  // The rooms that were waiting for a direct connection sit now.
+  function sitWaiting() {
+    for (const [room, seat] of seats) {
+      if (!seat.grace) continue;
+      clearTimeout(seat.grace);
+      seat.grace = null;
+      sit(room, seat);
+    }
+  }
+
   const reconcile = () => {
-    syncDirect();
+    const listened = syncDirect();
+    directRefused = readRefused();
     const wanted = new Set(inFront ? [...engine.linkedRooms(), ...pairing] : []);
     for (const [room, seat] of seats) {
       if (wanted.has(room)) continue;
@@ -502,9 +622,10 @@ export function createRemoteLink({
         delay: FIRST_RETRY_MS,
         watcher: null,
         grace: null,
+        offers: { answering: false, waiting: null },
       };
       seats.set(room, seat);
-      if (listening && !pairing.has(room)) waitForDirect(room, seat);
+      if (listening && !directRefused && !pairing.has(room)) waitForDirect(room, seat);
       else sit(room, seat);
     }
     // The count is polled while a room is open, and also while a connection is
@@ -515,6 +636,45 @@ export function createRemoteLink({
       stopPoll();
     }
     publish();
+    return listened;
+  };
+
+  const stopPairingWait = (room: string) => {
+    const wait = pairingWaits.get(room);
+    if (wait !== undefined) clearTimeout(wait);
+    pairingWaits.delete(room);
+  };
+
+  // A pairing whose client dials the listener first is left to it for a while,
+  // and the room joined only if nothing was admitted. A client that never waits
+  // in the room is never met there. Anything that keeps the client off the
+  // listener (no certificate, the switch off, no listener) joins the room at once.
+  const joinPairing = (room: string, route: PairingRoute | undefined) => {
+    stopPairingWait(room);
+    pairing.delete(room);
+    const meet = () => {
+      stopPairingWait(room);
+      pairing.add(room);
+      void reconcile();
+    };
+    if (route?.onlyDirect) {
+      void reconcile();
+      return;
+    }
+    if (!route?.direct || !inFront || !direct()) {
+      meet();
+      return;
+    }
+    const waiting = setTimeout(() => {
+      if (pairingWaits.get(room) !== waiting) return;
+      pairingWaits.delete(room);
+      if (!engine.pairingAdmitted()) meet();
+    }, PAIRING_LOCAL_WAIT_MS);
+    pairingWaits.set(room, waiting);
+    void reconcile().then((open) => {
+      if (pairingWaits.get(room) !== waiting || open) return;
+      meet();
+    });
   };
 
   // The last lookup started wins, so a slow one never undoes a later lookup.
@@ -550,7 +710,7 @@ export function createRemoteLink({
       inFront = true;
       endWakes();
       engine.setInFront(true);
-      reconcile();
+      void reconcile();
       handWakeToken();
     },
     background() {
@@ -558,12 +718,13 @@ export function createRemoteLink({
       endWakes();
       engine.setInFront(false);
       pairing.clear();
-      reconcile();
+      for (const room of [...pairingWaits.keys()]) stopPairingWait(room);
+      void reconcile();
       engine.disconnectAll(DisconnectReason.Background);
       publish([], false);
     },
     refresh() {
-      reconcile();
+      void reconcile();
       handWakeToken();
     },
     wake(room) {
@@ -577,13 +738,13 @@ export function createRemoteLink({
     closeWakes() {
       for (const [room, wake] of wakes) endWake(room, wake, true);
     },
-    join(room) {
-      pairing.add(room);
-      reconcile();
+    join(room, route) {
+      joinPairing(room, route);
     },
     leave(room) {
+      stopPairingWait(room);
       pairing.delete(room);
-      reconcile();
+      void reconcile();
     },
     subscribe(listener) {
       listeners.add(listener);

@@ -18,6 +18,26 @@ export interface PushContext {
   path: PushPath;
   platform: string;
   legacy: boolean;
+  accessToken: string | undefined;
+}
+
+/**
+ * The headers of every request the worker makes to Expo. Enhanced push security
+ * refuses a request with no access token, so the token is bound here and nowhere
+ * else. A missing token is reported, and the request still goes: a push keeps
+ * working through the deploy that sets the secret, and the fault marks the gap.
+ */
+export function expoHeaders(accessToken: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  if (accessToken) {
+    headers.Authorization = `Bearer ${accessToken}`;
+  } else {
+    reportFault({ kind: 'expo_token_missing' });
+  }
+  return headers;
 }
 
 export interface PushSent {
@@ -39,7 +59,7 @@ export async function sendPush(
   try {
     response = await fetch(EXPO_SEND_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: expoHeaders(context.accessToken),
       body: JSON.stringify(message),
     });
   } catch (err) {

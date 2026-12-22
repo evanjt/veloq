@@ -75,7 +75,7 @@ export async function checkBackupFile(
   if (extension === '.zip' || extension === '.sealed') {
     await requireNameFitsContent(fileUri, fileName);
     return {
-      check: await checkRecordBackup(fileUri),
+      check: await checkRecordBackup(fileUri, age),
       restore: () => restoreRecordBackup(fileUri, age),
       release: async () => {},
     };
@@ -101,7 +101,7 @@ export async function checkBackupFile(
   try {
     await convertLegacyDatabaseFile(fileUri, recordUri);
     return {
-      check: await checkRecordBackup(recordUri),
+      check: await checkRecordBackup(recordUri, age),
       restore: () => restoreRecordBackup(recordUri, age),
       release,
     };

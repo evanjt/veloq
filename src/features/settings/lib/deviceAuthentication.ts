@@ -88,3 +88,18 @@ export const deviceAuthenticator = createDeviceAuthenticator(LocalAuthentication
 export const appUnlock = createDeviceUnlock(LocalAuthentication, () => i18n.t('appLock.prompt'), {
   requireConfirmation: false,
 });
+
+/**
+ * Whether the phone has a screen lock to ask. A probe that errors reads as having one, because
+ * the unlock itself reports a missing lock explicitly and a wrong guess here would disable the
+ * switch on a phone that could use it.
+ */
+export async function deviceHasScreenLock(
+  local: Pick<LocalAuthenticator, 'getEnrolledLevelAsync'> = LocalAuthentication
+): Promise<boolean> {
+  try {
+    return (await local.getEnrolledLevelAsync()) !== LocalAuthentication.SecurityLevel.NONE;
+  } catch {
+    return true;
+  }
+}

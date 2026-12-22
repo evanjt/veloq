@@ -12,6 +12,9 @@ use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::name_fold::fold_name;
+use crate::strength::endurance_line::{
+    DistanceUnits, EnduranceLineReading, EnduranceSport, EnduranceStepKind, read_endurance_line,
+};
 
 /// The most lines one week holds.
 pub const MAX_LINES_PER_WEEK: usize = 30;
@@ -49,6 +52,12 @@ pub struct WeekPlanLine {
     pub copied_from_activity_id: Option<String>,
     /// The activity recorded from the line.
     pub recorded_activity_id: Option<String>,
+    /// The steps the line's text reads as for its sport, read from the stored
+    /// text each time and never stored. Empty when the line stays text.
+    pub steps: Vec<WeekPlanStep>,
+    /// Whether the athlete accepted `steps`, so a recording of the line follows
+    /// them. Never true for a line with no steps.
+    pub follow: bool,
     /// Where the line sits among its week's lines, in the order they were added.
     /// Unit: count.
     pub position: u32,
@@ -56,6 +65,23 @@ pub struct WeekPlanLine {
     pub created_at: f64,
     /// Unit: epoch_second.
     pub updated_at: f64,
+}
+
+/// One step a line's text reads as.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiWeekPlanStep")]
+pub struct WeekPlanStep {
+    /// A rest between works, not a work.
+    pub rest: bool,
+    /// The step's time, `None` when it is set by distance or waits.
+    /// Unit: second.
+    pub seconds: Option<f64>,
+    /// The step's distance, `None` when it is set by time or waits.
+    /// Unit: metre.
+    pub metres: Option<f64>,
+    /// The words of the line the step came from, targets included.
+    pub text: String,
 }
 
 /// A line as the athlete writes it, or as a fill offers it.
@@ -77,6 +103,11 @@ pub struct WeekPlanDraft {
     pub saved_workout_id: Option<String>,
     #[serde(default)]
     pub copied_from_activity_id: Option<String>,
+    /// The athlete's yes to following the line's steps. `None` leaves an
+    /// edited line's yes as it is while its reading is the same, and a new
+    /// line without one. A yes on a line with no steps is not kept.
+    #[serde(default)]
+    pub follow: Option<bool>,
 }
 
 /// A write to the week plan.
@@ -178,6 +209,8 @@ struct Checked {
     text: String,
     saved_workout_id: Option<String>,
     copied_from_activity_id: Option<String>,
+    /// The athlete's yes as asked, before the line's reading is checked.
+    follow: Option<bool>,
 }
 
 fn present(value: Option<&str>) -> Option<String> {
@@ -225,6 +258,7 @@ fn checked(draft: &WeekPlanDraft) -> Result<Checked, String> {
         text: text.to_owned(),
         saved_workout_id,
         copied_from_activity_id: present(draft.copied_from_activity_id.as_deref()),
+        follow: draft.follow,
     })
 }
 
@@ -236,7 +270,70 @@ fn draft_of(line: &WeekPlanLine) -> WeekPlanDraft {
         text: line.text.clone(),
         saved_workout_id: line.saved_workout_id.clone(),
         copied_from_activity_id: line.copied_from_activity_id.clone(),
+        follow: Some(line.follow),
     }
+}
+
+/// The endurance sport a line's activity type is read as, `None` for one with
+/// no reading.
+fn endurance_sport(sport: &str) -> Option<EnduranceSport> {
+    if crate::sport::is_running(sport) {
+        Some(EnduranceSport::Run)
+    } else if crate::sport::is_cycling(sport) {
+        Some(EnduranceSport::Bike)
+    } else if crate::sport::is_swimming(sport) {
+        Some(EnduranceSport::Swim)
+    } else {
+        None
+    }
+}
+
+fn distance_units(conn: &Connection) -> DistanceUnits {
+    if super::settings::unit_system_on(conn) == "imperial" {
+        DistanceUnits::Imperial
+    } else {
+        DistanceUnits::Metric
+    }
+}
+
+/// The steps a text reads as for a sport, empty when it stays text.
+fn read_steps(sport: &str, text: &str, units: DistanceUnits) -> Vec<WeekPlanStep> {
+    let Some(sport) = endurance_sport(sport) else {
+        return Vec::new();
+    };
+    match read_endurance_line(text, sport, units) {
+        EnduranceLineReading::Steps(steps) => steps
+            .into_iter()
+            .map(|step| WeekPlanStep {
+                rest: step.kind == EnduranceStepKind::Rest,
+                seconds: step.secs,
+                metres: step.metres,
+                text: step.text,
+            })
+            .collect(),
+        EnduranceLineReading::Text => Vec::new(),
+    }
+}
+
+/// The steps `text` reads as for `sport` in the athlete's distance unit, empty when the
+/// line stays text. The same reading a saved line answers, for words not yet saved.
+pub fn read_text_steps(conn: &Connection, sport: &str, text: &str) -> Vec<WeekPlanStep> {
+    read_steps(sport, text.trim(), distance_units(conn))
+}
+
+/// Whether two readings are the same steps, whatever words they came from.
+fn same_shape(a: &[WeekPlanStep], b: &[WeekPlanStep]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| (a.rest, a.seconds, a.metres) == (b.rest, b.seconds, b.metres))
+}
+
+/// Whether the athlete's yes stands for a line: asked for, and the text reads.
+fn accepted(conn: &Connection, line: &Checked, follow: bool) -> bool {
+    follow
+        && line.saved_workout_id.is_none()
+        && !read_steps(&line.sport, &line.text, distance_units(conn)).is_empty()
 }
 
 /// Whether two lines say the same thing on the same day: a fill leaves out a
@@ -250,7 +347,7 @@ fn same_line(a: &Checked, b: &Checked) -> bool {
 
 const SELECT: &str = "SELECT l.id, l.week_start, l.day, l.sport, l.text, l.saved_workout_id,
         s.name, l.copied_from_activity_id, l.recorded_activity_id, l.position,
-        l.created_at, l.updated_at
+        l.created_at, l.updated_at, l.follow
      FROM week_plan_lines l
      LEFT JOIN strength_sessions s ON s.id = l.saved_workout_id AND s.kind = 'saved'";
 
@@ -265,6 +362,8 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<WeekPlanLine> {
         saved_workout_name: row.get(6)?,
         copied_from_activity_id: row.get(7)?,
         recorded_activity_id: row.get(8)?,
+        steps: Vec::new(),
+        follow: row.get::<_, i64>(12)? != 0,
         position: row.get(9)?,
         created_at: row.get::<_, i64>(10)? as f64,
         updated_at: row.get::<_, i64>(11)? as f64,
@@ -276,9 +375,20 @@ fn query(
     filter: &str,
     args: impl rusqlite::Params,
 ) -> rusqlite::Result<Vec<WeekPlanLine>> {
-    conn.prepare_cached(&format!("{SELECT} {filter}"))?
+    let mut lines: Vec<WeekPlanLine> = conn
+        .prepare_cached(&format!("{SELECT} {filter}"))?
         .query_map(args, read)?
-        .collect()
+        .collect::<Result<_, _>>()?;
+    if !lines.is_empty() {
+        let units = distance_units(conn);
+        for line in &mut lines {
+            if line.saved_workout_id.is_none() {
+                line.steps = read_steps(&line.sport, &line.text, units);
+            }
+            line.follow = line.follow && !line.steps.is_empty();
+        }
+    }
+    Ok(lines)
 }
 
 fn find(conn: &Connection, id: &str) -> Result<Option<WeekPlanLine>, String> {
@@ -380,8 +490,9 @@ fn insert(
 ) -> Result<(), String> {
     conn.execute(
         "INSERT INTO week_plan_lines (id, week_start, day, sport, text, saved_workout_id,
-             copied_from_activity_id, recorded_activity_id, position, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             copied_from_activity_id, recorded_activity_id, position, created_at, updated_at,
+             follow)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
             line.week,
@@ -393,7 +504,8 @@ fn insert(
             recorded_activity_id,
             next_position(conn, &line.week)?,
             created_at,
-            updated_at
+            updated_at,
+            accepted(conn, line, line.follow == Some(true))
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -465,15 +577,24 @@ fn edit_line(
         saved_workout_exists(conn, saved)?;
     }
     place_on(conn, &before, &line.week, line.day.as_deref(), now)?;
+    // Without an answer the yes stays only while the line reads the same.
+    let follow = line.follow.unwrap_or_else(|| {
+        before.follow
+            && same_shape(
+                &before.steps,
+                &read_steps(&line.sport, &line.text, distance_units(conn)),
+            )
+    });
     conn.execute(
         "UPDATE week_plan_lines SET sport = ?1, text = ?2, saved_workout_id = ?3,
-             copied_from_activity_id = ?4
-         WHERE id = ?5",
+             copied_from_activity_id = ?4, follow = ?5
+         WHERE id = ?6",
         params![
             line.sport,
             line.text,
             line.saved_workout_id,
             line.copied_from_activity_id,
+            accepted(conn, &line, follow),
             id
         ],
     )
@@ -508,15 +629,16 @@ fn restore_lines(conn: &Connection, lines: &[WeekPlanLine]) -> Result<WeekPlanCh
         }
         conn.execute(
             "INSERT INTO week_plan_lines (id, week_start, day, sport, text, saved_workout_id,
-                 copied_from_activity_id, recorded_activity_id, position, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 copied_from_activity_id, recorded_activity_id, position, created_at, updated_at,
+                 follow)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
              ON CONFLICT (id) DO UPDATE SET week_start = excluded.week_start,
                  day = excluded.day, sport = excluded.sport, text = excluded.text,
                  saved_workout_id = excluded.saved_workout_id,
                  copied_from_activity_id = excluded.copied_from_activity_id,
                  recorded_activity_id = excluded.recorded_activity_id,
                  position = excluded.position, created_at = excluded.created_at,
-                 updated_at = excluded.updated_at",
+                 updated_at = excluded.updated_at, follow = excluded.follow",
             params![
                 restored.id,
                 line.week,
@@ -528,7 +650,8 @@ fn restore_lines(conn: &Connection, lines: &[WeekPlanLine]) -> Result<WeekPlanCh
                 restored.recorded_activity_id,
                 restored.position,
                 restored.created_at as i64,
-                restored.updated_at as i64
+                restored.updated_at as i64,
+                accepted(conn, &line, restored.follow)
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -701,6 +824,7 @@ fn activity_drafts(
                         text: text.trim().to_owned(),
                         saved_workout_id: None,
                         copied_from_activity_id: Some(id),
+                        follow: None,
                     },
                 )
             })
@@ -757,6 +881,7 @@ pub fn fill_preview(
             text: moved.text.clone(),
             saved_workout_id: moved.saved_workout_id.clone(),
             copied_from_activity_id: moved.copied_from_activity_id.clone(),
+            follow: None,
         });
         listed.push(moved);
     }

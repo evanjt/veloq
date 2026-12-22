@@ -14,6 +14,8 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
+  - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
+    proof: src/app/sheets/plan-line.tsx
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -37,6 +39,10 @@ Veloq copies the plan when you start. If you change the workout in intervals.icu
 ## Starting from a line of your week plan
 
 The lines of your own week plan for today, and the ones on no day, are listed under the calendar's workouts with the same **{{label recording.startWithPlan}}**. A saved strength workout or a copied session starts from its sets, and any other line starts a plain recording of its sport. When you save, the activity is joined to the line, and a line already recorded from is not offered again. Discarding the recording leaves the line as it was. The line is never sent to intervals.icu: only a calendar workout is paired with the upload.
+
+### Steps in a line
+
+When the words of a line read as steps for its sport, such as `4x8min hard, 2min easy`, the sheet lists the steps with their times and distances under the text, beside **Follow these steps**. The switch is off for a new line. With it on, a recording started from the line runs those steps like a calendar workout's. A line whose words do not read as steps, a saved strength workout, and a sport with no reading stay as text, and show neither the list nor the switch. Changing the words so they read differently turns the yes off.
 
 ## How the steps run
 

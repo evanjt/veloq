@@ -95,6 +95,12 @@ export type Column<Row> = {
    * is text or a number writes itself, so this is for a cell that is a node, such as a link.
    */
   text?: (row: Row) => string;
+  /**
+   * The cells hold text a person may have written, such as a name. Their CSV text has an apostrophe
+   * before a leading `=`, `+`, `-`, `@`, tab or carriage return, so a spreadsheet shows them as
+   * text. Leave it off a column of figures, which must stay figures.
+   */
+  freeText?: boolean;
 };
 
 /**

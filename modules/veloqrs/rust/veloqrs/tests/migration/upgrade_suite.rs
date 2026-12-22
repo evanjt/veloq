@@ -386,6 +386,7 @@ fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line() {
             text: "Hill repeats".into(),
             saved_workout_id: None,
             copied_from_activity_id: None,
+            follow: None,
         };
         apply(&conn, WeekPlanCommand::Add { draft }, 1).expect("add a line");
         let lines = list_week(&conn, "2026-01-05").expect("list the week");

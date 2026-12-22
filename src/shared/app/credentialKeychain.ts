@@ -27,7 +27,7 @@ export const PENDING_API_KEY = 'intervals_pending_api_key';
 export const PENDING_FLOW_KEY = 'oauth_pending_flow';
 
 /**
- * How every credential is written from now on.
+ * How a credential that the app's extensions read is written.
  *
  * `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` is a real weakening against
  * `WHEN_UNLOCKED_THIS_DEVICE_ONLY`: the token stays readable from the first
@@ -36,9 +36,18 @@ export const PENDING_FLOW_KEY = 'oauth_pending_flow';
  * since a push mostly arrives at a locked phone and `WHEN_UNLOCKED` fails an
  * extension read outright.
  */
-export const CREDENTIAL_KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
+export const SHARED_KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
   accessGroup: KEYCHAIN_ACCESS_GROUP,
+};
+
+/**
+ * How a secret that only the app reads is written. No access group, so iOS files
+ * it in the app's own group, which no extension is given. Same accessibility as
+ * the shared options, since the app reads it on the same schedule.
+ */
+export const APP_KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
 /** How every release up to and including 0.4.0 wrote them. */
@@ -84,7 +93,7 @@ export async function readCredentialsWithMigration(
   keys: readonly string[]
 ): Promise<MigratingCredentialRead> {
   const { values, failedKeys } = await readCredentialKeys(
-    (key) => io.read(key, CREDENTIAL_KEYCHAIN_OPTIONS),
+    (key) => io.read(key, SHARED_KEYCHAIN_OPTIONS),
     keys
   );
   const migratedKeys: string[] = [];
@@ -107,7 +116,7 @@ export async function readCredentialsWithMigration(
     // next launch, which reads the legacy item again.
     values[i] = legacy;
     try {
-      await io.write(key, legacy, CREDENTIAL_KEYCHAIN_OPTIONS);
+      await io.write(key, legacy, SHARED_KEYCHAIN_OPTIONS);
     } catch {
       failedKeys.push(key);
       continue;
@@ -126,9 +135,53 @@ export async function readCredentialsWithMigration(
  */
 export async function deleteCredential(io: CredentialKeychainIo, key: string): Promise<void> {
   await Promise.all([
-    io.remove(key, CREDENTIAL_KEYCHAIN_OPTIONS),
+    io.remove(key, SHARED_KEYCHAIN_OPTIONS),
     io.remove(key, LEGACY_CREDENTIAL_KEYCHAIN_OPTIONS),
   ]);
+}
+
+/** One keychain item that only the app reads, as the owner of its reads and writes. */
+export interface AppKeychainVault {
+  read(): Promise<string | null>;
+  write(value: string): Promise<void>;
+  remove(): Promise<void>;
+}
+
+/**
+ * The owner of an item only the app reads, kept in the app's own group.
+ *
+ * A build that wrote the item under the shared options left it where the
+ * extensions can search, so a read asks the shared group by name first. A value
+ * found there moves: it is written into the app's group, the shared copy is
+ * deleted, and the app copy is checked and rewritten from memory when the delete
+ * left none. The value is written before anything is deleted, so a failure at any
+ * step leaves a copy, and an error propagates so the next launch moves it again.
+ *
+ * A read with no access group matches every group the app holds, and the order
+ * it answers in is not promised, so no read here relies on it while a shared copy
+ * may still exist. A write removes the shared copy after it lands, so a newer
+ * value is never shadowed by an older one left beside it. `remove` takes no group,
+ * which clears both copies at sign-out.
+ */
+export function appKeychainVault(io: CredentialKeychainIo, key: string): AppKeychainVault {
+  return {
+    async read() {
+      const shared = await io.read(key, SHARED_KEYCHAIN_OPTIONS);
+      if (shared === null) return io.read(key, APP_KEYCHAIN_OPTIONS);
+
+      await io.write(key, shared, APP_KEYCHAIN_OPTIONS);
+      await io.remove(key, SHARED_KEYCHAIN_OPTIONS);
+      if ((await io.read(key, APP_KEYCHAIN_OPTIONS)) === null) {
+        await io.write(key, shared, APP_KEYCHAIN_OPTIONS);
+      }
+      return shared;
+    },
+    async write(value) {
+      await io.write(key, value, APP_KEYCHAIN_OPTIONS);
+      await io.remove(key, SHARED_KEYCHAIN_OPTIONS);
+    },
+    remove: () => io.remove(key, APP_KEYCHAIN_OPTIONS),
+  };
 }
 
 /** The keychain itself, for everything but a test. */

@@ -1,35 +1,34 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 
-import { settings } from 'veloqrs';
-
 import {
+  backupRowDate,
   isAutoBackupEnabled,
   isBackupPausedForRecoveryKey,
   subscribeBackupPausedForKey,
+  type BackupRowDate,
 } from '@/features/settings/lib/autobackup';
 
 /**
- * When the last backup ran, from a read of that one stamp, once each time the screen appears. Undefined
- * until the first read, so a row cannot show `Never` for a backup it has not
- * yet looked for.
+ * The date the settings row shows for a backup, read once each time the screen
+ * appears. Undefined until the first read, so a row cannot show `Never` for a
+ * backup it has not yet looked for.
  *
  * The settings screen subscribes to eight preference stores, so it re-renders
- * on any of them, and the read underneath is an engine call holding the write
- * lock on the JavaScript thread. Focus is the right moment instead: a backup
- * is started from a screen this one pushes, so coming back is exactly when the
- * answer can have changed.
+ * on any of them, and each read is a few cached lookups. Focus is the right moment
+ * instead: a backup is started from a screen this one pushes, so coming back is
+ * exactly when the answer can have changed.
  */
-export function useLastBackupTimestamp(): number | null | undefined {
-  const [at, setAt] = useState<number | null | undefined>(undefined);
+export function useBackupRowDate(): BackupRowDate | undefined {
+  const [row, setRow] = useState<BackupRowDate | undefined>(undefined);
 
   useFocusEffect(
     useCallback(() => {
-      setAt(settings.getLastBackupAt() ?? null);
+      setRow(backupRowDate());
     }, [])
   );
 
-  return at;
+  return row;
 }
 
 /**

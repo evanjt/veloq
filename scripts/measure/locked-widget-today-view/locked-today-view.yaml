@@ -1,0 +1,40 @@
+appId: com.apple.springboard
+---
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 2000
+- pressKey: Home
+- waitForAnimationToEnd:
+    timeout: 2000
+- pressKey: Lock
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    point: 50%, 35%
+- waitForAnimationToEnd:
+    timeout: 2000
+- takeScreenshot: m_locked_awake
+- swipe:
+    start: 10%, 55%
+    end: 90%, 55%
+    duration: 300
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: m_locked_top
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 25%
+          duration: 600
+      - waitForAnimationToEnd:
+          timeout: 2000
+- takeScreenshot: m_locked_widgets
+- swipe:
+    start: 90%, 55%
+    end: 10%, 55%
+    duration: 300
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: m_locked_back

@@ -244,6 +244,8 @@ let restoreCopySequence = 0;
 /** Whether the record restored is the newest at the destination it came from. */
 export interface RestoreAge {
   newest?: boolean;
+  /** When the backup was written, as an ISO string, where its listing gives it. */
+  writtenAt?: string | undefined;
 }
 
 interface RecordRestoreOutcome extends RestoreReport {
@@ -328,7 +330,8 @@ async function openRecordFile<T>(
     withPlatformKey: (key: ArrayBuffer) => Promise<T>;
     withSecret: (secret: ArrayBuffer | undefined) => Promise<T>;
   },
-  silent = false
+  silent = false,
+  writtenAt?: string
 ): Promise<T> {
   const keyId = await engine.sealedKeyId(path);
   return openSealedRecord(
@@ -341,7 +344,8 @@ async function openRecordFile<T>(
       plain: () => openers.withSecret(undefined),
       withPlatformKey: openers.withPlatformKey,
       withSecret: openers.withSecret,
-    }
+    },
+    writtenAt
   );
 }
 
@@ -349,14 +353,23 @@ async function openRecordFile<T>(
  * Run the checks `restoreRecordBackup` would run on a record zip, and restore
  * nothing. Rejects with the restore's own refusal.
  */
-export async function checkRecordBackup(fileUri: string): Promise<RestoreCheck> {
+export async function checkRecordBackup(
+  fileUri: string,
+  { writtenAt }: Pick<RestoreAge, 'writtenAt'> = {}
+): Promise<RestoreCheck> {
   const engine = openEngineForImport();
   const path = plainPath(fileUri);
   return restoreCheck(
-    await openRecordFile(engine, path, {
-      withPlatformKey: (key) => engine.checkRecordZipWithPlatformKey(path, key),
-      withSecret: (secret) => engine.checkRecordZip(path, secret),
-    })
+    await openRecordFile(
+      engine,
+      path,
+      {
+        withPlatformKey: (key) => engine.checkRecordZipWithPlatformKey(path, key),
+        withSecret: (secret) => engine.checkRecordZip(path, secret),
+      },
+      false,
+      writtenAt
+    )
   );
 }
 
@@ -430,7 +443,7 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
  */
 export async function restoreRecordBackup(
   fileUri: string,
-  { newest = false, silent = false }: RestoreAge & { silent?: boolean } = {}
+  { newest = false, silent = false, writtenAt }: RestoreAge & { silent?: boolean } = {}
 ): Promise<RecordRestoreOutcome> {
   const engine = openEngineForImport();
   const info = await FileSystem.getInfoAsync(fileUri);
@@ -447,7 +460,8 @@ export async function restoreRecordBackup(
         withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
         withSecret: (secret) => engine.importArchive(path, secret),
       },
-      silent
+      silent,
+      writtenAt
     );
     // A zip of recordings is the file import's, which the engine has started on it. This path
     // restores a record, so it answers that the file is not one.

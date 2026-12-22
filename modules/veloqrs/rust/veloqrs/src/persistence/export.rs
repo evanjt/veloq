@@ -746,6 +746,23 @@ pub(crate) fn activity_fit_file_from(
     }))
 }
 
+/// The FIT original `activity_id` keeps, byte for byte: no privacy trim, and none of the
+/// personal data the shared file drops (age, sex, zones, the device serial number). `None` when
+/// the activity keeps no FIT original that passes its digest.
+pub(crate) fn activity_original_fit_from(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Result<Option<FitCourseFile>, String> {
+    let Some(content) = kept_fit_original(conn, activity_id) else {
+        return Ok(None);
+    };
+    let name = activity_name(conn, activity_id)?.unwrap_or_else(|| activity_id.to_string());
+    Ok(Some(FitCourseFile {
+        filename: format!("{}.fit", gpx_file_stem(&name)),
+        content,
+    }))
+}
+
 /// A recording's FIT bytes as the recording the writer takes, with a clock of
 /// seconds after the first sample. A sample with no fix carries NaN positions,
 /// no reading is zero for heart rate and cadence and a gap elsewhere, and a

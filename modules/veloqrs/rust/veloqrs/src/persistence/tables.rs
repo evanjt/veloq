@@ -601,6 +601,11 @@ static TABLES: &[Table] = &[
          until the athlete clears the list; a sign-out takes them and a backup never carries them",
     ).feeds_none(),
     t(
+        "removed_rides",
+        Identity,
+        "the rides this library removed itself, so a backup set's ride that has no row is told from a ride the athlete deleted; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
         "removed_link_writes",
         Identity,
         "what each removed computer had changed, with what each kept write replaced, copied from \

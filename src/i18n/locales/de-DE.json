@@ -411,7 +411,23 @@
     "unlock": "Entsperren",
     "prompt": "Veloq entsperren",
     "failed": "Das hat nicht geklappt. Versuche es erneut oder nutze den Code deines Telefons.",
-    "turnedOff": "Die App-Sperre ist aus. Dieses Telefon hat keine Bildschirmsperre mehr."
+    "turnedOff": "Die App-Sperre ist aus. Dieses Telefon hat keine Bildschirmsperre mehr.",
+    "settings": {
+      "title": "App-Sperre",
+      "switch": "Zum Entsperren von Veloq auffordern",
+      "switchHint": "Nutzt die Gesichts- oder Fingerabdruck-Entsperrung dieses Telefons oder den Code. Veloq speichert keinen eigenen Code.",
+      "noScreenLock": "Richte zuerst einen Code, eine PIN oder ein Muster auf diesem Telefon ein.",
+      "ask": {
+        "every": "Jedes Mal, wenn du zurückkommst",
+        "1m": "Nach 1 Minute Abwesenheit",
+        "5m": "Nach 5 Minuten Abwesenheit",
+        "15m": "Nach 15 Minuten Abwesenheit"
+      },
+      "protects": "Das hält jemanden, der dein entsperrtes Telefon in der Hand hat, davon ab, in Veloq zu stöbern. Die Bildschirme werden verdeckt. Die Dateien auf dem Telefon werden nicht verschlüsselt.",
+      "recording": "Die Aufzeichnung wartet nie. Du kannst eine Aktivität ohne Entsperren starten, pausieren und speichern. Die Einstellungen für Sensoren und Speicher warten weiterhin.",
+      "surfaces": "Widgets und Benachrichtigungen zeigen weiterhin, was du dafür gewählt hast. Verknüpfte Computer und Browser können weiterhin lesen, aber nichts ändern, bis du Veloq entsperrst.",
+      "screenshots": "Solange das eingeschaltet ist, kann dein Telefon keine Screenshots von Veloq machen."
+    }
   },
   "attribution": {
     "demoData": "Der Demo-Modus verwendet echte Aktivitätsspuren. Verwendet mit Genehmigung des Autors.",
@@ -453,6 +469,7 @@
     "title": "Sicherung & Wiederherstellung",
     "lastBackup": "Letztes Backup: {{date}}",
     "lastBackupNever": "Noch nie gesichert",
+    "onPhoneOnly": "Nur auf diesem Telefon",
     "wellnessUnprotected": "Wellnesstage aus {{sources}} vor dem {{date}} lassen sich dort nicht erneut lesen und sind nicht gesichert.",
     "wellnessSourceFiles": "Importierte Dateien",
     "pausedForKey": "Backups sind pausiert, bis du deinen Wiederherstellungsschlüssel speicherst",
@@ -475,6 +492,8 @@
     "statusRides_other": "{{count}} Fahrten",
     "statusResealing": "Wird mit dem neuen Schlüssel neu verschlüsselt",
     "statusMonthsOwed": "Fahrten, die noch gesendet werden",
+    "statusDestinationFull": "{{destination}} ist voll. {{done}} von {{total}} Monaten gesendet.",
+    "statusTryAgain": "Erneut versuchen",
     "statusMonthsSent": "{{done}} von {{total}} Monaten gesendet",
     "backupNow": "Jetzt sichern",
     "carrierFolderNone": "Kein Ordner gewählt",
@@ -602,6 +621,7 @@
     "backupFailedIcloudScope": "Dieser Ordner liegt in iCloud Drive, das nur Namen, Abschnitte und Einstellungen aufnimmt. Wähle einen Ordner an anderer Stelle oder schalte Aktivitätsdaten und Wellness aus.",
     "backupFailedDevice": "Veloq konnte das Backup nicht auf diesem Telefon schreiben. Prüfe, ob freier Speicher vorhanden ist, und sichere dann erneut.",
     "backupFailedUnverified": "Veloq hat das Backup geschrieben, konnte es zur Prüfung aber nicht zurücklesen. Es versucht es später erneut.",
+    "backupFailedPacksHeld": "Veloq hält die Fahrten-Sicherung zurück: Die Sicherung enthält Aktivitäten, die diese Bibliothek nicht hat. Stelle sie aus der Sicherung wieder her oder gib sie auf.",
     "backupFailedAddress": "Die WebDAV-Serveradresse muss eine gültige https://- oder http://-Adresse sein. Prüfe sie in den Backup-Einstellungen.",
     "lastAttemptFailed": "Letzter Versuch am {{date}} fehlgeschlagen",
     "exportInfo": "Exportieren speichert alles als .zip-Datei, die du behalten oder teilen kannst. Strecken, die nicht rund um dein Zuhause gekürzt wurden, zeigen weiterhin, wo du wohnst. Importieren öffnet sie auf diesem Telefon oder einem anderen.",
@@ -703,7 +723,16 @@
     "restoreSiblingsHint": "Fahrten und Gesundheitsdaten liegen in eigenen Dateien neben dieser Sicherung. Um sie zurückzuholen, stelle sie auf der Sicherungsseite unter „Verlauf“ aus dem Sicherungsordner oder vom Server wieder her.",
     "recoveryKeyStays": "Dein Wiederherstellungsschlüssel bleibt derselbe.",
     "recoveryKeyNew": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist. Sichere ihn auf dem Sicherungsbildschirm.",
-    "recoveryKeyNewOlder": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist, weil die wiederhergestellte Sicherung nicht die neueste an ihrem Ziel ist. Sichere ihn auf dem Sicherungsbildschirm."
+    "recoveryKeyNewOlder": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist, weil die wiederhergestellte Sicherung nicht die neueste an ihrem Ziel ist. Sichere ihn auf dem Sicherungsbildschirm.",
+    "retiredHold_one": "{{count}} Aktivität auf {{destination}} liegt noch unter deinem alten Schlüssel",
+    "retiredHold_other": "{{count}} Aktivitäten auf {{destination}} liegen noch unter deinem alten Schlüssel",
+    "retiredHoldUnreadable": "Die Aktivitäten des alten Schlüssels auf {{destination}} konnten nicht geprüft werden",
+    "retiredGetBack": "Zurückholen",
+    "retiredDeleteAnyway": "Trotzdem löschen",
+    "retiredDeleteAnywayTitle": "Alte Sicherung löschen?",
+    "retiredDeleteAnywayMessage": "Das löscht die Sicherung des alten Schlüssels auf {{destination}}, auch Aktivitäten, die die neue Sicherung nicht enthält.",
+    "retiredHoldFailed": "Die alte Sicherung konnte nicht gelesen werden",
+    "recoveryKeyRetiredDestinations": "Die Sicherung eines alten Schlüssels liegt noch auf {{destinations}}."
   },
   "backupDestinations": {
     "device": "dieses Gerät",
@@ -905,6 +934,7 @@
       "keptNothing": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Nichts davon konnte behalten werden.",
       "ridesLost_one": "{{count}} aus einer Datei gelesene Aktivität konnte nicht behalten werden. Importiere die Datei erneut, um sie zurückzuholen.",
       "ridesLost_other": "{{count}} aus Dateien gelesene Aktivitäten konnten nicht behalten werden. Importiere die Dateien erneut, um sie zurückzuholen.",
+      "ridesLostBackup": "Eine Sicherung von vor dem Neuaufbau kann sie zurückbringen.",
       "settingsUnread": "Deine Export- und Sicherungseinstellungen konnten nicht gelesen werden. Prüfe unter Einstellungen Zuhause auslassen und Automatische Sicherung.",
       "kept": {
         "lead": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Behalten: {{kept}}.",
@@ -4178,7 +4208,7 @@
     "bluetooth": "Veloq nutzt Bluetooth, um sich während der Aufzeichnung mit Herzfrequenz-, Leistungs- und Trittfrequenzsensoren zu verbinden.",
     "camera": "Veloq nutzt die Kamera, um den QR-Code eines Nextcloud-App-Passworts zu scannen.",
     "microphone": "Veloq nimmt keinen Ton auf. Die Kamera wird nur zum Scannen von QR-Codes verwendet.",
-    "faceId": "Veloq fragt nach Face ID, bevor es den Wiederherstellungsschlüssel deiner Sicherung anzeigt, ein Gerät verknüpft, einem verknüpften Gerät mehr Rechte gibt oder deine Bibliothek unverschlüsselt exportiert.",
+    "faceId": "Veloq fragt nach Face ID, bevor es den Wiederherstellungsschlüssel deiner Sicherung anzeigt, ein Gerät verknüpft, einem verknüpften Gerät mehr Rechte gibt oder deine Bibliothek unverschlüsselt exportiert. Es fragt auch nach Face ID, um Veloq zu öffnen, wenn du die App-Sperre einschaltest.",
     "motion": "Veloq liest keine Bewegungsdaten.",
     "localNetwork": "Veloq lässt einen Computer oder Browser im selben Netzwerk dieses Telefon finden und sich damit verbinden, um dort deine Aktivitäten anzuzeigen.",
     "healthShare": "Veloq liest deine Trainings aus Apple Health mit Routen, Herzfrequenz, Leistung, Trittfrequenz, Geschwindigkeit und Distanz und fügt sie deiner Bibliothek auf diesem Telefon hinzu. Wenn du Wellness aus Apple Health einschaltest, liest Veloq außerdem Ruhepuls, HRV, Schlaf und Körpergewicht für jeden Tag und zeigt sie auf diesem Telefon. Wähle „Alle erfassten Daten“, um deinen gesamten Verlauf zu übernehmen und nicht nur die letzten 30 Tage."
@@ -4415,8 +4445,6 @@
     "noConnections": "Noch keine Verbindungen",
     "thisNetwork": "Dieses Netzwerk",
     "internet": "Internet",
-    "routeDirect": "Direkt in diesem Netzwerk",
-    "routeRelay": "Über das Relay",
     "changesTitle": "Änderungen",
     "kindTool": "Computerprogramm",
     "clientOn": "{{browser}} auf {{os}}",
@@ -4441,7 +4469,10 @@
     "notificationsOff": "Benachrichtigungen sind ausgeschaltet, daher kann ein verknüpftes Gerät dieses Telefon nicht bitten, Veloq zu öffnen.",
     "copyConfirm": "Dieser Browser behält eine versiegelte Kopie deiner Bibliothek auf diesem Computer, bis die Verknüpfung gelöst wird.",
     "onceTitle": "Nur dieses Mal",
-    "onceDetail": "Diesen Computer nur für eine Sitzung verbinden. Die Verbindung endet wenige Minuten nach dem Schließen oder nach einigen Stunden, und nichts wird gespeichert."
+    "onceDetail": "Diesen Computer nur für eine Sitzung verbinden. Die Verbindung endet wenige Minuten nach dem Schließen oder nach einigen Stunden, und nichts wird gespeichert.",
+    "localNetworkAskTitle": "Im selben WLAN verbinden?",
+    "localNetworkAsk": "Ein Computer im selben WLAN verbindet sich direkt mit diesem Telefon. Dein iPhone fragt als Nächstes, ob Veloq das lokale Netzwerk nutzen darf.",
+    "localNetworkOff": "Der Zugriff auf das lokale Netzwerk ist für Veloq aus, daher verbinden sich verknüpfte Geräte über den Hilfsserver. Schalte ihn in den Einstellungen ein."
   },
   "connectPage": {
     "undo": {
@@ -4555,6 +4586,7 @@
     "waiting": {
       "body": "Öffne Veloq auf deinem Telefon und lass es entsperrt. Diese Seite verbindet sich von selbst, im selben WLAN und in den meisten anderen Netzwerken.",
       "long": "Warte weiter. Veloq muss auf dem Telefon geöffnet sein, nicht nur im Hintergrund.",
+      "resting": "Pausiert nach langem Warten auf das Telefon. Wähle Erneut versuchen, um zu verbinden.",
       "background": "Veloq ist auf deinem Telefon in den Hintergrund gewechselt. Öffne es, dann geht es auf dieser Seite weiter.",
       "disconnected": "Auf dem Telefon getrennt. Wähle Erneut versuchen, um dich zu verbinden.",
       "switchedOff": "Verknüpfte Geräte ist auf dem Telefon ausgeschaltet. Schalte es unter Einstellungen, Verknüpfte Geräte ein.",
@@ -4831,6 +4863,7 @@
       "checking": "Wird geprüft",
       "notMeasured": "Nicht gemessen",
       "pathDirect": "Direkt, im selben Netzwerk",
+      "pathInternet": "Direkt, über das Internet",
       "pathStun": "Über Netzwerke hinweg, per STUN",
       "pathUnknown": "Noch nicht bekannt",
       "trafficLabel": "Bytes pro Sekunde in den letzten drei Minuten",
@@ -5370,10 +5403,7 @@
         "directOnlyOn": "Der Hilfsserver von Veloq wird nicht genutzt. Nur eine direkte Verbindung zum Telefon in diesem Netzwerk ist möglich.",
         "ownHostNote": "Diese Seite wird von einer anderen Adresse als der Veloq-Website ausgeliefert. Ein Browser speichert seine Verknüpfung pro Adresse, daher beginnt diese ohne Verknüpfung und muss erneut mit dem Telefon verknüpft werden.",
         "inUse": {
-          "none": "Nicht verbunden",
-          "direct": "Direkt verbunden mit {{address}}",
-          "directUnknown": "Direkt verbunden",
-          "relay": "Über den Hilfsserver verbunden"
+          "none": "Nicht verbunden"
         },
         "advanced": "Erweitert",
         "kept": "Für dieses Telefon gespeicherte Adressen, in dieser Reihenfolge versucht.",

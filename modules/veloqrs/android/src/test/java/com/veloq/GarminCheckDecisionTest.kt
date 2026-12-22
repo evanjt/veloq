@@ -69,6 +69,30 @@ class GarminCheckDecisionTest {
   }
 
   @Test
+  fun a_refused_post_is_not_confirmed_and_is_not_counted() {
+    val confirmed = mutableListOf<String>()
+    val accepted = GarminCheckDecision.postOwed(
+      listOf(
+        GarminCheckDecision.Owed("src-garmin-1", "Refused", ""),
+        GarminCheckDecision.Owed("src-garmin-2", "Accepted", "")),
+      post = { it.key == "src-garmin-2" },
+      confirm = { confirmed += it.key })
+    assertEquals(listOf("src-garmin-2"), confirmed)
+    assertEquals(1, accepted)
+  }
+
+  @Test
+  fun a_check_whose_every_post_is_refused_confirms_nothing() {
+    val confirmed = mutableListOf<String>()
+    val accepted = GarminCheckDecision.postOwed(
+      listOf(GarminCheckDecision.Owed("src-garmin-1", "Refused", "")),
+      post = { false },
+      confirm = { confirmed += it.key })
+    assertEquals(emptyList<String>(), confirmed)
+    assertEquals(0, accepted)
+  }
+
+  @Test
   fun a_failed_call_reads_as_nothing() {
     assertNull(GarminCheckDecision.read(null))
     assertNull(GarminCheckDecision.read("not json"))

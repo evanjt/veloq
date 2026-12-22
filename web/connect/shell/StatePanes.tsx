@@ -35,10 +35,15 @@ export function PairPane({
   code,
   view,
   settings,
+  resting,
+  onResume,
 }: {
   state: State;
   code: string | null;
   view: Exclude<PairView, 'failed'>;
+  /** The page stopped minting codes after a long wait; `onResume` starts it again. */
+  resting?: boolean;
+  onResume?: () => void;
   /** How this page reaches the phone, set here so a first pairing can go to the phone's address. */
   settings?: ReactNode;
 }) {
@@ -63,7 +68,15 @@ export function PairPane({
               aria-label={t('connectPage.pair.codeLabel')}
             />
           ) : null}
-          {view === 'loading' ? (
+          {view === 'loading' && resting ? (
+            <div id="pair-resting" className="pair-status" role="status">
+              <p>{t('connectPage.waiting.resting')}</p>
+              <Button id="pair-resume" variant="secondary" size="sm" onClick={onResume}>
+                {t('connectPage.link.retry')}
+              </Button>
+            </div>
+          ) : null}
+          {view === 'loading' && !resting ? (
             <div className="pair-loading">
               <Skeleton lines={1} fill label={t('connectPage.pair.codeLabel')} />
             </div>
@@ -141,16 +154,25 @@ function drawCode(canvas: HTMLCanvasElement, text: string) {
  * The banner over the page while the link is trying: what the link is doing, why
  * it is doing it, and a retry that does not wait for the next attempt.
  */
-export function LinkBanner({ state, onRetry }: { state: State; onRetry: () => void }) {
+export function LinkBanner({
+  state,
+  onRetry,
+  resting,
+}: {
+  state: State;
+  onRetry: () => void;
+  /** The page stopped trying after a long wait, and the retry starts it again. */
+  resting?: boolean;
+}) {
   const { t } = useTranslation();
   const label = t(STATUS[state.name]);
   return (
     <div id="link-banner" className="link-banner" role="status">
       <div className="link-banner-text">
         <strong>{label}</strong>
-        <span>{t(waitingKey(state))}</span>
+        <span>{t(waitingKey(state, resting))}</span>
       </div>
-      {state.name === 'waiting' && state.reason === 'disconnected' ? null : (
+      {resting || (state.name === 'waiting' && state.reason === 'disconnected') ? null : (
         <progress className="link-progress" aria-label={label} />
       )}
       <Button id="link-retry" variant="secondary" size="sm" onClick={onRetry}>

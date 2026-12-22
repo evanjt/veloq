@@ -136,6 +136,7 @@ widget-captures/
 !/site/static/icon.png
 # The watch field's launcher icon, which its build needs.
 !watch/garmin/resources/*.png
+!watch/garmin/list/resources/*.png
 
 # Worktrees
 .worktrees/

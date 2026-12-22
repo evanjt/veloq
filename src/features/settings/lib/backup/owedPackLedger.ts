@@ -22,6 +22,11 @@ export interface OwedPackOffer {
   /** The athlete has agreed, so a resume runs it without asking again. */
   consented: boolean;
   parts?: OwedParts;
+  /**
+   * The offer comes from a pack run held for rides the carrier lists and the library lacks, so
+   * declining it lets those rides go.
+   */
+  held?: boolean;
   /** The key id, hex, of the record that opens the packs. Absent means unknown. */
   keyId?: string;
 }
@@ -56,6 +61,7 @@ export const deviceOwedLedger: OwedPackLedger = {
             entryId: value.entryId,
             consented: value.consented === true,
             ...(readParts(value.parts) ? { parts: readParts(value.parts) as OwedParts } : {}),
+            ...(value.held === true ? { held: true } : {}),
             ...(typeof value.keyId === 'string' ? { keyId: value.keyId } : {}),
           }
         : null;

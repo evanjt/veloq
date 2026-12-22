@@ -819,8 +819,9 @@ pub struct FfiLinkMapScreen {
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkActivityFit {
-    /// `ready`, `noRows` when the library holds no samples for the activity, or
-    /// `trimmedAway` when the trim leaves too little of its track.
+    /// `ready`, `noRows` when the library holds no samples for the activity,
+    /// `trimmedAway` when the trim leaves too little of its track, or `noOriginal`
+    /// when the original was asked for and the activity keeps none.
     pub outcome: String,
     /// The file to save, set when the outcome is `ready`.
     #[serde(skip_serializing_if = "Option::is_none")]

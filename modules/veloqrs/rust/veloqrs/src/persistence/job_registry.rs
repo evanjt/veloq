@@ -237,6 +237,8 @@ pub(crate) struct LiveJobs {
     pub(crate) gpx_export: Option<Counted>,
     /// What holds the elevation and stream downloads, and until when.
     pub(crate) hold: Option<DownloadsHold>,
+    /// What holds the original files, which adds their own tenth of the day.
+    pub(crate) originals_hold: Option<DownloadsHold>,
     pub(crate) offline: bool,
     pub(crate) daily_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// The original files' own day figure, a tenth of the backfill's.
@@ -292,6 +294,7 @@ impl LiveJobs {
             route_grouping: false,
             gpx_export: None,
             hold: None,
+            originals_hold: None,
             offline: false,
             daily_limit: None,
             originals_limit: None,
@@ -394,6 +397,7 @@ impl LiveJobs {
             gpx_export: crate::objects::bulk_export_now()
                 .map(|(done, total)| Counted { done, total }),
             hold: crate::net::resume::downloads_hold(),
+            originals_hold: crate::net::resume::original_files_hold(),
             offline: crate::net::connectivity::is_offline(),
             daily_limit: crate::net::governor::daily_limit(),
             originals_limit: crate::net::governor::originals_daily_limit(),
@@ -643,10 +647,15 @@ impl Facts<'_> {
     /// What keeps a network job with work owed from starting: the network,
     /// then a hold on the downloads.
     fn network_wait(&self) -> Option<(FfiJobWait, Option<i64>)> {
+        self.network_wait_under(self.live.hold)
+    }
+
+    /// The same wait under the hold that applies to this job.
+    fn network_wait_under(&self, hold: Option<DownloadsHold>) -> Option<(FfiJobWait, Option<i64>)> {
         if self.live.offline {
             return Some((FfiJobWait::Network, None));
         }
-        self.live.hold.map(hold_wait)
+        hold.map(hold_wait)
     }
 
     /// A download pass's own waiting phase: the hold that keeps it, else a
@@ -904,7 +913,7 @@ fn original_files(f: &Facts<'_>) -> Status {
     if f.owed.series_permission != SeriesPermission::Granted || f.owed.originals_paused {
         return Status::on_athlete(FfiJobState::Held, owed);
     }
-    if let Some(wait) = f.network_wait() {
+    if let Some(wait) = f.network_wait_under(f.live.originals_hold) {
         return Status::waiting(owed, wait);
     }
     if f.live.stream.phase == FfiStreamBackfillPhase::Fetching {

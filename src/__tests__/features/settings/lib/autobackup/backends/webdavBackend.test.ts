@@ -1,11 +1,13 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   testWebdavConnection,
+  upgradeStoredHttpAddress,
   webdavBackend,
 } from '@/features/settings/lib/autobackup/backends/webdavBackend';
 import { isBackupTransferError } from '@/features/settings/lib/autobackup/backends/errors';
 import type { BackupEntry } from '@/features/settings/lib/autobackup/backends/types';
 import {
+  getWebdavConfig,
   setWebdavConfig,
   clearWebdavConfig,
 } from '@/features/settings/lib/autobackup/webdavConfig';
@@ -572,6 +574,50 @@ describe('webdavBackend', () => {
       expect(sent.filter((r) => r.url.startsWith('https://') && r.authorization)).toEqual([]);
     });
 
+    it('tries a bare address over https first, and reads it there without touching http', async () => {
+      const sent = serverFetch((url, init) => {
+        if (!url.startsWith('https://')) return response(207, propfind([]));
+        if ((init.headers as Record<string, string>).Authorization)
+          return response(207, propfind([]));
+        return response(401);
+      });
+
+      const outcome = await testWebdavConnection({
+        url: 'other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'ok', url: 'https://other.example/dav/', viaHttps: true });
+      expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+    });
+
+    it('keeps the connection failure for a bare address that answers on neither scheme, and stores nothing', async () => {
+      serverFetch(() => new Error('connection refused'));
+
+      const outcome = await testWebdavConnection({
+        url: 'other.example/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'transport' });
+      expect(getWebdavConfig()?.url).toBe(SERVER);
+    });
+
+    it('reports a bare address that is not a server address as invalid, before any request', async () => {
+      const fetchMock = routeFetch({});
+
+      const outcome = await testWebdavConnection({
+        url: 'my nas/dav/',
+        username: 'keeper',
+        password: 'lighthouse',
+      });
+
+      expect(outcome).toEqual({ kind: 'urlProblem', problem: 'invalid' });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it('refuses a candidate address that is not http or https before any request', async () => {
       const fetchMock = routeFetch({});
 
@@ -583,6 +629,73 @@ describe('webdavBackend', () => {
 
       expect(outcome).toEqual({ kind: 'urlProblem', problem: 'not-http' });
       expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('upgradeStoredHttpAddress', () => {
+    const PLAIN = 'http://other.example/dav/';
+    const SECURE = 'https://other.example/dav/';
+
+    function dualServer(secure: (init: RequestInit) => Response | Error) {
+      const sent: { url: string; authorization: string | undefined }[] = [];
+      global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
+        const headers = (init.headers ?? {}) as Record<string, string>;
+        sent.push({ url, authorization: headers.Authorization });
+        if (!url.startsWith('https://')) return response(207, propfind([]));
+        const reply = secure(init);
+        if (reply instanceof Error) throw reply;
+        return reply;
+      }) as unknown as typeof fetch;
+      return sent;
+    }
+
+    const answersBoth = (init: RequestInit) =>
+      response((init.headers as Record<string, string>).Authorization ? 207 : 401, propfind([]));
+
+    beforeEach(async () => {
+      await setWebdavConfig(PLAIN, 'keeper', 'lighthouse');
+    });
+
+    it('stores the https address and sends no credential over http when https answers', async () => {
+      const sent = dualServer(answersBoth);
+
+      const moved = await upgradeStoredHttpAddress();
+
+      expect(moved).toEqual({ from: PLAIN, to: SECURE });
+      expect(getWebdavConfig()?.url).toBe(SECURE);
+      expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+    });
+
+    it('leaves the stored address alone when https does not answer', async () => {
+      dualServer(() => new Error('TLS handshake failed'));
+
+      expect(await upgradeStoredHttpAddress()).toBeNull();
+      expect(getWebdavConfig()?.url).toBe(PLAIN);
+    });
+
+    it('leaves the stored address alone when https rejects the credential', async () => {
+      const sent = dualServer((init) =>
+        response((init.headers as Record<string, string>).Authorization ? 403 : 401)
+      );
+
+      expect(await upgradeStoredHttpAddress()).toBeNull();
+      expect(getWebdavConfig()?.url).toBe(PLAIN);
+      expect(sent.filter((r) => r.url.startsWith('http://'))).toEqual([]);
+    });
+
+    it('sends no credential to an https server that is not WebDAV', async () => {
+      const sent = dualServer(() => response(404));
+
+      expect(await upgradeStoredHttpAddress()).toBeNull();
+      expect(sent.filter((r) => r.authorization)).toEqual([]);
+    });
+
+    it('does nothing for a stored https address', async () => {
+      await setWebdavConfig(SECURE, 'keeper', 'lighthouse');
+      const sent = dualServer(answersBoth);
+
+      expect(await upgradeStoredHttpAddress()).toBeNull();
+      expect(sent).toEqual([]);
     });
   });
 

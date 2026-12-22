@@ -8,10 +8,11 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import { remote } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { ensureCredentialsHydrated, useAuthStore } from '@/shared/app/AuthStore';
+import { isFrontUnlocked } from '@/shared/app/appLock';
 import { ensureI18nInitialised } from '@/shared/app/ensureI18nInitialised';
 import { getEngine, isEngineReady, resolveRouteDbPath } from '@/shared/native/engine';
 import { withEngineForWake } from '@/shared/native/engineSuspension';
@@ -80,7 +81,7 @@ function openLibraryOutOfFront(): Promise<boolean> {
  * out of front may serve in on Android.
  */
 export async function runLinkWake(wake: LinkWake, handedAt = Date.now()): Promise<void> {
-  const inFront = () => AppState.currentState === 'active';
+  const inFront = isFrontUnlocked;
   if (inFront()) {
     await carryOut(wake, inFront, null);
     return;

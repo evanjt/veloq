@@ -87,15 +87,14 @@ jobs:
 
   # The connect page keeps the athlete's link keys in the browser's storage for veloq.fit, and the
   # docs and the pages share that origin. So the page is built here, apart from them, and its files
-  # and their hashes are handed on. This job never installs site/.
-  connect:
+  # and their hashes are handed on. This job never installs site/. It holds read access only, so a
+  # dependency's install or build script never runs beside the signing identity.
+  connect-build:
     needs: [connect-source]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -120,17 +119,41 @@ jobs:
       - name: Record what the page was built from
         run: git rev-parse HEAD > connect-source.txt
 
-      - name: Attest the connect hashes
-        uses: actions/attest-build-provenance@v3
-        with:
-          subject-path: connect-manifest.json
-
       - name: Hand over the connect files
         uses: actions/upload-artifact@v6
         with:
           name: connect-page
           path: site/dist/connect
           retention-days: 1
+
+      - name: Hand over the hashes to attest
+        uses: actions/upload-artifact@v6
+        with:
+          name: connect-built-manifest
+          path: |
+            connect-manifest.json
+            connect-source.txt
+          retention-days: 1
+
+  # Signs the hashes the build job wrote. It installs and builds nothing.
+  connect:
+    needs: [connect-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Take the connect hashes
+        uses: actions/download-artifact@v8
+        with:
+          name: connect-built-manifest
+
+      - name: Attest the connect hashes
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: connect-manifest.json
 
       - name: Hand over the connect hashes
         uses: actions/upload-artifact@v6

@@ -668,3 +668,33 @@ fn a_proof_over_the_presented_certificate_is_answered_with_the_phones_own() {
     assert_eq!(reply["phoneProof"], encode_secret(&own));
     assert_eq!(reply["phone"], PHONE);
 }
+
+/// Scenario: a page that connects only directly says so in its invitation, so
+/// the phone does not wait in a room the page never joins.
+/// Expected behaviour: the phone reads it only beside a certificate to present
+/// at its listener, since without one the client cannot reach the listener at
+/// all; an invitation that does not say so, or a typed code, meets in the room.
+#[test]
+fn an_invitation_says_whether_its_client_ever_meets_in_the_room() {
+    let only = format!(r#"{},"direct":"only""#, dtls_field());
+    let read = invitation_with(&only).expect("a good invitation");
+    assert!(read.presented.is_some());
+    assert!(read.only_direct);
+
+    assert!(!invitation_with(&dtls_field()).unwrap().only_direct);
+    assert!(
+        !invitation_with(r#","v":1,"direct":"only""#)
+            .unwrap()
+            .only_direct
+    );
+    assert!(
+        !invitation_with(&format!(r#"{},"direct":"first""#, dtls_field()))
+            .unwrap()
+            .only_direct
+    );
+    assert!(
+        !Invitation::parse("ABCD-EFGH-JKLM", NOW)
+            .unwrap()
+            .only_direct
+    );
+}

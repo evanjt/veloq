@@ -43,7 +43,7 @@ export { applyOpenedFile, receiveOpenedFile } from './lib/backup/openedBackup';
 export { runLaunchRestores } from './lib/backup/launchRestore';
 export { resumeImportAtLaunch } from './lib/importResume';
 export {
-  useLastBackupTimestamp,
+  useBackupRowDate,
   useAutoBackupEnabled,
   useBackupPausedForKey,
 } from './hooks/useLastBackupTimestamp';
@@ -56,6 +56,7 @@ export { sweepIdleBackupFiles } from './lib/backup/backupCache';
 export { settingsStyles } from './components/settingsStyles';
 export { SettingsCard } from './components/SettingsCard';
 export { SettingsScreen } from './components/SettingsScreen';
+export { AppLockSection } from './components/AppLockSection';
 export { mapsHubSubtitle } from './lib/mapOverrides';
 export { accountSubtitle } from './lib/accountSubtitle';
 export { ExperimentalFeatures } from './components/ExperimentalFeatures';

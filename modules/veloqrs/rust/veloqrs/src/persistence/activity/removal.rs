@@ -770,6 +770,11 @@ impl PersistentEngine {
             > 0;
         match scope {
             Removal::Ride => {
+                self.db.execute(
+                    "INSERT OR REPLACE INTO removed_rides (activity_id, removed_at)
+                     VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
+                    params![id],
+                )?;
                 super::super::strength_sessions::erase_finished_sessions_under(&self.db, id)?;
                 delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?
             }
@@ -958,6 +963,7 @@ impl PersistentEngine {
              DELETE FROM route_group_sizes;
              DELETE FROM linked_devices;
              DELETE FROM removed_links;
+             DELETE FROM removed_rides;
              DELETE FROM linked_watches;
              DELETE FROM linked_refusals;
              DELETE FROM import_entries;

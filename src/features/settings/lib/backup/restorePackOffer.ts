@@ -28,6 +28,7 @@ import {
 } from './packRestore';
 import type { BackupBackend } from '../autobackup/backends/types';
 import { toHex } from '@/shared/format/hex';
+import { writeSettingNow } from '@/shared/storage/settingsStorage';
 import { plainPath } from '@/shared/native/plainPath';
 import { queryClient } from '@/shared/query/QueryProvider';
 
@@ -120,6 +121,22 @@ export async function offerRestoredPacks(args: {
 /** The ledger's key id field for a seal. */
 function keyIdOf(seal: FfiSeal): { keyId: string } | Record<string, never> {
   return seal.keyId ? { keyId: toHex(seal.keyId) } : {};
+}
+
+/** The engine setting that counts a key's carrier rides deleted, which a pack run reads. */
+const SETTING_RIDES_RELEASED = '__pack_rides_released';
+
+/**
+ * Decline the restore offered for a pack run held for rides the library lacks: the athlete lets
+ * those rides go, so the engine counts them deleted and the run is no longer held. Returns whether
+ * the rides were let go. The offer stays owed when the engine refuses the write.
+ */
+export function declineHeldPacks(owed: OwedPackLedger = deviceOwedLedger): boolean {
+  const waiting = owed.read();
+  if (!waiting?.held || !waiting.keyId) return false;
+  if (!writeSettingNow(SETTING_RIDES_RELEASED, waiting.keyId)) return false;
+  owed.write(null);
+  return true;
 }
 
 type PackRestoreProgressListener = (progress: PackRestoreProgress) => void;

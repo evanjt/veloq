@@ -5,7 +5,8 @@
 #   provision-job-tree.sh --stale  exit 1, naming each entry, when the install
 #                                  holds a package this tree's links do not, or
 #                                  this tree's package.json declares one the
-#                                  install does not hold
+#                                  install does not hold, or when an installation
+#                                  of the tree's own lacks an install patch
 #
 # A job tree starts bare. Each job ran `npm ci`, and the bindings check in its
 # gates compiled the debug engine into the tree's own target directory, so
@@ -179,7 +180,13 @@ if [ "${1:-}" = --stale ]; then
       say "package.json declares $name, which the install does not hold"
     done
   fi
-  if [ -n "$stale$declared" ]; then
+  # An installation of the tree's own is checked for the install patches it lacks, and writes
+  # nothing while it is checked. A linked one is the main checkout's to check.
+  patches=0
+  if own_install && ! (cd "$TREE" && node "$SCRIPTS/patches/apply.js" --check); then
+    patches=1
+  fi
+  if [ -n "$stale$declared" ] || [ "$patches" = 1 ]; then
     exit 1
   fi
   exit 0
@@ -223,6 +230,16 @@ if own_install && [ -n "$(declared_missing "$TREE/node_modules")" ]; then
 fi
 
 "$SCRIPTS/provision-landing-tree.sh" "$TREE" "$MAIN"
+
+# `postinstall` applies the install patches when an install is made, but an installation kept
+# because its lockfile still matches never runs them again, so one made before a patch was added
+# lacks it. Applied here to an installation of the tree's own, where every package is its own
+# copy to write. A linked installation is left alone: a patch written through its links would
+# write the main checkout's packages.
+if own_install && ! (cd "$TREE" && node "$SCRIPTS/patches/apply.js" >&2); then
+  say "could not apply the install patches to this tree's installation; see the message above."
+  exit 1
+fi
 
 # The Android project reads this file from the tree's root. It is untracked,
 # since it is per account, so a native build in a job tree fails in prebuild

@@ -130,6 +130,8 @@ pub(in crate::persistence) fn stored_route_numbers(
 pub enum RouteNameError {
     /// Another route is already shown under the name.
     Taken(String),
+    /// No route in the catalogue has this id, so there is nothing to name.
+    NotFound(String),
     Failed(String),
 }
 
@@ -143,6 +145,7 @@ impl std::fmt::Display for RouteNameError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Taken(name) => write!(f, "Another route is already named {name}"),
+            Self::NotFound(id) => write!(f, "No route {id} to name"),
             Self::Failed(msg) => f.write_str(msg),
         }
     }

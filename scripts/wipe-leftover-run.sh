@@ -1,7 +1,7 @@
 #!/bin/sh
 # Seed the made-up athlete on a debug build, run Delete library, stop the app and judge what the
-# phone still holds. The doors seeded here are a file shared into the app, a section name, a
-# settings change, a local backup and an export; the pull and the judging are
+# phone still holds. The doors seeded here are a file shared into the app, a section renamed to
+# the marker, a recording saved under it, a settings change, a local backup and an export; the pull and the judging are
 # scripts/check-wipe-leftovers.sh, which reads the allowlist.
 #
 # Usage: scripts/wipe-leftover-run.sh [package]
@@ -51,7 +51,7 @@ adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t a
 sleep 8
 
 mkdir -p screenshots
-scripts/with-maestro.sh test -e "APP_ID=$pkg" .maestro/wipe-leftovers.yaml
+scripts/with-maestro.sh test -e "APP_ID=$pkg" -e "MARKER=$name $lat" .maestro/wipe-leftovers.yaml
 adb shell am force-stop "$pkg"
 adb shell rm -f "/sdcard/Download/$shared"
 

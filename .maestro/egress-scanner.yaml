@@ -1,0 +1,37 @@
+# Open the QR scanner from Linked devices and leave it open. scripts/nightly-egress.sh runs this
+# straight after smoke.yaml in the same session, and cuts the scanner window from the end of smoke
+# to the end of this flow, so the scanner's first use is what that window holds. No clearState and
+# no launchApp: demo mode does not survive a relaunch, so this starts where smoke left the app.
+# Opening the scanner asks the device lock first, so the emulator must have no screen lock.
+appId: ${APP_ID}
+tags:
+  - tier5
+---
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- scrollUntilVisible:
+    element: { id: "settings-nav-linked-devices" }
+    direction: DOWN
+    timeout: 15000
+- tapOn: { id: "settings-nav-linked-devices" }
+- scrollUntilVisible:
+    element: { id: "remote-link-link" }
+    direction: DOWN
+    timeout: 15000
+- tapOn: { id: "remote-link-link" }
+
+# The app asks for the camera first and the system asks after it. A phone that already granted
+# the camera goes straight to the viewfinder, so each of these is optional.
+- runFlow:
+    when:
+      visible: { id: "remote-link-scanner-camera-allow" }
+    commands:
+      - tapOn: { id: "remote-link-scanner-camera-allow" }
+- tapOn:
+    id: "com.android.permissioncontroller:id/permission_allow_foreground_only_button"
+    optional: true
+
+- extendedWaitUntil:
+    visible: { id: "remote-link-scanner-camera-open" }
+    timeout: 15000

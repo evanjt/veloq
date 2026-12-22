@@ -2216,13 +2216,28 @@ impl PersistentEngine {
     /// shown under its number again and that label follows the language.
     ///
     /// A name another route is shown under, typed or numbered, is
-    /// refused and changes nothing, so no two routes read alike.
+    /// refused and changes nothing, so no two routes read alike. A name for a
+    /// route the catalogue does not hold is refused as not found, since a
+    /// regroup may have dissolved the id while the rename was open.
     pub fn set_route_name(
         &mut self,
         route_id: &str,
         name: Option<&str>,
     ) -> Result<(), RouteNameError> {
         let route_word = get_route_word();
+        if name.is_some() {
+            let catalogued: Option<i64> = self
+                .db
+                .query_row(
+                    "SELECT 1 FROM route_groups WHERE id = ?",
+                    params![route_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if catalogued.is_none() {
+                return Err(RouteNameError::NotFound(route_id.to_string()));
+            }
+        }
         let number: Option<u32> = self
             .db
             .query_row(
@@ -2802,6 +2817,28 @@ mod tests {
         shown.sort();
         shown.dedup();
         assert_eq!(shown.len(), 3);
+    }
+
+    /// Scenario: a rename sheet stays open while a regroup dissolves its route, so
+    /// the id it names is no longer in the catalogue.
+    /// Expected behaviour: the name is refused and no row keeps it.
+    #[test]
+    fn a_name_for_a_route_that_no_longer_exists_is_refused() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+
+        assert_eq!(
+            engine.set_route_name("r_999", Some("Weir circuit")),
+            Err(super::RouteNameError::NotFound("r_999".to_string()))
+        );
+        let stored: u32 = engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM route_names WHERE route_id = 'r_999'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored, 0);
     }
 
     #[test]

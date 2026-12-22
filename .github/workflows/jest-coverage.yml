@@ -12,6 +12,10 @@ on:
     - cron: "0 4 * * 1"
   workflow_dispatch:
 
+# These runs read the caches main saved and save none: Test saves them on main, and a refused
+# save is not read back by any step here.
+cache-mode: read
+
 permissions:
   contents: read
   actions: read

@@ -13,12 +13,18 @@ import { goBack } from '@/shared/app/navigation';
 import { openSheet } from '@/shared/app/sheetRequest';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_LOST_PHONE_URL } from '@/shared/app/supportLinks';
+import { hideAppPicture } from '@/shared/app/appLock';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
 jest.mock('@/shared/app/openExternal', () => ({ openExternal: jest.fn() }));
 
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jest.fn() }));
+
+jest.mock('@/shared/app/appLock', () => ({
+  ...jest.requireActual('@/shared/app/appLock'),
+  hideAppPicture: jest.fn(),
+}));
 
 const mockPush = jest.fn();
 let mockParams: { request?: string } = {};
@@ -83,6 +89,43 @@ describe('RecoveryKeySheet', () => {
     fireEvent.press(screen.getByTestId('recovery-key-lost'));
 
     expect(screen.queryByTestId('recovery-key-start-without')).toBeNull();
+  });
+
+  it('names the day the backup was written, and leaves the line out when it is not known', () => {
+    void openSheet('sheets/recovery-key', {
+      attempt: jest.fn(async () => false),
+      writtenAt: '2026-11-20T08:00:00Z',
+    });
+    mockParams = { request: mockPush.mock.calls.at(-1)?.[0].params.request };
+    render(<RecoveryKeySheet />);
+    expect(screen.getByTestId('recovery-key-written')).toHaveTextContent(
+      /backup\.recoveryKeyWrittenOn:\{"date":"20 Nov 2026"\}$/
+    );
+    screen.unmount();
+
+    void openSheet('sheets/recovery-key', { attempt: jest.fn(async () => false) });
+    mockParams = { request: mockPush.mock.calls.at(-1)?.[0].params.request };
+    render(<RecoveryKeySheet />);
+    expect(screen.queryByTestId('recovery-key-written')).toBeNull();
+  });
+
+  /**
+   * Scenario: the athlete opens the restore's recovery key sheet and types the key, then switches
+   * apps before it is opened.
+   *
+   * Expected behaviour: the sheet holds a reason to hide the app's picture while it is mounted, so
+   * the task switcher does not show the typed key, and lets go when the sheet closes.
+   */
+  it('holds the app picture while the key is typed, and lets it go when the sheet closes', () => {
+    void openSheet('sheets/recovery-key', { attempt: jest.fn(async () => false) });
+    mockParams = { request: mockPush.mock.calls.at(-1)?.[0].params.request };
+    const { unmount } = render(<RecoveryKeySheet />);
+    expect(hideAppPicture).toHaveBeenCalledWith('recoveryKeyEntry', true);
+    expect(hideAppPicture).not.toHaveBeenCalledWith('recoveryKeyEntry', false);
+
+    unmount();
+
+    expect(hideAppPicture).toHaveBeenLastCalledWith('recoveryKeyEntry', false);
   });
 
   vaultIt('links to the lost-phone page from the lost-key view', () => {

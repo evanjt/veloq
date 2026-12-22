@@ -33,10 +33,18 @@ pub(crate) fn rename_section(
     let name = (!name.is_empty()).then_some(name);
     engine
         .set_section_name(section_id, name)
-        .map_err(|e| match e {
-            SectionNameError::Taken(name) => VeloqError::NameTaken { name },
-            SectionNameError::Failed(msg) => VeloqError::database(msg),
-        })
+        .map_err(section_name_error)
+}
+
+/// The shape a refused section name takes at the phone and the linked browser.
+fn section_name_error(error: SectionNameError) -> VeloqError {
+    match error {
+        SectionNameError::Taken(name) => VeloqError::NameTaken { name },
+        SectionNameError::NotFound(id) => VeloqError::NotFound {
+            msg: format!("No section {id} to name"),
+        },
+        SectionNameError::Failed(msg) => VeloqError::database(msg),
+    }
 }
 
 /// Leave an activity, or one of its traversals when `start_index` is given, out
@@ -77,10 +85,7 @@ pub(crate) fn create_section_from_range(
     if let Some(name) = name.as_deref() {
         engine
             .check_new_section_name(&polyline, name)
-            .map_err(|e| match e {
-                SectionNameError::Taken(name) => VeloqError::NameTaken { name },
-                SectionNameError::Failed(msg) => VeloqError::database(msg),
-            })?;
+            .map_err(section_name_error)?;
     }
     let params = crate::sections::CreateSectionParams {
         sport_type,

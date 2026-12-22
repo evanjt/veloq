@@ -728,6 +728,14 @@ class EngineClient implements DelegateHost {
     return this.timed('compareStarts', () => generated.compareStarts(platformStore));
   }
 
+  /**
+   * Milliseconds since boot, counting time asleep and unmoved by the phone's date and time
+   * being set. `NaN` when the platform gives no reading.
+   */
+  bootElapsedMs(): number {
+    return this.timed('bootElapsedMs', () => generated.bootElapsedMs());
+  }
+
   /** The symbol beside a weight in the athlete's unit. */
   weightUnitSymbol(isMetric: boolean): string {
     return this.timed('weightUnitSymbol', () => generated.weightUnitSymbol(isMetric));
@@ -758,9 +766,7 @@ class EngineClient implements DelegateHost {
 
   /** The offer for the packs a carrier lists when it holds no manifest, each by the month in its name. */
   packOfferFromListing(listing: FfiListedObject[], seal: FfiSeal): FfiPackOffer {
-    return this.timed('packOfferFromListing', () =>
-      generated.packOfferFromListing(listing, seal)
-    );
+    return this.timed('packOfferFromListing', () => generated.packOfferFromListing(listing, seal));
   }
 
   /** The name of the wellness object a library sealed under `seal` keeps at a carrier. */
@@ -804,11 +810,17 @@ class EngineClient implements DelegateHost {
    * Seal every changed calendar month of rides into its own pack, and the
    * manifest naming them, into `stagingDir`, off the JS thread. An unchanged
    * library stages the manifest alone. A stopped run rejects with
-   * `Cancelled` and stages nothing.
+   * `Cancelled` and stages nothing. `carrierRides` are the rides the carriers'
+   * manifests under `seal` list: a run that would leave one out with nothing
+   * saying it was deleted rejects and stages nothing.
    */
-  async runPackBackup(stagingDir: string, seal: FfiSeal): Promise<FfiPackRun> {
+  async runPackBackup(
+    stagingDir: string,
+    seal: FfiSeal,
+    carrierRides: string[]
+  ): Promise<FfiPackRun> {
     if (!this.ready) throw new Error('Engine not initialised');
-    return this.engine.runPackBackup(stagingDir, seal);
+    return this.engine.runPackBackup(stagingDir, seal, carrierRides);
   }
 
   /**

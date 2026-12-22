@@ -66,7 +66,13 @@ export async function restoreBackendEntry(
     }
     // The copy's name carries the kind the entry's name gave it.
     const newest = await isNewestAtDestination(backend, entry);
-    const outcome = await restoreCheckedFile(destPath, destPath, t, { newest }, true);
+    const outcome = await restoreCheckedFile(
+      destPath,
+      destPath,
+      t,
+      { newest, writtenAt: entry.timestamp || undefined },
+      true
+    );
     if (outcome !== 'declined') {
       await offerBesideRestoredRecord({
         carrier: backend,

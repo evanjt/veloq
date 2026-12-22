@@ -213,6 +213,22 @@ describe('the iOS permission prompts', () => {
   });
 });
 
+describe('the Face ID purpose string', () => {
+  const bundles = strings.loadLocaleBundles();
+  const english: string = bundles['en-GB'].permissions.faceId;
+
+  it('names the app lock in English', () => {
+    expect(english).toContain('App lock');
+  });
+
+  it.each(
+    [...SUPPORTED_LOCALES].filter((l) => !l.startsWith('en-') && l !== 'es-419' && l !== 'es-ES')
+  )('%s carries its own text for the app lock use, not the English one', (locale) => {
+    const text: string = bundles[locale].permissions.faceId;
+    expect(text).not.toBe(english);
+  });
+});
+
 describe('the Android string resources', () => {
   it('escapes what aapt would otherwise read as markup or a reference', () => {
     const value = `@l'activité "100%" & <b>\\n`;

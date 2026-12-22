@@ -122,7 +122,11 @@ export interface PlatformKeyOpener {
 
 /** Opens a sealed record's key with the recovery key, asking the athlete when none is held. */
 export interface RecoveryKeyOpener {
-  openWithRecoveryKey<T>(keyId: string, open: (secret: ArrayBuffer) => Promise<T>): Promise<T>;
+  openWithRecoveryKey<T>(
+    keyId: string,
+    open: (secret: ArrayBuffer) => Promise<T>,
+    writtenAt?: string
+  ): Promise<T>;
 }
 
 /** What a record is opened with, by the key it is sealed under. */
@@ -144,13 +148,14 @@ export interface SealedRecordOpeners<T> {
 export async function openSealedRecord<T>(
   keyId: ArrayBuffer | undefined,
   keys: { platformKey: PlatformKeyOpener; recovery: RecoveryKeyOpener },
-  openers: SealedRecordOpeners<T>
+  openers: SealedRecordOpeners<T>,
+  writtenAt?: string
 ): Promise<T> {
   if (!keyId) return await openers.plain();
   const id = toHex(keyId);
   return await keys.platformKey.open(id, {
     withPlatformKey: (key) => openers.withPlatformKey(Uint8Array.from(key).buffer),
-    withRecoveryKey: () => keys.recovery.openWithRecoveryKey(id, openers.withSecret),
+    withRecoveryKey: () => keys.recovery.openWithRecoveryKey(id, openers.withSecret, writtenAt),
   });
 }
 

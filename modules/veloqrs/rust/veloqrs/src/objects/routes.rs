@@ -16,6 +16,9 @@ pub(crate) fn rename_route(
         .set_route_name(route_id, name)
         .map_err(|error| match error {
             crate::persistence::RouteNameError::Taken(name) => VeloqError::RouteNameTaken { name },
+            crate::persistence::RouteNameError::NotFound(id) => VeloqError::NotFound {
+                msg: format!("No route {id} to name"),
+            },
             crate::persistence::RouteNameError::Failed(msg) => VeloqError::database(msg),
         })
 }

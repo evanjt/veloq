@@ -26,6 +26,8 @@ veloq-link = { path = "../veloq-link" }
 # engine measures every track by.
 tracematch = { path = "../tracematch", version = "2.2.0" }
 chrono = "0.4"
+# The free space on the volume temporary files go to, read as the engine reads it.
+libc = "0.2"
 fitparser = "0.12"
 flate2 = "1"
 quick-xml = "0.42"

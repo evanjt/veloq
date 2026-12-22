@@ -2,6 +2,7 @@
 # which runs the wipe Delete library runs.
 # Companion script: scripts/wipe-leftover-run.sh plants the shared-in file beforehand and judges
 # what the phone still holds afterwards.
+# Env: MARKER, the rare name and coordinate the section and the recording are saved under.
 
 appId: ${APP_ID}
 tags:
@@ -10,6 +11,80 @@ tags:
 ---
 - runFlow:
     file: helpers/setup-demo-mode.yaml
+
+# A section renamed to the marker.
+- runFlow:
+    file: helpers/navigate-to-sections.yaml
+- extendedWaitUntil:
+    visible:
+      id: "section-row-0"
+    timeout: 300000
+- tapOn:
+    id: "section-row-0"
+- extendedWaitUntil:
+    visible:
+      id: "section-detail-screen"
+    timeout: 10000
+- tapOn:
+    id: "section-rename-button"
+# The sheet opens with its field focused and the keyboard over it, so the field is typed into
+# rather than waited on, and the keyboard's Enter saves.
+- extendedWaitUntil:
+    visible: "Rename section"
+    timeout: 5000
+- eraseText:
+    charactersToErase: 200
+- inputText: ${MARKER}
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible:
+      id: "rename-sheet"
+    timeout: 10000
+
+# A recording saved under the marker.
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+- runFlow:
+    file: helpers/discard-recording.yaml
+- tapOn:
+    id: "record-fab"
+- runFlow:
+    file: helpers/start-from-entry.yaml
+    env:
+      SPORT: Yoga
+      ARMED: "false"
+- extendedWaitUntil:
+    visible:
+      id: "manual-entry-duration"
+    timeout: 10000
+- tapOn:
+    id: "manual-entry-duration"
+- eraseText:
+    charactersToErase: 10
+- inputText: "30"
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- swipe:
+    start: 50%, 75%
+    end: 50%, 45%
+    duration: 800
+- tapOn:
+    id: "manual-entry-continue"
+- extendedWaitUntil:
+    visible:
+      id: "review-save-button"
+    timeout: 10000
+- tapOn:
+    id: "review-activity-name"
+- inputText: ${MARKER}
+- runFlow:
+    file: helpers/dismiss-keyboard.yaml
+- tapOn:
+    id: "review-save-button"
+- extendedWaitUntil:
+    notVisible:
+      id: "review-save-button"
+    timeout: 20000
 
 # A settings change.
 - runFlow:

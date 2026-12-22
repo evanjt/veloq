@@ -423,7 +423,23 @@
     "unlock": "Odblokuj",
     "prompt": "Odblokuj Veloq",
     "failed": "Nie udało się. Spróbuj ponownie lub użyj kodu telefonu.",
-    "turnedOff": "Blokada aplikacji jest wyłączona. Ten telefon nie ma już blokady ekranu."
+    "turnedOff": "Blokada aplikacji jest wyłączona. Ten telefon nie ma już blokady ekranu.",
+    "settings": {
+      "title": "Blokada aplikacji",
+      "switch": "Wymagaj odblokowania Veloq",
+      "switchHint": "Używa odblokowania twarzą lub odciskiem palca albo kodu tego telefonu. Veloq nie przechowuje własnego kodu.",
+      "noScreenLock": "Najpierw ustaw kod, PIN lub wzór na tym telefonie.",
+      "ask": {
+        "every": "Przy każdym powrocie",
+        "1m": "Po 1 minucie nieobecności",
+        "5m": "Po 5 minutach nieobecności",
+        "15m": "Po 15 minutach nieobecności"
+      },
+      "protects": "Dzięki temu ktoś, kto trzyma twój odblokowany telefon, nie przejrzy Veloq. Ekrany są ukryte. Pliki na telefonie nie są szyfrowane.",
+      "recording": "Nagrywanie nigdy nie czeka. Możesz rozpocząć, wstrzymać i zapisać aktywność bez odblokowania. Ustawienia czujników i pamięci nadal czekają.",
+      "surfaces": "Widżety i powiadomienia nadal pokazują to, co dla nich wybrano. Połączone komputery i przeglądarki mogą nadal czytać, ale nic nie zmienią, dopóki nie odblokujesz Veloq.",
+      "screenshots": "Gdy blokada jest włączona, telefon nie zrobi zrzutów ekranu Veloq."
+    }
   },
   "attribution": {
     "demoData": "Tryb demo używa prawdziwych śladów aktywności. Użyte za zgodą autora.",
@@ -467,6 +483,7 @@
     "title": "Kopia zapasowa i przywracanie",
     "lastBackup": "Ostatnia kopia: {{date}}",
     "lastBackupNever": "Nigdy nie tworzono kopii",
+    "onPhoneOnly": "Tylko w tym telefonie",
     "wellnessUnprotected": "Dni samopoczucia z {{sources}} sprzed {{date}} nie mogą zostać stamtąd ponownie odczytane i nie są objęte kopią zapasową.",
     "wellnessSourceFiles": "Zaimportowane pliki",
     "pausedForKey": "Kopie zapasowe są wstrzymane, dopóki nie zapiszesz klucza odzyskiwania",
@@ -497,6 +514,8 @@
     "statusRides_other": "{{count}} przejazdu",
     "statusResealing": "Ponowne szyfrowanie nowym kluczem",
     "statusMonthsOwed": "Przejazdy do wysłania",
+    "statusDestinationFull": "{{destination}} jest pełne. Wysłano {{done}} z {{total}} miesięcy.",
+    "statusTryAgain": "Spróbuj ponownie",
     "statusMonthsSent": "Wysłano {{done}} z {{total}} miesięcy",
     "backupNow": "Utwórz kopię teraz",
     "carrierFolderNone": "Nie wybrano katalogu",
@@ -632,6 +651,7 @@
     "backupFailedIcloudScope": "Ten folder jest w iCloud Drive, który przyjmuje tylko nazwy, sekcje i ustawienia. Wybierz folder gdzie indziej albo wyłącz dane aktywności i samopoczucie.",
     "backupFailedDevice": "Veloq nie mógł zapisać kopii zapasowej na tym telefonie. Sprawdź, czy jest wolne miejsce, i wykonaj kopię ponownie.",
     "backupFailedUnverified": "Veloq zapisał kopię zapasową, ale nie mógł jej odczytać, aby ją sprawdzić. Spróbuje ponownie później.",
+    "backupFailedPacksHeld": "Veloq wstrzymuje kopię przejazdów: kopia zawiera aktywności, których nie ma ta biblioteka. Przywróć je z kopii albo pozwól im odejść.",
     "backupFailedAddress": "Adres serwera WebDAV musi być prawidłowym adresem https:// lub http://. Sprawdź go w ustawieniach kopii zapasowej.",
     "lastAttemptFailed": "Ostatnia próba nie powiodła się {{date}}",
     "exportInfo": "Eksport zapisuje wszystko w pliku .zip, który możesz zachować lub udostępnić. Trasy nieprzycięte wokół domu nadal pokazują, gdzie mieszkasz. Import otwiera go na tym telefonie lub innym.",
@@ -739,7 +759,16 @@
     "restoreSiblingsHint": "Przejazdy i dane o samopoczuciu są w osobnych plikach obok tej kopii. Aby je odzyskać, przywróć z folderu lub serwera w historii na ekranie kopii zapasowych.",
     "recoveryKeyStays": "Twój klucz odzyskiwania pozostaje taki sam.",
     "recoveryKeyNew": "Ten telefon ma nowy klucz odzyskiwania, jeszcze niezapisany. Zapisz go na ekranie kopii zapasowej.",
-    "recoveryKeyNewOlder": "Ten telefon ma nowy klucz odzyskiwania, jeszcze niezapisany, ponieważ przywrócona kopia nie jest najnowsza w swoim miejscu docelowym. Zapisz go na ekranie kopii zapasowej."
+    "recoveryKeyNewOlder": "Ten telefon ma nowy klucz odzyskiwania, jeszcze niezapisany, ponieważ przywrócona kopia nie jest najnowsza w swoim miejscu docelowym. Zapisz go na ekranie kopii zapasowej.",
+    "retiredHold_one": "{{count}} aktywność w {{destination}} wciąż jest pod starym kluczem",
+    "retiredHold_other": "{{count}} aktywności w {{destination}} wciąż jest pod starym kluczem",
+    "retiredHoldUnreadable": "Nie udało się sprawdzić aktywności starego klucza w {{destination}}",
+    "retiredGetBack": "Odzyskaj je",
+    "retiredDeleteAnyway": "Usuń mimo to",
+    "retiredDeleteAnywayTitle": "Usunąć starą kopię?",
+    "retiredDeleteAnywayMessage": "To usuwa kopię starego klucza w {{destination}}, także aktywności, których nowa kopia nie ma.",
+    "retiredHoldFailed": "Nie udało się odczytać starej kopii",
+    "recoveryKeyRetiredDestinations": "Kopia starego klucza wciąż jest w {{destinations}}."
   },
   "backupDestinations": {
     "device": "to urządzenie",
@@ -959,6 +988,7 @@
       "ridesLost_few": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
       "ridesLost_many": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
       "ridesLost_other": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
+      "ridesLostBackup": "Kopia wykonana przed odbudową może je przywrócić.",
       "settingsUnread": "Nie udało się odczytać ustawień eksportu i kopii zapasowej. Sprawdź w Ustawieniach opcje Pomiń dom i Automatyczna kopia zapasowa.",
       "kept": {
         "lead": "Część danych była nieczytelna, więc biblioteka została odbudowana. Zachowano: {{kept}}.",
@@ -4552,7 +4582,7 @@
     "bluetooth": "Veloq używa Bluetooth, aby podczas nagrywania łączyć się z czujnikami tętna, mocy i kadencji.",
     "camera": "Veloq używa aparatu do skanowania kodu QR hasła aplikacji Nextcloud.",
     "microphone": "Veloq nie nagrywa dźwięku. Aparat służy wyłącznie do skanowania kodów QR.",
-    "faceId": "Veloq prosi o Face ID, zanim pokaże klucz odzyskiwania kopii zapasowej, połączy urządzenie, nada połączonemu urządzeniu więcej uprawnień lub wyeksportuje bibliotekę bez szyfrowania.",
+    "faceId": "Veloq prosi o Face ID, zanim pokaże klucz odzyskiwania kopii zapasowej, połączy urządzenie, nada połączonemu urządzeniu więcej uprawnień lub wyeksportuje bibliotekę bez szyfrowania. Prosi też o Face ID, by otworzyć Veloq, jeśli włączysz blokadę aplikacji.",
     "motion": "Veloq nie odczytuje danych o ruchu.",
     "localNetwork": "Veloq pozwala komputerowi lub przeglądarce w tej samej sieci znaleźć ten telefon i połączyć się z nim, aby pokazać tam Twoje aktywności.",
     "healthShare": "Veloq odczytuje Twoje treningi z aplikacji Zdrowie wraz z trasami, tętnem, mocą, kadencją, prędkością i dystansem oraz dodaje je do Twojej biblioteki na tym telefonie. Jeśli włączysz samopoczucie z Apple Zdrowie, Veloq odczytuje też tętno spoczynkowe, HRV, sen i masę ciała z każdego dnia i pokazuje je na tym telefonie. Wybierz Wszystkie zarejestrowane dane, aby pobrać całą historię, a nie tylko ostatnie 30 dni."
@@ -4799,8 +4829,6 @@
     "noConnections": "Brak połączeń",
     "thisNetwork": "Ta sieć",
     "internet": "Internet",
-    "routeDirect": "Bezpośrednio w tej sieci",
-    "routeRelay": "Przez przekaźnik",
     "changesTitle": "Zmiany",
     "kindTool": "Narzędzie komputerowe",
     "clientOn": "{{browser}} na {{os}}",
@@ -4825,7 +4853,10 @@
     "notificationsOff": "Powiadomienia są wyłączone, więc połączone urządzenie nie może poprosić tego telefonu o otwarcie Veloq.",
     "copyConfirm": "Ta przeglądarka zachowuje zapieczętowaną kopię twojej biblioteki na tamtym komputerze, dopóki powiązanie nie zostanie usunięte.",
     "onceTitle": "Tylko tym razem",
-    "onceDetail": "Połącz ten komputer tylko na jedną sesję. Połączenie wygasa kilka minut po zamknięciu lub po kilku godzinach i nic nie jest zapisywane."
+    "onceDetail": "Połącz ten komputer tylko na jedną sesję. Połączenie wygasa kilka minut po zamknięciu lub po kilku godzinach i nic nie jest zapisywane.",
+    "localNetworkAskTitle": "Połączyć w tej sieci Wi-Fi?",
+    "localNetworkAsk": "Komputer w tej sieci Wi-Fi łączy się bezpośrednio z tym telefonem. Następnie iPhone zapyta, czy Veloq może używać sieci lokalnej.",
+    "localNetworkOff": "Dostęp do sieci lokalnej jest wyłączony dla Veloq, więc połączone urządzenia łączą się przez serwer pomocniczy. Włącz go w Ustawieniach."
   },
   "connectPage": {
     "undo": {
@@ -4943,6 +4974,7 @@
     "waiting": {
       "body": "Otwórz Veloq na telefonie i nie blokuj ekranu. Ta strona łączy się sama, w tej samej sieci Wi-Fi i w większości innych sieci.",
       "long": "Nadal czekam. Veloq musi być otwarty na telefonie, a nie tylko działać w tle.",
+      "resting": "Wstrzymano po długim oczekiwaniu na telefon. Wybierz Spróbuj ponownie, aby się połączyć.",
       "background": "Veloq przeszedł w tło na Twoim telefonie. Otwórz go, a ta strona będzie kontynuować.",
       "disconnected": "Rozłączono na telefonie. Wybierz Spróbuj ponownie, aby się połączyć.",
       "switchedOff": "Funkcja Połączone urządzenia jest wyłączona na telefonie. Włącz ją w sekcji Ustawienia, Połączone urządzenia.",
@@ -5225,6 +5257,7 @@
       "checking": "Sprawdzanie",
       "notMeasured": "Nie zmierzono",
       "pathDirect": "Bezpośrednio, w tej samej sieci",
+      "pathInternet": "Bezpośrednio, przez internet",
       "pathStun": "Między sieciami, przez STUN",
       "pathUnknown": "Jeszcze nieznana",
       "trafficLabel": "Bajty na sekundę w ciągu ostatnich trzech minut",
@@ -5780,10 +5813,7 @@
         "directOnlyOn": "Serwer pomocniczy Veloq nie jest używany. Możliwe jest tylko bezpośrednie połączenie z telefonem w tej sieci.",
         "ownHostNote": "Ta strona jest serwowana z innego adresu niż witryna Veloq. Przeglądarka zapamiętuje powiązanie dla każdego adresu, więc ta zaczyna bez powiązania i trzeba ją ponownie powiązać z telefonem.",
         "inUse": {
-          "none": "Niepołączono",
-          "direct": "Połączono bezpośrednio z {{address}}",
-          "directUnknown": "Połączono bezpośrednio",
-          "relay": "Połączono przez serwer pomocniczy"
+          "none": "Niepołączono"
         },
         "advanced": "Zaawansowane",
         "kept": "Adresy zapisane dla tego telefonu, próbowane w tej kolejności.",

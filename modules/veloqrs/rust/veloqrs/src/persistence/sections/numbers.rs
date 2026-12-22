@@ -87,16 +87,20 @@ pub(crate) fn label_number(name: &str, section_word: &str) -> Option<u32> {
     (word == section_word || SHIPPED_SECTION_WORDS.contains(&word)).then_some(number)
 }
 
+/// The widest number a label reads, a `u32`. A stored number past it is left
+/// out of the labels, so the one row does not fail the read of every label.
+const LABEL_NUMBER_LIMIT: u32 = u32::MAX;
+
 /// The label of every section with no name of its own, keyed by section: its
 /// number in the current section word.
 pub(crate) fn unnamed_labels(conn: &Connection) -> BTreeMap<String, String> {
     let section_word = get_section_word();
     let read = || -> SqlResult<BTreeMap<String, String>> {
-        let mut stmt = conn.prepare_cached(
+        let mut stmt = conn.prepare_cached(&format!(
             "SELECT n.section_id, n.number FROM section_numbers n
              JOIN sections s ON s.id = n.section_id
-             WHERE s.name IS NULL",
-        )?;
+             WHERE s.name IS NULL AND n.number <= {LABEL_NUMBER_LIMIT}"
+        ))?;
         stmt.query_map([], |row| {
             let id = row.get::<_, String>(0)?;
             let number: u32 = row.get(1)?;
@@ -119,7 +123,8 @@ pub(crate) fn unnamed_labels_for(conn: &Connection, ids: &[&str]) -> BTreeMap<St
         let sql = format!(
             "SELECT n.section_id, n.number FROM section_numbers n
              JOIN sections s ON s.id = n.section_id
-             WHERE s.name IS NULL AND n.section_id IN ({marks})"
+             WHERE s.name IS NULL AND n.number <= {LABEL_NUMBER_LIMIT}
+               AND n.section_id IN ({marks})"
         );
         let read = || -> SqlResult<Vec<(String, u32)>> {
             conn.prepare(&sql)?
@@ -353,7 +358,9 @@ pub(crate) fn ensure_section_numbers(
     }
 
     let mut taken: HashSet<u32> = {
-        let mut stmt = tx.prepare("SELECT number FROM section_numbers")?;
+        let mut stmt = tx.prepare(&format!(
+            "SELECT number FROM section_numbers WHERE number <= {LABEL_NUMBER_LIMIT}"
+        ))?;
         stmt.query_map([], |row| row.get(0))?
             .collect::<SqlResult<_>>()?
     };

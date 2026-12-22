@@ -18,6 +18,7 @@ export function draftOf(line: WeekLine, changes: Partial<LineDraft> = {}): LineD
     text: line.text,
     savedWorkoutId: line.savedWorkoutId,
     copiedFromActivityId: line.copiedFromActivityId,
+    follow: null,
     ...changes,
   };
 }
@@ -36,6 +37,7 @@ export function typedDraft(
     text: text.trim(),
     savedWorkoutId: null,
     copiedFromActivityId: null,
+    follow: null,
   };
 }
 

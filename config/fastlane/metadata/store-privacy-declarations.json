@@ -49,16 +49,23 @@
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
-      "bindings": ["LINK_LIMIT", "STATE_LIMIT", "TOKEN_LIMIT", "REGISTER_LIMIT", "UNREGISTER_LIMIT"]
+      "bindings": [
+        "LINK_LIMIT",
+        "STATE_LIMIT",
+        "CALLBACK_LIMIT",
+        "TOKEN_LIMIT",
+        "REGISTER_LIMIT",
+        "UNREGISTER_LIMIT"
+      ]
     },
     {
       "id": "oauthState",
-      "what": "OAuth state and code verifier for the sign-in in flight, 5 minutes",
+      "what": "OAuth state and code challenge for the sign-in in flight, and the one-time exchange code with the authorization code it redeems, 5 minutes and 2 minutes",
       "source": "oauth-proxy/src/oauth.ts handleRegisterState",
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
-      "bindings": ["OAUTH_STATES"]
+      "bindings": ["OAUTH_STATES", "OAUTH_RECORDS"]
     },
     {
       "id": "webhookEvent",
@@ -87,6 +94,16 @@
       "deletion": [],
       "bindings": ["ROOMS"],
       "noData": "holds nothing but the alarm that closes it, ten minutes after its first peer joins"
+    },
+    {
+      "id": "legacyBudget",
+      "what": "a count of registrations with no credential admitted on the current UTC day, shared by every address",
+      "source": "oauth-proxy/src/legacyBudget.ts LegacyBudget",
+      "ephemeral": true,
+      "linkedToAthlete": false,
+      "deletion": [],
+      "bindings": ["LEGACY_BUDGET"],
+      "noData": "holds the UTC day and a count, and no identifier"
     }
   ],
   "noUserData": [
@@ -242,7 +259,6 @@
           "permission:health.READ_POWER",
           "permission:health.READ_SPEED",
           "permission:health.READ_DISTANCE",
-          "permission:health.READ_ELEVATION_GAINED",
           "permission:health.READ_HEALTH_DATA_HISTORY",
           "permission:health.READ_RESTING_HEART_RATE",
           "permission:health.READ_HEART_RATE_VARIABILITY",
@@ -388,7 +404,6 @@
           "permission:health.READ_POWER",
           "permission:health.READ_SPEED",
           "permission:health.READ_DISTANCE",
-          "permission:health.READ_ELEVATION_GAINED",
           "permission:health.READ_HEALTH_DATA_HISTORY",
           "permission:health.READ_RESTING_HEART_RATE",
           "permission:health.READ_HEART_RATE_VARIABILITY",

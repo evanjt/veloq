@@ -3,6 +3,7 @@ import {
   clearWebdavConfig,
   getWebdavConfig,
   setWebdavConfig,
+  isBareWebdavAddress,
   webdavCandidates,
   webdavUrlProblem,
   initWebdavConfig,
@@ -386,6 +387,22 @@ describe('plainHttpTransport', () => {
 
       it('tries no https form for another scheme', () => {
         expect(webdavCandidates('ftp://nas.example/dav')).toEqual(['ftp://nas.example/dav']);
+      });
+    });
+
+    describe('isBareWebdavAddress', () => {
+      it('is true for an address with no scheme, with or without a port', () => {
+        expect(isBareWebdavAddress('nas.example/dav')).toBe(true);
+        expect(isBareWebdavAddress('nas.example:5005/dav')).toBe(true);
+        expect(isBareWebdavAddress('  nas.example/dav  ')).toBe(true);
+      });
+
+      it('is false for an address that names a scheme, and for an empty one', () => {
+        expect(isBareWebdavAddress('https://nas.example/dav')).toBe(false);
+        expect(isBareWebdavAddress('HTTP://nas.example/dav')).toBe(false);
+        expect(isBareWebdavAddress('ftp://nas.example/dav')).toBe(false);
+        expect(isBareWebdavAddress('')).toBe(false);
+        expect(isBareWebdavAddress('   ')).toBe(false);
       });
     });
 

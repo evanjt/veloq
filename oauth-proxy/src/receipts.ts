@@ -2,6 +2,7 @@
 
 import { pruneDeadTokens } from './devices';
 import type { Env } from './env';
+import { expoHeaders } from './expoPush';
 import { errorName, reportFault } from './faults';
 import { RECEIPT_PREFIX, receiptKey } from './keys';
 import {
@@ -38,7 +39,7 @@ export async function checkPushReceipts(env: Env): Promise<void> {
   const dead = new Map<string, string[]>();
   for (let start = 0; start < pending.length; start += RECEIPT_BATCH) {
     const batch = pending.slice(start, start + RECEIPT_BATCH);
-    const receipts = await fetchReceipts(batch.map(([id]) => id));
+    const receipts = await fetchReceipts(batch.map(([id]) => id), env.EXPO_ACCESS_TOKEN);
     if (!receipts) continue;
     for (const [id, sent] of batch) {
       const receipt = receipts[id];
@@ -70,14 +71,14 @@ export async function checkPushReceipts(env: Env): Promise<void> {
 }
 
 /** One receipt request, or null when it failed and the ids wait for the next run. */
-async function fetchReceipts(ids: string[]): Promise<Record<string, ExpoOutcome> | null> {
+async function fetchReceipts(
+  ids: string[],
+  accessToken: string | undefined
+): Promise<Record<string, ExpoOutcome> | null> {
   try {
     const response = await fetch('https://exp.host/--/api/v2/push/getReceipts', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
+      headers: expoHeaders(accessToken),
       body: JSON.stringify({ ids }),
     });
     if (!response.ok) {

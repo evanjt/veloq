@@ -1,9 +1,13 @@
+import { AppState } from 'react-native';
 import {
   initialLockState,
+  isFrontUnlocked,
   isRecorderInFront,
   lockCovers,
   nativeMirror,
   reduceLock,
+  useAppLock,
+  whenFrontUnlocked,
   type LockEvent,
   type LockState,
 } from '@/shared/app/appLock';
@@ -233,5 +237,90 @@ describe('when the lock screen covers', () => {
 
   it('never covers with nobody signed in', () => {
     expect(lockCovers({ locked: true, signedIn: false, recorderInFront: false })).toBe(false);
+  });
+});
+
+/**
+ * Scenario: the app lock is on, and a linked computer's session asks the phone to join its rooms as
+ * Veloq comes to the front.
+ * Expected behaviour: Veloq counts as in front only when it is active and unlocked, so a locked
+ * app that is active serves a linked computer's reads and no writes. A join asked while locked
+ * waits for the unlock, runs once, and a background event before the unlock cancels it.
+ */
+describe('in front for a linked computer', () => {
+  const originalState = AppState.currentState;
+
+  function setAppState(state: string): void {
+    Object.defineProperty(AppState, 'currentState', { value: state, configurable: true });
+  }
+  const locked = () =>
+    useAppLock.setState({ ...initialLockState({ on: true, askAfterMs: 0 }), locked: true }, true);
+  const unlocked = () => useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+
+  afterEach(() => {
+    setAppState(originalState ?? 'active');
+    unlocked();
+  });
+
+  it('is in front only when active and unlocked', () => {
+    setAppState('active');
+    unlocked();
+    expect(isFrontUnlocked()).toBe(true);
+
+    locked();
+    expect(isFrontUnlocked()).toBe(false);
+
+    unlocked();
+    setAppState('background');
+    expect(isFrontUnlocked()).toBe(false);
+  });
+
+  it('joins at once when Veloq is in front and unlocked', () => {
+    setAppState('active');
+    unlocked();
+    const join = jest.fn();
+    whenFrontUnlocked(join);
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits out a lock and joins once, when the unlock comes', () => {
+    setAppState('active');
+    locked();
+    const join = jest.fn();
+    whenFrontUnlocked(join);
+    expect(join).not.toHaveBeenCalled();
+
+    unlocked();
+    expect(join).toHaveBeenCalledTimes(1);
+
+    locked();
+    unlocked();
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not join when cancelled before the unlock', () => {
+    setAppState('active');
+    locked();
+    const join = jest.fn();
+    const cancel = whenFrontUnlocked(join);
+    cancel();
+
+    unlocked();
+    expect(join).not.toHaveBeenCalled();
+  });
+
+  it('does not join on an unlock that comes while Veloq is in the background', () => {
+    setAppState('background');
+    locked();
+    const join = jest.fn();
+    whenFrontUnlocked(join);
+
+    unlocked();
+    expect(join).not.toHaveBeenCalled();
+
+    setAppState('active');
+    const next = jest.fn();
+    whenFrontUnlocked(next);
+    expect(next).toHaveBeenCalledTimes(1);
   });
 });

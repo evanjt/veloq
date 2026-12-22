@@ -11,7 +11,8 @@ import {
 } from '@/features/fitness/lib/weekPlanSheet';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
-import { formatShortDateWithWeekday } from '@/shared/format/format';
+import { useMetricSystem } from '@/shared/app/useMetricSystem';
+import { formatDistance, formatDuration, formatShortDateWithWeekday } from '@/shared/format/format';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
 import {
   Button,
@@ -25,7 +26,7 @@ import {
 } from '@/shared/ui';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout, spacing } from '@/theme';
-import { FfiWeekPlanCommand } from 'veloqrs';
+import { fitness, FfiWeekPlanCommand, type FfiWeekPlanStep } from 'veloqrs';
 
 const SPORTS = ['Ride', 'Run', 'Swim', 'WeightTraining', 'Walk', 'Workout'] as const;
 const ANY_DAY = 'any';
@@ -40,13 +41,28 @@ function dayLabels(monday: string): string[] {
   );
 }
 
+function stepLabel(step: FfiWeekPlanStep, isMetric: boolean, restLabel: string): string {
+  const measure =
+    step.seconds != null
+      ? formatDuration(step.seconds)
+      : step.metres != null
+        ? formatDistance(step.metres, isMetric)
+        : '';
+  return [step.rest ? restLabel : '', measure, step.text].filter((part) => part !== '').join(' · ');
+}
+
 function PlanLineSheetContent() {
   const { t } = useTranslation();
+  const isMetric = useMetricSystem();
   const { input, resolve } = useSheetRequest<'sheets/plan-line'>();
   const [form, setForm] = useState<LineForm>(() =>
     input ? lineForm(input.week, input.line) : lineForm('', null)
   );
   const days = useMemo(() => (input ? dayLabels(input.week) : []), [input]);
+  const steps = useMemo(
+    () => fitness.readWeekPlanSteps(form.sport || DEFAULT_LINE_SPORT, form.text),
+    [form.sport, form.text]
+  );
   if (!input) return null;
 
   const { line, week, workouts } = input;
@@ -87,6 +103,23 @@ function PlanLineSheetContent() {
             maxLength={255}
             autoFocus={!line}
           />
+          {steps.length > 0 && form.savedWorkoutId == null ? (
+            <>
+              <Stack gap="xs" testID="plan-line-steps">
+                {steps.map((step, i) => (
+                  <Txt key={i} role="caption" tone="secondary" testID={`plan-line-step-${i}`}>
+                    {stepLabel(step, isMetric, t('weekPlan.stepRest'))}
+                  </Txt>
+                ))}
+              </Stack>
+              <SwitchRow
+                testID="plan-line-follow"
+                title={t('weekPlan.followSteps')}
+                value={form.follow ?? line?.follow ?? false}
+                onValueChange={(follow) => set({ follow })}
+              />
+            </>
+          ) : null}
           <Txt role="captionBold" tone="secondary">
             {t('weekPlan.sport')}
           </Txt>

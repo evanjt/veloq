@@ -8,7 +8,7 @@ import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText } from '@/shared/native/shareFile';
 import { chooseAction, confirmAction } from '@/shared/ui/dialog';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
-import { hideAppPicture } from '@/shared/app/appLock';
+import { hideAppPicture, initialLockState, reduceLock, useAppLock } from '@/shared/app/appLock';
 
 /**
  * The key owner is the real one over a fake vault and engine. Each key it makes
@@ -67,6 +67,7 @@ jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jes
 jest.mock('@/features/settings/lib/autobackup', () => ({
   isAutoBackupEnabled: () => false,
   performBackup: jest.fn(async () => undefined),
+  readRetiredKeys: () => ({}),
 }));
 
 jest.mock('@/shared/app/useBackIntercept', () => ({ useBackIntercept: jest.fn() }));
@@ -103,6 +104,16 @@ function shownGroups(): unknown {
   return screen.getByTestId('recovery-key-groups').props.accessibilityLabel;
 }
 
+/** Veloq goes to the background and comes back, as the app-state listener reports it. */
+function leaveAndReturn(): void {
+  act(() => {
+    useAppLock.setState(reduceLock(useAppLock.getState(), { type: 'background', at: 1_000 }), true);
+  });
+  act(() => {
+    useAppLock.setState(reduceLock(useAppLock.getState(), { type: 'active', at: 2_000 }), true);
+  });
+}
+
 describe('RecoveryKeyScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -110,6 +121,7 @@ describe('RecoveryKeyScreen', () => {
     mockMade.count = 0;
     mockVaultReads.fails = false;
     mockNow.current = new Date('2026-12-21T09:00:00');
+    useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
     jest.mocked(confirmAction).mockImplementation((args) => {
       void args.onConfirm();
     });
@@ -204,7 +216,7 @@ describe('RecoveryKeyScreen', () => {
    * Expected behaviour: the key is marked saved at once, with nothing typed back;
    * Check my copy stays as an optional step.
    */
-  it('marks the key saved at once on I\'ve saved it', async () => {
+  it("marks the key saved at once on I've saved it", async () => {
     render(<RecoveryKeyScreen />);
     await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
 
@@ -433,5 +445,92 @@ describe('RecoveryKeyScreen', () => {
       'Veloq recovery key 2026-12-22',
       'STUV WXYZ 2345 6789'
     );
+  });
+
+  /**
+   * Scenario: the athlete opens Recovery key, passes the device lock, and switches to a password
+   * manager to save the key. Coming back shows the key again with no unlock.
+   *
+   * Expected behaviour: leaving the app takes the key off the screen, so the return shows Unlock,
+   * and the key is read again only once the athlete taps it.
+   */
+  it('takes the key off the screen when Veloq leaves, and asks the device lock on return', async () => {
+    const show = jest.spyOn(backupKey, 'showRecoveryKey');
+    try {
+      render(<RecoveryKeyScreen />);
+      await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+      expect(show).toHaveBeenCalledTimes(1);
+
+      leaveAndReturn();
+
+      expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
+      expect(screen.getByTestId('recovery-key-unlock')).toBeTruthy();
+      expect(show).toHaveBeenCalledTimes(1);
+
+      fireEvent.press(screen.getByTestId('recovery-key-unlock'));
+
+      await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+      expect(show).toHaveBeenCalledTimes(2);
+    } finally {
+      show.mockRestore();
+    }
+  });
+
+  /**
+   * Scenario: the athlete taps Save as file, and Android opens the share sheet, which takes Veloq
+   * out of the foreground until the athlete chooses where the file goes.
+   *
+   * Expected behaviour: the share sheet is a system screen Veloq opened, so it is not an absence
+   * and the key stays on the screen when Veloq comes back from it.
+   */
+  it('keeps the key on screen through the system share sheet opened to save it', async () => {
+    jest.mocked(shareSecretText).mockImplementationOnce(async () => {
+      leaveAndReturn();
+    });
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+
+    fireEvent.press(screen.getByTestId('recovery-key-file'));
+
+    await waitFor(() => expect(shareSecretText).toHaveBeenCalledTimes(1));
+    expect(shownGroups()).toBe(SHOWN_FIRST);
+  });
+
+  /**
+   * Scenario: the athlete taps Check my copy, types the first group, switches to a password manager
+   * to copy the rest, and comes back to finish typing.
+   *
+   * Expected behaviour: the type-back fields survive the return with what was typed, the key is
+   * not drawn, and Confirm checks the typed groups against the held key, so the save goes through.
+   * Show the key again then asks the device lock.
+   */
+  it('keeps the type-back step through a return with the key off the screen, and confirms against the held key', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-0'), 'ABCD');
+
+    leaveAndReturn();
+
+    expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
+    expect(screen.getByTestId('recovery-key-confirm-0').props.value).toBe('ABCD');
+
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-1'), 'EFGH');
+    fireEvent.press(screen.getByTestId('recovery-key-confirm'));
+
+    await waitFor(() => expect(goBack).toHaveBeenCalledTimes(1));
+    expect(await backupKey.recoveryStatus()).toMatchObject({ saved: true });
+  });
+
+  it('asks the device lock again on Show the key again after a return during the type-back step', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
+
+    leaveAndReturn();
+    fireEvent.press(screen.getByTestId('recovery-key-back-to-key'));
+
+    expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
+    expect(screen.getByTestId('recovery-key-unlock')).toBeTruthy();
   });
 });

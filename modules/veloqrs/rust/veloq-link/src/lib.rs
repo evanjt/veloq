@@ -23,6 +23,7 @@ pub mod local_name;
 pub mod pairing;
 pub mod pairing_certificate;
 pub mod request;
+pub mod setup;
 pub mod stun;
 pub mod window;
 

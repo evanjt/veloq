@@ -22,6 +22,43 @@ impl Clock {
     }
 }
 
+/// Milliseconds since boot, counting the time the device slept, from a reading of
+/// `(seconds, nanoseconds)`. `NaN` when the platform gave no reading, which a caller
+/// treats as no clock rather than as zero.
+pub(crate) fn boot_elapsed_ms_from(read: impl FnOnce() -> Option<(i64, i64)>) -> f64 {
+    read().map_or(f64::NAN, |(seconds, nanos)| {
+        seconds as f64 * 1_000.0 + nanos as f64 / 1_000_000.0
+    })
+}
+
+#[cfg(unix)]
+fn read_boot_clock() -> Option<(i64, i64)> {
+    // Android and Linux count suspended time on `CLOCK_BOOTTIME`. Apple's
+    // `CLOCK_MONOTONIC_RAW` is `mach_continuous_time`, which also runs through sleep.
+    #[cfg(target_vendor = "apple")]
+    const SOURCE: libc::clockid_t = libc::CLOCK_MONOTONIC_RAW;
+    #[cfg(not(target_vendor = "apple"))]
+    const SOURCE: libc::clockid_t = libc::CLOCK_BOOTTIME;
+    let mut spec = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `spec` is a valid, writable timespec for the duration of the call.
+    let status = unsafe { libc::clock_gettime(SOURCE, &mut spec) };
+    (status == 0).then(|| (i64::from(spec.tv_sec), i64::from(spec.tv_nsec)))
+}
+
+#[cfg(not(unix))]
+fn read_boot_clock() -> Option<(i64, i64)> {
+    None
+}
+
+/// Milliseconds since boot on a clock that counts time asleep and ignores the
+/// phone's date and time being set: the one clock a recording tells a sleep from a step with.
+pub fn boot_elapsed_ms() -> f64 {
+    boot_elapsed_ms_from(read_boot_clock)
+}
+
 /// The Monday-first week a wall-clock day falls in, numbered from the epoch. Day zero was a
 /// Thursday, so week `n` begins on day `7n - 3`, and [`week_start_seconds`] is its inverse.
 pub(crate) fn week_of_day(day: i64) -> i64 {
@@ -87,4 +124,36 @@ pub(crate) fn trailing_days_bounds(now_wall_seconds: i64, days: i64) -> (i64, i6
     let end = (today + 1) * SECONDS_PER_DAY - 1;
     let start = (today - (days - 1)) * SECONDS_PER_DAY;
     (start, end)
+}
+
+#[cfg(test)]
+mod boot_clock_tests {
+    use super::*;
+
+    #[test]
+    fn a_reading_is_milliseconds() {
+        assert_eq!(boot_elapsed_ms_from(|| Some((90, 500_000_000))), 90_500.0);
+    }
+
+    #[test]
+    fn a_missing_reading_is_not_a_number() {
+        assert!(boot_elapsed_ms_from(|| None).is_nan());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_host_clock_never_goes_backwards() {
+        let first = boot_elapsed_ms();
+        let second = boot_elapsed_ms();
+        assert!(first > 0.0);
+        assert!(second >= first);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_host_clock_advances_with_a_real_sleep() {
+        let first = boot_elapsed_ms();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(boot_elapsed_ms() - first >= 50.0);
+    }
 }

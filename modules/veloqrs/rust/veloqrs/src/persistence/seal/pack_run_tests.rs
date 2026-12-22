@@ -65,7 +65,7 @@ fn seeded() -> PersistentEngine {
 }
 
 fn run(engine: &PersistentEngine, dir: &Path, sealing: &Sealing) -> PackRun {
-    run_pack_backup(&engine.db, dir, sealing, &mut Counter(40), &never).expect("the run")
+    run_pack_backup(&engine.db, dir, sealing, &mut Counter(40), &never, &[]).expect("the run")
 }
 
 /// A run whose staged months every destination then took, as a carry that
@@ -541,6 +541,165 @@ fn a_fresh_library_under_its_own_key_leaves_the_fuller_set_untouched() {
     assert_eq!((second.months, second.rides), (1, 1));
 }
 
+/// The rides the manifest a run staged in `dir` lists, as a carrier holding it
+/// hands them to the next run.
+fn listed_by_manifest(dir: &Path, sealing: &Sealing) -> Vec<String> {
+    let bytes = std::fs::read(dir.join(manifest_name(&sealing.key_id))).unwrap();
+    crate::persistence::seal::pack_restore::read_manifest_rides(&bytes, &sealing.dek).unwrap()
+}
+
+/// Scenario: a library sealed November with two rides and December with a
+/// third, and a carrier holds that set. A fresh library holding only the first
+/// ride, with nothing saying the other two were deleted, runs under the same
+/// key, as a rebuilt library that kept its key does.
+///
+/// Expected behaviour: the run is refused before anything is staged, so no
+/// thinner November pack replaces the carrier's and no manifest leaves
+/// December out, and no state is saved, so the next run is judged the same.
+#[test]
+fn a_library_new_to_the_key_refuses_to_replace_rides_it_does_not_hold() {
+    let sealed_library = seeded();
+    let sealing = cheap_sealing(b"1234");
+    let carried = tempfile::tempdir().unwrap();
+    run(&sealed_library, carried.path(), &sealing);
+    let listed = listed_by_manifest(carried.path(), &sealing);
+    assert_eq!(listed, ["a", "b", "c"]);
+
+    let rebuilt = PersistentEngine::in_memory().expect("in-memory engine");
+    seed_ride(&rebuilt.db, "a", NOVEMBER_EARLY);
+    let dir = tempfile::tempdir().unwrap();
+    let outcome = run_pack_backup(
+        &rebuilt.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &never,
+        &listed,
+    );
+
+    let refusal = outcome.expect_err("a run leaving out rides the carrier holds");
+    assert!(refusal.contains('2'), "{refusal}");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    assert!(read_state(&rebuilt.db).unwrap().is_empty());
+}
+
+/// Scenario: the same refused run, after the athlete let the rides the
+/// carrier holds go, which is recorded under the key the run seals with.
+///
+/// Expected behaviour: the run seals what the library holds, and a release
+/// recorded under another key leaves the refusal in place.
+#[test]
+fn rides_the_athlete_let_go_are_counted_deleted_under_that_key_only() {
+    let sealed_library = seeded();
+    let sealing = cheap_sealing(b"1234");
+    let carried = tempfile::tempdir().unwrap();
+    run(&sealed_library, carried.path(), &sealing);
+    let listed = listed_by_manifest(carried.path(), &sealing);
+
+    let rebuilt = PersistentEngine::in_memory().expect("in-memory engine");
+    seed_ride(&rebuilt.db, "a", NOVEMBER_EARLY);
+    let attempt = |engine: &PersistentEngine| {
+        let dir = tempfile::tempdir().unwrap();
+        run_pack_backup(
+            &engine.db,
+            dir.path(),
+            &sealing,
+            &mut Counter(40),
+            &never,
+            &listed,
+        )
+    };
+
+    let release = |key_id: &str| {
+        rebuilt
+            .db
+            .execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![RIDES_RELEASED_SETTING, key_id],
+            )
+            .unwrap();
+    };
+    release("00ff");
+    assert!(attempt(&rebuilt).is_err());
+
+    release(
+        &sealing
+            .key_id
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+    );
+    let staged = attempt(&rebuilt).expect("the run once the rides are let go");
+    assert_eq!((staged.months, staged.rides), (1, 1));
+}
+
+/// Scenario: a fresh library under the carrier's key holds every ride the
+/// carrier's manifest lists, as one restored from those packs does.
+///
+/// Expected behaviour: nothing is left out, so the run seals every month.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_library_new_to_the_key_holding_every_listed_ride_runs() {
+    let sealed_library = seeded();
+    let sealing = cheap_sealing(b"1234");
+    let carried = tempfile::tempdir().unwrap();
+    run(&sealed_library, carried.path(), &sealing);
+    let listed = listed_by_manifest(carried.path(), &sealing);
+
+    let restored = seeded();
+    seed_ride(&restored.db, "d", DECEMBER + 60);
+    let dir = tempfile::tempdir().unwrap();
+    let staged = run_pack_backup(
+        &restored.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &never,
+        &listed,
+    )
+    .expect("the run");
+
+    assert_eq!((staged.months, staged.rides), (2, 4));
+}
+
+/// Scenario: a library that sealed under the key deletes a ride, and the
+/// carrier still lists it, as it does until the next manifest is carried.
+///
+/// Expected behaviour: the library's own state records that it sealed the
+/// ride, so the ride is known deleted, and the run drops it.
+#[test]
+fn a_ride_deleted_after_its_library_sealed_it_is_dropped_from_the_set() {
+    let engine = seeded();
+    let sealing = cheap_sealing(b"1234");
+    let dir = tempfile::tempdir().unwrap();
+    run_carried(&engine, dir.path(), &sealing);
+    let listed = listed_by_manifest(dir.path(), &sealing);
+    engine
+        .db
+        .execute_batch(
+            "DELETE FROM activity_bodies WHERE activity_id = 'b';
+             DELETE FROM activities WHERE id = 'b';",
+        )
+        .unwrap();
+
+    let second = run_pack_backup(
+        &engine.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &never,
+        &listed,
+    )
+    .expect("the run");
+
+    assert_eq!((second.months, second.rides), (2, 2));
+    assert_eq!(
+        listed_by_manifest(dir.path(), &sealing),
+        ["a".to_string(), "c".to_string()]
+    );
+}
+
 #[test]
 fn a_month_that_empties_leaves_the_manifest_and_is_named_removed() {
     let engine = seeded();
@@ -588,7 +747,14 @@ fn a_stopped_run_stages_no_manifest_and_leaves_the_state_as_it_was() {
     let sealing = cheap_sealing(b"1234");
     let stopped = || Some("stopped".to_string());
 
-    let outcome = run_pack_backup(&engine.db, dir.path(), &sealing, &mut Counter(40), &stopped);
+    let outcome = run_pack_backup(
+        &engine.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &stopped,
+        &[],
+    );
 
     assert_eq!(outcome.unwrap_err(), "stopped");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -865,7 +1031,10 @@ fn a_sealed_record_run_with_no_packs_reads_as_sealed() {
     let engine = seeded();
     set_settings_on(
         &engine.db,
-        &[("__last_auto_backup".to_string(), "1700000000000".to_string())],
+        &[(
+            "__last_auto_backup".to_string(),
+            "1700000000000".to_string(),
+        )],
     )
     .unwrap();
     let plain = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();

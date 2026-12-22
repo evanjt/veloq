@@ -221,13 +221,19 @@ export async function exportLibrary(
     unreadableOriginals: [],
     error: null,
   };
+  const paired = host.pairing();
   const show = (next: Partial<LibraryExport>) => {
+    if (host.pairing() !== paired) return;
     latest = { ...latest, away: false, ...next };
     host.setExport(latest);
   };
   show({});
   for (;;) {
     await whenConnected(host);
+    if (host.pairing() !== paired) {
+      await sink.abort().catch(() => undefined);
+      return;
+    }
     const mine = host.generation();
     const asking = host.client();
     if (!asking) {

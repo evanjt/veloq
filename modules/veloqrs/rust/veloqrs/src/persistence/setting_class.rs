@@ -66,6 +66,12 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (super::climb_bests::JUDGEMENT_OWED_KEY, Library),
     (keys::FITNESS_SOURCE_CHANGE, Library),
     (keys::WIDGET_CONTEXT, Library),
+    // The key ids, digests and sizes of the sealed objects the last local
+    // backup wrote name the library that went.
+    (super::seal::activity::ACTIVITY_STATE_KEY, Library),
+    (super::seal::wellness::WELLNESS_STATE_KEY, Library),
+    // What the curve fit last read, so the next fit skips unchanged days.
+    (super::fitness::curves_local::EFTP_FIT_STATE_KEY, Library),
     (crate::net::sync::OLDEST_ACTIVITY_DATE_KEY, Library),
     (crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY, Library),
     (crate::net::sync::WELLNESS_ANSWERED_KEY, Library),
@@ -112,6 +118,8 @@ pub(crate) const INTERNAL_SETTING_PREFIXES: &[(&str, SettingClass)] = &[
     (keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX, Library),
     // A remembered Garmin check names the file the swap kept for it.
     (crate::net::garmin_swap::CHECK_KEY_PREFIX, Library),
+    // The pace fit's per-sport state lists the days served for the rides held.
+    (super::fitness::curves_local::PACE_FIT_STATE_PREFIX, Library),
     // Where the activity window starts, per athlete id.
     (super::activity::ACTIVITY_WINDOW_KEY_PREFIX, Athlete),
 ];
@@ -183,6 +191,35 @@ mod tests {
             // again; it must not hold what was seeded.
             let left = engine.get_setting(key).unwrap().as_deref() == Some("v");
             assert_eq!(left, !class.cleared(), "{key} ({class:?}) after clear()");
+        }
+    }
+
+    /// Scenario: the sealed-object bookkeeping of a local backup and the fitted
+    /// curve state hold rows named for the library that went.
+    /// Expected behaviour: Delete library removes each, and no record carries them.
+    #[test]
+    fn clear_removes_backup_bookkeeping_and_curve_fit_state() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let keys = [
+            crate::persistence::seal::activity::ACTIVITY_STATE_KEY,
+            crate::persistence::seal::wellness::WELLNESS_STATE_KEY,
+            "curves_local.fit.eftp",
+            "curves_local.fit.pace.Run",
+            "curves_local.fit.pace.Swim",
+        ];
+        for key in keys {
+            engine.set_setting(key, "v").unwrap();
+        }
+
+        engine.clear().unwrap();
+
+        for key in keys {
+            assert_eq!(
+                engine.get_setting(key).unwrap(),
+                None,
+                "{key} after clear()"
+            );
+            assert!(!is_record_setting(key), "{key} travelled");
         }
     }
 

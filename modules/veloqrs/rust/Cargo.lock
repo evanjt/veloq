@@ -4959,6 +4959,7 @@ dependencies = [
  "crc32fast",
  "fitparser",
  "flate2",
+ "libc",
  "lzma-rust2",
  "quick-xml",
  "ruzstd",
@@ -4975,6 +4976,7 @@ dependencies = [
 name = "veloq-link"
 version = "0.5.0"
 dependencies = [
+ "aes-gcm",
  "argon2",
  "base64 0.23.1",
  "flate2",

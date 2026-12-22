@@ -1,4 +1,4 @@
-import type { FfiStepBlock } from 'veloqrs';
+import { engine, type FfiStepBlock } from 'veloqrs';
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
 import { readFixClock, unsetFixClock, type FixClock } from '@/features/recording/lib/fixClock';
+import { clockStep, type ClockLook } from '@/features/recording/lib/clockStep';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import {
@@ -173,6 +174,11 @@ interface RecordingState {
   reopenStoppedRecording: () => void;
   changeActivityType: (type: ActivityType) => void;
   addGpsPoint: (point: RecordingGpsPoint, options?: { batch?: boolean }) => void;
+  /**
+   * Looks at the phone clock against the boot clock and, when the phone clock was set since the
+   * last look, shifts the session's stamps by the step so every reading stays continuous.
+   */
+  observeClock: () => void;
   /** Reads a background batch's newest fix against the session's fix clock, ahead of its points. */
   observeFixClock: (newestFixTime: number) => void;
   setRawLocationFix: (fix: RecordingGpsPoint) => void;
@@ -185,6 +191,18 @@ interface RecordingState {
   /** Merge an edit into the review draft, only while the ride is stopped and unsaved. */
   editReview: (edit: ReviewDraft) => void;
   reset: () => void;
+}
+
+/** Both clocks at the last look; never persisted, so a restored ride takes a new one. */
+let lastClockLook: ClockLook | null = null;
+
+function bootMs(): number | null {
+  try {
+    const boot = engine.bootElapsedMs();
+    return Number.isFinite(boot) ? boot : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A pause or resume at `at`, held between `floor` and the present; now when `at` is absent. */
@@ -253,6 +271,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   ...idleState(),
 
   startRecording: (type, mode, pairedEventId, lineId) => {
+    lastClockLook = null;
     set({
       ...idleState(),
       status: 'recording',
@@ -263,6 +282,32 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       fixClock: unsetFixClock,
       pairedEventId: pairedEventId ?? null,
       lineId: lineId ?? null,
+    });
+    get().observeClock();
+  },
+
+  observeClock: () => {
+    const { status, startTime, _pauseStart, latestSensor } = get();
+    if (status !== 'recording' && status !== 'paused') return;
+    const boot = bootMs();
+    if (boot === null) return;
+    const look = { phone: Date.now(), boot };
+    const step = clockStep(lastClockLook, look);
+    lastClockLook = look;
+    if (step === 0) return;
+    const shifted = (sample: SensorSampleLite | null) =>
+      sample ? { ...sample, at: sample.at + step } : null;
+    set({
+      startTime: startTime === null ? null : startTime + step,
+      _pauseStart: _pauseStart === null ? null : _pauseStart + step,
+      latestSensor: {
+        heartrate: shifted(latestSensor.heartrate),
+        power: shifted(latestSensor.power),
+        cadence: shifted(latestSensor.cadence),
+        speed: shifted(latestSensor.speed),
+      },
+      // The fix clock is the receiver's minus the phone's, so it is taken again from the next fixes.
+      fixClock: unsetFixClock,
     });
   },
 
@@ -288,6 +333,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   pauseRecording: (at) => {
+    get().observeClock();
     const { status, startTime, pauseIntervals } = get();
     if (status !== 'recording') return;
     // A pause never opens before the ride started or the last pause closed,
@@ -299,6 +345,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   resumeRecording: (at, options) => {
+    get().observeClock();
     const state = get();
     const { status, _pauseStart } = state;
     if (status !== 'paused') return;
@@ -312,6 +359,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   stopRecording: () => {
+    get().observeClock();
     const state = get();
     const { status, _pauseStart } = state;
     if (status !== 'recording' && status !== 'paused') return;
@@ -325,6 +373,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   reopenStoppedRecording: () => {
+    lastClockLook = null;
     const state = get();
     const { status, savedToLibrary, stopTime, review } = state;
     if (status !== 'stopped' || savedToLibrary || !stopTime) return;
@@ -359,12 +408,14 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   observeFixClock: (newestFixTime) => {
+    get().observeClock();
     if (get().status === 'idle') return;
     const reading = readFixClock(get().fixClock, newestFixTime, Date.now(), { batch: true });
     set({ fixClock: reading.clock });
   },
 
   addGpsPoint: (point, options) => {
+    get().observeClock();
     const { status, startTime, streams, activityType, _anchorNextFix } = get();
     if (status !== 'recording' || !startTime) return;
 
@@ -486,6 +537,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   setSensorSample: (kind, value) => {
+    get().observeClock();
     if (!Number.isFinite(value) || value < 0) return;
     if (kind === 'speed' && get().mode !== 'indoor') return;
     set((state) => ({
@@ -494,6 +546,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   addIndoorSample: () => {
+    get().observeClock();
     const { status, startTime, streams, latestSensor } = get();
     if (status !== 'recording' || !startTime) return;
 
@@ -525,6 +578,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   addLap: () => {
+    get().observeClock();
     const { status, startTime, pausedDuration, streams, laps } = get();
     if (status !== 'recording' || !startTime) return;
 
@@ -561,6 +615,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   reset: () => {
+    lastClockLook = null;
     set(idleState());
     // The ride a missing-scope warning was waved through for has ended, saved
     // or discarded, and the next ride is warned or uploaded on its own terms.

@@ -141,7 +141,7 @@ describe('deploy-website workflow', () => {
   const workflow = loadWorkflow('deploy-website');
 
   it('builds the connect page from the resolved release source, not the working tree', () => {
-    const connect = workflow.jobs.connect;
+    const connect = workflow.jobs['connect-build'];
     const checkout = (connect.steps ?? []).find((step) =>
       step.uses?.startsWith('actions/checkout')
     );

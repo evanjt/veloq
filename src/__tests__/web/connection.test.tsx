@@ -1,4 +1,10 @@
-import { pairView, chipOf } from '../../../web/connect/connection';
+import {
+  pairView,
+  chipOf,
+  factsOf,
+  routeInUse,
+  type StatRow,
+} from '../../../web/connect/connection';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
 import { ComparePage } from '../../../web/connect/pages/ComparePage';
 import { parse } from '../../../web/connect/router';
@@ -73,6 +79,42 @@ const errors = (root: ReactTestRenderer) =>
 
 afterAll(settleVariants);
 
+/** A report whose selected pair joins the two candidates, each given its kind and far or near address. */
+function pairReport(
+  local: { kind: string; address?: string },
+  remote: { kind: string; address?: string }
+): StatRow[] {
+  return [
+    { id: 'T', type: 'transport', selectedCandidatePairId: 'P', timestamp: 1_000 },
+    {
+      id: 'P',
+      type: 'candidate-pair',
+      localCandidateId: 'L',
+      remoteCandidateId: 'R',
+      state: 'succeeded',
+      nominated: true,
+      currentRoundTripTime: 0.02,
+    },
+    {
+      id: 'L',
+      type: 'local-candidate',
+      address: local.address,
+      port: 29170,
+      candidateType: local.kind,
+    },
+    {
+      id: 'R',
+      type: 'remote-candidate',
+      address: remote.address,
+      port: 29170,
+      candidateType: remote.kind,
+    },
+  ];
+}
+
+const HOST = 'host';
+const REFLEXIVE = 'srflx';
+
 describe('connection', () => {
   beforeAll(() => {
     useVariant('react-i18next', 1);
@@ -94,6 +136,144 @@ describe('connection', () => {
       it('draws the code once one exists, and waits for it before that', () => {
         expect(viewOf(inviting, CODE)).toBe('scan');
         expect(viewOf(inviting, null)).toBe('loading');
+      });
+    });
+  });
+
+  describe('the path and set-up of the connection in use', () => {
+    beforeAll(() => {
+      useVariant('react-i18next', 0);
+      useVariant('../../../web/connect/map/CompareMap', 0);
+    });
+
+    describe('the path the report names', () => {
+      it('reads a host pair to a link-local address as direct on this network', () => {
+        expect(
+          factsOf(
+            pairReport(
+              { kind: HOST, address: '169.254.20.4' },
+              { kind: HOST, address: '169.254.20.5' }
+            )
+          ).path
+        ).toBe('local');
+      });
+
+      it('reads a host pair to a public address as direct over the internet', () => {
+        expect(
+          factsOf(
+            pairReport({ kind: HOST, address: '192.0.2.4' }, { kind: HOST, address: '203.0.113.9' })
+          ).path
+        ).toBe('internet');
+      });
+
+      it('reads a public IPv6 host pair as over the internet, not as this network', () => {
+        expect(
+          factsOf(
+            pairReport(
+              { kind: HOST, address: '2001:db8::4' },
+              { kind: HOST, address: '2001:db8::5' }
+            )
+          ).path
+        ).toBe('internet');
+      });
+
+      it('reads a link-local IPv6 pair as direct on this network', () => {
+        expect(
+          factsOf(
+            pairReport({ kind: HOST, address: 'fe80::4' }, { kind: HOST, address: 'fe80::5%eth0' })
+          ).path
+        ).toBe('local');
+      });
+
+      it('reads a pair that holds a local-network mDNS name as direct on this network', () => {
+        expect(
+          factsOf(
+            pairReport(
+              { kind: HOST, address: 'a1b2.local' },
+              { kind: 'prflx', address: 'c3d4.local' }
+            )
+          ).path
+        ).toBe('local');
+      });
+
+      it('reads an address just outside a private range as over the internet', () => {
+        for (const far of ['11.0.0.4', '172.32.0.4']) {
+          expect(
+            factsOf(pairReport({ kind: HOST, address: '192.0.2.4' }, { kind: HOST, address: far }))
+              .path
+          ).toBe('internet');
+        }
+      });
+
+      it('reads an IPv4-mapped link-local address as direct on this network', () => {
+        expect(
+          factsOf(
+            pairReport(
+              { kind: HOST, address: '::ffff:169.254.20.4' },
+              { kind: HOST, address: '::ffff:169.254.20.5' }
+            )
+          ).path
+        ).toBe('local');
+      });
+
+      it('reads a pair through a reflexive candidate as through STUN', () => {
+        expect(
+          factsOf(
+            pairReport(
+              { kind: HOST, address: '192.0.2.4' },
+              { kind: REFLEXIVE, address: '203.0.113.9' }
+            )
+          ).path
+        ).toBe('stun');
+      });
+
+      it('reads a pair whose far address is not reported as not known', () => {
+        expect(factsOf(pairReport({ kind: HOST, address: '192.0.2.4' }, { kind: HOST })).path).toBe(
+          'unknown'
+        );
+      });
+    });
+
+    describe('the route in use', () => {
+      const connectedVia = (setUp: 'direct' | undefined) => ({ name: 'connected', setUp }) as never;
+
+      it('reads a relayed set-up over a host pair to a link-local address as direct on this network, set up by the helper server', () => {
+        const facts = factsOf(
+          pairReport(
+            { kind: HOST, address: '169.254.20.4' },
+            { kind: HOST, address: '169.254.20.5' }
+          )
+        );
+        expect(routeInUse(connectedVia(undefined), facts)).toEqual({
+          route: 'open',
+          path: 'local',
+          setUp: 'relay',
+          address: '169.254.20.5:29170',
+        });
+      });
+
+      it('reads a direct set-up over a reflexive pair as through STUN, set up directly', () => {
+        const facts = factsOf(
+          pairReport(
+            { kind: HOST, address: '192.0.2.4' },
+            { kind: REFLEXIVE, address: '203.0.113.9' }
+          )
+        );
+        expect(routeInUse(connectedVia('direct'), facts)).toEqual({
+          route: 'open',
+          path: 'stun',
+          setUp: 'direct',
+          address: '203.0.113.9:29170',
+        });
+      });
+
+      it('is checking while the report is unread, whatever the set-up', () => {
+        expect(routeInUse(connectedVia(undefined), null)).toEqual({ route: 'checking' });
+        expect(routeInUse(connectedVia('direct'), null)).toEqual({ route: 'checking' });
+      });
+
+      it('is none while the link is not connected', () => {
+        expect(routeInUse({ name: 'waiting' } as never, null)).toEqual({ route: 'none' });
       });
     });
   });

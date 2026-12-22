@@ -394,6 +394,30 @@ describe('saving a table as CSV', () => {
     const text = tableCsv(csvColumns, pairs.slice(0, 1), ['note', 'metres']);
     expect(text).toBe(['Name,Badge,Secret', 'Tempo,,Tempo', ''].join('\r\n'));
   });
+
+  it('writes a free-text cell that a spreadsheet would run as a formula with an apostrophe before it', () => {
+    const named: Column<Pair>[] = [
+      { key: 'name', header: 'Name', freeText: true, cell: (row) => row.name },
+      { key: 'delta', header: 'Delta', cell: (row) => `${row.metres} m` },
+      { key: 'metres', header: 'Metres', numeric: true, cell: (row) => row.metres },
+    ];
+    const rows: Pair[] = ['=1+1', '+x', '-x', '-10 min easy', '@x', '\tx', 'Lunch ride'].map(
+      (name) => ({ name, note: null, metres: -5 })
+    );
+    expect(tableCsv(named, rows, [])).toBe(
+      [
+        'Name,Delta,Metres',
+        "'=1+1,-5 m,-5",
+        "'+x,-5 m,-5",
+        "'-x,-5 m,-5",
+        "'-10 min easy,-5 m,-5",
+        "'@x,-5 m,-5",
+        "'\tx,-5 m,-5",
+        'Lunch ride,-5 m,-5',
+        '',
+      ].join('\r\n')
+    );
+  });
 });
 
 describe('offering every matching row', () => {

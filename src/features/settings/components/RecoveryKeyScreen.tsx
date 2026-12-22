@@ -8,7 +8,7 @@ import { useLargeText } from '@/shared/ui/useLargeText';
 import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
-import { hideAppPicture } from '@/shared/app/appLock';
+import { hideAppPicture, onAbsence, withoutLocking } from '@/shared/app/appLock';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { chooseAction } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
@@ -24,6 +24,7 @@ import { recoveryKeyUsername, savePasswordCredential } from '@/shared/native/pas
 import { shareSecretText, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
 import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
+import { RetiredKeyDestinations } from './RetiredKeyDestinations';
 
 /**
  * The key on screen travels with its id, so Confirm and Skip save only the key
@@ -34,7 +35,11 @@ type Phase =
   | { kind: 'locked' }
   | { kind: 'unreadable' }
   | { kind: 'showing'; key: ShownRecoveryKey }
-  | { kind: 'confirming'; key: ShownRecoveryKey; asked: number[] };
+  /**
+   * The type-back step. Its `key` is held only while the key is on screen: leaving the app drops
+   * it, and the step keeps the id it confirms against and the groups it asked for.
+   */
+  | { kind: 'confirming'; keyId: string; asked: number[]; key: ShownRecoveryKey | null };
 
 /** The groups a line of the key holds past the dense text cap, where four no longer fit. */
 const LARGE_TEXT_GROUPS_PER_LINE = 3;
@@ -108,6 +113,20 @@ export function RecoveryKeyScreen() {
     return () => hideAppPicture('recoveryKey', false);
   }, []);
 
+  // Leaving the app takes the key off the screen, so the return shows Unlock and the device lock is
+  // asked again on the athlete's tap. The type-back step stays, with the groups it asked for only.
+  useEffect(
+    () =>
+      onAbsence(() =>
+        setPhase((before) => {
+          if (before.kind === 'showing') return { kind: 'locked' };
+          if (before.kind === 'confirming') return { ...before, key: null };
+          return before;
+        })
+      ),
+    []
+  );
+
   // Each unlock asks the device lock again: a refusal leaves Unlock to retry.
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -151,9 +170,10 @@ export function RecoveryKeyScreen() {
   };
 
   // The athlete's word is enough: the key on screen is marked saved with nothing typed back.
-  // A key that is no longer the one held marks nothing, and the held key is read again.
-  const markSaved = async (key: ShownRecoveryKey): Promise<boolean> => {
-    const next = await backupKey.markRecoverySaved(key.keyId).catch(() => null);
+  // A key that is no longer the one held marks nothing, and the held key is read again. With the
+  // key off the screen, saving it leaves the screen at Unlock, where the athlete reads it again.
+  const markSaved = async (keyId: string, shown: ShownRecoveryKey | null): Promise<boolean> => {
+    const next = await backupKey.markRecoverySaved(keyId).catch(() => null);
     if (!next) {
       unlock();
       return false;
@@ -162,14 +182,21 @@ export function RecoveryKeyScreen() {
     setPending(false);
     setStatus(next);
     setWrong(false);
-    setPhase({ kind: 'showing', key });
+    setPhase(shown ? { kind: 'showing', key: shown } : { kind: 'locked' });
     return true;
+  };
+
+  // The key the screen holds, while it is drawn or the type-back step still needs its id.
+  const heldKey = (): { keyId: string; shown: ShownRecoveryKey | null } | null => {
+    if (phase.kind === 'showing') return { keyId: phase.key.keyId, shown: phase.key };
+    if (phase.kind === 'confirming') return { keyId: phase.keyId, shown: phase.key };
+    return null;
   };
 
   // Leaving with a pending key asks first; once it is saved or discarded the leave goes through.
   useBackIntercept(pending, (carryOut) => {
-    const key = phase.kind === 'showing' || phase.kind === 'confirming' ? phase.key : null;
-    if (!pendingNow.current || !key) {
+    const held = heldKey();
+    if (!pendingNow.current || !held) {
       carryOut();
       return;
     }
@@ -192,7 +219,7 @@ export function RecoveryKeyScreen() {
         {
           label: t('backup.recoveryKeySaveKey'),
           onPress: () => {
-            void markSaved(key).then((saved) => {
+            void markSaved(held.keyId, held.shown).then((saved) => {
               if (saved) carryOut();
             });
           },
@@ -273,15 +300,13 @@ export function RecoveryKeyScreen() {
     );
   }
 
-  const keyText = phase.key.groups.join(' ');
-
   if (phase.kind === 'confirming') {
-    const { asked, key } = phase;
+    const { asked, keyId, key } = phase;
     const confirm = async () => {
       const ok = await backupKey
         .confirmRecoverySaved(
           asked.map((index, at) => ({ index, text: typed[at] ?? '' })),
-          key.keyId
+          keyId
         )
         .catch(() => false);
       if (ok) {
@@ -292,7 +317,7 @@ export function RecoveryKeyScreen() {
       }
       setWrong(true);
     };
-    const skip = () => markSaved(key);
+    const skip = () => markSaved(keyId, key);
     const complete = asked.every((_, at) => (typed[at] ?? '').trim() !== '');
     return (
       <View testID="recovery-key-screen" style={styles.screen}>
@@ -343,13 +368,16 @@ export function RecoveryKeyScreen() {
             variant="ghost"
             onPress={() => {
               setWrong(false);
-              setPhase({ kind: 'showing', key });
+              // With the key off the screen, showing it again goes to Unlock, which asks the lock.
+              setPhase(key ? { kind: 'showing', key } : { kind: 'locked' });
             }}
           />
         </View>
       </View>
     );
   }
+
+  const keyText = phase.key.groups.join(' ');
 
   const copy = async () => {
     await Clipboard.setStringAsync(keyText, {
@@ -367,19 +395,25 @@ export function RecoveryKeyScreen() {
     .filter((line) => line !== null)
     .join('\n\n');
 
+  // The credential manager and the share sheet are system screens Veloq opens, so they are held
+  // rather than read as the athlete leaving: the key stays on screen when they close.
   const saveToPasswordManager = async () => {
     try {
-      const result = await savePasswordCredential(recoveryKeyUsername(madeOn), keyText);
+      const result = await withoutLocking(() =>
+        savePasswordCredential(recoveryKeyUsername(madeOn), keyText)
+      );
       // Only the Android credential manager answers for the save itself: on iPhone `saved` means
       // the form was submitted, so the athlete's own word still marks the key.
       if (result === 'saved' && Platform.OS === 'android') {
-        await markSaved(phase.key);
+        await markSaved(phase.key.keyId, phase.key);
         return;
       }
       if (result !== 'refused') return;
-      await shareText(
-        { message: fileBody, title: t('backup.sectionRecoveryKey') },
-        { subject: t('backup.sectionRecoveryKey'), anchor: saveAnchor }
+      await withoutLocking(() =>
+        shareText(
+          { message: fileBody, title: t('backup.sectionRecoveryKey') },
+          { subject: t('backup.sectionRecoveryKey'), anchor: saveAnchor }
+        )
       );
     } catch (error) {
       informShareFailed(error, t);
@@ -388,11 +422,13 @@ export function RecoveryKeyScreen() {
 
   const saveAsFile = async () => {
     try {
-      await shareSecretText({
-        content: fileBody,
-        name: madeOn ? `veloq-recovery-key-${madeOn}` : 'veloq-recovery-key',
-        anchor: fileAnchor,
-      });
+      await withoutLocking(() =>
+        shareSecretText({
+          content: fileBody,
+          name: madeOn ? `veloq-recovery-key-${madeOn}` : 'veloq-recovery-key',
+          anchor: fileAnchor,
+        })
+      );
     } catch (error) {
       informShareFailed(error, t);
     }
@@ -462,7 +498,7 @@ export function RecoveryKeyScreen() {
             testID="recovery-key-saved"
             label={t('backup.recoveryKeyIveSaved')}
             variant="primary"
-            onPress={() => void markSaved(phase.key)}
+            onPress={() => void markSaved(phase.key.keyId, phase.key)}
           />
         )}
         <Button
@@ -474,6 +510,7 @@ export function RecoveryKeyScreen() {
             setWrong(false);
             setPhase({
               kind: 'confirming',
+              keyId: phase.key.keyId,
               key: phase.key,
               asked: pickConfirmGroups(phase.key.groups.length, Math.random),
             });
@@ -485,6 +522,7 @@ export function RecoveryKeyScreen() {
           variant="ghost"
           onPress={confirmChange}
         />
+        <RetiredKeyDestinations />
       </View>
     </View>
   );

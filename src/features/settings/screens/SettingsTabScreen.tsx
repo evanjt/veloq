@@ -1,3 +1,4 @@
+import { useAppLock } from '@/shared/app/appLock';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, StyleSheet, Image, type ScrollViewInstance } from 'react-native';
 import {
@@ -15,6 +16,8 @@ import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { BackupRowDate } from '@/features/settings/lib/autobackup';
 import type { FfiProvider } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAthlete } from '@/shared/app/useAthlete';
@@ -26,7 +29,7 @@ import { useRouteSettings } from '@/features/routes';
 import { useRecordingPreferences } from '@/features/recording';
 import { useSensorStore } from '@/features/sensors';
 import {
-  useLastBackupTimestamp,
+  useBackupRowDate,
   useAutoBackupEnabled,
   useBackupPausedForKey,
   useNotificationPreferences,
@@ -59,6 +62,22 @@ import { formatFileSize, formatFullDate } from '@/shared/format/format';
 import { colors, darkColors, iconSize, layout, spacing, sizes } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { NameText } from '@/shared/ui/NameText';
+
+/**
+ * The Backup row's subtitle once it has a row date: the oldest copy among the
+ * places set up, the word for a place set up with no copy, or the phone alone
+ * when no place off it is set up.
+ */
+function backupRowText(t: TFunction, row: Exclude<BackupRowDate, { kind: 'unknown' }>): string {
+  switch (row.kind) {
+    case 'phoneOnly':
+      return t('backup.onPhoneOnly');
+    case 'never':
+      return t('backup.lastBackupNever');
+    case 'date':
+      return formatFullDate(new Date(row.at));
+  }
+}
 
 interface AccountRowProps {
   athlete?: Athlete | undefined;
@@ -207,21 +226,20 @@ function SettingsScreenContent() {
   // switch, so a date shows only while it is on. A manual run also writes the
   // date and would otherwise make a switched-off row read as running.
   const autoBackupEnabled = useAutoBackupEnabled();
-  const lastBackupTimestamp = useLastBackupTimestamp();
+  const backupRow = useBackupRowDate();
   const backupPausedForKey = useBackupPausedForKey();
   // Undefined until the first focus read, so the row carries no subtitle rather than a wrong one.
   // A pause for the recovery key replaces the date, since a date would read as a backup that ran.
   const lastBackupText = backupPausedForKey
     ? t('backup.pausedForKey')
-    : autoBackupEnabled === undefined || lastBackupTimestamp === undefined
+    : autoBackupEnabled === undefined || backupRow === undefined || backupRow.kind === 'unknown'
       ? undefined
       : !autoBackupEnabled
         ? t('common.off')
-        : lastBackupTimestamp
-          ? formatFullDate(new Date(lastBackupTimestamp))
-          : t('backup.lastBackupNever');
+        : backupRowText(t, backupRow);
 
   const linkedCount = useRemoteLinkStatus((s) => s.linked);
+  const appLockOn = useAppLock((s) => s.on);
   const linkedSubtitle =
     linkedCount === 0 ? t('remoteLink.none') : t('remoteLink.linkedCount', { count: linkedCount });
 
@@ -347,6 +365,12 @@ function SettingsScreenContent() {
               icon="laptop"
               subtitle={linkedSubtitle}
               testID="settings-nav-linked-devices"
+            />
+            <SpokeRow
+              route="app-lock-settings"
+              icon="lock-outline"
+              subtitle={appLockOn ? t('common.on') : t('common.off')}
+              testID="settings-nav-app-lock"
             />
             <SpokeRow
               route="import-collection"

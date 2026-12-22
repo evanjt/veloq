@@ -18,6 +18,11 @@
 //! owes and some reached destination lacks is staged again, so an app ended
 //! between staging and carrying loses nothing. A month left out of a run's
 //! staged list is one every destination holds or a carrier is owed.
+//!
+//! A run never replaces a carrier's set with one that leaves out a ride the
+//! library cannot account for: a library that has not sealed under the key
+//! before and lacks a ride the carriers' manifest lists stages nothing, so the
+//! carriers' packs stay the copy a restore brings that ride back from.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -491,17 +496,67 @@ fn months_a_destination_lacks(
     Ok(lacked)
 }
 
+/// The rides of `carrier_rides`, which the carriers' manifests under the key a
+/// run seals with list, that the run would leave out with nothing saying they
+/// were deleted, each once in key order.
+///
+/// A library that has sealed under the key holds a state row naming every ride
+/// it put there, so a ride it no longer holds is one it removed. A library with
+/// no row under the key, one rebuilt or new to a key it adopted, has no such
+/// record: a ride it lacks may be one a rebuild lost, and the carriers' packs
+/// may be its only copy.
+/// The setting holding the key id, in hex, whose carrier rides the athlete let
+/// go. A run under that key counts a ride it lacks as deleted.
+pub(crate) const RIDES_RELEASED_SETTING: &str = "__pack_rides_released";
+
+fn rides_released(conn: &Connection, key_id: &[u8]) -> bool {
+    let hex: String = key_id.iter().map(|byte| format!("{byte:02x}")).collect();
+    crate::persistence::settings::setting_from(conn, RIDES_RELEASED_SETTING)
+        .ok()
+        .flatten()
+        .is_some_and(|held| held == hex)
+}
+
+fn rides_left_out<'a>(
+    listed: &BTreeMap<Month, Vec<Listed>>,
+    previous: &BTreeMap<Month, Sealed>,
+    key_id: &[u8],
+    carrier_rides: &'a [String],
+) -> BTreeSet<&'a str> {
+    if previous.values().any(|row| row.key_id == key_id) {
+        return BTreeSet::new();
+    }
+    let held: BTreeSet<&str> = listed
+        .values()
+        .flatten()
+        .map(|ride| ride.key.as_str())
+        .collect();
+    carrier_rides
+        .iter()
+        .map(String::as_str)
+        .filter(|ride| !held.contains(ride))
+        .collect()
+}
+
 fn pack_months(
     conn: &Connection,
     staging: &Path,
     sealing: &Sealing,
     rng: &mut dyn Randomness,
     stop: &dyn Fn() -> Option<String>,
+    carrier_rides: &[String],
     written: &mut Vec<PathBuf>,
 ) -> Result<PackRun, String> {
     keep_recording_fits(conn)?;
     let listed = held_read(|| list_months(conn, None, None, &RideNarrowing::default()))?;
     let previous = held_read(|| read_state(conn))?;
+    let left_out = rides_left_out(&listed, &previous, &sealing.key_id, carrier_rides);
+    if !left_out.is_empty() && !rides_released(conn, &sealing.key_id) {
+        return Err(format!(
+            "The backup holds {} activities this library does not, so its packs are left as they are until they are restored",
+            left_out.len()
+        ));
+    }
     let lacked = held_read(|| months_a_destination_lacks(conn).map_err(sql))?;
     let owed = held_read(|| owed_objects(conn))?;
     let mut staged = Vec::new();
@@ -958,19 +1013,32 @@ fn keep_recording_fits(conn: &Connection) -> Result<(), String> {
 /// the run must end, or `None` to go on. A run that ends early or fails stages
 /// nothing and leaves the saved state as it was.
 ///
+/// `carrier_rides` are the rides the manifests the carriers hold under
+/// `sealing`'s key list. A run that would leave one out with nothing saying it
+/// was deleted ([`rides_left_out`]) is refused before anything is staged.
+///
 /// # Errors
 ///
 /// Fails when the library cannot be read, a pack cannot be sealed or written,
-/// or `stop` gives a reason.
+/// `stop` gives a reason, or the run would leave out a ride the carriers hold.
 pub fn run_pack_backup(
     conn: &Connection,
     staging: &Path,
     sealing: &Sealing,
     rng: &mut dyn Randomness,
     stop: &dyn Fn() -> Option<String>,
+    carrier_rides: &[String],
 ) -> Result<PackRun, String> {
     let mut written = Vec::new();
-    let outcome = pack_months(conn, staging, sealing, rng, stop, &mut written);
+    let outcome = pack_months(
+        conn,
+        staging,
+        sealing,
+        rng,
+        stop,
+        carrier_rides,
+        &mut written,
+    );
     if outcome.is_err() {
         for path in written {
             let _ = std::fs::remove_file(path);
@@ -1122,9 +1190,17 @@ pub fn run_pack_backup_at(
     staging: &Path,
     sealing: &Sealing,
     stop: &dyn Fn() -> Option<String>,
+    carrier_rides: &[String],
 ) -> Result<PackRun, String> {
     let conn = open_run_connection(db_path)?;
-    run_pack_backup(&conn, staging, sealing, &mut super::OsRandom, stop)
+    run_pack_backup(
+        &conn,
+        staging,
+        sealing,
+        &mut super::OsRandom,
+        stop,
+        carrier_rides,
+    )
 }
 
 #[cfg(test)]

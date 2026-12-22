@@ -10,6 +10,7 @@
 
 import {
   removeRetiredKeySets,
+  retiredSealAt,
   type RetirementOptions,
 } from '@/features/settings/lib/autobackup/keyRetirement';
 import { base32Lower, readRetiredKeys } from '@/features/settings/lib/autobackup/ridePacks';
@@ -428,5 +429,39 @@ describe('removing a retired key from the destinations', () => {
       expect(dav.objects.has(stale)).toBe(false);
       expect(folder.objects.has(stale)).toBe(true);
     });
+  });
+});
+
+describe('opening the retired key at one destination', () => {
+  const depsFor = (places: Record<string, Place>) => ({
+    heldKeyId: HELD,
+    heldSeal: sealOf(HELD),
+    carriers: Object.entries(places).map(([id, held]) => carrierOver(id, held)) as never,
+    engine,
+    readPlatformKey: async (keyId: string) =>
+      platformKeys.has(keyId) ? platformKeyOf(keyId) : undefined,
+    removePlatformKey,
+    retargeted: () => false,
+    scopes: { activity: true, wellness: true },
+  });
+
+  it('gives the seal a record of the retired key opens there, and nothing where none is held', async () => {
+    const dav = place();
+    const folder = place();
+    withOldSet(dav, 'whole');
+    folder.records.set('veloq-2026-12-01-000000.sealed', HELD);
+
+    const seal = await retiredSealAt(depsFor({ dav, folder }), RETIRED, 'dav');
+
+    expect(toHex(seal!.keyId)).toBe(RETIRED);
+    expect(await retiredSealAt(depsFor({ dav, folder }), RETIRED, 'folder')).toBeNull();
+  });
+
+  it('gives nothing when this phone no longer holds the platform key', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    platformKeys.delete(RETIRED);
+
+    expect(await retiredSealAt(depsFor({ dav }), RETIRED, 'dav')).toBeNull();
   });
 });

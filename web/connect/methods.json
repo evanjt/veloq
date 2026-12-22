@@ -1275,6 +1275,24 @@
     },
     {
       "clock": [],
+      "doc": "One activity's kept original FIT file, byte for byte: it holds the athlete's age, sex, zones and the device's serial number, and the export privacy trim is not applied; the outcome tells an activity that keeps no FIT original.",
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "activities"
+      },
+      "name": "export.activityOriginalFit",
+      "params": "FfiLinkActivityAsk",
+      "reads": [
+        "activities",
+        "series"
+      ],
+      "result": "FfiLinkActivityFit",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "One activity's strength session as a JSON file, in the openweight workout log's shape; the outcome tells an activity with no sets.",
       "hold": "held",
       "item": {

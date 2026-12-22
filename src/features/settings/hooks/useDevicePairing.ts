@@ -68,7 +68,7 @@ export function useDevicePairing(onLinked: () => void, inviteCode?: string | und
     typed.current = null;
     room.current = opened.room;
     setKind(opened.kind);
-    remoteLink.join(opened.room);
+    remoteLink.join(opened.room, { direct: opened.direct, onlyDirect: opened.onlyDirect });
     setPhase('waiting');
     return true;
   }, []);

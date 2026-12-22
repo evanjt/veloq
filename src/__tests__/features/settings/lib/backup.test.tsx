@@ -3087,6 +3087,22 @@ describe('legacyRecordConversion', () => {
       expect(keys).toEqual(['veloq-theme-preference']);
     });
 
+    vaultIt('does not carry the developer switch from a legacy file', () => {
+      const record = convertLegacyBackupToRecord(
+        JSON.stringify({
+          ...legacy,
+          preferences: { 'veloq-debug-mode': { enabled: true } },
+        })
+      );
+
+      expect(record.entries).not.toContainEqual(
+        expect.objectContaining({
+          table: 'settings',
+          values: expect.objectContaining({ key: 'veloq-debug-mode' }),
+        })
+      );
+    });
+
     it('carries each disabled and superseded id as its own unplaced record', () => {
       const record = convertLegacyBackupToRecord(
         JSON.stringify({

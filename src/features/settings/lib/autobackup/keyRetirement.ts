@@ -6,8 +6,9 @@
  * confirmed there: nothing is owed to it, it holds a record sealed under the
  * held key, every kind of object it holds of the retired key it also holds of
  * the held one, and the old manifest's activities are all covered: each is in
- * the new manifest or gone from this phone, none is owing or has lost its
- * original, and both manifests can be read. The old manifest opens under the
+ * the new manifest or removed from this phone by this library's own record
+ * of the removal, none is owing, has lost its original or was never recorded as
+ * removed, and both manifests can be read. The old manifest opens under the
  * seal of a record of the retired key, read with the platform key still held
  * for it, and the new one under the held key's seal. Only what carries the
  * retired key id is deleted. A record's key id is in its header, so each record
@@ -30,6 +31,8 @@ import {
   dropRetiredKey,
   holdsObjects,
   readRetiredKeys,
+  type HoldReason,
+  type RetirementHold,
   strikeRetiredDestination,
 } from './ridePacks';
 
@@ -63,17 +66,7 @@ export interface RetirementDeps extends RetirementOptions {
   scopes: { activity: boolean; wellness: boolean };
 }
 
-/** Why a destination keeps a retired key's set. */
-export type HoldReason = 'missing' | 'owing' | 'unreadable';
-
-/** A destination held on a retired key, with how many activities hold it there. */
-export interface RetirementHold {
-  keyId: string;
-  destination: string;
-  reason: HoldReason;
-  /** Activities missing from the new set or owing; 0 when a manifest could not be read. */
-  count: number;
-}
+export type { HoldReason, RetirementHold };
 
 /** What one removal pass left held. */
 export interface RetirementReport {
@@ -307,6 +300,22 @@ async function removeSuperseded(
   if ((await carrier.listObjects(heldManifest)).length === 0) return;
   const there = new Set((await carrier.listObjects('veloq-')).map((object) => object.name));
   for (const name of names) if (there.has(name)) await carrier.deleteObject(name);
+}
+
+/**
+ * The seal of the retired key as a record of it at one destination opens it,
+ * or null when the destination holds no such record or no platform key opens it.
+ */
+export async function retiredSealAt(
+  deps: RetirementDeps,
+  keyIdHex: string,
+  destination: string
+): Promise<FfiSeal | null> {
+  const carrier = deps.carriers.find((c) => c.id === destination);
+  if (!carrier || !(await carrier.isAvailable())) return null;
+  const seals: RetiredSeals = new Map();
+  await recordsByKey(carrier, keyIdHex, deps, seals);
+  return seals.get(keyIdHex) ?? null;
 }
 
 /**

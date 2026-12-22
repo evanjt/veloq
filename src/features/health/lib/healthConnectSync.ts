@@ -362,7 +362,7 @@ export async function syncHealthConnect(
 
 const HRV_METHOD = 'rmssd';
 const WELLNESS_PAGE_SIZE = 1000;
-const WELLNESS_TYPES = [
+export const WELLNESS_TYPES = [
   'RestingHeartRate',
   'HeartRateVariabilityRmssd',
   'SleepSession',

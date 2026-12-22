@@ -23,7 +23,6 @@ const HEALTH_CONNECT_PERMISSIONS = [
   'android.permission.health.READ_POWER',
   'android.permission.health.READ_SPEED',
   'android.permission.health.READ_DISTANCE',
-  'android.permission.health.READ_ELEVATION_GAINED',
   'android.permission.health.READ_HEALTH_DATA_HISTORY',
   'android.permission.health.READ_RESTING_HEART_RATE',
   'android.permission.health.READ_HEART_RATE_VARIABILITY',

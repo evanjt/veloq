@@ -6,7 +6,7 @@
 import { getEngine } from '@/shared/native/engine';
 import { useWhatsNewStore, type RestoredPackOffer } from '../../stores/WhatsNewStore';
 import type { BackupBackend } from '../autobackup/backends/types';
-import { acceptPackOffer, offerRestoredPacks, type PackOfferEngine } from './restorePackOffer';
+import { acceptPackOffer, declineHeldPacks, offerRestoredPacks, type PackOfferEngine } from './restorePackOffer';
 
 type PackCarrier = Pick<BackupBackend, 'id' | 'listObjects' | 'fetchObject'>;
 
@@ -67,4 +67,10 @@ export async function acceptShownPackOffer(): Promise<void> {
   } finally {
     updateRun({ running: false });
   }
+}
+
+/** Turn the offer on show down. One a held pack run came from lets those rides go. */
+export function declineShownPackOffer(): void {
+  declineHeldPacks();
+  useWhatsNewStore.getState().clearPackOffer();
 }

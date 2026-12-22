@@ -51,6 +51,20 @@ for (key,) in con.execute("SELECT key FROM settings"):
     print(key)
 PY
 fi
+# A saved recording is kept by decision, and the confirm names it, so its rows leave the pulled
+# copy before the marker search: a marker anywhere else in the database still fails the run.
+if [ -f "$mirror/files/routes.db" ]; then
+  python3 -I - "$mirror/files/routes.db" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(sys.argv[1])
+con.execute("PRAGMA secure_delete = ON")
+con.execute("DELETE FROM recordings")
+con.commit()
+con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+con.execute("VACUUM")
+con.close()
+PY
+fi
 for prefs in "$mirror"/shared_prefs/*.xml; do
   [ -f "$prefs" ] || continue
   sed -n 's/.*<[a-z]* name="\([^"]*\)".*/\1/p' "$prefs" | sed "s|^|$(basename "$prefs" .xml):|" >>"$keys"
