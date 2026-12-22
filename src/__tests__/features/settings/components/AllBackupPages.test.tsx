@@ -443,6 +443,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         isAvailable: async () => true,
         listBackups: () => mockListBackups(),
         download: (id: string, path: string) => mockDownload(id, path),
+        deleteBackup: (id: string) => mockDeleteBackup(id),
       },
       getWebdavConfig: () =>
         mockWebdavUrl ? { url: mockWebdavUrl, username: 'athlete', password: 'secret' } : null,
@@ -652,6 +653,7 @@ const mockSetScope = jest.fn();
 let mockSources: unknown[] | undefined;
 
 const mockDownload = jest.fn(async (_id: string, _path: string) => {});
+const mockDeleteBackup = jest.fn(async (_id: string) => {});
 
 const mockImportBackup = jest.fn(async () => ({ success: true }));
 
@@ -932,6 +934,7 @@ describe('BackupSection', () => {
         { kind: 'sections', name: 'Old quarry', reason: 'activity_pending' },
       ]);
       mockDownload.mockClear();
+      mockDeleteBackup.mockClear();
       mockImportBackup.mockClear();
       mockListBackups.mockClear();
       (performBackup as jest.Mock).mockClear();
@@ -1539,6 +1542,56 @@ describe('BackupSection', () => {
         undefined,
         expect.objectContaining({ cancelable: true })
       );
+    });
+
+    describe('a database snapshot not shown to be this library\'s', () => {
+      const snapshot = {
+        id: 'older.veloqdb',
+        timestamp: '2026-09-30T10:00:00.000Z',
+        sizeBytes: 4096,
+        appVersion: '0.3.0',
+      };
+      const openWith = async (entries: (typeof snapshot & { athleteId?: string })[]) => {
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockListBackups.mockResolvedValueOnce(entries);
+        await openHistory();
+      };
+
+      const pressDelete = async () => {
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-entry-webdav-older.veloqdb-delete'));
+        });
+      };
+
+      it('offers a delete action that deletes it through its carrier once confirmed', async () => {
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        await openWith([snapshot]);
+        await pressDelete();
+        expect(mockDeleteBackup).not.toHaveBeenCalled();
+        const buttons = alert.mock.calls.at(-1)?.[2] as AlertButtons;
+        await act(async () => {
+          buttons.find((b) => b.style === 'destructive')?.onPress?.();
+        });
+        expect(mockDeleteBackup).toHaveBeenCalledWith('older.veloqdb');
+      });
+
+      it('deletes nothing when the confirm is cancelled', async () => {
+        const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+        await openWith([snapshot]);
+        await pressDelete();
+        const buttons = alert.mock.calls.at(-1)?.[2] as AlertButtons;
+        buttons.find((b) => b.style === 'cancel')?.onPress?.();
+        expect(mockDeleteBackup).not.toHaveBeenCalled();
+      });
+
+      it('offers no delete action on a snapshot that names an athlete or on a record zip', async () => {
+        await openWith([
+          { ...snapshot, id: 'named.veloqdb', athleteId: 'i1' },
+          { ...snapshot, id: 'veloq-2026-09-30.zip' },
+        ]);
+        expect(screen.queryByTestId('backup-entry-webdav-named.veloqdb-delete')).toBeNull();
+        expect(screen.queryByTestId('backup-entry-webdav-veloq-2026-09-30.zip-delete')).toBeNull();
+      });
     });
 
     it.each(['veloq-2026-09-30.zip', 'older.veloqdb'])(

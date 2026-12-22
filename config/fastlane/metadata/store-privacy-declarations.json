@@ -13,13 +13,11 @@
         "removal on request by email",
         "expires 30 days after the app last renewed it"
       ],
-      "bindings": [
-        "DEVICE_TOKENS"
-      ]
+      "bindings": ["DEVICE_TOKENS"]
     },
     {
       "id": "pushToken",
-      "what": "Expo push token, stored under the athlete id",
+      "what": "Expo push token, stored under the athlete id, with the random key the phone made to seal its activity pushes, so Expo, Apple and Google see neither id",
       "source": "oauth-proxy/src/devices.ts handleDeviceRegister",
       "ephemeral": false,
       "linkedToAthlete": true,
@@ -29,9 +27,7 @@
         "removal on request by email",
         "expires 30 days after the app last renewed it"
       ],
-      "bindings": [
-        "DEVICE_TOKENS"
-      ]
+      "bindings": ["DEVICE_TOKENS"]
     },
     {
       "id": "linkWake",
@@ -44,9 +40,7 @@
         "the link lapses 30 days after its last connection, and the record is deleted",
         "the push service refuses the phone's pushes, and the record is deleted"
       ],
-      "bindings": [
-        "WAKES"
-      ]
+      "bindings": ["WAKES"]
     },
     {
       "id": "ipRateCounter",
@@ -55,13 +49,7 @@
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
-      "bindings": [
-        "LINK_LIMIT",
-        "STATE_LIMIT",
-        "TOKEN_LIMIT",
-        "REGISTER_LIMIT",
-        "UNREGISTER_LIMIT"
-      ]
+      "bindings": ["LINK_LIMIT", "STATE_LIMIT", "TOKEN_LIMIT", "REGISTER_LIMIT", "UNREGISTER_LIMIT"]
     },
     {
       "id": "oauthState",
@@ -70,9 +58,7 @@
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
-      "bindings": [
-        "OAUTH_STATES"
-      ]
+      "bindings": ["OAUTH_STATES"]
     },
     {
       "id": "webhookEvent",
@@ -81,9 +67,7 @@
       "ephemeral": true,
       "linkedToAthlete": true,
       "deletion": [],
-      "bindings": [
-        "OAUTH_STATES"
-      ]
+      "bindings": ["OAUTH_STATES"]
     },
     {
       "id": "pushReceipt",
@@ -91,13 +75,8 @@
       "source": "oauth-proxy/src/webhook.ts keepForReceipt",
       "ephemeral": true,
       "linkedToAthlete": true,
-      "deletion": [
-        "expires 3 hours after the push is sent",
-        "deleted once its receipt is read"
-      ],
-      "bindings": [
-        "DEVICE_TOKENS"
-      ]
+      "deletion": ["expires 3 hours after the push is sent", "deleted once its receipt is read"],
+      "bindings": ["DEVICE_TOKENS"]
     },
     {
       "id": "linkRoom",
@@ -106,9 +85,7 @@
       "ephemeral": true,
       "linkedToAthlete": false,
       "deletion": [],
-      "bindings": [
-        "ROOMS"
-      ],
+      "bindings": ["ROOMS"],
       "noData": "holds nothing but the alarm that closes it, ten minutes after its first peer joins"
     }
   ],
@@ -122,17 +99,11 @@
       "note": "Network access and the connectivity check that decides when to sync. They carry no user data of their own."
     },
     {
-      "carriers": [
-        "permission:FOREGROUND_SERVICE",
-        "permission:VIBRATE",
-        "backgroundMode:fetch"
-      ],
+      "carriers": ["permission:FOREGROUND_SERVICE", "permission:VIBRATE", "backgroundMode:fetch"],
       "note": "Keep a recording running, give haptic feedback and refresh the widgets from data already on the device."
     },
     {
-      "carriers": [
-        "backgroundMode:processing"
-      ],
+      "carriers": ["backgroundMode:processing"],
       "note": "Keep an import running when the app leaves the front. It reads and writes the library on the device, and a storage service it reads a backup from is listed with its own entry."
     },
     {
@@ -153,14 +124,10 @@
       {
         "category": "Identifiers",
         "type": "User ID",
-        "purposes": [
-          "App Functionality"
-        ],
+        "purposes": ["App Functionality"],
         "linked": true,
         "tracking": false,
-        "holds": [
-          "athleteId"
-        ],
+        "holds": ["athleteId"],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -170,15 +137,10 @@
       {
         "category": "Identifiers",
         "type": "Device ID",
-        "purposes": [
-          "App Functionality"
-        ],
+        "purposes": ["App Functionality"],
         "linked": true,
         "tracking": false,
-        "holds": [
-          "pushToken",
-          "linkWake"
-        ],
+        "holds": ["pushToken", "linkWake"],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -188,9 +150,7 @@
       {
         "category": "Health and Fitness",
         "type": "Health",
-        "purposes": [
-          "App Functionality"
-        ],
+        "purposes": ["App Functionality"],
         "linked": false,
         "tracking": false,
         "holds": [],
@@ -199,9 +159,7 @@
       {
         "category": "Health and Fitness",
         "type": "Fitness",
-        "purposes": [
-          "App Functionality"
-        ],
+        "purposes": ["App Functionality"],
         "linked": false,
         "tracking": false,
         "holds": [],
@@ -211,17 +169,13 @@
     "notCollected": [
       {
         "what": "QR code scan",
-        "carriers": [
-          "plugin:expo-camera"
-        ],
+        "carriers": ["plugin:expo-camera"],
         "reason": "onDevice",
         "note": "The camera reads a Nextcloud login code or the code a computer shows to link with the phone. It is read on the device, and no image leaves it."
       },
       {
         "what": "File shared into the app",
-        "carriers": [
-          "plugin:expo-sharing"
-        ],
+        "carriers": ["plugin:expo-sharing"],
         "reason": "onDevice",
         "note": "A backup or an activity file another app shares into this one is read on the device and kept there. Nothing leaves it."
       },
@@ -239,17 +193,13 @@
       },
       {
         "what": "Sign-in tokens",
-        "carriers": [
-          "plugin:expo-secure-store"
-        ],
+        "carriers": ["plugin:expo-secure-store"],
         "reason": "onDevice",
         "note": "The intervals.icu token or key and the athlete's own Garmin key are kept in the device keychain or keystore. Each is sent only to the service it belongs to, and no backup carries either."
       },
       {
         "what": "intervals.icu sign-in page",
-        "carriers": [
-          "plugin:expo-web-browser"
-        ],
+        "carriers": ["plugin:expo-web-browser"],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
       },
@@ -261,9 +211,7 @@
       },
       {
         "what": "iCloud Drive backups",
-        "carriers": [
-          "plugin:react-native-cloud-storage"
-        ],
+        "carriers": ["plugin:react-native-cloud-storage"],
         "reason": "athletesOwnAccount",
         "note": "On iPhone, unless the athlete turns it off, this build writes names, sections and settings only, to the Veloq folder in the athlete's own iCloud Drive. It writes no ride, heart rate or wellness value there. It reads, for a restore, the backups earlier versions wrote to that folder, and it reaches no server of ours."
       },
@@ -281,10 +229,7 @@
       },
       {
         "what": "Health and Fitness",
-        "carriers": [
-          "backgroundMode:bluetooth-central",
-          "plugin:react-native-ble-plx"
-        ],
+        "carriers": ["backgroundMode:bluetooth-central", "plugin:react-native-ble-plx"],
         "reason": "athletesOwnAccount",
         "note": "Heart rate, power and cadence from paired sensors are kept with the recording. The recording goes to the athlete's own intervals.icu account, to the sealed backups they turn on in storage of their own, and to a computer they link, directly from the phone. Neither the developer nor a partner of the developer can read any of them."
       },
@@ -327,15 +272,11 @@
       {
         "category": "Personal info",
         "type": "User IDs",
-        "purposes": [
-          "App functionality"
-        ],
+        "purposes": ["App functionality"],
         "optional": true,
         "shared": false,
         "ephemeral": false,
-        "holds": [
-          "athleteId"
-        ],
+        "holds": ["athleteId"],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -345,16 +286,11 @@
       {
         "category": "Device or other IDs",
         "type": "Device or other IDs",
-        "purposes": [
-          "App functionality"
-        ],
+        "purposes": ["App functionality"],
         "optional": true,
         "shared": false,
         "ephemeral": false,
-        "holds": [
-          "pushToken",
-          "linkWake"
-        ],
+        "holds": ["pushToken", "linkWake"],
         "carriers": [
           "backgroundMode:remote-notification",
           "permission:POST_NOTIFICATIONS",
@@ -364,9 +300,7 @@
       {
         "category": "Location",
         "type": "Precise location",
-        "purposes": [
-          "App functionality"
-        ],
+        "purposes": ["App functionality"],
         "optional": true,
         "shared": false,
         "ephemeral": false,
@@ -382,33 +316,24 @@
       {
         "category": "Health and fitness",
         "type": "Fitness info",
-        "purposes": [
-          "App functionality"
-        ],
+        "purposes": ["App functionality"],
         "optional": true,
         "shared": false,
         "ephemeral": false,
         "holds": [],
-        "carriers": [
-          "backgroundMode:bluetooth-central",
-          "plugin:react-native-ble-plx"
-        ]
+        "carriers": ["backgroundMode:bluetooth-central", "plugin:react-native-ble-plx"]
       }
     ],
     "notCollected": [
       {
         "what": "QR code scan",
-        "carriers": [
-          "plugin:expo-camera"
-        ],
+        "carriers": ["plugin:expo-camera"],
         "reason": "onDevice",
         "note": "The camera reads a Nextcloud login code or the code a computer shows to link with the phone. It is read on the device, and no image leaves it."
       },
       {
         "what": "File shared into the app",
-        "carriers": [
-          "plugin:expo-sharing"
-        ],
+        "carriers": ["plugin:expo-sharing"],
         "reason": "onDevice",
         "note": "A backup or an activity file another app shares into this one is read on the device and kept there. Nothing leaves it."
       },
@@ -426,17 +351,13 @@
       },
       {
         "what": "Sign-in tokens",
-        "carriers": [
-          "plugin:expo-secure-store"
-        ],
+        "carriers": ["plugin:expo-secure-store"],
         "reason": "onDevice",
         "note": "The intervals.icu token or key and the athlete's own Garmin key are kept in the device keychain or keystore. Each is sent only to the service it belongs to, and no backup carries either."
       },
       {
         "what": "intervals.icu sign-in page",
-        "carriers": [
-          "plugin:expo-web-browser"
-        ],
+        "carriers": ["plugin:expo-web-browser"],
         "reason": "athletesOwnAccount",
         "note": "The athlete signs in on intervals.icu's own page. The credentials go to the athlete's account and never reach the app."
       },
@@ -448,9 +369,7 @@
       },
       {
         "what": "iCloud Drive backups",
-        "carriers": [
-          "plugin:react-native-cloud-storage"
-        ],
+        "carriers": ["plugin:react-native-cloud-storage"],
         "reason": "athletesOwnAccount",
         "note": "On iPhone, unless the athlete turns it off, this build writes names, sections and settings only, to the Veloq folder in the athlete's own iCloud Drive. It writes no ride, heart rate or wellness value there. It reads, for a restore, the backups earlier versions wrote to that folder, and it reaches no server of ours."
       },

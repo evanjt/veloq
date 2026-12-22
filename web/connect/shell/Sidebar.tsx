@@ -9,11 +9,12 @@ import { NAV, type NavKey } from '../pages';
 import { carryScope } from '../scope';
 import { parse, write, type Route } from '../router';
 import { RailGlyph } from '../RailGlyph';
+import { readStored, STORAGE_KEYS, writeStored } from '../storage';
 import { IconButton } from '../ui/IconButton';
 import { NavLink } from '../ui/NavLink';
 
 /** Where the browser keeps whether the sidebar is collapsed. */
-export const SIDEBAR_KEY = 'veloq-connect-sidebar';
+export const SIDEBAR_KEY = STORAGE_KEYS.sidebar.key;
 
 /** The choice while storage refuses it, so a blocked browser still collapses the sidebar for the visit. */
 let unkept: boolean | null = null;
@@ -21,7 +22,7 @@ const listeners = new Set<() => void>();
 
 function readCollapsed(): boolean {
   try {
-    return localStorage.getItem(SIDEBAR_KEY) === 'collapsed';
+    return readStored(SIDEBAR_KEY) === 'collapsed';
   } catch {
     return unkept ?? false;
   }
@@ -36,7 +37,7 @@ function subscribe(listener: () => void) {
 
 function setCollapsed(collapsed: boolean) {
   try {
-    localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded');
+    writeStored(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded');
   } catch {
     // A browser that refuses storage still collapses the sidebar for this visit.
     unkept = collapsed;

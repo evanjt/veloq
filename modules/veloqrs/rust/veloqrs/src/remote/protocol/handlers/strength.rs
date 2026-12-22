@@ -402,6 +402,7 @@ pub(in crate::remote::protocol) fn strength_set_equipment(
             setup.plates.len(),
             setup.fixed.len()
         ),
+        Undo::not_kept(),
     )
 }
 
@@ -426,6 +427,7 @@ pub(in crate::remote::protocol) fn strength_restore_workout(
         "strength",
         ask.id,
         format!("Restored a strength workout called {}", ask.name.trim()),
+        Undo::not_kept(),
     )
 }
 
@@ -450,6 +452,7 @@ pub(in crate::remote::protocol) fn strength_save_workout(
         target_id: saved.id,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -469,6 +472,7 @@ pub(in crate::remote::protocol) fn strength_live_edit(
         target_id: id,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -492,6 +496,7 @@ pub(in crate::remote::protocol) fn strength_correct_sets(
         target_id: ask.activity_id,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -513,6 +518,7 @@ pub(in crate::remote::protocol) fn strength_revert_sets(
         target_id: ask.activity_id,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -528,5 +534,6 @@ pub(in crate::remote::protocol) fn strength_rename_workout(
         "strength",
         ask.id,
         format!("Renamed a strength workout to {}", ask.name.trim()),
+        Undo::not_kept(),
     )
 }

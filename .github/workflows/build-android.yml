@@ -475,6 +475,14 @@ jobs:
             node scripts/build-record.js surface android/app/build/outputs/bundle/release/app-release.aab
           fi
 
+      # The release certificate the APK is signed with, read with apksigner.
+      - name: Check signing certificate
+        if: env.RELEASE_BUILD == 'true'
+        env:
+          RELEASE_CERT_SHA256: ${{ secrets.ANDROID_RELEASE_CERT_SHA256 }}
+        run: |
+          node scripts/build-record.js signer android/app/build/outputs/apk/release/app-release.apk --digest "$RELEASE_CERT_SHA256"
+
       # The log names the reason for each ccache miss, which the post step's
       # counts alone cannot. Uploaded after a failed build too.
       - name: Upload ccache log

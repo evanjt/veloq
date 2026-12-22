@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Stack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { remote, type FfiLinkedDevicesScreen } from 'veloqrs';
+import {
+  FfiPutBackRefusal,
+  remote,
+  type FfiLinkedDevicesScreen,
+  type FfiRemoteWrite,
+} from 'veloqrs';
 import { goBack } from '@/shared/app/navigation';
+import { getEngine } from '@/shared/native/engine';
 import { confirmAction } from '@/shared/ui/dialog';
+import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { useLinkedDeviceChanges } from '../hooks/useLinkedDeviceChanges';
 import { changeLinkedDeviceScope } from '../lib/deviceLink/changeLinkedDeviceScope';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
@@ -11,6 +18,14 @@ import { LinkedDeviceDetail } from './LinkedDeviceDetail';
 
 const CONNECTIONS_LISTED = 20;
 const CHANGES_LISTED = 5;
+
+/** The sentence that says why a change was not put back. */
+const REFUSAL_KEYS = {
+  [FfiPutBackRefusal.Gone]: 'remoteLink.putBackRefused.gone',
+  [FfiPutBackRefusal.NotKept]: 'remoteLink.putBackRefused.notKept',
+  [FfiPutBackRefusal.AlreadyPutBack]: 'remoteLink.putBackRefused.alreadyPutBack',
+  [FfiPutBackRefusal.ChangedSince]: 'remoteLink.putBackRefused.changedSince',
+} as const;
 
 function readScreen(): FfiLinkedDevicesScreen {
   return remote.linkedDevicesScreen(CHANGES_LISTED, CONNECTIONS_LISTED);
@@ -53,6 +68,18 @@ export function LinkedDeviceScreen({ id }: { id: string }) {
       },
     });
 
+  // The engine refuses a change that was edited again since, so a later edit is never overwritten.
+  const putBack = (write: FfiRemoteWrite) => {
+    const done = remote.putBackRemoteWrite(write.id);
+    if (done.refused != null) {
+      showNotice({ message: t(REFUSAL_KEYS[done.refused]), duration: NOTICE_LONG_MS });
+    } else {
+      getEngine()?.notify(done.moved);
+      showNotice({ message: t('remoteLink.putBackDone') });
+    }
+    reread();
+  };
+
   return (
     <>
       <Stack.Screen options={{ title: device.name }} />
@@ -72,6 +99,7 @@ export function LinkedDeviceScreen({ id }: { id: string }) {
           reload();
         }}
         onRemove={askRemove}
+        onPutBack={putBack}
       />
     </>
   );

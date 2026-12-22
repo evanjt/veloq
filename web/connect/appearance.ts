@@ -6,8 +6,10 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
+import { readStored, STORAGE_KEYS, writeStored } from './storage';
+
 /** Where the browser keeps the choice. */
-export const THEME_KEY = 'veloq-connect-theme';
+export const THEME_KEY = STORAGE_KEYS.theme.key;
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
@@ -18,7 +20,7 @@ export function isThemeChoice(value: unknown): value is ThemeChoice {
 /** The choice the browser kept, or the system choice when none is kept or storage is refused. */
 export function readTheme(): ThemeChoice {
   try {
-    const stored = localStorage.getItem(THEME_KEY);
+    const stored = readStored(THEME_KEY);
     return isThemeChoice(stored) ? stored : 'system';
   } catch {
     return 'system';
@@ -27,7 +29,7 @@ export function readTheme(): ThemeChoice {
 
 function keepTheme(choice: ThemeChoice) {
   try {
-    localStorage.setItem(THEME_KEY, choice);
+    writeStored(THEME_KEY, choice);
   } catch {
     // Storage that is blocked leaves the choice for this visit only.
   }
@@ -98,7 +100,7 @@ export function useTheme(): [ThemeChoice, (choice: ThemeChoice) => void] {
 }
 
 /** Where the browser keeps the text size choice. */
-export const TEXT_SIZE_KEY = 'veloq-connect-text-size';
+export const TEXT_SIZE_KEY = STORAGE_KEYS.textSize.key;
 
 export type TextSizeChoice = 'smaller' | 'default' | 'larger';
 
@@ -109,7 +111,7 @@ function isTextSizeChoice(value: unknown): value is TextSizeChoice {
 /** The text size the browser kept, or the default when none is kept or storage is refused. */
 export function readTextSize(): TextSizeChoice {
   try {
-    const stored = localStorage.getItem(TEXT_SIZE_KEY);
+    const stored = readStored(TEXT_SIZE_KEY);
     return isTextSizeChoice(stored) ? stored : 'default';
   } catch {
     return 'default';
@@ -124,7 +126,7 @@ export function applyTextSize(choice: TextSizeChoice) {
 /** Keeps and applies a text size. The one writer of the choice. */
 export function setTextSize(choice: TextSizeChoice) {
   try {
-    localStorage.setItem(TEXT_SIZE_KEY, choice);
+    writeStored(TEXT_SIZE_KEY, choice);
   } catch {
     // Storage that is blocked leaves the choice for this visit only.
   }

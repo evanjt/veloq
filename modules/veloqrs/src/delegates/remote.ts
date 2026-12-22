@@ -15,6 +15,7 @@ import type {
   FfiConnectedClient,
   FfiPairingAsk,
   FfiPairingRoom,
+  FfiPutBack,
   FfiRemoteWrite,
   LinkWakePlatform,
 } from '../generated/veloqrs';
@@ -50,6 +51,15 @@ export function linkedDevicesScreen(
   return host.timed('linkedDevicesScreen', () =>
     host.engine.remote().linkedDevicesScreen(writesLimit, connectionsLimit)
   );
+}
+
+/**
+ * Put back what one logged change of a linked device replaced. Refuses, changing nothing, when the
+ * change is gone, kept no earlier state, was put back already or its item has changed since.
+ */
+export function putBackRemoteWrite(host: DelegateHost, id: string): FfiPutBack {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('putBackRemoteWrite', () => host.engine.remote().putBackRemoteWrite(id));
 }
 
 /** Unlink a browser so it can never reconnect. False when none had that id. */

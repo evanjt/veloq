@@ -11,9 +11,12 @@ import { createClient, type Client } from './client';
 import type { Copy } from './copy';
 import { browserCopy, eraseStore, type CopyStore } from './copyStore';
 import { browserKeys, type Keys } from './keys';
-import { browserRecents, type RecentStore } from './recents';
+import type { RecentStore } from './recents';
+import { forgetAthlete } from './storage';
+import type { Recent } from './palette';
 import { browserEnvironment as loaderEnvironment, reloadForNewerPhone } from './loader';
 import {
+  ADDRESS_REDIAL_MS,
   INVITATION_TTL_SECS,
   linkLapsed,
   PAGE_MIN_PROTOCOL,
@@ -40,6 +43,7 @@ import {
   proofsMatch,
   refusedHello,
   roomFor,
+  redialsAddress,
   SAME,
   step,
   VersionRefused,
@@ -136,8 +140,8 @@ export interface Environment {
   keys: Keys;
   /** Where the sealed copy of the phone's answers is kept on this computer. */
   copy: CopyStore;
-  /** Where the palette's recent items are kept. Absent, they are kept nowhere. */
-  recents?: RecentStore;
+  /** The browser storage that holds something of the athlete's outside the copy. */
+  athlete?: { forget: () => void };
   /** The page builds kept online beside this one, or none when the list cannot be read. */
   builds: () => Promise<Build[]>;
   /** Leave this page for the one at `path`, relative to this page's own address. */
@@ -217,7 +221,7 @@ export function browserEnvironment(): Environment {
     clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>),
     keys: browserKeys,
     copy: browserCopy,
-    recents: browserRecents,
+    athlete: { forget: () => forgetAthlete() },
     builds: async () => {
       const listed = await fetch('builds.json', { cache: 'no-store' });
       return listed.ok ? ((await listed.json()) as Build[]) : [];
@@ -353,7 +357,7 @@ export interface Session {
    */
   unlink: (alsoPhone?: boolean) => void;
   /**
-   * The palette's recent items. They are written only while the copy is kept, and erased with it.
+   * The palette's recent items. They are sealed in the copy, kept only while it is, and erased with it.
    */
   recents: RecentStore;
   /** Whether this browser keeps a copy of the phone's answers; on until the athlete turns it off. */
@@ -512,7 +516,7 @@ export function createSession(env: Environment): Session {
    */
   async function eraseCopy() {
     const open = current;
-    env.recents?.erase();
+    env.athlete?.forget();
     holdCopy(null);
     await open?.erase().catch(() => undefined);
     try {
@@ -748,7 +752,58 @@ export function createSession(env: Environment): Session {
       if (sync) sync.connected();
       else void loadSync();
     } else if (result.state.name !== 'connected' && wasConnected) sync?.disconnected();
+    if (result.state.name !== 'waiting') {
+      redialing = false;
+      peerDuringRedial = false;
+    }
     for (const effect of result.effects) void run(effect);
+    if (redialsAddress(result.state) && !redialArmed && !redialing) armRedial();
+  }
+
+  /** A dial of the kept address made while the page waits in the room is in flight. */
+  let redialing = false;
+  /** The phone joined the room during that dial: it is answered when the dial ends. */
+  let peerDuringRedial = false;
+  let redialArmed = false;
+  let redialToken = 0;
+
+  /** Dial the kept address again after a wait, while the page stays in the room. */
+  function armRedial() {
+    redialArmed = true;
+    later(ADDRESS_REDIAL_MS, async () => {
+      redialArmed = false;
+      if (!redialsAddress(snapshot.state)) return;
+      if (resting || env.tab?.visible() === false) {
+        armRedial();
+        return;
+      }
+      await redialAddress();
+    });
+  }
+
+  async function redialAddress() {
+    const state = snapshot.state;
+    if (state.name !== 'waiting') return;
+    const token = ++redialToken;
+    const mine = generation;
+    redialing = true;
+    closeCandidates();
+    peer?.close();
+    const ended = () => {
+      if (token !== redialToken || mine !== generation || !redialing) return;
+      redialing = false;
+      closeCandidates();
+      peer?.close();
+      peer = null;
+      if (peerDuringRedial) {
+        peerDuringRedial = false;
+        dispatch({ type: 'peer' });
+      } else if (redialsAddress(snapshot.state)) armRedial();
+    };
+    await dialKept(state.phone, mine, ended, () => {
+      redialing = false;
+      peerDuringRedial = false;
+    });
   }
 
   async function run(effect: Effect) {
@@ -800,7 +855,6 @@ export function createSession(env: Environment): Session {
           await keys.drop('certificate');
           await keys.drop(LOST_LINK);
           beginSitting({ roomSecret: secret, phone: effect.phone });
-          env.recents?.erase();
           holdCopy(null);
           break;
         }
@@ -948,7 +1002,6 @@ export function createSession(env: Environment): Session {
     await keys.write('certificate', made);
     await keys.drop('phone');
     await keys.drop('roomSecret');
-    env.recents?.erase();
     return made;
   }
 
@@ -1107,8 +1160,10 @@ export function createSession(env: Environment): Session {
       } catch {
         return;
       }
-      if (message.type === 'peer') dispatch({ type: 'peer' });
-      else if (message.type === 'answer' && peer) {
+      if (message.type === 'peer') {
+        if (redialing) peerDuringRedial = true;
+        else dispatch({ type: 'peer' });
+      } else if (message.type === 'answer' && peer) {
         await peer.setRemoteDescription(message);
         if (mine === generation)
           dispatch({ type: 'answered', fingerprint: answerFingerprint(message.sdp) });
@@ -1210,7 +1265,11 @@ export function createSession(env: Environment): Session {
       dispatch({ type: 'directFailed' });
     const state = snapshot.state;
     if (state.name !== 'connecting') return;
-    const phone = state.phone;
+    await dialKept(state.phone, mine, failed);
+  }
+
+  /** Dial the kept addresses for `phone`; `failed` runs when none opens, `won` when one does. */
+  async function dialKept(phone: string, mine: number, failed: () => unknown, won?: () => void) {
     const kept = await keys.read<Uint8Array<ArrayBuffer>>('roomSecret');
     const addresses = await keptAddresses();
     if (mine !== generation) return;
@@ -1230,7 +1289,10 @@ export function createSession(env: Environment): Session {
         );
         return directDescription(credentials, phone, address.address, address.port, mid);
       },
-      won: (address) => void keepAddress(address),
+      won: (address) => {
+        won?.();
+        void keepAddress(address);
+      },
       answered: (sdp) => dispatch({ type: 'answered', fingerprint: answerFingerprint(sdp) }),
       failed,
     });
@@ -1491,6 +1553,9 @@ export function createSession(env: Environment): Session {
 
   function hangUp() {
     generation++;
+    redialing = false;
+    redialArmed = false;
+    peerDuringRedial = false;
     for (const timer of timers) env.clearTimeout(timer);
     timers = [];
     client?.hangUp();
@@ -1561,8 +1626,8 @@ export function createSession(env: Environment): Session {
           return;
         }
         keeping = (await keys.read<boolean>(KEEP_COPY)) !== false;
-        // With the copy off, recent items an earlier page left behind go at this start.
-        if (!keeping) env.recents?.erase();
+        // The recent items an earlier build kept in the clear go at every start.
+        env.athlete?.forget();
         if (!keeping) await eraseStore(env.copy).catch(() => undefined);
         holdCopy(phone ? await keys.read<Uint8Array>('roomSecret') : null);
         const lost = phone === null && (await keys.read(LOST_LINK)) !== undefined;
@@ -1583,11 +1648,12 @@ export function createSession(env: Environment): Session {
       void asking.then(() => dispatch({ type: 'forget' }));
     },
     recents: {
-      read: () => env.recents?.read() ?? [],
-      write(list) {
-        if (keeping) env.recents?.write(list);
+      async read() {
+        return (await copy.catch(() => null))?.recents().catch(() => []) ?? [];
       },
-      erase: () => env.recents?.erase(),
+      write(list: readonly Recent[]) {
+        if (keeping) void copy.then((open) => open?.setRecents(list)).catch(() => undefined);
+      },
     },
     async keepsCopy() {
       return (await keys.read<boolean>(KEEP_COPY)) !== false;

@@ -317,4 +317,12 @@ function verifyRecord(root, app, expect) {
   return { problems, record, summary };
 }
 
-module.exports = { appBundleId, appFacts, appIdentity, recordPath, verifyRecord, writeRecord };
+module.exports = {
+  appBundleId,
+  appFacts,
+  appIdentity,
+  plistText,
+  recordPath,
+  verifyRecord,
+  writeRecord,
+};

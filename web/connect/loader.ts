@@ -4,6 +4,8 @@
 // page again past the cache and reloads, once per tab: a page that was only
 // stale heals, and a server that is really down does not reload for ever.
 
+import { STORAGE_KEYS, visitMarks } from './storage';
+
 /** What the loader needs from the browser, so it runs without one. */
 export type LoaderEnv = {
   /** The address of the page itself. */
@@ -19,14 +21,14 @@ export type LoaderEnv = {
   };
 };
 
-const MARK = 'veloq-connect-reloaded';
+const MARK = STORAGE_KEYS.healMark.key;
 
 /**
  * The mark of a reload for a phone newer than the page. It is its own, since
  * a load that worked clears the other, and a page that reloaded into the same
  * build would otherwise reload for ever.
  */
-const NEWER_PHONE_MARK = 'veloq-connect-reloaded-for-phone';
+const NEWER_PHONE_MARK = STORAGE_KEYS.newerPhoneMark.key;
 
 /**
  * Fetch the page afresh and reload, unless this tab already tried.
@@ -78,9 +80,9 @@ export function browserEnvironment(): LoaderEnv {
     refetch: (url, init) => fetch(url, init),
     reload: () => location.reload(),
     marks: {
-      get: (key) => sessionStorage.getItem(key),
-      set: (key, value) => sessionStorage.setItem(key, value),
-      remove: (key) => sessionStorage.removeItem(key),
+      get: (key) => visitMarks.getItem(key),
+      set: (key, value) => visitMarks.setItem(key, value),
+      remove: (key) => visitMarks.removeItem(key),
     },
   };
 }

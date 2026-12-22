@@ -52,6 +52,7 @@ jest.mock('veloqrs', () =>
     sections: { indexNewActivity: (id: string) => mockIndexNewActivity(id) },
     engine: {
       ...require('@/__tests__/__shared__/veloqrsStub').fetchCalls,
+      ...require('@/__tests__/__shared__/veloqrsStub').pushCalls,
       triggerRefresh: jest.fn(),
     },
   })

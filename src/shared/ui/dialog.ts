@@ -7,11 +7,41 @@
  *
  * `scripts/run-guards.mjs` refuses `Alert.alert` anywhere else, and a bare
  * "Error" as the title of a failure notice.
+ *
+ * While the app lock's screen covers the app, a dialog is held rather than shown over it, where
+ * anyone holding the phone could read or answer it. The ones held are raised in the order they
+ * came once the cover goes. The recorder is never covered, so a dialog there shows at once.
  */
 
 import { Alert, type AlertButton, type AlertOptions } from 'react-native';
 
+import { isLockCovered, whenUncovered } from '@/shared/app/appLock';
+
 import * as haptics from './haptics';
+
+type AlertArgs = [string, string | undefined, AlertButton[] | undefined, AlertOptions];
+
+const held: AlertArgs[] = [];
+
+function raiseHeld(): void {
+  while (held.length > 0) {
+    // A cover back before the queue ran holds the rest again.
+    if (isLockCovered()) {
+      void whenUncovered().then(raiseHeld);
+      return;
+    }
+    Alert.alert(...(held.shift() as AlertArgs));
+  }
+}
+
+function raise(...args: AlertArgs): void {
+  if (held.length === 0 && !isLockCovered()) {
+    Alert.alert(...args);
+    return;
+  }
+  held.push(args);
+  if (held.length === 1) void whenUncovered().then(raiseHeld);
+}
 
 function dismissal(required: boolean | undefined, onDismiss?: () => void): AlertOptions {
   if (required) return { cancelable: false };
@@ -47,7 +77,7 @@ export interface ConfirmActionArgs {
 
 /** Ask before one action. Cancel goes first so Android shows the action as positive. */
 export function confirmAction(args: ConfirmActionArgs): void {
-  Alert.alert(
+  raise(
     args.title,
     args.message,
     [
@@ -94,7 +124,7 @@ export function chooseAction(args: ChooseActionArgs): void {
       onPress: args.onCancel,
     });
   }
-  Alert.alert(args.title, args.message, buttons, dismissal(args.required, args.onCancel));
+  raise(args.title, args.message, buttons, dismissal(args.required, args.onCancel));
 }
 
 export type InformArgs = {
@@ -116,5 +146,5 @@ export function inform(args: InformArgs): void {
     args.dismissLabel === undefined
       ? undefined
       : [{ text: args.dismissLabel, onPress: args.onDismiss }];
-  Alert.alert(args.title, args.message, buttons, dismissal(false, args.onDismiss));
+  raise(args.title, args.message, buttons, dismissal(false, args.onDismiss));
 }

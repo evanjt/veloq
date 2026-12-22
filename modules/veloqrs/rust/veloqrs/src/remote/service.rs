@@ -992,11 +992,18 @@ pub fn sweep_spools_at_launch(db_path: &str) {
     });
 }
 
+/// Delete the import and export spools nobody finished or read for a day. A
+/// relayed offer and a direct connection both start it, so the day-old rule
+/// covers every kind of client alike.
+pub(super) fn sweep_stale_spools() {
+    super::import::sweep_stale();
+    super::export::sweep_stale();
+}
+
 /// Answer a linked browser's offer and serve it. Returns the answer.
 pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
     accept_offer_with(offer, Arc::new(EngineGate), || {
-        super::import::sweep_stale();
-        super::export::sweep_stale();
+        sweep_stale_spools();
         let cert = certificate().map_err(Refusal::Engine)?;
         let addresses = local_addresses().map_err(Refusal::Network)?;
         let stun = super::stun::Stun::resolve_named(

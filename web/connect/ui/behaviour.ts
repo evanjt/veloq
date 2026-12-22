@@ -1,6 +1,8 @@
 // The keyboard, timing and storage rules the kit's overlays and panes share, kept as
 // plain functions so each is tested without a browser.
 
+import { pageStorage } from '../storage';
+
 export const TOOLTIP_DELAY_MS = 400;
 export const TOAST_LIFETIME_MS = 6000;
 /** A toast that offers an undo stays longer, so the button can be reached. */
@@ -61,13 +63,7 @@ export function saveWidth(storage: PaneStorage | null, key: string, width: numbe
   }
 }
 
-export function browserStorage(): PaneStorage | null {
-  try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
-  } catch {
-    return null;
-  }
-}
+export const browserStorage = pageStorage;
 
 /** The width a drag reaches: where it began plus how far the pointer has moved. */
 export function draggedWidth(

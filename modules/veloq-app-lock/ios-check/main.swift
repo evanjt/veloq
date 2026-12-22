@@ -94,4 +94,30 @@ cover.verdict(locked: true)
 cover.settings(on: true)
 expect(!cover.shows, "the cover never rises while in front")
 
+// A locked return gives way once JavaScript's lock screen is drawn, which carries the unlock.
+cover = LockCover(lockOn: true, locked: false)
+cover.enteredBackground()
+cover.becameActive()
+cover.verdict(locked: true)
+expect(cover.shows, "a locked verdict holds the cover until the lock screen is drawn")
+cover.lockScreen(shown: true)
+expect(!cover.shows, "the drawn lock screen takes over from the cover")
+
+// A lock screen still drawn from before leaving lets the locked return through at the verdict.
+cover = LockCover(lockOn: true, locked: true)
+cover.lockScreen(shown: true)
+cover.enteredBackground()
+cover.becameActive()
+expect(cover.shows, "the cover holds on return until the verdict")
+cover.verdict(locked: true)
+expect(!cover.shows, "the verdict hands over to the drawn lock screen")
+
+// A lock screen that is gone leaves a locked cover up.
+cover = LockCover(lockOn: true, locked: true)
+cover.lockScreen(shown: true)
+cover.lockScreen(shown: false)
+cover.resignedActive()
+cover.becameActive()
+expect(cover.shows, "with no lock screen drawn the locked cover stays")
+
 print("lock cover check passed")

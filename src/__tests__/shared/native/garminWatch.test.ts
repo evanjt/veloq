@@ -104,6 +104,16 @@ describe('with the module and a watch', () => {
     expect(mockModule.start).toHaveBeenCalledWith(APP_ID, 'recording.backgroundNotificationTitle');
   });
 
+  it('names a companion field to the module only when one is given', () => {
+    mockModule.start.mockReturnValue({ state: 'starting', heldLocked: true });
+    startWatchLink(APP_ID, 'companion');
+    expect(mockModule.start).toHaveBeenCalledWith(
+      APP_ID,
+      'recording.backgroundNotificationTitle',
+      'companion'
+    );
+  });
+
   it('reads the connected state', () => {
     mockModule.state.mockReturnValue('connected');
     expect(watchState()).toBe('connected');

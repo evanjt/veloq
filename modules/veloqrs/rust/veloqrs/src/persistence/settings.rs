@@ -137,6 +137,12 @@ pub mod settings_keys {
     /// answered its offer. It describes the library, so a clear takes it.
     pub const PLATFORM_RECORD_ANSWERED: &str = "__platform_record_answered";
 
+    /// This install has opened a sealed activity push, so a plain one is
+    /// refused until the next push registration removes it. Device-local:
+    /// the push key it was opened under never leaves this device, so a backup
+    /// does not carry it.
+    pub const PUSH_SEALED_OPENED: &str = "__push_sealed_opened";
+
     /// The one-shot section redetect has been spent on this library. It
     /// describes the library, so a clear takes it and a record backup leaves it
     /// out: a restored library starts with it unset and is checked again.

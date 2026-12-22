@@ -105,7 +105,7 @@ pub(super) fn salvage_declared_records(
 fn chosen_setting_keys() -> Vec<&'static str> {
     use crate::persistence::seal::scope_choice::{ACTIVITY_SCOPE_KEY, WELLNESS_SCOPE_KEY};
     let mut keys: Vec<&'static str> =
-        crate::persistence::record_backup::RECORD_INTERNAL_SETTINGS.to_vec();
+        crate::persistence::record_backup::record_internal_settings().collect();
     keys.extend(crate::persistence::record_backup::EXPORT_HOME);
     keys.extend([
         "__backup_folder",

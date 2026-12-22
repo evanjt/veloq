@@ -38,6 +38,8 @@ pub use methods::*;
 pub use params::*;
 pub use periods::*;
 
+use crate::persistence::link::undo::{self, Earlier, Undo};
+use crate::persistence::sections::named::{NameChange, NamedIntentRow};
 use crate::persistence::tables::Domain;
 use crate::strength::loading::EquipmentSetup;
 use crate::strength::weight::{WeightUnit, display_weight, entered_weight, stored_weight_kg};

@@ -1,2 +1,2 @@
 project.manifest = manifest.xml
-base.sourcePath = source;live;test
+base.sourcePath = source;shared;live;test

@@ -18,7 +18,7 @@ import {
 
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import type { ActivityInfo } from './lib/activityHighlight';
-import { extractPushPayload } from './lib/pushPayload';
+import { extractPushPayload, openReceivedPush } from './lib/pushPayload';
 import { replaceActivityTrayEntry, trayActionFor } from './lib/traySweep';
 import { appendTaskRun } from './lib/taskRunLog';
 import { BACKGROUND_INSIGHT_TASK } from './backgroundInsightRegistration';
@@ -233,8 +233,18 @@ export async function handleBackgroundInsightTask({
     }
 
     // 2. Extract push payload. The delivered shape varies by platform, so the
-    // extractor tries every known wrapping (dataString, body, flat, nested).
-    const payload = extractPushPayload(data);
+    // extractor tries every known wrapping (dataString, body, flat, nested). A
+    // sealed push is opened first, and the engine refuses one that does not
+    // open, or a plain activity push once a sealed one has opened.
+    const received = await openReceivedPush(data);
+    if (received === null) {
+      await appendTaskRun({
+        stage: 'bailed',
+        detail: 'push refused: sealed did not open, or plain after sealed',
+      });
+      return;
+    }
+    const payload = extractPushPayload(received);
     const { eventType, activityId, sourceShape } = payload;
 
     // A wake names a link and no athlete, and a link needs no intervals.icu

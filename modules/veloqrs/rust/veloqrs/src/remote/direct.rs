@@ -208,6 +208,9 @@ impl Shared {
         if !rtc.accepts(&input) || rtc.handle_input(input).is_err() {
             return;
         }
+        // Only a check that opens a connection gets here: the connection's own
+        // datagrams route to it, so the sweep runs once per connection.
+        super::service::sweep_stale_spools();
         let (packets, queue) = sync_channel(QUEUED_PACKETS);
         let transport = Queued {
             socket: Arc::clone(&self.socket),

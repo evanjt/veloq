@@ -1,0 +1,142 @@
+import {
+  FfiWeekPlanCommand,
+  type FfiWeekPlanDraft,
+  type FfiWeekPlanFill,
+  type FfiWeekPlanLine,
+} from 'veloqrs';
+
+import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
+
+/** What the line sheet opens on: the week, the line being edited or none, the saved workouts on offer. */
+export interface PlanLineSheetInput {
+  /** The Monday of the week the sheet was opened on. */
+  week: string;
+  line: FfiWeekPlanLine | null;
+  workouts: readonly { id: string; name: string }[];
+}
+
+/** What the fill sheet opens on: the week filled and the preview the engine answered. */
+export interface PlanFillSheetInput {
+  week: string;
+  fill: FfiWeekPlanFill;
+}
+
+/** What the line sheet holds while it is open. */
+export interface LineForm {
+  text: string;
+  sport: string;
+  savedWorkoutId: string | null;
+  /** Days after the Monday, 0 to 6, or null for any day of the week. */
+  dayOffset: number | null;
+  /** The line goes to the week after the one the sheet was opened on. */
+  nextWeek: boolean;
+  /** A moved line takes the later lines of its sport with it. */
+  withLater: boolean;
+}
+
+/** The sport an added line starts on. */
+export const DEFAULT_LINE_SPORT = 'Ride';
+
+function dayNumber(day: string): number {
+  const parts = parseDay(day);
+  return parts ? Date.UTC(parts.year, parts.month - 1, parts.day) / 86_400_000 : Number.NaN;
+}
+
+function shiftDay(day: string, days: number): string {
+  const parts = parseDay(day);
+  if (!parts) return day;
+  return formatLocalDate(addLocalDays(new Date(parts.year, parts.month - 1, parts.day), days));
+}
+
+/** Whole days from `monday` to `day`, or null when the line has no day. */
+export function dayOffsetOf(monday: string, day: string | undefined): number | null {
+  if (day == null) return null;
+  return dayNumber(day) - dayNumber(monday);
+}
+
+/** The sheet's fields for `line`, or for a new line when there is none. */
+export function lineForm(monday: string, line: FfiWeekPlanLine | null): LineForm {
+  return {
+    text: line?.text ?? '',
+    sport: line?.sport ?? DEFAULT_LINE_SPORT,
+    savedWorkoutId: line?.savedWorkoutId ?? null,
+    dayOffset: dayOffsetOf(monday, line?.day),
+    nextWeek: false,
+    withLater: false,
+  };
+}
+
+/** Whether the form can be saved: a line needs words or a saved workout. */
+export function lineHasContent(form: LineForm): boolean {
+  return form.text.trim() !== '' || form.savedWorkoutId != null;
+}
+
+function draftOf(
+  monday: string,
+  form: LineForm,
+  copiedFromActivityId: string | undefined
+): FfiWeekPlanDraft {
+  const week = form.nextWeek ? shiftDay(monday, 7) : monday;
+  const draft: FfiWeekPlanDraft = { week, sport: form.sport, text: form.text.trim() };
+  if (form.dayOffset != null) draft.day = shiftDay(week, form.dayOffset);
+  if (form.savedWorkoutId != null) draft.savedWorkoutId = form.savedWorkoutId;
+  if (copiedFromActivityId != null) draft.copiedFromActivityId = copiedFromActivityId;
+  return draft;
+}
+
+/**
+ * The commands that save the form: an Add for a new line, an Edit for a changed one. A moved
+ * line with `withLater` becomes a Move of the days between, after an Edit of whatever else
+ * changed on its old day. A form that changes nothing writes nothing.
+ */
+export function saveCommands(
+  monday: string,
+  line: FfiWeekPlanLine | null,
+  form: LineForm
+): FfiWeekPlanCommand[] {
+  if (!lineHasContent(form)) return [];
+  if (!line)
+    return [FfiWeekPlanCommand.Add.new({ draft: draftOf(monday, form, undefined) }) as never];
+
+  const oldOffset = dayOffsetOf(monday, line.day);
+  const later =
+    form.withLater &&
+    oldOffset != null &&
+    form.dayOffset != null &&
+    !form.nextWeek &&
+    form.dayOffset !== oldOffset;
+  const draft = draftOf(
+    monday,
+    later ? { ...form, dayOffset: oldOffset } : form,
+    line.copiedFromActivityId
+  );
+  const unchanged =
+    draft.week === line.week &&
+    draft.day === line.day &&
+    draft.sport === line.sport &&
+    draft.text === line.text &&
+    draft.savedWorkoutId === line.savedWorkoutId;
+  const commands: FfiWeekPlanCommand[] = [];
+  if (!unchanged) commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft }) as never);
+  if (later) {
+    commands.push(
+      FfiWeekPlanCommand.Move.new({
+        id: line.id,
+        days: (form.dayOffset ?? 0) - (oldOffset ?? 0),
+        withLater: true,
+      }) as never
+    );
+  }
+  return commands;
+}
+
+/** The Fill that adds the lines of `fill` not in `dropped`, or null when none is kept. */
+export function fillCommand(
+  fill: FfiWeekPlanFill,
+  dropped: ReadonlySet<number>
+): FfiWeekPlanCommand | null {
+  const drafts = fill.lines.filter((_, index) => !dropped.has(index));
+  if (drafts.length === 0) return null;
+  const week = drafts[0]?.week ?? '';
+  return FfiWeekPlanCommand.Fill.new({ week, drafts }) as never;
+}

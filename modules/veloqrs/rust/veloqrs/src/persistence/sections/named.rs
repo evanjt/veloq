@@ -69,6 +69,75 @@ pub struct NamedCorridor {
     pub primary: bool,
 }
 
+/// What a write did to the section names: the section row's own name before
+/// and after, and the named intents it added, took away and relabelled, so it
+/// can be put back exactly.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NameChange {
+    pub row_before: Option<String>,
+    pub row_after: Option<String>,
+    /// Each intent the write added, by id with its name.
+    pub added: Vec<(String, String)>,
+    /// Each intent the write took away, as it was stored.
+    pub removed: Vec<NamedIntentRow>,
+    /// Each intent the write relabelled, by id with its name before and after.
+    pub relabelled: Vec<(String, String, String)>,
+}
+
+impl NameChange {
+    /// The change between two readings of every named intent, with the
+    /// section row's own name before and after.
+    pub fn between(
+        before: Vec<NamedIntentRow>,
+        after: &[NamedIntentRow],
+        row_before: Option<String>,
+        row_after: Option<String>,
+    ) -> Self {
+        let after_by_id: BTreeMap<&str, &str> = after
+            .iter()
+            .map(|row| (row.intent_id.as_str(), row.name.as_str()))
+            .collect();
+        let before_ids: std::collections::BTreeSet<String> =
+            before.iter().map(|row| row.intent_id.clone()).collect();
+        let mut change = Self {
+            row_before,
+            row_after,
+            added: after
+                .iter()
+                .filter(|row| !before_ids.contains(&row.intent_id))
+                .map(|row| (row.intent_id.clone(), row.name.clone()))
+                .collect(),
+            ..Self::default()
+        };
+        for row in before {
+            match after_by_id.get(row.intent_id.as_str()) {
+                None => change.removed.push(row),
+                Some(name) if *name != row.name => {
+                    change
+                        .relabelled
+                        .push((row.intent_id, row.name, (*name).to_owned()));
+                }
+                Some(_) => {}
+            }
+        }
+        change
+    }
+}
+
+/// A named intent's row as it is stored, the footprint's bytes in base64, so
+/// a removed name can be put back as it was.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedIntentRow {
+    pub intent_id: String,
+    pub name: String,
+    pub created_at: String,
+    pub sport_type: Option<String>,
+    pub polyline_json: Option<String>,
+    pub polyline_blob: Option<String>,
+}
+
 /// The resolved read-time state: display name per visible section id, plus
 /// every intent row for the corridor listing.
 #[derive(Debug, Default, Clone)]
@@ -311,6 +380,220 @@ impl PersistentEngine {
             None => delete(self),
         }
         .map_err(|e| rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(1), Some(e)))
+    }
+
+    /// Every named intent's row as it is stored, by id, so a write's change to
+    /// the names can be told and put back.
+    pub(crate) fn named_intent_rows(&self) -> rusqlite::Result<Vec<NamedIntentRow>> {
+        use base64::Engine;
+        self.db
+            .prepare_cached(
+                "SELECT id, name, created_at, sport_type, polyline_json, polyline_blob
+                 FROM section_intents WHERE kind = 'named' ORDER BY id",
+            )?
+            .query_map([], |row| {
+                Ok(NamedIntentRow {
+                    intent_id: row.get(0)?,
+                    name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    created_at: row.get(2)?,
+                    sport_type: row.get(3)?,
+                    polyline_json: row.get(4)?,
+                    polyline_blob: row
+                        .get::<_, Option<Vec<u8>>>(5)?
+                        .map(|blob| base64::engine::general_purpose::STANDARD.encode(blob)),
+                })
+            })?
+            .collect()
+    }
+
+    /// The name a section's own row holds, which a user-owned section shows.
+    pub(crate) fn section_row_name(&self, section_id: &str) -> rusqlite::Result<Option<String>> {
+        self.db
+            .query_row(
+                "SELECT name FROM sections WHERE id = ?",
+                params![section_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(Option::flatten)
+    }
+
+    /// Put back a change to the names: the section row's own name when
+    /// `section_id` names one, and every named intent as it stood. Answers
+    /// false, changing nothing, when the section or an intent no longer stands
+    /// as the change left it, or when a name it puts back is shown by another
+    /// section, since two would then read alike. Each section whose shown name
+    /// moves gets its ledger row.
+    pub(crate) fn put_back_name_change(
+        &mut self,
+        section_id: Option<&str>,
+        change: &NameChange,
+    ) -> Result<bool, String> {
+        if !self.name_change_stands(section_id, change)? {
+            return Ok(false);
+        }
+        let shown_before = super::naming::pooled::all_section_names(&self.db);
+        let touched: Vec<&str> = change
+            .added
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .chain(change.removed.iter().map(|row| row.intent_id.as_str()))
+            .chain(change.relabelled.iter().map(|(id, _, _)| id.as_str()))
+            .collect();
+        let carriers: Vec<String> = self
+            .get_named_corridors()
+            .into_iter()
+            .filter(|c| touched.contains(&c.intent_id.as_str()))
+            .filter_map(|c| c.section_id)
+            .chain(section_id.map(str::to_owned))
+            .collect();
+        let restored = change
+            .removed
+            .iter()
+            .map(|row| row.name.as_str())
+            .chain(
+                change
+                    .relabelled
+                    .iter()
+                    .map(|(_, before, _)| before.as_str()),
+            )
+            .chain(change.row_before.as_deref());
+        for name in restored {
+            let elsewhere = shown_before
+                .iter()
+                .any(|(id, shown)| shown == name && !carriers.contains(id));
+            let dormant = self.get_named_corridors().iter().any(|c| {
+                c.name == name && c.section_id.is_none() && !touched.contains(&c.intent_id.as_str())
+            });
+            if elsewhere || dormant {
+                return Ok(false);
+            }
+        }
+        self.db
+            .execute_batch("SAVEPOINT name_put_back")
+            .map_err(|e| e.to_string())?;
+        let written = self.write_name_change(section_id, change, &shown_before);
+        let closed = match &written {
+            Ok(()) => "RELEASE name_put_back",
+            Err(_) => "ROLLBACK TO name_put_back; RELEASE name_put_back",
+        };
+        self.db.execute_batch(closed).map_err(|e| e.to_string())?;
+        written.map(|()| true)
+    }
+
+    /// Whether the section and every intent still stand as `change` left them.
+    fn name_change_stands(
+        &self,
+        section_id: Option<&str>,
+        change: &NameChange,
+    ) -> Result<bool, String> {
+        if let Some(section_id) = section_id {
+            let held: Option<Option<String>> = self
+                .db
+                .query_row(
+                    "SELECT name FROM sections WHERE id = ?",
+                    params![section_id],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if held != Some(change.row_after.clone()) {
+                return Ok(false);
+            }
+        }
+        let now: BTreeMap<String, String> = self
+            .named_intent_rows()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|row| (row.intent_id, row.name))
+            .collect();
+        Ok(change
+            .added
+            .iter()
+            .all(|(id, name)| now.get(id) == Some(name))
+            && change
+                .removed
+                .iter()
+                .all(|row| !now.contains_key(&row.intent_id))
+            && change
+                .relabelled
+                .iter()
+                .all(|(id, _, after)| now.get(id) == Some(after)))
+    }
+
+    fn write_name_change(
+        &mut self,
+        section_id: Option<&str>,
+        change: &NameChange,
+        shown_before: &std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        use base64::Engine;
+        for (id, _) in &change.added {
+            self.db
+                .execute(
+                    "DELETE FROM section_intents WHERE id = ? AND kind = 'named'",
+                    params![id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        for row in &change.removed {
+            let blob = row
+                .polyline_blob
+                .as_deref()
+                .map(|text| base64::engine::general_purpose::STANDARD.decode(text))
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            self.db
+                .execute(
+                    "INSERT INTO section_intents
+                         (id, kind, polyline_json, created_at, name, sport_type, polyline_blob)
+                     VALUES (?, 'named', ?, ?, ?, ?, ?)",
+                    params![
+                        row.intent_id,
+                        row.polyline_json,
+                        row.created_at,
+                        row.name,
+                        row.sport_type,
+                        blob
+                    ],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        for (id, before, _) in &change.relabelled {
+            self.db
+                .execute(
+                    "UPDATE section_intents SET name = ? WHERE id = ? AND kind = 'named'",
+                    params![before, id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        if let Some(section_id) = section_id
+            && change.row_before != change.row_after
+        {
+            self.db
+                .execute(
+                    "UPDATE sections SET name = ? WHERE id = ?",
+                    params![change.row_before, section_id],
+                )
+                .map_err(|e| e.to_string())?;
+            self.edit_section(section_id, |section| {
+                section.name.clone_from(&change.row_before)
+            });
+        }
+        self.ensure_named_overlay();
+        let shown_after = super::naming::pooled::all_section_names(&self.db);
+        for (id, after) in &shown_after {
+            let before = shown_before.get(id);
+            if before != Some(after) {
+                self.record_edit_event(
+                    id,
+                    super::history::KIND_RENAMED,
+                    serde_json::json!({ "from": before, "to": after }),
+                    None,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// Route a name write for an AUTO section into the intent table: relabel

@@ -359,6 +359,101 @@ pub(crate) fn place(
     Ok(true)
 }
 
+/// One activity's labels before a change and the keys the change left it, so
+/// the change can be put back.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelsBefore {
+    pub activity_id: String,
+    /// Each label as it was spelled, with when it was added, in the order added.
+    pub before: Vec<(String, i64)>,
+    /// The keys the change left the activity with, sorted.
+    pub after: Vec<String>,
+}
+
+/// The activities a change of `label` reaches: those carrying it, none for
+/// text that is no label.
+pub(crate) fn carrying_text(conn: &Connection, label: &str) -> rusqlite::Result<Vec<String>> {
+    match checked(label) {
+        Ok(label) => carrying(conn, &label.key),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// The labels of each activity, each once in the order given, before a change
+/// reaches them. [`settle_after`] fills in what the change left.
+pub(crate) fn labels_before(
+    conn: &Connection,
+    activity_ids: &[String],
+) -> rusqlite::Result<Vec<LabelsBefore>> {
+    let mut seen = HashSet::new();
+    let mut statement = conn.prepare_cached(
+        "SELECT label, added_at FROM activity_labels WHERE activity_id = ?1
+         ORDER BY added_at, rowid",
+    )?;
+    let mut held = Vec::new();
+    for id in activity_ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        let before = statement
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+        held.push(LabelsBefore {
+            activity_id: id.clone(),
+            before,
+            after: Vec::new(),
+        });
+    }
+    Ok(held)
+}
+
+/// Record the keys each activity holds once the change is made.
+pub(crate) fn settle_after(conn: &Connection, held: &mut [LabelsBefore]) -> rusqlite::Result<()> {
+    for activity in held {
+        activity.after = sorted_keys(conn, &activity.activity_id)?;
+    }
+    Ok(())
+}
+
+fn sorted_keys(conn: &Connection, activity_id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut keys: Vec<String> = keys_of(conn, activity_id)?.into_iter().collect();
+    keys.sort();
+    Ok(keys)
+}
+
+/// Give each activity back the labels it held before a change, in one
+/// transaction. Answers false, changing nothing, when an activity has left the
+/// library or no longer holds what the change left it, so a later edit is
+/// never overwritten. A label takes the spelling the library holds for it.
+fn put_back(conn: &Connection, held: &[LabelsBefore]) -> Outcome<bool> {
+    for activity in held {
+        if !holds_activity(conn, &activity.activity_id)?
+            || sorted_keys(conn, &activity.activity_id)? != activity.after
+        {
+            return Ok(Ok(false));
+        }
+    }
+    for activity in held {
+        conn.execute(
+            "DELETE FROM activity_labels WHERE activity_id = ?1",
+            [&activity.activity_id],
+        )?;
+    }
+    let mut insert = conn.prepare_cached(
+        "INSERT OR IGNORE INTO activity_labels (activity_id, label, label_key, added_at)
+         VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for activity in held {
+        for (text, added_at) in &activity.before {
+            let key = key_of(text);
+            let spelling = held_spelling(conn, &key)?.unwrap_or_else(|| text.clone());
+            insert.execute(params![activity.activity_id, spelling, key, added_at])?;
+        }
+    }
+    Ok(Ok(true))
+}
+
 impl crate::persistence::PersistentEngine {
     /// Add `add` to every activity in `activity_ids` and take `remove` off
     /// them, as one change: every activity changes or none does. Answers, for
@@ -387,6 +482,12 @@ impl crate::persistence::PersistentEngine {
     /// Take a label off every activity, answering the ones that carried it.
     pub fn remove_label(&mut self, label: &str) -> Result<Vec<String>, String> {
         in_write_txn(&self.db, |conn| remove_everywhere(conn, label))
+    }
+
+    /// Give each activity back the labels it held before a change. Answers
+    /// false, changing nothing, when one has changed since.
+    pub(crate) fn put_back_labels(&mut self, held: &[LabelsBefore]) -> Result<bool, String> {
+        in_write_txn(&self.db, |conn| put_back(conn, held))
     }
 }
 

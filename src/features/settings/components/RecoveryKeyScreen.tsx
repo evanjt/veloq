@@ -9,6 +9,8 @@ import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { hideAppPicture } from '@/shared/app/appLock';
+import { useBackIntercept } from '@/shared/app/useBackIntercept';
+import { chooseAction } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
@@ -81,6 +83,13 @@ export function RecoveryKeyScreen() {
   const [typed, setTyped] = useState<string[]>([]);
   const [wrong, setWrong] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The key on screen is a pending one from Change: backups still use the held key until it is saved.
+  const [pending, setPendingState] = useState(false);
+  const pendingNow = useRef(false);
+  const setPending = (next: boolean) => {
+    pendingNow.current = next;
+    setPendingState(next);
+  };
   const saveAnchor = useRef<ViewInstance>(null);
   const fileAnchor = useRef<ViewInstance>(null);
   // The device has just agreed to the change, so the new key is shown without another unlock.
@@ -89,6 +98,7 @@ export function RecoveryKeyScreen() {
     setWrong(false);
     setCopied(false);
     setStatus({ saved: false });
+    setPending(true);
     setPhase({ kind: 'showing', key });
   });
 
@@ -112,7 +122,9 @@ export function RecoveryKeyScreen() {
         return;
       }
       const next = await backupKey.recoveryStatus().catch(() => null);
+      const waiting = key ? await backupKey.pendingKeyId().catch(() => null) : null;
       if (!active) return;
+      setPending(key !== null && waiting === key.keyId);
       setStatus(next);
       setPhase(key === null ? { kind: 'locked' } : { kind: 'showing', key });
     };
@@ -134,6 +146,7 @@ export function RecoveryKeyScreen() {
     setWrong(false);
     setCopied(false);
     setStatus({ saved: false });
+    setPending(false);
     setPhase({ kind: 'showing', key });
   };
 
@@ -146,11 +159,47 @@ export function RecoveryKeyScreen() {
       return false;
     }
     releaseWaitingBackup();
+    setPending(false);
     setStatus(next);
     setWrong(false);
     setPhase({ kind: 'showing', key });
     return true;
   };
+
+  // Leaving with a pending key asks first; once it is saved or discarded the leave goes through.
+  useBackIntercept(pending, (carryOut) => {
+    const key = phase.kind === 'showing' || phase.kind === 'confirming' ? phase.key : null;
+    if (!pendingNow.current || !key) {
+      carryOut();
+      return;
+    }
+    chooseAction({
+      title: t('backup.recoveryKeyPendingTitle'),
+      message: t('backup.recoveryKeyPendingMessage'),
+      actions: [
+        {
+          label: t('backup.recoveryKeyKeepCurrent'),
+          onPress: () => {
+            void backupKey
+              .discardPendingKey()
+              .catch(() => undefined)
+              .then(() => {
+                setPending(false);
+                carryOut();
+              });
+          },
+        },
+        {
+          label: t('backup.recoveryKeySaveKey'),
+          onPress: () => {
+            void markSaved(key).then((saved) => {
+              if (saved) carryOut();
+            });
+          },
+        },
+      ],
+    });
+  });
 
   const largeText = useLargeText();
   const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -237,6 +286,7 @@ export function RecoveryKeyScreen() {
         .catch(() => false);
       if (ok) {
         releaseWaitingBackup();
+        setPending(false);
         goBack();
         return;
       }

@@ -401,6 +401,21 @@ pub(crate) fn reset_for_test() {
     });
 }
 
+/// Begin an export of `device` under `root` that never finishes, so a test
+/// holds a spool the registry names. Returns the partial file it writes.
+#[cfg(test)]
+pub(crate) fn hold_building_for_test(root: &Path, device: &str) -> PathBuf {
+    with_spools(|spools| {
+        let id = spools
+            .begin(root, device, Arc::new(|| None), |dest, _| {
+                let _ = std::fs::write(dest, b"partial");
+                Box::new(|| None)
+            })
+            .unwrap();
+        spool_dir(root).join(format!("{id}.zip.part"))
+    })
+}
+
 /// Forget every export and delete every spool beside the database at
 /// `db_path`, as a wipe of the library does.
 pub fn forget_all_beside(db_path: &str) {

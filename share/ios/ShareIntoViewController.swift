@@ -68,9 +68,12 @@ class ShareIntoViewController: SLComposeServiceViewController {
   }
 
   private func saveToUserDefaults(_ payloads: [SharePayload]) {
-    guard let defaults = UserDefaults(suiteName: appGroupId),
-      let encoded = try? JSONEncoder().encode(payloads)
-    else { return }
+    guard let defaults = UserDefaults(suiteName: appGroupId) else { return }
+    // A share the app has not taken yet keeps its place: the new payloads follow it.
+    let waiting =
+      defaults.data(forKey: SHARE_INTO_DEFAULTS_KEY)
+      .flatMap { try? JSONDecoder().decode([SharePayload].self, from: $0) } ?? []
+    guard let encoded = try? JSONEncoder().encode(waiting + payloads) else { return }
     defaults.set(encoded, forKey: SHARE_INTO_DEFAULTS_KEY)
   }
 

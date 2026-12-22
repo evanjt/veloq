@@ -782,6 +782,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'Documents/Inbox/, the copy iOS makes of a file opened into the app',
+    deviceBackup: 'excluded',
+    leftover: 'library',
+    writers: [],
+    holds: 'one opened file, until the app reads it or the launch sweep finds no link naming it',
+    wiped: { files: ['file:///docs/Inbox/backup.zip'] },
+  },
+  {
+    confirm: [],
     where: 'routes.db.init.lock beside the database',
     deviceBackup: 'excluded',
     leftover: 'library',

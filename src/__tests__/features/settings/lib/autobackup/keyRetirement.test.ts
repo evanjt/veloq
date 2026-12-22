@@ -8,7 +8,10 @@
  * from what is left on the next run.
  */
 
-import { removeRetiredKeySets } from '@/features/settings/lib/autobackup/keyRetirement';
+import {
+  removeRetiredKeySets,
+  type RetirementOptions,
+} from '@/features/settings/lib/autobackup/keyRetirement';
 import { base32Lower, readRetiredKeys } from '@/features/settings/lib/autobackup/ridePacks';
 import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
 import { fromHex, toHex } from '@/shared/format/hex';
@@ -160,7 +163,7 @@ const engine = {
   rideHolds,
 };
 
-function run(places: Record<string, Place>) {
+function run(places: Record<string, Place>, options?: RetirementOptions) {
   return removeRetiredKeySets({
     heldKeyId: HELD,
     heldSeal: sealOf(HELD),
@@ -171,6 +174,7 @@ function run(places: Record<string, Place>) {
     removePlatformKey,
     retargeted: (id: string) => retargeted.has(id),
     scopes: { activity: true, wellness: true },
+    ...options,
   });
 }
 
@@ -339,6 +343,90 @@ describe('removing a retired key from the destinations', () => {
 
       expect(rideHolds).toHaveBeenCalledTimes(1);
       expect([...rideHolds.mock.calls[0][0]].sort()).toEqual(['ride-a', 'ride-b']);
+    });
+  });
+  describe('naming what holds a destination, and acting on it', () => {
+    async function holdWithTwoMissing(options?: RetirementOptions) {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+      manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b', 'ride-c']);
+      manifests.set(manifestName(HELD), ['ride-a']);
+      const report = await run({ dav }, options);
+      return { dav, report };
+    }
+
+    it('reports how many activities hold a destination', async () => {
+      const { report } = await holdWithTwoMissing();
+
+      expect(report.holds).toEqual([
+        { keyId: RETIRED, destination: 'dav', reason: 'missing', count: 2 },
+      ]);
+    });
+
+    it('reports an unreadable manifest and an owing activity as their own reasons', async () => {
+      platformKeys.delete(RETIRED);
+      const first = await holdWithTwoMissing();
+      expect(first.report.holds.map((h) => h.reason)).toEqual(['unreadable']);
+
+      platformKeys.add(RETIRED);
+      heldBack.add('ride-a');
+      const second = await holdWithTwoMissing();
+      expect(second.report.holds).toEqual([
+        { keyId: RETIRED, destination: 'dav', reason: 'owing', count: 1 },
+      ]);
+    });
+
+    it('reports nothing for a destination that is cleared', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+      expect((await run({ dav })).holds).toEqual([]);
+    });
+
+    it('removes the old set where the athlete chose Delete anyway, and only there', async () => {
+      const { dav, report } = await holdWithTwoMissing({
+        deleteAnyway: [{ keyId: RETIRED, destination: 'dav' }],
+      });
+
+      expect(left(dav)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+      expect(report.holds).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({});
+    });
+
+    it('does not delete anyway where the new set is not confirmed', async () => {
+      const dav = place();
+      withOldSet(dav, 'none');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+      await run({ dav }, { deleteAnyway: [{ keyId: RETIRED, destination: 'dav' }] });
+
+      expect(dav.deletes).toEqual([]);
+    });
+  });
+
+  describe('objects the new run supersedes', () => {
+    const stale = packName(HELD, '2026-07');
+
+    it('deletes a superseded name at a confirmed destination and keeps it at one that is not', async () => {
+      const dav = place();
+      const folder = place();
+      withOldSet(dav, 'whole');
+      withOldSet(folder, 'whole');
+      dav.objects.add(stale);
+      folder.objects.add(stale);
+      folder.objects.delete(manifestName(HELD));
+      mockSettings.set(
+        '__backup_owed_objects',
+        JSON.stringify({ folder: { packs: [], manifest: manifestName(HELD) } })
+      );
+      mockSettings.set('__backup_retired_keys', '');
+
+      await run({ dav, folder }, { superseded: [stale] });
+
+      expect(dav.objects.has(stale)).toBe(false);
+      expect(folder.objects.has(stale)).toBe(true);
     });
   });
 });

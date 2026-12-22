@@ -6,6 +6,8 @@
 import type { ParseKeys } from 'i18next';
 import { useSyncExternalStore } from 'react';
 
+import { readStored, STORAGE_KEYS, writeStored } from './storage';
+
 export type Shortcut = {
   /** The keys to press, in the order they are pressed; shown one after another. */
   keys: readonly string[];
@@ -54,7 +56,7 @@ export function useShortcuts(): readonly Shortcut[] {
 }
 
 /** Where the browser keeps whether the single-key shortcuts are on. */
-const SHORTCUTS_KEY = 'veloq-connect-shortcuts';
+const SHORTCUTS_KEY = STORAGE_KEYS.shortcuts.key;
 
 /** Single-key shortcuts are on unless the kept text says they are off. */
 export function parseShortcutsSetting(raw: string | null): boolean {
@@ -68,7 +70,7 @@ const shortcutListeners = new Set<() => void>();
 /** Whether the single-key shortcuts are on in this browser now. */
 export function readShortcutsOn(): boolean {
   try {
-    return parseShortcutsSetting(localStorage.getItem(SHORTCUTS_KEY));
+    return parseShortcutsSetting(readStored(SHORTCUTS_KEY));
   } catch {
     return unkept ?? true;
   }
@@ -83,7 +85,7 @@ function subscribeShortcuts(listener: () => void) {
 
 function setShortcutsOn(next: boolean) {
   try {
-    localStorage.setItem(SHORTCUTS_KEY, next ? 'on' : 'off');
+    writeStored(SHORTCUTS_KEY, next ? 'on' : 'off');
   } catch {
     // Storage that is blocked leaves the choice for this visit only.
     unkept = next;

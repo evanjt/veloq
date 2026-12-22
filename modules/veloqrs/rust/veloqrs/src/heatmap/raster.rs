@@ -749,7 +749,7 @@ fn walk_track_tiles(
             let span = f64::from(max_drawn_segment_tiles(zoom));
             if (gx - px).abs() <= span && (gy - py).abs() <= span {
                 let margin = if halo {
-                    f64::from(DRAW_MARGIN) / f64::from(TILE_SIZE as u32)
+                    f64::from(DRAW_MARGIN) / f64::from(TILE_SIZE)
                 } else {
                     0.0
                 };

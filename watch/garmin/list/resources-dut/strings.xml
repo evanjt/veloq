@@ -1,0 +1,13 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq sets</string>
+        <string id="AllDone">Alle sets klaar</string>
+        <string id="Left">Links</string>
+        <string id="Right">Rechts</string>
+        <string id="Waiting">Wachten op het plan</string>
+        <string id="WaitingHint">Start een training in Veloq</string>
+        <string id="Sets">Sets</string>
+        <string id="Now">Nu</string>
+        <string id="Done">Klaar</string>
+    </strings>
+</resources>

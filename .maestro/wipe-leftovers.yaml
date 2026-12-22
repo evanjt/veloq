@@ -1,0 +1,78 @@
+# Seed the made-up athlete through the doors a flow can reach, then leave the demo library,
+# which runs the wipe Delete library runs.
+# Companion script: scripts/wipe-leftover-run.sh plants the shared-in file beforehand and judges
+# what the phone still holds afterwards.
+
+appId: ${APP_ID}
+tags:
+  - tier5
+  - pack-settings
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+# A settings change.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://display-settings"
+      TARGET: "display-settings-screen"
+- tapOn:
+    id: "theme-button-dark"
+
+# A local backup, then an export.
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://backup-settings"
+      TARGET: "backup-settings-screen"
+- extendedWaitUntil:
+    visible:
+      id: "backup-save-key-button"
+    timeout: 15000
+- tapOn:
+    id: "backup-save-key-button"
+- runFlow:
+    file: helpers/save-recovery-key.yaml
+- extendedWaitUntil:
+    visible:
+      id: "backup-settings-screen"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "backup-now-button"
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: "backup-now-button"
+- extendedWaitUntil:
+    visible:
+      id: "backup-success-message"
+    timeout: 30000
+
+# Delete library. A demo library leaves through its own row, which takes the same wipe.
+- runFlow:
+    file: helpers/navigate-to-settings.yaml
+- tapOn:
+    id: "settings-account-row"
+- scrollUntilVisible:
+    element:
+      id: "settings-logout-button"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+    visibilityPercentage: 20
+- swipe:
+    direction: UP
+    duration: 500
+- tapOn:
+    id: "settings-logout-button"
+- extendedWaitUntil:
+    visible: "Leave"
+    timeout: 8000
+- tapOn: "Leave"
+- extendedWaitUntil:
+    visible:
+      id: "login-screen"
+    timeout: 60000
+- stopApp

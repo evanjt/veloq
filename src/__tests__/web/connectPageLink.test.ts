@@ -28,6 +28,7 @@ import {
   pairingCredentials,
   pairingToBeSigned,
   PAIRING_REDIAL_MS,
+  ADDRESS_REDIAL_MS,
   refusedHello,
   isSame,
   changedRevision,
@@ -1267,6 +1268,57 @@ describe('connectPageLink', () => {
       peers[1].channel.onopen?.();
       expect(session.get().state).toMatchObject({ name: 'connected', setUp: 'direct' });
       expect(sockets[0].sent).toHaveLength(0);
+    });
+
+    it('dials the kept address again while it waits in the room, and connects when it opens', async () => {
+      const { session, sockets, peers, clock } = directSession();
+      await session.start();
+      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+      clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => sockets.length === 1);
+      sockets[0].onopen?.();
+      clock.advance(ADDRESS_REDIAL_MS);
+      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      expect(session.get().state).toMatchObject({ name: 'waiting', route: 'direct' });
+      expect(peers[1].config).toMatchObject({ iceServers: [] });
+      peers[1].channel.onopen?.();
+      expect(session.get().state).toMatchObject({ name: 'connected', setUp: 'direct' });
+      expect(sockets[0].closed).toBe(true);
+    });
+
+    it('dials again after a failed redial, and not while the tab is hidden', async () => {
+      const { session, sockets, peers, clock, setShown } = directSession();
+      await session.start();
+      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+      clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => sockets.length === 1);
+      clock.advance(ADDRESS_REDIAL_MS);
+      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      clock.advance(DIRECT_LIMIT_MS);
+      setShown(false);
+      clock.advance(ADDRESS_REDIAL_MS);
+      expect(peers).toHaveLength(2);
+      setShown(true);
+      clock.advance(ADDRESS_REDIAL_MS);
+      await settle(() => peers.length === 3);
+      expect(session.get().state.name).toBe('waiting');
+    });
+
+    it('answers a phone that joins the room during a redial once the redial fails', async () => {
+      const { session, sockets, peers, clock } = directSession();
+      await session.start();
+      await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+      clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => sockets.length === 1);
+      sockets[0].onopen?.();
+      clock.advance(ADDRESS_REDIAL_MS);
+      await settle(() => peers.length === 2 && peers[1].remoteDescription !== null);
+      sockets[0].onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
+      expect(session.get().state.name).toBe('waiting');
+      expect(peers).toHaveLength(2);
+      clock.advance(DIRECT_LIMIT_MS);
+      await settle(() => peers.length === 3 && peers[2].remoteDescription !== null);
+      expect(session.get().state).toMatchObject({ name: 'connecting', held: true });
     });
 
     it('makes no request to the relay and tries the address again when direct only is on', async () => {

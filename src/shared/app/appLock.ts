@@ -19,6 +19,11 @@
  * return it stays until this store gives its verdict. So every return with the lock on reports the
  * verdict, changed or not, and the native side is told beforehand whether the recorder is in front,
  * since a cover over Pause would stand between the athlete and their recording.
+ *
+ * Whether the lock screen stands over the app is `lockCovers`, over the verdict, whether anyone is
+ * signed in and whether the recorder is in front. The root layout reports the last two, and
+ * `isLockCovered` answers from them at once, so a dialog raised in the same tick as a return is
+ * held as well. The native cover yields to the lock screen once it is drawn.
  */
 import { requireOptionalNativeModule } from 'expo';
 import { AppState } from 'react-native';
@@ -109,6 +114,10 @@ interface VeloqAppLockModule {
   setRecorderInFront(inFront: boolean): void;
   /** Hide the app's picture in the task switcher while a reason is held, lock on or off. */
   hidePicture(reason: string, on: boolean): void;
+  /** Whether the lock screen is drawn, so the native cover can give way to it in front. */
+  setLockScreenShown(shown: boolean): void;
+  /** Send the app to the background, as system back does from the lock screen. Android only. */
+  moveToBack?(): void;
 }
 
 const native = requireOptionalNativeModule<VeloqAppLockModule>('VeloqAppLock');
@@ -185,12 +194,83 @@ export function isRecorderInFront(pathname: string, screenPath: string): boolean
   return pathname === screenPath || RECORDER_SHEETS.has(pathname);
 }
 
+/** What the lock screen's cover depends on besides the verdict. */
+export interface CoverInputs {
+  /** Anyone signed in, demo included. The login screen of an empty phone is never covered. */
+  signedIn: boolean;
+  /** Null until the root layout has said where the athlete is, which counts as not in front. */
+  recorderInFront: boolean | null;
+}
+
+/** Whether the lock screen stands over the app. */
+export function lockCovers({
+  locked,
+  signedIn,
+  recorderInFront,
+}: CoverInputs & { locked: boolean }): boolean {
+  return locked && signedIn && recorderInFront !== true;
+}
+
+/** Until the root layout reports, the inputs read as covering, which is the safe side. */
+const useCoverInputs = create<CoverInputs>(() => ({ signedIn: true, recorderInFront: null }));
+
+/** Whether the lock screen covers the app now, read without waiting for a render. */
+export function isLockCovered(): boolean {
+  return lockCovers({ locked: useAppLock.getState().locked, ...useCoverInputs.getState() });
+}
+
+/** Whether the lock screen covers the app, for a component to follow. */
+export function useLockCovered(): boolean {
+  const locked = useAppLock((s) => s.locked);
+  const signedIn = useCoverInputs((s) => s.signedIn);
+  const recorderInFront = useCoverInputs((s) => s.recorderInFront);
+  return lockCovers({ locked, signedIn, recorderInFront });
+}
+
+/** Resolves at once when the lock screen does not cover the app, and once it goes otherwise. */
+export function whenUncovered(): Promise<void> {
+  if (!isLockCovered()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (isLockCovered()) return;
+      stopLock();
+      stopInputs();
+      resolve();
+    };
+    const stopLock = useAppLock.subscribe(check);
+    const stopInputs = useCoverInputs.subscribe(check);
+  });
+}
+
 /** Tell the native cover whether the recorder is in front, before the app can leave. */
 export function reportRecorderInFront(inFront: boolean): void {
+  useCoverInputs.setState({ recorderInFront: inFront });
   try {
     native?.setRecorderInFront(inFront);
   } catch {
     // Without it the native side covers, which is the safe side.
+  }
+}
+
+export function reportSignedIn(signedIn: boolean): void {
+  useCoverInputs.setState({ signedIn });
+}
+
+/** The lock screen is drawn, or gone: the native cover in front holds for it until it is drawn. */
+export function reportLockScreenShown(shown: boolean): void {
+  try {
+    native?.setLockScreenShown(shown);
+  } catch {
+    // The native cover then holds while locked, which is the safe side.
+  }
+}
+
+/** System back on the lock screen sends the app to the background rather than past the lock. */
+export function moveAppToBack(): void {
+  try {
+    native?.moveToBack?.();
+  } catch {
+    // Nothing to do: the lock screen stays.
   }
 }
 

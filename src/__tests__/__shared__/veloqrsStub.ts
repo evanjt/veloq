@@ -557,6 +557,14 @@ export enum FfiUnderPointKind {
   NoRoute,
 }
 
+/** `FfiPutBackRefusal` as generated, why a linked device's change was not put back. */
+export enum FfiPutBackRefusal {
+  Gone,
+  NotKept,
+  AlreadyPutBack,
+  ChangedSince,
+}
+
 /** `FfiRemoteSearchStatus` as generated, how a search of the athlete's account ended. */
 export enum FfiRemoteSearchStatus {
   Found,
@@ -1048,6 +1056,17 @@ export const startGpsPass = jest.fn((_oldest?: string, _newest?: string, head: s
   total: head.length,
 }));
 /** The fetch-and-store calls as the engine client carries them, for a test that overrides `engine`. */
+/**
+ * The push reader as the engine answers before any sealed push has opened: a
+ * plain push is taken, and no key opens a sealed one. A suite that replaces
+ * `engine` spreads this beside `fetchCalls` so the push task still reads.
+ */
+export const pushCalls = {
+  openPush: (_keyHex: string | undefined, dataJson: string): string | undefined =>
+    dataJson?.includes('"sealed"') ? undefined : dataJson,
+  pushRegistered: (): void => {},
+};
+
 export const fetchCalls = {
   startGpsPass,
   takeFetchAndStoreResult,
@@ -1114,6 +1133,7 @@ export const engine = {
   weightToKilograms: (entered: number, isMetric: boolean): number =>
     isMetric ? entered : entered / POUNDS_PER_KILOGRAM,
   weightUnitSymbol: (isMetric: boolean): string => (isMetric ? 'kg' : 'lb'),
+  ...pushCalls,
   // The sync status reader subscribes on the first mount that wants it, so a
   // closed engine still has to hand back an unsubscribe rather than throw.
   ...fetchCalls,
@@ -1233,6 +1253,7 @@ export const settings = {
   getExperimentalExamples: jest.fn(() => undefined),
   buildActivityGpxFile: jest.fn(),
   buildActivityFitFile: jest.fn(),
+  buildRecordingFitFile: jest.fn(),
   buildRouteGpxFile: jest.fn(),
   buildSectionGpxFile: jest.fn(),
   buildRouteFitCourse: jest.fn(),
@@ -1462,6 +1483,7 @@ export const remote = {
   renameLinkedDevice: jest.fn(() => false),
   setLinkedDeviceScope: jest.fn(() => false),
   recentWrites: jest.fn(() => []),
+  putBackRemoteWrite: jest.fn(() => ({ refused: FfiPutBackRefusal.Gone, moved: '' })),
   linkedDevicesScreen: jest.fn(() => ({
     browsers: [],
     refusedToday: 0,
@@ -1699,6 +1721,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiOffScale,
     FfiFollowStatus,
     FfiRemoteSearchStatus,
+    FfiPutBackRefusal,
     FfiUnderPointKind,
     FfiHoldCause,
     FfiJobGroup,

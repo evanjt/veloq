@@ -2,13 +2,14 @@ import * as Notifications from 'expo-notifications';
 import { NET_DEADLINE_MS, fetchWithDeadline } from '@/shared/net/fetchWithDeadline';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { remote } from 'veloqrs';
+import { engine, remote } from 'veloqrs';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { debug } from '@/shared/debug/debug';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { OAUTH } from '@/features/auth/light';
 import { TIME } from '@/shared/app/time';
+import { ensurePushKey } from '@/shared/app/pushKey';
 import { ensurePushReleaseKey, readPushReleaseKey } from './pushReleaseKey';
 
 const log = debug.create('PushToken');
@@ -26,6 +27,13 @@ const KEY_ONLY_RENEWAL_WINDOW_MS = SERVER_ROW_LIFE_MS - TIME.DAY;
 
 /** The token the server was last told about, for the same bookkeeping. */
 const TOKEN_REGISTERED_KEY = 'veloq-push-token-registered';
+
+/**
+ * `'1'` once the push key held has gone to the server with the credential. A
+ * renewal on the release key alone leaves the row as it was, so until then the
+ * credential goes too, or the server would never learn the key.
+ */
+const PUSH_KEY_SENT_KEY = 'veloq-push-key-sent';
 
 /**
  * Server-side tokens expire after 30 days and are otherwise only re-registered
@@ -57,12 +65,18 @@ function refreshRecord(raw: string | null): { at: number; athleteId: string | nu
  * since a server that answers 401 to every key-only renewal would then collect
  * it anyway.
  */
-async function renewsOnKeyAlone(athleteId: string, token: string): Promise<boolean> {
-  const [registered, raw] = await Promise.all([
+async function renewsOnKeyAlone(
+  athleteId: string,
+  token: string,
+  pushKeyHeld: boolean
+): Promise<boolean> {
+  const [registered, raw, pushKeySent] = await Promise.all([
     AsyncStorage.getItem(TOKEN_REGISTERED_KEY),
     AsyncStorage.getItem(TOKEN_REFRESHED_AT_KEY),
+    AsyncStorage.getItem(PUSH_KEY_SENT_KEY),
   ]);
   if (registered !== token) return false;
+  if (pushKeyHeld && pushKeySent !== '1') return false;
   const record = refreshRecord(raw);
   return (
     record.athleteId === athleteId &&
@@ -211,12 +225,14 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
   if (!authorization || credentials.athleteId !== athleteId) return false;
   const lookup = getExpoPushToken();
   const releaseKey = await ensurePushReleaseKey();
+  const pushKey = await ensurePushKey();
+  if (pushKey?.created) await AsyncStorage.removeItem(PUSH_KEY_SENT_KEY);
   const token = await lookup;
   if (!token) return false;
   const current = getStoredCredentials();
   if (current.athleteId !== athleteId || authorizationHeader(current) !== authorization)
     return false;
-  const keyAlone = !!releaseKey && (await renewsOnKeyAlone(athleteId, token));
+  const keyAlone = !!releaseKey && (await renewsOnKeyAlone(athleteId, token, !!pushKey));
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (!keyAlone) headers.Authorization = authorization;
 
@@ -231,6 +247,7 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
           token,
           platform: Platform.OS === 'ios' ? 'ios' : 'android',
           ...(releaseKey ? { releaseKey } : {}),
+          ...(pushKey ? { pushKey: pushKey.key } : {}),
         }),
       },
       NET_DEADLINE_MS.interactive
@@ -242,6 +259,12 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
         [TOKEN_REGISTERED_KEY, token],
         [TOKEN_REFRESHED_AT_KEY, `${Date.now()}:${athleteId}`],
       ]);
+      if (!keyAlone) {
+        // The row was written again, and may now hold another key or none:
+        // plain activity pushes are taken until a sealed one opens.
+        engine.pushRegistered();
+        if (pushKey) await AsyncStorage.setItem(PUSH_KEY_SENT_KEY, '1');
+      }
       return true;
     }
 

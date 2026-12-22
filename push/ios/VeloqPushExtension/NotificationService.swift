@@ -53,10 +53,38 @@ final class NotificationService: UNNotificationServiceExtension {
       return
     }
 
-    guard let push = VeloqPushPayload(userInfo: request.content.userInfo) else {
-      post(request.content)
+    // A sealed push is opened under this install's push key before anything
+    // else reads it, and the opened fields are written into the entry that is
+    // delivered, so a tap and the tray's replacement read them. One that does
+    // not open keeps the server's fixed words: iOS will not let an extension
+    // withhold a visible push, and nothing is fetched or routed for it.
+    var incoming = request.content
+    let sealedWire = VeloqPushPayload.sealedWire(userInfo: incoming.userInfo)
+    if let sealedWire {
+      guard
+        let key = VeloqCredentials.pushKey(),
+        let opened = VeloqPushEngine.openSealed(keyHex: key, wire: sealedWire),
+        let userInfo = VeloqPushPayload.userInfo(incoming.userInfo, opening: opened),
+        let rewritten = incoming.mutableCopy() as? UNMutableNotificationContent
+      else {
+        post(incoming)
+        if let database = WidgetSnapshotFile.databasePath {
+          VeloqPushEngine.recordRefusal(
+            databasePath: database, activityId: nil, reason: "the sealed push did not open")
+        }
+        return
+      }
+      rewritten.userInfo = userInfo
+      incoming = rewritten
+      original = rewritten
+    }
+
+    let content: UNNotificationContent = incoming
+
+    guard let push = VeloqPushPayload(userInfo: content.userInfo, sealed: sealedWire != nil) else {
+      post(content)
       if let database = WidgetSnapshotFile.databasePath {
-        let userInfo = request.content.userInfo
+        let userInfo = content.userInfo
         let body = userInfo["body"] as? [String: Any]
         let reason = VeloqPushEngine.payloadReason(
           topLevelKeys: userInfo.keys.compactMap { $0 as? String },
@@ -74,7 +102,7 @@ final class NotificationService: UNNotificationServiceExtension {
     // `serviceExtensionTimeWillExpire` on the main thread, and an extension
     // that blocked it would never hear the warning it exists to act on.
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      switch Self.enrich(request.content, with: push) {
+      switch Self.enrich(content, with: push) {
       case .enriched(let enriched, let replacing):
         self?.hold(enriched)
         Self.refreshWidgets()
@@ -84,11 +112,13 @@ final class NotificationService: UNNotificationServiceExtension {
           self?.post(enriched)
         }
       case .declined:
-        self?.post(request.content)
+        self?.post(content)
+      case .refused:
+        self?.post(Self.unrouted(content))
       case .unanswered:
-        self?.post(Self.fallback(request.content))
+        self?.post(Self.fallback(content))
       case .signedOut:
-        self?.post(Self.fallback(request.content, signedOut: true))
+        self?.post(Self.fallback(content, signedOut: true))
       }
     }
   }
@@ -182,6 +212,16 @@ final class NotificationService: UNNotificationServiceExtension {
     return rewritten
   }
 
+  /// The server's words with no route, for a plain push refused once a sealed
+  /// one has opened: a tap opens the app and not the activity it names.
+  static func unrouted(_ content: UNNotificationContent) -> UNNotificationContent {
+    guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
+      return content
+    }
+    rewritten.userInfo = VeloqPushPayload.userInfo(withoutActivityRoute: rewritten.userInfo)
+    return rewritten
+  }
+
   /// The name of the linked browser a wake id belongs to, from the engine
   /// opened over the App Group database. Nil for every refusal on the way:
   /// no library, no credentials, an engine that would not open, an id no live
@@ -223,6 +263,10 @@ final class NotificationService: UNNotificationServiceExtension {
     /// The engine's own refusal: notifications switched off or an athlete who
     /// differs. The server's line stands.
     case declined
+    /// A plain push once this install has opened a sealed one: anyone holding
+    /// the push token and the athlete id can send one. The server's line
+    /// stands with no route, and nothing is fetched.
+    case refused
     /// The engine could not answer: no library in the container yet, a
     /// keychain that would not answer, an engine that would not open, no
     /// answer at all or one that would not parse. The fallback replaces the
@@ -255,6 +299,12 @@ final class NotificationService: UNNotificationServiceExtension {
     let prepared = VeloqPushEngine.prepare(databasePath: database, credentials: credentials)
     guard prepared.ready else {
       return refuse(prepared.refusal ?? "prepare refused")
+    }
+    guard VeloqPushEngine.admit(sealed: push.sealed) else {
+      VeloqPushEngine.recordRefusal(
+        databasePath: database, activityId: push.activityId,
+        reason: "a plain push after a sealed one")
+      return .refused
     }
     VeloqPushEngine.holdGarminKey(VeloqCredentials.garminKey())
     guard let answer = VeloqPushEngine.sentence(activityId: push.activityId, athleteId: push.athleteId, eventType: push.eventType)

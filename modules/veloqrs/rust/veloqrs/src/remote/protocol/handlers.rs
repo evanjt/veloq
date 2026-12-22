@@ -1386,7 +1386,7 @@ fn week_plan_write(
     target: Option<&str>,
     summary: String,
 ) -> Result<Written, String> {
-    let now = crate::clock::Clock::now().now_seconds as i64;
+    let now = crate::clock::Clock::now().now_seconds;
     let change = crate::persistence::week_plan::apply(&engine.db, command, now)?;
     let target_id = target
         .map(str::to_owned)
@@ -1399,6 +1399,7 @@ fn week_plan_write(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -1962,6 +1963,7 @@ pub(super) fn views_save(
         target_id: saved.view.id.clone(),
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -1979,6 +1981,7 @@ pub(super) fn views_rename(
         target_id: ask.id,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -1992,6 +1995,7 @@ pub(super) fn views_reorder(
         "views",
         String::new(),
         format!("Arranged {} views", ask.ids.len()),
+        Undo::not_kept(),
     )
 }
 
@@ -2001,7 +2005,12 @@ pub(super) fn views_remove(
 ) -> Result<Written, String> {
     let ask: FfiLinkViewRemoveAsk = params(ask)?;
     let name = crate::persistence::saved_views::remove(&engine.db, &ask.id)?;
-    done("views", ask.id, format!("Removed the view {name}"))
+    done(
+        "views",
+        ask.id,
+        format!("Removed the view {name}"),
+        Undo::not_kept(),
+    )
 }
 
 pub(super) fn strength_delete_workout(
@@ -2019,6 +2028,7 @@ pub(super) fn strength_delete_workout(
             "Deleted a strength workout of {} exercises and {} sets",
             removed.exercise_count, removed.set_count
         ),
+        Undo::not_kept(),
     )
 }
 
@@ -2175,8 +2185,11 @@ pub(super) fn section_rename(
 ) -> Result<Written, String> {
     let ask: FfiLinkSectionRenameAsk = params(ask)?;
     let shown = section_label(engine, &ask.id);
+    let (intents, row_before) = name_reading(engine, &ask.id)?;
     crate::objects::sections::rename_section(engine, &ask.id, &ask.name)
         .map_err(|error| error.to_string())?;
+    let (now, row_after) = name_reading(engine, &ask.id)?;
+    let change = NameChange::between(intents, &now, row_before, row_after);
     let summary = if ask.name.is_empty() {
         format!("Cleared the name of section {shown}")
     } else {
@@ -2189,7 +2202,23 @@ pub(super) fn section_rename(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::Earlier(Earlier::SectionName { change }),
     })
+}
+
+/// Every named intent and the section row's own name, before or after a
+/// change to the names.
+fn name_reading(
+    engine: &crate::persistence::PersistentEngine,
+    section_id: &str,
+) -> Result<(Vec<NamedIntentRow>, Option<String>), String> {
+    let intents = engine
+        .named_intent_rows()
+        .map_err(|error| error.to_string())?;
+    let row = engine
+        .section_row_name(section_id)
+        .map_err(|error| error.to_string())?;
+    Ok((intents, row))
 }
 
 /// Takes a name back. An intent id that names no name, a second removal
@@ -2204,9 +2233,16 @@ pub(super) fn section_remove_name(
         .into_iter()
         .find(|corridor| corridor.intent_id == ask.intent_id)
         .ok_or_else(|| format!("Name not found: {}", ask.intent_id))?;
+    let intents = engine
+        .named_intent_rows()
+        .map_err(|error| error.to_string())?;
     engine
         .remove_named_corridor(&ask.intent_id)
         .map_err(|error| error.to_string())?;
+    let now = engine
+        .named_intent_rows()
+        .map_err(|error| error.to_string())?;
+    let change = NameChange::between(intents, &now, None, None);
     Ok(Written {
         result: to_result(&FfiLinkWriteDone { ok: true })?,
         moved: "sections",
@@ -2214,6 +2250,7 @@ pub(super) fn section_remove_name(
         summary: format!("Removed the name {}", name.name),
         starts_backfill: false,
         ranks: false,
+        undo: Undo::Earlier(Earlier::RemovedName { change }),
     })
 }
 
@@ -2222,6 +2259,7 @@ pub(super) fn done(
     moved: &'static str,
     target_id: String,
     summary: String,
+    undo: Undo,
 ) -> Result<Written, String> {
     Ok(Written {
         result: to_result(&FfiLinkWriteDone { ok: true })?,
@@ -2230,6 +2268,7 @@ pub(super) fn done(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo,
     })
 }
 
@@ -2697,7 +2736,7 @@ pub(super) fn section_set_lift(
     } else {
         format!("Unmarked section {shown} as a lift")
     };
-    done("sections", ask.id, summary)
+    done("sections", ask.id, summary, Undo::not_kept())
 }
 
 pub(super) fn section_accept(
@@ -2707,7 +2746,12 @@ pub(super) fn section_accept(
     let ask: FfiLinkSectionAsk = params(ask)?;
     let shown = section_label(engine, &ask.id);
     engine.accept_section(&ask.id)?;
-    done("sections", ask.id, format!("Accepted section {shown}"))
+    done(
+        "sections",
+        ask.id,
+        format!("Accepted section {shown}"),
+        Undo::not_kept(),
+    )
 }
 
 pub(super) fn section_accept_many(
@@ -2741,6 +2785,7 @@ pub(super) fn sections_accepted(ids: Vec<String>) -> Result<Written, String> {
         summary,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -2754,7 +2799,7 @@ pub(super) fn section_unaccept(
         1 => "Took back the acceptance of 1 section".to_owned(),
         count => format!("Took back the acceptance of {count} sections"),
     };
-    done("sections", String::new(), summary)
+    done("sections", String::new(), summary, Undo::not_kept())
 }
 
 pub(super) fn section_enable(
@@ -2764,7 +2809,12 @@ pub(super) fn section_enable(
     let ask: FfiLinkSectionAsk = params(ask)?;
     let shown = section_label(engine, &ask.id);
     engine.enable_section(&ask.id)?;
-    done("sections", ask.id, format!("Enabled section {shown}"))
+    done(
+        "sections",
+        ask.id,
+        format!("Enabled section {shown}"),
+        Undo::not_kept(),
+    )
 }
 
 /// A hidden custom section is counted as removed and the link has no way to
@@ -2802,7 +2852,12 @@ pub(super) fn section_disable(
     refuse_hiding_custom(engine, std::slice::from_ref(&ask.id))?;
     let shown = section_label(engine, &ask.id);
     engine.disable_section(&ask.id)?;
-    done("sections", ask.id, format!("Disabled section {shown}"))
+    done(
+        "sections",
+        ask.id,
+        format!("Disabled section {shown}"),
+        Undo::not_kept(),
+    )
 }
 
 pub(super) fn section_set_enabled_many(
@@ -2819,7 +2874,7 @@ pub(super) fn section_set_enabled_many(
         1 => format!("{verb} 1 section"),
         count => format!("{verb} {count} sections"),
     };
-    done("sections", String::new(), summary)
+    done("sections", String::new(), summary, Undo::not_kept())
 }
 
 pub(super) fn section_delete(
@@ -2851,6 +2906,7 @@ pub(super) fn section_exclude_activity(
         "sections",
         ask.id,
         format!("Excluded {activity} from section {section}"),
+        Undo::not_kept(),
     )
 }
 
@@ -2867,6 +2923,7 @@ pub(super) fn section_include_activity(
         "sections",
         ask.id,
         format!("Included {activity} in section {section}"),
+        Undo::not_kept(),
     )
 }
 
@@ -2889,6 +2946,7 @@ pub(super) fn section_exclude_lap(
         "sections",
         ask.id,
         format!("Excluded a lap of {activity} from section {section}"),
+        Undo::not_kept(),
     )
 }
 
@@ -2911,6 +2969,7 @@ pub(super) fn section_include_lap(
         "sections",
         ask.id,
         format!("Included a lap of {activity} in section {section}"),
+        Undo::not_kept(),
     )
 }
 
@@ -3021,6 +3080,7 @@ pub(super) fn edited(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -3054,6 +3114,7 @@ pub(super) fn section_create(
         summary,
         starts_backfill: false,
         ranks: true,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -3090,6 +3151,7 @@ pub(super) fn section_merge(
         summary: format!("Merged section {secondary} into section {primary}"),
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 
@@ -3126,6 +3188,7 @@ pub(super) fn route_set_reference(
         "groups",
         ask.id,
         format!("Set {activity} as the reference of route {route}"),
+        Undo::not_kept(),
     )
 }
 
@@ -3140,6 +3203,7 @@ pub(super) fn route_reset_reference(
         "groups",
         ask.id,
         format!("Reset the reference of route {route}"),
+        Undo::not_kept(),
     )
 }
 
@@ -3149,13 +3213,20 @@ pub(super) fn route_rename(
 ) -> Result<Written, String> {
     let ask: FfiLinkRouteRenameAsk = params(ask)?;
     let shown = route_label(engine, &ask.id);
+    let before = undo::route_name(&engine.db, &ask.id).map_err(|error| error.to_string())?;
     crate::objects::routes::rename_route(engine, &ask.id, &ask.name).map_err(error_message)?;
+    let after = undo::route_name(&engine.db, &ask.id).map_err(|error| error.to_string())?;
     let summary = if ask.name.is_empty() {
         format!("Cleared the name of route {shown}")
     } else {
         format!("Renamed route {shown} to {}", ask.name)
     };
-    done("groups", ask.id, summary)
+    done(
+        "groups",
+        ask.id,
+        summary,
+        Undo::Earlier(Earlier::RouteName { before, after }),
+    )
 }
 
 pub(super) fn route_exclude_activity(
@@ -3170,6 +3241,7 @@ pub(super) fn route_exclude_activity(
         "groups",
         ask.id,
         format!("Excluded {activity} from route {route}"),
+        Undo::not_kept(),
     )
 }
 
@@ -3185,6 +3257,7 @@ pub(super) fn route_include_activity(
         "groups",
         ask.id,
         format!("Included {activity} in route {route}"),
+        Undo::not_kept(),
     )
 }
 
@@ -3202,7 +3275,7 @@ pub(super) fn heatmap_set_hidden(
     } else {
         format!("Showed {activity} on the heatmap")
     };
-    done("activities", ask.activity_id, summary)
+    done("activities", ask.activity_id, summary, Undo::not_kept())
 }
 
 pub(super) fn heatmap_set_hidden_many(
@@ -3225,7 +3298,7 @@ pub(super) fn heatmap_set_hidden_many(
     } else {
         format!("Showed {count} {noun} on the heatmap")
     };
-    done("activities", String::new(), summary)
+    done("activities", String::new(), summary, Undo::not_kept())
 }
 
 pub(super) fn activity_set_edit(
@@ -3237,11 +3310,19 @@ pub(super) fn activity_set_edit(
     let held = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
         .map_err(|error| error.to_string())?;
     engine.set_activity_edit(&ask.activity_id, &ask.edit)?;
+    let after = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
+        .map_err(|error| error.to_string())?
+        .edited;
     let summary = if ask.edit == crate::persistence::activity_edits::ActivityEdit::default() {
         format!("Cleared the edits of {activity}")
     } else {
         format!("Edited {activity}")
     };
+    let undo = Undo::Earlier(Earlier::ActivityEdit {
+        activity_id: ask.activity_id.clone(),
+        before: held.edited.clone(),
+        after,
+    });
     Ok(Written {
         result: to_result(&held)?,
         moved: "activities",
@@ -3249,6 +3330,7 @@ pub(super) fn activity_set_edit(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo,
     })
 }
 
@@ -3267,7 +3349,11 @@ pub(super) fn activity_set_labels(
         .iter()
         .collect::<std::collections::HashSet<_>>()
         .len();
+    let mut held =
+        crate::persistence::activity_labels::labels_before(&engine.db, &ask.activity_ids)
+            .map_err(|error| error.to_string())?;
     let changes = engine.set_activity_labels(&ask.activity_ids, &ask.add, &ask.remove)?;
+    let undo = labels_undo(engine, &mut held)?;
     let noun = if count == 1 { "activity" } else { "activities" };
     let part = |n: usize| format!("{n} {}", if n == 1 { "label" } else { "labels" });
     let summary = match (ask.add.is_empty(), ask.remove.is_empty()) {
@@ -3282,6 +3368,7 @@ pub(super) fn activity_set_labels(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo,
     })
 }
 
@@ -3290,7 +3377,9 @@ pub(super) fn labels_rename(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkLabelRenameAsk = params(ask)?;
+    let mut held = labels_carrying(engine, &ask.from)?;
     let activity_ids = engine.rename_label(&ask.from, &ask.to)?;
+    let undo = labels_undo(engine, &mut held)?;
     Ok(Written {
         result: to_result(&FfiLinkLabelIds { activity_ids })?,
         moved: "activities",
@@ -3298,6 +3387,7 @@ pub(super) fn labels_rename(
         summary: format!("Renamed the label {} to {}", ask.from.trim(), ask.to.trim()),
         starts_backfill: false,
         ranks: false,
+        undo,
     })
 }
 
@@ -3306,7 +3396,9 @@ pub(super) fn labels_remove(
     ask: Value,
 ) -> Result<Written, String> {
     let ask: FfiLinkLabelRemoveAsk = params(ask)?;
+    let mut held = labels_carrying(engine, &ask.label)?;
     let activity_ids = engine.remove_label(&ask.label)?;
+    let undo = labels_undo(engine, &mut held)?;
     Ok(Written {
         result: to_result(&FfiLinkLabelIds { activity_ids })?,
         moved: "activities",
@@ -3314,7 +3406,32 @@ pub(super) fn labels_remove(
         summary: format!("Removed the label {}", ask.label.trim()),
         starts_backfill: false,
         ranks: false,
+        undo,
     })
+}
+
+/// The labels of every activity carrying `label`, before a change of it.
+fn labels_carrying(
+    engine: &crate::persistence::PersistentEngine,
+    label: &str,
+) -> Result<Vec<crate::persistence::activity_labels::LabelsBefore>, String> {
+    let carrying = crate::persistence::activity_labels::carrying_text(&engine.db, label)
+        .map_err(|error| error.to_string())?;
+    crate::persistence::activity_labels::labels_before(&engine.db, &carrying)
+        .map_err(|error| error.to_string())
+}
+
+/// The undo of a label change, once it is made: the labels each activity held
+/// before it and the keys it left.
+fn labels_undo(
+    engine: &crate::persistence::PersistentEngine,
+    held: &mut [crate::persistence::activity_labels::LabelsBefore],
+) -> Result<Undo, String> {
+    crate::persistence::activity_labels::settle_after(&engine.db, held)
+        .map_err(|error| error.to_string())?;
+    Ok(Undo::Earlier(Earlier::Labels {
+        activities: held.to_vec(),
+    }))
 }
 
 pub(super) fn activity_ready_many(
@@ -3333,6 +3450,7 @@ pub(super) fn activity_ready_many(
         "activities",
         String::new(),
         format!("Started fetching {count} {noun} again"),
+        Undo::not_kept(),
     )
 }
 
@@ -3345,6 +3463,7 @@ pub(super) fn activity_stop_ready_many(
         "activities",
         String::new(),
         "Stopped fetching activities again".into(),
+        Undo::not_kept(),
     )
 }
 
@@ -3370,7 +3489,7 @@ pub(super) fn settings_set(
         Some(was) => format!("Changed {} from {was} to {}", ask.key, ask.value),
         None => format!("Set {} to {}", ask.key, ask.value),
     };
-    done("settings", ask.key, summary)
+    done("settings", ask.key, summary, Undo::not_kept())
 }
 
 pub(super) fn threshold_label(field: crate::FfiThresholdField) -> &'static str {
@@ -3422,7 +3541,7 @@ pub(super) fn settings_set_threshold(
         Some(value) => format!("Set {} {label} to {value}{from}", ask.sport),
         None => format!("Cleared the {} {label} set by hand{from}", ask.sport),
     };
-    done("settings", ask.sport, summary)
+    done("settings", ask.sport, summary, Undo::not_kept())
 }
 
 pub(super) fn settings_set_zones(
@@ -3456,7 +3575,7 @@ pub(super) fn settings_set_zones(
         }
         None => format!("Cleared the {} {label} set by hand", ask.sport),
     };
-    done("settings", ask.sport, summary)
+    done("settings", ask.sport, summary, Undo::not_kept())
 }
 
 /// The name a section is shown under now: its own name, else the one
@@ -3618,12 +3737,13 @@ pub fn answer_write(
             ranks: false,
         },
         Ok(written) => {
-            let logged = crate::persistence::linked_devices::record_write(
+            let logged = crate::persistence::linked_devices::record_write_undo(
                 &engine.db,
                 browser,
                 &request.method,
                 &written.target_id,
                 &written.summary,
+                Some(&undo::stored(&written.undo)),
                 crate::remote::service::now(),
             );
             if let Err(error) = logged {

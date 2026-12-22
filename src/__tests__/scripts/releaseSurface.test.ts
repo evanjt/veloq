@@ -153,3 +153,102 @@ describe('the reviewed list in the tree', () => {
     }
   });
 });
+
+describe('iOS release surface', () => {
+  const ios = require('../../../scripts/lib/ios-surface.js');
+  const APP_ID = 'com.example.shipped';
+  const entitlementXml = (entries: string) =>
+    `<?xml version="1.0"?><plist version="1.0"><dict>${entries}</dict></plist>`;
+  const group = `<key>com.apple.security.application-groups</key><array><string>group.${APP_ID}</string></array>`;
+  const info = {
+    CFBundleIdentifier: APP_ID,
+    UIBackgroundModes: ['location'],
+    CFBundleURLTypes: [{ CFBundleURLSchemes: ['shipped'] }],
+    NSCameraUsageDescription: 'Scan codes',
+  };
+  const reviewed = {
+    entitlements: {
+      'app com.apple.security.application-groups=["group.${bundleId}"]': 'shared data',
+      'Widget com.apple.security.application-groups=["group.${bundleId}"]': 'shared data',
+    },
+    backgroundModes: { location: 'recording' },
+    urlSchemes: { shipped: 'deep links' },
+    purposeStrings: { NSCameraUsageDescription: 'scanning' },
+  };
+  const surfaceFor = (appEntries: string, widgetEntries = group) =>
+    ios.iosSurfaceOf({
+      info,
+      bundleId: APP_ID,
+      entitlements: {
+        app: ios.parsePlist(entitlementXml(appEntries)),
+        Widget: ios.parsePlist(entitlementXml(widgetEntries)),
+      },
+    });
+
+  it('accepts a bundle that holds exactly the reviewed surface', () => {
+    expect(ios.iosSurfaceProblems(surfaceFor(group), reviewed)).toEqual([]);
+  });
+
+  it('names an entitlement added to an extension', () => {
+    const extra = '<key>com.apple.developer.healthkit</key><true/>';
+    const problems: string[] = ios.iosSurfaceProblems(surfaceFor(group, group + extra), reviewed);
+    expect(problems).toEqual(['added entitlement: Widget com.apple.developer.healthkit=true']);
+  });
+
+  it('names a reviewed entitlement that is gone and a signed-with get-task-allow', () => {
+    const problems: string[] = ios.iosSurfaceProblems(
+      surfaceFor('<key>get-task-allow</key><true/>'),
+      reviewed
+    );
+    expect(problems).toContain('get-task-allow is set on app, a development build');
+    expect(problems.join('\n')).toContain(
+      'gone entitlement: app com.apple.security.application-groups'
+    );
+  });
+
+  it('names an added background mode, URL scheme and purpose string', () => {
+    const found = ios.iosSurfaceOf({
+      info: {
+        ...info,
+        UIBackgroundModes: ['location', 'audio'],
+        CFBundleURLTypes: [{ CFBundleURLSchemes: ['shipped', 'other'] }],
+        NSMicrophoneUsageDescription: 'x',
+      },
+      bundleId: APP_ID,
+      entitlements: {
+        app: ios.parsePlist(entitlementXml(group)),
+        Widget: ios.parsePlist(entitlementXml(group)),
+      },
+    });
+    expect(ios.iosSurfaceProblems(found, reviewed)).toEqual([
+      'added background mode: audio',
+      'added URL scheme: other',
+      'added purpose string: NSMicrophoneUsageDescription',
+    ]);
+  });
+});
+
+describe('APK signing certificate', () => {
+  const ios = require('../../../scripts/lib/ios-surface.js');
+  const release = 'ab'.repeat(32);
+  const other = 'cd'.repeat(32);
+  const output = (digest: string) =>
+    `Verified using v2 scheme: true\nSigner #1 certificate DN: CN=x\nSigner #1 certificate SHA-256 digest: ${digest}\n`;
+
+  it('accepts an APK signed by the release certificate', () => {
+    expect(ios.signerProblems(output(release), release.toUpperCase())).toEqual([]);
+  });
+
+  it('names an APK signed by another certificate', () => {
+    expect(ios.signerProblems(output(other), release)).toEqual([
+      `signed by certificate ${other}, the release certificate is ${release}`,
+    ]);
+  });
+
+  it('refuses a missing expected digest and an output with no signer', () => {
+    expect(ios.signerProblems(output(release), '')).toHaveLength(1);
+    expect(ios.signerProblems('Verifies\n', release)).toEqual([
+      'apksigner reported no signing certificate',
+    ]);
+  });
+});

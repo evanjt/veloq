@@ -202,10 +202,10 @@ fn blank_identifying_fields(def: &Definition<'_>, body: &mut [u8]) {
     let mut at = 0;
     for field in &def.fields {
         let size = usize::from(field.size);
-        if IDENTIFYING_FIELDS.contains(&(def.global, field.number)) {
-            if let Some(slice) = body.get_mut(at..at + size) {
-                write_invalid(slice, field.base_type, def.big_endian);
-            }
+        if IDENTIFYING_FIELDS.contains(&(def.global, field.number))
+            && let Some(slice) = body.get_mut(at..at + size)
+        {
+            write_invalid(slice, field.base_type, def.big_endian);
         }
         at += size;
     }

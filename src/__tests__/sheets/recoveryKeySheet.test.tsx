@@ -58,6 +58,33 @@ describe('RecoveryKeySheet', () => {
     expect(attempt).not.toHaveBeenCalled();
   });
 
+  it('offers Start without it on a first-launch restore, which refuses the restore and sends no key', () => {
+    const attempt = jest.fn(async () => false);
+    void openSheet('sheets/recovery-key', { attempt, startWithout: true });
+    const request = mockPush.mock.calls.at(-1)?.[0].params.request;
+    mockParams = { request };
+    render(<RecoveryKeySheet />);
+
+    fireEvent.press(screen.getByTestId('recovery-key-lost'));
+    expect(screen.getByTestId('recovery-key-start-without-note')).toHaveTextContent(
+      'backup.recoveryKeyStartWithoutNote'
+    );
+    fireEvent.press(screen.getByTestId('recovery-key-start-without'));
+
+    expect(goBack).toHaveBeenCalled();
+    expect(attempt).not.toHaveBeenCalled();
+  });
+
+  it('shows no Start without it for a restore begun in Settings', () => {
+    void openSheet('sheets/recovery-key', { attempt: jest.fn(async () => false) });
+    mockParams = { request: mockPush.mock.calls.at(-1)?.[0].params.request };
+    render(<RecoveryKeySheet />);
+
+    fireEvent.press(screen.getByTestId('recovery-key-lost'));
+
+    expect(screen.queryByTestId('recovery-key-start-without')).toBeNull();
+  });
+
   vaultIt('links to the lost-phone page from the lost-key view', () => {
     void openSheet('sheets/recovery-key', { attempt: jest.fn(async () => false) });
     mockParams = { request: mockPush.mock.calls.at(-1)?.[0].params.request };

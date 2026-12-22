@@ -139,6 +139,7 @@ pub mod ride_parts;
 pub(crate) mod ride_rows;
 pub mod ride_sources;
 pub mod ride_uploads;
+pub(crate) mod setting_class;
 pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
 pub mod saved_views;

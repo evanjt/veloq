@@ -21,6 +21,8 @@ import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
 import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
+import { useLockCovered } from '@/shared/app/appLock';
+import { AppLockGate } from '@/composition/AppLockGate';
 import { refreshSampleWidgets } from '@/features/home';
 import { useInteractionPacing } from '@/shared/app/useInteractionPacing';
 import {
@@ -515,6 +517,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }, [athleteId, authMethod, engineReadyNonce, isAuthenticated, routeParts, router]);
 
   const interactionTouch = useInteractionPacing(pushInteracting);
+  // Under the lock screen the app stays mounted and out of reach of a screen reader.
+  const lockCovered = useLockCovered();
 
   if (isLoading) {
     return (
@@ -533,7 +537,12 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <View style={{ flex: 1 }} {...interactionTouch}>
+    <View
+      style={{ flex: 1 }}
+      {...interactionTouch}
+      accessibilityElementsHidden={lockCovered}
+      importantForAccessibility={lockCovered ? 'no-hide-descendants' : 'auto'}
+    >
       {children}
     </View>
   );
@@ -566,7 +575,7 @@ export default function RootLayout() {
   const theme = isDark ? darkTheme : lightTheme;
   const { t } = useTranslation();
   useAppOrientation();
-  useAppLockFeed();
+  const lockCovered = useAppLockFeed();
 
   useEffect(() => {
     let mounted = true;
@@ -719,6 +728,8 @@ export default function RootLayout() {
                     <FloatingPillStack />
                     <NoticeHost />
                   </AuthGate>
+                  {/* Beside the stack, never around it: the screens beneath stay mounted. */}
+                  <AppLockGate covered={lockCovered} />
                 </PaperProvider>
               </MapPreferencesProvider>
             </TopSafeAreaProvider>

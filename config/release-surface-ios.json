@@ -1,0 +1,30 @@
+{
+  "entitlements": {
+    "app com.apple.developer.healthkit=true": "Health data read access, declared by the health plugin",
+    "app com.apple.developer.healthkit.access=[]": "Health data read access without clinical records, declared by the health plugin",
+    "app com.apple.security.application-groups=[\"group.${bundleId}\"]": "data shared with the widget and extensions",
+    "app aps-environment=\"production\"": "push delivery"
+  },
+  "backgroundModes": {
+    "bluetooth-central": "sensor connections during a recording",
+    "fetch": "background refresh",
+    "location": "GPS recording",
+    "processing": "import and widget refresh tasks",
+    "remote-notification": "push delivery"
+  },
+  "urlSchemes": {
+    "veloq": "deep links into the app"
+  },
+  "purposeStrings": {
+    "NSBluetoothAlwaysUsageDescription": "sensor connections",
+    "NSCameraUsageDescription": "QR code and document scanning",
+    "NSFaceIDUsageDescription": "app lock",
+    "NSHealthShareUsageDescription": "Health data read access",
+    "NSLocalNetworkUsageDescription": "local network pairing",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "GPS recording",
+    "NSLocationAlwaysUsageDescription": "GPS recording",
+    "NSLocationWhenInUseUsageDescription": "GPS recording",
+    "NSMicrophoneUsageDescription": "recording audio cues",
+    "NSMotionUsageDescription": "indoor motion sensing"
+  }
+}

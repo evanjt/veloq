@@ -21,6 +21,16 @@ data class PushCredential(val method: String, val secret: String, val athleteId:
     private const val ACCESS_TOKEN = "intervals_access_token"
     private const val ATHLETE_ID = "intervals_athlete_id"
     private const val GARMIN_KEY = "garmin_personal_key"
+    private const val PUSH_KEY = "veloq_push_key"
+
+    /**
+     * The key this install's activity pushes are sealed under, 64 hex
+     * characters, or null when none is stored or it will not read. It is not
+     * a credential and is kept through sign-out, like the release key.
+     */
+    @JvmStatic
+    fun pushKey(context: Context): String? =
+      SecureStoreReader.read(context, PUSH_KEY)?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * The Garmin Personal key the athlete pasted, or null when none is stored.

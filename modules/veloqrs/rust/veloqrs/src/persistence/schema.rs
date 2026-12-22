@@ -232,6 +232,7 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261222_100932_watch_file_session.sql"),
     include_str!("../migrations/m20261222_103500_removed_links.sql"),
     include_str!("../migrations/m20261222_112500_link_once.sql"),
+    include_str!("../migrations/m20261222_112600_remote_write_undo.sql"),
 ];
 
 /// The migration that drops the cutover archive tables, counted from one. The

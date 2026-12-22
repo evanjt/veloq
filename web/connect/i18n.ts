@@ -8,6 +8,7 @@ import { initReactI18next } from 'react-i18next';
 import { resolveLocaleChain } from '../../src/i18n/resolveLocale';
 import type { SupportedLocale } from '../../src/i18n/types';
 import { setNumberLocale } from './format';
+import { readStored, STORAGE_KEYS, writeStored } from './storage';
 import namespaces from './namespaces.json';
 
 /** The namespaces a chunk holds; the build writes the same list into each. */
@@ -27,7 +28,7 @@ export type LocaleEnv = {
 };
 
 /** The storage key the athlete's choice is kept under. */
-const LANGUAGE_KEY = 'connect.language';
+const LANGUAGE_KEY = STORAGE_KEYS.language.key;
 
 /** Every locale the app ships, each by its own name. */
 export const LANGUAGE_NAMES: Readonly<Record<SupportedLocale, string>> = {
@@ -117,14 +118,14 @@ export function browserLocaleEnv(): LocaleEnv {
     },
     stored: () => {
       try {
-        return localStorage.getItem(LANGUAGE_KEY);
+        return readStored(LANGUAGE_KEY);
       } catch {
         return null;
       }
     },
     store: (tag) => {
       try {
-        localStorage.setItem(LANGUAGE_KEY, tag);
+        writeStored(LANGUAGE_KEY, tag);
       } catch {
         // Storage that is blocked leaves the choice for this visit only.
       }

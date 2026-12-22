@@ -16,6 +16,8 @@
 //              skipped run reports the outcome that sha was measured at, from
 //              the run history when the schedule is less often than daily
 //   cancel     nothing that runs on a push to main cancels it for a newer one
+//   pages      a workflow a release tag starts names no github-pages environment,
+//              which admits the branch main and no tag
 //   aggregate  a `*-required` job needs and reads every other job, reads the
 //              outputs any of them is gated on, and test.yml and build.yml
 //              each keep theirs
@@ -551,6 +553,7 @@ function checkSpliced(file, where, field, body) {
 
 function checkStep(file, where, step, isBenchWorkflow, isDefinition = false) {
   checkPinned(file, where, step.uses);
+  checkInstallScripts(file, where, step.run);
   checkSpliced(file, where, 'run:', step.run);
   checkSpliced(file, where, 'script:', step.with?.script);
   const uses = action(step);
@@ -1451,6 +1454,63 @@ function startsOnTagOnly(triggers) {
 }
 
 /**
+ * The github-pages environment admits the branch main and no tag. A job a tag
+ * starts deploys from the tag ref, so the deploy is refused after the release
+ * is already out. A site deploy is started from main instead.
+ */
+function checkPagesTag(file, triggers, jobs) {
+  if (!triggers.push?.tags) return;
+  for (const [id, job] of Object.entries(jobs)) {
+    const environment =
+      job.environment && typeof job.environment === 'object'
+        ? text(job.environment.name)
+        : text(job.environment);
+    if (environment !== 'github-pages') continue;
+    fail(
+      file,
+      `job ${id}`,
+      'names the github-pages environment in a workflow a release tag starts, and that environment admits only the branch main, so the deploy is refused. Start the deploy from main instead.'
+    );
+  }
+}
+
+/**
+ * A dependency's install script runs with the runner's credentials and the
+ * checkout's secrets in reach, so every `npm ci` leaves them off. The scripts
+ * the project relies on run afterwards from its own reviewed list.
+ */
+function checkInstallScripts(file, where, run) {
+  for (const line of text(run).split('\n')) {
+    if (/(^|[\s;&|(])npm\s+ci\b/.test(line) && !/--ignore-scripts\b/.test(line)) {
+      fail(
+        file,
+        where,
+        'runs npm ci with dependency install scripts on. Add --ignore-scripts, then run the reviewed scripts by name.'
+      );
+    }
+  }
+}
+
+const NPMRC_FOLDERS = ['', 'site/', 'oauth-proxy/'];
+const MIN_RELEASE_AGE_DAYS = 7;
+
+/** A package published minutes ago is the shape of a hijacked release, so each install waits a week. */
+function checkReleaseAge(sources) {
+  for (const folder of NPMRC_FOLDERS) {
+    const file = `${folder}.npmrc`;
+    const bytes = sources.get(file);
+    const age = bytes && /^\s*min-release-age\s*=\s*(\d+)\s*$/m.exec(bytes.toString('utf8'));
+    if (!age || Number(age[1]) < MIN_RELEASE_AGE_DAYS) {
+      fail(
+        file,
+        'min-release-age',
+        `must set min-release-age=${MIN_RELEASE_AGE_DAYS} or more, so a release under a week old is never installed.`
+      );
+    }
+  }
+}
+
+/**
  * A tag run restores caches saved from main, and a cache entry is neither signed
  * nor verified, so a job on main that saved one under a release's key puts its
  * contents into the signed build or beside the store keys. `cache-mode: none`
@@ -1833,9 +1893,11 @@ const sources = indexedSources(root, [
   '.github/actions',
   NODE_VERSION_FILE,
   'package.json',
+  ...NPMRC_FOLDERS.map((folder) => `${folder}.npmrc`),
 ]);
 refuseEmptyListing(sources, 'Workflow guard');
 checkNodePin(sources);
+checkReleaseAge(sources);
 
 const parsed = new Map();
 for (const [file, bytes] of sources) {
@@ -1869,6 +1931,7 @@ for (const [file, { doc, isAction }] of parsed) {
   if (onMain) checkCancel(file, 'concurrency', doc.concurrency);
   checkDefinition(file, triggers);
   if (triggers.push?.tags) checkTagCacheMode(file, doc);
+  checkPagesTag(file, triggers, doc.jobs ?? {});
   for (const [id, job] of Object.entries(doc.jobs ?? {})) {
     checkRustProfile(file, `job ${id} env`, job.env);
     if (onMain) checkCancel(file, `job ${id} concurrency`, job.concurrency);

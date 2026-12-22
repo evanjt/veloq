@@ -693,7 +693,24 @@ class EngineClient implements DelegateHost {
    * Needs no open library.
    */
   makeBackupKeyFor(recoveryKey: string, platformKey?: ArrayBuffer): FfiSeal {
-    return this.timed('makeBackupKeyFor', () => generated.makeBackupKeyFor(recoveryKey, platformKey));
+    return this.timed('makeBackupKeyFor', () =>
+      generated.makeBackupKeyFor(recoveryKey, platformKey)
+    );
+  }
+
+  /**
+   * A received push or a tapped entry's payload read under the install's push
+   * key: the opened event as the plain push's JSON, the plain payload as given,
+   * or undefined when it is refused. Opens without a library; what this install
+   * has opened before is read from the library when one is open.
+   */
+  openPush(keyHex: string | undefined, dataJson: string): string | undefined {
+    return this.timed('openPush', () => generated.openPush(keyHex, dataJson));
+  }
+
+  /** The app registered for pushes again: plain activity pushes are taken until a sealed one opens. */
+  pushRegistered(): void {
+    this.timed('pushRegistered', () => generated.pushRegistered());
   }
 
   /** Kilograms in the athlete's weight unit, unrounded. Needs no open library. */

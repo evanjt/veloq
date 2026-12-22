@@ -48,12 +48,19 @@ internal interface WatchLinkListener {
  * Every call into the library happens on the main thread, and every state change too. The library
  * is started with no dialog of its own: with Garmin Connect missing or failing, the link reports
  * unavailable and does nothing else. The first connected watch is the one the link talks to.
+ *
+ * A second watch app can ride the link: every message goes to it too, through a queue of its own,
+ * and it is never listened to. Its absence, or a send to it that fails, changes nothing for the
+ * first app.
  */
 internal object WatchLink {
   private const val TAG = "VeloqWatch"
 
   private val main = Handler(Looper.getMainLooper())
-  private val queue = SendQueue<Map<String, Any?>>(::transmit)
+  private val sends = FanOutSend<Map<String, Any?>>(
+    { token, message -> transmit(token, message, companion = false) },
+    { token, message -> transmit(token, message, companion = true) },
+  )
 
   @Volatile
   var listener: WatchLinkListener? = null
@@ -64,6 +71,7 @@ internal object WatchLink {
   private var context: Context? = null
   private var garmin: ConnectIQ? = null
   private var app: IQApp? = null
+  private var companion: IQApp? = null
   private var watch: IQDevice? = null
 
   // The library is one instance per process, and its callbacks outlive a stop. Each start takes a
@@ -81,14 +89,17 @@ internal object WatchLink {
   fun state(context: Context): String =
     if (state == WatchState.STOPPED && !installed(context)) WatchState.UNAVAILABLE else state
 
-  /** Start the link for the watch app [appId], or keep the one already started for it. */
-  fun start(context: Context, appId: String): String {
+  /**
+   * Start the link for the watch app [appId], or keep the one already started for it. Messages go
+   * to [companionAppId] as well when one is given.
+   */
+  fun start(context: Context, appId: String, companionAppId: String? = null): String {
     val application = context.applicationContext
     if (!installed(application)) {
       main.post { if (garmin == null) setState(WatchState.UNAVAILABLE) }
       return WatchState.UNAVAILABLE
     }
-    main.post { open(application, appId) }
+    main.post { open(application, appId, companionAppId) }
     return if (state == WatchState.CONNECTED || state == WatchState.NO_WATCH) state else WatchState.STARTING
   }
 
@@ -98,15 +109,16 @@ internal object WatchLink {
 
   /** Send [message] once the sends before it are answered. [done] gets a [SendResult]. */
   fun send(message: Map<String, Any?>, done: (String) -> Unit) {
-    main.post { queue.send(message, done) }
+    main.post { sends.send(message, done) }
   }
 
-  private fun open(application: Context, appId: String) {
-    if (garmin != null && app?.applicationId == appId) return
+  private fun open(application: Context, appId: String, companionAppId: String?) {
+    if (garmin != null && app?.applicationId == appId && companion?.applicationId == companionAppId) return
     shutDown()
     val current = ++generation
     context = application
     app = IQApp(appId)
+    companion = companionAppId?.let { IQApp(it) }
     setState(WatchState.STARTING)
     val sdk = try {
       ConnectIQ.getInstance(application, ConnectIQ.IQConnectType.WIRELESS)
@@ -196,28 +208,25 @@ internal object WatchLink {
     }
   }
 
-  private fun transmit(token: Long, message: Map<String, Any?>) {
+  private fun transmit(token: Long, message: Map<String, Any?>, companion: Boolean) {
     val sdk = garmin
-    val app = app
+    val app = if (companion) this.companion else app
     val to = watch
+    fun answer(result: String) = if (companion) sends.answerSecond(token, result) else sends.answerFirst(token, result)
     when {
-      sdk == null || app == null || state == WatchState.UNAVAILABLE ->
-        queue.answer(token, SendResult.UNAVAILABLE)
-      to == null -> queue.answer(token, SendResult.NO_WATCH)
+      sdk == null || app == null || state == WatchState.UNAVAILABLE -> answer(SendResult.UNAVAILABLE)
+      to == null -> answer(SendResult.NO_WATCH)
       else -> try {
-        main.postDelayed({ queue.answer(token, SendResult.FAILED) }, SEND_TIMEOUT_MS)
+        main.postDelayed({ answer(SendResult.FAILED) }, SEND_TIMEOUT_MS)
         sdk.sendMessage(to, app, message) { _, _, status ->
           main.post {
             if (status != ConnectIQ.IQMessageStatus.SUCCESS) Log.w(TAG, "the watch did not take a message: $status")
-            queue.answer(
-              token,
-              if (status == ConnectIQ.IQMessageStatus.SUCCESS) SendResult.SENT else SendResult.FAILED,
-            )
+            answer(if (status == ConnectIQ.IQMessageStatus.SUCCESS) SendResult.SENT else SendResult.FAILED)
           }
         }
       } catch (e: Exception) {
         Log.w(TAG, "a send to the watch failed", e)
-        queue.answer(token, SendResult.FAILED)
+        answer(SendResult.FAILED)
       }
     }
   }
@@ -236,12 +245,12 @@ internal object WatchLink {
       runCatching { sdk.unregisterAllForEvents() }
       context?.let { application -> runCatching { sdk.shutdown(application) } }
     }
-    queue.clear(SendResult.UNAVAILABLE)
+    sends.clear(SendResult.UNAVAILABLE)
   }
 
   private fun unavailable() {
     watch = null
-    queue.clear(SendResult.UNAVAILABLE)
+    sends.clear(SendResult.UNAVAILABLE)
     setState(WatchState.UNAVAILABLE)
   }
 

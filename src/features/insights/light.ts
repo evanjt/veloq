@@ -10,6 +10,7 @@ export type { Insight, InsightCategory, TFunc } from './types';
 export {
   LINK_WAKE_EVENT,
   linkWakeOf,
+  openTappedPush,
   pushDataAthleteId,
   tapTargetFromPushData,
 } from './lib/pushPayload';

@@ -10,21 +10,28 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
-import { clearSharedPayloads, getResolvedSharedPayloadsAsync } from 'expo-sharing';
+import {
+  clearSharedPayloads,
+  getResolvedSharedPayloadsAsync,
+  getSharedPayloads,
+} from 'expo-sharing';
 
 import { markPlatformRecordAnswered } from '@/features/settings/lib/autobackup/autoBackup';
 import { importWaitsForSignIn } from '@/features/settings/lib/backup/backup';
 import { importBackupFile } from '@/features/settings/lib/backup/importBackupFile';
 import {
   applyOpenedFile,
+  deleteOpenedActivityFiles,
   deleteOpenedPreview,
   fileNameOf,
   openedFrom,
   receiveOpenedFile,
   sweepOpenedPreviews,
+  sweepSharedCopies,
 } from '@/features/settings/lib/backup/openedBackup';
 import { FfiImportPhase } from 'veloqrs';
 import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { initialLockState, useAppLock } from '@/shared/app/appLock';
 import { appGroupPath } from '@/shared/native/appGroup';
 import { readImportProgress, scanCollection } from '@/shared/native/collectionImport';
 import { router } from 'expo-router';
@@ -35,6 +42,12 @@ let mockHead = '';
 let mockQueued: string[] = [];
 /** The entries the preview folder holds. */
 let mockPreviews: string[] = [];
+/** The folders the App Group's shared-into folder holds. */
+let mockGroupCopies: string[] = [];
+/** The entries the documents directory's Inbox holds. */
+let mockInbox: string[] = [];
+/** Every uri deleted. */
+let mockDeleted: string[] = [];
 
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
@@ -57,20 +70,24 @@ jest.mock('expo-file-system/legacy', () => ({
     if (queued) mockQueued.push(queued);
   }),
   deleteAsync: jest.fn(async (uri: string) => {
+    mockDeleted.push(uri);
     const entry = /\/opened-activities\/([^/]+)\/?$/.exec(uri)?.[1];
     if (entry) mockQueued = mockQueued.filter((name) => name !== entry);
     const preview = /\/opened-previews\/([^/]+)\/?$/.exec(uri)?.[1];
     if (preview) mockPreviews = mockPreviews.filter((name) => name !== preview);
   }),
   readAsStringAsync: jest.fn(async () => mockHead),
-  readDirectoryAsync: jest.fn(async (uri: string) =>
-    uri.includes('opened-previews') ? [...mockPreviews] : [...mockQueued]
-  ),
+  readDirectoryAsync: jest.fn(async (uri: string) => {
+    if (uri.includes('shared-into')) return [...mockGroupCopies];
+    if (uri.includes('/Inbox/')) return [...mockInbox];
+    return uri.includes('opened-previews') ? [...mockPreviews] : [...mockQueued];
+  }),
   getInfoAsync: jest.fn(async () => ({ exists: true })),
 }));
 jest.mock('expo-sharing', () => ({
   ...jest.requireActual('expo-sharing'),
   getResolvedSharedPayloadsAsync: jest.fn(async () => []),
+  getSharedPayloads: jest.fn(() => []),
   clearSharedPayloads: jest.fn(),
 }));
 jest.mock('@/features/settings/lib/backup/importBackupFile', () => ({
@@ -119,6 +136,10 @@ beforeEach(() => {
   mockHead = '';
   mockQueued = [];
   mockPreviews = [];
+  mockGroupCopies = [];
+  mockInbox = [];
+  mockDeleted = [];
+  jest.mocked(getSharedPayloads).mockReturnValue([]);
   jest.mocked(scanCollection).mockResolvedValue(storedByScan());
   jest.mocked(importWaitsForSignIn).mockReturnValue(false);
   jest.mocked(getStoredCredentials).mockReturnValue({ athleteId: 'i1001' } as never);
@@ -720,5 +741,124 @@ describe('an activity file opened into the app', () => {
     await sweepOpenedPreviews();
 
     expect(mockPreviews).toEqual(['opened-old']);
+  });
+});
+
+/**
+ * Scenario: with Veloq locked, someone opens a backup file into it, or the athlete opens a ride.
+ * Expected behaviour: the backup is copied in at once and its restore question waits for the
+ * unlock, then is asked once; an activity file is not a question and is stored without waiting.
+ */
+describe('a file opened while Veloq is locked', () => {
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  beforeEach(() => {
+    useAppLock.setState(initialLockState({ on: true, askAfterMs: 0 }), true);
+  });
+
+  afterEach(() => {
+    useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+  });
+
+  vaultIt('asks nothing about a backup until unlocked, then asks once', async () => {
+    receiveOpenedFile('file:///docs/Inbox/veloq-2026-10-01.zip');
+
+    let done = false;
+    const applying = applyOpenedFile(t).then(() => {
+      done = true;
+    });
+    for (let i = 0; i < 5; i++) await settled();
+
+    expect(FileSystem.copyAsync).toHaveBeenCalledWith({
+      from: 'file:///docs/Inbox/veloq-2026-10-01.zip',
+      to: expect.stringMatching(/^file:\/\/\/cache\/restores\//),
+    });
+    expect(imported).not.toHaveBeenCalled();
+    expect(done).toBe(false);
+
+    useAppLock.setState({ locked: false });
+    await applying;
+
+    expect(imported).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('stores an activity file without waiting for the unlock', async () => {
+    const bytes = new Uint8Array(14);
+    bytes[0] = 14;
+    bytes.set(Buffer.from('.FIT'), 8);
+    mockHead = Buffer.from(bytes).toString('base64');
+    receiveOpenedFile('file:///docs/Inbox/ride.fit');
+
+    await expect(applyOpenedFile(t)).resolves.toBe(true);
+
+    expect(scanCollection).toHaveBeenCalledTimes(1);
+    expect(useAppLock.getState().locked).toBe(true);
+  });
+});
+
+describe('the copies a share or an opened file leaves behind', () => {
+  const group = '/group/';
+  const waiting = (folder: string) => ({
+    shareType: 'file',
+    value: `file://${group}shared-into/${folder}/ride.fit`,
+  });
+
+  beforeEach(() => {
+    jest.mocked(appGroupPath).mockReturnValue(group);
+  });
+
+  it('deletes a shared-into folder no waiting payload names and keeps one it does', async () => {
+    mockGroupCopies = ['A1', 'B2'];
+    jest.mocked(getSharedPayloads).mockReturnValue([waiting('B2')] as never);
+
+    await sweepSharedCopies();
+
+    expect(mockDeleted).toEqual([`file://${group}shared-into/A1/`]);
+  });
+
+  it('keeps every folder of a payload that names several, and deletes them all when none waits', async () => {
+    mockGroupCopies = ['A1', 'B2'];
+    jest.mocked(getSharedPayloads).mockReturnValue([waiting('A1'), waiting('B2')] as never);
+    await sweepSharedCopies();
+    expect(mockDeleted).toEqual([]);
+
+    jest.mocked(getSharedPayloads).mockReturnValue([]);
+    await sweepSharedCopies();
+    expect(mockDeleted).toHaveLength(2);
+  });
+
+  it('deletes nothing from the group when the waiting payloads cannot be read', async () => {
+    mockGroupCopies = ['A1'];
+    jest.mocked(getSharedPayloads).mockImplementation(() => {
+      throw new Error('no native module');
+    });
+
+    await sweepSharedCopies();
+
+    expect(mockDeleted).toEqual([]);
+  });
+
+  it('deletes an Inbox file no link names and keeps the one the waiting link names', async () => {
+    mockInbox = ['old.zip', 'now.zip'];
+    receiveOpenedFile('file:///docs/Inbox/now.zip');
+
+    await sweepSharedCopies();
+
+    expect(mockDeleted).toEqual(['file:///docs/Inbox/old.zip']);
+  });
+
+  it('wipes the waiting payload and the Inbox with the library', async () => {
+    await deleteOpenedActivityFiles();
+
+    expect(clearSharedPayloads).toHaveBeenCalled();
+    expect(mockDeleted).toContain('file:///docs/Inbox/');
+  });
+
+  it('forgets a waiting link whose copy the wipe deleted', async () => {
+    receiveOpenedFile('file:///docs/Inbox/now.zip');
+    await deleteOpenedActivityFiles();
+
+    expect(await applyOpenedFile(t)).toBe(false);
+    expect(imported).not.toHaveBeenCalled();
   });
 });

@@ -190,7 +190,11 @@ export function veloqSaveDocument(): VeloqSaveDocumentModule | null {
  */
 export interface VeloqWatchModule {
   state(): string;
-  start(appId: string, notificationTitle: string): { state: string; heldLocked: boolean };
+  start(
+    appId: string,
+    notificationTitle: string,
+    companionAppId?: string
+  ): { state: string; heldLocked: boolean };
   stop(): void;
   send(message: Record<string, unknown>): Promise<string>;
   addListener(

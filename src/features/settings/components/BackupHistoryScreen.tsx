@@ -37,6 +37,7 @@ import {
 import { useRestoredPacks } from '@/features/settings/hooks/useRestoredPacks';
 import { restoreBackendEntry } from '@/features/settings/lib/backup/restoreBackendEntry';
 import { showRestoreNotice } from '@/features/settings/lib/backup/restoreNotice';
+import { deleteActionFor } from '@/features/settings/lib/backup/deleteBackupEntry';
 import { BackupEntryRow } from './BackupEntryRow';
 
 /**
@@ -166,6 +167,9 @@ export function BackupHistoryScreen() {
               onPress={() => handleRestoreEntry(backend, entry)}
               busy={restoringEntry === entry.id}
               disabled={anyBusy}
+              onDelete={deleteActionFor(backend, entry, t, () =>
+                setRestoreGeneration((generation) => generation + 1)
+              )}
             />
           ))}
         </View>

@@ -80,3 +80,11 @@ export function createDeviceAuthenticator(
 export const deviceAuthenticator = createDeviceAuthenticator(LocalAuthentication, () =>
   i18n.t('backup.recoveryKeyAuthPrompt')
 );
+
+/**
+ * The app lock's unlock. A face unlock on Android takes a glance with no extra tap, and the
+ * passcode stays the fallback.
+ */
+export const appUnlock = createDeviceUnlock(LocalAuthentication, () => i18n.t('appLock.prompt'), {
+  requireConfirmation: false,
+});

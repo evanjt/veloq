@@ -115,6 +115,13 @@ const GUARDS = [
       'a test that mocks the record backup export hook or the activity detail read without its typed factory, so a field added to the real type crashes every suite whose literal lacks it instead of failing the type check where the field is added',
   },
   {
+    name: 'check:connect-storage-sites',
+    kind: 'correctness',
+    cmd: node('check-connect-storage-sites.mjs'),
+    catches:
+      'the connect page reading or writing localStorage, sessionStorage, indexedDB or caches outside its storage owner, so a key of the athlete is kept in a place the one erase never reaches',
+  },
+  {
     name: 'check:garmin-key-sites',
     kind: 'correctness',
     cmd: node('check-garmin-key-sites.mjs'),

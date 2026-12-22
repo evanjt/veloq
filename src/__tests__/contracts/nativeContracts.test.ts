@@ -58,7 +58,7 @@ import { PANIC_LOG_NAME, ROUTE_DB_FILES } from '@/shared/storage/routeDbLocation
 import { QUARANTINE_INFIX } from '@/features/settings/lib/backup/databaseSidecars';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
-import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
+import { LIFT_FIELD_APP_ID, SETS_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { EXPERIMENTAL_KEY, experimentalFromStored } from '@/features/settings/stores/DebugStore';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
@@ -345,6 +345,8 @@ const CONTRACTS: Contract[] = [
     'veloq_push_record_refusal',
     'veloq_push_payload_reason',
     'veloq_push_widget_snapshot',
+    'veloq_push_open_sealed',
+    'veloq_push_admit',
   ].map((name) => ({
     agree: `the push extension's ${name} is a symbol Rust exports`,
     a: { file: `${PUSH}/VeloqPushExtension-Bridging-Header.h`, has: `${name}(` },
@@ -601,6 +603,21 @@ const CONTRACTS: Contract[] = [
     agree: `the extension reads ${key}, which the auth store writes`,
     a: { file: `${PUSH}/VeloqCredentials.swift`, has: `"${key}"` },
     b: { file: 'src/shared/app/AuthStore.ts', has: `'${key}'` },
+  })),
+  {
+    agree: 'the extension reads the push key under the name the app writes it',
+    a: { file: `${PUSH}/VeloqCredentials.swift`, has: '"veloq_push_key"' },
+    b: { file: 'src/shared/app/pushKey.ts', has: "'veloq_push_key'" },
+  },
+  {
+    agree: 'the Android push service reads the push key under the name the app writes it',
+    a: { file: `${TILE_ANDROID}/PushCredential.kt`, has: '"veloq_push_key"' },
+    b: { file: 'src/shared/app/pushKey.ts', has: "'veloq_push_key'" },
+  },
+  ...['nativeOpenSealed', 'nativeAdmitPush'].map((name) => ({
+    agree: `the Android push bridge declares ${name}, a JNI symbol Rust exports`,
+    a: { file: `${TILE_ANDROID}/PushBridge.java`, has: ` ${name}(` },
+    b: { file: `${PUSH_RS}/jni.rs`, has: `fn Java_com_veloq_PushBridge_${name}<'local>(` },
   })),
   {
     agree: 'the extension queries the services expo-secure-store writes under',
@@ -2962,5 +2979,12 @@ describe('the phone links to the watch field its manifest declares', () => {
     const id = /<iq:application\b[^>]*\bid="([0-9a-f]{32})"/.exec(manifest)?.[1];
     expect(id).toBeDefined();
     expect(LIFT_FIELD_APP_ID.replace(/-/g, '')).toBe(id);
+  });
+
+  it('passes Garmin the id the sets-ahead field is built with', () => {
+    const manifest = read('watch/garmin/list/manifest.xml');
+    const id = /<iq:application\b[^>]*\bid="([0-9a-f]{32})"/.exec(manifest)?.[1];
+    expect(id).toBeDefined();
+    expect(SETS_FIELD_APP_ID.replace(/-/g, '')).toBe(id);
   });
 });

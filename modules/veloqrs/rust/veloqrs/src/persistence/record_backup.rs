@@ -762,35 +762,12 @@ pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
 ];
 
 /// The internal settings a record backup carries: the athlete's choices that
-/// happen to sit behind the `__` prefix. Every other `__` key is this
-/// library's own state, so neither a backup writes it nor a restore places
-/// it.
-pub(crate) const RECORD_INTERNAL_SETTINGS: &[&str] = &[
-    "__match_min_match_pct",
-    "__match_endpoint_threshold",
-    "__section_proximity_threshold",
-    "__section_min_length",
-    "__section_min_activities",
-    "__section_config_json",
-    "__detection_enabled",
-    super::settings_keys::EXPORT_HOME_CHOSEN,
-    "__export_privacy_radius_m",
-    "__auto_backup_enabled",
-    // intervals.icu's fitness and fatigue days, which no device computation
-    // can derive and which set each day's constants for the fitness series.
-    super::settings::settings_keys::FITNESS_MODEL_EVENTS,
-    // An absent key reads as on, so a restore that dropped a switch the
-    // athlete turned off would write the library to that destination again.
-    "__backup_icloud_enabled",
-    "__backup_folder_off",
-    // Only a backup made before the dated table carries it, and a restore moves
-    // its figures into that table.
-    super::settings_keys::THRESHOLD_OVERRIDES,
-    // The athlete's connector order and the connector wellness comes from
-    // alone: what each wellness day shows.
-    super::wellness_order::ORDER_KEY,
-    super::wellness_order::EXCLUSIVE_KEY,
-];
+/// happen to sit behind the `__` prefix, as `setting_class` declares them.
+/// Every other `__` key is this library's own state, so neither a backup
+/// writes it nor a restore places it.
+pub(crate) fn record_internal_settings() -> impl Iterator<Item = &'static str> {
+    super::setting_class::keys_where(super::setting_class::SettingClass::carried)
+}
 
 /// The export privacy home. The coordinates say where the athlete lives, and
 /// a record can be read by other apps, a computer or a cloud account, so no
@@ -886,18 +863,17 @@ const DEVICE_SETTINGS: &[&str] = &[
 /// and the restore both ask this, so a file the writer never produced cannot
 /// place a key the writer would have left out.
 pub(crate) fn is_record_setting(key: &str) -> bool {
-    // What the Garmin pull has fetched is the originals on this device, and a
-    // remembered check describes a file the swap kept on it.
+    if let Some(class) = super::setting_class::class_of(key) {
+        return class.carried();
+    }
+    // What the Garmin pull has fetched is the originals on this device.
     if DEVICE_SETTINGS.contains(&key)
         || crate::net::garmin::pull::SETTING_KEYS.contains(&key)
         || crate::net::garmin_auto_swap::SETTING_KEYS.contains(&key)
-        || key.starts_with(crate::net::garmin_swap::CHECK_KEY_PREFIX)
     {
         return false;
     }
     !key.starts_with("__")
-        || key.starts_with(super::activities::ACTIVITY_WINDOW_KEY_PREFIX)
-        || RECORD_INTERNAL_SETTINGS.contains(&key)
 }
 
 /// Whether a row read from a library belongs in its record backup, past the

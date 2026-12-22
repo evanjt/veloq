@@ -1539,7 +1539,7 @@ mod rederive {
             engine
                 .restore_stored_body(&key, date, &body.to_string(), None)
                 .unwrap();
-            at_version_zero(&mut engine, &key);
+            at_version_zero(&engine, &key);
 
             let pass = rederive_all(&mut engine, 5);
 

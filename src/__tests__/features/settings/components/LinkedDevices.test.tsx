@@ -91,6 +91,13 @@ jest.mock('@/shared/app/permissions/notifications', () =>
   )
 );
 
+const mockShowNotice = jest.fn();
+
+jest.mock('@/shared/ui/Notice', () => ({
+  ...jest.requireActual('@/shared/ui/Notice'),
+  showNotice: (args: unknown) => mockShowNotice(args),
+}));
+
 jest.mock('@/shared/ui/dialog', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/dialog', [
     () => ({
@@ -112,6 +119,7 @@ jest.mock('veloqrs', () =>
           setLinkHelperServer: jest.fn(),
           probeRelay: jest.fn(),
           removeLinkedDevice: jest.fn(),
+          putBackRemoteWrite: jest.fn(),
           disconnectLinkedDevice: jest.fn(),
           disconnectLinkedConnection: jest.fn(),
           renameLinkedDevice: jest.fn(),
@@ -198,6 +206,7 @@ const mockOpenSheet = (route: string, input: unknown) =>
 const listeners = new Map<string, Set<() => void>>();
 
 const mockEngine = {
+  notify: jest.fn(),
   subscribe: (event: string, callback: () => void) => {
     const set = listeners.get(event) ?? new Set<() => void>();
     listeners.set(event, set.add(callback));
@@ -249,19 +258,25 @@ const TABLET = {
 const ASK = { name: 'Chrome on Windows', kind: 'browser', scope: ['read', 'edit', 'import'] };
 
 const NEWEST = {
+  id: '41',
   deviceId: '7',
   method: 'section.rename',
   targetId: 's_a',
   summary: 'Renamed section Climb 1 to Col',
   at: 1_700_000_200,
+  canPutBack: true,
+  putBackAt: undefined,
 };
 
 const OLDER = {
+  id: '40',
   deviceId: '7',
   method: 'section.rename',
   targetId: 's_b',
   summary: 'Renamed section Climb 2 to Ridge',
   at: 1_700_000_100,
+  canPutBack: false,
+  putBackAt: 1_700_000_150,
 };
 
 const held: {
@@ -1269,6 +1284,41 @@ describe('LinkedDevices', () => {
       await act(async () => emit('remoteWrote'));
 
       expect(tree.getByText(NEWEST.summary)).toBeTruthy();
+    });
+
+    /**
+     * Scenario: a linked computer renamed a section and the athlete puts it back from the
+     * change list.
+     * Expected behaviour: only a kept change offers Put back. Pressing it asks the engine by the
+     * change's id, refreshes the screens on the channel the engine names and reads the list
+     * again; a change the engine refuses says why and refreshes nothing.
+     */
+    it('puts a kept change back through the engine and says why a refused one stays', async () => {
+      const tree = await render(<LinkedDeviceScreen id={LAPTOP.id} />);
+      expect(tree.queryByTestId(`linked-device-put-back-${OLDER.id}`)).toBeNull();
+      const reads = mockRemote.linkedDevicesScreen.mock.calls.length;
+
+      mockRemote.putBackRemoteWrite.mockReturnValueOnce({ refused: undefined, moved: 'sections' });
+      await act(async () =>
+        fireEvent.press(tree.getByTestId(`linked-device-put-back-${NEWEST.id}`))
+      );
+      expect(mockRemote.putBackRemoteWrite).toHaveBeenCalledWith(NEWEST.id);
+      expect(mockEngine.notify).toHaveBeenCalledWith('sections');
+      expect(mockRemote.linkedDevicesScreen.mock.calls.length).toBeGreaterThan(reads);
+
+      mockEngine.notify.mockClear();
+      mockRemote.putBackRemoteWrite.mockReturnValueOnce({
+        refused: (jest.requireMock('veloqrs') as { FfiPutBackRefusal: { ChangedSince: number } })
+          .FfiPutBackRefusal.ChangedSince,
+        moved: '',
+      });
+      await act(async () =>
+        fireEvent.press(tree.getByTestId(`linked-device-put-back-${NEWEST.id}`))
+      );
+      expect(mockEngine.notify).not.toHaveBeenCalled();
+      expect(mockShowNotice).toHaveBeenLastCalledWith(
+        expect.objectContaining({ message: 'remoteLink.putBackRefused.changedSince' })
+      );
     });
   });
 });

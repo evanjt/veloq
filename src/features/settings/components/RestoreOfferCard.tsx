@@ -17,6 +17,7 @@ import { inform } from '@/shared/ui/dialog';
 import { markPlatformRecordAnswered } from '../lib/autobackup/autoBackup';
 import { backupEntryLabel } from '../lib/backup/backupEntryLabel';
 import { describeBackupFailure } from '../lib/backup/backupFailure';
+import { offerFirstLaunchRestore } from '../lib/backup/recoveryKeySheet';
 import {
   answerRestorePrompt,
   restoreFoundBackup,
@@ -65,11 +66,18 @@ export function RestoreOfferCard() {
     try {
       setBusy(true);
       let offered = false;
-      const outcome = await restoreFoundBackup(found, t, (offer) => {
-        offered = true;
-        onPackOffer(offer);
-        answerAfterPacks.current = true;
-      });
+      const restored = await offerFirstLaunchRestore(() =>
+        restoreFoundBackup(found, t, (offer) => {
+          offered = true;
+          onPackOffer(offer);
+          answerAfterPacks.current = true;
+        })
+      );
+      if ('startedWithout' in restored) {
+        answerRestorePrompt();
+        return;
+      }
+      const outcome = restored.result;
       if (outcome === 'declined') return;
       // Answered here rather than by the card, which the athlete may have left.
       showRestoreNotice(outcome, t);

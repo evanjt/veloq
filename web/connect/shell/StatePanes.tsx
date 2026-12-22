@@ -111,21 +111,28 @@ export function UnsupportedPane({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/**
+ * Canvas pixels a module is drawn at. The canvas is sized from the code, so a
+ * larger code makes a larger canvas.
+ */
+const MODULE_PX = 5;
+
 function drawCode(canvas: HTMLCanvasElement, text: string) {
   const modules = toQR(text);
   const size = Math.sqrt(modules.length);
   const quiet = 4;
-  const scale = Math.floor(canvas.width / (size + quiet * 2));
+  canvas.width = (size + quiet * 2) * MODULE_PX;
+  canvas.height = canvas.width;
   const context = canvas.getContext('2d') as CanvasRenderingContext2D;
   const palette = getComputedStyle(document.documentElement);
   context.fillStyle = palette.getPropertyValue('--colour-neutral-0').trim();
   context.fillRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = palette.getPropertyValue('--colour-neutral-950').trim();
-  const offset = Math.floor((canvas.width - size * scale) / 2);
+  const offset = quiet * MODULE_PX;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       if (modules[y * size + x])
-        context.fillRect(offset + x * scale, offset + y * scale, scale, scale);
+        context.fillRect(offset + x * MODULE_PX, offset + y * MODULE_PX, MODULE_PX, MODULE_PX);
     }
   }
 }

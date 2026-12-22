@@ -30,6 +30,14 @@
 //       compares the manifest's permissions, components and debuggable and
 //       backup flags with `config/release-surface.json` and exits 1 naming each
 //       line added or gone (`scripts/lib/release-surface.js`)
+//   node scripts/build-record.js ios-surface <ipa|app> [--list FILE]
+//       the same for the entitlements of the app and each extension, the
+//       background modes, URL schemes and purpose strings, against
+//       `config/release-surface-ios.json`; a bundle with get-task-allow set
+//       is named too (`scripts/lib/ios-surface.js`)
+//   node scripts/build-record.js signer <apk> --digest SHA256
+//       exits 1 unless `apksigner` reports the one signing certificate whose
+//       SHA-256 digest is given
 //
 // Writing refuses a build of another identity than APP_VARIANT selects
 // (`scripts/lib/app-identity.js`, which `app.config.js` reads too), since that
@@ -49,6 +57,7 @@ const { artifactIdentity, selectedIdentityProblems } = require('./lib/artifact-i
 const { BuildRecordError, apkFacts, verifyRecord, writeRecord } = require('./lib/build-record.js');
 const { artifactSurface, surfaceProblems } = require('./lib/release-surface.js');
 const ios = require('./lib/build-record-ios.js');
+const iosSurface = require('./lib/ios-surface.js');
 const { sourceIdentity } = require('./lib/build-stamp.js');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -254,10 +263,50 @@ function checkSurface(argv) {
   return problems.length ? 1 : 0;
 }
 
+/** `ios-surface <ipa|app> [--list FILE]` */
+function checkIosSurface(argv) {
+  const [, file, ...rest] = argv;
+  let list = path.join(ROOT, 'config/release-surface-ios.json');
+  for (let i = 0; i < rest.length; i += 2) {
+    if (rest[i] !== '--list' || rest[i + 1] === undefined) {
+      throw new BuildRecordError(`unknown argument ${rest[i]}`);
+    }
+    list = path.resolve(rest[i + 1]);
+  }
+  if (!file)
+    throw new BuildRecordError('usage: build-record.js ios-surface <ipa|app> [--list FILE]');
+  const problems = iosSurface.iosSurfaceProblems(
+    iosSurface.iosArtifactSurface(path.resolve(file)),
+    JSON.parse(fs.readFileSync(list, 'utf8'))
+  );
+  for (const problem of problems) console.error(`build-record: ${path.basename(file)}: ${problem}`);
+  if (!problems.length)
+    console.log(`build-record: ${path.basename(file)} holds the reviewed surface`);
+  return problems.length ? 1 : 0;
+}
+
+/** `signer <apk> --digest SHA256` */
+function checkSigner(argv) {
+  const [, file, flag, digest] = argv;
+  if (!file || flag !== '--digest' || digest === undefined) {
+    throw new BuildRecordError('usage: build-record.js signer <apk> --digest SHA256');
+  }
+  const problems = iosSurface.signerProblems(
+    iosSurface.apkSignerOutput(path.resolve(file)),
+    digest
+  );
+  for (const problem of problems) console.error(`build-record: ${path.basename(file)}: ${problem}`);
+  if (!problems.length)
+    console.log(`build-record: ${path.basename(file)} is signed by the release certificate`);
+  return problems.length ? 1 : 0;
+}
+
 function main(argv = process.argv.slice(2), env = process.env) {
   const command = argv[0];
   if (command === 'identity') return checkIdentity(argv);
   if (command === 'surface') return checkSurface(argv);
+  if (command === 'ios-surface') return checkIosSurface(argv);
+  if (command === 'signer') return checkSigner(argv);
   if (command === 'snapshot') {
     const [, platform, variant = 'release'] = argv;
     const identity = sourceIdentity(ROOT);

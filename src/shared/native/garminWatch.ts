@@ -70,15 +70,18 @@ export function watchState(): WatchState {
 }
 
 /**
- * Start the link to the watch running the data field `appId`, Garmin's id for it. Starts from the
+ * Start the link to the watch running the data field `appId`, Garmin's id for it. Every message also
+ * goes to `companionAppId` when one is given, which the link never listens to. Starts from the
  * foreground only, the one state Android lets a foreground service start from.
  */
-export function startWatchLink(appId: string): WatchLinkStart {
+export function startWatchLink(appId: string, companionAppId?: string): WatchLinkStart {
   const module = veloqWatch();
   if (!module) return UNAVAILABLE;
   try {
     const title = i18n.t('recording.backgroundNotificationTitle', 'Recording activity');
-    const started = module.start(appId, title);
+    const started = companionAppId
+      ? module.start(appId, title, companionAppId)
+      : module.start(appId, title);
     return { state: asState(started?.state), heldLocked: started?.heldLocked === true };
   } catch (e) {
     log.warn('watch link start failed:', e);

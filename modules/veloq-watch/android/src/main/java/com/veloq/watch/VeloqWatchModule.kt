@@ -43,8 +43,8 @@ class VeloqWatchModule : Module() {
     Function("state") { WatchLink.state(context) }
 
     // The service starts only from the foreground, where a lift starts.
-    Function("start") { appId: String, title: String ->
-      val state = WatchLink.start(context, appId)
+    Function("start") { appId: String, title: String, companionAppId: String? ->
+      val state = WatchLink.start(context, appId, companionAppId)
       val held = state != WatchState.UNAVAILABLE && WatchLinkService.start(context, title)
       mapOf("state" to state, "heldLocked" to held)
     }

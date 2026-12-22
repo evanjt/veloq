@@ -63,7 +63,7 @@ function removeBrowser() {
 
 /** The page's theme as the connect shell wires it: the choice, and the palette action that flips it. */
 /** The palette keeps its recent items nowhere, so a test reads and writes none. */
-const NO_RECENTS = { read: () => [], write: () => {}, erase: () => {} };
+const NO_RECENTS = { read: async () => [], write: () => {} };
 
 function ThemeHarness({ onTheme }: { onTheme: (choice: ThemeChoice) => void }) {
   const [theme, choose] = useTheme();

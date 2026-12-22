@@ -3,7 +3,9 @@
  * on this phone opens. A wrong key says so under the field and the sheet stays
  * open with what was typed, so a slip can be corrected. Cancel refuses the
  * restore. "I don't have this key" says where the key may still be, and that a
- * lost key opens nothing, then Cancel refuses the restore the same way.
+ * lost key opens nothing, then Cancel refuses the restore the same way. On the
+ * first-launch restore it also offers Start without it, which refuses the
+ * restore too and deletes nothing.
  */
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -36,7 +38,7 @@ function RecoveryKeySheetContent() {
     const settled = await input.attempt(text);
     setOpening(false);
     if (settled) {
-      resolve();
+      resolve('opened');
       return;
     }
     setWrong(true);
@@ -72,6 +74,21 @@ function RecoveryKeySheetContent() {
             label={t('backup.recoveryKeyLostGuide')}
             icon="open-in-new"
           />
+          {input.startWithout ? (
+            <>
+              <Text
+                testID="recovery-key-start-without-note"
+                style={[styles.intro, { color: secondary }]}
+              >
+                {t('backup.recoveryKeyStartWithoutNote')}
+              </Text>
+              <Button
+                testID="recovery-key-start-without"
+                label={t('backup.recoveryKeyStartWithout')}
+                onPress={() => resolve('startWithout')}
+              />
+            </>
+          ) : null}
           <Button
             testID="recovery-key-lost-back"
             label={t('common.back')}

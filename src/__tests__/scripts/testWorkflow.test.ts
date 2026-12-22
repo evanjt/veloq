@@ -243,7 +243,7 @@ runs:
         path: ~/.npm
         key: npm-\${{ hashFiles('package-lock.json') }}
     - shell: bash
-      run: npm ci
+      run: npm ci --ignore-scripts
     - if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
@@ -258,6 +258,9 @@ const CLEAN: Record<string, string> = {
   '.github/workflows/rust-advisories.yml': ADVISORIES_YML,
   '.github/workflows/npm-advisories.yml': NPM_ADVISORIES_YML,
   '.github/actions/npm-ci/action.yml': NPM_ACTION,
+  '.npmrc': 'min-release-age=7\n',
+  'site/.npmrc': 'min-release-age=7\n',
+  'oauth-proxy/.npmrc': 'min-release-age=7\n',
   '.nvmrc': '24\n',
   'package.json': JSON.stringify({ engines: { node: '^24.3.0' } }),
 };
@@ -461,7 +464,9 @@ ${permissions}    steps:
       JOB('    permissions:\n      id-token: write\n', 'run: cargo publish --no-verify')
     );
     expect(runGuard(fixture(publish)).status).toBe(0);
-    const build = WITH(JOB('    permissions:\n      contents: read\n', 'run: npm ci'));
+    const build = WITH(
+      JOB('    permissions:\n      contents: read\n', 'run: npm ci --ignore-scripts')
+    );
     expect(runGuard(fixture(build)).status).toBe(0);
   });
 });
@@ -539,9 +544,7 @@ ${steps}`;
   });
 
   it('refuses an attestation over fewer files than the release attaches', () => {
-    const output = refused(
-      WITH(JOB(HOLDS, `${ATTEST('release/veloq-connect-*.zip')}${RELEASE}`))
-    );
+    const output = refused(WITH(JOB(HOLDS, `${ATTEST('release/veloq-connect-*.zip')}${RELEASE}`)));
     expect(output).toContain('release/*');
   });
 
@@ -606,5 +609,104 @@ ${header}jobs:
 
   it('does not ask a workflow no tag starts for the setting', () => {
     expect(runGuard(fixture(CLEAN)).status).toBe(0);
+  });
+});
+
+/**
+ * Scenario: the github-pages environment admits only the branch main. A tag run
+ * deploys from the tag ref, which no rule admits, so the publish is refused
+ * after the release is already out.
+ *
+ * Expected behaviour: a tag-started workflow naming that environment fails the
+ * guard, and the same job started from main or by dispatch passes.
+ */
+describe('a workflow a release tag starts does not deploy to github-pages', () => {
+  const PAGES = (on: string): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/site.yml': `name: Site
+on:
+${on}permissions:
+  contents: read
+cache-mode: none
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-main-gates.mjs "\${{ github.sha }}"
+  publish:
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo deployed
+`,
+  });
+  const TAG = `  push:
+    tags:
+      - '[0-9]+.[0-9]+.[0-9]+'
+`;
+
+  it('refuses a tag workflow that names the github-pages environment', () => {
+    const output = refused(PAGES(TAG));
+    expect(output).toContain('.github/workflows/site.yml (job publish)');
+    expect(output).toContain('github-pages');
+  });
+
+  it('passes the same job started from main', () => {
+    expect(runGuard(fixture(PAGES('  push:\n    branches: [main]\n'))).status).toBe(0);
+  });
+
+  it('passes the same job started by dispatch', () => {
+    expect(runGuard(fixture(PAGES('  workflow_dispatch:\n'))).status).toBe(0);
+  });
+});
+
+describe('dependencies install with no script and a release age', () => {
+  const WITH_STEP = (run: string): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/test.yml': TEST_YML.replace(
+      '      - run: npm test\n',
+      `      - run: ${run}\n      - run: npm test\n`
+    ),
+  });
+
+  it('refuses a workflow step that runs npm ci with install scripts on', () => {
+    const output = refused(WITH_STEP('npm ci --prefix site'));
+    expect(output).toContain('--ignore-scripts');
+  });
+
+  it('refuses npm ci in a composite action with install scripts on', () => {
+    const output = refused({
+      ...CLEAN,
+      '.github/actions/npm-ci/action.yml': NPM_ACTION.replace('npm ci --ignore-scripts', 'npm ci'),
+    });
+    expect(output).toContain('--ignore-scripts');
+  });
+
+  it('passes npm ci with --ignore-scripts, in any flag order', () => {
+    expect(runGuard(fixture(WITH_STEP('npm ci --prefix site --ignore-scripts'))).status).toBe(0);
+  });
+
+  it.each(['.npmrc', 'site/.npmrc', 'oauth-proxy/.npmrc'])(
+    'refuses %s with no min-release-age',
+    (file) => {
+      const output = refused({ ...CLEAN, [file]: 'legacy-peer-deps=true\n' });
+      expect(output).toContain(file);
+      expect(output).toContain('min-release-age');
+    }
+  );
+
+  it('refuses a min-release-age under seven days', () => {
+    expect(refused({ ...CLEAN, 'site/.npmrc': 'min-release-age=6\n' })).toContain('site/.npmrc');
+  });
+
+  it('refuses a missing .npmrc', () => {
+    const { 'oauth-proxy/.npmrc': _gone, ...rest } = CLEAN;
+    expect(refused(rest)).toContain('oauth-proxy/.npmrc');
   });
 });

@@ -1,5 +1,6 @@
 import {
   createRemoteLink,
+  DIRECT_GRACE_MS,
   WAKE_OFFER_WAIT_MS,
   WAKE_WINDOW_MS,
   type RelaySocket,
@@ -821,5 +822,64 @@ describe('direct listener', () => {
     answerOpen(true);
     await flush();
     expect(held(multicast)).not.toContain(true);
+  });
+});
+
+describe('relay room after the direct listener', () => {
+  it('opens the listener and no socket on foreground, then a socket once the grace passes unconnected', () => {
+    const { engine, link, toggle, opened, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    expect(engine.directListen).toHaveBeenCalledWith(true);
+    expect(opened).toHaveLength(0);
+    jest.advanceTimersByTime(DIRECT_GRACE_MS - 1);
+    expect(opened).toHaveLength(0);
+    jest.advanceTimersByTime(1);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('never opens a socket when the device connects directly within the grace', () => {
+    const { engine, link, toggle, opened } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    jest.advanceTimersByTime(DIRECT_GRACE_MS / 2);
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(opened).toHaveLength(0);
+  });
+
+  it('still sits in the room of a link nobody connected from when another link connected', () => {
+    const { engine, link, toggle, live } = harness([ROOM_A, ROOM_B]);
+    toggle.direct = true;
+    link.foreground();
+    (engine.connectedClients as jest.Mock).mockReturnValue(up(1));
+    jest.advanceTimersByTime(DIRECT_GRACE_MS);
+    expect(live()).toHaveLength(2);
+  });
+
+  it('opens the room at once when a wake names it, and no other', () => {
+    const { link, toggle, live } = harness([ROOM_A, ROOM_B]);
+    toggle.direct = true;
+    link.foreground();
+    link.wake(ROOM_B);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_B]);
+  });
+
+  it('sits at once in every room when the direct setting is off', () => {
+    const { link, live } = harness([ROOM_A]);
+    link.foreground();
+    expect(live()).toHaveLength(1);
+  });
+
+  it('sits at once in a pairing room, and a removed link never opens after its grace', () => {
+    const { engine, link, toggle, opened, live } = harness([ROOM_A]);
+    toggle.direct = true;
+    link.foreground();
+    link.join(ROOM_B);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_B]);
+    engine.rooms = [];
+    link.refresh();
+    jest.advanceTimersByTime(DIRECT_GRACE_MS * 2);
+    expect(opened).toHaveLength(1);
   });
 });

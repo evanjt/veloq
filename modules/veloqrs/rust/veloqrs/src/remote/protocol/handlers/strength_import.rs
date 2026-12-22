@@ -121,6 +121,7 @@ fn imported_answer(
         summary,
         starts_backfill: false,
         ranks: false,
+        undo: Undo::not_kept(),
     })
 }
 

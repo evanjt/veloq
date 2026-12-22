@@ -144,4 +144,37 @@ class LockCoverTest {
     c.becameActive()
     assertTrue(c.shows)
   }
+
+  @Test
+  fun a_locked_return_gives_way_once_the_lock_screen_is_drawn() {
+    val c = cover()
+    c.enteredBackground()
+    c.becameActive()
+    c.verdict(locked = true)
+    assertTrue(c.shows)
+    c.lockScreen(shown = true)
+    assertFalse(c.shows)
+  }
+
+  @Test
+  fun a_lock_screen_drawn_before_leaving_lets_the_locked_return_through_at_the_verdict() {
+    val c = cover(locked = true)
+    c.lockScreen(shown = true)
+    c.enteredBackground()
+    assertTrue(c.shows)
+    c.becameActive()
+    assertTrue(c.shows)
+    c.verdict(locked = true)
+    assertFalse(c.shows)
+  }
+
+  @Test
+  fun a_lock_screen_gone_keeps_a_locked_cover() {
+    val c = cover(locked = true)
+    c.lockScreen(shown = true)
+    c.lockScreen(shown = false)
+    c.resignedActive()
+    c.becameActive()
+    assertTrue(c.shows)
+  }
 }

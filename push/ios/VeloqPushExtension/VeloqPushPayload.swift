@@ -16,11 +16,14 @@ struct VeloqPushPayload {
   let activityId: String
   let athleteId: String
   let eventType: String
+  /// Whether the push came sealed under this install's push key, which the
+  /// engine is told so that a plain one is refused once a sealed one opened.
+  let sealed: Bool
 
   /// Nil when this push is not one to enrich, which the caller delivers
   /// unchanged. That is a wellness event, a payload with no activity id, or
   /// anything whose shape the extension does not recognise.
-  init?(userInfo: [AnyHashable: Any]) {
+  init?(userInfo: [AnyHashable: Any], sealed: Bool = false) {
     let data = Self.payloadFields(userInfo)
     guard
       let eventType = data["event_type"] as? String,
@@ -37,6 +40,41 @@ struct VeloqPushPayload {
     self.activityId = activityId
     self.athleteId = athleteId
     self.eventType = eventType
+    self.sealed = sealed
+  }
+
+  /// The sealed field as the engine's opener takes it, `{"v":1,"sealed":…}`,
+  /// or nil for a plain push.
+  static func sealedWire(userInfo: [AnyHashable: Any]) -> String? {
+    let data = payloadFields(userInfo)
+    guard let sealed = data["sealed"] as? String else { return nil }
+    let version = (data["v"] as? NSNumber)?.intValue ?? Int(data["v"] as? String ?? "") ?? 0
+    let wire: [String: Any] = ["v": version, "sealed": sealed]
+    guard let json = try? JSONSerialization.data(withJSONObject: wire) else { return nil }
+    return String(data: json, encoding: .utf8)
+  }
+
+  /// `userInfo` with the sealed field replaced by the fields it opened to, in
+  /// the place the sealed one sat, so the entry delivered carries what a tap
+  /// and the tray's replacement read. `opened` is the engine's JSON.
+  static func userInfo(_ userInfo: [AnyHashable: Any], opening opened: String) -> [AnyHashable: Any]? {
+    guard
+      let data = opened.data(using: .utf8),
+      let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return nil }
+    let readable = fields.filter { !($0.value is NSNull) }
+    var written = userInfo
+    if var body = userInfo["body"] as? [String: Any] {
+      body.removeValue(forKey: "sealed")
+      body.removeValue(forKey: "v")
+      body.merge(readable) { _, opened in opened }
+      written["body"] = body
+    } else {
+      written.removeValue(forKey: "sealed")
+      written.removeValue(forKey: "v")
+      for (key, value) in readable { written[key] = value }
+    }
+    return written
   }
 
   /// Whether this push is a link wake the page asked to show: the visible kind.

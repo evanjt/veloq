@@ -25,6 +25,7 @@ fn test_reload_groups_restores_committed_registry() {
     let committed = RouteIdentity {
         first_seen: [("r_8".to_string(), 8)].into_iter().collect(),
         ordinal: 8,
+        ..Default::default()
     };
     write_identity(&engine.db, &committed).unwrap();
 
@@ -335,4 +336,67 @@ fn test_an_absorbing_route_keeps_its_own_name_over_the_absorbed_one() {
     engine.save_groups().unwrap();
     let (_, _, names, _) = catalogue_rows(&engine.db);
     assert_eq!(names, vec![("r_5".into(), "Harbour loop".into())]);
+}
+
+/// Scenario: an unnamed route of eight with no choice absorbs a route of five
+/// whose chosen reference `k` is a member of the merged group.
+/// Expected behaviour: whichever writer saves it, the survivor's reference is
+/// `k` and it is stored as the athlete's choice.
+#[test]
+fn test_both_group_writers_carry_the_chosen_reference_into_an_absorbing_route() {
+    let _serial = crate::test_globals::serial_global_state();
+    let all = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    ];
+    let held: HashMap<_, _> = [matched("r_5", &all)].into_iter().collect();
+    let chosen_row = |conn: &Connection| -> Vec<(String, String, bool)> {
+        let mut stmt = conn
+            .prepare("SELECT id, representative_id, representative_chosen FROM route_groups")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let regrouped = |engine: &mut PersistentEngine| {
+        engine
+            .db
+            .execute(
+                "UPDATE route_groups SET representative_id = 'k', representative_chosen = 1
+                 WHERE id = 'r_10'",
+                [],
+            )
+            .unwrap();
+        let mut prior = engine.groups.clone();
+        prior[1].representative_id = "k".to_string();
+        let chosen = HashSet::from(["r_10".to_string()]);
+        let mut fresh = group("uf", &all);
+        fresh.representative_id = "a".to_string();
+        let (groups, _) = engine.route_identity_remap(prior, vec![fresh], &chosen);
+        groups
+    };
+    let expected = vec![("r_5".to_string(), "k".to_string(), true)];
+
+    let mut foreground = merged_library();
+    foreground.groups = regrouped(&mut foreground);
+    foreground.activity_matches = held.clone();
+    foreground.save_groups().unwrap();
+    assert_eq!(chosen_row(&foreground.db), expected);
+
+    let mut background = merged_library();
+    let merged = regrouped(&mut background);
+    crate::persistence::regroup::save_groups_to_db(
+        &background.db,
+        crate::persistence::engine_install(),
+        &crate::persistence::regroup::GroupWrite {
+            groups: &merged,
+            identity: &background.route_identity,
+            matches: &held,
+        },
+        &background.match_config,
+        background.group_generation,
+        None,
+    )
+    .unwrap();
+    assert_eq!(chosen_row(&background.db), expected);
 }

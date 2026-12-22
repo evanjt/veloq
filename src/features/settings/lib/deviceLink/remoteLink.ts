@@ -2,7 +2,10 @@
  * The phone's side of the link relay.
  *
  * While the app is in front and a browser is linked, the phone waits in that
- * browser's room. A browser's offer goes to the engine, which refuses any
+ * browser's room. With connecting directly on, the listener opens first and a
+ * linked room is joined only once `DIRECT_GRACE_MS` has passed with no device
+ * connected, or at once when a wake push names it. A session longer than that
+ * with the laptop closed still joins every room. A browser's offer goes to the engine, which refuses any
  * browser not linked, and the answer goes back the same way. Nothing else is
  * read or sent here: the data itself flows over the WebRTC channel the engine
  * serves. Leaving the foreground closes every room and ends every connection,
@@ -143,6 +146,13 @@ const LAST_RETRY_MS = 60_000;
 const POLL_MS = 2_000;
 
 /**
+ * How long a linked room waits for a device to connect to the listener before
+ * the phone sits in it. The command line waits twenty seconds in a room, so
+ * the phone is there with ten of them left.
+ */
+export const DIRECT_GRACE_MS = 10_000;
+
+/**
  * How long after a push reached the app a wake out of front may serve. The
  * system gives the push twenty seconds; the rest is the margin to say
  * farewell and let the task end inside them.
@@ -157,6 +167,8 @@ interface Seat {
   retry: ReturnType<typeof setTimeout> | null;
   delay: number;
   watcher: HeartbeatWatcher | null;
+  /** Waits for a direct connection before the room is joined; null once over or never needed. */
+  grace: ReturnType<typeof setTimeout> | null;
 }
 
 /** One room served out of front for one wake's window. */
@@ -363,6 +375,8 @@ export function createRemoteLink({
 
   const unseat = (seat: Seat) => {
     if (seat.retry) clearTimeout(seat.retry);
+    if (seat.grace) clearTimeout(seat.grace);
+    seat.grace = null;
     const socket = seat.socket;
     seat.socket = null;
     seat.retry = null;
@@ -455,7 +469,25 @@ export function createRemoteLink({
       );
     });
 
+  // A connection made while no room is open can only be a direct one. Linked
+  // devices are not told apart, so the room is skipped only when the connected
+  // devices cover every link.
+  const waitForDirect = (room: string, seat: Seat) => {
+    seat.grace = setTimeout(() => {
+      seat.grace = null;
+      if (!inFront || seats.get(room) !== seat) return;
+      let covered = false;
+      try {
+        covered = engine.connectedClients().length >= engine.linkedRooms().length;
+      } catch {
+        covered = false;
+      }
+      if (!covered) sit(room, seat);
+    }, DIRECT_GRACE_MS);
+  };
+
   const reconcile = () => {
+    syncDirect();
     const wanted = new Set(inFront ? [...engine.linkedRooms(), ...pairing] : []);
     for (const [room, seat] of seats) {
       if (wanted.has(room)) continue;
@@ -464,13 +496,19 @@ export function createRemoteLink({
     }
     for (const room of wanted) {
       if (seats.has(room)) continue;
-      const seat: Seat = { socket: null, retry: null, delay: FIRST_RETRY_MS, watcher: null };
+      const seat: Seat = {
+        socket: null,
+        retry: null,
+        delay: FIRST_RETRY_MS,
+        watcher: null,
+        grace: null,
+      };
       seats.set(room, seat);
-      sit(room, seat);
+      if (listening && !pairing.has(room)) waitForDirect(room, seat);
+      else sit(room, seat);
     }
     // The count is polled while a room is open, and also while a connection is
     // still counted after its room closed, so the screen is released once it ends.
-    syncDirect();
     if (inFront && (seats.size > 0 || state.connected > 0 || state.transferUnderWay || listening)) {
       if (poll === null) poll = setInterval(tick, POLL_MS);
     } else {

@@ -1157,15 +1157,22 @@ impl VeloqEngine {
             .ok_or(VeloqError::NotInitialized)?;
         let written = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
-                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+                let bytes =
+                    std::fs::read(&path).map_err(|e| VeloqError::database(e.to_string()))?;
+                // Only the object's own bytes are `ParseError`: a caller owes
+                // the object on any other failure.
+                let tables = crate::persistence::seal::wellness::read_wellness(&bytes, &seal.dek)
+                    .map_err(|e| VeloqError::ParseError { msg: e.to_string() })?;
+                let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)
+                    .map_err(VeloqError::database)?;
                 if crate::persistence::engine_install() != install {
-                    return Err(LIBRARY_MOVED.to_string());
+                    return Err(VeloqError::database(LIBRARY_MOVED));
                 }
-                let written =
-                    crate::persistence::seal::wellness::restore_wellness(&conn, &bytes, &seal.dek)?;
-                crate::persistence::seal::wellness::resolve_restored(&conn)?;
-                Ok::<u32, String>(written)
+                let written = crate::persistence::seal::wellness::place_wellness(&conn, &tables)
+                    .map_err(VeloqError::database)?;
+                crate::persistence::seal::wellness::resolve_restored(&conn)
+                    .map_err(VeloqError::database)?;
+                Ok::<u32, VeloqError>(written)
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;
@@ -1187,8 +1194,12 @@ impl VeloqEngine {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
         let payload = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
-                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                let bytes =
+                    std::fs::read(&path).map_err(|e| VeloqError::database(e.to_string()))?;
+                // Only the object's own bytes are `ParseError`: a caller owes
+                // the object on any other failure.
                 crate::persistence::seal::activity::read_activity(&bytes, &seal.dek)
+                    .map_err(|msg| VeloqError::ParseError { msg })
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;

@@ -108,4 +108,37 @@ final class TrayReplacementTests: XCTestCase {
     XCTAssertEqual(body?["event_type"] as? String, "ACTIVITY_UPLOADED")
     XCTAssertNil(VeloqPushPayload.activityId(userInfo: stripped))
   }
+
+  func testAnEntryTheExtensionOpenedIsFoundByItsActivity() {
+    let sealed: [AnyHashable: Any] = ["body": ["v": 1, "sealed": "c2VhbGVk"] as [String: Any]]
+    let opened = VeloqPushPayload.userInfo(
+      sealed,
+      opening:
+        #"{"event_type":"ACTIVITY_UPLOADED","athlete_id":"i42","activity_id":"a-7","sent_at":"2026-12-22T10:00:00.000Z"}"#
+    )
+    XCTAssertNotNil(opened)
+    guard let opened else { return }
+    XCTAssertNil(VeloqPushPayload.sealedWire(userInfo: opened))
+    XCTAssertEqual(VeloqPushPayload(userInfo: opened, sealed: true)?.activityId, "a-7")
+    let entries = [
+      DeliveredEntry(identifier: "opened", userInfo: opened),
+      DeliveredEntry(identifier: "still-sealed", userInfo: sealed),
+    ]
+    XCTAssertEqual(TrayReplacement.identifiers(naming: "a-7", among: entries), ["opened"])
+  }
+
+  func testTheSealedWireIsWhatTheEngineOpens() {
+    let wire = VeloqPushPayload.sealedWire(
+      userInfo: ["body": ["v": 1, "sealed": "c2VhbGVk"] as [String: Any]])
+    let fields = wire.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+      as? [String: Any]
+    XCTAssertEqual(fields?["v"] as? Int, 1)
+    XCTAssertEqual(fields?["sealed"] as? String, "c2VhbGVk")
+    XCTAssertNil(VeloqPushPayload.sealedWire(userInfo: ["body": ["event_type": "ACTIVITY_UPLOADED"]]))
+  }
+
+  func testAnUnreadableOpeningWritesNothing() {
+    XCTAssertNil(VeloqPushPayload.userInfo(["body": ["sealed": "x"]], opening: "not json"))
+  }
 }
+

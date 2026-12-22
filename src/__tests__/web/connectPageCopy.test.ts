@@ -89,19 +89,14 @@ async function settle(condition: () => boolean) {
   }
 }
 
-/** The palette's recent items in memory: `held` is null once the key is gone. */
-function memoryRecents(initial: Recent[]) {
-  let held: Recent[] | null = initial;
-  const store = {
-    read: (): Recent[] => held ?? [],
-    write: (list: readonly Recent[]) => {
-      held = [...list];
-    },
-    erase: () => {
-      held = null;
-    },
+/** A browser's plain storage, where an earlier build left the recent items readable. */
+function plainStorage(initial: Record<string, string>) {
+  const items = new Map(Object.entries(initial));
+  return {
+    athlete: { forget: () => items.delete('veloq-connect-recent') },
+    has: (key: string) => items.has(key),
+    text: () => JSON.stringify([...items]),
   };
-  return { store, held: () => held };
 }
 
 const RECENT: Recent = {
@@ -118,7 +113,7 @@ function standInSession(
     renewedAt?: number;
     now?: number;
     onDrop?: (key: string) => unknown;
-    recents?: ReturnType<typeof memoryRecents>['store'];
+    athlete?: Environment['athlete'];
     certificateExpires?: number;
     kept?: Map<string, unknown>;
     tabs?: Environment['tabs'];
@@ -186,7 +181,7 @@ function standInSession(
       },
     },
     copy: store,
-    ...(options.recents ? { recents: options.recents } : {}),
+    ...(options.athlete ? { athlete: options.athlete } : {}),
     builds: async () => [],
     navigate: () => {},
     reload: async () => true,
@@ -713,21 +708,32 @@ describe('two tabs of one browser', () => {
 });
 
 describe('the palette recent items go with the copy', () => {
-  async function linkedWithRecents() {
+  async function linkedWithRecents(plain: Record<string, string> = {}) {
     const held = memoryStore();
     await (
       await openCopy(held.store, SECRET, () => 1_000)
     ).write('feed.page', FEED_ASK, FEED_ANSWER);
-    const recents = memoryRecents([RECENT]);
-    const stand = standInSession(held.store, { recents: recents.store });
+    const storage = plainStorage(plain);
+    const stand = standInSession(held.store, { athlete: storage.athlete });
     await stand.session.start();
-    return { ...held, ...stand, recents };
+    return { ...held, ...stand, storage };
   }
 
-  it('keeps the recent items while the copy is on', async () => {
-    const { session, recents } = await linkedWithRecents();
+  async function sealedRecents(held: ReturnType<typeof memoryStore>, secret = SECRET) {
+    return (await openCopy(held.store, secret, () => 1)).recents();
+  }
+
+  it('seals the recent items in the copy, readable only under the pairing secret', async () => {
+    const { session, storage, store, records } = await linkedWithRecents();
     session.recents.write([RECENT]);
-    expect(recents.held()).toEqual([RECENT]);
+    await settle(() => records.size > 1);
+    expect(await session.recents.read()).toEqual([RECENT]);
+    expect(await sealedRecents({ store } as ReturnType<typeof memoryStore>)).toEqual([RECENT]);
+    expect(await sealedRecents({ store } as ReturnType<typeof memoryStore>, OTHER_SECRET)).toEqual(
+      []
+    );
+    expect(storage.text()).not.toContain('Home to school');
+    for (const record of records.values()) expect(recordText(record)).not.toContain('Home to school');
   });
 
   it.each([
@@ -738,38 +744,37 @@ describe('the palette recent items go with the copy', () => {
     ],
     ['a lapsed link', (session: Session) => session.dispatch({ type: 'lapsed' })],
     ['the keep-a-copy switch turned off', (session: Session) => void session.setKeepsCopy(false)],
-  ])('%s erases the recent items with the copy', async (_name, end) => {
-    const { session, recents, records } = await linkedWithRecents();
-    end(session);
-    await settle(() => records.size === 0 && recents.held() === null);
-    expect(recents.held()).toBeNull();
-  });
-
-  it('an expired certificate at start erases the recent items', async () => {
-    const recents = memoryRecents([RECENT]);
-    const stand = standInSession(memoryStore().store, {
-      recents: recents.store,
-      certificateExpires: 1_000,
-      now: 2_000_000,
-    });
-    await stand.session.start();
-    expect(recents.held()).toBeNull();
+  ])('%s erases the sealed recent items with the copy', async (_name, end) => {
+    const held = await linkedWithRecents();
+    held.session.recents.write([RECENT]);
+    await settle(() => held.records.size > 1);
+    end(held.session);
+    await settle(() => held.records.size === 0);
+    expect(held.records.size).toBe(0);
+    expect(await held.session.recents.read()).toEqual([]);
   });
 
   it('writes no recent item while the copy is off', async () => {
-    const { session, recents } = await linkedWithRecents();
+    const { session, records } = await linkedWithRecents();
     await session.setKeepsCopy(false);
     session.recents.write([RECENT]);
-    expect(recents.held()).toBeNull();
+    expect(await session.recents.read()).toEqual([]);
+    expect(records.size).toBe(0);
   });
 
-  it('drops the recent items left behind when a page starts with the copy off', async () => {
-    const held = memoryStore();
-    const recents = memoryRecents([RECENT]);
-    const stand = standInSession(held.store, { recents: recents.store });
+  it('drops the plain key an earlier build left, at the next start', async () => {
+    const { storage } = await linkedWithRecents({
+      'veloq-connect-recent': JSON.stringify([RECENT]),
+    });
+    expect(storage.has('veloq-connect-recent')).toBe(false);
+  });
+
+  it('drops the plain key left behind when a page starts with the copy off', async () => {
+    const storage = plainStorage({ 'veloq-connect-recent': JSON.stringify([RECENT]) });
+    const stand = standInSession(memoryStore().store, { athlete: storage.athlete });
     stand.kept.set('keepCopy', false);
     await stand.session.start();
-    expect(recents.held()).toBeNull();
+    expect(storage.has('veloq-connect-recent')).toBe(false);
   });
 });
 

@@ -20,6 +20,7 @@ import {
   score,
   showAllRoute,
   type Kind,
+  type Recent,
 } from '../palette';
 import { usePageActions } from '../paletteActions';
 import { NAV } from '../pages';
@@ -102,11 +103,23 @@ function OpenPalette(props: PaletteProps) {
   const [needle, setNeedle] = useState('');
   const [at, setAt] = useState(0);
   const confirmed = useRef(false);
-  const [recent, setRecent] = useState(() => props.recents.read());
+  const [recent, setRecent] = useState<Recent[]>([]);
   const [openedAt] = useState(() => Math.floor(Date.now() / 1000));
   const listId = useId();
   const query = text.trim();
   const pageActions = usePageActions();
+
+  useEffect(() => {
+    let live = true;
+    void props.recents.read().then((held) => {
+      if (live) setRecent(held);
+    });
+    return () => {
+      live = false;
+    };
+    // The items are read once, when the palette opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (query === needle) return undefined;

@@ -2611,6 +2611,9 @@ pub(super) struct Written {
     /// Whether the write added a section the catalogue's ranking has not
     /// scored, as a cut by hand does.
     pub(super) ranks: bool,
+    /// What the write replaced, for the phone to put back, or why it cannot.
+    /// Every write decides: there is no default.
+    pub(super) undo: crate::persistence::link::undo::Undo,
 }
 
 /// The answer to a write, and the announcement it owes. The announcement is

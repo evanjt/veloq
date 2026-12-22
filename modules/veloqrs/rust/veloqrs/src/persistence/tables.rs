@@ -590,8 +590,9 @@ static TABLES: &[Table] = &[
         "remote_writes",
         Identity,
         "what each linked browser changed, the last 200 writes and up to 500 deletes, imports and \
-         exports for 90 days; removing the browser copies it to the removed list, a sign-out \
-         takes it and a backup never carries it",
+         exports for 90 days, with what each kept write replaced so the phone can put it back; \
+         removing the browser copies it to the removed list, a sign-out takes it and a backup \
+         never carries it",
     ).feeds_none(),
     t(
         "removed_links",
@@ -602,7 +603,8 @@ static TABLES: &[Table] = &[
     t(
         "removed_link_writes",
         Identity,
-        "what each removed computer had changed, copied from its write log when it was removed; \
+        "what each removed computer had changed, with what each kept write replaced, copied from \
+         its write log when it was removed; \
          it goes with its removed entry, a sign-out takes it and a backup never carries it",
     ).feeds_none(),
     t(

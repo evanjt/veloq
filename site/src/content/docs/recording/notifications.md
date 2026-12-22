@@ -36,4 +36,4 @@ These need only the phone's own permission, and no server is involved:
 
 ## What is sent to make one
 
-For an activity notification, the phone's push token and your athlete id are stored on our server for a limited time, and the push carries the event type and the ids, never the sentence. The sentence is built on the phone from your own library. [Notifications and what they send](../advanced/notification-payloads/) is the full account.
+For an activity notification, the phone's push token, your athlete id and a key the phone made are stored on our server for a limited time, and the push carries the event type and the ids sealed under that key, never the sentence. The companies that deliver it see that one was sent, not who it is for or which activity. The sentence is built on the phone from your own library. [Notifications and what they send](../advanced/notification-payloads/) is the full account.

@@ -5,7 +5,8 @@ import type { Session, Snapshot } from '../../../web/connect/session';
 import type { SyncView } from '../../../web/connect/sync';
 import { ReadError, type QueryClient } from '../../../web/connect/query';
 import { PhoneInFront, QueryProvider, useWrite } from '../../../web/connect/useRead';
-import { ReadNotice } from '../../../web/connect/shell/StatePanes';
+import { PairPane, ReadNotice } from '../../../web/connect/shell/StatePanes';
+import { toQR } from '../../../web/connect/qr';
 import { fakePhone } from '../__shared__/connectPhone';
 import { renderConnect } from '../__shared__/connectMantine';
 import { useBatch, type Batch, type Write } from '../../../web/connect/useBatch';
@@ -400,6 +401,60 @@ describe('connectHeldCopy', () => {
         'connectPage.sync.needsPhone'
       );
     });
+  });
+});
+
+describe('the pairing code on its canvas', () => {
+  type Rect = { x: number; y: number; w: number; h: number };
+  let filled: Rect[] = [];
+  let getContext: jest.SpyInstance;
+
+  beforeEach(() => {
+    filled = [];
+    getContext = jest
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(
+        () =>
+          ({
+            fillStyle: '',
+            fillRect: (x: number, y: number, w: number, h: number) => filled.push({ x, y, w, h }),
+          }) as never
+      );
+  });
+  afterEach(() => getContext.mockRestore());
+
+  const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const invitationOf = (bytes: number) =>
+    Array.from({ length: bytes }, (_, i) => ALPHABET[(i * 7919 + 13) % ALPHABET.length]).join('');
+
+  function drawPairing(bytes: number) {
+    const text = invitationOf(bytes);
+    renderConnect(<PairPane state={{ name: 'unpaired' }} code={text} view="scan" />);
+    const canvas = document.getElementById('code') as HTMLCanvasElement;
+    const modules = Math.sqrt(toQR(text).length);
+    const rects = filled.filter((rect) => rect.w < canvas.width);
+    return { canvas, modules, rects };
+  }
+
+  it('draws a 505 byte invitation at 5 pixels a module, inside the canvas', () => {
+    const { canvas, modules, rects } = drawPairing(505);
+    expect(rects.length).toBeGreaterThan(0);
+    for (const rect of rects) {
+      expect(rect.w).toBeGreaterThanOrEqual(5);
+      expect(rect.h).toBeGreaterThanOrEqual(5);
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.w).toBeLessThanOrEqual(canvas.width);
+      expect(rect.y + rect.h).toBeLessThanOrEqual(canvas.height);
+    }
+    expect(canvas.width).toBeGreaterThanOrEqual((modules + 8) * 5);
+    expect(canvas.height).toBe(canvas.width);
+  });
+
+  it('keeps a 281 byte invitation within the 360 pixel canvas', () => {
+    const { canvas, rects } = drawPairing(281);
+    expect(canvas.width).toBeLessThanOrEqual(360);
+    expect(rects.length).toBeGreaterThan(0);
+    for (const rect of rects) expect(rect.w).toBeGreaterThanOrEqual(5);
   });
 });
 

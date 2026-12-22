@@ -21,6 +21,8 @@ char *veloq_push_payload_reason(const char *top_level_keys, const char *body_key
 char *veloq_push_activity(const char *activity_id, const char *athlete_id, const char *event_type);
 char *veloq_push_widget_snapshot(void);
 char *veloq_push_wake_name(const char *wake_id);
+char *veloq_push_open_sealed(const char *key_hex, const char *data_json);
+bool veloq_push_admit(bool sealed);
 void veloq_push_string_free(char *text);
 
 #endif

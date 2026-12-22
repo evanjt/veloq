@@ -10,6 +10,7 @@ import type { TFunction } from 'i18next';
 import { formatDateTime, formatFileSize } from '@/shared/format/format';
 
 import type { BackupEntry } from '../autobackup/backends';
+import { backupExtension } from './backupFileKind';
 
 interface BackupEntryParts {
   /** The date and time the backup was made, or that it was not recorded. */
@@ -32,4 +33,14 @@ export function backupEntryParts(entry: BackupEntry, t: TFunction): BackupEntryP
 export function backupEntryLabel(entry: BackupEntry, t: TFunction): string {
   const { when, details } = backupEntryParts(entry, t);
   return details ? `${when} · ${details}` : when;
+}
+
+/**
+ * Whether an entry is a whole-database snapshot an older build wrote that is not
+ * shown to be this library's: no athlete id. The clean-up after a sign-in deletes
+ * only snapshots that name the signed-in athlete, so this one stays, and the
+ * athlete is offered its deletion.
+ */
+export function isUnattributedSnapshot(entry: BackupEntry): boolean {
+  return backupExtension(entry.id) === '.veloqdb' && !entry.athleteId;
 }

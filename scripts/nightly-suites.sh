@@ -1,8 +1,9 @@
 #!/bin/sh
 # The suites no landing runs, once a day: the Rust vault tests (the 256-seed and every-version
 # upgrade cases among them), the Jest vault project, and the app and dom projects in full in the
-# second CI timezone, and a smoke of the release build on an emulator. The daily run calls this
-# script after its own lanes. It runs niced below the landing gate and takes no landing's lock.
+# second CI timezone, a smoke of the release build on an emulator, and the check of what Delete
+# library leaves on it. The daily run calls this script after its own lanes. It runs niced below
+# the landing gate and takes no landing's lock.
 #
 # Usage: scripts/nightly-suites.sh
 # VELOQ_LAND_SUMMARY: a file the failed lanes' blocks and every lane's time are written to. It is
@@ -59,8 +60,12 @@ lane release-smoke 'scripts/nightly-release-smoke.sh'
 # The hosts a fresh release build asks for, against the list the privacy page rests on.
 lane egress 'scripts/nightly-egress.sh'
 
+# What the debug build still holds on that emulator after Delete library, judged against
+# scripts/wipe-leftover-allowlist.json. It runs after the smoke, on the same image.
+lane wipe-leftovers 'scripts/nightly-wipe-leftovers.sh'
+
 lanes="rust-vault jest-vault"
-lanes="$lanes jest-zone release-smoke egress"
+lanes="$lanes jest-zone release-smoke egress wipe-leftovers"
 
 summary=$logs/summary
 : >"$summary"

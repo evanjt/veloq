@@ -3,10 +3,6 @@ name: Deploy Website
 on:
   push:
     branches: [main]
-    # A release tag moves each versioned page's address to that release, so it
-    # redeploys main. GitHub does not read the paths below for a tag.
-    tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
     # Every input of the build and the check: the site's docs, pages and
     # build, the connect bundle's app source, locales, map assets and fonts
     # from outside web/connect, and the shared helpers the scripts import. The
@@ -26,17 +22,16 @@ on:
       - "modules/veloqrs/src/**"
       - "modules/veloqrs/assets/basemap/**"
       - "assets/fonts/**"
-  # A Connect fix between app releases is a manual run naming a commit on main whose gates passed.
+  # A release tag moves each versioned page's address to that release. release.yml starts this
+  # workflow from main once the release is published: the github-pages environment admits only
+  # main, so a run started by the tag would be refused. A Connect fix between app releases is a
+  # manual run naming a commit on main whose gates passed.
   workflow_dispatch:
     inputs:
       connect_commit:
         description: "Commit to build the connect page from, instead of the newest release tag"
         required: false
         type: string
-
-# A tag run restores caches saved from main, and those entries are not verified, so a tag run
-# takes and saves none.
-cache-mode: none
 
 permissions:
   contents: read
@@ -48,8 +43,8 @@ concurrency:
 jobs:
   # The page is a released artefact: the host supplies its code on each visit. It is built from
   # the newest release tag that holds it, or from a commit a manual run names, or from main while
-  # no tag holds it. The commit's gates are read in a job of their own, since a tag starts this
-  # workflow at the moment of the release and the gates can take over an hour to finish. A red
+  # no tag holds it. The commit's gates are read in a job of their own, since a release starts this
+  # workflow the moment it is published and the gates can take over an hour to finish. A red
   # gate keeps the page the last deploy served and still deploys the docs.
   connect-source:
     runs-on: ubuntu-24.04
@@ -67,7 +62,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+          ref: ${{ github.ref }}
 
       - name: Pick the commit to build the page from
         id: pick
@@ -152,20 +147,19 @@ jobs:
     timeout-minutes: 20
     steps:
       # Older docs named in site/versions.mjs are built from their commits, and the release
-      # tags say which version of a versioned page is current. A tag push builds main: the tag
-      # changes which version is served, not the tree.
+      # tags say which version of a versioned page is current.
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+          ref: ${{ github.ref }}
 
       - name: Install dependencies
         uses: ./.github/actions/npm-ci
 
       # The docs are built by their own package, with its own lockfile.
       - name: Install the site's dependencies
-        run: npm ci --prefix site
+        run: npm ci --ignore-scripts --prefix site
 
       # site/dist/ holds the docs at /docs/ and the pages in site/static/ at their own addresses.
       - name: Build the docs and pages
@@ -210,7 +204,7 @@ jobs:
       - name: Checkout the join script only
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+          ref: ${{ github.ref }}
           sparse-checkout: |
             scripts/join-site.mjs
             scripts/lib/sitePublish.mjs

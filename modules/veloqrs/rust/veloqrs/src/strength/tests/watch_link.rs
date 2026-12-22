@@ -93,7 +93,9 @@ fn run(session: &mut StrengthSession, events: &[WatchEvent]) -> (u32, Vec<Applie
     (last, outcomes)
 }
 
-fn done(session: &StrengthSession) -> Vec<(u32, Option<u32>, Option<f64>, Option<i64>)> {
+type DoneSet = (u32, Option<u32>, Option<f64>, Option<i64>);
+
+fn done(session: &StrengthSession) -> Vec<DoneSet> {
     session.exercises[0]
         .sets
         .iter()

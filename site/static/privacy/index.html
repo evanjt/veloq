@@ -490,7 +490,7 @@
         <p data-i18n="thirdParty.cloudflare.desc">One Cloudflare worker at auth.veloq.fit serves sign-in, push notifications and the linked browser. What it stores and keeps is listed below.</p>
         <ul>
           <li data-i18n="thirdParty.cloudflare.item1">Temporarily stores OAuth state parameters (5-minute TTL)</li>
-          <li data-i18n="thirdParty.cloudflare.item2">If you opt in to push notifications: stores your athlete ID and an Expo push token (30-day TTL)</li>
+          <li data-i18n="thirdParty.cloudflare.item2">If you opt in to push notifications: stores your athlete ID, an Expo push token and a random key your phone made to seal its activity pushes (30-day TTL)</li>
           <li data-i18n="thirdParty.cloudflare.item3">Stores your IP address as a rate-limit counter for 60 seconds</li>
           <li data-i18n="thirdParty.cloudflare.item4">Records each webhook event handled (athlete ID, event type, activity ID, event time) for 5 minutes, so a re-delivered event is not pushed twice</li>
           <li data-i18n="thirdParty.cloudflare.item7">For each new-activity push it sends, keeps your athlete ID and push token with the delivery receipt until that receipt is read, 3 hours at most</li>
@@ -519,7 +519,7 @@
         <h3 data-i18n="thirdParty.expo.title">Expo Push Service (notifications only)</h3>
         <ul>
           <li data-i18n="thirdParty.expo.item1">Routes push notifications from our server to Apple (APNs) or Google (FCM) on your behalf</li>
-          <li data-i18n="thirdParty.expo.item2">For new activities, sees only the push token and a minimal payload (event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete)</li>
+          <li data-i18n="thirdParty.expo.item2">For new activities, sees the push token and a sealed message, with its time and size. The event type, activity ID and athlete ID inside it are encrypted under a key only your phone and our server hold. A version of the app that sent no key gets them unsealed</li>
           <li data-i18n="thirdParty.expo.item3">Does not see notification content, all insight text is generated on your device</li>
           <li data-i18n="thirdParty.expo.item4">For a wake from a linked browser, sees your phone's push token, an opaque link id and whether the wake is quiet or visible. On iPhone, a visible wake also carries the fixed words "Veloq" and "A linked browser is asking to connect"</li>
         </ul>
@@ -530,7 +530,7 @@
 
         <h3 data-i18n="pushNotifications.whatStored.title">What is stored when you opt in</h3>
         <ul>
-          <li data-i18n="pushNotifications.whatStored.item1">Your athlete ID and an Expo push token are stored on auth.veloq.fit (Cloudflare KV) with automatic 30-day expiry</li>
+          <li data-i18n="pushNotifications.whatStored.item1">Your athlete ID, an Expo push token and the key your phone made to seal its activity pushes are stored on auth.veloq.fit (Cloudflare KV) with automatic 30-day expiry</li>
           <li data-i18n="pushNotifications.whatStored.item2">Beyond the records listed under Cloudflare Workers and Linked browser, nothing else about you is kept on our server: no activity data, GPS or fitness metrics</li>
           <li data-i18n="pushNotifications.whatStored.item3">When you open the app, our server renews the record once 15 days have passed since it was last written. If it is not renewed, it expires</li>
         </ul>
@@ -538,7 +538,7 @@
         <h3 data-i18n="pushNotifications.howItWorks.title">How notifications work</h3>
         <ul>
           <li data-i18n="pushNotifications.howItWorks.item1">When intervals.icu detects a new activity, it sends a webhook event to auth.veloq.fit</li>
-          <li data-i18n="pushNotifications.howItWorks.item2">Our server relays a minimal push message (containing only the event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete) through the Expo Push Service</li>
+          <li data-i18n="pushNotifications.howItWorks.item2">Our server seals a minimal push message (the event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete) under your phone's key and relays it through the Expo Push Service. Expo, Apple and Google see that a message was sent, not who it is for or which activity. Our server holds the key, so this hides the IDs from them and not from it</li>
           <li data-i18n="pushNotifications.howItWorks.item3">Expo routes the message through Apple (APNs) or Google (FCM) to reach your device</li>
           <li data-i18n="pushNotifications.howItWorks.item4">Your device generates the notification content (PR details, insights) entirely on-device, neither our server, Expo, Apple, nor Google see this content</li>
         </ul>
@@ -732,7 +732,7 @@
           "thirdParty.cloudflare.title": "Cloudflare Workers",
           "thirdParty.cloudflare.desc": "One Cloudflare worker at auth.veloq.fit serves sign-in, push notifications and the linked browser. What it stores and keeps is listed below.",
           "thirdParty.cloudflare.item1": "Temporarily stores OAuth state parameters (5-minute TTL)",
-          "thirdParty.cloudflare.item2": "If you opt in to push notifications: stores your athlete ID and an Expo push token (30-day TTL)",
+          "thirdParty.cloudflare.item2": "If you opt in to push notifications: stores your athlete ID, an Expo push token and a random key your phone made to seal its activity pushes (30-day TTL)",
           "thirdParty.cloudflare.item3": "Stores your IP address as a rate-limit counter for 60 seconds",
           "thirdParty.cloudflare.item4": "Records each webhook event handled (athlete ID, event type, activity ID, event time) for 5 minutes, so a re-delivered event is not pushed twice",
           "thirdParty.cloudflare.item7": "For each new-activity push it sends, keeps your athlete ID and push token with the delivery receipt until that receipt is read, 3 hours at most",
@@ -752,18 +752,18 @@
           "thirdParty.google.item3": "Each backup is uploaded to that folder (www.googleapis.com) and read back to check it. Removing Google Drive or deleting your data signs Veloq out of Google, and the backups stay in your Drive until you delete them there",
           "thirdParty.expo.title": "Expo Push Service (notifications only)",
           "thirdParty.expo.item1": "Routes push notifications from our server to Apple (APNs) or Google (FCM) on your behalf",
-          "thirdParty.expo.item2": "For new activities, sees only the push token and a minimal payload (event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete)",
+          "thirdParty.expo.item2": "For new activities, sees the push token and a sealed message, with its time and size. The event type, activity ID and athlete ID inside it are encrypted under a key only your phone and our server hold. A version of the app that sent no key gets them unsealed",
           "thirdParty.expo.item3": "Does not see notification content, all insight text is generated on your device",
           "thirdParty.expo.item4": "For a wake from a linked browser, sees your phone's push token, an opaque link id and whether the wake is quiet or visible. On iPhone, a visible wake also carries the fixed words \"Veloq\" and \"A linked browser is asking to connect\"",
           "pushNotifications.title": "Push Notifications (Optional)",
           "pushNotifications.intro": "Push notifications are strictly opt-in and disabled by default. They are sent only to people signed in to intervals.icu with OAuth. With a Garmin key, Veloq can announce a new activity from the phone itself, with no push token and no server.",
           "pushNotifications.whatStored.title": "What is stored when you opt in",
-          "pushNotifications.whatStored.item1": "Your athlete ID and an Expo push token are stored on auth.veloq.fit (Cloudflare KV) with automatic 30-day expiry",
+          "pushNotifications.whatStored.item1": "Your athlete ID, an Expo push token and the key your phone made to seal its activity pushes are stored on auth.veloq.fit (Cloudflare KV) with automatic 30-day expiry",
           "pushNotifications.whatStored.item2": "Beyond the records listed under Cloudflare Workers and Linked browser, nothing else about you is kept on our server: no activity data, GPS or fitness metrics",
           "pushNotifications.whatStored.item3": "When you open the app, our server renews the record once 15 days have passed since it was last written. If it is not renewed, it expires",
           "pushNotifications.howItWorks.title": "How notifications work",
           "pushNotifications.howItWorks.item1": "When intervals.icu detects a new activity, it sends a webhook event to auth.veloq.fit",
-          "pushNotifications.howItWorks.item2": "Our server relays a minimal push message (containing only the event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete) through the Expo Push Service",
+          "pushNotifications.howItWorks.item2": "Our server seals a minimal push message (the event type, activity ID and your intervals.icu athlete ID, which the app uses to check the push is for the signed-in athlete) under your phone's key and relays it through the Expo Push Service. Expo, Apple and Google see that a message was sent, not who it is for or which activity. Our server holds the key, so this hides the IDs from them and not from it",
           "pushNotifications.howItWorks.item3": "Expo routes the message through Apple (APNs) or Google (FCM) to reach your device",
           "pushNotifications.howItWorks.item4": "Your device generates the notification content (PR details, insights) entirely on-device, neither our server, Expo, Apple, nor Google see this content",
           "pushNotifications.disable.title": "Disabling notifications",
@@ -889,7 +889,7 @@
           "thirdParty.cloudflare.title": "Cloudflare Workers",
           "thirdParty.cloudflare.desc": "Un único worker de Cloudflare en auth.veloq.fit atiende el inicio de sesión, las notificaciones push y el navegador vinculado. Lo que almacena y conserva se indica a continuación.",
           "thirdParty.cloudflare.item1": "Almacena temporalmente parámetros de estado OAuth (TTL de 5 minutos)",
-          "thirdParty.cloudflare.item2": "Si activas las notificaciones push: almacena tu ID de atleta y un token push de Expo (TTL de 30 días)",
+          "thirdParty.cloudflare.item2": "Si activas las notificaciones push: almacena tu ID de atleta, un token push de Expo y una clave aleatoria creada por tu teléfono para sellar sus notificaciones de actividad (TTL de 30 días)",
           "thirdParty.cloudflare.item3": "Almacena tu dirección IP como contador de límite de solicitudes durante 60 segundos",
           "thirdParty.cloudflare.item4": "Registra cada evento de webhook procesado (ID de atleta, tipo de evento, ID de actividad, hora del evento) durante 5 minutos, para no enviar dos veces un evento reenviado",
           "thirdParty.cloudflare.item7": "Por cada aviso push de actividad nueva que envía, conserva tu ID de atleta y tu token push con el recibo de entrega hasta leerlo, 3 horas como máximo",
@@ -909,18 +909,18 @@
           "thirdParty.google.item3": "Cada copia se sube a esa carpeta (www.googleapis.com) y se vuelve a leer para comprobarla. Quitar Google Drive o borrar tus datos cierra la sesión de Veloq en Google, y las copias permanecen en tu Drive hasta que las borres allí",
           "thirdParty.expo.title": "Servicio Push de Expo (solo notificaciones)",
           "thirdParty.expo.item1": "Enruta notificaciones push desde nuestro servidor a Apple (APNs) o Google (FCM) en tu nombre",
-          "thirdParty.expo.item2": "En las nuevas actividades, solo ve el token push y un payload mínimo (tipo de evento, ID de actividad e ID de atleta de intervals.icu, que la app usa para comprobar que la notificación es para el atleta con sesión iniciada)",
+          "thirdParty.expo.item2": "En las nuevas actividades, ve el token push y un mensaje sellado, con su hora y su tamaño. El tipo de evento, el ID de actividad y el ID de atleta que contiene van cifrados con una clave que solo tienen tu teléfono y nuestro servidor. Una versión de la app que no envió clave los recibe sin sellar",
           "thirdParty.expo.item3": "No ve el contenido de las notificaciones, todo el texto de insights se genera en tu dispositivo",
           "thirdParty.expo.item4": "En un despertar de un navegador vinculado, ve el token push de tu teléfono, un identificador opaco del enlace y si el despertar es silencioso o visible. En iPhone, un despertar visible lleva además las palabras fijas \"Veloq\" y \"Un navegador vinculado pide conectarse\"",
           "pushNotifications.title": "Notificaciones Push (Opcional)",
           "pushNotifications.intro": "Las notificaciones push son estrictamente opcionales y están desactivadas por defecto. Solo se envían a quienes inician sesión en intervals.icu con OAuth. Con una clave de Garmin, Veloq puede avisar de una actividad nueva desde el propio teléfono, sin token push ni servidor.",
           "pushNotifications.whatStored.title": "Qué se almacena cuando activas las notificaciones",
-          "pushNotifications.whatStored.item1": "Tu ID de atleta y un token push de Expo se almacenan en auth.veloq.fit (Cloudflare KV) con expiración automática de 30 días",
+          "pushNotifications.whatStored.item1": "Tu ID de atleta, un token push de Expo y la clave que creó tu teléfono para sellar sus notificaciones de actividad se almacenan en auth.veloq.fit (Cloudflare KV) con expiración automática de 30 días",
           "pushNotifications.whatStored.item2": "Aparte de los registros indicados en Cloudflare Workers y Navegador vinculado, nuestro servidor no guarda nada más sobre ti: ni datos de actividad, ni GPS, ni métricas de fitness",
           "pushNotifications.whatStored.item3": "Cuando abres la app, nuestro servidor renueva el registro si han pasado 15 días desde que se escribió por última vez. Si no se renueva, caduca",
           "pushNotifications.howItWorks.title": "Cómo funcionan las notificaciones",
           "pushNotifications.howItWorks.item1": "Cuando intervals.icu detecta una nueva actividad, envía un evento webhook a auth.veloq.fit",
-          "pushNotifications.howItWorks.item2": "Nuestro servidor retransmite un mensaje push mínimo (solo tipo de evento, ID de actividad e ID de atleta de intervals.icu, que la app usa para comprobar que la notificación es para el atleta con sesión iniciada) a través del Servicio Push de Expo",
+          "pushNotifications.howItWorks.item2": "Nuestro servidor sella un mensaje push mínimo (tipo de evento, ID de actividad e ID de atleta de intervals.icu, que la app usa para comprobar que la notificación es para el atleta con sesión iniciada) con la clave de tu teléfono y lo retransmite a través del Servicio Push de Expo. Expo, Apple y Google ven que se envió un mensaje, no para quién es ni qué actividad. Nuestro servidor tiene la clave, así que los ID quedan ocultos para ellos y no para él",
           "pushNotifications.howItWorks.item3": "Expo enruta el mensaje a través de Apple (APNs) o Google (FCM) para llegar a tu dispositivo",
           "pushNotifications.howItWorks.item4": "Tu dispositivo genera el contenido de la notificación (detalles de PR, insights) completamente en el dispositivo, ni nuestro servidor, Expo, Apple ni Google ven este contenido",
           "pushNotifications.disable.title": "Desactivar notificaciones",
@@ -1046,7 +1046,7 @@
           "thirdParty.cloudflare.title": "Cloudflare Workers",
           "thirdParty.cloudflare.desc": "Un seul worker Cloudflare à auth.veloq.fit assure la connexion, les notifications push et le navigateur lié. Ce qu'il stocke et conserve est indiqué ci-dessous.",
           "thirdParty.cloudflare.item1": "Stocke temporairement les paramètres d'état OAuth (TTL de 5 minutes)",
-          "thirdParty.cloudflare.item2": "Si vous activez les notifications push : stocke votre ID d'athlète et un jeton push Expo (TTL de 30 jours)",
+          "thirdParty.cloudflare.item2": "Si vous activez les notifications push : stocke votre ID d'athlète, un jeton push Expo et une clé aléatoire créée par votre téléphone pour sceller ses notifications d'activité (TTL de 30 jours)",
           "thirdParty.cloudflare.item3": "Stocke votre adresse IP comme compteur de limitation de débit pendant 60 secondes",
           "thirdParty.cloudflare.item4": "Enregistre chaque événement webhook traité (ID d'athlète, type d'événement, ID d'activité, heure de l'événement) pendant 5 minutes, pour qu'un événement renvoyé ne soit pas notifié deux fois",
           "thirdParty.cloudflare.item7": "Pour chaque notification push de nouvelle activité envoyée, conserve votre ID d'athlète et votre jeton push avec l'accusé de réception jusqu'à sa lecture, 3 heures au plus",
@@ -1066,18 +1066,18 @@
           "thirdParty.google.item3": "Chaque sauvegarde est envoyée dans ce dossier (www.googleapis.com) puis relue pour la vérifier. Retirer Google Drive ou supprimer vos données déconnecte Veloq de Google, et les sauvegardes restent dans votre Drive jusqu'à ce que vous les y supprimiez",
           "thirdParty.expo.title": "Service Push Expo (notifications uniquement)",
           "thirdParty.expo.item1": "Achemine les notifications push de notre serveur vers Apple (APNs) ou Google (FCM) en votre nom",
-          "thirdParty.expo.item2": "Pour les nouvelles activités, il ne voit que le jeton push et une charge minimale (type d'événement, ID d'activité et ID d'athlète intervals.icu, que l'application utilise pour vérifier que la notification concerne l'athlète connecté)",
+          "thirdParty.expo.item2": "Pour les nouvelles activités, il voit le jeton push et un message scellé, avec son heure et sa taille. Le type d'événement, l'ID d'activité et l'ID d'athlète qu'il contient sont chiffrés avec une clé que seuls votre téléphone et notre serveur détiennent. Une version de l'application qui n'a envoyé aucune clé les reçoit non scellés",
           "thirdParty.expo.item3": "Ne voit pas le contenu des notifications, tout le texte d'insights est généré sur votre appareil",
           "thirdParty.expo.item4": "Pour un réveil d'un navigateur lié, il voit le jeton push de votre téléphone, un identifiant opaque de la liaison et si le réveil est silencieux ou visible. Sur iPhone, un réveil visible porte en plus les mots fixes \"Veloq\" et \"Un navigateur lié demande à se connecter\"",
           "pushNotifications.title": "Notifications Push (Optionnel)",
           "pushNotifications.intro": "Les notifications push sont strictement optionnelles et désactivées par défaut. Elles ne sont envoyées qu'aux personnes connectées à intervals.icu avec OAuth. Avec une clé Garmin, Veloq peut annoncer une nouvelle activité depuis le téléphone lui-même, sans jeton push ni serveur.",
           "pushNotifications.whatStored.title": "Ce qui est stocké lorsque vous activez les notifications",
-          "pushNotifications.whatStored.item1": "Votre ID d'athlète et un jeton push Expo sont stockés sur auth.veloq.fit (Cloudflare KV) avec expiration automatique de 30 jours",
+          "pushNotifications.whatStored.item1": "Votre ID d'athlète, un jeton push Expo et la clé créée par votre téléphone pour sceller ses notifications d'activité sont stockés sur auth.veloq.fit (Cloudflare KV) avec expiration automatique de 30 jours",
           "pushNotifications.whatStored.item2": "Hormis les enregistrements indiqués sous Cloudflare Workers et Navigateur lié, notre serveur ne conserve rien d'autre sur vous : ni données d'activité, ni GPS, ni indicateurs de forme",
           "pushNotifications.whatStored.item3": "Lorsque vous ouvrez l'app, notre serveur renouvelle l'enregistrement si 15 jours se sont écoulés depuis sa dernière écriture. S'il n'est pas renouvelé, il expire",
           "pushNotifications.howItWorks.title": "Comment fonctionnent les notifications",
           "pushNotifications.howItWorks.item1": "Quand intervals.icu détecte une nouvelle activité, il envoie un événement webhook à auth.veloq.fit",
-          "pushNotifications.howItWorks.item2": "Notre serveur relaie un message push minimal (contenant uniquement le type d'événement, l'ID d'activité et l'ID d'athlète intervals.icu, que l'app utilise pour vérifier que la notification est destinée à l'athlète connecté) via le Service Push Expo",
+          "pushNotifications.howItWorks.item2": "Notre serveur scelle un message push minimal (type d'événement, ID d'activité et ID d'athlète intervals.icu, que l'app utilise pour vérifier que la notification est destinée à l'athlète connecté) avec la clé de votre téléphone et le relaie via le Service Push Expo. Expo, Apple et Google voient qu'un message a été envoyé, pas à qui ni pour quelle activité. Notre serveur détient la clé : les ID leur sont cachés, pas à lui",
           "pushNotifications.howItWorks.item3": "Expo achemine le message via Apple (APNs) ou Google (FCM) pour atteindre votre appareil",
           "pushNotifications.howItWorks.item4": "Votre appareil génère le contenu de la notification (détails PR, insights) entièrement sur l'appareil, ni notre serveur, Expo, Apple ni Google ne voient ce contenu",
           "pushNotifications.disable.title": "Désactiver les notifications",

@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { Icon, Row, Spinner, Txt } from '@/shared/ui';
+import { Icon, IconButton, Row, Spinner, Txt } from '@/shared/ui';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, typography } from '@/theme';
@@ -28,6 +28,8 @@ interface BackupEntryRowProps {
   busy: boolean;
   /** Another restore holds every entry. */
   disabled: boolean;
+  /** Offers deleting this entry, beside the row's own target. */
+  onDelete?: (() => void) | undefined;
   /** `none` inside a container that already pads its edges. */
   inset?: 'row' | 'none';
 }
@@ -38,6 +40,7 @@ export function BackupEntryRow({
   onPress,
   busy,
   disabled,
+  onDelete,
   inset = 'row',
 }: BackupEntryRowProps) {
   const { t } = useTranslation();
@@ -58,6 +61,20 @@ export function BackupEntryRow({
       busy={busy}
       disabled={disabled}
       inset={inset}
+      accessory={
+        onDelete ? (
+          <IconButton
+            testID={`${testID}-delete`}
+            accessibilityLabel={t('backup.deleteDatedBackup', { date: when })}
+            variant="secondary"
+            compact
+            disabled={disabled}
+            onPress={onDelete}
+          >
+            <IconButton.Glyph name="trash-can-outline" size={iconSize.md} />
+          </IconButton>
+        ) : null
+      }
     >
       <Icon testID={`${testID}-icon`} name="backup-restore" size={iconSize.lg} color={action} />
       <View style={styles.fill}>

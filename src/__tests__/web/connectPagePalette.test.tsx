@@ -26,7 +26,7 @@ jest.mock('../../../web/connect/ui/Dialog', () => ({
 }));
 
 /** The palette keeps its recent items nowhere, so a test reads and writes none. */
-const NO_RECENTS = { read: () => [], write: () => {}, erase: () => {} };
+const NO_RECENTS = { read: async () => [], write: () => {} };
 
 const SECTIONS = {
   groups: [{ groupId: 'g1', customName: 'Lake loop', distanceMeters: 1, activityCount: 2 }],

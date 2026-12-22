@@ -123,6 +123,9 @@ export const UNLINK_WAIT_MS = 5_000;
 /** How long a pairing at the kept address waits after a failed dial before it dials again. */
 export const PAIRING_REDIAL_MS = 1_000;
 
+/** How long a page waiting in the relay room after a failed kept address waits before it dials the address again. */
+export const ADDRESS_REDIAL_MS = 5_000;
+
 const FIRST_RETRY_MS = 2_000;
 const LAST_RETRY_MS = 30_000;
 
@@ -897,6 +900,13 @@ export function step(state: State, event: Event): Step {
           [{ do: 'offer' }]
         );
       }
+      // A redial of the kept address, made while the page waits in the room, opened a channel.
+      if (event.type === 'open' && state.route === 'direct') {
+        return to(opened(state.phone, 'direct'), [{ do: 'leaveRelay' }, { do: 'hello' }]);
+      }
+      if (event.type === 'answered' && state.route === 'direct') {
+        return event.fingerprint === state.phone ? to(state) : forgotten('refused');
+      }
       if (event.type === 'relayOpened') return to({ ...state, attempt: 0 });
       if (event.type === 'relayClosed') {
         return to({ ...state, attempt: state.attempt + 1 }, [
@@ -1578,4 +1588,17 @@ const STRENGTH_PERIOD_DEFAULT = '7d';
 /** The days a strength period reads: the named period's span, else the default's. */
 export function strengthPeriodDays(period: string | null): number {
   return STRENGTH_PERIOD_DAYS[period ?? ''] ?? STRENGTH_PERIOD_DAYS[STRENGTH_PERIOD_DEFAULT] ?? 7;
+}
+
+/**
+ * Whether a page in this state dials the kept address again while it waits in the
+ * room: the address failed, the relay may follow it, and the athlete has not ended the link.
+ */
+export function redialsAddress(state: State): boolean {
+  return (
+    state.name === 'waiting' &&
+    state.route === 'direct' &&
+    !state.directOnly &&
+    state.reason !== 'disconnected'
+  );
 }

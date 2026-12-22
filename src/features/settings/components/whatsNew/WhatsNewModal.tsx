@@ -30,6 +30,7 @@ import {
   opacity,
 } from '@/theme';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { useLockCovered } from '@/shared/app/appLock';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { useCutoverSummary, useGroupSummaries, useSectionSummaries } from '@/features/routes';
 import { cutoverHasChangesToShow } from '@/features/settings/lib/cutoverShowMe';
@@ -81,6 +82,7 @@ function withoutShowMe(slide: WhatsNewSlideDefinition): WhatsNewSlideDefinition 
 
 export function WhatsNewModal() {
   const { t } = useTranslation();
+  const lockCovered = useLockCovered();
   const { isDark } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [overlayHeight, setOverlayHeight] = useState(0);
@@ -298,8 +300,8 @@ export function WhatsNewModal() {
   );
 
   const position = t('whatsNew.slidePosition', { n: currentIndex + 1, total: slideCount });
-  // Modal is visible when tour is active and user is NOT exploring
-  const showModal = tourState !== null && !tourState.exploring;
+  // Modal is visible when tour is active and user is NOT exploring, and never over the app lock.
+  const showModal = tourState !== null && !tourState.exploring && !lockCovered;
   useAnnounceOnAppear(showModal ? position : null);
   if (slideCount === 0) return null;
 

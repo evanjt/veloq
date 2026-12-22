@@ -576,6 +576,31 @@ impl SettingsManager {
         })
     }
 
+    /// The FIT file for a recording the library holds no activity for, read
+    /// from the recording's file at `path` (a path or a `file://` URI) and
+    /// written through the export privacy trim. `None` when the file holds no
+    /// samples or the trim leaves too little of its track. An unreadable file
+    /// or an unreadable privacy setting is an error.
+    fn build_recording_fit_file(
+        &self,
+        path: String,
+        name: String,
+    ) -> Result<Option<crate::persistence::export::FitCourseFile>, VeloqError> {
+        let path = path.strip_prefix("file://").unwrap_or(&path);
+        let bytes = std::fs::read(path).map_err(|e| {
+            VeloqError::database(format!("The recording's file could not be read: {e}"))
+        })?;
+        with_reader_try(|conn| {
+            let trim = crate::persistence::export::PrivacyTrim::for_activity(conn)?;
+            crate::persistence::export::recording_fit_file_from(&bytes, &name, trim.as_ref()).map(
+                |fit| match fit {
+                    crate::persistence::export::ActivityFit::Ready(file) => Some(file),
+                    _ => None,
+                },
+            )
+        })
+    }
+
     /// The GPX file for a section's stored line, read by its id with the
     /// elevation of each point and the name the section is shown under. `None`
     /// when the export privacy trim leaves too little to be a track.

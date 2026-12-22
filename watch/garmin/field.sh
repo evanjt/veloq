@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds, tests and photographs the lift data field with the Connect IQ SDK.
 #
+#   FIELD_APP=list field.sh build|test   the sets-ahead field in list/, built the same way
 #   field.sh build              compile every product in the manifest, then package bin/veloq-lift.iq
 #   field.sh test [device...]   run the unit tests in the simulator (default fenix7pro)
 #   field.sh shots DIR [device...]  screenshot each state into DIR (default fr255s fenix7pro fenix847mm)
@@ -12,6 +13,7 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+APP="$HERE${FIELD_APP:+/$FIELD_APP}"
 REAL_HOME="${FIELD_REAL_HOME:-$HOME}"
 SDK="$(cat "$REAL_HOME/.Garmin/ConnectIQ/current-sdk.cfg" 2> /dev/null)"
 KEY="${GARMIN_DEVELOPER_KEY:-$REAL_HOME/.Garmin/developer_key.der}"
@@ -29,7 +31,7 @@ if [ ! -f "$KEY" ]; then
 fi
 
 products() {
-    sed -n 's/.*<iq:product id="\([^"]*\)".*/\1/p' "$HERE/manifest.xml"
+    sed -n 's/.*<iq:product id="\([^"]*\)".*/\1/p' "$APP/manifest.xml"
 }
 
 memory_limit() {
@@ -40,24 +42,24 @@ print(next(a["memoryLimit"] for a in c["appTypes"] if a["type"] == "datafield"))
 }
 
 compile() {
-    (cd "$HERE" && monkeyc -f "$1" -d "$2" -o "$3" -y "$KEY" -w "${@:4}")
+    (cd "$APP" && monkeyc -f "$1" -d "$2" -o "$3" -y "$KEY" -w "${@:4}")
 }
 
 if [ "$cmd" = build ]; then
-    mkdir -p "$HERE/bin"
+    mkdir -p "$APP/bin"
     failed=0
     for device in $(products); do
-        if compile monkey.jungle "$device" "$HERE/bin/$device.prg" -r > "$HERE/bin/$device.log" 2>&1; then
+        if compile monkey.jungle "$device" "$APP/bin/$device.prg" -r > "$APP/bin/$device.log" 2>&1; then
             echo "ok $device"
         else
             echo "FAILED $device"
-            cat "$HERE/bin/$device.log"
+            cat "$APP/bin/$device.log"
             failed=1
         fi
     done
     [ "$failed" -eq 0 ] || exit 1
-    monkeyc -f "$HERE/monkey.jungle" -e -r -o "$HERE/bin/veloq-lift.iq" -y "$KEY" -w || exit 1
-    echo "Packaged $HERE/bin/veloq-lift.iq"
+    monkeyc -f "$APP/monkey.jungle" -e -r -o "$APP/bin/veloq-${FIELD_APP:-lift}.iq" -y "$KEY" -w || exit 1
+    echo "Packaged $APP/bin/veloq-${FIELD_APP:-lift}.iq"
     exit 0
 fi
 
@@ -165,7 +167,7 @@ preview_build() {
     local device="$1" state="$2" out="$3"
     mkdir -p "$SCRATCH/state"
     printf 'const PREVIEW_STATE = %s;\n' "$state" > "$SCRATCH/state/State.mc"
-    printf 'base.sourcePath = %s;%s;%s\n' "$HERE/source" "$HERE/preview" "$SCRATCH/state" > "$SCRATCH/preview.jungle"
+    printf 'base.sourcePath = %s;%s;%s;%s\n' "$HERE/source" "$HERE/shared" "$HERE/preview" "$SCRATCH/state" > "$SCRATCH/preview.jungle"
     compile "monkey.jungle;$SCRATCH/preview.jungle" "$device" "$out" > "$SCRATCH/build.log" 2>&1 || {
         cat "$SCRATCH/build.log"
         exit 1

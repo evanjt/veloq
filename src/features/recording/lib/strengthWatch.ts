@@ -3,7 +3,7 @@
 import { strength, type FfiLiveStrengthOutcome } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
-import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
+import { LIFT_FIELD_APP_ID, SETS_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import {
   addWatchMessageListener,
   addWatchStateListener,
@@ -205,7 +205,7 @@ function onState(next: WatchState): void {
 
 /** Follow the live lift on the watch. Asked again, it restarts the link to pick up a new grant. */
 export function followStrengthWatch(): void {
-  const started = startWatchLink(LIFT_FIELD_APP_ID);
+  const started = startWatchLink(LIFT_FIELD_APP_ID, SETS_FIELD_APP_ID);
   if (started.state === 'unavailable') {
     if (following) stopStrengthWatch();
     return;

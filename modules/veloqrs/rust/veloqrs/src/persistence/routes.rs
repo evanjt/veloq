@@ -1089,6 +1089,14 @@ pub(super) fn write_group_catalogue(
 ) -> SqlResult<()> {
     let carried = carried_choices(conn, groups, stored.map(|s| s.groups))?;
     write_route_groups(conn, groups, stored.map(|s| s.groups))?;
+    let mut keep_pick = conn.prepare_cached(
+        "UPDATE route_groups SET representative_chosen = 1
+         WHERE id = ?1 AND representative_id = ?2",
+    )?;
+    for (route, representative) in identity.carried_picks() {
+        keep_pick.execute(params![route, representative])?;
+    }
+    drop(keep_pick);
 
     // A name outlives its route only while the id survives. The remap keeps that
     // id, so this drops only the names of routes the regroup actually dissolved,
@@ -2131,6 +2139,7 @@ impl PersistentEngine {
         match committed {
             Ok(generation) => {
                 self.group_generation = generation;
+                self.route_identity.clear_carried_picks();
                 // The held map is the seed the next measurement starts from, so
                 // it keeps only the rows the save wrote.
                 let members: HashMap<&str, HashSet<&str>> = self

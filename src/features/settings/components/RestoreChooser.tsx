@@ -24,6 +24,7 @@ import { icloudBackend, isIcloudSupported } from '../lib/autobackup/backends/icl
 import { describeBackupFailure } from '../lib/backup/backupFailure';
 import { restoreBackendEntry } from '../lib/backup/restoreBackendEntry';
 import { useRestoredPacks } from '../hooks/useRestoredPacks';
+import { deleteActionFor } from '../lib/backup/deleteBackupEntry';
 import { BackupEntryRow } from './BackupEntryRow';
 import { WebdavConfigForm, type WebdavConfigFormHandle } from './WebdavConfigForm';
 import { inform } from '@/shared/ui/dialog';
@@ -199,6 +200,9 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
               onPress={() => handleRestore(webdavBackend, entry)}
               busy={restoring === entry.id}
               disabled={busy}
+              onDelete={deleteActionFor(webdavBackend, entry, t, () =>
+                setEntries((list) => list?.filter((e) => e.id !== entry.id) ?? null)
+              )}
               inset="none"
             />
           ))}
@@ -232,6 +236,9 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
               onPress={() => handleRestore(googleDriveBackend, entry)}
               busy={restoring === entry.id}
               disabled={busy}
+              onDelete={deleteActionFor(googleDriveBackend, entry, t, () =>
+                setDriveEntries((list) => list?.filter((e) => e.id !== entry.id) ?? null)
+              )}
               inset="none"
             />
           ))}
@@ -260,6 +267,9 @@ export function RestoreChooser({ onRestored, onBusyChange }: RestoreChooserProps
               onPress={() => handleRestore(icloudBackend, entry)}
               busy={restoring === entry.id}
               disabled={busy}
+              onDelete={deleteActionFor(icloudBackend, entry, t, () =>
+                setIcloudEntries((list) => list?.filter((e) => e.id !== entry.id) ?? null)
+              )}
               inset="none"
             />
           ))}

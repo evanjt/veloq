@@ -15,7 +15,7 @@ import path from 'path';
 
 import * as copyModule from '../../../web/connect/copy';
 import type { CopyStore, SealedRecord } from '../../../web/connect/copyStore';
-import { step, type State } from '../../../web/connect/link';
+import { ADDRESS_REDIAL_MS, step, type State } from '../../../web/connect/link';
 import { createSession, type Environment } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';
 import * as wakeModule from '../../../web/connect/wake';
@@ -100,7 +100,8 @@ type Posted = { url: string; body: Record<string, unknown>; init: RequestInit };
 async function standIn({
   visible = true,
   answer = 202,
-}: { visible?: boolean; answer?: number } = {}) {
+  addresses = false,
+}: { visible?: boolean; answer?: number; addresses?: boolean } = {}) {
   const clock = fakeClock();
   const { store, records } = memoryStore();
   const kept = new Map<string, unknown>([
@@ -116,6 +117,7 @@ async function standIn({
     ['phone', inputs.phoneFingerprint],
     ['roomSecret', SECRET],
     ['renewedAt', outputs.wake.at],
+    ...(addresses ? [['phoneAddresses', [{ address: '192.0.2.10', port: 29170 }]] as const] : []),
   ]);
   const sockets: {
     url: string;
@@ -124,6 +126,7 @@ async function standIn({
     onclose: (() => void) | null;
     onmessage: ((event: { data: string }) => void) | null;
   }[] = [];
+  const dials = { count: 0 };
   class StandInSocket {
     onopen: (() => void) | null = null;
     onclose: (() => void) | null = null;
@@ -138,6 +141,9 @@ async function standIn({
     }
   }
   class StandInPeer {
+    constructor() {
+      dials.count += 1;
+    }
     connectionState = 'new';
     iceGatheringState = 'complete';
     localDescription: { type: string; sdp: string } | null = null;
@@ -210,6 +216,7 @@ async function standIn({
     session,
     clock,
     posts,
+    dials,
     kept,
     records,
     store,
@@ -266,6 +273,20 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(post!.init.method).toBe('POST');
     expect(post!.init.credentials).toBe('omit');
     expect(Object.keys((post!.init.headers ?? {}) as object)).toEqual(['content-type']);
+  });
+
+  it('sends the wake while the kept address is dialled again in the room', async () => {
+    const page = await standIn({ addresses: true });
+    await page.open();
+    const first = page.dials.count;
+    await page.clock.advance(wakeModule.WAKE_AFTER_MS);
+    expect(page.posts).toHaveLength(1);
+    await page.clock.advance(ADDRESS_REDIAL_MS);
+    expect(page.dials.count).toBeGreaterThan(first);
+    expect(page.session.get().state.name).toBe('waiting');
+    expect(page.posts).toHaveLength(1);
+    await page.clock.advance(20 * MINUTE);
+    expect(page.posts).toHaveLength(2);
   });
 
   it('sends none when a peer arrives inside the two seconds', async () => {

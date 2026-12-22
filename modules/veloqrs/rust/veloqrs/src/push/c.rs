@@ -299,6 +299,38 @@ pub unsafe extern "C" fn veloq_push_payload_reason(
     })
 }
 
+/// Open a sealed activity push under the install's push key, in hex, before
+/// the engine is open: the event in the plain push's shape, as JSON, or null
+/// when the payload is not sealed or does not open. The extension then delivers
+/// the fixed words, fetches nothing and routes nowhere. The caller hands the
+/// string back to [`veloq_push_string_free`].
+///
+/// # Safety
+///
+/// Every argument is a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn veloq_push_open_sealed(
+    key_hex: *const c_char,
+    data_json: *const c_char,
+) -> *mut c_char {
+    crate::ffi_refuse_on_panic("push open sealed", std::ptr::null_mut(), || {
+        // SAFETY: the caller's contract above.
+        let (key_hex, data_json) = unsafe { (read(key_hex), read(data_json)) };
+        let (Some(key_hex), Some(data_json)) = (key_hex, data_json) else {
+            return std::ptr::null_mut();
+        };
+        super::sealed::open_sealed_json(key_hex, data_json).map_or(std::ptr::null_mut(), hand_over)
+    })
+}
+
+/// Whether the push in hand is acted on, once the engine is open: a sealed one
+/// always, and it is remembered; a plain one only while no sealed one has
+/// opened since the app last registered for pushes.
+#[unsafe(no_mangle)]
+pub extern "C" fn veloq_push_admit(sealed: bool) -> bool {
+    crate::ffi_refuse_on_panic("push admit", false, || super::sealed::admit(sealed))
+}
+
 /// The widget refresh: open the engine at `db_path`, pull the last fortnight of
 /// wellness and compose the widget snapshot, as one JSON object holding the
 /// pull's status and the snapshot.
@@ -434,6 +466,45 @@ mod tests {
             .to_string();
         unsafe { veloq_push_string_free(answer) };
         Some(owned)
+    }
+
+    /// The vector `push::sealed` shares with the worker's tests.
+    const SEALED_VECTOR: &str = "AAECAwQFBgcICQoLW3ljKCt5EQcwVinsW6AM4+a3PB2XISDM/xWH0SCDSOAAmS+s9Ggei5TVrlhKSJlUHI9PekCMSxzvvTrfC88STCGLVPicF23stisDewD7NqnfPN8ZdS86evjqE+DYSP1ThESB1r4oFv5MoZbEl484W1J4mJQxNFw4rQXplZbRaA==";
+
+    fn opened(key_hex: &str, data_json: &str) -> Option<String> {
+        let (key, data) = (
+            CString::new(key_hex).unwrap(),
+            CString::new(data_json).unwrap(),
+        );
+        let answer = unsafe { veloq_push_open_sealed(key.as_ptr(), data.as_ptr()) };
+        if answer.is_null() {
+            return None;
+        }
+        let owned = unsafe { CStr::from_ptr(answer) }
+            .to_str()
+            .unwrap()
+            .to_string();
+        unsafe { veloq_push_string_free(answer) };
+        Some(owned)
+    }
+
+    #[test]
+    fn the_shared_vector_opens_across_the_c_surface_and_nothing_else_does() {
+        let key = "ab".repeat(32);
+        let sealed = format!(r#"{{"v":1,"sealed":"{SEALED_VECTOR}"}}"#);
+        let event: serde_json::Value =
+            serde_json::from_str(&opened(&key, &sealed).expect("the vector opens")).unwrap();
+        assert_eq!(event["event_type"], "ACTIVITY_UPLOADED");
+        assert_eq!(event["athlete_id"], "i101");
+        assert_eq!(event["activity_id"], "a-1");
+
+        assert_eq!(opened(&"cd".repeat(32), &sealed), None);
+        let plain = r#"{"event_type":"ACTIVITY_UPLOADED","athlete_id":"i101","activity_id":"a-1"}"#;
+        assert_eq!(opened(&key, plain), None);
+        assert_eq!(
+            unsafe { veloq_push_open_sealed(std::ptr::null(), std::ptr::null()) },
+            std::ptr::null_mut()
+        );
     }
 
     #[test]

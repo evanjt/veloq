@@ -632,3 +632,22 @@ jobs:
           echo "- **Track:** Internal TestFlight" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "The App Store version is in Prepare for Submission. To submit it, run \`fastlane ios release app_version:${{ needs.release.outputs.version }}\`." >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # Start the website deploy
+  # ============================================
+  # The github-pages environment admits only main, so the site deploys from a run on main, which
+  # rebuilds the versioned pages from the newest release tag. The tag itself starts no deploy.
+  website:
+    name: Deploy Website
+    needs: [release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Start Deploy Website on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run deploy-website.yml --ref main

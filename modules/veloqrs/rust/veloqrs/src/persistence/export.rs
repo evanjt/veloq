@@ -746,6 +746,83 @@ pub(crate) fn activity_fit_file_from(
     }))
 }
 
+/// A recording's FIT bytes as the recording the writer takes, with a clock of
+/// seconds after the first sample. A sample with no fix carries NaN positions,
+/// no reading is zero for heart rate and cadence and a gap elsewhere, and a
+/// distance holds the last reading. Laps are not carried over.
+fn recording_of_fit_bytes(bytes: &[u8]) -> Result<crate::fit::recording::FfiRecordingFit, String> {
+    let activity = crate::fit::parse_fit_activity(bytes)
+        .map_err(|e| format!("The recording's FIT could not be read: {}", e))?;
+    let first = activity
+        .samples
+        .first()
+        .map_or(activity.start_unix, |s| s.timestamp);
+    let column = |read: &dyn Fn(&crate::fit::FitSample) -> Option<f64>, none: f64| -> Vec<f64> {
+        activity
+            .samples
+            .iter()
+            .map(|s| read(s).unwrap_or(none))
+            .collect()
+    };
+    let mut last = 0.0;
+    let distance = activity
+        .samples
+        .iter()
+        .map(|s| {
+            last = s.distance.unwrap_or(last);
+            last
+        })
+        .collect();
+    let streams = crate::fit::recording::FfiRecordingStreams {
+        time: activity
+            .samples
+            .iter()
+            .map(|s| (s.timestamp - first) as f64)
+            .collect(),
+        latitude: column(&|s| s.position.map(|p| p.0), f64::NAN),
+        longitude: column(&|s| s.position.map(|p| p.1), f64::NAN),
+        altitude: column(&|s| s.altitude, f64::NAN),
+        heartrate: column(&|s| s.heart_rate, 0.0),
+        power: activity.samples.iter().map(|s| s.power).collect(),
+        cadence: column(&|s| s.cadence, 0.0),
+        speed: column(&|s| s.speed, f64::NAN),
+        distance,
+    };
+    Ok(crate::fit::recording::FfiRecordingFit {
+        activity_type: crate::sport::from_fit(activity.sport, activity.sub_sport).to_string(),
+        start_unix_millis: first as f64 * 1000.0,
+        streams,
+        laps: Vec::new(),
+        paused_seconds: 0.0,
+    })
+}
+
+/// The FIT file for a recording that has no stored activity, decoded from its
+/// bytes and written through the same export privacy trim as a stored one.
+/// `TrimmedAway` when the trim leaves too little of its track. An unreadable
+/// file is an error, never an untrimmed pass-through.
+pub(crate) fn recording_fit_file_from(
+    bytes: &[u8],
+    name: &str,
+    trim: Option<&PrivacyTrim>,
+) -> Result<ActivityFit, String> {
+    let recording = recording_of_fit_bytes(bytes)?;
+    if recording.streams.time.is_empty() {
+        return Ok(ActivityFit::NoRows);
+    }
+    let recording = match trim {
+        None => recording,
+        Some(trim) => match trim_recording(trim, recording) {
+            Some((recording, _)) => recording,
+            None => return Ok(ActivityFit::TrimmedAway),
+        },
+    };
+    Ok(ActivityFit::Ready(FitCourseFile {
+        filename: format!("{}.fit", gpx_file_stem(name)),
+        content: recording.to_fit(),
+    }))
+}
+
 /// The bytes of the original `activity_id` keeps when it is a FIT file that passes its digest.
 fn kept_fit_original(conn: &rusqlite::Connection, activity_id: &str) -> Option<Vec<u8>> {
     let format: String = conn
@@ -1737,6 +1814,76 @@ mod privacy_trim_tests {
         assert_eq!(cut.streams.latitude.len(), 4);
         // The 2160 m between the fixes either side of the door is closed up.
         assert_eq!(cut.streams.distance, vec![0.0, 900.0, 900.0, 1800.0]);
+    }
+
+    #[test]
+    fn a_recording_file_that_starts_at_home_is_trimmed_by_its_bytes() {
+        let metres = [
+            10.0, 60.0, 600.0, 900.0, 1500.0, 2400.0, 1400.0, 700.0, 80.0, 10.0,
+        ];
+        let points: Vec<GpsPoint> = metres.iter().map(|m| north(*m)).collect();
+        let recording = crate::fit::recording::FfiRecordingFit {
+            activity_type: "Ride".to_string(),
+            start_unix_millis: 1_700_000_000_000.0,
+            streams: crate::fit::recording::FfiRecordingStreams {
+                time: (0..10).map(|i| i as f64).collect(),
+                latitude: points.iter().map(|p| p.latitude).collect(),
+                longitude: points.iter().map(|p| p.longitude).collect(),
+                altitude: Vec::new(),
+                heartrate: Vec::new(),
+                power: Vec::new(),
+                cadence: Vec::new(),
+                speed: Vec::new(),
+                distance: (0..10).map(|i| i as f64 * 100.0).collect(),
+            },
+            laps: Vec::new(),
+            paused_seconds: 0.0,
+        };
+        let bytes = recording.to_fit();
+
+        let fit = recording_fit_file_from(&bytes, "Morning ride", Some(&trim(200.0)))
+            .expect("the file decodes");
+
+        let ActivityFit::Ready(file) = fit else {
+            panic!("the ride is long enough to share");
+        };
+        assert_eq!(file.filename, "Morning_ride.fit");
+        let track = crate::fit::parse::parse_fit_track(&file.content).unwrap();
+        assert!(!track.is_empty());
+        for point in &track {
+            let metres = (point.latitude - HOME_LAT) * 111_320.0;
+            assert!(
+                metres.abs() > 200.0,
+                "{metres} m from home is inside the zone"
+            );
+        }
+    }
+
+    #[test]
+    fn a_recording_file_with_too_little_outside_the_zone_is_trimmed_away() {
+        let points: Vec<GpsPoint> = [10.0, 20.0, 30.0, 40.0].iter().map(|m| north(*m)).collect();
+        let recording = crate::fit::recording::FfiRecordingFit {
+            activity_type: "Ride".to_string(),
+            start_unix_millis: 1_700_000_000_000.0,
+            streams: crate::fit::recording::FfiRecordingStreams {
+                time: (0..4).map(|i| i as f64).collect(),
+                latitude: points.iter().map(|p| p.latitude).collect(),
+                longitude: points.iter().map(|p| p.longitude).collect(),
+                ..Default::default()
+            },
+            laps: Vec::new(),
+            paused_seconds: 0.0,
+        };
+
+        let fit = recording_fit_file_from(&recording.to_fit(), "Short", Some(&trim(200.0)))
+            .expect("the file decodes");
+
+        assert!(matches!(fit, ActivityFit::TrimmedAway));
+    }
+
+    #[test]
+    fn an_unreadable_recording_file_is_an_error() {
+        assert!(recording_fit_file_from(b"not a fit file", "x", None).is_err());
     }
 
     #[test]

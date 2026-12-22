@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { remote } from 'veloqrs';
+import * as SecureStore from 'expo-secure-store';
+import { engine, remote } from 'veloqrs';
 import {
   endPushRegistrationUnlessNeeded,
   ensurePushTokenRegistered,
@@ -140,11 +141,112 @@ describe('pushTokenRegistration.pushTokenRegistersOnChange', () => {
    * once; an unchanged one falls through to the daily refresh.
    */
 
+  /** The keychain as the device holds it: what was written reads back. */
+  const keychain = new Map<string, string>();
+
   beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
+    keychain.clear();
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockImplementation(async (key: string) => keychain.get(key) ?? null);
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key: string, value: string) => {
+      keychain.set(key, value);
+    });
     tokenIs('ExponentPushToken[aaa]');
     global.fetch = jest.fn(async () => ({ ok: true, status: 200 })) as unknown as typeof fetch;
+  });
+
+  afterAll(() => {
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+    jest.mocked(SecureStore.setItemAsync).mockResolvedValue(undefined);
+  });
+
+  describe('the push key activity pushes are sealed under', () => {
+    /**
+     * Scenario: the worker seals an activity push for a row holding a push
+     * key, and the native handlers and the task open it with the key the app
+     * stored. The key reaches the worker only with the credential, since a
+     * renewal on the release key alone leaves the row as it was.
+     *
+     * Expected behaviour: a random 32-byte key is written to the shared group
+     * after first unlock and sent with the credential beside the release key;
+     * the credential goes again while the key held has not gone with it; and a
+     * registration that carried the credential lets plain pushes in again.
+     */
+    const bodyOf = (call: number) =>
+      JSON.parse((global.fetch as jest.Mock).mock.calls[call][1].body);
+    const headerOf = (call: number) => (global.fetch as jest.Mock).mock.calls[call][1].headers;
+
+    async function dayLater(days = 1) {
+      (global.fetch as jest.Mock).mockClear();
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + days * DAY_MS + 1);
+      await ensurePushTokenRegistered(ATHLETE);
+      jest.spyOn(Date, 'now').mockRestore();
+    }
+
+    it('sends a 32-byte key with the credential, kept in the shared group after first unlock', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+
+      const body = bodyOf(0);
+      expect(body.pushKey).toMatch(/^[0-9a-f]{64}$/);
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+      expect(SecureStore.setItemAsync).toHaveBeenCalledWith('veloq_push_key', body.pushKey, {
+        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+        accessGroup: 'group.com.veloq.app',
+      });
+    });
+
+    it('keeps the key it holds through later registrations', async () => {
+      await ensurePushTokenRegistered(ATHLETE);
+      const first = bodyOf(0).pushKey;
+      (global.fetch as jest.Mock).mockClear();
+      tokenIs('ExponentPushToken[ddd]');
+
+      await ensurePushTokenRegistered(ATHLETE);
+
+      expect(bodyOf(0).pushKey).toBe(first);
+    });
+
+    it('sends the credential again until the key held has gone with it', async () => {
+      const write = jest.mocked(SecureStore.setItemAsync);
+      write.mockImplementation(async (key: string, value: string) => {
+        if (key === 'veloq_push_key') throw new Error('keychain refused');
+        keychain.set(key, value);
+      });
+      await ensurePushTokenRegistered(ATHLETE);
+      expect(bodyOf(0).pushKey).toBeUndefined();
+
+      write.mockImplementation(async (key: string, value: string) => {
+        keychain.set(key, value);
+      });
+      await dayLater();
+      expect(headerOf(0).Authorization).toBe('Bearer token');
+      expect(bodyOf(0).pushKey).toMatch(/^[0-9a-f]{64}$/);
+
+      await dayLater(2);
+      expect(headerOf(0).Authorization).toBeUndefined();
+    });
+
+    it('takes plain pushes again after each registration that carried the credential', async () => {
+      const registered = jest.spyOn(engine, 'pushRegistered');
+      try {
+        await ensurePushTokenRegistered(ATHLETE);
+        expect(registered).toHaveBeenCalledTimes(1);
+
+        await dayLater();
+        expect(headerOf(0).Authorization).toBeUndefined();
+        expect(registered).toHaveBeenCalledTimes(1);
+
+        global.fetch = jest.fn(async () => ({ ok: false, status: 401 })) as unknown as typeof fetch;
+        tokenIs('ExponentPushToken[eee]');
+        await ensurePushTokenRegistered(ATHLETE);
+        expect(registered).toHaveBeenCalledTimes(1);
+      } finally {
+        registered.mockRestore();
+      }
+    });
   });
 
   it('registers the first time, when the server has been told nothing', async () => {

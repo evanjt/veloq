@@ -3,7 +3,12 @@ import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { nativeColours } from '@/theme';
 import { debug } from '@/shared/debug/debug';
-import { linkWakeOf, pushDataAthleteId, tapTargetFromPushData } from '@/features/insights/light';
+import {
+  linkWakeOf,
+  openTappedPush,
+  pushDataAthleteId,
+  tapTargetFromPushData,
+} from '@/features/insights/light';
 import { isForSignedInAthlete, pushTapRoute, routeFromData } from '@/shared/app/entryRoutes';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
 import { isRestAlertData, REST_ALERT_ID } from '@/shared/app/restAlert';
@@ -337,6 +342,20 @@ export function routeFromNotificationData(data: unknown): void {
   router.push(routeFromData(target.path));
 }
 
+/**
+ * Route a tap whose entry may carry a sealed push: it is opened under the
+ * install's push key first, and one that will not open routes nowhere. A
+ * plain entry routes at once, with nothing to await.
+ */
+async function routeTappedPush(data: unknown): Promise<void> {
+  const opened = await openTappedPush(data);
+  if (opened === null) {
+    log.log('Tap carries a sealed push that does not open, opening the app where it is');
+    return;
+  }
+  routeFromNotificationData(opened);
+}
+
 /** Clears the tap dedupe set. Tests only, so one case cannot leak into the next. */
 export function __resetHandledResponseIds(): void {
   handledResponseIds.clear();
@@ -354,7 +373,7 @@ export function setupNotificationResponseHandler(): Notifications.Subscription {
     const data = response.notification.request.content.data;
     log.log('Tap data:', JSON.stringify(data));
     // The athlete check reads the credential, which a tap can beat to memory.
-    void ensureCredentialsHydrated().then(() => routeFromNotificationData(data));
+    void ensureCredentialsHydrated().then(() => routeTappedPush(data));
   });
 }
 
@@ -375,7 +394,7 @@ export async function handleInitialNotificationResponse(): Promise<void> {
     const data = response.notification.request.content.data;
     log.log('Cold-start tap data:', JSON.stringify(data));
     await ensureCredentialsHydrated();
-    routeFromNotificationData(data);
+    await routeTappedPush(data);
   } catch (e) {
     log.warn('Could not read initial response:', e);
   }

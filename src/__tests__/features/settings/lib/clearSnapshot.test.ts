@@ -65,7 +65,8 @@ jest.mock('@/shared/app/AuthStore', () =>
     [
       () => jest.requireActual('@/shared/app/AuthStore'),
       () => ({
-        useAuthStore: { getState: () => ({ athleteId: 'i1' }) },
+        useAuthStore: { getState: () => ({ athleteId: mockAthleteId }) },
+        getStoredCredentials: () => ({ athleteId: mockAthleteId, authMethod: 'oauth' }),
       }),
     ],
     1
@@ -88,6 +89,8 @@ jest.mock('@/features/settings/lib/autobackup/backends/carriers', () =>
 );
 
 let mockFilesExist = false;
+
+const mockAthleteId = 'i1';
 
 const DB = '/data/routes.db';
 

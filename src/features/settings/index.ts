@@ -1,5 +1,8 @@
 import type { PairingAnswer, PairingAsk } from '@/features/settings/components/PairingAskSheet';
-import type { RecoveryKeySheetInput } from '@/features/settings/lib/backup/recoveryKeySheet';
+import type {
+  RecoveryKeySheetInput,
+  RecoveryKeySheetResult,
+} from '@/features/settings/lib/backup/recoveryKeySheet';
 import type { ThresholdEditorInput } from '@/features/settings/lib/thresholdEditor';
 import type { TileCacheBudgetSheetInput } from '@/features/settings/lib/tileCacheBudgetSheet';
 import type { ExportForm } from '@/features/settings/lib/backup/backup';
@@ -164,7 +167,7 @@ declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
     'sheets/export-form': { input: null; result: ExportForm };
     'sheets/pairing-ask': { input: PairingAsk; result: PairingAnswer };
-    'sheets/recovery-key': { input: RecoveryKeySheetInput; result: void };
+    'sheets/recovery-key': { input: RecoveryKeySheetInput; result: RecoveryKeySheetResult };
     'sheets/threshold-editor': { input: ThresholdEditorInput; result: void };
     'sheets/tile-cache-budget': { input: TileCacheBudgetSheetInput; result: number };
   }

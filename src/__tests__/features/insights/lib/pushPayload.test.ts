@@ -1,8 +1,11 @@
 import {
   extractPushPayload,
   linkWakeOf,
+  openReceivedPush,
+  openTappedPush,
   tapTargetFromPushData,
 } from '@/features/insights/lib/pushPayload';
+import { engine } from 'veloqrs';
 import { isForSignedInAthlete, openableSystemPath } from '@/shared/app/entryRoutes';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
@@ -650,6 +653,155 @@ describe('pushTapRouting', () => {
       expect(router.push).not.toHaveBeenCalled();
       expect(router.replace).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a sealed activity push', () => {
+  /**
+   * Scenario: an install that registered a push key is sent `{ v, sealed }`
+   * in place of the ids, wrapped as Expo wraps any push. The engine opens it
+   * under the key the app stored, and refuses a plain activity push once a
+   * sealed one has opened, because a plain one can be sent by anyone holding
+   * the push token and the athlete id.
+   *
+   * Expected behaviour: the stored key and the sealed field reach the engine,
+   * the opened fields route a tap and feed the task, a sealed push that does
+   * not open routes nowhere, and a received plain push is put to the engine
+   * while a tapped plain entry, which the native handlers post, is not.
+   */
+  const KEY = 'ab'.repeat(32);
+  const SEALED = { v: 1, sealed: 'c2VhbGVk' };
+  const OPENED = {
+    event_type: 'ACTIVITY_UPLOADED',
+    athlete_id: ATHLETE,
+    activity_id: 'a7',
+    sent_at: '2026-12-22T10:00:00.000Z',
+  };
+  const WRAPPINGS: [string, Record<string, unknown>][] = [
+    ['flat', { ...SEALED }],
+    ['dataString', { dataString: JSON.stringify(SEALED) }],
+    ['body', { body: JSON.stringify(SEALED) }],
+    ['nested', { data: { ...SEALED } }],
+  ];
+
+  /** The engine's contract as a double: opens under KEY, refuses plain after a sealed one. */
+  let sealedOpened = false;
+  let openPush: jest.SpyInstance;
+
+  beforeAll(() => {
+    useVariant('expo-notifications', 1);
+    useVariant('@/features/insights', 1);
+    useVariant('@/theme', 1);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    __resetHandledResponseIds();
+    signIn(ATHLETE);
+    sealedOpened = false;
+    jest
+      .mocked(SecureStore.getItemAsync)
+      .mockImplementation(async (key: string) => (key === 'veloq_push_key' ? KEY : null));
+    openPush = jest
+      .spyOn(engine, 'openPush')
+      .mockImplementation((keyHex: string | undefined, dataJson: string) => {
+        const data = JSON.parse(dataJson) as Record<string, unknown>;
+        if ('sealed' in data) {
+          if (keyHex !== KEY || data.sealed !== SEALED.sealed) return undefined;
+          sealedOpened = true;
+          return JSON.stringify(OPENED);
+        }
+        return sealedOpened && data.event_type === 'ACTIVITY_UPLOADED' ? undefined : dataJson;
+      });
+  });
+
+  afterEach(() => {
+    openPush.mockRestore();
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+  });
+
+  it.each(WRAPPINGS)('opened with the stored key yields the tap target (%s)', async (_, data) => {
+    const opened = await openTappedPush(data);
+
+    expect(tapTargetFromPushData(opened)).toEqual({ path: '/activity/a7', mode: 'push' });
+    expect(openPush).toHaveBeenCalledWith(KEY, JSON.stringify(SEALED));
+  });
+
+  it('reads the key from the keychain group the native handlers read, after first unlock', async () => {
+    await openTappedPush({ body: JSON.stringify(SEALED) });
+
+    expect(SecureStore.getItemAsync).toHaveBeenCalledWith('veloq_push_key', {
+      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+      accessGroup: 'group.com.veloq.app',
+    });
+  });
+
+  it('feeds the opened fields to the task as the plain push it replaces', async () => {
+    const taskData = await openReceivedPush({ data: { body: JSON.stringify(SEALED) } });
+
+    const payload = extractPushPayload(taskData);
+    expect(payload.eventType).toBe('ACTIVITY_UPLOADED');
+    expect(payload.athleteId).toBe(ATHLETE);
+    expect(payload.activityId).toBe('a7');
+  });
+
+  it('routes a tapped sealed entry to its activity on both tap paths', async () => {
+    (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue({
+      notification: { date: 1, request: { identifier: 'cold', content: { data: SEALED } } },
+    });
+    await handleInitialNotificationResponse();
+    expect(router.push).toHaveBeenCalledWith('/activity/a7');
+
+    setupNotificationResponseHandler();
+    const listener = (Notifications.addNotificationResponseReceivedListener as jest.Mock).mock
+      .calls[0][0];
+    listener({
+      notification: {
+        date: 2,
+        request: { identifier: 'live', content: { data: { body: JSON.stringify(SEALED) } } },
+      },
+    });
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(2));
+    expect(router.push).toHaveBeenLastCalledWith('/activity/a7');
+  });
+
+  it('routes nowhere and feeds the task nothing when the sealed push does not open', async () => {
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+
+    expect(await openTappedPush({ body: JSON.stringify(SEALED) })).toBeNull();
+    expect(await openReceivedPush({ data: { body: JSON.stringify(SEALED) } })).toBeNull();
+
+    (Notifications.getLastNotificationResponseAsync as jest.Mock).mockResolvedValue({
+      notification: { date: 3, request: { identifier: 'n', content: { data: SEALED } } },
+    });
+    await handleInitialNotificationResponse();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a received plain activity push once a sealed one has opened', async () => {
+    const plain = { data: { body: JSON.stringify(WORKER_PAYLOAD) } };
+    expect(await openReceivedPush(plain)).toBe(plain);
+
+    await openReceivedPush({ data: { body: JSON.stringify(SEALED) } });
+
+    expect(await openReceivedPush(plain)).toBeNull();
+    expect(openPush).toHaveBeenLastCalledWith(undefined, JSON.stringify(WORKER_PAYLOAD));
+  });
+
+  it('routes a tapped plain entry without asking the engine', async () => {
+    const opened = await openTappedPush({ body: JSON.stringify(TAP) });
+
+    expect(tapTargetFromPushData(opened)).toEqual({ path: '/activity/i999', mode: 'push' });
+    expect(openPush).not.toHaveBeenCalled();
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalledWith('veloq_push_key', expect.anything());
+  });
+
+  it('passes a received link wake through untouched', async () => {
+    const wake = { data: { body: JSON.stringify({ event_type: 'LINK_WAKE', wake: 'w1' }) } };
+    sealedOpened = true;
+
+    expect(await openReceivedPush(wake)).toBe(wake);
   });
 });
 

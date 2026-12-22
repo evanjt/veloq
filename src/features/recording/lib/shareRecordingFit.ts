@@ -1,6 +1,6 @@
 import { recordingFitExists } from '@/features/recording/lib/storage/recordingLibrary';
 import { type ShareAnchor } from '@/features/settings/light';
-import { buildActivityFitFile } from '@/shared/native/gpxFile';
+import { buildActivityFitFile, buildRecordingFitFile } from '@/shared/native/gpxFile';
 import { shareFileBytes } from '@/shared/native/shareFile';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { NothingToShareError } from '@/shared/ui/shareFailure';
@@ -11,10 +11,11 @@ import type { RecordingLibraryEntry } from '../types';
  * file is still on the device. What goes out is the engine's FIT for the
  * recording's stored activity, written through the export privacy trim, so the
  * file on disk, which keeps the start and end of the track, is never handed
- * out. It is named by the recording's name and local date. Rejects when the
- * engine has no row for the recording, when the trim leaves too little of the
- * track, or when the engine cannot answer, and when the share itself fails, so
- * the caller can say so.
+ * out. A recording with no stored activity is read by the path of its file and
+ * trimmed the same way. It is named by the recording's name and local date.
+ * Rejects when the trim leaves too little of the track, when the engine cannot
+ * read the file or answer, and when the share itself fails, so the caller can
+ * say so.
  */
 export async function shareRecordingFit(
   entry: RecordingLibraryEntry,
@@ -22,10 +23,9 @@ export async function shareRecordingFit(
 ): Promise<boolean> {
   if (entry.kind !== 'fit' || !entry.fitPath) return false;
   if (!(await recordingFitExists(entry))) return false;
-  if (!entry.engineActivityId) {
-    throw new Error(`Recording ${entry.id} has no engine row to trim from`);
-  }
-  const file = buildActivityFitFile(entry.engineActivityId);
+  const file = entry.engineActivityId
+    ? buildActivityFitFile(entry.engineActivityId)
+    : buildRecordingFitFile(entry.fitPath, entry.name);
   if (!file) throw new NothingToShareError();
   const name = `${entry.name} ${formatLocalDate(new Date(entry.startTime))}`;
   await shareFileBytes({ bytes: file.content, name, kind: 'fit', anchor });

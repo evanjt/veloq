@@ -1723,6 +1723,12 @@ interface NativeModuleInterface {
     activityId: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_recording_fit_file(
+    uniffiSelf: bigint,
+    path: Uint8Array,
+    name: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_build_route_fit_course(
     uniffiSelf: bigint,
     groupId: Uint8Array,
@@ -2968,6 +2974,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_begin_source_read(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_activity_fit_file(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_activity_gpx_file(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_recording_fit_file(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_route_fit_course(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_route_gpx_file(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_section_fit_course(): number;

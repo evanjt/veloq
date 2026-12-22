@@ -102,12 +102,14 @@ function engine(held: Set<string> = new Set()) {
     wellnessObjectName: () => WELLNESS,
     importWellness: async (path) => {
       imported.push(path);
-      if (held.has('bad wellness')) throw new Error('authentication');
+      if (held.has('bad wellness')) throw engineFailure('ParseError');
+      if (held.has('full wellness')) throw engineFailure('Database');
       return 12;
     },
     importActivityObject: async (path) => {
       imported.push(path);
-      if (held.has('bad activity')) throw new Error('authentication');
+      if (held.has('bad activity')) throw engineFailure('ParseError');
+      if (held.has('full activity')) throw engineFailure('Database');
       return 4;
     },
     packNamePrefix: () => 'veloq-pack-key-',
@@ -315,6 +317,15 @@ describe('pack restore', () => {
     );
     expect(refused).toMatchObject({ stored: 3, wellness: 'refused' });
 
+    const full = await runPackRestore(
+      engine(new Set(['full wellness'])),
+      carrier([...names, WELLNESS]),
+      SEAL,
+      OFFER,
+      { files: files() }
+    );
+    expect(full).toMatchObject({ stored: 3, wellness: 'owed' });
+
     const down = await runPackRestore(
       engine(),
       carrier([...names, WELLNESS], [WELLNESS]),
@@ -352,6 +363,15 @@ describe('pack restore', () => {
       { files: files() }
     );
     expect(refused).toMatchObject({ stored: 3, activity: 'refused' });
+
+    const full = await runPackRestore(
+      engine(new Set(['full activity'])),
+      carrier([...names, ACTIVITY]),
+      SEAL,
+      listed,
+      { files: files() }
+    );
+    expect(full).toMatchObject({ stored: 3, activity: 'owed' });
 
     const down = await runPackRestore(
       engine(),

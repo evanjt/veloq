@@ -982,62 +982,9 @@ impl PersistentEngine {
         // left behind they would go out in the next athlete's backup. The
         // Garmin pull's checkpoints describe the originals this library holds,
         // so left behind the next pull would skip the history it lacks.
-        let library_keys = [
-            super::super::cutover::CUTOVER_KEY,
-            super::super::cutover::CUTOVER_DIFF_KEY,
-            super::super::cutover::CUTOVER_PREVIOUS_CONFIG_KEY,
-            super::super::cutover::CUTOVER_ARCHIVE_KEY,
-            super::super::settings_keys::SECTION_CONFIG_JSON,
-            super::super::settings_keys::DEMO_LIBRARY,
-            super::super::settings_keys::LIBRARY_ID,
-            super::super::settings_keys::SECTION_PROXIMITY_THRESHOLD,
-            super::super::settings_keys::SECTION_MIN_LENGTH,
-            super::super::settings_keys::SECTION_MIN_ACTIVITIES,
-            super::super::settings_keys::MATCH_MIN_MATCH_PCT,
-            super::super::settings_keys::MATCH_ENDPOINT_THRESHOLD,
-            super::super::settings_keys::PLATFORM_RECORD_ANSWERED,
-            super::super::settings_keys::SECTION_HEALTH_CHECK_DONE,
-            super::super::record_restore::PENDING_KEY,
-            super::super::record_restore::OWED_KEY,
-            super::super::record_restore::RESTORED_NUMBERS_KEY,
-            super::super::record_restore::RESTORED_NAMES_KEY,
-            super::super::record_restore::NOT_RESTORED_KEY,
-            super::super::record_restore::NAMES_NOT_RESTORED_KEY,
-            super::super::record_restore::UNAVAILABLE_KEY,
-            super::super::record_restore::PAUSED_IMPORT_KEY,
-            super::super::record_restore::REPLAY_KEY,
-            super::super::record_restore::RIDES_KEY,
-            super::super::record_restore::RIDES_ASKED_KEY,
-            super::super::settings_keys::EXPORT_HOME_LAT,
-            super::super::settings_keys::EXPORT_HOME_LNG,
-            super::super::settings_keys::EXPORT_ZONE_SEED,
-            super::super::settings_keys::EXPORT_PRIVACY_RADIUS_M,
-            super::super::settings_keys::GARMIN_CONNECTOR_ENABLED,
-            super::super::settings_keys::FILE_THRESHOLDS,
-            super::super::settings_keys::THRESHOLD_OVERRIDES,
-            super::super::settings_keys::SYNC_LAST_SUCCESS_AT,
-            super::super::settings_keys::HELD_BACK_IN_LAST_DOWNLOAD,
-            super::super::settings_keys::FITNESS_MODEL_EVENTS,
-            super::super::settings_keys::BEST_EFFORTS_SEEN,
-            super::super::climb_bests::JUDGEMENT_OWED_KEY,
-            super::super::settings_keys::FITNESS_SOURCE_CHANGE,
-            super::super::settings_keys::WIDGET_CONTEXT,
-            crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,
-            crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,
-            crate::net::sync::WELLNESS_ANSWERED_KEY,
-            // A pause the previous athlete chose would start the next
-            // library's downloads held, and only a yes lifts it.
-            crate::net::stream_backfill::STREAM_HOLD_KEY,
-            crate::net::original_backfill::ORIGINALS_HOLD_KEY,
-            // The connector order and the exclusive choice decide where the
-            // next athlete's wellness and thresholds come from.
-            super::super::wellness_order::ORDER_KEY,
-            super::super::wellness_order::EXCLUSIVE_KEY,
-            super::super::kept_ids::KEPT_IDS_KEY,
-            super::super::settings_keys::EXPORT_HOME_CHOSEN,
-        ];
+        let cleared = super::super::setting_class::SettingClass::cleared;
         let mut stmt = tx.prepare("DELETE FROM settings WHERE key = ?")?;
-        for key in library_keys {
+        for key in super::super::setting_class::keys_where(cleared) {
             stmt.execute(params![key])?;
         }
         drop(stmt);
@@ -1049,13 +996,7 @@ impl PersistentEngine {
         // departed activities of the library that went, and the next sync
         // would read them as its own. A remembered Garmin check names the
         // same activities and the file the swap kept for them.
-        for prefix in [
-            super::super::settings_keys::CURVE_REMOVED_AT_PREFIX,
-            super::super::settings_keys::CURVE_DEPARTED_PREFIX,
-            super::super::settings_keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX,
-            crate::net::garmin_swap::CHECK_KEY_PREFIX,
-            super::coverage::ACTIVITY_WINDOW_KEY_PREFIX,
-        ] {
+        for prefix in super::super::setting_class::prefixes_where(cleared) {
             tx.execute(
                 "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
                 params![prefix],

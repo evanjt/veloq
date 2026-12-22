@@ -3132,7 +3132,7 @@ mod tests {
         (
             state.rows.values().map(|r| r.real_id.clone()).collect(),
             state.graves.keys().cloned().collect(),
-            state.mint_seq as u64,
+            state.mint_seq,
         )
     }
 

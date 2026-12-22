@@ -90,6 +90,7 @@ export function LinkedDeviceDetail({
   onSetScope,
   onDisconnect,
   onRemove,
+  onPutBack,
 }: {
   device: FfiLinkedDevice;
   writes: FfiRemoteWrite[];
@@ -98,6 +99,7 @@ export function LinkedDeviceDetail({
   onSetScope: (scope: string[]) => void;
   onDisconnect: () => void;
   onRemove: () => void;
+  onPutBack: (write: FfiRemoteWrite) => void;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -178,10 +180,25 @@ export function LinkedDeviceDetail({
         {writes.length === 0 ? (
           <Text style={muted}>{t('remoteLink.noChanges')}</Text>
         ) : (
-          writes.map((write, index) => (
-            <View key={index} style={styles.entry}>
+          writes.map((write) => (
+            <View key={write.id} style={styles.entry} testID={`linked-device-write-${write.id}`}>
               <Text style={[styles.body, { color: palette.textPrimary }]}>{write.summary}</Text>
-              <Text style={muted}>{whenChanged(write.at)}</Text>
+              <Text style={muted}>
+                {whenChanged(write.at)}
+                {write.putBackAt != null
+                  ? `${SEPARATOR}${t('remoteLink.putBackStatus')} ${whenChanged(write.putBackAt)}`
+                  : null}
+              </Text>
+              {write.canPutBack ? (
+                <View style={styles.buttons}>
+                  <Button
+                    label={t('remoteLink.putBack')}
+                    variant="ghost"
+                    onPress={() => onPutBack(write)}
+                    testID={`linked-device-put-back-${write.id}`}
+                  />
+                </View>
+              ) : null}
             </View>
           ))
         )}

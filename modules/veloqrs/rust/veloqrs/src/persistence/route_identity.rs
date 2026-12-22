@@ -68,6 +68,10 @@ pub(crate) struct RouteIdentity {
     /// Monotonic: the source of both a fresh `r_<n>` id and a fresh `first_seen`.
     /// Only grows within a session; reseed lifts it past any adopted `r_<n>`.
     ordinal: u64,
+    /// Route id -> the absorbed route's chosen reference the last remap carried
+    /// onto it. Held for the next catalogue write, which stores it as chosen.
+    #[serde(skip)]
+    carried_picks: BTreeMap<String, String>,
 }
 
 /// The highest ordinal already baked into an `r_<n>` group id, or 0. Both reseed
@@ -281,6 +285,17 @@ impl PersistentEngine {
 }
 
 impl RouteIdentity {
+    /// The routes whose chosen reference the last remap carried from an absorbed
+    /// route, each with that reference.
+    pub(crate) fn carried_picks(&self) -> &BTreeMap<String, String> {
+        &self.carried_picks
+    }
+
+    /// Forget the carried picks once a write has stored them.
+    pub(crate) fn clear_carried_picks(&mut self) {
+        self.carried_picks.clear();
+    }
+
     /// Whether the registry holds `id` as a live route's id.
     pub(crate) fn holds(&self, id: &str) -> bool {
         self.first_seen.contains_key(id)
@@ -325,6 +340,7 @@ impl RouteIdentity {
         chosen: &HashSet<String>,
     ) -> (Vec<RouteGroup>, HashMap<String, String>) {
         self.ordinal = self.ordinal.max(max_adopted_route_ordinal(&prior));
+        self.carried_picks.clear();
         let np = prior.len();
         let nc = new_groups.len();
         let prior_members: Vec<BTreeSet<&str>> = prior
@@ -410,6 +426,26 @@ impl RouteIdentity {
                 && new_members[j].contains(prior[i].representative_id.as_str())
             {
                 g.representative_id = prior[i].representative_id.clone();
+            } else if !chosen.contains(&stable_id) {
+                // An unchosen carrier takes the chosen reference of the absorbed
+                // route that shares the most members with the group.
+                let absorbed = (0..np)
+                    .filter(|&p| {
+                        p != i
+                            && chosen.contains(&prior[p].group_id)
+                            && new_members[j].contains(prior[p].representative_id.as_str())
+                    })
+                    .max_by_key(|&p| {
+                        (
+                            prior_members[p].intersection(&new_members[j]).count(),
+                            std::cmp::Reverse(prior[p].group_id.as_str()),
+                        )
+                    });
+                if let Some(p) = absorbed {
+                    g.representative_id = prior[p].representative_id.clone();
+                    self.carried_picks
+                        .insert(stable_id.clone(), g.representative_id.clone());
+                }
             }
             id_map.insert(g.group_id.clone(), stable_id.clone());
             g.group_id = stable_id.clone();
@@ -599,6 +635,7 @@ mod tests {
             .into_iter()
             .collect(),
             ordinal: 3,
+            ..Default::default()
         };
         let prior = vec![
             group("r_1", &["a", "b"]),
@@ -634,6 +671,7 @@ mod tests {
         engine.route_identity = RouteIdentity {
             first_seen: [("r_2".to_string(), 2u64)].into_iter().collect(),
             ordinal: 2,
+            ..Default::default()
         };
         let stale = engine.route_identity_blob().expect("blob serialises");
         engine
@@ -678,6 +716,7 @@ mod tests {
         engine.route_identity = RouteIdentity {
             first_seen: [("r_3".to_string(), 3u64)].into_iter().collect(),
             ordinal: 9,
+            ..Default::default()
         };
         let blob = engine.route_identity_blob().expect("blob serialises");
         engine

@@ -423,6 +423,45 @@ mod engine {
         assert_eq!(direct_address(), None);
     }
 
+    /// Scenario: a direct client begins a connection while the registry holds an
+    /// export spool, and an import spool, that nobody has touched for a day.
+    /// Expected behaviour: the connection starts the day-old sweep, so both
+    /// spools are gone, as a relayed offer would leave them.
+    #[test]
+    fn a_direct_connection_sweeps_day_old_export_and_import_spools() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let client = Identity::generate().unwrap();
+        let (phone, _ids) = library(&dir, &[&client]);
+        let stale = std::time::SystemTime::now()
+            - crate::remote::import::STALE_AFTER
+            - Duration::from_secs(3600);
+        let export =
+            crate::remote::export::hold_building_for_test(dir.path(), &client.fingerprint());
+        let import = dir
+            .path()
+            .join(crate::remote::import::IMPORTS)
+            .join("stale.zip");
+        std::fs::create_dir_all(import.parent().unwrap()).unwrap();
+        std::fs::write(&import, b"partial").unwrap();
+        for file in [&export, &import] {
+            std::fs::File::options()
+                .write(true)
+                .open(file)
+                .unwrap()
+                .set_modified(stale)
+                .unwrap();
+        }
+
+        let address = direct_listen_on(true, loopback).expect("the listener opens");
+        let _connection = dial(&client, &phone, address, &SECRET, WAIT, utc_day(now()))
+            .expect("the client connects with no offer passed to accept_offer");
+
+        assert!(!export.exists(), "the day-old export spool is swept");
+        assert!(!import.exists(), "the day-old import spool is swept");
+        direct_listen_on(false, loopback);
+    }
+
     fn set_direct_setting(value: &str) {
         crate::error::with_engine(|engine| {
             engine.set_setting("link_direct", value).unwrap();

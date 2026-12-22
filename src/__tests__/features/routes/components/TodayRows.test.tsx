@@ -200,6 +200,7 @@ jest.mock('@/features/insights/lib/computeInsightsData', () =>
 const mockWorkout = {
   todayWorkout: null as unknown,
   tomorrowWorkout: null as unknown,
+  todayLines: [] as unknown[],
   isLoading: false,
 };
 
@@ -249,6 +250,39 @@ describe('TodayRows', () => {
     beforeEach(() => {
       mockWorkout.todayWorkout = null;
       mockWorkout.tomorrowWorkout = null;
+      mockWorkout.todayLines = [];
+    });
+
+    it("draws the athlete's own lines for today beside the source workout, each naming its owner", async () => {
+      mockWorkout.todayWorkout = {
+        id: 1,
+        key: '77',
+        name: 'Threshold 4 x 8',
+        day: '2026-01-02',
+        sport: 'Ride',
+        movingTime: 3600,
+        lines: [],
+        bar: [],
+      };
+      mockWorkout.todayLines = [
+        { id: 'l1', text: 'Upper B', sport: 'WeightTraining', day: '2026-01-02' },
+      ];
+
+      const { getByText, getByTestId } = await render(<TodayRows form={null} />);
+
+      expect(getByText('Threshold 4 x 8')).toBeTruthy();
+      expect(getByTestId('insights-plan-line-l1')).toBeTruthy();
+      expect(getByText('Upper B')).toBeTruthy();
+      expect(getByText('Your plan')).toBeTruthy();
+      expect(getByText('intervals.icu')).toBeTruthy();
+    });
+
+    it('draws a day with only an own line, and a line with no text by its saved workout', async () => {
+      mockWorkout.todayLines = [
+        { id: 'l2', text: '', savedWorkoutName: 'Pull day', sport: 'WeightTraining' },
+      ];
+      const { getByText } = await render(<TodayRows form={null} />);
+      expect(getByText('Pull day')).toBeTruthy();
     });
 
     it('names Form without the TSB abbreviation when form is shown as a percentage', async () => {

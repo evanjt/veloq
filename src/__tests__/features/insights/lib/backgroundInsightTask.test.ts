@@ -72,6 +72,7 @@ jest.mock('veloqrs', () =>
         },
         engine: {
           ...require('@/__tests__/__shared__/veloqrsStub').fetchCalls,
+          ...require('@/__tests__/__shared__/veloqrsStub').pushCalls,
           triggerRefresh: jest.fn(),
         },
       }),
@@ -88,6 +89,7 @@ jest.mock('veloqrs', () =>
         },
         engine: {
           ...require('@/__tests__/__shared__/veloqrsStub').fetchCalls,
+          ...require('@/__tests__/__shared__/veloqrsStub').pushCalls,
           triggerRefresh: jest.fn(),
         },
       }),
@@ -104,6 +106,7 @@ jest.mock('veloqrs', () =>
         },
         engine: {
           ...require('@/__tests__/__shared__/veloqrsStub').fetchCalls,
+          ...require('@/__tests__/__shared__/veloqrsStub').pushCalls,
           triggerRefresh: jest.fn(),
         },
       }),

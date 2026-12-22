@@ -6,7 +6,8 @@ import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { goBack } from '@/shared/app/navigation';
 import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText } from '@/shared/native/shareFile';
-import { confirmAction } from '@/shared/ui/dialog';
+import { chooseAction, confirmAction } from '@/shared/ui/dialog';
+import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { hideAppPicture } from '@/shared/app/appLock';
 
 /**
@@ -68,7 +69,10 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
   performBackup: jest.fn(async () => undefined),
 }));
 
+jest.mock('@/shared/app/useBackIntercept', () => ({ useBackIntercept: jest.fn() }));
+
 jest.mock('@/shared/ui/dialog', () => ({
+  chooseAction: jest.fn(),
   confirmAction: jest.fn(),
   inform: jest.fn(),
 }));
@@ -243,6 +247,69 @@ describe('RecoveryKeyScreen', () => {
     const file = jest.mocked(shareSecretText).mock.calls[0]?.[0];
     expect(file?.content).toContain('STUV WXYZ 2345 6789');
     expect(file?.content).not.toContain('ABCD');
+  });
+
+  /**
+   * Scenario: Change made a new key that is not saved, and the athlete leaves the screen.
+   *
+   * Expected behaviour: the leave is held and asks Save key or Keep current key. Keep current
+   * key lets go of the new key, so the held key still seals backups, and the leave goes
+   * through.
+   */
+  it('asks on leaving with a pending key, and Keep current key discards it', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    expect(jest.mocked(useBackIntercept).mock.lastCall?.[0]).toBe(false);
+
+    fireEvent.press(screen.getByTestId('recovery-key-change'));
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
+    await waitFor(() => expect(jest.mocked(useBackIntercept).mock.lastCall?.[0]).toBe(true));
+    expect(await backupKey.pendingKeyId()).not.toBeNull();
+
+    const carryOut = jest.fn();
+    jest.mocked(useBackIntercept).mock.lastCall?.[1](carryOut);
+    const prompt = jest.mocked(chooseAction).mock.calls[0]?.[0];
+    expect(prompt?.title).toBe('backup.recoveryKeyPendingTitle');
+    expect(prompt?.message).toBe('backup.recoveryKeyPendingMessage');
+    expect(prompt?.actions.map((a) => a.label)).toEqual([
+      'backup.recoveryKeyKeepCurrent',
+      'backup.recoveryKeySaveKey',
+    ]);
+
+    await act(async () => {
+      prompt?.actions[0]?.onPress();
+    });
+    await waitFor(() => expect(carryOut).toHaveBeenCalled());
+    expect(await backupKey.pendingKeyId()).toBeNull();
+  });
+
+  /**
+   * Scenario: the same leave, answered with Save key.
+   *
+   * Expected behaviour: the new key is promoted and marked saved, then the leave goes through.
+   * With no pending key a leave is not held at all.
+   */
+  it('Save key promotes the pending key before leaving', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-change'));
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_AFTER_CHANGE));
+    await waitFor(() => expect(jest.mocked(useBackIntercept).mock.lastCall?.[0]).toBe(true));
+
+    const carryOut = jest.fn();
+    jest.mocked(useBackIntercept).mock.lastCall?.[1](carryOut);
+    const prompt = jest.mocked(chooseAction).mock.calls[0]?.[0];
+    await act(async () => {
+      prompt?.actions[1]?.onPress();
+    });
+    await waitFor(() => expect(carryOut).toHaveBeenCalled());
+    expect(await backupKey.pendingKeyId()).toBeNull();
+    expect((await backupKey.recoveryStatus())?.saved).toBe(true);
+
+    const second = jest.fn();
+    jest.mocked(useBackIntercept).mock.lastCall?.[1](second);
+    expect(second).toHaveBeenCalled();
+    expect(chooseAction).toHaveBeenCalledTimes(1);
   });
 
   /**

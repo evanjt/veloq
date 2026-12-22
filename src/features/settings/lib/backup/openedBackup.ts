@@ -19,6 +19,10 @@
  * Signed out, a backup is held by the import path for the first sign-in, as a
  * picked one is, and an activity file waits in a folder of the documents
  * directory until a library opens, whatever the session.
+ *
+ * While Veloq is locked a backup is copied in at once and its restore question waits for the
+ * unlock, so nobody holding the phone is asked to replace the library. An activity file is not a
+ * question: it is stored or queued for the preview as it would be unlocked.
  */
 
 import type { TFunction } from 'i18next';
@@ -27,6 +31,7 @@ import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { getStoredCredentials } from '@/shared/app/AuthStore';
+import { whenUnlocked } from '@/shared/app/appLock';
 import { appGroupPath } from '@/shared/native/appGroup';
 import { debug } from '@/shared/debug/debug';
 import { FfiImportHalt_Tags, FfiImportPhase } from 'veloqrs';
@@ -38,7 +43,12 @@ import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
 import { ACTIVITY_HEAD_BYTES, activityExtensionOfBytes } from '../activityFileKind';
 import { backupExtension, extensionOfBytes } from './backupFileKind';
-import { safeFileName, takeSharedFiles } from '@/shared/native/shareFile';
+import {
+  clearWaitingShares,
+  safeFileName,
+  takeSharedFiles,
+  waitingSharedFileUris,
+} from '@/shared/native/shareFile';
 
 const log = debug.create('OpenedBackup');
 
@@ -121,12 +131,66 @@ export async function sweepOpenedPreviews(): Promise<void> {
 
 let swept = false;
 
-/** Delete every opened activity file the app holds, waiting or scanned: the library wipe's share of them. */
+/**
+ * Delete every opened or shared file the app holds, waiting or scanned, and forget the links
+ * to them: the library wipe's share of them. The share extension's folders sit in the App Group
+ * with the library, which the wipe deletes beside the database.
+ */
 export async function deleteOpenedActivityFiles(): Promise<void> {
+  pending = null;
+  clearWaitingShares();
+  const docs = FileSystem.documentDirectory;
   await Promise.all(
-    [activityQueueRoot(), activityPreviewRoot()].map((root) =>
-      FileSystem.deleteAsync(root, { idempotent: true })
+    [activityQueueRoot(), activityPreviewRoot(), ...(docs ? [`${docs}${INBOX_DIR}`] : [])].map(
+      (root) => FileSystem.deleteAsync(root, { idempotent: true })
     )
+  );
+}
+
+/** A URI with its escapes read, or as it came when one is malformed. */
+function decodeUriLoosely(uri: string): string {
+  try {
+    return decodeURI(uri);
+  } catch {
+    return uri;
+  }
+}
+
+/** Where iOS puts a file opened into the app. */
+const INBOX_DIR = 'Inbox/';
+
+/**
+ * Delete the copies no link or payload owns. A second share replaces the payload the extension
+ * stored and a link waiting only in memory ends with the process, so a copy can outlive what
+ * names it. A folder a waiting payload names, and the Inbox file the waiting link names, stay.
+ * Where the waiting payloads cannot be read, the group's folders stay.
+ */
+export async function sweepSharedCopies(): Promise<void> {
+  const owned = new Set<string>();
+  const waiting = waitingSharedFileUris();
+  const group = appGroupPath();
+  if (group && waiting) {
+    const root = `file://${encodeURI(group)}${SHARED_INTO_FOLDER}/`;
+    const folders = await FileSystem.readDirectoryAsync(root).catch(() => [] as string[]);
+    await Promise.all(
+      folders
+        .filter((folder) => !waiting.some((uri) => uri.startsWith(`${root}${folder}/`)))
+        .map((folder) =>
+          FileSystem.deleteAsync(`${root}${folder}/`, { idempotent: true }).catch(() => {})
+        )
+    );
+  }
+  const docs = FileSystem.documentDirectory;
+  if (!docs) return;
+  if (pending?.kind === 'file') owned.add(decodeUriLoosely(pending.uri));
+  const inbox = `${docs}${INBOX_DIR}`;
+  const files = await FileSystem.readDirectoryAsync(inbox).catch(() => [] as string[]);
+  await Promise.all(
+    files
+      .filter((file) => !owned.has(decodeUriLoosely(`${inbox}${file}`)))
+      .map((file) =>
+        FileSystem.deleteAsync(`${inbox}${file}`, { idempotent: true }).catch(() => {})
+      )
   );
 }
 
@@ -271,6 +335,7 @@ async function importSource(source: Source, origin: Origin, t: TFunction): Promi
       await queueActivityFile(copyUri, name, activity, origin);
       return;
     }
+    await whenUnlocked();
     const result = await importBackupFile(copyUri, nameToImport(head, name), t);
     // The athlete chose this backup, which answers the one restore a first
     // signed-in launch offers.
@@ -305,6 +370,7 @@ async function applyPending(t: TFunction): Promise<boolean> {
   if (!swept && !waitsForEngine()) {
     swept = true;
     await sweepOpenedPreviews();
+    await sweepSharedCopies();
   }
   do {
     // A file opened while another restores is taken after it.

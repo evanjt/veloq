@@ -4,8 +4,13 @@
  * The shape varies by platform and expo-notifications version: iOS wraps the
  * push data as a JSON string under `data.dataString`, Android FCM data
  * messages arrive under `data.body`, and some paths deliver the data object
- * flat. The worker sends `{ event_type, athlete_id, activity_id }`.
+ * flat. The worker sends `{ event_type, athlete_id, activity_id }`, or for an
+ * install that registered a push key `{ v, sealed }`, which `openReceivedPush`
+ * and `openTappedPush` open into those fields before anything here reads them.
  */
+
+import { engine } from 'veloqrs';
+import { readPushKey } from '@/shared/app/pushKey';
 
 export type PushPayloadShape = 'dataString' | 'body' | 'flat' | 'nested' | 'none';
 
@@ -187,4 +192,56 @@ export function tapTargetFromPushData(data: unknown): PushTapTarget | null {
   }
 
   return null;
+}
+
+/** The wrapping that holds a sealed push, as `{ v, sealed }`, or null for a plain one. */
+function sealedWire(data: Record<string, unknown> | null): string | null {
+  for (const { obj } of unwrappings(data)) {
+    if (obj && typeof obj.sealed === 'string') {
+      return JSON.stringify({ v: obj.v, sealed: obj.sealed });
+    }
+  }
+  return null;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+/** A sealed push opened by the engine under the stored key, or null when it does not open. */
+async function openSealed(wire: string): Promise<Record<string, unknown> | null> {
+  const key = await readPushKey();
+  const opened = engine.openPush(key ?? undefined, wire);
+  return opened === undefined ? null : parseJsonObject(opened);
+}
+
+/**
+ * A tapped entry's payload, with a sealed push opened into the fields a tap
+ * reads, or null when it will not open: the tap then opens the app where it
+ * is. A plain entry is returned as it is and the engine is not asked, since
+ * the native handlers post their own entries with plain fields.
+ */
+export async function openTappedPush(data: unknown): Promise<unknown> {
+  const wire = sealedWire(asObject(data));
+  return wire === null ? data : openSealed(wire);
+}
+
+/**
+ * The task data of a push as it was received, with a sealed push opened into
+ * the plain fields, or null for a push the engine refuses: a sealed one that
+ * does not open, or a plain activity push once a sealed one has opened.
+ */
+export async function openReceivedPush(taskData: unknown): Promise<unknown> {
+  const outer = asObject(taskData);
+  const data = asObject(outer?.data);
+  const wire = sealedWire(data);
+  if (wire !== null) {
+    const opened = await openSealed(wire);
+    return opened && { ...outer, data: opened };
+  }
+  for (const { obj } of unwrappings(data)) {
+    if (!obj || !readFields(obj as WorkerPayload)) continue;
+    return engine.openPush(undefined, JSON.stringify(obj)) === undefined ? null : taskData;
+  }
+  return taskData;
 }

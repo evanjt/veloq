@@ -1,12 +1,12 @@
 import type { RoutePath } from '@/shared/app/navigation';
 import React from 'react';
-import { Text, type ColorSchemeName } from 'react-native';
+import { Pressable, Text, type ColorSchemeName } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedLayout from '@/app/(tabs)/(feed)/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { act, renderRouter } from 'expo-router/testing-library';
+import { act, fireEvent, renderRouter } from 'expo-router/testing-library';
 import FitnessLayout from '@/app/(tabs)/fitness/_layout';
 import InsightsLayout from '@/app/(tabs)/insights/_layout';
 import SettingsLayout from '@/app/(tabs)/settings/_layout';
@@ -14,6 +14,11 @@ import { goBack, navigateTab, navigateTo } from '@/shared/app/navigation';
 import { followInsightLink } from '@/features/insights/lib/followLink';
 import { useReopenInsightOnFocus } from '@/features/insights/lib/reopenInsight';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+import { AppLockGate } from '@/composition/AppLockGate';
+import { initialLockState, useAppLock } from '@/shared/app/appLock';
+import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
+import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
+import type { DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
 
 jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
@@ -234,11 +239,38 @@ jest.mock('react-native/Libraries/Utilities/useColorScheme', () =>
 
 const mockResumeHeldRide = jest.fn(async (_athleteId: string): Promise<string | null> => null);
 
+/** The app in front, where the lock screen's prompt can open. */
+const appInFront = () => true;
+
+/** The phone's own lock, as the lock screen asks it. */
+const mockUnlock = jest.fn(async (): Promise<DeviceUnlockResult> => 'cancelled');
+
+/** The root layout's frame: the gate beside the stack, as `RootLayout` mounts it. */
 function RootStub() {
+  const lockCovered = useAppLockFeed();
   return (
-    <AuthGate>
-      <Stack />
-    </AuthGate>
+    <>
+      <AuthGate>
+        <Stack />
+      </AuthGate>
+      <AppLockGate covered={lockCovered} unlock={mockUnlock} inFront={appInFront} />
+    </>
+  );
+}
+
+/** The recorder with its Pause control, which writes the session as the real one does. */
+function RecorderLeaf() {
+  const status = useRecordingStore((s) => s.status);
+  return (
+    <>
+      <Text>recording {status}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => useRecordingStore.getState().pauseRecording()}
+      >
+        <Text>Pause</Text>
+      </Pressable>
+    </>
   );
 }
 
@@ -258,7 +290,7 @@ const APP = {
   'section/[id]': leaf('section'),
   'route/[id]': leaf('route'),
   record: leaf('record'),
-  'recording/[type]': leaf('recording'),
+  'recording/[type]': RecorderLeaf,
   'recording/review': leaf('review'),
   login: leaf('login'),
 };
@@ -637,6 +669,160 @@ describe('_layout', () => {
 
       await pressBack();
       expect(app.getPathname()).toBe('/');
+    });
+  });
+
+  describe('appLockCover', () => {
+    beforeAll(() => {
+      useVariant('@/features/recording', 0);
+    });
+
+    /**
+     * Scenario: the app lock is on and Veloq is locked when it opens, from a cold link to an
+     * activity, from the recording notification mid-activity, or with a prompt the athlete
+     * cancels.
+     *
+     * Expected behaviour: every screen but the recorder is covered and out of reach of a screen
+     * reader, with the screens beneath kept mounted, so an unlock lands on the screen the link
+     * opened. The recorder is never covered and its controls work; leaving it for another screen
+     * covers that screen and offers the way back. The prompt opens once by itself per cover, and
+     * a cancel leaves the cover without asking again.
+     */
+
+    const hidden = { includeHiddenElements: false } as const;
+    const lockScreen = 'app-lock-screen';
+    let answer: ((result: DeviceUnlockResult) => void) | null = null;
+
+    function locked() {
+      useAppLock.setState(initialLockState({ on: true, askAfterMs: 0 }), true);
+    }
+
+    /** The prompt stays open until the test answers it. */
+    function promptHeldOpen() {
+      mockUnlock.mockImplementation(
+        () =>
+          new Promise<DeviceUnlockResult>((resolve) => {
+            answer = resolve;
+          })
+      );
+    }
+
+    /**
+     * Runs the router's queued passes a fixed number of times, as the insight suite does: here a
+     * queued job is left after every pass, so waiting for the count to reach zero never ends.
+     */
+    async function settleLock() {
+      for (let pass = 0; pass < 10; pass++) {
+        await act(async () => {
+          await jest.runOnlyPendingTimersAsync();
+        });
+      }
+    }
+
+    async function answerPrompt(result: DeviceUnlockResult) {
+      await act(async () => answer?.(result));
+      await settleLock();
+    }
+
+    beforeEach(() => {
+      mockResumeHeldRide.mockReset();
+      mockResumeHeldRide.mockResolvedValue(null);
+      mockUnlock.mockReset();
+      mockUnlock.mockResolvedValue('cancelled');
+      answer = null;
+      signedIn();
+      locked();
+    });
+
+    afterEach(() => {
+      useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
+      useRecordingStore.setState({ status: 'idle', activityType: null });
+    });
+
+    vaultIt(
+      'a cold link while locked is covered, and lands on its screen once unlocked',
+      async () => {
+        promptHeldOpen();
+        const result = await open({ initialUrl: '/activity/i999' });
+        await settleLock();
+
+        expect(result.getByTestId(lockScreen)).toBeTruthy();
+        expect(result.queryByText('activity', hidden)).toBeNull();
+        expect(result.queryByText('feed', hidden)).toBeNull();
+        // Covered, not unmounted: the screen the link opened is still there beneath.
+        expect(result.getByText('activity', { includeHiddenElements: true })).toBeTruthy();
+        expect(mockUnlock).toHaveBeenCalledTimes(1);
+
+        await answerPrompt('unlocked');
+
+        expect(result.queryByTestId(lockScreen)).toBeNull();
+        expect(result.getByText('activity', hidden)).toBeTruthy();
+        expect(result.getPathname()).toBe('/activity/i999');
+      }
+    );
+
+    it('a live recording reopened at the recorder is never covered, and its way back stays on every other screen', async () => {
+      useRecordingStore.setState({ status: 'recording', activityType: 'Ride' });
+      const result = await open({ initialUrl: '/recording/Ride' });
+      await settleLock();
+
+      expect(result.queryByTestId(lockScreen)).toBeNull();
+      expect(mockUnlock).not.toHaveBeenCalled();
+      fireEvent.press(result.getByRole('button', { name: 'Pause', ...hidden }));
+      expect(useRecordingStore.getState().status).toBe('paused');
+
+      await act(() => router.push('/'));
+      await settleLock();
+
+      expect(result.getByTestId(lockScreen)).toBeTruthy();
+      expect(result.queryByText('feed', hidden)).toBeNull();
+      expect(useRecordingStore.getState().status).toBe('paused');
+
+      fireEvent.press(result.getByTestId('app-lock-return'));
+      await settleLock();
+
+      expect(result.getPathname()).toBe('/recording/Ride');
+      expect(result.queryByTestId(lockScreen)).toBeNull();
+      expect(useAppLock.getState().locked).toBe(true);
+      expect(useRecordingStore.getState().status).toBe('paused');
+    });
+
+    vaultIt('a cancelled prompt leaves the cover and does not ask again', async () => {
+      const result = await open({ initialUrl: '/' });
+      await settleLock();
+
+      expect(mockUnlock).toHaveBeenCalledTimes(1);
+      expect(result.getByTestId(lockScreen)).toBeTruthy();
+      expect(result.queryByTestId('app-lock-failed')).toBeNull();
+
+      await settleLock();
+      expect(mockUnlock).toHaveBeenCalledTimes(1);
+
+      mockUnlock.mockResolvedValueOnce('unlocked');
+      fireEvent.press(result.getByTestId('app-lock-unlock'));
+      await settleLock();
+
+      expect(mockUnlock).toHaveBeenCalledTimes(2);
+      expect(result.queryByTestId(lockScreen)).toBeNull();
+    });
+
+    vaultIt('a failed attempt says so and keeps the cover', async () => {
+      mockUnlock.mockResolvedValueOnce('failed');
+      const result = await open({ initialUrl: '/' });
+      await settleLock();
+
+      expect(result.getByTestId(lockScreen)).toBeTruthy();
+      expect(result.getByTestId('app-lock-failed')).toBeTruthy();
+    });
+
+    vaultIt('a phone signed out is never covered', async () => {
+      signedOut();
+      const result = await open({ initialUrl: '/login' });
+      await settleLock();
+
+      expect(result.getByText('login', hidden)).toBeTruthy();
+      expect(result.queryByTestId(lockScreen)).toBeNull();
+      expect(mockUnlock).not.toHaveBeenCalled();
     });
   });
 });

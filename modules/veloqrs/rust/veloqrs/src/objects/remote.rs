@@ -2,7 +2,8 @@
 
 use std::net::IpAddr;
 
-use crate::error::{VeloqError, with_reader_try};
+use crate::error::{VeloqError, with_engine_try, with_reader_try};
+use crate::persistence::link::undo::{PutBack, PutBackRefusal};
 use crate::persistence::linked_devices::{self, LinkedDevice, LinkedDevicesScreen, RemoteWrite};
 use crate::remote::DisconnectReason;
 
@@ -103,6 +104,25 @@ impl RemoteManager {
     /// the read connections so a list never waits behind a write.
     fn recent_writes(&self, device_id: String, limit: u32) -> Result<Vec<RemoteWrite>, VeloqError> {
         with_reader_try(|conn| linked_devices::recent_writes(conn, &device_id, limit))
+    }
+
+    /// Put back what one logged change of a linked device replaced, by the
+    /// change's id. Refuses, changing nothing, when the change is gone from the
+    /// log, kept no earlier state, was put back already, or its item has
+    /// changed since. Answers the channel a screen re-reads.
+    fn put_back_remote_write(&self, id: String) -> Result<PutBack, VeloqError> {
+        let Ok(row) = id.parse::<i64>() else {
+            return Ok(PutBack {
+                refused: Some(PutBackRefusal::Gone),
+                moved: String::new(),
+            });
+        };
+        let now = crate::remote::service::now();
+        with_engine_try(|engine| {
+            engine
+                .put_back_remote_write(row, now)
+                .map_err(VeloqError::database)
+        })
     }
 
     /// The linked-devices screen in one read: each browser with its recent

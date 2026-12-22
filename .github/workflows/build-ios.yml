@@ -615,6 +615,13 @@ jobs:
             exit 1
           }
 
+          # Entitlements of the app and each extension, background modes, URL
+          # schemes and purpose strings, against the reviewed record.
+          node scripts/build-record.js ios-surface "$IPA_FILE" || {
+            echo "::error::The IPA surface differs from config/release-surface-ios.json"
+            exit 1
+          }
+
           codesign --verify --deep --strict "$APP_PATH" 2>&1 || {
             echo "::error::Code signature verification failed"
             exit 1

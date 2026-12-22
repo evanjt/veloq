@@ -624,6 +624,33 @@ fn unlinking_a_browser_moves_its_log_to_the_removed_list() {
     assert_eq!(removed[0].writes.len(), 1);
 }
 
+/// Expected behaviour: removing a computer keeps what each of its kept writes
+/// replaced on the removed list, so the earlier state outlives the link.
+#[test]
+fn unlinking_a_browser_keeps_what_its_writes_replaced() {
+    let mut engine = engine_with_typed_text();
+    send(
+        &mut engine,
+        "labels.rename",
+        r#"{"from":"gravel","to":"dirt"}"#,
+    );
+    let row = newest_row(&engine);
+    let kept: String = engine
+        .db
+        .query_row("SELECT undo FROM remote_writes WHERE id = ?1", [row], |r| {
+            r.get(0)
+        })
+        .expect("the stored undo");
+    let device = logged(&engine)[0].device_id.clone();
+    crate::persistence::linked_devices::remove(&engine.db, &device).expect("removed");
+    let carried: String = engine
+        .db
+        .query_row("SELECT undo FROM removed_link_writes", [], |r| r.get(0))
+        .expect("the undo on the removed list");
+    assert_eq!(carried, kept);
+    assert!(crate::persistence::link::undo::earlier_of(Some(&carried)).is_some());
+}
+
 /// A write that changes what the phone holds leaves one line, or the table
 /// states why it does not.
 #[test]
@@ -4941,4 +4968,297 @@ fn a_plan_is_refused_as_finished_and_saved_as_a_workout() {
     );
     assert_eq!(got["result"]["outcome"], "saved", "{got}");
     assert_eq!(strength_rows(&engine), (1, 0, 0));
+}
+
+/// Every fact the athlete typed that a kept write can change, as rows: the
+/// labels with their dates, the activity edits, the route names, the named
+/// section intents and the section rows' own names.
+fn typed_state(engine: &PersistentEngine) -> Vec<String> {
+    [
+        "SELECT activity_id, label, label_key, added_at FROM activity_labels
+         ORDER BY activity_id, label_key",
+        "SELECT activity_id, name, sport, description, rpe FROM activity_edits
+         ORDER BY activity_id",
+        "SELECT route_id, custom_name FROM route_names ORDER BY route_id",
+        "SELECT id, name, created_at, sport_type, polyline_json, hex(polyline_blob)
+         FROM section_intents WHERE kind = 'named' ORDER BY id",
+        "SELECT id, name FROM sections ORDER BY id",
+    ]
+    .iter()
+    .flat_map(|query| {
+        let mut statement = engine.db.prepare(query).expect("a query");
+        let columns = statement.column_count();
+        statement
+            .query_map([], |row| {
+                (0..columns)
+                    .map(|i| row.get_ref(i).map(|value| format!("{value:?}")))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map(|values| values.join(" | "))
+            })
+            .expect("rows")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("rows")
+    })
+    .collect()
+}
+
+/// The newest logged write's row id.
+fn newest_row(engine: &PersistentEngine) -> i64 {
+    logged(engine)[0].id.parse().expect("a row id")
+}
+
+fn put_back(engine: &mut PersistentEngine, row: i64) -> crate::persistence::link::undo::PutBack {
+    engine
+        .put_back_remote_write(row, crate::remote::service::now())
+        .expect("the put back runs")
+}
+
+/// The library the put-back cases start from: labels typed on two
+/// activities, one an hour apart, an edit on a third, a typed route name and a
+/// named section.
+fn engine_with_typed_text() -> PersistentEngine {
+    let mut engine = engine_for_edits();
+    for (activity, label, at) in [
+        ("r1", "Gravel", 1_000),
+        ("r1", "Dirt", 4_600),
+        ("r2", "Gravel", 2_000),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_labels (activity_id, label, label_key, added_at)
+                 VALUES (?1, ?2, lower(?2), ?3)",
+                rusqlite::params![activity, label, at],
+            )
+            .expect("a label");
+    }
+    engine
+        .set_activity_edit(
+            "i1",
+            &crate::persistence::activity_edits::ActivityEdit {
+                name: Some("Hill repeats".into()),
+                description: Some("Six by four minutes".into()),
+                rpe: Some(8),
+                ..Default::default()
+            },
+        )
+        .expect("an edit");
+    engine
+        .set_route_name("g1", Some("Lakeside"))
+        .expect("a route name");
+    engine
+        .set_section_name("s1", Some("Ridge top"))
+        .expect("a section name");
+    engine
+}
+
+/// Scenario: a linked computer changes text the athlete typed (labels folded
+/// into one another, an activity's edits cleared, names replaced or removed).
+/// Expected behaviour: each kept write is put back from its log row alone, and
+/// every typed fact reads as it did before the write.
+#[test]
+fn every_kept_write_is_put_back_to_the_state_before_it() {
+    for (method, params) in [
+        ("labels.rename", r#"{"from":"gravel","to":"dirt"}"#),
+        ("labels.remove", r#"{"label":"gravel"}"#),
+        (
+            "activity.setLabels",
+            r#"{"activityIds":["r1","r2","r1"],"add":["Climb"],"remove":["Dirt"]}"#,
+        ),
+        ("activity.setEdit", r#"{"activityId":"i1","edit":{}}"#),
+        ("section.rename", r#"{"id":"s1","name":"Col"}"#),
+        ("section.rename", r#"{"id":"s1","name":""}"#),
+        ("route.rename", r#"{"id":"g1","name":"Valley loop"}"#),
+        ("route.rename", r#"{"id":"g1","name":""}"#),
+    ] {
+        let mut engine = engine_with_typed_text();
+        let before = typed_state(&engine);
+        let got = send(&mut engine, method, params);
+        assert!(got.get("error").is_none(), "{method} {params}: {got}");
+        assert_ne!(
+            typed_state(&engine),
+            before,
+            "{method} {params} changed nothing"
+        );
+        let row = newest_row(&engine);
+        assert!(logged(&engine)[0].can_put_back, "{method} {params}");
+
+        let done = put_back(&mut engine, row);
+
+        assert_eq!(done.refused, None, "{method} {params}");
+        assert_eq!(typed_state(&engine), before, "{method} {params}");
+        assert!(!logged(&engine)[0].can_put_back, "{method} {params}");
+        assert!(
+            logged(&engine)[0].put_back_at.is_some(),
+            "{method} {params}"
+        );
+    }
+}
+
+#[test]
+fn a_removed_section_name_is_put_back_onto_its_section() {
+    let mut engine = engine_with_typed_text();
+    let before = typed_state(&engine);
+    let intent = named_intent(&engine);
+    written(&mut engine, &remove_name_request(1, &intent));
+    assert_eq!(
+        result_of(&engine, "sections.names", "{}"),
+        json!({ "names": [] })
+    );
+
+    let row = newest_row(&engine);
+    let done = put_back(&mut engine, row);
+
+    assert_eq!(done.refused, None);
+    assert_eq!(typed_state(&engine), before);
+    let names = result_of(&engine, "sections.names", "{}");
+    assert_eq!(names["names"][0]["name"], "Ridge top");
+    assert_eq!(names["names"][0]["sectionId"], "s1");
+}
+
+/// Expected behaviour: a label folded into one the activities already held is
+/// put back on exactly the activities that held it, with the dates they held it
+/// from, and the label it was folded into stays where it was before.
+#[test]
+fn a_label_renamed_onto_a_held_label_is_put_back_where_it_was() {
+    let mut engine = engine_with_typed_text();
+    send(
+        &mut engine,
+        "labels.rename",
+        r#"{"from":"gravel","to":"dirt"}"#,
+    );
+    let labels = |engine: &PersistentEngine, id: &str| {
+        crate::persistence::activity_labels::of(&engine.db, id).expect("labels")
+    };
+    assert_eq!(labels(&engine, "r1"), ["Dirt"]);
+    assert_eq!(labels(&engine, "r2"), ["Dirt"]);
+
+    let row = newest_row(&engine);
+    put_back(&mut engine, row);
+
+    assert_eq!(labels(&engine, "r1"), ["Gravel", "Dirt"]);
+    assert_eq!(labels(&engine, "r2"), ["Gravel"]);
+}
+
+/// Scenario: the athlete edits the item on the phone after the computer's
+/// write. Expected behaviour: the put back is refused and the later edit
+/// stands, whatever the kind of write.
+#[test]
+fn a_put_back_never_overwrites_a_later_edit() {
+    use crate::persistence::link::undo::PutBackRefusal;
+    type Later = fn(&mut PersistentEngine);
+    let cases: [(&str, &str, Later); 5] = [
+        (
+            "labels.rename",
+            r#"{"from":"gravel","to":"dirt"}"#,
+            |engine| {
+                engine
+                    .set_activity_labels(&["r2".into()], &["Mud".into()], &[])
+                    .expect("a later label");
+            },
+        ),
+        (
+            "activity.setEdit",
+            r#"{"activityId":"i1","edit":{}}"#,
+            |engine| {
+                engine
+                    .set_activity_edit(
+                        "i1",
+                        &crate::persistence::activity_edits::ActivityEdit {
+                            name: Some("Typed later".into()),
+                            ..Default::default()
+                        },
+                    )
+                    .expect("a later edit");
+            },
+        ),
+        ("section.rename", r#"{"id":"s1","name":"Col"}"#, |engine| {
+            engine
+                .set_section_name("s1", Some("Typed later"))
+                .expect("a later name");
+        }),
+        (
+            "route.rename",
+            r#"{"id":"g1","name":"Valley loop"}"#,
+            |engine| {
+                engine
+                    .set_route_name("g1", Some("Typed later"))
+                    .expect("a later name");
+            },
+        ),
+        ("labels.remove", r#"{"label":"gravel"}"#, |engine| {
+            engine
+                .set_activity_labels(&["r1".into()], &["Gravel".into()], &[])
+                .expect("the label typed again");
+        }),
+    ];
+    for (method, params, later) in cases {
+        let mut engine = engine_with_typed_text();
+        send(&mut engine, method, params);
+        let row = newest_row(&engine);
+        later(&mut engine);
+        let edited = typed_state(&engine);
+
+        let done = put_back(&mut engine, row);
+
+        assert_eq!(done.refused, Some(PutBackRefusal::ChangedSince), "{method}");
+        assert_eq!(typed_state(&engine), edited, "{method}");
+        assert!(logged(&engine)[0].can_put_back, "{method}");
+    }
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_row_is_put_back_once_and_an_unkept_or_missing_one_is_refused() {
+    use crate::persistence::link::undo::PutBackRefusal;
+    let mut engine = engine_with_typed_text();
+    send(
+        &mut engine,
+        "route.rename",
+        r#"{"id":"g1","name":"Valley loop"}"#,
+    );
+    let row = newest_row(&engine);
+    assert_eq!(put_back(&mut engine, row).refused, None);
+    assert_eq!(
+        put_back(&mut engine, row).refused,
+        Some(PutBackRefusal::AlreadyPutBack)
+    );
+
+    send(
+        &mut engine,
+        "section.setLift",
+        r#"{"id":"s1","isLift":true}"#,
+    );
+    let unkept = newest_row(&engine);
+    assert!(!logged(&engine)[0].can_put_back);
+    assert_eq!(
+        put_back(&mut engine, unkept).refused,
+        Some(PutBackRefusal::NotKept)
+    );
+    assert_eq!(
+        put_back(&mut engine, unkept + 100).refused,
+        Some(PutBackRefusal::Gone)
+    );
+}
+
+/// Expected behaviour: a write whose earlier state passes the cap is logged as
+/// not kept, so a bulk change cannot grow the log without bound.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_earlier_state_past_the_cap_is_not_kept() {
+    use crate::persistence::link::undo::{self, Earlier, MAX_UNDO_BYTES, Undo};
+    let activities = (0..MAX_UNDO_BYTES / 20)
+        .map(|n| crate::persistence::activity_labels::LabelsBefore {
+            activity_id: format!("a{n}"),
+            before: vec![("Gravel".into(), 1)],
+            after: Vec::new(),
+        })
+        .collect();
+    let stored = undo::stored(&Undo::Earlier(Earlier::Labels { activities }));
+    assert!(stored.len() <= MAX_UNDO_BYTES);
+    assert_eq!(undo::earlier_of(Some(&stored)), None);
+    assert_eq!(
+        serde_json::from_str::<Undo>(&stored).expect("an undo"),
+        Undo::Irreversible(undo::TOO_LARGE.to_owned())
+    );
 }

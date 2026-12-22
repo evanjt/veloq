@@ -45,10 +45,10 @@ fn unit_word(unit: WeightUnit) -> &'static str {
 /// One set on its own, with the unit when it shows a weight: `8 × 31 kg`.
 pub(crate) fn set_text_with_unit(set: &SessionSet, unit: WeightUnit) -> String {
     let text = set_text(set, unit);
-    let shows_weight = match (set.reps, set.weight_kg, set.duration_secs) {
-        (Some(_), Some(_), _) | (None, Some(_), None) => true,
-        _ => false,
-    };
+    let shows_weight = matches!(
+        (set.reps, set.weight_kg, set.duration_secs),
+        (Some(_), Some(_), _) | (None, Some(_), None)
+    );
     if shows_weight {
         format!("{text} {}", unit_word(unit))
     } else {

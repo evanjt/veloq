@@ -398,6 +398,31 @@ export async function takeSharedFiles(): Promise<{ uri: string; name: string | n
   }
 }
 
+/**
+ * The files a share left waiting, as the payload the share extension stored and
+ * the folder each copy sits in. Null when they cannot be read, so a caller
+ * that deletes what no payload names deletes nothing.
+ */
+export function waitingSharedFileUris(): string[] | null {
+  try {
+    return getSharing()
+      .getSharedPayloads()
+      .map((payload) => payload.value);
+  } catch (error) {
+    log.warn('Could not read the waiting shares:', error);
+    return null;
+  }
+}
+
+/** Forget every share still waiting, whether or not its files were read. */
+export function clearWaitingShares(): void {
+  try {
+    getSharing().clearSharedPayloads();
+  } catch (error) {
+    log.warn('Could not clear the waiting shares:', error);
+  }
+}
+
 function anchorTag(anchor: ShareAnchor | undefined): number | null {
   if (!anchor?.current) return null;
   try {

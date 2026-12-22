@@ -42,7 +42,7 @@ jobs:
 
       # The site's build test builds the docs, which have their own package and lockfile.
       - name: Install the site's dependencies
-        run: npm ci --prefix site
+        run: npm ci --ignore-scripts --prefix site
 
       # The reference unsealer the tooling suite runs is Python over argon2-cffi and
       # cryptography, which the runner's Python does not carry. The status-bar design-reference

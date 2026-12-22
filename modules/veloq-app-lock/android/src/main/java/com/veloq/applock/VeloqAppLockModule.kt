@@ -55,6 +55,16 @@ class VeloqAppLockModule : Module() {
       AppLockCover.update(context) { picture(reason, on) }
     }
 
+    Function("setLockScreenShown") { shown: Boolean ->
+      AppLockCover.update(context) { lockScreen(shown) }
+    }
+
+    // System back on the lock screen: the app goes to the background, not past the lock.
+    Function("moveToBack") {
+      val activity = appContext.currentActivity
+      if (activity != null) activity.runOnUiThread { activity.moveTaskToBack(true) }
+    }
+
     // Below API 33 the lock hides the picture with the secure flag, which also blocks the
     // athlete's own screenshots while it is on, and the settings screen says so.
     Function("screenshotsBlockedWhileOn") {

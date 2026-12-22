@@ -58,6 +58,7 @@ describe('a calendar window the engine stores', () => {
     let events: FfiPlannedEvent[] = [];
     const syncCalendarEvents = jest.fn();
     mockedGetEngine.mockReturnValue({
+      getWeekPlan: () => [],
       getPlannedEvents: (start: number) => {
         oldest = start;
         return events;
@@ -94,10 +95,11 @@ describe('a calendar window the engine stores', () => {
   });
 
   it('re-reads the planned workout when a source is removed or connected', async () => {
-    const listeners = new Map<string, (payload?: unknown) => void>();
+    const listeners = new Map<string, Set<(payload?: unknown) => void>>();
     let oldest = 0;
     let events: FfiPlannedEvent[] = [];
     mockedGetEngine.mockReturnValue({
+      getWeekPlan: () => [],
       getPlannedEvents: (start: number) => {
         oldest = start;
         return events;
@@ -105,8 +107,10 @@ describe('a calendar window the engine stores', () => {
       syncCalendarEvents: jest.fn(),
       getBodiesStored: () => 0,
       subscribe: (event: string, listener: (payload?: unknown) => void) => {
-        listeners.set(event, listener);
-        return () => listeners.delete(event);
+        const held = listeners.get(event) ?? new Set();
+        held.add(listener);
+        listeners.set(event, held);
+        return () => held.delete(listener);
       },
     } as never);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -122,11 +126,11 @@ describe('a calendar window the engine stores', () => {
 
       const today = new Date(oldest * 1000).toISOString().slice(0, 10);
       events = [plannedEvent({ id: 1, name: 'Intervals', day: today })];
-      await act(() => listeners.get('settings')?.());
+      await act(() => listeners.get('settings')?.forEach((listener) => listener()));
       await waitFor(() => expect(result.current.todayWorkout?.name).toBe('Intervals'));
 
       events = [];
-      await act(() => listeners.get('settings')?.());
+      await act(() => listeners.get('settings')?.forEach((listener) => listener()));
       await waitFor(() => expect(result.current.todayWorkout).toBeNull());
     } finally {
       await unmount?.();
@@ -157,6 +161,7 @@ describe('the window the banner reads', () => {
     jest.clearAllMocks();
     readWindows.length = 0;
     mockedGetEngine.mockReturnValue({
+      getWeekPlan: () => [],
       getPlannedEvents: (oldest: number, newest: number) => {
         readWindows.push([oldest, newest]);
         return [workout(day(0), 'today'), workout(day(1), 'tomorrow'), workout(day(9), 'later')];

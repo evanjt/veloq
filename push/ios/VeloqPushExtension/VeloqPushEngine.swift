@@ -79,6 +79,22 @@ enum VeloqPushEngine {
     }
   }
 
+  /// A sealed push opened under the install's push key, in hex, before the
+  /// engine is open: the event as the plain push's JSON fields, nil when it is
+  /// not sealed or does not open.
+  static func openSealed(keyHex: String, wire: String) -> String? {
+    keyHex.withCString { key in
+      wire.withCString { take(veloq_push_open_sealed(key, $0)) }
+    }
+  }
+
+  /// Whether the push in hand is acted on, once the engine is open: a sealed
+  /// one always, and it is remembered; a plain one only while no sealed one
+  /// has opened since the app last registered.
+  static func admit(sealed: Bool) -> Bool {
+    veloq_push_admit(sealed)
+  }
+
   /// The name of the linked browser a wake id belongs to, nil when no live link
   /// derives the id or the engine is not open.
   static func wakeName(wakeId: String) -> String? {

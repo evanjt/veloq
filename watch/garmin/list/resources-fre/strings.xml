@@ -1,0 +1,13 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq sets</string>
+        <string id="AllDone">Toutes les séries terminées</string>
+        <string id="Left">Gauche</string>
+        <string id="Right">Droite</string>
+        <string id="Waiting">En attente du plan</string>
+        <string id="WaitingHint">Lancez une séance dans Veloq</string>
+        <string id="Sets">Séries</string>
+        <string id="Now">En cours</string>
+        <string id="Done">Fait</string>
+    </strings>
+</resources>

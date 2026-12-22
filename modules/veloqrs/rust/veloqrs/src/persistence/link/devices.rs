@@ -613,8 +613,9 @@ fn archive(conn: &Connection, device: i64, by: RemovedBy, now: i64) -> SqlResult
     .execute(params![device, now, by.word()])?;
     let removed = conn.last_insert_rowid();
     conn.prepare_cached(
-        "INSERT INTO removed_link_writes (removed_id, method, target_id, summary, at)
-         SELECT ?2, method, target_id, summary, at FROM remote_writes
+        "INSERT INTO removed_link_writes
+             (removed_id, method, target_id, summary, at, undo, put_back_at)
+         SELECT ?2, method, target_id, summary, at, undo, put_back_at FROM remote_writes
          WHERE device_id = ?1 ORDER BY id",
     )?
     .execute(params![device, removed])?;
@@ -694,16 +695,21 @@ pub fn removed_links(conn: &Connection) -> SqlResult<Vec<RemovedLink>> {
         let removed_id = link.id.parse::<i64>().unwrap_or_default();
         link.writes = conn
             .prepare_cached(
-                "SELECT removed_id, method, target_id, summary, at FROM removed_link_writes
-                 WHERE removed_id = ?1 ORDER BY id DESC",
+                "SELECT removed_id, method, target_id, summary, at, id, put_back_at
+                 FROM removed_link_writes WHERE removed_id = ?1 ORDER BY id DESC",
             )?
             .query_map(params![removed_id], |row| {
+                // The put back reads the live log, so a removed computer's
+                // change keeps what it replaced and offers no put back here.
                 Ok(RemoteWrite {
+                    id: row.get::<_, i64>(5)?.to_string(),
                     device_id: row.get::<_, i64>(0)?.to_string(),
                     method: row.get(1)?,
                     target_id: row.get(2)?,
                     summary: row.get(3)?,
                     at: row.get::<_, i64>(4)? as f64,
+                    can_put_back: false,
+                    put_back_at: row.get::<_, Option<i64>>(6)?.map(|at| at as f64),
                 })
             })?
             .collect::<SqlResult<Vec<_>>>()?;
@@ -819,6 +825,8 @@ fn is_kept_write(method: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiRemoteWrite")]
 pub struct RemoteWrite {
+    /// The log row's own id, which a put back names.
+    pub id: String,
     pub device_id: String,
     /// The protocol method, such as `section.rename`.
     pub method: String,
@@ -828,6 +836,12 @@ pub struct RemoteWrite {
     pub summary: String,
     /// Unix seconds.
     pub at: f64,
+    /// Whether the phone keeps what the write replaced and can still put it
+    /// back.
+    pub can_put_back: bool,
+    /// When the phone put the write back, in Unix seconds. None while it
+    /// stands.
+    pub put_back_at: Option<f64>,
 }
 
 /// Log one write made by the browser pinned by `fingerprint`, and keep only
@@ -842,6 +856,20 @@ pub fn record_write(
     summary: &str,
     now: i64,
 ) -> SqlResult<()> {
+    record_write_undo(conn, fingerprint, method, target_id, summary, None, now)
+}
+
+/// [`record_write`] for a write that decided whether it can be put back,
+/// keeping `undo`, the text [`super::undo::stored`] gives, on its row.
+pub fn record_write_undo(
+    conn: &Connection,
+    fingerprint: &str,
+    method: &str,
+    target_id: &str,
+    summary: &str,
+    undo: Option<&str>,
+    now: i64,
+) -> SqlResult<()> {
     let device = conn
         .prepare_cached("SELECT id FROM linked_devices WHERE fingerprint = ?1")?
         .query_row(params![fingerprint], |row| row.get::<_, i64>(0))
@@ -850,8 +878,8 @@ pub fn record_write(
         return Ok(());
     };
     conn.prepare_cached(
-        "INSERT INTO remote_writes (device_id, method, target_id, summary, at, kept)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO remote_writes (device_id, method, target_id, summary, at, kept, undo)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?
     .execute(params![
         device,
@@ -859,7 +887,8 @@ pub fn record_write(
         target_id,
         summary,
         now,
-        is_kept_write(method)
+        is_kept_write(method),
+        undo
     ])?;
     for (kept, rows) in [(0, WRITE_LOG_ROWS), (1, KEPT_WRITE_ROWS)] {
         conn.prepare_cached(
@@ -884,16 +913,22 @@ pub fn recent_writes(
         return Ok(Vec::new());
     };
     conn.prepare_cached(
-        "SELECT device_id, method, target_id, summary, at FROM remote_writes
-         WHERE device_id = ?1 ORDER BY id DESC LIMIT ?2",
+        "SELECT device_id, method, target_id, summary, at, id, undo, put_back_at
+         FROM remote_writes WHERE device_id = ?1 ORDER BY id DESC LIMIT ?2",
     )?
     .query_map(params![device, limit], |row| {
+        let put_back_at = row.get::<_, Option<i64>>(7)?;
+        let undo = row.get::<_, Option<String>>(6)?;
         Ok(RemoteWrite {
+            id: row.get::<_, i64>(5)?.to_string(),
             device_id: row.get::<_, i64>(0)?.to_string(),
             method: row.get(1)?,
             target_id: row.get(2)?,
             summary: row.get(3)?,
             at: row.get::<_, i64>(4)? as f64,
+            can_put_back: put_back_at.is_none()
+                && super::undo::earlier_of(undo.as_deref()).is_some(),
+            put_back_at: put_back_at.map(|at| at as f64),
         })
     })?
     .collect()

@@ -4,4 +4,5 @@
 pub mod devices;
 pub(crate) mod endpoints;
 pub mod feed;
+pub mod undo;
 pub mod wakes;

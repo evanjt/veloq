@@ -10,10 +10,11 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import { i18n } from '@/i18n';
 import type { LatLngShort } from '@/shared/geo/distance';
+import { inform } from '@/shared/ui/dialog';
 import { requestForegroundFix } from './foregroundFix';
 import { askForegroundLocation, readLocationGrant } from './permissions';
 
@@ -69,7 +70,10 @@ async function fetchFix(): Promise<Fix | null> {
  * that orders nothing does not look like a control that does not work.
  */
 function noPositionFound(): void {
-  Alert.alert(i18n.t('permissionNotice.noPositionTitle'), i18n.t('permissionNotice.noPosition'));
+  inform({
+    title: i18n.t('permissionNotice.noPositionTitle'),
+    message: i18n.t('permissionNotice.noPosition'),
+  });
 }
 
 export function useUserLocation(): {

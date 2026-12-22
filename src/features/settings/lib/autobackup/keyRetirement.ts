@@ -48,7 +48,7 @@ export interface RetirementEngine {
 }
 
 /** What the removal reads and acts through. */
-export interface RetirementDeps {
+export interface RetirementDeps extends RetirementOptions {
   heldKeyId: string | null;
   /** The held key's seal, which opens the new set; undefined holds every destination. */
   heldSeal: FfiSeal | undefined;
@@ -61,6 +61,31 @@ export interface RetirementDeps {
   /** Whether the destination is now set up to a different place than it was. */
   retargeted(destination: string): boolean;
   scopes: { activity: boolean; wellness: boolean };
+}
+
+/** Why a destination keeps a retired key's set. */
+export type HoldReason = 'missing' | 'owing' | 'unreadable';
+
+/** A destination held on a retired key, with how many activities hold it there. */
+export interface RetirementHold {
+  keyId: string;
+  destination: string;
+  reason: HoldReason;
+  /** Activities missing from the new set or owing; 0 when a manifest could not be read. */
+  count: number;
+}
+
+/** What one removal pass left held. */
+export interface RetirementReport {
+  holds: RetirementHold[];
+}
+
+/** What the athlete chose, and what the new run supersedes. */
+export interface RetirementOptions {
+  /** Destinations whose comparison is struck: the old set goes once the new one is confirmed. */
+  deleteAnyway?: { keyId: string; destination: string }[];
+  /** Objects the new run's manifest no longer lists (`PackRun.removed`). */
+  superseded?: string[];
 }
 
 /** The seals of the retired keys opened so far in one run, by key id hex. */
@@ -190,91 +215,113 @@ function newSetConfirmed(
 }
 
 /**
- * Whether the old manifest's activities are covered by the new one. An old
- * manifest that is absent has nothing to compare; one that cannot be read, or
- * a new one that cannot, holds the destination.
+ * What holds a destination, or null when the old manifest's activities are
+ * covered by the new one. An old manifest that is absent has nothing to
+ * compare; one that cannot be read, or a new one that cannot, holds it.
  */
-async function oldActivitiesCovered(
+async function coverageHold(
   carrier: BackupCarrier,
   oldObjects: Record<ObjectKind, string[]>,
   heldObjects: Record<ObjectKind, string[]>,
   oldSeal: FfiSeal | undefined,
   deps: RetirementDeps
-): Promise<boolean> {
-  if (oldObjects.manifest.length === 0) return true;
+): Promise<{ reason: HoldReason; count: number } | null> {
+  if (oldObjects.manifest.length === 0) return null;
   const [oldRides, newRides] = await Promise.all([
     manifestRides(carrier, oldObjects.manifest, oldSeal, deps.engine),
     manifestRides(carrier, heldObjects.manifest, deps.heldSeal, deps.engine),
   ]);
   if (!oldRides || !newRides) {
     log.warn(`Keeping the retired key at ${carrier.id}: a manifest there could not be read`);
-    return false;
+    return { reason: 'unreadable', count: 0 };
   }
   const holds = deps.engine.rideHolds([...oldRides]);
   if (holds.heldBack.length > 0) {
     log.warn(`Keeping the retired key at ${carrier.id}: an activity is owing or lost its original`);
-    return false;
+    return { reason: 'owing', count: holds.heldBack.length };
   }
   const gone = new Set(holds.gone);
   let missing = 0;
   for (const ride of oldRides) {
     if (!gone.has(ride) && !newRides.has(ride)) missing += 1;
   }
-  if (missing > 0) {
-    log.warn(
-      `Keeping the retired key at ${carrier.id}: ${missing} activities are not in the new set`
-    );
-  }
-  return missing === 0;
+  if (missing === 0) return null;
+  log.warn(
+    `Keeping the retired key at ${carrier.id}: ${missing} activities are not in the new set`
+  );
+  return { reason: 'missing', count: missing };
 }
 
-/** Remove the retired key from one destination; true when none of it is left there. */
+/** The outcome at one destination: cleared, or held with what holds it, or kept for another reason. */
+type Clearance = { cleared: boolean; hold?: Omit<RetirementHold, 'keyId' | 'destination'> };
+
+/** Remove the retired key from one destination. `strikeComparison` skips the activity check. */
 async function clearDestination(
   carrier: BackupCarrier,
   keyIdHex: string,
   deps: RetirementDeps,
   heldKeyId: string,
-  seals: RetiredSeals
-): Promise<boolean> {
+  seals: RetiredSeals,
+  strikeComparison: boolean
+): Promise<Clearance> {
   const records = await recordsByKey(carrier, keyIdHex, deps, seals);
   const [heldObjects, oldObjects] = await Promise.all([
     objectsOf(carrier, heldKeyId),
     objectsOf(carrier, keyIdHex),
   ]);
-  if (!newSetConfirmed(carrier, records, heldObjects, oldObjects, heldKeyId)) return false;
+  if (!newSetConfirmed(carrier, records, heldObjects, oldObjects, heldKeyId)) {
+    return { cleared: false };
+  }
   const oldRecords = records.get(keyIdHex) ?? [];
   // With no record of the retired key left here nothing at this destination
   // opens its objects: a removal that passed this check took the records first.
-  if (
-    oldRecords.length > 0 &&
-    !(await oldActivitiesCovered(carrier, oldObjects, heldObjects, seals.get(keyIdHex), deps))
-  ) {
-    return false;
+  if (oldRecords.length > 0 && !strikeComparison) {
+    const hold = await coverageHold(carrier, oldObjects, heldObjects, seals.get(keyIdHex), deps);
+    if (hold) return { cleared: false, hold };
   }
   const names = OBJECT_KINDS.flatMap((kind) => oldObjects[kind]);
   if (
     (oldRecords.length > 0 && !carrier.deleteBackup) ||
     (names.length > 0 && !carrier.deleteObject)
   ) {
-    return false;
+    return { cleared: false };
   }
   // Records first: each carries the wraps of its time, and the objects it opens are unreadable without it.
   for (const id of oldRecords) await carrier.deleteBackup?.(id);
   for (const name of names) await carrier.deleteObject?.(name);
   const after = await objectsOf(carrier, keyIdHex);
-  return OBJECT_KINDS.every((kind) => after[kind].length === 0);
+  return { cleared: OBJECT_KINDS.every((kind) => after[kind].length === 0) };
+}
+
+/**
+ * Delete the objects the new run supersedes from a destination whose new set
+ * is confirmed: nothing is owed it and it holds the held key's manifest.
+ */
+async function removeSuperseded(
+  carrier: BackupCarrier,
+  names: readonly string[],
+  heldKeyId: string
+): Promise<void> {
+  if (names.length === 0 || !carrier.deleteObject || carrierOwesObjects(carrier.id)) return;
+  const heldManifest = objectPrefixes(heldKeyId).manifest;
+  if ((await carrier.listObjects(heldManifest)).length === 0) return;
+  const there = new Set((await carrier.listObjects('veloq-')).map((object) => object.name));
+  for (const name of names) if (there.has(name)) await carrier.deleteObject(name);
 }
 
 /**
  * For each retired key id, remove its records and objects from every destination
  * still named under it whose new set is confirmed, then remove the platform key
  * once no destination is left. A destination that is off or set up to another
- * place is struck without a delete. Never throws: a failure leaves what remains
+ * place is struck without a delete. Returns what still holds each destination. Never throws: a failure leaves what remains
  * on the record for the next run.
  */
-export async function removeRetiredKeySets(deps: RetirementDeps): Promise<void> {
+export async function removeRetiredKeySets(deps: RetirementDeps): Promise<RetirementReport> {
   const { heldKeyId } = deps;
-  if (heldKeyId === null) return;
+  const report: RetirementReport = { holds: [] };
+  if (heldKeyId === null) return report;
+  const anyway = (keyId: string, id: string) =>
+    (deps.deleteAnyway ?? []).some((c) => c.keyId === keyId && c.destination === id);
   const retired = readRetiredKeys(heldKeyId);
   const seals: RetiredSeals = new Map();
   for (const [keyIdHex, destinations] of Object.entries(retired)) {
@@ -288,8 +335,18 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<void> 
           (await carrier.isAvailable());
         if (!reachable) {
           strikeRetiredDestination(keyIdHex, id);
-        } else if (await clearDestination(carrier, keyIdHex, deps, heldKeyId, seals)) {
-          strikeRetiredDestination(keyIdHex, id);
+        } else {
+          const outcome = await clearDestination(
+            carrier,
+            keyIdHex,
+            deps,
+            heldKeyId,
+            seals,
+            anyway(keyIdHex, id)
+          );
+          if (outcome.cleared) strikeRetiredDestination(keyIdHex, id);
+          else if (outcome.hold)
+            report.holds.push({ keyId: keyIdHex, destination: id, ...outcome.hold });
         }
       } catch (error) {
         log.warn(`Removing the retired key from ${id} failed:`, errorMessage(error));
@@ -298,4 +355,14 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<void> 
     if ((readRetiredKeys(heldKeyId)[keyIdHex] ?? []).length > 0) continue;
     if (await deps.removePlatformKey(keyIdHex)) dropRetiredKey(keyIdHex);
   }
+  for (const carrier of deps.carriers) {
+    try {
+      if (holdsObjects(carrier) && !deps.retargeted(carrier.id) && (await carrier.isAvailable())) {
+        await removeSuperseded(carrier, deps.superseded ?? [], heldKeyId);
+      }
+    } catch (error) {
+      log.warn(`Removing superseded objects from ${carrier.id} failed:`, errorMessage(error));
+    }
+  }
+  return report;
 }

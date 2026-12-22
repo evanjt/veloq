@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   fitness,
+  strength,
   FfiWeekPlanCommand,
   type FfiPlannedEvent,
   type FfiWeekPlanChange,
@@ -12,8 +13,10 @@ import {
 import type { DayActivity } from '@/features/activity/light';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
+import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatShortDateWithWeekday } from '@/shared/format/format';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 import { Button, CardHeader, Icon, IconButton, Stack, textTone, Txt } from '@/shared/ui';
 import { showNotice } from '@/shared/ui/Notice';
@@ -26,12 +29,6 @@ interface WeekPlanCardProps {
   today: string;
   /** The activities of the week, for the day each is on. */
   activities: readonly DayActivity[];
-  /** Opens the sheet that adds a line, when one is built. */
-  onAdd?: (() => void) | undefined;
-  /** Opens a line's sheet, when one is built. */
-  onOpenLine?: ((line: FfiWeekPlanLine) => void) | undefined;
-  /** Opens the fill's preview, when one is built. */
-  onFill?: (() => void) | undefined;
 }
 
 function readEvents(monday: string, sunday: string): FfiPlannedEvent[] {
@@ -41,9 +38,10 @@ function readEvents(monday: string, sunday: string): FfiPlannedEvent[] {
 /**
  * The week's plan beside what was done: the athlete's own lines and the source's events, each day
  * with its activities. A line never prints a state. Moving a line asks the engine, which answers
- * the lines as they were and as they are, and Undo puts the former back.
+ * the lines as they were and as they are, and Undo puts the former back. Add, a line and Fill
+ * each open a sheet that answers the commands to write.
  */
-export function WeekPlanCard({ today, activities, onAdd, onOpenLine, onFill }: WeekPlanCardProps) {
+export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
@@ -63,14 +61,11 @@ export function WeekPlanCard({ today, activities, onAdd, onOpenLine, onFill }: W
     [read, monday, sunday, activities]
   );
 
-  const write = useCallback(
-    (command: FfiWeekPlanCommand): FfiWeekPlanChange => {
-      const change = fitness.changeWeekPlan(command);
-      refresh();
-      return change;
-    },
-    []
-  );
+  const write = useCallback((command: FfiWeekPlanCommand): FfiWeekPlanChange => {
+    const change = fitness.changeWeekPlan(command);
+    refresh();
+    return change;
+  }, []);
 
   const undo = useCallback(
     (change: FfiWeekPlanChange) => {
@@ -80,6 +75,60 @@ export function WeekPlanCard({ today, activities, onAdd, onOpenLine, onFill }: W
     },
     [write]
   );
+
+  const openSheet = useSheetOpener();
+
+  const run = useCallback(
+    (commands: readonly FfiWeekPlanCommand[], message: string) => {
+      const changes = commands.map(write);
+      showNotice({
+        message,
+        action: {
+          label: t('common.undo'),
+          onPress: () => {
+            for (const change of [...changes].reverse()) undo(change);
+          },
+        },
+      });
+    },
+    [t, undo, write]
+  );
+
+  const savedWorkouts = () =>
+    strength.getStrengthStartData(Math.floor(Date.now() / 1000)).workouts.map((w) => ({
+      id: w.id,
+      name: w.name,
+    }));
+
+  const openLine = useCallback(
+    async (line: FfiWeekPlanLine | null) => {
+      const answer = await openSheet('sheets/plan-line', {
+        week: monday,
+        line,
+        workouts: savedWorkouts(),
+      });
+      if (answer.kind !== 'selected' || answer.value.length === 0) return;
+      const removed = answer.value.some((c) => c.tag === 'Remove');
+      const text = line ? lineText(line) : '';
+      run(
+        answer.value,
+        t(removed ? 'weekPlan.removed' : line ? 'weekPlan.saved' : 'weekPlan.added', { text })
+      );
+    },
+    [monday, openSheet, run, t]
+  );
+
+  const openFill = useCallback(async () => {
+    const parts = parseDay(monday);
+    if (!parts) return;
+    const fromWeek = formatLocalDate(
+      addLocalDays(new Date(parts.year, parts.month - 1, parts.day), -7)
+    );
+    const fill = fitness.weekPlanFill(monday, fromWeek);
+    if (!fill) return;
+    const answer = await openSheet('sheets/plan-fill', { week: monday, fill });
+    if (answer.kind === 'selected') run([answer.value], t('weekPlan.filled'));
+  }, [monday, openSheet, run, t]);
 
   const moveOneDay = useCallback(
     (line: FfiWeekPlanLine) => {
@@ -104,9 +153,9 @@ export function WeekPlanCard({ today, activities, onAdd, onOpenLine, onFill }: W
       <Stack row align="center" gap="sm" testID={`week-plan-line-${line.id}`}>
         <Pressable
           style={{ flex: 1 }}
-          accessibilityRole={onOpenLine ? 'button' : undefined}
-          disabled={!onOpenLine}
-          onPress={() => onOpenLine?.(line)}
+          testID={`week-plan-open-${line.id}`}
+          accessibilityRole="button"
+          onPress={() => void openLine(line)}
         >
           <Txt role="bodyBold">{lineText(line)}</Txt>
           <Txt role="caption" tone="secondary">
@@ -149,17 +198,18 @@ export function WeekPlanCard({ today, activities, onAdd, onOpenLine, onFill }: W
 
   const actions = (
     <Stack row gap="sm">
-      {onAdd ? (
-        <Button testID="week-plan-add" label={t('weekPlan.add')} variant="ghost" onPress={onAdd} />
-      ) : null}
-      {onFill ? (
-        <Button
-          testID="week-plan-fill"
-          label={t('weekPlan.fill')}
-          variant="ghost"
-          onPress={onFill}
-        />
-      ) : null}
+      <Button
+        testID="week-plan-add"
+        label={t('weekPlan.add')}
+        variant="ghost"
+        onPress={() => void openLine(null)}
+      />
+      <Button
+        testID="week-plan-fill"
+        label={t('weekPlan.fill')}
+        variant="ghost"
+        onPress={() => void openFill()}
+      />
     </Stack>
   );
 

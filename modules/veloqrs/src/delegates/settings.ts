@@ -523,6 +523,26 @@ export function buildActivityFitFile(
 }
 
 /**
+ * The FIT file for a recording the library holds no activity for, read by the
+ * path of the recording's file and written through the export privacy trim.
+ * Null when the file holds no samples or the trim leaves too little of its
+ * track. Throws when the file or the privacy setting cannot be read, or the
+ * engine cannot answer.
+ */
+export function buildRecordingFitFile(
+  host: DelegateHost,
+  path: string,
+  name: string
+): FfiFitCourseFile | null {
+  if (!host.ready) throw new Error('Engine not ready');
+  return (
+    host.timed('buildRecordingFitFile', () =>
+      host.engine.settings().buildRecordingFitFile(path, name)
+    ) ?? null
+  );
+}
+
+/**
  * The GPX file for a route's representative track, read by the route's id so
  * the engine writes each point's elevation under the name the route is shown
  * by. Null when the trim leaves too little to be a track. Throws when the

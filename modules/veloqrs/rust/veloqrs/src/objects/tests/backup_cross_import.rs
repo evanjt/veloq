@@ -288,3 +288,42 @@ fn a_library_with_no_account_gets_every_ride_and_day_back_from_its_backup() {
     crate::net::sync::clear_test_credentials();
     assert!(import(&at("record.sealed"), "recovery words").is_err());
 }
+
+#[test]
+fn an_unreadable_object_is_a_parse_error_and_a_missing_file_a_storage_failure() {
+    let _guard = serial_global_state();
+    let seal = FfiSeal::from(Sealing::new(b"recovery words", &mut OsRandom).unwrap());
+    let carrier = tempfile::tempdir().unwrap();
+    let garbage = carrier.path().join("garbage.sealed");
+    std::fs::write(&garbage, b"not a sealed object").unwrap();
+    let garbage = garbage.to_string_lossy().into_owned();
+    let missing = carrier
+        .path()
+        .join("absent.sealed")
+        .to_string_lossy()
+        .into_owned();
+    let engine = VeloqEngine;
+    let _dir = init_global_engine("unreadable-object.db");
+
+    let wellness = crate::runtime::block_on(engine.import_wellness(garbage.clone(), seal.clone()));
+    assert!(
+        matches!(wellness, Err(VeloqError::ParseError { .. })),
+        "{wellness:?}"
+    );
+    let activity = crate::runtime::block_on(engine.import_activity_object(garbage, seal.clone()));
+    assert!(
+        matches!(activity, Err(VeloqError::ParseError { .. })),
+        "{activity:?}"
+    );
+
+    let wellness = crate::runtime::block_on(engine.import_wellness(missing.clone(), seal.clone()));
+    assert!(
+        matches!(wellness, Err(VeloqError::Database { .. })),
+        "{wellness:?}"
+    );
+    let activity = crate::runtime::block_on(engine.import_activity_object(missing, seal));
+    assert!(
+        matches!(activity, Err(VeloqError::Database { .. })),
+        "{activity:?}"
+    );
+}

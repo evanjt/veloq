@@ -237,7 +237,29 @@ describe('a share the engine will not trim', () => {
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });
 
-  it('shares nothing from the raw FIT when the recording has no engine row', async () => {
+  it('shares the engine trim of the file by its path when the recording has no engine row', async () => {
+    const trimmed = new Uint8Array([0x0e, 0x10, 0x03, 0x04]).buffer;
+    jest
+      .mocked(settings.buildRecordingFitFile)
+      .mockReturnValueOnce({ filename: 'Morning_ride.fit', content: trimmed });
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+    expect(settings.buildRecordingFitFile).toHaveBeenCalledWith(ENTRY.fitPath, ENTRY.name);
+    expect(settings.buildActivityFitFile).not.toHaveBeenCalled();
+    expect(FileSystem.copyAsync).not.toHaveBeenCalled();
+    expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+      expect.any(String),
+      Buffer.from(new Uint8Array(trimmed)).toString('base64'),
+      { encoding: FileSystem.EncodingType.Base64 }
+    );
+  });
+
+  it('says why nothing is shared when the engine cannot read the file', async () => {
+    jest.mocked(settings.buildRecordingFitFile).mockImplementationOnce(() => {
+      throw new Error('The recording file could not be read');
+    });
+
     const alert = await pressShare();
 
     expect(alert).toHaveBeenCalledWith(
@@ -246,7 +268,6 @@ describe('a share the engine will not trim', () => {
       undefined,
       expect.anything()
     );
-    expect(settings.buildActivityFitFile).not.toHaveBeenCalled();
     expect(FileSystem.copyAsync).not.toHaveBeenCalled();
     expect(Sharing.shareAsync).not.toHaveBeenCalled();
   });

@@ -21,6 +21,16 @@ export function buildActivityFitFile(activityId: string): FitCourseFile | null {
 }
 
 /**
+ * The FIT file for a recording with no stored activity, read by the path of
+ * its file and written by the engine through the export privacy trim. Null
+ * when the file holds no samples or the trim leaves too little of its track.
+ * Throws when the file cannot be read.
+ */
+export function buildRecordingFitFile(path: string, name: string): FitCourseFile | null {
+  return settings.buildRecordingFitFile(path, name);
+}
+
+/**
  * The GPX file for a route's representative track, read by the route's id so
  * the engine writes each point's elevation and the name the route is shown
  * under. Null when the trim leaves too little to be a track. Throws when the

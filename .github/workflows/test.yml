@@ -446,7 +446,7 @@ jobs:
       # The guards typecheck it with its own compiler and Workers types.
       - name: Install the OAuth proxy dependencies
         working-directory: oauth-proxy
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # The format check is JS Checks' step: every change to a path it reads runs that job, so the
       # guards run here alone.

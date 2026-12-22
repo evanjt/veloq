@@ -80,6 +80,7 @@ pub(in crate::remote::protocol) fn detection_set_enabled(
             on_off(was),
             on_off(ask.enabled)
         ),
+        Undo::not_kept(),
     )?;
     written.starts_backfill = ask.enabled;
     Ok(written)
@@ -102,6 +103,7 @@ pub(in crate::remote::protocol) fn detection_set_strictness(
             "Changed route matching from {was_pct}% and {was_metres} m to {}% and {} m",
             ask.min_match_pct, ask.endpoint_threshold
         ),
+        Undo::not_kept(),
     )
 }
 
@@ -130,7 +132,7 @@ pub(in crate::remote::protocol) fn detection_set_section_config(
     engine
         .set_section_config(config)
         .map_err(|refusal| crate::objects::detection::refusal_reason(refusal).to_owned())?;
-    done("settings", String::new(), summary)
+    done("settings", String::new(), summary, Undo::not_kept())
 }
 
 /// The points a preview line is capped to on the link.

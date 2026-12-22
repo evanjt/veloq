@@ -10,6 +10,9 @@ package com.veloq.applock
  *
  * With the recorder in front, losing focus alone leaves the figures in view, and the cover goes up
  * only once the app is in the background.
+ *
+ * A locked verdict keeps it up only until JavaScript's own lock screen is drawn, which then stands
+ * over the app with the way to unlock. Until JavaScript says it is drawn, the cover stays.
  */
 class LockCover(lockOn: Boolean, locked: Boolean) {
   var lockOn: Boolean = lockOn
@@ -24,6 +27,7 @@ class LockCover(lockOn: Boolean, locked: Boolean) {
   private var active = true
   private var verdictPending = false
   private var recorderInFront: Boolean? = null
+  private var lockScreenShown = false
   private val reasons = mutableSetOf<String>()
 
   val reasonHeld: Boolean
@@ -67,6 +71,12 @@ class LockCover(lockOn: Boolean, locked: Boolean) {
     settle()
   }
 
+  /** JavaScript's lock screen is drawn, or gone. */
+  fun lockScreen(shown: Boolean) {
+    lockScreenShown = shown
+    settle()
+  }
+
   fun picture(reason: String, on: Boolean) {
     if (on) reasons.add(reason) else reasons.remove(reason)
     settle()
@@ -74,6 +84,8 @@ class LockCover(lockOn: Boolean, locked: Boolean) {
 
   /** In front, the cover only ever comes down. */
   private fun settle() {
-    if (active && shows && !(lockCovers && (verdictPending || locked))) shows = false
+    if (active && shows && !(lockCovers && (verdictPending || (locked && !lockScreenShown)))) {
+      shows = false
+    }
   }
 }

@@ -67,4 +67,51 @@ class SendQueueTest {
     )
     assertEquals(1, transmitted.size)
   }
+
+  @Test
+  fun aMessageGoesToBothAppsAndASecondThatFailsLeavesTheFirstAnswered() {
+    val first = mutableListOf<Pair<Long, String>>()
+    val second = mutableListOf<Pair<Long, String>>()
+    val sends = FanOutSend<String>(
+      { token, message -> first += token to message },
+      { token, message -> second += token to message },
+    )
+
+    sends.send("plan") { results += "plan" to it }
+    sends.send("place") { results += "place" to it }
+
+    assertEquals(listOf("plan"), first.map { it.second })
+    assertEquals(listOf("plan"), second.map { it.second })
+
+    sends.answerSecond(second[0].first, "failed")
+    assertEquals(emptyList<Pair<String, String>>(), results)
+
+    sends.answerFirst(first[0].first, "sent")
+    assertEquals(listOf("plan" to "sent"), results)
+    assertEquals(listOf("plan", "place"), first.map { it.second })
+    assertEquals(listOf("plan", "place"), second.map { it.second })
+  }
+
+  @Test
+  fun aSecondThatNeverAnswersDoesNotHoldTheFirstsQueue() {
+    val first = mutableListOf<Pair<Long, String>>()
+    val sends = FanOutSend<String>({ token, message -> first += token to message }, { _, _ -> })
+
+    sends.send("plan") { results += "plan" to it }
+    sends.send("place") { results += "place" to it }
+    sends.answerFirst(first[0].first, "sent")
+    sends.answerFirst(first[1].first, "sent")
+
+    assertEquals(listOf("plan" to "sent", "place" to "sent"), results)
+  }
+
+  @Test
+  fun clearEndsTheFirstWithTheResultAndTheSecondQuietly() {
+    val sends = FanOutSend<String>({ _, _ -> }, { _, _ -> })
+
+    sends.send("plan") { results += "plan" to it }
+    sends.clear("unavailable")
+
+    assertEquals(listOf("plan" to "unavailable"), results)
+  }
 }

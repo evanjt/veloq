@@ -36,6 +36,7 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     val activityId = inputData.getString(KEY_ACTIVITY_ID) ?: return Result.failure()
     val athleteId = inputData.getString(KEY_ATHLETE_ID) ?: return Result.failure()
     val eventType = inputData.getString(KEY_EVENT_TYPE)
+    val sealed = inputData.getBoolean(KEY_SEALED, false)
     val dbPath = File(applicationContext.filesDir, DB_FILE).absolutePath
     val gate = ActivityPushResponse.gate(NativeWidgetSnapshot.credential(applicationContext), athleteId) {
       PushBridge.open(dbPath)
@@ -51,6 +52,10 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     } else {
       PushBridge.open(dbPath)
       false
+    }
+    if (!PushBridge.admitPush(sealed)) {
+      Log.w(TAG, "a plain push for $activityId after a sealed one, posting nothing")
+      return Result.success()
     }
     if (!ready && !ActivityPushResponse.fallbackAllowed(ActivityPushResponse.Switch.of(PushBridge.notificationsOff()))) {
       Log.w(TAG, "notifications off for $activityId, posting nothing")
@@ -123,6 +128,7 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     private const val KEY_ACTIVITY_ID = "activityId"
     private const val KEY_ATHLETE_ID = "athleteId"
     private const val KEY_EVENT_TYPE = "eventType"
+    private const val KEY_SEALED = "sealed"
 
     /** The app's database, the same file the widget snapshot sits beside. */
     const val DB_FILE = "routes.db"
@@ -133,12 +139,19 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
      * twice, cost one run.
      */
     @JvmStatic
-    fun enqueue(context: Context, activityId: String, athleteId: String, eventType: String? = null) {
+    fun enqueue(
+      context: Context,
+      activityId: String,
+      athleteId: String,
+      eventType: String? = null,
+      sealed: Boolean = false
+    ) {
       val request = OneTimeWorkRequest.Builder(ActivityPushWorker::class.java)
         .setInputData(Data.Builder()
           .putString(KEY_ACTIVITY_ID, activityId)
           .putString(KEY_ATHLETE_ID, athleteId)
           .putString(KEY_EVENT_TYPE, eventType)
+          .putBoolean(KEY_SEALED, sealed)
           .build())
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

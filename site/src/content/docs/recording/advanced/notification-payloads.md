@@ -28,6 +28,12 @@ claims:
     proof: oauth-proxy/src/devices.ts#DEVICE_TOKEN_TTL_SECONDS
   - says: The push carries the event type, the athlete id and the activity id, and nothing else.
     proof: oauth-proxy/src/pushMessages.ts#pushDataFor
+  - says: For a phone that registered a push key, the server seals those fields under it, and the phone opens them.
+    proof: modules/veloqrs/rust/veloqrs/src/push/sealed.rs#open_sealed
+  - says: Once the phone has opened a sealed push, it refuses a plain activity push until it next registers.
+    proof: modules/veloqrs/rust/veloqrs/src/push/sealed.rs#read_push
+  - says: The phone makes the push key and keeps it in its own secure storage.
+    proof: src/shared/app/pushKey.ts#ensurePushKey
   - says: The server remembers an event it has handled, so a repeat is not pushed twice.
     proof: oauth-proxy/src/webhook.ts
   - says: Fitness, wellness, achievement and settings events sync quietly and show nothing.
@@ -42,13 +48,13 @@ A Veloq notification is built on the phone, from your own library, and the serve
 
 ## The kinds
 
-| Kind | When | Needs the Veloq switch | Server involved |
-|---|---|---|---|
-| New activity | A ride arrives | Yes | With intervals.icu OAuth, yes. With Garmin, no |
-| Recording in progress | You are recording | The phone's permission only | No |
-| Recording interrupted | Android closed the app mid-ride | The phone's permission only | No |
-| Rest over | A rest ends in a strength workout | The phone's permission only | No |
-| A linked browser asks to connect | A paired browser wakes the phone | Its own flow | Yes, with an opaque id |
+| Kind                             | When                              | Needs the Veloq switch      | Server involved                                |
+| -------------------------------- | --------------------------------- | --------------------------- | ---------------------------------------------- |
+| New activity                     | A ride arrives                    | Yes                         | With intervals.icu OAuth, yes. With Garmin, no |
+| Recording in progress            | You are recording                 | The phone's permission only | No                                             |
+| Recording interrupted            | Android closed the app mid-ride   | The phone's permission only | No                                             |
+| Rest over                        | A rest ends in a strength workout | The phone's permission only | No                                             |
+| A linked browser asks to connect | A paired browser wakes the phone  | Its own flow                | Yes, with an opaque id                         |
 
 ## Which libraries can have activity notifications
 
@@ -95,11 +101,13 @@ A ride that already has an alert gets a second one only when it says something n
 
 {{diagram alert-is-posted}}
 
-For a library that is pushed, the phone gives the server a **push token, its platform and the athlete id**. The server keeps them for {{fact recording.deviceTokenDays}} days, renews them once half that time has passed as the app opens, and holds at most {{fact recording.devicesPerAthlete}} devices for an athlete.
+For a library that is pushed, the phone gives the server a **push token, its platform, the athlete id and a push key**, a random key the phone makes once and keeps in its own secure storage. The server keeps them for {{fact recording.deviceTokenDays}} days, renews them once half that time has passed as the app opens, and holds at most {{fact recording.devicesPerAthlete}} devices for an athlete.
 
-When intervals.icu tells the server about a ride, the server sends the phone the event name, the athlete id and the activity id, with on an iPhone the title and body of the plain line and what a tap needs to open the ride. The message goes through Expo, then Apple or Google. The server remembers an event it has handled for a few minutes, so a repeat is not pushed twice. **The sentence is never on the server.**
+When intervals.icu tells the server about a ride, the server sends the phone the event name, the athlete id and the activity id, sealed under the phone's push key with the time it was sent, with on an iPhone the title and body of the plain line. The message goes through Expo, then Apple or Google, and they see that a message was sent, its time and its size, but not who it is for or which activity. The server holds the key, so the ids are hidden from the companies that deliver the message and not from the server. A phone running a version that sent no key gets the fields unsealed. The server remembers an event it has handled for a few minutes, so a repeat is not pushed twice. **The sentence is never on the server.**
 
-- **iPhone.** The server sends a plain "Activity Recorded", and a notification extension on the phone rewrites it into the sentence, which is possible even after you force-quit the app. If the rewrite fails, the plain line stands. On a phone signed out of Veloq the plain line is posted without the ride it names, so a tap opens the app and not an activity the library does not hold.
+The phone opens the sealed fields itself. A message that does not open under its key is not acted on: Android posts nothing for it, and an iPhone shows the server's plain line with nothing fetched and no ride to open. Once the phone has opened a sealed push, a push that arrives with the ids unsealed is treated the same way, since anyone holding the push token and the athlete id could send one. That holds until the phone next registers with the server, so a server that has lost the key does not leave the phone silent.
+
+- **iPhone.** The server sends a plain "Activity Recorded", and a notification extension on the phone opens the sealed fields and rewrites it into the sentence, which is possible even after you force-quit the app. If the rewrite fails, the plain line stands. A phone restarted and not yet unlocked cannot read its push key, so it shows the plain line. On a phone signed out of Veloq the plain line is posted without the ride it names, so a tap opens the app and not an activity the library does not hold.
 - **Android.** A silent push wakes a worker, which builds the text. A registration made by an older version, with no credential, gets a visible push instead. After a force stop, Android delivers nothing until the app is opened again.
 - **Fitness, wellness, achievement and settings events** sync quietly and show nothing.
 - **Turning notifications off** removes the token. If the server cannot be reached the app says so, and the record lapses after {{fact recording.deviceTokenDays}} days anyway.

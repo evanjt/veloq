@@ -42,6 +42,10 @@ public final class VeloqAppLockModule: Module {
       AppLockCover.shared.update { $0.picture(reason: reason, on: on) }
     }
 
+    Function("setLockScreenShown") { (shown: Bool) in
+      AppLockCover.shared.update { $0.lockScreen(shown: shown) }
+    }
+
     // The cover leaves the athlete's own screenshots alone on iPhone.
     Function("screenshotsBlockedWhileOn") { () -> Bool in false }
   }

@@ -1,6 +1,7 @@
 import {
   initialLockState,
   isRecorderInFront,
+  lockCovers,
   nativeMirror,
   reduceLock,
   type LockEvent,
@@ -196,5 +197,41 @@ describe('the recorder in front', () => {
     ['/', '/', false],
   ])('%s over %s is %s', (pathname, screen, inFront) => {
     expect(isRecorderInFront(pathname, screen)).toBe(inFront);
+  });
+});
+
+/**
+ * Scenario: the app is locked while the athlete is somewhere in it, with or without a sheet open,
+ * signed in or not.
+ * Expected behaviour: the lock screen covers every screen but the recorder and the recorder's own
+ * sheets, covers nothing once unlocked, and never covers the login screen of a phone nobody is
+ * signed in on.
+ */
+describe('when the lock screen covers', () => {
+  it.each([
+    ['/', '/', true],
+    ['/activity/a1', '/activity/a1', true],
+    ['/recordings', '/recordings', true],
+    ['/recordings/abc', '/recordings/abc', true],
+    ['/sensor-settings', '/sensor-settings', true],
+    ['/sheets/language', '/recording/ride', true],
+    ['/sheets/field-picker', '/map', true],
+    ['/record', '/record', false],
+    ['/recording/ride', '/recording/ride', false],
+    ['/recording/review', '/recording/review', false],
+    ['/sheets/field-picker', '/recording/ride', false],
+    ['/sheets/exercise-picker', '/recording/strength', false],
+  ])('locked at %s over %s covers: %s', (pathname, screen, covers) => {
+    const recorderInFront = isRecorderInFront(pathname, screen);
+    expect(lockCovers({ locked: true, signedIn: true, recorderInFront })).toBe(covers);
+    expect(lockCovers({ locked: false, signedIn: true, recorderInFront })).toBe(false);
+  });
+
+  it('covers when nothing has said where the athlete is', () => {
+    expect(lockCovers({ locked: true, signedIn: true, recorderInFront: null })).toBe(true);
+  });
+
+  it('never covers with nobody signed in', () => {
+    expect(lockCovers({ locked: true, signedIn: false, recorderInFront: false })).toBe(false);
   });
 });

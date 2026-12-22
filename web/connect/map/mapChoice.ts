@@ -4,11 +4,12 @@
 
 import { useSyncExternalStore } from 'react';
 
+import { readStored, removeStored, STORAGE_KEYS, writeStored } from '../storage';
 import { BASES } from './view';
 import { baseForScheme, type PageBase } from './base';
 
 /** Where the browser keeps the choice. */
-export const MAP_CHOICE_KEY = 'veloq-connect-map';
+export const MAP_CHOICE_KEY = STORAGE_KEYS.map.key;
 
 export interface MapChoice {
   base?: PageBase;
@@ -25,7 +26,7 @@ const listeners = new Set<() => void>();
 
 function readRaw(): string | null {
   try {
-    return localStorage.getItem(MAP_CHOICE_KEY);
+    return readStored(MAP_CHOICE_KEY);
   } catch {
     return null;
   }
@@ -66,9 +67,9 @@ export function resolveMapStyle(
 function keep(next: MapChoice) {
   try {
     if (next.base === undefined && next.terrain === undefined) {
-      localStorage.removeItem(MAP_CHOICE_KEY);
+      removeStored(MAP_CHOICE_KEY);
     } else {
-      localStorage.setItem(MAP_CHOICE_KEY, JSON.stringify(next));
+      writeStored(MAP_CHOICE_KEY, JSON.stringify(next));
     }
   } catch {
     // Storage that is blocked leaves the choice for this visit only.

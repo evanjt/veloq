@@ -1,11 +1,12 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import { useQuery } from '@tanstack/react-query';
-import type { FfiPlannedEvent } from 'veloqrs';
+import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
 import { CACHE } from '@/shared/app/constants';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { BODY_STORED_CHANNEL } from '@/shared/native/engineChannels';
 import { readPlannedWorkouts } from '@/features/home/lib/calendarEvents';
+import { readTodayPlanLines } from '@/features/home/lib/todayPlanLines';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 /**
@@ -43,12 +44,23 @@ export function useTodayWorkout() {
     gcTime: CACHE.HOUR, // 1 hour
   });
 
+  // The athlete's own lines for today are the engine's stored list, read beside the source's.
+  const linesKey = ['week-plan-today', today] as const;
+  useEngineChannel('settings', linesKey);
+  const lines = useQuery<FfiWeekPlanLine[]>({
+    queryKey: linesKey,
+    queryFn: () => readTodayPlanLines(today),
+    staleTime: Infinity,
+    gcTime: CACHE.HOUR,
+  });
+
   const todayWorkout = query.data?.find((e) => e.day === today) ?? null;
   const tomorrowWorkout = query.data?.find((e) => e.day === tomorrow) ?? null;
 
   return {
     todayWorkout,
     tomorrowWorkout,
+    todayLines: lines.data ?? [],
     isLoading: query.isLoading,
   };
 }

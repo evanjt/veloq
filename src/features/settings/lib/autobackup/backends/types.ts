@@ -161,5 +161,5 @@ export type BackupCarrier = Omit<BackupBackend, 'putObject'> & {
  */
 export type RestoreSource = Pick<
   BackupBackend,
-  'id' | 'name' | 'isAvailable' | 'listBackups' | 'download' | 'listObjects' | 'fetchObject'
+  'id' | 'name' | 'isAvailable' | 'listBackups' | 'download' | 'listObjects' | 'fetchObject' | 'deleteBackup'
 >;

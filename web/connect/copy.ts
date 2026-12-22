@@ -13,6 +13,7 @@
 import { encoder, hex, inflate, resultDigest } from './bytes';
 import { readKey } from './query';
 import manifest from './methods.json';
+import { parseRecent, type Recent } from './palette';
 import { eraseStore, type CopyStore, type SealedRecord } from './copyStore';
 
 /** A reply as it crossed the link: the frames' bytes, gzipped when the link gzipped them. */
@@ -101,6 +102,10 @@ export interface Copy {
   place: () => Promise<Place | undefined>;
   /** Keep where the sync stands. */
   setPlace: (place: Place) => Promise<void>;
+  /** The palette's recent items, or none when none are sealed or they cannot be opened. */
+  recents: () => Promise<Recent[]>;
+  /** Seal the palette's recent items in the copy. */
+  setRecents: (list: readonly Recent[]) => Promise<void>;
   /** The bytes the copy holds, as sealed. */
   size: () => Promise<number>;
 }
@@ -156,6 +161,8 @@ function itemOf(method: string, args: object): { domain: string; id: unknown } |
 
 /** The key the sync's place is sealed under: no read's key, which starts with its method. */
 const PLACE_KEY = ' sync place';
+/** The name the palette's recent items are sealed under, which no read's key can sign to. */
+const RECENTS_KEY = ' palette recents';
 
 type Header = {
   key: string;
@@ -296,9 +303,10 @@ export async function openCopy(
     });
   }
 
-  /** The name the place is kept under, which no read's key can sign to. */
-  const placeName = async () =>
-    hex(new Uint8Array(await crypto.subtle.sign('HMAC', keys.name, encoder.encode(PLACE_KEY))));
+  /** The name a record that is no read's is kept under, which no read's key can sign to. */
+  const nameFor = async (label: string) =>
+    hex(new Uint8Array(await crypto.subtle.sign('HMAC', keys.name, encoder.encode(label))));
+  const placeName = () => nameFor(PLACE_KEY);
 
   return {
     nameOf,
@@ -366,6 +374,23 @@ export async function openCopy(
       const header: Header = { key: PLACE_KEY, method: '', item: null, gzip: false, digest: '' };
       const body = encoder.encode(JSON.stringify({ result: place }));
       await seal(await placeName(), header, body, place.revision);
+    },
+    async recents() {
+      const name = await nameFor(RECENTS_KEY);
+      const record = await store.get(name).catch(() => undefined);
+      if (!record) return [];
+      try {
+        const { header, data } = await open(name, record, RECENTS_KEY);
+        return header.method === '' ? parseRecent(JSON.stringify(data)) : [];
+      } catch {
+        await store.drop(name).catch(() => undefined);
+        return [];
+      }
+    },
+    async setRecents(list) {
+      const header: Header = { key: RECENTS_KEY, method: '', item: null, gzip: false, digest: '' };
+      const body = encoder.encode(JSON.stringify({ result: list }));
+      await seal(await nameFor(RECENTS_KEY), header, body, null);
     },
     async size() {
       let bytes = 0;

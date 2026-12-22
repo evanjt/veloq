@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Eleven symbols, and none installs a callback vtable: that is the whole
+//! Fifteen symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -144,6 +144,43 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeActivityPush<'local>(
                 null
             }
         }
+    })
+}
+
+/// `com.veloq.PushBridge.nativeOpenSealed`. Opens a sealed activity push under
+/// the install's push key, in hex, before the engine is open: the event in the
+/// plain push's shape, as JSON, or null when the payload is not sealed or does
+/// not open, and then the service drops the push.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeOpenSealed<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    key_hex: JString<'local>,
+    data_json: JString<'local>,
+) -> jstring {
+    crate::ffi_refuse_on_panic("push open sealed", std::ptr::null_mut(), || {
+        let (Some(key_hex), Some(data_json)) =
+            (read(&mut env, &key_hex), read(&mut env, &data_json))
+        else {
+            return std::ptr::null_mut();
+        };
+        super::sealed::open_sealed_json(&key_hex, &data_json)
+            .and_then(|event| env.new_string(event).ok())
+            .map_or(std::ptr::null_mut(), |s| s.into_raw())
+    })
+}
+
+/// `com.veloq.PushBridge.nativeAdmitPush`. Whether the push in hand is acted
+/// on, once the engine is open: a sealed one always, and it is remembered; a
+/// plain one only while no sealed one has opened since the last registration.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeAdmitPush<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    sealed: jboolean,
+) -> jboolean {
+    crate::ffi_refuse_on_panic("push admit", u8::from(false), || {
+        u8::from(super::sealed::admit(sealed != 0))
     })
 }
 

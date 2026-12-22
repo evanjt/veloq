@@ -26,6 +26,12 @@ struct VeloqCredentials {
     VeloqKeychain.string(for: "garmin_personal_key")
   }
 
+  /// The key this install's activity pushes are sealed under, 64 hex
+  /// characters, when the app has written one. It is kept through sign-out.
+  static func pushKey() -> String? {
+    VeloqKeychain.string(for: "veloq_push_key")
+  }
+
   /// What the keychain says about the sign-in.
   enum Reading {
     case signedIn(VeloqCredentials)

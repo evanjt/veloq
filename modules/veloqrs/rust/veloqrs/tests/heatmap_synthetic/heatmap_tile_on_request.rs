@@ -153,7 +153,7 @@ fn a_deep_tile_on_a_track_is_drawn_as_the_pass_draws_it_and_kept() {
 }
 
 fn fully_transparent(png: &[u8]) -> bool {
-    pixels(png).chunks_exact(4).all(|px| px[3] == 0)
+    pixels(png).as_chunks::<4>().0.iter().all(|px| px[3] == 0)
 }
 
 /// Scenario: a tile with no track through it is drawn empty, by the pass or by

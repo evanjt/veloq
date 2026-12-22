@@ -47,14 +47,15 @@ export const TodayRows = React.memo(function TodayRows({
   recentPrCounts,
   recentRecordDays,
 }: TodayRowsProps) {
+  const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { todayWorkout, tomorrowWorkout, isLoading } = useTodayWorkout();
+  const { todayWorkout, tomorrowWorkout, todayLines = [], isLoading } = useTodayWorkout();
 
   const sportType = todayWorkout?.sport ?? tomorrowWorkout?.sport;
   const prCount = (sportType ? recentPrCounts?.[sportType] : undefined) ?? 0;
 
   if (isLoading) return null;
-  if (!todayWorkout && !tomorrowWorkout && !formLoads) return null;
+  if (!todayWorkout && !tomorrowWorkout && !formLoads && todayLines.length === 0) return null;
 
   const isTomorrow = !todayWorkout && !!tomorrowWorkout;
   const workout = todayWorkout ?? tomorrowWorkout;
@@ -66,10 +67,15 @@ export const TodayRows = React.memo(function TodayRows({
           <ReadinessRow loads={formLoads} isTomorrow={isTomorrow} isDark={isDark} />
         </View>
       ) : null}
-      {formLoads && workout ? <RowDivider inset="edge" /> : null}
+      {formLoads && (workout || todayLines.length > 0) ? <RowDivider inset="edge" /> : null}
       {workout ? (
         <View style={styles.row} testID="insights-workout-row">
           <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
+          {!isTomorrow ? (
+            <Txt role="caption" tone="secondary" testID="insights-workout-owner">
+              {t('weekPlan.source')}
+            </Txt>
+          ) : null}
           {!isTomorrow && prCount > 0 && (
             <SectionPrRow
               count={prCount}
@@ -80,6 +86,21 @@ export const TodayRows = React.memo(function TodayRows({
           )}
         </View>
       ) : null}
+      {todayLines.map((line) => (
+        <View key={line.id} style={styles.row} testID={`insights-plan-line-${line.id}`}>
+          <Txt role="bodyBold">
+            <SportIcon
+              type={line.sport}
+              size={iconSize.md}
+              color={isDark ? darkColors.textPrimary : colors.textPrimary}
+            />{' '}
+            {line.text !== '' ? line.text : (line.savedWorkoutName ?? line.sport)}
+          </Txt>
+          <Txt role="caption" tone="secondary">
+            {t('weekPlan.own')}
+          </Txt>
+        </View>
+      ))}
     </>
   );
 

@@ -270,7 +270,9 @@ describe('a held position after it expires or its permission goes', () => {
     expect(got).toBeNull();
     expect(alert).toHaveBeenCalledWith(
       i18n.t('permissionNotice.noPositionTitle'),
-      i18n.t('permissionNotice.noPosition')
+      i18n.t('permissionNotice.noPosition'),
+      undefined,
+      { cancelable: true, onDismiss: undefined }
     );
     alert.mockRestore();
   });

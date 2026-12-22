@@ -64,6 +64,27 @@ public final class PushBridge {
   }
 
   /**
+   * Open a sealed activity push under the install's push key, in hex, with no
+   * engine open: the event as the plain push's JSON fields, or null when it is
+   * not sealed or does not open.
+   */
+  public static String openSealed(String keyHex, String dataJson) {
+    load();
+    return nativeOpenSealed(keyHex, dataJson);
+  }
+
+  /**
+   * Whether the push in hand is acted on, once the engine is open: a sealed
+   * one always, and it is remembered; a plain one only while no sealed one has
+   * opened since the app last registered. Call after {@link #open} or
+   * {@link #prepare}.
+   */
+  public static boolean admitPush(boolean sealed) {
+    load();
+    return nativeAdmitPush(sealed);
+  }
+
+  /**
    * The stored notification switch from the opened database: 1 off, 0 on,
    * -1 when it could not be read. Call after {@link #open} or {@link #prepare}.
    */
@@ -169,6 +190,10 @@ public final class PushBridge {
 
   private static native String nativeActivityPush(
       String activityId, String athleteId, String eventType);
+
+  private static native String nativeOpenSealed(String keyHex, String dataJson);
+
+  private static native boolean nativeAdmitPush(boolean sealed);
 
   private static native int nativeNotificationsOff();
 

@@ -14,7 +14,7 @@ export LANG=en_AU.UTF-8
 set -eu
 
 cd "$(dirname "$0")/.."
-pkg=${1:-$(APP_VARIANT=development node scripts/lib/app-identity.js appId)}
+pkg=${1:-$(APP_VARIANT=dev node scripts/lib/app-identity.js appId)}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mirror=$work/mirror

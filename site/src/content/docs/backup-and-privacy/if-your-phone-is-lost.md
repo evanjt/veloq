@@ -26,6 +26,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#recoveryKeyChangeMessage
   - says: A lost recovery key leaves nobody able to open the backups it sealed, Veloq included.
     proof: src/i18n/locales/en-GB.json#recoveryKeyLostFinal
+  - says: On a first launch, Start without it begins an empty library, and activities come back from the sources you connect.
+    proof: src/i18n/locales/en-GB.json#recoveryKeyStartWithoutNote
 ---
 
 Do these in order. Each step shuts out one place the lost phone can still reach. The phone itself comes first, because only the platform can reach it.
@@ -46,3 +48,7 @@ Do these in order. Each step shuts out one place the lost phone can still reach.
 Nobody can reach into a lost phone from outside. Veloq cannot wipe it, lock it or stop it from here. The steps above shut out what the phone can reach. They do not remove what the phone already holds.
 
 If the recovery key was kept only on the lost phone, nobody can open the backups it sealed. Veloq included.
+
+## Starting without the key
+
+On a new phone, Veloq asks for the recovery key when it finds a sealed backup. If you do not have the key, choose **I don't have this key**, then **Start without it**. Veloq begins with an empty library and nothing is deleted. Activities come back from intervals.icu and the other sources you connect. Edits, section names and settings that only that backup held do not. The backup stays where it is, so a key found later can still open it from Settings.

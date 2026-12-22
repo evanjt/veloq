@@ -1,5 +1,7 @@
 import type { SmoothingSheetInput } from '@/features/fitness/lib/smoothingSheet';
 import type { SmoothingWindow } from '@/shared/math/smoothing';
+import type { PlanFillSheetInput, PlanLineSheetInput } from '@/features/fitness/lib/weekPlanSheet';
+import type { FfiWeekPlanCommand } from 'veloqrs';
 
 export {
   ClimbingBestRows,
@@ -61,5 +63,7 @@ export type { CalendarPanelCell } from './hooks/useCalendarDayPanel';
 declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
     'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
+    'sheets/plan-line': { input: PlanLineSheetInput; result: FfiWeekPlanCommand[] };
+    'sheets/plan-fill': { input: PlanFillSheetInput; result: FfiWeekPlanCommand };
   }
 }

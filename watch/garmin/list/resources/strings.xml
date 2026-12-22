@@ -1,0 +1,13 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq sets</string>
+        <string id="AllDone">All sets done</string>
+        <string id="Left">Left</string>
+        <string id="Right">Right</string>
+        <string id="Waiting">Waiting for the plan</string>
+        <string id="WaitingHint">Start a lift in Veloq</string>
+        <string id="Sets">Sets</string>
+        <string id="Now">Now</string>
+        <string id="Done">Done</string>
+    </strings>
+</resources>

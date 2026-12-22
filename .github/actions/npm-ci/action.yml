@@ -28,9 +28,15 @@ runs:
         path: ~/.npm
         key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
+    # Install scripts stay off for the install itself. The project's own patch step
+    # and the packages package.json's allowScripts approves run after it, by name.
     - name: Install dependencies
       shell: bash
-      run: npm ci
+      run: |
+        npm ci --ignore-scripts
+        npm run postinstall
+        approved=$(node -p "Object.entries(require('./package.json').allowScripts ?? {}).filter(([, v]) => v === true).map(([k]) => k.replace(/(?<=.)@.*$/, '')).join(' ')")
+        if [ -n "$approved" ]; then npm rebuild $approved; fi
 
     - name: Save npm cache
       if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'

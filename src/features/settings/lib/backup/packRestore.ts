@@ -299,6 +299,20 @@ export async function runPackRestore(
   }
 }
 
+/**
+ * What a failed import of the {@link kind} object means. Only the object's own bytes are
+ * `ParseError`: any other failure is the library's storage, which says nothing of the object, so
+ * it stays owed.
+ */
+function objectFailure(error: unknown, kind: 'activity' | 'wellness'): 'refused' | 'owed' {
+  if (engineErrorTag(error) === 'ParseError') {
+    log.warn(`The ${kind} object was refused:`, engineErrorMessage(error));
+    return 'refused';
+  }
+  log.warn(`The ${kind} object could not be stored on this device:`, engineErrorMessage(error));
+  return 'owed';
+}
+
 /** Fetch the activity object the manifest names and have the engine place its rows. */
 async function restoreActivity(
   engine: PackRestoreEngine,
@@ -317,8 +331,8 @@ async function restoreActivity(
     try {
       await engine.importActivityObject(plainPath(uri), seal);
       return 'restored';
-    } catch {
-      return 'refused';
+    } catch (error) {
+      return objectFailure(error, 'activity');
     }
   } finally {
     await files.remove(uri);
@@ -349,8 +363,8 @@ async function restoreWellness(
     try {
       await engine.importWellness(plainPath(uri), seal);
       return 'restored';
-    } catch {
-      return 'refused';
+    } catch (error) {
+      return objectFailure(error, 'wellness');
     }
   } finally {
     await files.remove(uri);
