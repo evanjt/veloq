@@ -68,9 +68,12 @@ struct RoutePreviewShape: Shape {
 struct RoutePreviewView: View {
   let preview: WidgetRoutePreview?
   let tint: Color
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
-    if let preview = preview, preview.points.count >= 2 {
+    // The system redacts text and images, not a stroke, so a locked phone draws the map icon
+    // that stands in for a route with no points, which the system does redact.
+    if let preview = preview, preview.points.count >= 2, !redactionReasons.contains(.privacy) {
       RoutePreviewShape(points: preview.points, aspect: preview.aspect)
         .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
     } else {
@@ -120,6 +123,7 @@ struct LatestActivityView: View {
         if content.showsRoute {
           RoutePreviewView(preview: latest.routePreview, tint: tint)
             .spoken("route", latest.routeLabel)
+            .privacySensitive()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         lines(latest, content, palette, tint)
@@ -164,6 +168,7 @@ struct LatestActivityView: View {
             .measuredText("activity name")
             .widgetProseFont(.label, weight: .semibold, shrinks: fitted)
             .foregroundColor(palette.textPrimary)
+            .privacySensitive()
             // A name the column keeps takes every line it wraps to, as the lines under it do.
             .fixedSize(horizontal: false, vertical: !fitted)
           if latest.isPr == true {
@@ -178,6 +183,7 @@ struct LatestActivityView: View {
           .measuredText("hero label")
           .widgetFont(.caption)
           .foregroundColor(palette.textSecondary)
+          .privacySensitive(content.heroLabelIsPrivate)
       }
       if let hero = content.hero {
         Text(hero)

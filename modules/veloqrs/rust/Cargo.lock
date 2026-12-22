@@ -4998,6 +4998,7 @@ dependencies = [
 name = "veloq-link-client"
 version = "0.5.0"
 dependencies = [
+ "getrandom 0.4.3",
  "qrcode",
  "rustls",
  "serde_json",

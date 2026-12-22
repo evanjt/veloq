@@ -153,4 +153,14 @@ final class SummaryWidgetModelTests: XCTestCase {
     let content = SummaryWidgetModel.content(snapshot, placement: .followCard, size: .medium)
     XCTAssertEqual(content.record, RecordDeepLink.picker)
   }
+
+  /// Scenario: the person has chosen to hide sensitive widget data on a locked phone, and the
+  /// system redacts the readings the widget marks private.
+  ///
+  /// Expected behaviour: the private metrics are HRV, resting heart rate and weight, and the
+  /// training load, eFTP, the week and the counts are not private.
+  func testOnlyTheBodyMeasuresArePrivate() {
+    let ids = ["hrv", "rhr", "weight", "fitness", "fatigue", "form", "ftp", "weekHours"]
+    XCTAssertEqual(ids.filter(SummaryWidgetModel.isPrivate), ["hrv", "rhr", "weight"])
+  }
 }

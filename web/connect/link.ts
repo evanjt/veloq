@@ -224,6 +224,96 @@ export async function roomFor(
   return base64url(await directMac(secret, 'veloq link room', browser, phone));
 }
 
+/** Which end made a setup message, which picks the key it is sealed under. */
+export type SetupSender = 'browser' | 'phone';
+
+/** How far a sealed message's time may sit from the opener's clock, in seconds. */
+export const SETUP_WINDOW_SECS = 86_400;
+
+const SETUP_NONCE_BYTES = 12;
+
+/**
+ * The key one direction of a linked pair seals its setup messages under: an
+ * HMAC under the pairing secret behind a label of its own, over both
+ * fingerprints, which the relay never sees.
+ */
+export async function setupKey(
+  secret: Uint8Array<ArrayBuffer>,
+  browser: string,
+  phone: string,
+  sender: SetupSender
+): Promise<Uint8Array<ArrayBuffer>> {
+  const label = sender === 'browser' ? 'veloq link setup browser' : 'veloq link setup phone';
+  return new Uint8Array(await directMac(secret, label, browser, phone));
+}
+
+async function aesKey(key: Uint8Array<ArrayBuffer>, usage: 'encrypt' | 'decrypt') {
+  return crypto.subtle.importKey('raw', key, { name: 'AES-GCM' }, false, [usage]);
+}
+
+/**
+ * The relay's text for a setup message of `kind` (`offer` or `answer`): the
+ * time and `body` sealed under `key` with a random value, `kind` authenticated
+ * beside them. The relay then carries neither the addresses nor the fingerprints
+ * the body names. `nonce` is drawn when none is given.
+ */
+export async function sealSetup(
+  key: Uint8Array<ArrayBuffer>,
+  kind: 'offer' | 'answer',
+  body: string,
+  at: number,
+  nonce: Uint8Array<ArrayBuffer> = crypto.getRandomValues(new Uint8Array(SETUP_NONCE_BYTES))
+): Promise<string> {
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(kind) },
+      await aesKey(key, 'encrypt'),
+      encoder.encode(JSON.stringify({ at, body }))
+    )
+  );
+  return JSON.stringify({ type: kind, sealed: base64url(new Uint8Array([...nonce, ...sealed])) });
+}
+
+/** The random values a page has opened, by the time of the message that carried each. */
+export type SeenSetup = Map<string, number>;
+
+/**
+ * Open a message made by {@link sealSetup} and return its plain body. Throws
+ * for a message that is not sealed, does not authenticate, is further from
+ * `now` (Unix seconds) than the window, or repeats a random value in `seen`.
+ */
+export async function openSetup(
+  key: Uint8Array<ArrayBuffer>,
+  kind: 'offer' | 'answer',
+  text: string,
+  now: number,
+  seen: SeenSetup
+): Promise<string> {
+  const message = JSON.parse(text) as { type?: unknown; sealed?: unknown };
+  if (message.type !== kind || typeof message.sealed !== 'string') throw new Error('not sealed');
+  const bytes = base64urlBytes(message.sealed);
+  if (bytes.length <= SETUP_NONCE_BYTES) throw new Error('not sealed');
+  const nonce = new Uint8Array(bytes.slice(0, SETUP_NONCE_BYTES));
+  const inner = JSON.parse(
+    new TextDecoder().decode(
+      await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: nonce, additionalData: encoder.encode(kind) },
+        await aesKey(key, 'decrypt'),
+        new Uint8Array(bytes.slice(SETUP_NONCE_BYTES))
+      )
+    )
+  ) as { at?: unknown; body?: unknown };
+  if (typeof inner.at !== 'number' || typeof inner.body !== 'string') throw new Error('not sealed');
+  if (Math.abs(now - inner.at) > SETUP_WINDOW_SECS) throw new Error('stale');
+  for (const [used, at] of seen) {
+    if (Math.abs(now - at) > SETUP_WINDOW_SECS) seen.delete(used);
+  }
+  const id = hex(nonce);
+  if (seen.has(id)) throw new Error('repeat');
+  seen.set(id, inner.at);
+  return inner.body;
+}
+
 /** The ICE username fragment and password of a direct link, in lower-case hex. */
 export type DirectCredentials = { ufrag: string; pwd: string };
 

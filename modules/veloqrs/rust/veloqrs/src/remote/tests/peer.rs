@@ -842,7 +842,7 @@ fn a_lapsed_browsers_offer_is_refused_as_not_pinned() {
     })
     .unwrap();
 
-    let refused = crate::remote::service::accept_offer(&offer);
+    let refused = crate::remote::service::accept_offer("room", &offer);
 
     assert_eq!(refused.err(), Some(Refusal::NotPinned));
 }

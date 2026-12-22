@@ -346,6 +346,7 @@ struct SingleTrendChart: View {
   @ScaledMetric(relativeTo: WidgetTheme.TypeStep.caption.style)
   private var axisScaled = WidgetTheme.TypeStep.caption.size
   private var axisFontSize: CGFloat { WidgetTheme.TypeStep.caption.capped(axisScaled) }
+  @Environment(\.redactionReasons) private var redactionReasons
 
   var body: some View {
     GeometryReader { geo in
@@ -353,8 +354,12 @@ struct SingleTrendChart: View {
         let plot = ChartPlot(
           size: geo.size, rawMin: rawMin, rawMax: rawMax, axisFontSize: axisFontSize)
         ChartAxis(plot: plot, palette: palette)
-        FillPath(values: values, plot: plot, color: color)
-        ChartLine(values: values, plot: plot, color: color, lineWidth: 1.5)
+        // The system redacts the axis values, which are text, but not the line or its fill, so a
+        // locked phone draws the axis alone.
+        if !redactionReasons.contains(.privacy) {
+          FillPath(values: values, plot: plot, color: color)
+          ChartLine(values: values, plot: plot, color: color, lineWidth: 1.5)
+        }
       }
     }
   }
@@ -749,11 +754,13 @@ private struct SummaryHero: View {
             .widgetFont(valueStep, weight: .bold, shrinks: true)
             .foregroundColor(palette.textPrimary)
             .lineLimit(1)
+            .privacySensitive(SummaryWidgetModel.isPrivate(hero.id))
             .widgetAccentable()
           Image(systemName: trendSymbol(hero.trendDir, hero.verdict))
             .widgetFont(.label, weight: .bold)
             .foregroundColor(trendColor(hero.verdict, palette))
             .unspoken()
+            .privacySensitive(SummaryWidgetModel.isPrivate(hero.id))
         }
       }
       .spoken("hero", hero.spoken, otherwise: .combine)
@@ -794,6 +801,7 @@ private struct SummaryLoadReading: View {
             .widgetFont(.value, weight: .semibold, shrinks: true)
             .foregroundColor(palette.textPrimary)
             .lineLimit(1)
+            .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
         }
       }
       .spoken("metric", entry.spoken, otherwise: .combine)
@@ -833,6 +841,7 @@ private struct SummaryChartView: View {
     case .hrv:
       plotted(caption) {
         SingleTrendChart(values: snapshot.sparklines.hrv, color: palette.primary, palette: palette)
+          .privacySensitive()
       }
       .spoken("chart", snapshot.display.chartLabels?.hrv)
     }
@@ -988,10 +997,12 @@ private struct SummarySupportingRow: View {
                 .widgetFont(.value, weight: .semibold, shrinks: true)
                 .foregroundColor(palette.textPrimary)
                 .lineLimit(1)
+                .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
               Image(systemName: trendSymbol(entry.trendDir, entry.verdict))
                 .widgetFont(.caption, weight: .bold)
                 .foregroundColor(trendColor(entry.verdict, palette))
                 .unspoken()
+                .privacySensitive(SummaryWidgetModel.isPrivate(entry.id))
             }
           }
           // The caption is the form zone in words, which the metric's spoken label leaves out,

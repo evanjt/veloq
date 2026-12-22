@@ -41,6 +41,16 @@ tags:
       id: "rename-sheet"
     timeout: 10000
 
+# The section's GPX file, written to the cache before the share sheet opens.
+- tapOn:
+    id: "section-overflow-menu"
+- tapOn: "Export"
+- tapOn:
+    id: "export-sheet-gpx"
+- waitForAnimationToEnd:
+    timeout: 5000
+- back
+
 # A recording saved under the marker.
 - runFlow:
     file: helpers/setup-demo-mode.yaml

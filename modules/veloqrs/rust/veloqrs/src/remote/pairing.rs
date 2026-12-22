@@ -341,6 +341,13 @@ impl Pairing {
         open && (named || spelled(presented).as_deref() == Some(self.invitation.browser.as_str()))
     }
 
+    /// Whether the invitation names `presented` as its browser, which an
+    /// invitation that leaves the browser open does not.
+    pub fn names(&self, presented: &str) -> bool {
+        !self.invitation.browser.is_empty()
+            && spelled(presented).as_deref() == Some(self.invitation.browser.as_str())
+    }
+
     /// Answer one pairing method: `pair.prove` with the browser's proof and
     /// name, which answers the phone's own proof, or `pair.status`.
     pub fn answer(

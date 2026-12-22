@@ -38,7 +38,12 @@ export interface RemoteLinkEngine {
    * the one the room's invitation or link was made at, else the phone's own.
    */
   relayForRoom(room: string): string;
-  acceptOffer(offer: string): Promise<string>;
+  /**
+   * Answer an offer that arrived in `room`. A pair that sets up under a seal
+   * sends its offer sealed, and the engine opens it by the room's pair and
+   * answers sealed.
+   */
+  acceptOffer(room: string, offer: string): Promise<string>;
   /** End every connection, telling each browser why before it hangs up. */
   disconnectAll(reason: DisconnectReason): void;
   /** Whether the app is in front; the engine answers a browser's write only while it is. */
@@ -210,7 +215,7 @@ export const MAX_OFFER_BYTES = 16 * 1024;
  */
 interface OfferSlot {
   answering: boolean;
-  waiting: { offer: string; current: () => RelaySocket | false } | null;
+  waiting: { room: string; offer: string; current: () => RelaySocket | false } | null;
 }
 
 interface Seat {
@@ -387,7 +392,7 @@ export function createRemoteLink({
     slot.answering = true;
     // The executor makes the call, so a call that throws is a refusal and the
     // slot is always released below.
-    new Promise<string>((resolve) => resolve(engine.acceptOffer(next.offer)))
+    new Promise<string>((resolve) => resolve(engine.acceptOffer(next.room, next.offer)))
       .then(
         (reply) => {
           const socket = next.current();
@@ -403,8 +408,13 @@ export function createRemoteLink({
       });
   };
 
-  const answer = (slot: OfferSlot, offer: string, current: () => RelaySocket | false) => {
-    slot.waiting = { offer, current };
+  const answer = (
+    slot: OfferSlot,
+    room: string,
+    offer: string,
+    current: () => RelaySocket | false
+  ) => {
+    slot.waiting = { room, offer, current };
     if (!slot.answering) answerWaiting(slot);
   };
 
@@ -442,7 +452,7 @@ export function createRemoteLink({
     socket.onmessage = ({ data }) => {
       seat.watcher?.heard();
       const offer = offerOf(data);
-      if (offer !== null) answer(seat.offers, offer, () => seat.socket === socket && socket);
+      if (offer !== null) answer(seat.offers, room, offer, () => seat.socket === socket && socket);
     };
     // The relay ends a room on its own after a while, so a closed room is
     // rejoined for as long as it is still wanted.
@@ -550,7 +560,7 @@ export function createRemoteLink({
         const offer = offerOf(data);
         if (offer === null || offered) return;
         offered = true;
-        answer(wake.offers, offer, () => wake.socket === socket && socket);
+        answer(wake.offers, room, offer, () => wake.socket === socket && socket);
         // The channel opens after the answer; once it has, the relay room is
         // no longer needed, and once the browser has gone the wake is done.
         wake.poll = setInterval(() => {

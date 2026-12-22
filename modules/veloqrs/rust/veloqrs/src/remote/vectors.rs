@@ -6,6 +6,7 @@ use veloq_link::pairing::{
     code_room, code_secret, link_host, normalised_code, pairing_credentials, pairing_host, utc_day,
 };
 use veloq_link::pairing_certificate::PairingKey;
+use veloq_link::setup::{Sender, seal, setup_key};
 
 use super::pairing::{
     DIRECT_PORT, LINK_TTL_SECS, Role, WAKE_SKEW_SECS, WakeKind, direct_credentials,
@@ -23,6 +24,12 @@ const CODE: &str = "K7QX-M2PD-W4HN";
 const SHORT_REPLY: &str = r#"{"id":7,"ok":true,"result":"short"}"#;
 /// Not a certificate, only bytes to hash: the fingerprint is a hash of any.
 const WAKE_AT: i64 = 1_700_000_000;
+/// The setup messages' plain bodies, made at [`WAKE_AT`] under a fixed random
+/// value each. The offer names the browser's fingerprint, the answer the phone's.
+const SETUP_OFFER: &str = r#"{"type":"offer","sdp":"v=0\r\na=fingerprint:sha-256 AA:AA\r\n"}"#;
+const SETUP_ANSWER: &str = r#"{"type":"answer","sdp":"v=0\r\na=fingerprint:sha-256 BB:BB\r\n"}"#;
+const SETUP_OFFER_NONCE: [u8; veloq_link::setup::NONCE_LEN] = [1; veloq_link::setup::NONCE_LEN];
+const SETUP_ANSWER_NONCE: [u8; veloq_link::setup::NONCE_LEN] = [2; veloq_link::setup::NONCE_LEN];
 const CERTIFICATE: [u8; 16] = *b"vectors-cert-der";
 /// A pairing key as an invitation's `dtls` field carries it: the scalar
 /// `5a` repeated, its public point, and one signature it made over the
@@ -78,10 +85,25 @@ pub fn vectors_json() -> String {
     let pairing = pairing_credentials(&secret, BROWSER_FINGERPRINT);
     let presented = pairing_key().certificate();
     let address = std::net::SocketAddr::from(([192, 0, 2, 10], DIRECT_PORT));
+    let browser_key = setup_key(
+        &secret,
+        BROWSER_FINGERPRINT,
+        PHONE_FINGERPRINT,
+        Sender::Browser,
+    );
+    let phone_key = setup_key(
+        &secret,
+        BROWSER_FINGERPRINT,
+        PHONE_FINGERPRINT,
+        Sender::Phone,
+    );
     let frames_hex =
         |reply: &str| -> Vec<String> { frames(reply).iter().map(|frame| hex(frame)).collect() };
     let mut text = serde_json::to_string_pretty(&json!({
-        "note": "Outputs are hex except room and fingerprint. A gzip stream differs between \
+        "note": "Outputs are hex except room, fingerprint and the sealed messages, which are the \
+                 relay's text. Sealing under a fixed random value is deterministic, so a client \
+                 compares its sealed text to setup.sealedOffer and setup.sealedAnswer byte for \
+                 byte, and opens both. A gzip stream differs between \
                  libraries, so a client compares longFrames by joining the frame bodies, \
                  gunzipping them and comparing the text to inputs.longReply.",
         "inputs": {
@@ -95,6 +117,10 @@ pub fn vectors_json() -> String {
             "longReply": long,
             "pairingKeyHex": PAIRING_KEY,
             "day": DAY,
+            "setupOffer": SETUP_OFFER,
+            "setupAnswer": SETUP_ANSWER,
+            "setupOfferNonceHex": hex(&SETUP_OFFER_NONCE),
+            "setupAnswerNonceHex": hex(&SETUP_ANSWER_NONCE),
         },
         "outputs": {
             "codeRoom": code_room(&code),
@@ -124,6 +150,14 @@ pub fn vectors_json() -> String {
             "names": {
                 "link": link_host(&secret, BROWSER_FINGERPRINT, PHONE_FINGERPRINT, DAY),
                 "pairing": pairing_host(&secret, BROWSER_FINGERPRINT),
+            },
+            "setup": {
+                "at": WAKE_AT,
+                "windowSecs": veloq_link::setup::WINDOW_SECS,
+                "browserKeyHex": hex(&browser_key),
+                "phoneKeyHex": hex(&phone_key),
+                "sealedOffer": seal(&browser_key, "offer", SETUP_OFFER, WAKE_AT, SETUP_OFFER_NONCE),
+                "sealedAnswer": seal(&phone_key, "answer", SETUP_ANSWER, WAKE_AT, SETUP_ANSWER_NONCE),
             },
             "utcDays": DAY_CASES
                 .iter()

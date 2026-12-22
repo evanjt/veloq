@@ -78,7 +78,7 @@ function harness(
     relays: {},
     linkedRooms: jest.fn(() => engine.rooms),
     relayForRoom: jest.fn((room: string) => engine.relays[room] ?? RELAY),
-    acceptOffer: jest.fn(async (offer: string) => {
+    acceptOffer: jest.fn(async (_room: string, offer: string) => {
       if (offer.includes('stranger')) throw new Error('not linked');
       return JSON.stringify({ type: 'answer', sdp: 'v=0 answer' });
     }),
@@ -264,7 +264,7 @@ describe('remote link', () => {
     const [socket] = live();
     const offer = JSON.stringify({ type: 'offer', sdp: 'v=0 linked' });
     socket.receive(offer);
-    expect(engine.acceptOffer).toHaveBeenCalledWith(offer);
+    expect(engine.acceptOffer).toHaveBeenCalledWith(ROOM_A, offer);
     await flush();
     expect(socket.sent).toEqual([JSON.stringify({ type: 'answer', sdp: 'v=0 answer' })]);
 
@@ -295,7 +295,7 @@ describe('remote link', () => {
     finish(JSON.stringify({ type: 'answer', sdp: 'v=0 first' }));
     await flush();
     expect(engine.acceptOffer).toHaveBeenCalledTimes(2);
-    expect(engine.acceptOffer).toHaveBeenLastCalledWith(offers[99]);
+    expect(engine.acceptOffer).toHaveBeenLastCalledWith(ROOM_A, offers[99]);
     expect(socket.sent).toEqual([
       JSON.stringify({ type: 'answer', sdp: 'v=0 first' }),
       JSON.stringify({ type: 'answer', sdp: 'v=0 answer' }),
@@ -570,7 +570,7 @@ describe('serving a wake out of front', () => {
     const [socket] = opened;
     socket.open();
     socket.receive(OFFER);
-    expect(engine.acceptOffer).toHaveBeenCalledWith(OFFER);
+    expect(engine.acceptOffer).toHaveBeenCalledWith(ROOM_A, OFFER);
     await flush();
     expect(socket.sent).toContain(ANSWER);
 

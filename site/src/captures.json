@@ -1820,6 +1820,52 @@
       }
     }
   },
+  "settings-app-lock": {
+    "sha": "66ed373ebc",
+    "build": "66ed373ebc",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-app-lock",
+          "label": "appLock.settings.title"
+        }
+      ],
+      "route": "app-lock-settings"
+    },
+    "sources": {
+      "src/app/app-lock-settings.tsx": "d2a5ca98a0edafcd0a0cb63483877c5f50143057",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "785b55532640deedd37f720545451ff749fe7eaa",
+      "src/i18n/locales/en-GB.json": "ceed641ae5c413c5d8fd9aaf4133e25d463b5d4c",
+      "src/shared/app/screenHeaders.ts": "592d99af9bffece082516436bf8443f681a6c3a6",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/settings-app-lock.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-app-lock--dark.png",
+      "build": "66ed373ebc",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
+    }
+  },
   "settings-backup": {
     "sha": "a9d0dc33d9",
     "build": "a9d0dc33d9+26f9bb31",

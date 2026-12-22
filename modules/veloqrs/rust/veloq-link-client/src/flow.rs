@@ -13,6 +13,7 @@ use veloq_link::pairing::{
     proofs_match, room_for,
 };
 use veloq_link::request::Farewell;
+use veloq_link::setup;
 use veloq_link::stun::Stun;
 use veloq_link::window::{fitness_screen_params, summary_params};
 
@@ -148,7 +149,15 @@ pub fn pair_asking(
                             .into(),
                     ));
                 }
-                None => meet(relay, settings, &identity, &invitation.room, None, wait)?,
+                None => meet(
+                    relay,
+                    settings,
+                    &identity,
+                    &invitation.room,
+                    None,
+                    None,
+                    wait,
+                )?,
             }
         }
     };
@@ -184,7 +193,15 @@ pub fn pair_by_code(
     let code = new_code()?;
     let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
     show(&spelled_code(&code));
-    let connection = meet(relay, settings, &identity, &code_room(&code), None, wait)?;
+    let connection = meet(
+        relay,
+        settings,
+        &identity,
+        &code_room(&code),
+        None,
+        None,
+        wait,
+    )?;
     prove(
         connection,
         identity,
@@ -195,17 +212,77 @@ pub fn pair_by_code(
     )
 }
 
+/// Seal `offer` for a phone this client is linked to, under the key of the
+/// browser's direction of the pair, with the time now and a random value.
+fn seal_offer(link: &Link<'_>, offer: &str) -> Result<String, Error> {
+    let mut nonce = [0u8; setup::NONCE_LEN];
+    getrandom::fill(&mut nonce).map_err(|error| Error::Setup(error.to_string()))?;
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64);
+    Ok(setup::seal(
+        &link.key(setup::Sender::Browser),
+        "offer",
+        offer,
+        at,
+        nonce,
+    ))
+}
+
+/// Open the phone's sealed answer to an offer this client sealed. A plain
+/// answer is refused: the phone answers a sealed offer sealed, so a plain one
+/// did not come from it.
+fn open_answer(link: &Link<'_>, answer: &str) -> Result<String, Error> {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64);
+    setup::open(
+        &link.key(setup::Sender::Phone),
+        "answer",
+        answer,
+        at,
+        &mut setup::Seen::default(),
+    )
+    .map_err(|refusal| {
+        Error::Answer(format!(
+            "the answer was not sealed by the phone: {refusal:?}"
+        ))
+    })
+}
+
+/// The pair a reconnecting client sets up under a seal: its pairing secret,
+/// its own certificate fingerprint and the phone's.
+struct Link<'a> {
+    secret: &'a [u8],
+    browser: String,
+    phone: &'a str,
+}
+
+impl Link<'_> {
+    fn key(&self, sender: setup::Sender) -> [u8; 32] {
+        setup::setup_key(self.secret, &self.browser, self.phone, sender)
+    }
+}
+
 /// Meet the phone in `room` at the relay and open the connection. Fails with
 /// [`Error::NeverJoined`] when no phone answers there within `wait`, and with
-/// [`Error::NoPath`] when one does and the two cannot reach each other.
+/// [`Error::NoPath`] when one does and the two cannot reach each other. With
+/// `linked`, the pairing secret and the phone's fingerprint, the offer goes
+/// sealed and only a sealed answer is taken.
 fn meet(
     relay: &mut dyn Relay,
     settings: &Settings,
     identity: &Identity,
     room: &str,
     phone: Option<&str>,
+    linked: Option<&[u8]>,
     wait: Duration,
 ) -> Result<Connection, Error> {
+    let pair = linked.zip(phone).map(|(secret, phone)| Link {
+        secret,
+        browser: identity.fingerprint(),
+        phone,
+    });
     let stun = (settings.resolve_stun)(settings.endpoints.stun_server());
     let (mut connection, offer) = Connection::offer(identity, &(settings.addresses)(), stun)?;
     let instead = |step: Error| {
@@ -214,9 +291,17 @@ fn meet(
             other => other,
         }
     };
+    let sent = match &pair {
+        Some(pair) => seal_offer(pair, &offer)?,
+        None => offer,
+    };
     let answer = relay
-        .exchange(room, &offer, wait)
+        .exchange(room, &sent, wait)
         .map_err(instead(Error::NeverJoined))?;
+    let answer = match &pair {
+        Some(pair) => open_answer(pair, &answer)?,
+        None => answer,
+    };
     connection.accept_answer(&answer, phone)?;
     connection
         .open(CHANNEL_WAIT)
@@ -415,6 +500,7 @@ pub fn reconnect_kept(
         &saved.identity,
         &room,
         Some(&saved.phone),
+        Some(&saved.secret),
         RECONNECT_WAIT,
     )?;
     let hello = connection.hello(TOOL, &settings.version, settings.wait)?;

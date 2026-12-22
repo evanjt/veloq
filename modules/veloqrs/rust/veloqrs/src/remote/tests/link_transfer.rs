@@ -27,8 +27,8 @@ const WAIT: Duration = Duration::from_secs(20);
 struct ToEngine;
 
 impl Relay for ToEngine {
-    fn exchange(&mut self, _room: &str, offer: &str, _wait: Duration) -> Result<String, Error> {
-        accept_offer_with(offer, Arc::new(EngineGate), || {
+    fn exchange(&mut self, room: &str, offer: &str, _wait: Duration) -> Result<String, Error> {
+        accept_offer_prepared(room, offer, |_| {
             let cert = certificate().map_err(Refusal::Engine)?;
             Ok((cert, vec![IpAddr::from([127, 0, 0, 1])], None))
         })

@@ -1,0 +1,77 @@
+# App lock with the phone's PIN. Turning the lock on asks the PIN. Leaving the app and coming back
+# locks it, and the PIN opens the feed. The lock is then turned off again with the PIN, so the
+# phone is left as it was found.
+#
+# The run needs a PIN on the phone first, and the PIN is removed after the run:
+#   adb shell locksettings set-pin 1234
+#   adb shell locksettings clear --old 1234
+# Run with `-e PIN=1234`. Nothing else in the suite sets a PIN, so the flow runs by path.
+#
+# Asking every time is the strictest setting, so the return locks at once. The minute's wait
+# is covered by the reducer's unit tests, not by a flow.
+appId: ${APP_ID}
+tags:
+  - tier5
+---
+- runFlow: helpers/setup-demo-mode.yaml
+
+- runFlow: helpers/open-app-lock-settings.yaml
+
+- tapOn:
+    id: "app-lock-switch"
+
+- runFlow: helpers/enter-device-pin.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "app-lock-ask-1m"
+    timeout: 10000
+
+- tapOn:
+    id: "app-lock-ask-every"
+
+- pressKey: Home
+
+- openLink: "veloq://"
+
+- runFlow: helpers/enter-device-pin.yaml
+
+- extendedWaitUntil:
+    visible:
+      id: "home-screen"
+    timeout: 15000
+
+- assertNotVisible:
+    id: "app-lock-screen"
+
+# A deep link would background the app, and with the lock asking every time that locks it again,
+# so the settings are reached from the tab bar in front.
+- tapOn:
+    id: "bottom-tab-settingsTab-glyph"
+
+- waitForAnimationToEnd:
+    timeout: 3000
+
+- repeat:
+    while:
+      notVisible:
+        id: "settings-nav-app-lock"
+    times: 12
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
+
+- tapOn:
+    id: "settings-nav-app-lock"
+
+- tapOn:
+    id: "app-lock-switch"
+
+- runFlow: helpers/enter-device-pin.yaml
+
+- extendedWaitUntil:
+    notVisible:
+      id: "app-lock-ask-1m"
+    timeout: 10000

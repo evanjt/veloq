@@ -1,0 +1,29 @@
+# Opens the app lock's settings from the settings index. The screen is not an entry link, so it is
+# reached by its row, the way an athlete reaches it. The index scrolls in explicit swipes, since
+# scrollUntilVisible does not move the nested scroll view it sits in.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: open-link.yaml
+    env:
+      LINK: "veloq:///settings"
+      TARGET: "settings-screen"
+
+- repeat:
+    while:
+      notVisible:
+        id: "settings-nav-app-lock"
+    times: 12
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
+
+- tapOn:
+    id: "settings-nav-app-lock"
+
+- extendedWaitUntil:
+    visible:
+      id: "app-lock-switch"
+    timeout: 10000

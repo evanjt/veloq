@@ -182,13 +182,15 @@ impl RemoteManager {
         crate::remote::service::set_device_scope(&id, &scope)
     }
 
-    /// Answer a linked browser's connection offer and serve its requests.
-    /// Refused for a browser that is not linked. Returns the answer, as the
-    /// JSON the browser sets as its remote description.
-    async fn accept_offer(&self, offer: String) -> Result<String, VeloqError> {
+    /// Answer a linked browser's connection offer, which arrived in `room`,
+    /// and serve its requests. Refused for a browser that is not linked, and
+    /// for a plain offer from a pair that sets up under a seal. Returns the
+    /// answer, as the JSON the browser sets as its remote description, sealed
+    /// when the offer was.
+    async fn accept_offer(&self, room: String, offer: String) -> Result<String, VeloqError> {
         use crate::remote::peer::Refusal;
         let answered = crate::runtime::ASYNC_RUNTIME
-            .spawn_blocking(move || crate::remote::service::accept_offer(&offer))
+            .spawn_blocking(move || crate::remote::service::accept_offer(&room, &offer))
             .await
             .unwrap_or_else(|e| Err(Refusal::Engine(format!("the offer thread died: {e}"))));
         answered.map_err(|refusal| match refusal {

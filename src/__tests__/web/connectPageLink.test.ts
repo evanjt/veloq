@@ -39,6 +39,9 @@ import {
   proof,
   retryDelay,
   roomFor,
+  openSetup,
+  sealSetup,
+  setupKey,
   step,
   type State,
 } from '../../../web/connect/link';
@@ -86,6 +89,10 @@ const vectors = JSON.parse(
     resultText: string;
     pairingKeyHex: string;
     day: number;
+    setupOffer: string;
+    setupAnswer: string;
+    setupOfferNonceHex: string;
+    setupAnswerNonceHex: string;
   };
   outputs: {
     room: string;
@@ -100,6 +107,14 @@ const vectors = JSON.parse(
     pairing: { ufrag: string; pwd: string; certificateHex: string; fingerprint: string };
     names: { link: string; pairing: string };
     utcDays: { at: number; day: number }[];
+    setup: {
+      at: number;
+      windowSecs: number;
+      browserKeyHex: string;
+      phoneKeyHex: string;
+      sealedOffer: string;
+      sealedAnswer: string;
+    };
   };
 };
 
@@ -379,6 +394,63 @@ describe('connectPageLink', () => {
       expect(await roomFor(secret, inputs.browserFingerprint, inputs.phoneFingerprint)).toBe(
         outputs.room
       );
+    });
+
+    it('seals and opens the setup messages byte for byte as the engine does', async () => {
+      const { setup } = outputs;
+      const browserKey = await setupKey(
+        secret,
+        inputs.browserFingerprint,
+        inputs.phoneFingerprint,
+        'browser'
+      );
+      const phoneKey = await setupKey(
+        secret,
+        inputs.browserFingerprint,
+        inputs.phoneFingerprint,
+        'phone'
+      );
+      expect(Buffer.from(browserKey).toString('hex')).toBe(setup.browserKeyHex);
+      expect(Buffer.from(phoneKey).toString('hex')).toBe(setup.phoneKeyHex);
+      const sealed = await sealSetup(
+        browserKey,
+        'offer',
+        inputs.setupOffer,
+        setup.at,
+        fromHex(inputs.setupOfferNonceHex)
+      );
+      expect(JSON.parse(sealed)).toEqual(JSON.parse(setup.sealedOffer));
+      expect(await openSetup(phoneKey, 'answer', setup.sealedAnswer, setup.at + 5, new Map())).toBe(
+        inputs.setupAnswer
+      );
+      expect(sealed).not.toContain('fingerprint');
+    });
+
+    it('refuses a setup message that is changed, stale, repeated, the wrong kind or the wrong direction', async () => {
+      const { setup } = outputs;
+      const phoneKey = fromHex(setup.phoneKeyHex);
+      const browserKey = fromHex(setup.browserKeyHex);
+      const seen = new Map();
+      await expect(
+        openSetup(browserKey, 'answer', setup.sealedAnswer, setup.at, seen)
+      ).rejects.toThrow();
+      await expect(
+        openSetup(
+          phoneKey,
+          'offer',
+          setup.sealedAnswer.replace('"answer"', '"offer"'),
+          setup.at,
+          seen
+        )
+      ).rejects.toThrow();
+      await expect(
+        openSetup(phoneKey, 'answer', setup.sealedAnswer, setup.at + setup.windowSecs + 1, seen)
+      ).rejects.toThrow('stale');
+      expect(seen.size).toBe(0);
+      await openSetup(phoneKey, 'answer', setup.sealedAnswer, setup.at, seen);
+      await expect(
+        openSetup(phoneKey, 'answer', setup.sealedAnswer, setup.at, seen)
+      ).rejects.toThrow('repeat');
     });
 
     it('makes the proofs the engine verifies and sends', async () => {
@@ -1139,6 +1211,59 @@ describe('connectPageLink', () => {
       rejoined.onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
       await settle(() => rejoined.sent.length === 1);
       expect(JSON.parse(rejoined.sent[0])).toMatchObject({ type: 'offer' });
+      expect(session.get().state.name).toBe('connecting');
+    });
+  });
+
+  describe('a linked page sets up under a seal', () => {
+    /**
+     * Scenario: a page linked to the phone meets it in the relay room.
+     * Expected behaviour: the offer goes sealed under the browser's key and
+     * names no fingerprint in the clear. Only an answer sealed under the
+     * phone's key is taken, and a plain answer to it is refused.
+     */
+    async function sealedOffer() {
+      const stand = standInSession(PHONE, true, { relayOnly: true });
+      await stand.session.start();
+      await settle(() => stand.sockets.length === 1);
+      stand.sockets[0].onopen?.();
+      stand.sockets[0].onmessage?.({ data: JSON.stringify({ type: 'peer' }) });
+      await settle(() => stand.sockets[0].sent.length === 1);
+      return stand;
+    }
+
+    const secret = new Uint8Array(32).fill(9);
+
+    it('sends the offer sealed under the browsers key', async () => {
+      const { sockets, clock } = await sealedOffer();
+      const sent = JSON.parse(sockets[0].sent[0]);
+      expect(Object.keys(sent).sort()).toEqual(['sealed', 'type']);
+      const plain = await openSetup(
+        await setupKey(secret, BROWSER, PHONE, 'browser'),
+        'offer',
+        sockets[0].sent[0],
+        Math.floor(clock.now() / 1000),
+        new Map()
+      );
+      expect(JSON.parse(plain)).toMatchObject({ type: 'offer' });
+    });
+
+    it('takes an answer sealed under the phones key and refuses a plain one', async () => {
+      const { session, sockets, peers, clock } = await sealedOffer();
+      const answer = JSON.stringify({ type: 'answer', sdp: `a=fingerprint:${PHONE}\r\n` });
+      sockets[0].onmessage?.({ data: answer });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(peers[peers.length - 1].remoteDescription).toBeNull();
+
+      const sealed = await sealSetup(
+        await setupKey(secret, BROWSER, PHONE, 'phone'),
+        'answer',
+        answer,
+        Math.floor(clock.now() / 1000)
+      );
+      sockets[0].onmessage?.({ data: sealed });
+      await settle(() => peers[peers.length - 1].remoteDescription !== null);
+      expect(peers[peers.length - 1].remoteDescription).toMatchObject({ type: 'answer' });
       expect(session.get().state.name).toBe('connecting');
     });
   });

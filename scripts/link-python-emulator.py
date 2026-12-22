@@ -13,6 +13,11 @@ The run, in order, each step printed with what it saw:
 
 Usage:
   python3 scripts/link-python-emulator.py --serial emulator-5554
+  python3 scripts/link-python-emulator.py --serial emulator-5554 --leave-linked NAME
+
+With --leave-linked the run only pairs a device under NAME, accepted on the approval sheet,
+and leaves it linked and the link closed, for a check of what a library wipe leaves behind
+(scripts/wipe-leftover-run.sh).
 
 Run it on demand and before a release; nothing runs it at landing. It needs a debug build of
 this tree on the emulator (`scripts/android-debug-cached.sh`) and the package's library built
@@ -232,6 +237,15 @@ async def prove(emulator: Emulator, kept: Path) -> None:
     report("control", "a new pairing on the same phone was accepted, read the feed and unlinked")
 
 
+async def leave_linked(emulator: Emulator, kept: Path, name: str) -> None:
+    """Pair a device under `name` and close the link, leaving the phone listing the device."""
+    os.environ["VELOQ_LINK_STATE"] = str(kept / "pairing.json")
+    async with await pair(emulator, name) as phone:
+        listed = await phone.status.linkedDevices()
+        mine = next(d for d in listed["devices"] if d["id"] == listed["thisBrowser"])
+        report("linked", f"{name} left linked as {mine['id']}")
+
+
 async def unlink_kept() -> None:
     """Take back the pairing a failed run left on the phone, when it can still be reached."""
     from veloq import LinkError, connect
@@ -248,14 +262,16 @@ async def unlink_kept() -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--serial", required=True, help="an emulator's serial, as adb lists it")
-    serial = parser.parse_args().serial
+    parser.add_argument("--leave-linked", metavar="NAME", help="pair a device under NAME and stop")
+    arguments = parser.parse_args()
+    serial = arguments.serial
     if not EMULATOR.fullmatch(serial):
         print(f"link-python-emulator: {serial} is not an emulator.", file=sys.stderr)
         return 2
 
     os.environ["ANDROID_SERIAL"] = serial
     if not os.environ.get("VELOQ_DEVICE_LOCK_HELD"):
-        os.execv(LOCK, [str(LOCK), sys.executable, __file__, "--serial", serial])
+        os.execv(LOCK, [str(LOCK), sys.executable, __file__, *sys.argv[1:]])
 
     sys.path.insert(0, str(ROOT / "python/veloq/src"))
     from veloq import LinkError, protocol_range
@@ -268,7 +284,10 @@ def main() -> int:
         emulator.flow(DEMO)
         with tempfile.TemporaryDirectory(prefix="veloq-") as kept:
             try:
-                asyncio.run(prove(emulator, Path(kept)))
+                if arguments.leave_linked:
+                    asyncio.run(leave_linked(emulator, Path(kept), arguments.leave_linked))
+                else:
+                    asyncio.run(prove(emulator, Path(kept)))
             except BaseException:
                 asyncio.run(unlink_kept())
                 raise
@@ -278,6 +297,9 @@ def main() -> int:
     except subprocess.CalledProcessError as error:
         print(f"FAIL: {error}\n{error.stderr}", file=sys.stderr)
         return 1
+    if arguments.leave_linked:
+        print(f"PASS: {arguments.leave_linked} left linked")
+        return 0
     print("PASS: paired, read, edited, reconnected, and refused once removed")
     return 0
 

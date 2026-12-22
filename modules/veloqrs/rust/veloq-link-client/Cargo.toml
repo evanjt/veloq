@@ -19,6 +19,7 @@ discover = ["veloq-link/discover"]
 
 [dependencies]
 veloq-link = { path = "../veloq-link", features = ["client"] }
+getrandom = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tungstenite = { version = "0.30", optional = true, features = ["rustls-tls-webpki-roots"] }

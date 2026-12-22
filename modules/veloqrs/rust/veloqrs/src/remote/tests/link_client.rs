@@ -208,13 +208,43 @@ struct InProcess {
     certificate: DtlsCert,
     rooms: Vec<String>,
     peers: Vec<Peer>,
+    /// The secret, the client's fingerprint and the phone's, once the client
+    /// is linked: its offers then arrive sealed and are answered sealed.
+    linked: Option<([u8; 32], String, String)>,
 }
 
 impl Relay for InProcess {
     fn exchange(&mut self, room: &str, offer: &str, _wait: Duration) -> Result<String, Error> {
         self.rooms.push(room.to_owned());
+        let keys = self.linked.as_ref().map(|(secret, browser, phone)| {
+            (
+                veloq_link::setup::setup_key(
+                    secret,
+                    browser,
+                    phone,
+                    veloq_link::setup::Sender::Browser,
+                ),
+                veloq_link::setup::setup_key(
+                    secret,
+                    browser,
+                    phone,
+                    veloq_link::setup::Sender::Phone,
+                ),
+            )
+        });
+        let plain = match &keys {
+            Some((browser, _)) if veloq_link::setup::is_sealed(offer) => veloq_link::setup::open(
+                browser,
+                "offer",
+                offer,
+                now_utc(),
+                &mut veloq_link::setup::Seen::default(),
+            )
+            .map_err(|refusal| Error::Setup(format!("{refusal:?}")))?,
+            _ => offer.to_owned(),
+        };
         let (answer, peer) = accept(
-            offer,
+            &plain,
             self.certificate.clone(),
             &[loopback()],
             self.phone.clone(),
@@ -222,7 +252,16 @@ impl Relay for InProcess {
         )
         .map_err(|refusal| Error::Setup(format!("{refusal:?}")))?;
         self.peers.push(peer);
-        Ok(answer)
+        Ok(match keys {
+            Some((_, phone)) if plain != offer => veloq_link::setup::seal(
+                &phone,
+                "answer",
+                &answer,
+                now_utc(),
+                [7; veloq_link::setup::NONCE_LEN],
+            ),
+            _ => answer,
+        })
     }
 }
 
@@ -232,6 +271,7 @@ fn in_process(phone: &Arc<Phone>) -> InProcess {
         certificate: certificate(),
         rooms: Vec::new(),
         peers: Vec::new(),
+        linked: None,
     }
 }
 
@@ -275,6 +315,11 @@ fn paired() -> (Arc<Phone>, InProcess, veloq_link_client::saved::Saved) {
     assert_eq!(hello.protocol, crate::remote::protocol::PROTOCOL_VERSION);
     assert!(hello.methods.iter().any(|name| name == "feed.page"));
     drop(connection);
+    relay.linked = Some((
+        saved.secret,
+        saved.identity.fingerprint(),
+        saved.phone.clone(),
+    ));
     // The pairing's own lookup is cleared, so a test counts only the lookups it makes.
     RESOLVED.with(|count| count.set(0));
     (phone, relay, saved)

@@ -696,10 +696,23 @@ mod engine {
         assert!(feed(&mut first));
         let (mut second, offer) =
             Connection::offer(&client, &["127.0.0.1".parse().unwrap()], None).unwrap();
-        let answer = crate::remote::service::accept_offer_with(
+        let browser = client.fingerprint();
+        let sealed = veloq_link::setup::seal(
+            &veloq_link::setup::setup_key(
+                &SECRET,
+                &browser,
+                &phone,
+                veloq_link::setup::Sender::Browser,
+            ),
+            "offer",
             &offer,
-            Arc::new(crate::remote::service::EngineGate),
-            || {
+            now(),
+            [9; veloq_link::setup::NONCE_LEN],
+        );
+        let answer = crate::remote::service::accept_offer_prepared(
+            &crate::remote::pairing::room_for(&SECRET, &browser, &phone),
+            &sealed,
+            |_| {
                 Ok((
                     certificate().unwrap(),
                     vec!["127.0.0.1".parse().unwrap()],
@@ -708,6 +721,19 @@ mod engine {
             },
         )
         .expect("the offer is answered");
+        let answer = veloq_link::setup::open(
+            &veloq_link::setup::setup_key(
+                &SECRET,
+                &browser,
+                &phone,
+                veloq_link::setup::Sender::Phone,
+            ),
+            "answer",
+            &answer,
+            now(),
+            &mut veloq_link::setup::Seen::default(),
+        )
+        .expect("the answer is sealed");
         second.accept_answer(&answer, Some(&phone)).unwrap();
         second.open(WAIT).unwrap();
         assert!(feed(&mut second));

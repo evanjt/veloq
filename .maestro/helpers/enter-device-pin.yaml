@@ -1,0 +1,17 @@
+# Answers the phone's own lock with the PIN the run set, PIN in the environment. The prompt is the
+# system's window, so it is driven by typing rather than by the app's element ids. On a return the
+# lock screen may be up with its Unlock button still showing, so that is pressed to raise the
+# prompt; once the prompt is up the button is hidden, and the press is skipped.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible:
+        id: "app-lock-unlock"
+    commands:
+      - tapOn:
+          id: "app-lock-unlock"
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: ${PIN}
+- pressKey: Enter

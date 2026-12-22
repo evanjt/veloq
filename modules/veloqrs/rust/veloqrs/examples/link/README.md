@@ -29,6 +29,22 @@ own.
    reconnect. The channel is DTLS, and each side checks the other's certificate
    against the fingerprint it paired with.
 
+**A reconnect's setup is sealed.** Once a client is linked, its offer and the
+phone's answer cross the relay sealed, so the relay reads neither the addresses
+nor the fingerprints in them. Each direction has its own key, an HMAC under the
+pairing secret over the label `veloq link setup browser` or `veloq link setup
+phone` and both fingerprints, each field behind its length as for the room
+(`setup.browserKeyHex` and `setup.phoneKeyHex` in `vectors.json`). The message
+is `{"type":"offer","sealed":"..."}` (`answer` from the phone), where `sealed` is
+URL-safe unpadded base64 of a 12-byte random value followed by AES-256-GCM of
+`{"at":<unix seconds>,"body":"<the plain message>"}` under that value, with the
+message's type as the associated data. The phone opens an offer by the room it
+arrived in, refuses a time more than a day from its own clock and a random value
+it has seen, and refuses a plain offer from a linked client. A client opens the
+answer the same way and refuses a plain one. A first pairing has no secret yet
+and sends its offer plain. The relay's own address decides whether the carrying
+socket is encrypted: an address starting `ws://` is not.
+
 **Or without the relay, on the same network.** A client that knows the phone's
 address derives the phone's side of the connection itself, from the pairing
 secret and both fingerprints (`direct` in `vectors.json`), and sets it as the

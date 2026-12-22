@@ -539,6 +539,197 @@ final class WidgetCaptureTests: XCTestCase {
     return log.fits
   }
 
+  /// Scenario: the athlete keeps a widget in Today View and turns off widget data under Allow
+  /// Access When Locked, so the system redacts every view a widget marks as privacy sensitive
+  /// while the phone is locked.
+  ///
+  /// Expected behaviour: the body readings are redacted (HRV, resting heart rate and weight, in
+  /// the value and the trend arrow beside it), the HRV chart's line and its axis values, the route
+  /// and the activity name, while the training readings stay drawn. Each measured text is read in
+  /// its own frame, both with and without the redaction, so the test looks at what the athlete
+  /// would see. The system redacts text and images only, so a stroke or a fill is checked as drawn
+  /// or not, by the redaction the widget reads from its environment.
+  func testPrivateReadingsAreRedactedAndTheRestIsNot() throws {
+    let medium = boxes(.systemMedium)[1].size
+    let fallback = try edited("demo") { $0["summaryCard"] = nil }
+    let weighed = try edited("demo") { json in
+      var metrics = json["summaryMetrics"] as? [[String: Any]] ?? []
+      metrics.append([
+        "id": "weight", "label": "Weight", "value": "74.4 kg", "trendDir": "flat",
+        "verdict": "flat", "colorKey": "default", "spoken": "Weight 74.4 kg, steady",
+      ])
+      json["summaryMetrics"] = metrics
+    }
+    let demo = try snapshot("demo")
+    let weightRow = SummaryPlacement(hero: "form", supporting: ["fitness", "weight"])
+    let hrvHero = SummaryPlacement(hero: "hrv")
+    let cases = [
+      PrivacyCase(
+        name: "summary with the fallback card", snapshot: fallback,
+        redacted: ["metric value#2", "metric value#3"],
+        draw: { AnyView(WidgetCaptureTests.summary($0, SummaryPlacement())) }),
+      PrivacyCase(
+        name: "summary with weight chosen", snapshot: weighed,
+        redacted: ["metric value#1"],
+        draw: { AnyView(WidgetCaptureTests.summary($0, weightRow)) }),
+      PrivacyCase(
+        name: "HRV metric", snapshot: demo,
+        redacted: ["hero value#0", "axis value#0", "axis value#1"], chartRedacted: true,
+        draw: { AnyView(WidgetCaptureTests.summary($0, hrvHero)) }),
+      PrivacyCase(
+        name: "latest activity", snapshot: demo,
+        redacted: ["activity name#0"], routeRedacted: true,
+        draw: {
+          AnyView(
+            LatestActivityView(
+              entry: VeloqEntry(date: Date(), snapshot: $0), family: .systemMedium))
+        }),
+    ]
+
+    var failures: [String] = []
+    for widget in cases {
+      guard let plain = drawn(widget.draw(widget.snapshot), medium, redacted: false),
+        let hidden = drawn(widget.draw(widget.snapshot), medium, redacted: true)
+      else {
+        failures.append("\(widget.name): no image was drawn")
+        continue
+      }
+      var seen: [String: Int] = [:]
+      var measured = Set<String>()
+      for fit in plain.fits {
+        let index = seen[fit.name, default: 0]
+        seen[fit.name] = index + 1
+        let key = "\(fit.name)#\(index)"
+        measured.insert(key)
+        let isRedacted = changed(plain, hidden, in: fit.frame)
+        if isRedacted, !widget.redacted.contains(key) {
+          failures.append("\(widget.name): \(key) is redacted, and it is not private")
+        } else if !isRedacted, widget.redacted.contains(key) {
+          failures.append("\(widget.name): \(key) is drawn whole, and it is private")
+        }
+      }
+      for key in widget.redacted where !measured.contains(key) {
+        failures.append("\(widget.name): the probe measures no \(key)")
+      }
+      let leftHalf = CGRect(x: 0, y: 0, width: medium.width / 2, height: medium.height)
+      if widget.routeRedacted, !changed(plain, hidden, in: leftHalf) {
+        failures.append("\(widget.name): the route is drawn whole, and it is private")
+      }
+      if widget.chartRedacted {
+        // The chart is drawn between the hero's value and the span that captions it.
+        let hero = plain.fits.first { $0.name == "hero value" }?.frame
+        let span = plain.fits.first { $0.name == "chart span" }?.frame
+        if let hero, let span {
+          let plot = CGRect(
+            x: hero.minX, y: hero.maxY, width: span.maxX - hero.minX, height: span.minY - hero.maxY)
+          if !changed(plain, hidden, in: plot) {
+            failures.append("\(widget.name): the chart line is drawn whole, and it is private")
+          }
+        } else {
+          failures.append("\(widget.name): the probe measures no chart between hero and span")
+        }
+      }
+    }
+    XCTAssert(
+      failures.isEmpty,
+      "Readings drawn on a locked phone that the system cannot hide:\n"
+        + failures.joined(separator: "\n"))
+  }
+
+  private struct PrivacyCase {
+    let name: String
+    let snapshot: WidgetSnapshot
+    /// What the probe measures, as "name#occurrence", that the redaction hides.
+    var redacted: Set<String>
+    /// Whether the route beside the lines is hidden too, which the probe does not measure.
+    var routeRedacted = false
+    /// Whether the chart between the hero and its span is hidden, which the probe does not measure.
+    var chartRedacted = false
+    let draw: (WidgetSnapshot) -> AnyView
+  }
+
+  private static func summary(
+    _ snapshot: WidgetSnapshot, _ placement: SummaryPlacement
+  ) -> some View {
+    VeloqWidgetEntryView(
+      entry: VeloqEntry(date: Date(), snapshot: snapshot, placement: placement),
+      family: .systemMedium)
+  }
+
+  private struct Pixels {
+    let fits: [TextFit]
+    let bytes: [UInt8]
+    let width: Int
+    let height: Int
+  }
+
+  /// Draws a Medium box with the privacy redaction on or off, as a locked phone draws it, and
+  /// returns what the probe measured with the pixels at three times the points.
+  private func drawn(_ view: AnyView, _ size: CGSize, redacted: Bool) -> Pixels? {
+    let log = Log()
+    let placed = view
+      .padding(contentMargin)
+      .frame(width: size.width, height: size.height)
+      .coordinateSpace(name: TextFit.space)
+      .environment(\.measuresText, true)
+      .backgroundPreferenceValue(TextFitKey.self) { fits in
+        let _ = (log.fits = fits)
+        Color.clear
+      }
+    let root = redacted ? AnyView(placed.redacted(reason: .privacy)) : AnyView(placed)
+    let renderer = ImageRenderer(content: root.frame(width: size.width, height: size.height))
+    renderer.scale = 3
+    guard let image = renderer.cgImage else { return nil }
+    return Pixels(
+      fits: log.fits, bytes: pixelBytes(image), width: image.width, height: image.height)
+  }
+
+  private func pixelBytes(_ image: CGImage) -> [UInt8] {
+    var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    bytes.withUnsafeMutableBytes { buffer in
+      guard
+        let context = CGContext(
+          data: buffer.baseAddress, width: image.width, height: image.height,
+          bitsPerComponent: 8, bytesPerRow: image.width * 4,
+          space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
+    return bytes
+  }
+
+  /// Whether any pixel inside `rect`, in points of the box, differs between the two draws.
+  private func changed(_ plain: Pixels, _ hidden: Pixels, in rect: CGRect) -> Bool {
+    let scale: CGFloat = 3
+    let x0 = max(0, Int((rect.minX * scale).rounded(.down)))
+    let x1 = min(plain.width, Int((rect.maxX * scale).rounded(.up)))
+    let y0 = max(0, Int((rect.minY * scale).rounded(.down)))
+    let y1 = min(plain.height, Int((rect.maxY * scale).rounded(.up)))
+    guard x0 < x1, y0 < y1 else { return false }
+    for y in y0..<y1 {
+      for x in x0..<x1 {
+        let i = (y * plain.width + x) * 4
+        if plain.bytes[i..<i + 4] != hidden.bytes[i..<i + 4] { return true }
+      }
+    }
+    return false
+  }
+
+  /// The fixture with its top-level keys changed, as an athlete's snapshot can lack them.
+  private func edited(
+    _ fixture: String, _ change: (inout [String: Any]) -> Void
+  ) throws -> WidgetSnapshot {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: fixture, withExtension: "json", subdirectory: "fixtures"),
+      "no fixture \(fixture).json")
+    var json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    change(&json)
+    return try JSONDecoder().decode(
+      WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+  }
+
   // MARK: - judging
 
   /// Why each measured text is not shown whole. A text that may shrink fits when its one line

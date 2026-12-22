@@ -9,9 +9,13 @@
     "phoneFingerprint": "sha-256 BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB:BB",
     "resultText": "{\"cards\":[{\"id\":\"i1\",\"name\":\"Morning loop \\u00e9\"}],\"matchedCount\":1}",
     "secretHex": "0707070707070707070707070707070707070707070707070707070707070707",
+    "setupAnswer": "{\"type\":\"answer\",\"sdp\":\"v=0\\r\\na=fingerprint:sha-256 BB:BB\\r\\n\"}",
+    "setupAnswerNonceHex": "020202020202020202020202",
+    "setupOffer": "{\"type\":\"offer\",\"sdp\":\"v=0\\r\\na=fingerprint:sha-256 AA:AA\\r\\n\"}",
+    "setupOfferNonceHex": "010101010101010101010101",
     "shortReply": "{\"id\":7,\"ok\":true,\"result\":\"short\"}"
   },
-  "note": "Outputs are hex except room and fingerprint. A gzip stream differs between libraries, so a client compares longFrames by joining the frame bodies, gunzipping them and comparing the text to inputs.longReply.",
+  "note": "Outputs are hex except room, fingerprint and the sealed messages, which are the relay's text. Sealing under a fixed random value is deterministic, so a client compares its sealed text to setup.sealedOffer and setup.sealedAnswer byte for byte, and opens both. A gzip stream differs between libraries, so a client compares longFrames by joining the frame bodies, gunzipping them and comparing the text to inputs.longReply.",
   "outputs": {
     "browserProof": "9caae23a0307eb3a4e964cf07d3c10fb642991431e80975428cbaca6a6c87300",
     "codeRoom": "TVgXcqY5Ge9X-x4Xy10oDcO3ksGrsWqqXlFS4cw5xtc",
@@ -66,6 +70,14 @@
     "phoneProof": "bb5fe32696758f263bb8d8153bcc744f56f5566543941f0581b07ac39a02f947",
     "resultDigest": "55f4639c09d2e7482cac940777e098242c0c9175afe85ce25d6340b2109ffbb7",
     "room": "M8sMNhmaEYcQGQ89QbptspCePtFBRDXc6AmtLsB0b44",
+    "setup": {
+      "at": 1700000000,
+      "browserKeyHex": "cdd8f3d99f87632a83cd07d48a6f3027ce86a2476951fa2eeb3e3a187e5df47f",
+      "phoneKeyHex": "825aff2bb9ab0cf811e325cf5f222dcd9d1870ed04055412b516723a500fbfa0",
+      "sealedAnswer": "{\"sealed\":\"AgICAgICAgICAgIC7CJSn7go0z6cVjUTZoAmsyirq6ERwy9bb-3p_Xu3dtWX3dOAL9HabmXYYUPklkIduZNYyQfMevxE9cNtFC7mT5Na-zMYAGi8ra7vAHpltmlxrVGFY4kLJByNwsILx9cCvkrGszJLqtRZ4f6rN4wBTiI-nOt7Dyg\",\"type\":\"answer\"}",
+      "sealedOffer": "{\"sealed\":\"AQEBAQEBAQEBAQEBH5IyqnKuU_cbqWpiBdwtcsUf4Qhum0_3PZX-yx4Os2K-7gN9XIwtpTripGEQdcMKq1DSUxlaBjwBdcfohNqBey4BbItVoVsawQVaVom5UH6wk9fEXBLDj1BmR6nDv3xuhSjpjQ36is0fcgG3d-K4BQAljawS3w\",\"type\":\"offer\"}",
+      "windowSecs": 86400
+    },
     "shortFrames": [
       "010200000007000000007b226964223a372c226f6b223a747275652c22726573756c74223a2273686f7274227d"
     ],

@@ -30,7 +30,7 @@ const link = createRemoteLink({
   engine: {
     linkedRooms: () => remote.linkedRooms(),
     relayForRoom: (room) => remote.relayForRoom(room),
-    acceptOffer: (offer) => remote.acceptOffer(offer),
+    acceptOffer: (room, offer) => remote.acceptOffer(room, offer),
     disconnectAll: (reason) => remote.disconnectAll(reason),
     setInFront: (inFront) => remote.setInFront(inFront),
     connectedClients: () => remote.connectedClients(),

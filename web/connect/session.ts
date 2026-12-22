@@ -46,6 +46,10 @@ import {
   proofsMatch,
   refusedHello,
   roomFor,
+  openSetup,
+  sealSetup,
+  setupKey,
+  type SeenSetup,
   redialsAddress,
   SAME,
   step,
@@ -667,6 +671,10 @@ export function createSession(env: Environment): Session {
   let certificate: RTCCertificate;
   let browserFingerprint = '';
   let secret: Uint8Array<ArrayBuffer> | null = null;
+  /** The key the phone's answer to the offer last sent is sealed under, none when that offer went plain. */
+  let answerKey: Uint8Array<ArrayBuffer> | null = null;
+  /** The random values of the sealed answers opened, so a copied one is refused. */
+  const answersSeen: SeenSetup = new Map();
   /**
    * How the page reaches the phone, as last read from or written to the kept
    * keys, so an invitation is made at once rather than after a read that an
@@ -1192,6 +1200,30 @@ export function createSession(env: Environment): Session {
     heartbeat = null;
   }
 
+  /**
+   * The answer a relay message carries. An offer that went sealed is answered
+   * sealed, and a plain answer to it is refused as not the phone's: the relay
+   * could have made it. An offer that went plain is answered plain.
+   */
+  async function answerOf(
+    message: { sealed?: unknown; sdp?: string },
+    text: string
+  ): Promise<{ type: 'answer'; sdp: string } | null> {
+    if (!answerKey) return message.sealed === undefined ? (message as never) : null;
+    try {
+      const body = await openSetup(
+        answerKey,
+        'answer',
+        text,
+        Math.floor(env.now() / 1000),
+        answersSeen
+      );
+      return JSON.parse(body) as { type: 'answer'; sdp: string };
+    } catch {
+      return null;
+    }
+  }
+
   /** Wait in a relay room for the phone. */
   async function join(room: string) {
     stopHeartbeat();
@@ -1212,9 +1244,11 @@ export function createSession(env: Environment): Session {
         if (redialing) peerDuringRedial = true;
         else dispatch({ type: 'peer' });
       } else if (message.type === 'answer' && peer) {
-        await peer.setRemoteDescription(message);
+        const answer = await answerOf(message, data);
+        if (!answer) return;
+        await peer.setRemoteDescription(answer);
         if (mine === generation)
-          dispatch({ type: 'answered', fingerprint: answerFingerprint(message.sdp) });
+          dispatch({ type: 'answered', fingerprint: answerFingerprint(answer.sdp) });
       } else if (message.type === 'bye') {
         dispatch({ type: 'bye' });
       }
@@ -1278,6 +1312,11 @@ export function createSession(env: Environment): Session {
     };
   }
 
+  /** The phone a state is linked to, none while the page is still pairing. */
+  function linkedPhone(state: State): string | null {
+    return 'invitation' in state ? null : 'phone' in state ? state.phone : null;
+  }
+
   async function offer() {
     closeCandidates();
     peer?.close();
@@ -1289,9 +1328,27 @@ export function createSession(env: Environment): Session {
     await made.setLocalDescription(await made.createOffer());
     await gathered(made);
     if (mine !== generation || !made.localDescription) return;
-    socket?.send(
-      JSON.stringify({ type: 'offer', sdp: withoutHiddenCandidates(made.localDescription.sdp) })
-    );
+    const plain = JSON.stringify({
+      type: 'offer',
+      sdp: withoutHiddenCandidates(made.localDescription.sdp),
+    });
+    // A page linked to the phone sets up under a seal, so the relay carries neither the addresses
+    // nor the fingerprints the offer names. A page still pairing has no pair to seal under.
+    const phone = linkedPhone(snapshot.state);
+    const kept = phone ? await keys.read<Uint8Array<ArrayBuffer>>('roomSecret') : null;
+    answerKey = null;
+    let text = plain;
+    if (phone && kept) {
+      text = await sealSetup(
+        await setupKey(kept, browserFingerprint, phone, 'browser'),
+        'offer',
+        plain,
+        Math.floor(env.now() / 1000)
+      );
+      answerKey = await setupKey(kept, browserFingerprint, phone, 'phone');
+    }
+    if (mine !== generation) return;
+    socket?.send(text);
     later(ANSWER_LIMIT_MS, () => {
       if (peer === made && !made.remoteDescription) dispatch({ type: 'drop' });
     });
@@ -1669,7 +1726,14 @@ export function createSession(env: Environment): Session {
   function signOut() {
     queries.reset();
     endTransfers();
-    change({ upload: null, libraryExport: null, code: null, libraryChanges: 0, missingMethod: null, held: false });
+    change({
+      upload: null,
+      libraryExport: null,
+      code: null,
+      libraryChanges: 0,
+      missingMethod: null,
+      held: false,
+    });
   }
 
   // The methods below call this rather than `this.subscribe`, since a page hands them on unbound.

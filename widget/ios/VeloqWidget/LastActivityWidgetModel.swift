@@ -60,6 +60,8 @@ struct LastActivityContent {
   let showsRoute: Bool
   /// The route's name, or the word for load, above the hero.
   var heroLabel: String?
+  /// True when the label is the route's name, which the system may hide; the word for load is not.
+  var heroLabelIsPrivate = false
   let hero: String?
   let detail: String?
   let dots: [LastActivityDot]
@@ -82,6 +84,7 @@ enum LastActivityWidgetModel {
       showsRoute: !small && (latest.routePreview?.points.count ?? 0) >= 2,
       // A route that carries the activity's own name is not named twice.
       heroLabel: nonEmpty(headline?.label).flatMap { $0 == name ? nil : $0 },
+      heroLabelIsPrivate: headline?.kind == "route",
       hero: headline?.hero,
       detail: nonEmpty(headline?.detail),
       dots: (headline?.dots ?? []).map {

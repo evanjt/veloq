@@ -114,6 +114,12 @@ enum SummaryWidgetModel {
   /// The metrics every snapshot carries a reading for, whatever its card or metric list holds.
   static let headlineIds = ["form", "fitness", "fatigue", "hrv", "rhr"]
 
+  /// Whether a metric's readings are private, so the system hides them on a locked phone when the
+  /// person has chosen to. The body measures are private; training load and the week are not.
+  static func isPrivate(_ id: String) -> Bool {
+    ["hrv", "rhr", "weight"].contains(id)
+  }
+
   private static let formZoneOrder = ["highRisk", "optimal", "greyZone", "fresh", "transition"]
 
   /// Training load, in the order the hero's line names it.

@@ -9,6 +9,9 @@
 #   VELOQ_SMOKE_AVD (Pixel_5_API_35 by default) is booted.
 # VELOQ_WIPE_MARKER_NAME, VELOQ_WIPE_MARKER_LAT: the rare name and coordinate every seed carries.
 #
+# The linked device needs the Python package built from this tree (`maturin develop` in
+# python/veloq) and network access to the relay the app pairs through.
+#
 # The debug build must already be installed (`npm run android:debug`, then
 # `npm run install:android dev`); a release build refuses `run-as`, so the check stops at exit 2.
 export LANG=en_AU.UTF-8
@@ -30,6 +33,9 @@ lat=${VELOQ_WIPE_MARKER_LAT:-47.2915}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# A computer linked under the marker, left linked.
+python3 scripts/link-python-emulator.py --serial "$ANDROID_SERIAL" --leave-linked "$name $lat"
+
 # A file another app shares into Veloq: a FIT-typed file carrying the markers, offered through the
 # media store and sent with the share intent the app's manifest accepts.
 shared=veloq-wipe-shared-ride.fit
@@ -46,14 +52,39 @@ done
   echo "wipe-leftover-run: the media store never listed $shared" >&2
   exit 1
 }
-adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t application/fit \
-  --eu android.intent.extra.STREAM "content://media/external/file/$id" --grant-read-uri-permission >/dev/null
-sleep 8
+share() {
+  adb shell am start -W -n "$pkg/.MainActivity" -a android.intent.action.SEND -t "$2" \
+    --eu android.intent.extra.STREAM "content://media/external/file/$1" --grant-read-uri-permission >/dev/null
+  sleep 8
+}
+share "$id" application/fit
+
+# A ride in a GPX file, named by the marker, which the share imports as an activity.
+ride=veloq-wipe-shared-ride.gpx
+{
+  printf '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="wipe-leftover-run" xmlns="http://www.topografix.com/GPX/1/1">\n'
+  printf '<trk><name>%s %s</name><trkseg>\n' "$name" "$lat"
+  awk -v lat="$lat" 'BEGIN { for (i = 0; i < 60; i++) printf "<trkpt lat=\"%.6f\" lon=\"%.6f\"><ele>%d</ele><time>2026-03-01T08:%02d:%02dZ</time></trkpt>\n", lat + i * 0.0003, 8.5417 + i * 0.0002, 400 + i % 7, int(i / 6), (i % 6) * 10 }'
+  printf '</trkseg></trk>\n</gpx>\n'
+} >"$work/$ride"
+adb push "$work/$ride" "/sdcard/Download/$ride" >/dev/null
+adb shell "am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/$ride" >/dev/null
+rideid=
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  rideid=$(adb shell "content query --uri content://media/external/file --projection _id:_display_name --where \"_display_name='$ride'\"" | tr -d '\r' | sed -n 's/.*_id=\([0-9]*\).*/\1/p' | head -n 1)
+  [ -n "$rideid" ] && break
+  sleep 1
+done
+[ -n "$rideid" ] || {
+  echo "wipe-leftover-run: the media store never listed $ride" >&2
+  exit 1
+}
+share "$rideid" application/gpx+xml
 
 mkdir -p screenshots
 scripts/with-maestro.sh test -e "APP_ID=$pkg" -e "MARKER=$name $lat" .maestro/wipe-leftovers.yaml
 adb shell am force-stop "$pkg"
-adb shell rm -f "/sdcard/Download/$shared"
+adb shell rm -f "/sdcard/Download/$shared" "/sdcard/Download/$ride"
 
 VELOQ_WIPE_MARKERS="$name
 $lat" scripts/check-wipe-leftovers.sh "$pkg"

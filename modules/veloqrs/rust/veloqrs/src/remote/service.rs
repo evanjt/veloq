@@ -19,6 +19,7 @@ use crate::persistence::linked_devices::LiveConnection;
 use crate::persistence::seal::{OsRandom, PlatformKey, device_secret};
 use crate::persistence::{link_endpoints, linked_devices, read_pool, settings_conn};
 use veloq_link::endpoints::Endpoints;
+use veloq_link::setup;
 
 /// The connections being served, each under the fingerprint it presented.
 static PEERS: Mutex<Vec<(Option<String>, Peer)>> = Mutex::new(Vec::new());
@@ -340,6 +341,14 @@ fn phone_answer(
 
 pub(crate) struct EngineGate;
 
+/// Whether `fingerprint` is a linked browser with a room secret, whose setup
+/// therefore travels sealed.
+fn holds_secret(browsers: &[(String, Option<Vec<u8>>)], fingerprint: &str) -> bool {
+    browsers
+        .iter()
+        .any(|(browser, secret)| browser == fingerprint && secret.is_some())
+}
+
 impl Gate for EngineGate {
     fn is_pinned(&self, fingerprint: &str) -> bool {
         linked(fingerprint)
@@ -347,6 +356,16 @@ impl Gate for EngineGate {
                 .lock_recover()
                 .as_ref()
                 .is_some_and(|pairing| pairing.admits(fingerprint, now()))
+    }
+
+    fn requires_sealed(&self, fingerprint: &str) -> bool {
+        let pairing_names_it = PAIRING.lock_recover().as_ref().is_some_and(|pairing| {
+            pairing.names(fingerprint) && pairing.admits(fingerprint, now())
+        });
+        !pairing_names_it
+            && read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now()))
+                .and_then(Result::ok)
+                .is_some_and(|browsers| holds_secret(&browsers, fingerprint))
     }
 
     fn answer(&self, presented: &str, local: &str, request: &str) -> String {
@@ -1038,9 +1057,113 @@ pub(super) fn sweep_stale_spools() {
     super::export::sweep_stale();
 }
 
-/// Answer a linked browser's offer and serve it. Returns the answer.
-pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
-    accept_offer_with(offer, Arc::new(EngineGate), || {
+/// The random values already opened from each linked pair's offers, by the
+/// pair's room, so a copied sealed offer is refused.
+static SETUP_SEEN: Mutex<Vec<(String, setup::Seen)>> = Mutex::new(Vec::new());
+
+/// A sealed offer opened for one pair: the plain offer inside and the key the
+/// answer is sealed under.
+struct OpenedOffer {
+    offer: String,
+    answer_key: [u8; 32],
+}
+
+/// Open the sealed offer `text` that arrived in `room`, for the phone whose
+/// fingerprint is `phone`. The room names the pair, so one key is tried and
+/// nothing is resolved or opened before the seal has authenticated. The offer
+/// inside must name the browser the room belongs to.
+fn open_setup(
+    browsers: &[(String, Option<Vec<u8>>)],
+    phone: &str,
+    room: &str,
+    text: &str,
+    now: i64,
+    seen: &Mutex<Vec<(String, setup::Seen)>>,
+) -> Result<OpenedOffer, Refusal> {
+    let (browser, secret) = browsers
+        .iter()
+        .find_map(|(browser, secret)| {
+            let secret = secret.as_ref()?;
+            (pairing::room_for(secret, browser, phone) == room).then_some((browser, secret))
+        })
+        .ok_or(Refusal::NotPinned)?;
+    let key = setup::setup_key(secret, browser, phone, setup::Sender::Browser);
+    let offer = {
+        let mut seen = seen.lock_recover();
+        let at = match seen.iter().position(|(held, _)| held == room) {
+            Some(at) => at,
+            None => {
+                seen.push((room.to_string(), setup::Seen::default()));
+                seen.len() - 1
+            }
+        };
+        setup::open(&key, "offer", text, now, &mut seen[at].1).map_err(|refusal| {
+            Refusal::Malformed(format!("sealed offer not opened: {refusal:?}"))
+        })?
+    };
+    let named = serde_json::from_str::<serde_json::Value>(&offer)
+        .ok()
+        .and_then(|value| value.get("sdp")?.as_str().map(peer::offered_fingerprint))
+        .flatten();
+    if named.as_deref() != Some(browser.as_str()) {
+        return Err(Refusal::NotPinned);
+    }
+    Ok(OpenedOffer {
+        offer,
+        answer_key: setup::setup_key(secret, browser, phone, setup::Sender::Phone),
+    })
+}
+
+/// The gate for an offer that arrived sealed and was opened: the seal is what
+/// `requires_sealed` asks for, so it asks no more.
+struct Opened<G>(Arc<G>);
+
+impl<G: Gate> Gate for Opened<G> {
+    fn is_pinned(&self, fingerprint: &str) -> bool {
+        self.0.is_pinned(fingerprint)
+    }
+    fn requires_sealed(&self, _fingerprint: &str) -> bool {
+        false
+    }
+    fn answer(&self, presented: &str, local: &str, request: &str) -> String {
+        self.0.answer(presented, local, request)
+    }
+    fn answer_bytes(&self, presented: &str, local: &str, request: &str) -> super::protocol::Answer {
+        self.0.answer_bytes(presented, local, request)
+    }
+    fn connected(
+        &self,
+        connection: u32,
+        fingerprint: &str,
+        from: Option<SocketAddr>,
+        local: SocketAddr,
+        route: super::Route,
+    ) {
+        self.0
+            .connected(connection, fingerprint, from, local, route);
+    }
+    fn disconnected(&self, connection: u32, fingerprint: &str, reason: Option<DisconnectReason>) {
+        self.0.disconnected(connection, fingerprint, reason);
+    }
+    fn changed(&self) -> Option<u64> {
+        self.0.changed()
+    }
+    fn revision(&self) -> Option<u64> {
+        self.0.revision()
+    }
+    fn frame(&self, presented: &str, bytes: &[u8]) {
+        self.0.frame(presented, bytes);
+    }
+}
+
+/// What a connection needs once its offer is admitted.
+type Prepared = (DtlsCert, Vec<IpAddr>, Option<super::stun::Stun>);
+
+/// Answer a linked browser's offer, which arrived in `room`, and serve it.
+/// Returns the answer. A pair that holds a room secret sets up under a seal,
+/// so its plain offer is refused, and a sealed offer is answered sealed.
+pub fn accept_offer(room: &str, text: &str) -> Result<String, Refusal> {
+    accept_offer_prepared(room, text, |offer| {
         sweep_stale_spools();
         let cert = certificate().map_err(Refusal::Engine)?;
         let addresses = local_addresses().map_err(Refusal::Network)?;
@@ -1050,7 +1173,43 @@ pub fn accept_offer(offer: &str) -> Result<String, Refusal> {
         );
         Ok((cert, addresses, stun))
     })
-    .inspect_err(|refusal| {
+}
+
+/// [`accept_offer`] with the work an admitted offer needs given, which is
+/// handed the plain offer and runs only once the offer is admitted.
+pub(crate) fn accept_offer_prepared(
+    room: &str,
+    text: &str,
+    prepare: impl FnOnce(&str) -> Result<Prepared, Refusal>,
+) -> Result<String, Refusal> {
+    let answered = if setup::is_sealed(text) {
+        (|| {
+            let phone = pairing::fingerprint_of(&public_certificate().map_err(Refusal::Engine)?);
+            let now = now();
+            let browsers = read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            let opened = open_setup(&browsers, &phone, room, text, now, &SETUP_SEEN)?;
+            let answer = accept_offer_with(
+                &opened.offer,
+                Arc::new(Opened(Arc::new(EngineGate))),
+                || prepare(&opened.offer),
+            )?;
+            let mut nonce = [0u8; setup::NONCE_LEN];
+            getrandom::fill(&mut nonce)
+                .map_err(|error| Refusal::Engine(format!("no random value: {error}")))?;
+            Ok(setup::seal(
+                &opened.answer_key,
+                "answer",
+                &answer,
+                now,
+                nonce,
+            ))
+        })()
+    } else {
+        accept_offer_with(text, Arc::new(EngineGate), || prepare(text))
+    };
+    answered.inspect_err(|refusal| {
         if matches!(refusal, Refusal::NotPinned) {
             let now = now();
             let _ =
@@ -1825,6 +1984,145 @@ pub fn live_connections() -> Vec<(String, LiveConnection)> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    const SETUP_BROWSER: &str = "sha-256 AA:AA";
+    const SETUP_PHONE: &str = "sha-256 BB:BB";
+
+    fn setup_offer(fingerprint: &str) -> String {
+        serde_json::json!({
+            "type": "offer",
+            "sdp": format!("v=0\r\na=fingerprint:{fingerprint}\r\n"),
+        })
+        .to_string()
+    }
+
+    type RoomKeys = Vec<(String, Option<Vec<u8>>)>;
+
+    fn setup_pair() -> (RoomKeys, String) {
+        let secret = vec![9u8; 32];
+        let room = pairing::room_for(&secret, SETUP_BROWSER, SETUP_PHONE);
+        (vec![(SETUP_BROWSER.to_string(), Some(secret))], room)
+    }
+
+    fn browser_seal(body: &str, nonce: u8) -> String {
+        let key = setup::setup_key(
+            &[9u8; 32],
+            SETUP_BROWSER,
+            SETUP_PHONE,
+            setup::Sender::Browser,
+        );
+        setup::seal(&key, "offer", body, 1_000, [nonce; setup::NONCE_LEN])
+    }
+
+    #[test]
+    fn a_sealed_offer_opens_once_in_its_pairs_room_and_names_the_answer_key() {
+        let (browsers, room) = setup_pair();
+        let seen = Mutex::new(Vec::new());
+        let carried = browser_seal(&setup_offer(SETUP_BROWSER), 1);
+        let opened = open_setup(&browsers, SETUP_PHONE, &room, &carried, 1_010, &seen).unwrap();
+        assert_eq!(opened.offer, setup_offer(SETUP_BROWSER));
+        assert_eq!(
+            opened.answer_key,
+            setup::setup_key(&[9u8; 32], SETUP_BROWSER, SETUP_PHONE, setup::Sender::Phone)
+        );
+        assert!(matches!(
+            open_setup(&browsers, SETUP_PHONE, &room, &carried, 1_010, &seen),
+            Err(Refusal::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn a_sealed_offer_is_refused_in_another_room_under_the_phones_key_or_naming_another_browser() {
+        let (browsers, room) = setup_pair();
+        let seen = Mutex::new(Vec::new());
+        let carried = browser_seal(&setup_offer(SETUP_BROWSER), 2);
+        assert!(matches!(
+            open_setup(&browsers, SETUP_PHONE, "other-room", &carried, 1_000, &seen),
+            Err(Refusal::NotPinned)
+        ));
+        let phone_key =
+            setup::setup_key(&[9u8; 32], SETUP_BROWSER, SETUP_PHONE, setup::Sender::Phone);
+        let wrong_direction = setup::seal(
+            &phone_key,
+            "offer",
+            &setup_offer(SETUP_BROWSER),
+            1_000,
+            [3; setup::NONCE_LEN],
+        );
+        assert!(matches!(
+            open_setup(
+                &browsers,
+                SETUP_PHONE,
+                &room,
+                &wrong_direction,
+                1_000,
+                &seen
+            ),
+            Err(Refusal::Malformed(_))
+        ));
+        let other = browser_seal(&setup_offer("sha-256 CC:CC"), 4);
+        assert!(matches!(
+            open_setup(&browsers, SETUP_PHONE, &room, &other, 1_000, &seen),
+            Err(Refusal::NotPinned)
+        ));
+        let late = browser_seal(&setup_offer(SETUP_BROWSER), 5);
+        assert!(matches!(
+            open_setup(
+                &browsers,
+                SETUP_PHONE,
+                &room,
+                &late,
+                1_000 + setup::WINDOW_SECS + 1,
+                &seen
+            ),
+            Err(Refusal::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn only_a_linked_browser_holding_a_room_secret_must_set_up_sealed() {
+        let browsers = vec![
+            ("sha-256 AA:AA".to_string(), Some(vec![1u8; 32])),
+            ("sha-256 BB:BB".to_string(), None),
+        ];
+        assert!(holds_secret(&browsers, "sha-256 AA:AA"));
+        assert!(!holds_secret(&browsers, "sha-256 BB:BB"));
+        assert!(!holds_secret(&browsers, "sha-256 CC:CC"));
+    }
+
+    #[test]
+    fn a_plain_offer_for_a_linked_pair_is_refused_through_accept_offer() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("sealed-required.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        crate::remote::install_crypto();
+        let cert = str0m::crypto::from_feature_flags()
+            .dtls_provider
+            .generate_certificate()
+            .unwrap();
+        let mut rtc = str0m::RtcConfig::new()
+            .set_dtls_cert(cert)
+            .build(Instant::now());
+        let mut change = rtc.sdp_api();
+        change.add_channel("library".into());
+        let (offer, _pending) = change.apply().unwrap();
+        let shown = rtc.direct_api().local_dtls_fingerprint().to_string();
+        let browser = pairing::spelled(&shown).unwrap();
+        let offer = serde_json::to_string(&offer).unwrap();
+        crate::error::with_engine(|engine| {
+            linked_devices::add(&engine.db, "Laptop", &browser, Some(&[9; 32]), now()).unwrap();
+        })
+        .unwrap();
+        assert_eq!(
+            accept_offer("any-room", &offer).err(),
+            Some(Refusal::NotSealed)
+        );
+    }
 
     #[test]
     fn a_transfer_lasts_the_grace_period_after_the_last_touch_with_no_client() {

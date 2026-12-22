@@ -103,12 +103,13 @@ export function setLinkedDeviceScope(host: DelegateHost, id: string, scope: stri
 }
 
 /**
- * Answer a linked browser's connection offer. Throws when the browser is not
- * linked or the offer does not parse.
+ * Answer a linked browser's connection offer, which arrived in `room`. Throws
+ * when the browser is not linked, the offer does not parse, or a pair that
+ * sets up under a seal sent it plain.
  */
-export function acceptOffer(host: DelegateHost, offer: string): Promise<string> {
+export function acceptOffer(host: DelegateHost, room: string, offer: string): Promise<string> {
   if (!host.ready) throw new Error('Engine not initialised');
-  return host.timed('acceptOffer', () => host.engine.remote().acceptOffer(offer));
+  return host.timed('acceptOffer', () => host.engine.remote().acceptOffer(room, offer));
 }
 
 /** The relay rooms to wait in while the app is open, one per linked browser. */

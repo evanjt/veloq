@@ -106,7 +106,7 @@ function phone(who: string, room: string, proxyPort: number | null) {
   return createRemoteLink({
     engine: {
       linkedRooms: () => [room],
-      acceptOffer: async () => JSON.stringify({ type: 'answer', sdp: 'v=0 stub' }),
+      acceptOffer: async (_room, _offer) => JSON.stringify({ type: 'answer', sdp: 'v=0 stub' }),
       disconnectAll: () => {},
       setInFront: () => {},
       connectedCount: () => 0,
