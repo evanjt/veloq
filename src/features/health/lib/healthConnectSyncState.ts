@@ -1,5 +1,5 @@
 import { getSetting, removeSetting, setSetting } from '@/shared/storage';
-import type { HealthSyncState, HealthSyncStore } from './healthConnectSync';
+import type { HealthSyncResume, HealthSyncState, HealthSyncStore } from './healthConnectSync';
 import type { PlatformWellnessStore } from './platformWellness';
 
 const KEY = 'health_connect_sync_state';
@@ -35,6 +35,17 @@ export const healthConnectSyncSettings: HealthSyncStore = {
       };
       if (Array.isArray(parsed.pendingRoutes)) {
         state.pendingRoutes = parsed.pendingRoutes.filter((id) => typeof id === 'string');
+      }
+      const resume = parsed.resume as Partial<HealthSyncResume> | undefined;
+      if (resume && typeof resume.token === 'string') {
+        state.resume = {
+          token: resume.token,
+          fromUnix: typeof resume.fromUnix === 'number' ? resume.fromUnix : null,
+        };
+        if (typeof resume.pageToken === 'string') state.resume.pageToken = resume.pageToken;
+      }
+      if (Array.isArray(parsed.seriesGranted)) {
+        state.seriesGranted = parsed.seriesGranted.filter((type) => typeof type === 'string');
       }
       return state;
     } catch {

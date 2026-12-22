@@ -282,6 +282,11 @@ pub struct SalvageCounts {
     pub rides_carried: usize,
     /// Rides read from a file that kept neither their rows nor their original.
     pub rides_lost: usize,
+    /// The athlete's export and backup choices carried out of `settings`.
+    pub settings: usize,
+    /// The quarantined file's settings could not be read, so a choice in it,
+    /// the export home radius among them, may be missing.
+    pub settings_unread: bool,
 }
 
 /// One section lifecycle event.
@@ -1593,6 +1598,7 @@ impl PersistentEngine {
             )
         };
         let records = salvage_declared_records(&src, &self.db);
+        let (settings, settings_unread) = salvage_settings(&src, &self.db);
         let needs_name_promotion = schema_info::get(&src, "named_backfill_done")
             .ok()
             .flatten()
@@ -1660,6 +1666,8 @@ impl PersistentEngine {
             route_names: records["route_names"],
             rides_carried: rides.carried,
             rides_lost: rides.lost,
+            settings,
+            settings_unread,
         }
     }
 

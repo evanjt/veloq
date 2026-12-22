@@ -1501,6 +1501,55 @@ mod rederive {
             assert_eq!(rederive_all(&mut engine, 5).decoded, 0);
         }
 
+        fn gpx_with_jittering_altitude() -> Vec<u8> {
+            let mut out = String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" \
+                 creator=\"fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n\
+                 <trk><type>running</type><trkseg>\n",
+            );
+            for second in 0..226 {
+                let altitude = 500.0
+                    + second as f64 * (10.0 / 225.0)
+                    + if second % 2 == 0 { 1.5 } else { -1.5 };
+                out.push_str(&format!(
+                    "<trkpt lat=\"{:.6}\" lon=\"6.500000\"><ele>{altitude:.2}</ele>\
+                     <time>{}</time></trkpt>\n",
+                    46.5 + second as f64 * 0.00001,
+                    iso(START + second),
+                ));
+            }
+            out.push_str("</trkseg></trk></gpx>\n");
+            out.into_bytes()
+        }
+
+        #[test]
+        fn a_gpx_ride_stored_with_summed_altitude_steps_is_counted_by_the_gain_rule() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_gpx(&mut engine, &gpx_with_jittering_altitude());
+            let mut body = raw_of(&engine, &key);
+            body["total_elevation_gain"] = 337.0.into();
+            let date: i64 = engine
+                .db
+                .query_row(
+                    "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                    [&key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            engine
+                .restore_stored_body(&key, date, &body.to_string(), None)
+                .unwrap();
+            at_version_zero(&mut engine, &key);
+
+            let pass = rederive_all(&mut engine, 5);
+
+            assert!(pass.changed.contains(&key), "{pass:?}");
+            let gain = raw_of(&engine, &key)["total_elevation_gain"]
+                .as_f64()
+                .expect("a gain");
+            assert!((gain - 10.0).abs() <= 1.0, "{gain}");
+        }
+
         #[test]
         fn a_health_session_stored_with_its_elapsed_time_is_measured_from_its_original() {
             let mut engine = PersistentEngine::in_memory().unwrap();

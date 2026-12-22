@@ -22,7 +22,8 @@ jest.mock('@/shared/storage/platformRecord', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/storage/platformRecord', [
     () => ({ platformRecordUri: () => null }),
     () => ({
-      platformRecordUri: () => 'file:///docs/veloq-decisions.zip',
+      platformRecordUri: (sealed = false) =>
+        sealed ? 'file:///docs/veloq-decisions.sealed' : 'file:///docs/veloq-decisions.zip',
     }),
   ])
 );
@@ -92,7 +93,8 @@ jest.mock('expo-file-system/legacy', () =>
     () => jest.requireActual('expo-file-system/legacy'),
     () => ({
       ...jest.requireActual('expo-file-system/legacy'),
-      getInfoAsync: async () => mockRecord,
+      getInfoAsync: async (uri: string) =>
+        uri.endsWith('.sealed') ? mockSealedRecord : mockRecord,
     }),
   ])
 );
@@ -103,7 +105,8 @@ jest.mock('@/features/settings/lib/backup/backup', () =>
     [
       () => jest.requireActual('@/features/settings/lib/backup/backup'),
       () => ({
-        checkRecordBackup: async () => {
+        checkRecordBackup: async (uri: string) => {
+          mockCheckedUris.push(uri);
           if (mockRecordRefused) throw new Error('another athlete');
           return {
             writtenAt: mockRecordWrittenAt,
@@ -125,6 +128,12 @@ const mockIcloudList = jest.fn(async (): Promise<unknown[]> => []);
 const os = Platform.OS;
 
 let mockRecord: { exists: boolean; size?: number; modificationTime?: number } = { exists: false };
+
+let mockSealedRecord: { exists: boolean; size?: number; modificationTime?: number } = {
+  exists: false,
+};
+
+const mockCheckedUris: string[] = [];
 
 let mockRecordRefused = false;
 
@@ -253,6 +262,8 @@ describe('findNewestBackup', () => {
 
   beforeEach(() => {
     mockRecord = { exists: true, size: 1_200_000, modificationTime: Date.UTC(2026, 5, 1) / 1000 };
+    mockSealedRecord = { exists: false };
+    mockCheckedUris.length = 0;
     mockRecordRefused = false;
     mockRecordWrittenAt = null;
     mockWebdav = [
@@ -351,6 +362,51 @@ describe('findNewestBackup', () => {
         const found = await findNewestBackup();
         expect(found?.source).toBe('device');
         expect(found?.entry.timestamp).toBe('');
+      });
+    });
+
+    describe('a sealed device record', () => {
+      const sealedUri = 'file:///docs/veloq-decisions.sealed';
+
+      beforeEach(() => {
+        mockRecord = { exists: false };
+        mockSealedRecord = {
+          exists: true,
+          size: 1_200_000,
+          modificationTime: Date.UTC(2026, 6, 1) / 1000,
+        };
+        mockWebdav = [];
+        mockDrive = [];
+      });
+
+      it('is offered when it is the only record on the phone', async () => {
+        const found = await findNewestBackup();
+        expect(found?.source).toBe('device');
+        expect(found?.backend).toBeNull();
+        expect(found?.entry.id).toBe(sealedUri);
+        expect(found?.entry.sizeBytes).toBe(1_200_000);
+      });
+
+      it('is dated from its file time, since the time it names is sealed inside it', async () => {
+        const found = await findNewestBackup();
+        expect(found?.entry.timestamp).toBe('');
+        expect(found?.rankedAt).toBe(Date.UTC(2026, 6, 1) - 1);
+      });
+
+      it('is not opened to build the offer, so no recovery key is asked for', async () => {
+        await findNewestBackup();
+        expect(mockCheckedUris).not.toContain(sealedUri);
+      });
+
+      it('is preferred to a plain zip left beside it', async () => {
+        mockRecord = { exists: true, size: 900_000, modificationTime: Date.UTC(2026, 5, 1) / 1000 };
+        const found = await findNewestBackup();
+        expect(found?.entry.id).toBe(sealedUri);
+      });
+
+      it('is not offered when its file is empty', async () => {
+        mockSealedRecord = { exists: true, size: 0, modificationTime: Date.UTC(2026, 6, 1) / 1000 };
+        await expect(findNewestBackup()).resolves.toBeNull();
       });
     });
 

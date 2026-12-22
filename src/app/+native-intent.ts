@@ -16,25 +16,14 @@
  * cold Android launch at the root asks the system once more, with a longer wait.
  */
 
-import Constants from 'expo-constants';
 import * as ExpoLinking from 'expo-linking';
 import { Linking, Platform } from 'react-native';
 
 import { armSystemRecordingPath } from '@/features/recording';
-import { applyOpenedFile, receiveOpenedFile, useDebugStore } from '@/features/settings';
+import { applyOpenedFile, developerLinksOpen, receiveOpenedFile } from '@/features/settings';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
 import { openableSystemPath } from '@/shared/app/entryRoutes';
 import { i18n } from '@/i18n';
-
-/** The application id of the development build, which the test flows drive. */
-const DEV_APP_ID = 'com.veloq.app.dev';
-
-/** Whether a developer screen may open: unlocked in settings, or the development build. */
-function developerLinksOpen(): boolean {
-  const config = Constants.expoConfig;
-  const appId = Platform.OS === 'ios' ? config?.ios?.bundleIdentifier : config?.android?.package;
-  return appId === DEV_APP_ID || useDebugStore.getState().unlocked;
-}
 
 /** How long a cold start waits for the system's launch link after the router gave up on it. */
 const LAUNCH_LINK_WAIT_MS = 3_000;

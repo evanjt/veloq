@@ -10,11 +10,12 @@
 //! skipped.
 //!
 //! The pass takes its wellness vitals from Garmin whatever other source serves
-//! the library: the trailing week every pass, straight after the recent window
-//! and before the backfill, then a year further back each pass from a cursor of
-//! its own, after the backfill, until two years in a row answer empty or the
-//! oldest ride's day is reached. They are stored under
-//! Garmin's own source, and the resolver alone decides which source a day shows.
+//! the library: the trailing week every pass, or back to a watermark of its own
+//! when that is further, straight after the recent window and before the
+//! backfill, then a year further back each pass from a cursor of its own, after
+//! the backfill, until two years in a row answer empty or the oldest ride's day
+//! is reached. They are stored under Garmin's own source, and the resolver alone
+//! decides which source a day shows.
 //!
 //! All of the pass's state is in settings rows that never travel in a backup:
 //! the originals they describe are on this device. The pass runs on a thread
@@ -57,11 +58,15 @@ pub(crate) const WELLNESS_CURSOR: &str = "veloq-garmin-wellness-cursor";
 pub(crate) const WELLNESS_EMPTY_YEARS: &str = "veloq-garmin-wellness-empty-years";
 /// Present once the wellness backfill has ended.
 pub(crate) const WELLNESS_DONE: &str = "veloq-garmin-wellness-done";
+/// The newest day a trailing wellness step stored a figure for. Every pass
+/// asks from here, so the days between a pass and the one before it are asked
+/// for even when that pass was weeks ago.
+pub(crate) const WELLNESS_WATERMARK: &str = "veloq-garmin-wellness-watermark";
 
 /// The checkpoints a pass keeps in the Garmin source's row, which a record
 /// backup leaves out. Before they moved there they were settings rows, so a
 /// backup written then may still name them and the restore refuses them.
-pub(crate) const SETTING_KEYS: [&str; 9] = [
+pub(crate) const SETTING_KEYS: [&str; 10] = [
     WATERMARK,
     CURSOR,
     FLOOR,
@@ -71,6 +76,7 @@ pub(crate) const SETTING_KEYS: [&str; 9] = [
     WELLNESS_CURSOR,
     WELLNESS_EMPTY_YEARS,
     WELLNESS_DONE,
+    WELLNESS_WATERMARK,
 ];
 
 /// The first day Garmin could hold a ride, from which the whole history is
@@ -96,6 +102,10 @@ pub(crate) const SKIPS_TO_GIVE_UP: u32 = 3;
 /// Days of wellness every pass asks for again, today included: Garmin fills a
 /// night's HRV and sleep in the morning after it.
 const WELLNESS_TRAILING_DAYS: i64 = 7;
+
+/// The furthest back one pass asks for wellness from its watermark, so a
+/// library unopened for years asks for a year and no more.
+const WELLNESS_LOOK_BACK_DAYS: i64 = 365;
 
 /// Days of wellness one pass's backfill asks for, within the 366 days Garmin
 /// answers in one request.
@@ -747,12 +757,12 @@ async fn pull_window(
     outcome.map(|()| Window { settled, stored })
 }
 
-/// One pass: the days since the watermark, then the trailing week of wellness,
-/// then the backfill as far as it goes, then the year-by-year wellness
-/// backfill. `Ok` is everything walked, or stopped short at a window that
-/// still owes a ride; a `Halt` leaves the checkpoints where they are, and the
-/// next pass goes on from them. A failure of the wellness steps ends them
-/// alone, and only a pause or a stop ends the pass.
+/// One pass: the days since the watermark, then the wellness since its own
+/// watermark or the trailing week, then the backfill as far as it goes, then
+/// the year-by-year wellness backfill. `Ok` is everything walked, or stopped
+/// short at a window that still owes a ride; a `Halt` leaves the checkpoints
+/// where they are, and the next pass goes on from them. A failure of the
+/// wellness steps ends them alone, and only a pause or a stop ends the pass.
 pub(crate) async fn run_pass(
     client: &GarminClient,
     store: &dyn PullStore,
@@ -933,14 +943,14 @@ fn wellness_step_ends_pass(step: Result<(), Halt>) -> Result<(), Halt> {
     }
 }
 
-/// Ask Garmin for the wellness of `from` to `to` and store it. Answers whether
-/// any day carried a figure.
+/// Ask Garmin for the wellness of `from` to `to` and store it. Answers the
+/// newest day that carried a figure, if any did.
 async fn pull_wellness_days(
     client: &GarminClient,
     store: &dyn PullStore,
     from: NaiveDate,
     to: NaiveDate,
-) -> Result<bool, Halt> {
+) -> Result<Option<NaiveDate>, Halt> {
     let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
     let days = client
         .wellness_days(&day(from), &day(to), dispatch())
@@ -950,7 +960,10 @@ async fn pull_wellness_days(
     if !days.is_empty() && !store.store_vitals(&days) {
         return Err(Halt::Unstorable);
     }
-    Ok(!days.is_empty())
+    Ok(days
+        .iter()
+        .filter_map(|day| NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok())
+        .max())
 }
 
 fn holds_a_figure(day: &GarminDay) -> bool {
@@ -968,16 +981,27 @@ fn holds_a_figure(day: &GarminDay) -> bool {
     .any(Option::is_some)
 }
 
-/// The trailing week of wellness, asked for on every pass before the backfill.
+/// The wellness of every pass before the backfill: from the trailing week, or
+/// from the watermark when that is further back, up to a year back. Once the
+/// step stores without error the watermark moves to the newest day that
+/// carried a figure, so the days a pass away from the last one left unasked
+/// are asked for on the next.
 async fn pull_trailing_wellness(
     client: &GarminClient,
     store: &dyn PullStore,
     today: NaiveDate,
 ) -> Result<(), Halt> {
     let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
-    pull_wellness_days(client, store, week_from, today)
-        .await
-        .map(|_| ())
+    let look_back = today - Duration::days(WELLNESS_LOOK_BACK_DAYS);
+    let from = date_setting(store, WELLNESS_WATERMARK)
+        .map_or(week_from, |mark| mark.min(week_from))
+        .max(look_back);
+    let newest = pull_wellness_days(client, store, from, today).await?;
+    if let Some(newest) = newest {
+        let mark = date_setting(store, WELLNESS_WATERMARK).map_or(newest, |mark| mark.max(newest));
+        set_date(store, WELLNESS_WATERMARK, mark);
+    }
+    Ok(())
 }
 
 /// The wellness backfill: one year of it before the cursor, ending after two
@@ -1005,7 +1029,9 @@ async fn pull_wellness_backfill(
     }
     let year_from = end - Duration::days(WELLNESS_YEAR_DAYS - 1);
     let start = floor.map_or(year_from, |floor| year_from.max(floor));
-    let answered = pull_wellness_days(client, store, start, end).await?;
+    let answered = pull_wellness_days(client, store, start, end)
+        .await?
+        .is_some();
     set_date(store, WELLNESS_CURSOR, start);
     let empty_years = if answered {
         0

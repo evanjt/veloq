@@ -238,14 +238,33 @@ fn a_kept_set_is_named_by_what_it_holds_and_keeping_everything_has_no_name() {
     let _lib = library();
     let ids = |names: &[&str]| names.iter().map(|id| id.to_string()).collect::<Vec<_>>();
 
-    let first = publish_kept(ids(&["near-1"])).expect("a narrowed set has a token");
-    let again = publish_kept(ids(&["near-1"])).expect("a narrowed set has a token");
-    let other = publish_kept(ids(&["near-2", "near-1"])).expect("a narrowed set has a token");
+    let first = publish_kept(ids(&["near-1"]), true).expect("a narrowed set has a token");
+    let again = publish_kept(ids(&["near-1"]), true).expect("a narrowed set has a token");
+    let other = publish_kept(ids(&["near-2", "near-1"]), true).expect("a narrowed set has a token");
     assert_eq!(first, again);
     assert_ne!(first, other);
     assert!(present_kept().is_some());
 
-    assert_eq!(publish_kept(ids(&["near-1", "near-2", "far"])), None);
+    assert_eq!(publish_kept(ids(&["near-1", "near-2", "far"]), true), None);
+    assert!(present_kept().is_none());
+}
+
+/// Scenario: the Map tab's switch turns the filter off for the heatmap, so the
+/// screen read holds the whole library's heat.
+/// Expected behaviour: a read that does not carry the filter into the heatmap
+/// names no token and holds no filter, so a tap under a point lists what the
+/// whole heatmap shows rather than the filter's kept set.
+#[test]
+fn a_filter_that_does_not_reach_the_heatmap_is_neither_named_nor_held() {
+    let _serial_state = super::serial_state();
+    let _serial = serial();
+    let _lib = library();
+    let ids = |names: &[&str]| names.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+
+    publish_kept(ids(&["near-1"]), true).expect("a narrowed set has a token");
+    assert!(present_kept().is_some());
+
+    assert_eq!(publish_kept(ids(&["near-1"]), false), None);
     assert!(present_kept().is_none());
 }
 
@@ -263,8 +282,8 @@ fn a_tile_asked_under_an_old_token_is_drawn_from_the_present_filter() {
         .set_heatmap_tiles_path(lib.served.to_str().unwrap().to_string());
     let [(_, first), (_, second), _] = tracks();
     let (z, (x, y)) = (16u8, tile_at(ON_TRACK, 16));
-    let old = publish_kept(vec!["near-1".to_string()]).expect("token");
-    let present = publish_kept(vec!["near-2".to_string()]).expect("token");
+    let old = publish_kept(vec!["near-1".to_string()], true).expect("token");
+    let present = publish_kept(vec!["near-2".to_string()], true).expect("token");
     assert_ne!(old, present);
 
     let under_old = served_under(&format!("heatmap-light-{old}"), z, x, y);
@@ -282,5 +301,5 @@ fn a_tile_asked_under_an_old_token_is_drawn_from_the_present_filter() {
         veloqrs::basemap::lookup_tile("heatmap-light-zz", z, x, y),
         veloqrs::basemap::TileLookup::Refused(404)
     ));
-    publish_kept(vec!["near-1".into(), "near-2".into(), "far".into()]);
+    publish_kept(vec!["near-1".into(), "near-2".into(), "far".into()], true);
 }

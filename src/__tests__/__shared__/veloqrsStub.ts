@@ -393,6 +393,7 @@ export enum FfiJobWait_Tags {
   SharedPool = 'SharedPool',
   AnotherJob = 'AnotherJob',
   Athlete = 'Athlete',
+  NextLaunch = 'NextLaunch',
 }
 
 /** `FfiJobWait` as generated: one class a tag, the job a wait names in `inner`. */
@@ -418,6 +419,9 @@ export const FfiJobWait = {
   },
   Athlete: class {
     readonly tag = FfiJobWait_Tags.Athlete;
+  },
+  NextLaunch: class {
+    readonly tag = FfiJobWait_Tags.NextLaunch;
   },
 };
 

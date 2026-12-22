@@ -37,9 +37,10 @@ static CONNECTED: Mutex<Vec<Up>> = Mutex::new(Vec::new());
 static STALE_CLOSED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the app is in front. A linked browser's write is answered only
-/// while it is; reads are answered either way. True until the app says
-/// otherwise, so a build with no app around it behaves as before.
-static IN_FRONT: AtomicBool = AtomicBool::new(true);
+/// while it is; reads are answered either way. False until the app says
+/// otherwise: a process started by a quiet wake never comes to the front, so
+/// its writes stay refused.
+static IN_FRONT: AtomicBool = AtomicBool::new(false);
 
 /// The direct listeners while they are open, one on each of the phone's usable
 /// addresses, the one that routes to the internet first.
@@ -1904,11 +1905,27 @@ mod tests {
             .unwrap()
         };
 
+        // This process has never been told the app is in front, as a quiet wake
+        // starts it: the write is refused while the read is still answered.
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        let locked = EngineGate.answer("sha-256 AA:BB", "local", rename);
+        assert!(locked.contains(PHONE_LOCKED), "{locked}");
+        assert_eq!(name().as_deref(), Some("Climb 1"));
+        let feed = EngineGate.answer(
+            "sha-256 AA:BB",
+            "local",
+            r#"{"id":2,"method":"feed.page","params":{}}"#,
+        );
+        let feed: serde_json::Value = serde_json::from_str(&feed).unwrap();
+        assert!(feed["error"].is_null(), "{feed}");
+
+        set_in_front(true);
         let refused = EngineGate.answer("sha-256 FF:FF", "local", rename);
         assert!(refused.contains("not linked"), "{refused}");
         assert_eq!(name().as_deref(), Some("Climb 1"));
 
         let done = EngineGate.answer("sha-256 AA:BB", "local", rename);
+        set_in_front(was_in_front);
         assert!(done.contains(r#""ok":true"#), "{done}");
         assert_eq!(name().as_deref(), Some("Col"));
     }
@@ -2453,6 +2470,7 @@ mod tests {
     #[test]
     fn a_removed_browser_is_shut_out_and_its_import_is_dropped() {
         let _serial = crate::test_globals::serial_global_state();
+        set_in_front(true);
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("removed.db");
         assert!(
@@ -2508,6 +2526,7 @@ mod tests {
     #[test]
     fn a_frame_from_a_browser_unlinked_under_an_open_import_is_not_written() {
         let _serial = crate::test_globals::serial_global_state();
+        set_in_front(true);
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("unlinked.db");
         assert!(

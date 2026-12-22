@@ -76,20 +76,37 @@ function undatedRecordRank(modifiedSeconds: number): number {
   return Math.floor(fileMs / DAY_MS) * DAY_MS - 1;
 }
 
-/** The record zip left in the documents directory, when the engine would restore it. */
+/**
+ * The record left in the documents directory, when one is there: the sealed
+ * one a run writes now, then a plain zip from before sealing.
+ */
 async function deviceRecord(): Promise<FoundBackup | null> {
-  const uri = platformRecordUri();
+  return (await deviceRecordAt(true)) ?? (await deviceRecordAt(false));
+}
+
+/**
+ * One record file on the phone, offered from its file time. A sealed one is
+ * not opened to build the offer: its time is sealed inside it, so opening it
+ * would ask for the recovery key before the athlete has chosen to restore.
+ * The key is asked on Restore instead. A plain zip is read, since it opens
+ * with no key and one the engine refuses would only be refused again.
+ */
+async function deviceRecordAt(sealed: boolean): Promise<FoundBackup | null> {
+  const uri = platformRecordUri(sealed);
   if (!uri) return null;
   const info = await FileSystem.getInfoAsync(uri);
   if (!info.exists || ('size' in info && !(info.size ?? 0))) return null;
-  // One the engine refuses would only be refused again on Restore.
-  const { writtenAt } = await checkRecordBackup(uri);
   const size = 'size' in info ? (info.size ?? 0) : 0;
+  const modified = 'modificationTime' in info ? (info.modificationTime ?? 0) : 0;
+  if (sealed) {
+    const entry = { id: uri, timestamp: '', sizeBytes: size, appVersion: '' };
+    return { source: 'device', backend: null, entry, rankedAt: undatedRecordRank(modified) };
+  }
+  const { writtenAt } = await checkRecordBackup(uri);
   const entry = { id: uri, timestamp: writtenAt ?? '', sizeBytes: size, appVersion: '' };
   if (writtenAt) return { source: 'device', backend: null, entry };
   // The platform's restore rewrites the file time, so a record that names no
   // time of its own is offered with no date.
-  const modified = 'modificationTime' in info ? (info.modificationTime ?? 0) : 0;
   return { source: 'device', backend: null, entry, rankedAt: undatedRecordRank(modified) };
 }
 
@@ -108,7 +125,7 @@ async function newestListed(
 
 /**
  * The newest backup that can be seen without asking the athlete for anything,
- * with where it was found, or null: a record zip left in the documents
+ * with where it was found, or null: a record left in the documents
  * directory, a configured WebDAV server, a signed-in
  * Google Drive or, on iPhone, Veloq's own iCloud Drive folder. A place that
  * cannot be read holds none.

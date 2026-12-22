@@ -1100,6 +1100,7 @@ impl VeloqEngine {
     /// its own.
     async fn import_wellness(&self, path: String, seal: FfiSeal) -> Result<u32, VeloqError> {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let install = crate::persistence::engine_install();
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
@@ -1107,6 +1108,9 @@ impl VeloqEngine {
             .spawn_blocking(move || {
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                 let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
+                if crate::persistence::engine_install() != install {
+                    return Err(LIBRARY_MOVED.to_string());
+                }
                 let written =
                     crate::persistence::seal::wellness::restore_wellness(&conn, &bytes, &seal.dek)?;
                 crate::persistence::seal::wellness::resolve_restored(&conn)?;
@@ -1333,6 +1337,7 @@ impl VeloqEngine {
         seal: FfiSeal,
     ) -> Result<crate::persistence::seal::pack_restore::PackImport, VeloqError> {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let install = crate::persistence::engine_install();
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
@@ -1340,7 +1345,17 @@ impl VeloqEngine {
             .spawn_blocking(move || {
                 let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
                 let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)?;
-                crate::persistence::seal::pack_restore::import_pack(&conn, &bytes, &seal.dek)
+                let moved = || crate::persistence::engine_install() != install;
+                if moved() {
+                    return Err(LIBRARY_MOVED.to_string());
+                }
+                let done = crate::persistence::seal::pack_restore::import_pack_until(
+                    &conn, &bytes, &seal.dek, &moved,
+                )?;
+                if moved() {
+                    return Err(LIBRARY_MOVED.to_string());
+                }
+                Ok(done)
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;
@@ -1361,8 +1376,8 @@ impl VeloqEngine {
 
     /// Record that the destinations in `took` hold a staged object, and mark
     /// it carried once no destination in `missed`, the others the run reached,
-    /// lacks it: a pack's month, or the wellness object. `name` is the
-    /// object's name as the run staged it.
+    /// lacks it: a pack's month, the activity object or the wellness object.
+    /// `name` is the object's name as the run staged it.
     fn mark_pack_carried(
         &self,
         name: String,
@@ -1372,6 +1387,7 @@ impl VeloqEngine {
         crate::persistence::settings_conn::with_settings_conn(|conn| {
             crate::persistence::seal::pack_run::mark_pack_carried(conn, &name, &took, &missed)
                 .map_err(|error| error.to_string())?;
+            crate::persistence::seal::activity::mark_activity_carried(conn, &name, &took, &missed)?;
             crate::persistence::seal::wellness::mark_wellness_carried(conn, &name, &took, &missed)
         })
         .ok_or(VeloqError::NotInitialized)?
@@ -1481,6 +1497,9 @@ impl VeloqEngine {
             .map_err(job_error)
     }
 }
+
+/// What an import into a library that was wiped or replaced under it fails with.
+const LIBRARY_MOVED: &str = "The library changed during the restore";
 
 /// Restore the record of an opened archive and store its rides. The archive
 /// is a library export or a record: recordings are the file import's.

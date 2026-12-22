@@ -535,7 +535,21 @@ describe('serving a wake out of front', () => {
     expect(engine.disconnectAll).toHaveBeenCalledTimes(1);
     expect(engine.disconnectAll).toHaveBeenCalledWith(DisconnectReason.WindowClosed);
     await expect(served).resolves.toBe(true);
-    expect(engine.setInFront).not.toHaveBeenCalled();
+    expect(engine.setInFront).toHaveBeenCalledTimes(1);
+    expect(engine.setInFront).toHaveBeenCalledWith(false);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('tells the engine the app is out of front before the relay socket opens, in a process never foregrounded', () => {
+    const { engine, link, opened } = harness([ROOM_A]);
+    const socketsAtFrontCall: number[] = [];
+    (engine.setInFront as jest.Mock).mockImplementation(() =>
+      socketsAtFrontCall.push(opened.length)
+    );
+    void link.serveWake(ROOM_A, Date.now() + WAKE_WINDOW_MS);
+    expect(engine.setInFront).toHaveBeenCalledTimes(1);
+    expect(engine.setInFront).toHaveBeenCalledWith(false);
+    expect(socketsAtFrontCall).toEqual([0]);
     expect(opened).toHaveLength(1);
   });
 
@@ -614,7 +628,8 @@ describe('serving a wake out of front', () => {
     expect(engine.disconnectAll).toHaveBeenCalledWith(DisconnectReason.WindowClosed);
     jest.advanceTimersByTime(WAKE_WINDOW_MS * 2);
     expect(engine.disconnectAll).toHaveBeenCalledTimes(1);
-    expect(engine.setInFront).not.toHaveBeenCalled();
+    expect(engine.setInFront).toHaveBeenCalledTimes(2);
+    expect(engine.setInFront).toHaveBeenCalledWith(false);
   });
 
   it('hands the room to the front without ending the connection when Veloq comes to the front', async () => {
@@ -646,6 +661,44 @@ describe('remote link wake token', () => {
     expect(engine.setWakeToken).toHaveBeenCalledTimes(1);
     expect(engine.setWakeToken).toHaveBeenCalledWith(TOKEN);
   });
+
+  it('looks up no push token and clears the registration with no room linked', () => {
+    const lookup = jest.fn(async () => TOKEN);
+    const { engine, link } = harness([], undefined, lookup);
+    link.foreground();
+    link.refresh();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(engine.setWakeToken).toHaveBeenCalledTimes(2);
+    expect(engine.setWakeToken).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('looks up the push token once pairing adds a room', async () => {
+    const lookup = jest.fn(async () => TOKEN);
+    const { engine, link } = harness([], undefined, lookup);
+    link.foreground();
+    expect(lookup).not.toHaveBeenCalled();
+
+    engine.rooms.push(ROOM_A);
+    link.refresh();
+    await flush();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(engine.setWakeToken).toHaveBeenLastCalledWith(TOKEN);
+  });
+
+  it('keeps no token when the last room is unlinked during a lookup', async () => {
+    let resolveToken: (token: string) => void = () => {};
+    const lookup = jest.fn(() => new Promise<string>((resolve) => (resolveToken = resolve)));
+    const { engine, link } = harness([ROOM_A], undefined, lookup);
+    link.foreground();
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    engine.rooms.length = 0;
+    link.refresh();
+    resolveToken(TOKEN);
+    await flush();
+    expect(engine.setWakeToken).toHaveBeenLastCalledWith(undefined);
+    expect(engine.setWakeToken).not.toHaveBeenCalledWith(TOKEN);
+  });
 });
 
 describe("the app's remote link", () => {
@@ -675,6 +728,7 @@ describe("the app's remote link", () => {
       close: jest.fn(),
     })) as unknown as typeof WebSocket;
     (remote.setWakeToken as jest.Mock).mockClear();
+    (remote.linkedRooms as jest.Mock).mockReturnValue([ROOM_A]);
 
     // The test environment reports iOS.
     remoteLink.foreground();

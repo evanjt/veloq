@@ -21,6 +21,7 @@
  */
 
 import type { TFunction } from 'i18next';
+import { ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
 import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -36,7 +37,7 @@ import { importWaitsForSignIn } from './backup';
 import { importBackupFile } from './importBackupFile';
 import { ACTIVITY_HEAD_BYTES, activityExtensionOfBytes } from '../activityFileKind';
 import { backupExtension, extensionOfBytes } from './backupFileKind';
-import { takeSharedFiles } from '@/shared/native/shareFile';
+import { safeFileName, takeSharedFiles } from '@/shared/native/shareFile';
 
 const log = debug.create('OpenedBackup');
 
@@ -60,7 +61,7 @@ export function fileNameOf(uri: string): string {
     // A malformed escape is kept as it came.
   }
   // A document provider's id carries the path after a colon, encoded into one segment.
-  return last.slice(Math.max(last.lastIndexOf('/'), last.lastIndexOf(':')) + 1);
+  return safeFileName(last.slice(Math.max(last.lastIndexOf('/'), last.lastIndexOf(':')) + 1));
 }
 
 /** The name the import path reads a backup by: its own when it says the kind, else its first bytes'. */
@@ -141,11 +142,11 @@ async function queueActivityFile(
   extension: string,
   origin: Origin
 ): Promise<void> {
+  await ensureExcludedFolder('opened-activities/');
   const dir = `${activityQueueRoot()}${origin}-${Date.now().toString(36)}-${queueCounter++}`;
   await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-  const staged = name.toLowerCase().endsWith(extension)
-    ? name
-    : `${name || 'activity'}${extension}`;
+  const own = safeFileName(name);
+  const staged = own.toLowerCase().endsWith(extension) ? own : `${own || 'activity'}${extension}`;
   await FileSystem.copyAsync({ from: copyUri, to: `${dir}/${staged}` });
 }
 
@@ -171,7 +172,7 @@ async function drainActivityQueue(t: TFunction): Promise<boolean> {
     const waiting = `${root}${entry}`;
     const scanned = `${activityPreviewRoot()}${entry}`;
     // The run reads its files again at confirm, so they sit at one path from the scan on.
-    await FileSystem.makeDirectoryAsync(activityPreviewRoot(), { intermediates: true });
+    await ensureExcludedFolder('opened-previews/');
     await FileSystem.moveAsync({ from: waiting, to: scanned });
     let result;
     try {

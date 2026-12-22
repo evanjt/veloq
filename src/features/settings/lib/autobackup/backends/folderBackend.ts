@@ -41,7 +41,7 @@ import {
 } from '@/shared/native/backupFolder';
 import { pickDirectory } from '@/shared/native/pickDirectory';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
-import { BackupTransferError } from './errors';
+import { BackupTransferError, missingObjectFailure } from './errors';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
@@ -124,8 +124,22 @@ async function folderFiles(operation: string): Promise<{ name: string; size: num
   return treeFiles(operation).map((file) => ({ name: file.name, size: file.size ?? 0 }));
 }
 
-/** Copy the file `name` out of the folder to `destPath`. */
+/**
+ * Copy the file `name` out of the folder to `destPath`. A read that fails for a
+ * name the folder no longer lists is a missing object; any other failure keeps
+ * its own error, so the folder being out of reach still reads as out of reach.
+ */
 async function readFolderFile(operation: string, name: string, destPath: string): Promise<void> {
+  try {
+    await copyFolderFile(operation, name, destPath);
+  } catch (error) {
+    const held = await folderFiles(operation);
+    if (!held.some((file) => file.name === name)) throw missingObjectFailure(operation, name);
+    throw error;
+  }
+}
+
+async function copyFolderFile(operation: string, name: string, destPath: string): Promise<void> {
   if (Platform.OS === 'ios') {
     await onIos(operation, () => readFromBookmarkedFolder(name, destPath));
     return;

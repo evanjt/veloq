@@ -1,5 +1,6 @@
 package com.veloq.devicestorage
 
+import android.accounts.Account
 import android.app.Activity
 import android.content.Context
 import android.content.IntentSender
@@ -31,11 +32,14 @@ class VeloqGoogleDriveModule : Module() {
     // refreshes the token, so nothing is stored here. With `interactive` false a
     // grant that needs the account picker or consent screen is refused rather
     // than shown, because a backup run has nobody watching.
-    AsyncFunction("authorizeGoogleDrive") { interactive: Boolean, promise: Promise ->
+    AsyncFunction("authorizeGoogleDrive") { interactive: Boolean, account: String?, promise: Promise ->
       val activity = appContext.throwingActivity
-      val request = AuthorizationRequest.builder()
+      val shape = GoogleDriveAuthorization.requestShape(interactive, account)
+      val builder = AuthorizationRequest.builder()
         .setRequestedScopes(listOf(Scope(GoogleDriveAuthorization.DRIVE_APPDATA_SCOPE)))
-        .build()
+      if (shape.selectAccount) builder.setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+      shape.account?.let { builder.setAccount(Account(it, "com.google")) }
+      val request = builder.build()
       Identity.getAuthorizationClient(activity).authorize(request)
         .addOnSuccessListener { result ->
           val resolution = result.pendingIntent

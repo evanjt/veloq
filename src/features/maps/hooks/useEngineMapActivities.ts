@@ -42,6 +42,8 @@ interface UseEngineMapActivitiesOptions {
   /** Whether the read carries the route-line layer */
   showRoutes?: boolean;
   showSections?: boolean;
+  /** Whether the filter also narrows the heatmap and a tap under it. Off, the heat is the whole library's. */
+  heatmapFollowsFilter?: boolean;
   /** Route matching is on; off, the read carries no section count or overlay */
   sectionsEnabled?: boolean;
   /** Whether to enable the hook (allows conditional usage) */
@@ -92,6 +94,7 @@ export function useEngineMapActivities({
   nameNeedle = '',
   showRoutes = false,
   showSections = true,
+  heatmapFollowsFilter = true,
   sectionsEnabled = true,
   enabled = true,
 }: UseEngineMapActivitiesOptions): UseEngineMapActivitiesReturn {
@@ -171,6 +174,7 @@ export function useEngineMapActivities({
           filter,
           showRoutes,
           showSections && sectionsEnabled,
+          heatmapFollowsFilter,
           routeHold.stamp(),
           sectionCache.stamp()
         )
@@ -234,6 +238,7 @@ export function useEngineMapActivities({
     isMetric,
     showRoutes,
     showSections,
+    heatmapFollowsFilter,
     sectionsEnabled,
     nameNeedle,
   ]);

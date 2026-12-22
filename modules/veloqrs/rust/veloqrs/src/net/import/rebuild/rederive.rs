@@ -193,7 +193,7 @@ const MEASURED_FORMATS: [&str; 3] = ["gpx", "tcx", "health"];
 /// The body keys the decoder measures from the samples of a ride read from
 /// one of [`MEASURED_FORMATS`]: the moving time, and the average speed over
 /// it.
-const MEASURED_KEYS: [&str; 2] = ["moving_time", "average_speed"];
+const MEASURED_KEYS: [&str; 3] = ["moving_time", "average_speed", "total_elevation_gain"];
 
 /// Give a ride read from a format with no timer the moving time and average
 /// speed the current decoder measures from its original, or none when the

@@ -32,6 +32,7 @@ jest.mock('@/shared/native/engine', () =>
         getAthleteProfile: () => null,
         getSetting: () => mockEngineStateDemoEntryAction.setting,
       }),
+      getRouteDbPath: () => '/docs/routes.db',
     }),
   ])
 );
@@ -49,6 +50,28 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 const mockEngineState = { ready: false, count: 0 };
 
 const mockStore = new Map<string, string>();
+
+const mockDisk = { exists: false, opens: true, count: 0, demo: false };
+
+jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
+  getInfoAsync: jest.fn(async () => ({ exists: mockDisk.exists })),
+  documentDirectory: 'file:///docs/',
+}));
+
+jest.mock('@/features/auth/lib/accountChange', () => ({
+  ...jest.requireActual('@/features/auth/lib/accountChange'),
+  settleBeforeNamingLibrary: jest.fn(async () => undefined),
+}));
+
+jest.mock('@/shared/storage/routeDbLocation', () => ({
+  openLibraryAsync: jest.fn(async () => {
+    if (!mockDisk.opens) return false;
+    mockEngineStateDemoEntryAction.ready = true;
+    mockEngineStateDemoEntryAction.count = mockDisk.count;
+    return true;
+  }),
+}));
 
 const mockEngineStateDemoEntryAction = { ready: false, count: 0, setting: '' };
 
@@ -205,5 +228,85 @@ describe('demoEntryAction', () => {
       expect(await resolveLoginLibrary('i5')).toBe('wipe');
       expect(alert).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a library an older release left, with the engine closed', () => {
+  /**
+   * Scenario: the app updates while signed out. The database file is on disk
+   * and the mirrors the current build reads were never written: 0.3.x wrote
+   * none, 0.4.x wrote the count and the athlete id under the older key.
+   *
+   * Expected behaviour: the login screen opens the library to learn what it
+   * is, and when it cannot, treats the file as a full library. Try Demo asks
+   * before wiping it, and a same-athlete sign-in keeps it without a dialog.
+   */
+  beforeAll(() => {
+    useVariant('@/shared/native/engine', 1);
+  });
+
+  beforeEach(() => {
+    mockStore.clear();
+    mockEngineStateDemoEntryAction.ready = false;
+    mockEngineStateDemoEntryAction.count = 0;
+    mockEngineStateDemoEntryAction.setting = '';
+    mockDisk.exists = true;
+    mockDisk.opens = true;
+    mockDisk.count = 0;
+    mockDisk.demo = false;
+    jest.restoreAllMocks();
+  });
+
+  it('asks before Try Demo wipes a file no mirror describes when it cannot be opened', async () => {
+    mockDisk.opens = false;
+
+    expect(await demoEntryAction()).toBe('confirm-then-wipe');
+  });
+
+  it('reads the count off the opened library and mirrors it', async () => {
+    mockDisk.count = 150;
+
+    expect(await demoEntryAction()).toBe('confirm-then-wipe');
+    expect(await readStoredActivityCountMirror()).toBe(150);
+  });
+
+  it('does not ask over a file that opens empty', async () => {
+    expect(await demoEntryAction()).toBe('keep');
+  });
+
+  it('does not ask on a device with no database file', async () => {
+    mockDisk.exists = false;
+    mockDisk.opens = false;
+
+    expect(await demoEntryAction()).toBe('keep');
+  });
+
+  it('keeps the same athlete’s 0.4.x library with no dialog, by the older id key', async () => {
+    mockStore.set('cached_athlete_id', 'i5');
+    mockStore.set('stored_activity_count', '200');
+    mockDisk.opens = false;
+    const alert = jest.spyOn(Alert, 'alert');
+
+    expect(await resolveLoginLibrary('i5')).toBe('keep');
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('clears demo fixtures an older release left, without a dialog', async () => {
+    mockStore.set('cached_athlete_id', 'demo');
+    mockStore.set('stored_activity_count', '30');
+    mockDisk.opens = false;
+    const alert = jest.spyOn(Alert, 'alert');
+
+    expect(await resolveLoginLibrary('i5')).toBe('wipe');
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('drops the older id key once the mirrors are written from the opened library', async () => {
+    mockStore.set('cached_athlete_id', 'i5');
+    mockDisk.count = 200;
+
+    await demoEntryAction();
+
+    expect(mockStore.has('cached_athlete_id')).toBe(false);
   });
 });

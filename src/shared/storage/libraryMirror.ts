@@ -124,3 +124,28 @@ export async function readDemoLibraryMirror(): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * The athlete id mirror 0.4.x wrote, which the current build neither writes
+ * nor trusts. A library an older release left names its athlete only here, so
+ * the login screen reads it as an identity when the library cannot be opened,
+ * and drops it once the mirrors above are written from the library itself.
+ * `demo` is what a demo entry wrote in its place.
+ */
+const LEGACY_ATHLETE_ID_KEY = 'cached_athlete_id';
+
+export async function readLegacyAthleteIdMirror(): Promise<string | null> {
+  try {
+    return (await AsyncStorage.getItem(LEGACY_ATHLETE_ID_KEY)) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function forgetLegacyAthleteIdMirror(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(LEGACY_ATHLETE_ID_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}

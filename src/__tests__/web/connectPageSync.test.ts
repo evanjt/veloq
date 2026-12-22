@@ -390,7 +390,7 @@ describe('a copy of another library is emptied and filled again', () => {
     const release = stand.holdOnScreen();
     const sync = syncOver(copy, scripted.phone, stand.queries);
     sync.connected();
-    await settle(() => scripted.reads().length > 0);
+    await settle(() => sync.get().fill !== null);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(scripted.reads().map((one) => one.method)).toEqual(['feed.page', 'routes.screen']);
     expect(sync.get().fill).toBe(21);

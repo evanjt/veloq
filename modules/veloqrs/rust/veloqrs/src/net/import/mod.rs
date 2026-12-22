@@ -620,6 +620,10 @@ pub(crate) fn confirm_as(
         }
         None => return Err(fail(Halt::Unstorable, &progress)),
     };
+    let plan = match begin_walk(install, run_id, false) {
+        Ok(plan) => plan,
+        Err(halt) => return Err(fail(halt, &progress)),
+    };
     let pending: HashMap<u64, Option<String>> = confirmed.pending.into_iter().collect();
     let resume_at = pending.keys().min().copied().unwrap_or(u64::MAX);
     let path = PathBuf::from(&confirmed.path);
@@ -637,6 +641,7 @@ pub(crate) fn confirm_as(
             Collection {
                 expected: &|idx| pending.get(&idx).cloned().flatten(),
                 index: read_index(&path),
+                plan,
             },
         )
     };
@@ -749,6 +754,10 @@ pub(crate) fn import_as(
         None => return Err(fail(Halt::Unstorable, &progress)),
     };
     progress.run_id = Some(run_id);
+    let plan = match begin_walk(install, run_id, false) {
+        Ok(plan) => plan,
+        Err(halt) => return Err(fail(halt, &progress)),
+    };
     store_wellness(install, run_id, path);
     let ended = store_walked(
         install,
@@ -760,6 +769,7 @@ pub(crate) fn import_as(
         Collection {
             expected: &|_| None,
             index: read_index(path),
+            plan,
         },
     );
     end_run(install, run_id, &ended);
@@ -854,6 +864,8 @@ struct Collection<'a> {
     expected: &'a dyn Fn(u64) -> Option<String>,
     /// The names its index files give its rides.
     index: sidecar::Index,
+    /// How the walk goes, as the run's earlier walks decide.
+    plan: WalkGo,
 }
 
 /// Store each entry `walk` hands over on run `run_id`, settling the stored
@@ -871,6 +883,7 @@ fn store_walked(
 ) -> Result<Progress, Box<(Halt, Progress)>> {
     let mut batch = Batch {
         index: collection.index,
+        careful: collection.plan.careful,
         ..Batch::default()
     };
     let mut halt = None;
@@ -879,6 +892,15 @@ fn store_walked(
             halt = Some(Halt::Cancelled);
             return ControlFlow::Break(());
         }
+        let entry = if collection.plan.skip == Some(index) {
+            left_out(entry)
+        } else {
+            if collection.plan.careful && !mark_entry(install, run_id, index) {
+                halt = Some(Halt::Unstorable);
+                return ControlFlow::Break(());
+            }
+            entry
+        };
         progress.seen += 1;
         let digest = (collection.expected)(index);
         settle_entry(index, entry, digest.as_deref(), &mut progress, &mut batch);
@@ -901,6 +923,61 @@ fn store_walked(
         (Err(e), _) => Err(Box::new((Halt::Unreadable(e.0), progress))),
         (Ok(_), Some(halt)) => Err(Box::new((halt, progress))),
         (Ok(_), None) => Ok(progress),
+    }
+}
+
+/// Why an entry the app was killed inside twice is not read again.
+const LEFT_OUT_REASON: &str = "reading this file ended the app twice";
+
+/// How a walk goes, as its run's earlier walks decide.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct WalkGo {
+    pub(super) careful: bool,
+    pub(super) skip: Option<u64>,
+}
+
+/// Note that a walk of run `run_id` begins. A run whose earlier walks ended
+/// the app before any entry was begun is stopped, and the walk is refused. A
+/// scan so stopped is removed, as a scan that cannot go on always is.
+pub(super) fn begin_walk(install: u64, run_id: i64, scanning: bool) -> Result<WalkGo, Halt> {
+    match write(install, |e| import_runs::begin_walk(&e.db, run_id)) {
+        Some(Ok(import_runs::WalkPlan::Go { careful, skip })) => Ok(WalkGo { careful, skip }),
+        Some(Ok(import_runs::WalkPlan::Stop)) => {
+            if scanning {
+                scan::forget(install, run_id);
+            } else {
+                stop_run(install, run_id, STOPPED_REASON);
+            }
+            Err(Halt::Unreadable(STOPPED_REASON.to_string()))
+        }
+        Some(Err(e)) => {
+            log::warn!("veloqrs: [import] the walk was not noted: {e}");
+            Err(Halt::Unstorable)
+        }
+        None => Err(Halt::Unstorable),
+    }
+}
+
+/// Why a run that ended the app before reading any entry is stopped.
+const STOPPED_REASON: &str = "the app ended twice before a file was read";
+
+/// Note that entry `idx` of run `run_id` is about to be read. False when the
+/// note could not be written.
+pub(super) fn mark_entry(install: u64, run_id: i64, idx: u64) -> bool {
+    matches!(
+        write(install, |e| import_runs::mark_entry(&e.db, run_id, idx)),
+        Some(Ok(()))
+    )
+}
+
+/// The entry in place of one that ended the app twice: its name, and no bytes.
+pub(super) fn left_out(entry: Entry) -> Entry {
+    let name = match entry {
+        Entry::Fit { name, .. } | Entry::OtherFormat { name, .. } | Entry::Skipped { name } => name,
+    };
+    Entry::Fit {
+        name,
+        bytes: Err(LEFT_OUT_REASON.to_string()),
     }
 }
 
@@ -950,6 +1027,8 @@ struct Batch {
     tracked: u32,
     /// The names the collection's index files give its rides.
     index: sidecar::Index,
+    /// Whether each entry is written as soon as it is read.
+    careful: bool,
 }
 
 impl Batch {
@@ -963,7 +1042,7 @@ impl Batch {
     }
 
     fn is_full(&self) -> bool {
-        self.pending.len() >= FILES_PER_BATCH || self.held >= BATCH_BYTES
+        self.careful || self.pending.len() >= FILES_PER_BATCH || self.held >= BATCH_BYTES
     }
 
     /// Write every pending entry and its checkpoint in one transaction, then

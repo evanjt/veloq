@@ -116,6 +116,8 @@ jest.mock('expo-file-system/legacy', () =>
         return { status: 200 };
       }),
       readAsStringAsync: jest.fn(async (uri: string) => mockFiles.get(uri) ?? ''),
+      getInfoAsync: jest.fn(async (uri: string) => ({ exists: mockFiles.has(uri) })),
+      makeDirectoryAsync: jest.fn(async () => undefined),
       copyAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
         mockFiles.set(to, mockFiles.get(from) ?? '');
       }),
@@ -485,7 +487,9 @@ describe('login', () => {
             expect.any(String),
             expect.anything()
           );
-          expect(mockFiles.get('file:///docs/veloq-held-import.zip')).toBe('UEsDBBQAAAAIAA');
+          expect(mockFiles.get('file:///docs/held-import/veloq-held-import.zip')).toBe(
+            'UEsDBBQAAAAIAA'
+          );
           expect(Notice.showNotice).toHaveBeenCalledWith(
             expect.objectContaining({ message: i18n.t('backup.heldUntilSignIn') })
           );

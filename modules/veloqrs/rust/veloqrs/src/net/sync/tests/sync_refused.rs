@@ -313,6 +313,7 @@ fn read_every_screen(now: i64) -> Rows {
             screen_reads::MapLayers {
                 route_lines: Some(None),
                 sections: Some(None),
+                heatmap_follows_filter: true,
             },
         )
     })

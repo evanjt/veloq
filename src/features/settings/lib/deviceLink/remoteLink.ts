@@ -388,6 +388,10 @@ export function createRemoteLink({
         resolve(false);
         return;
       }
+      // A wake starts a process that may never have been in front, and the engine
+      // answers a linked browser's write only once told otherwise. Say so before
+      // the room opens, so the wake's connection is served out of front.
+      engine.setInFront(false);
       const wake: Wake = { socket: null, timers: [], poll: null, connected: false, resolve };
       wakes.set(room, wake);
       const socket = open(relay + room);
@@ -449,6 +453,12 @@ export function createRemoteLink({
   let tokenLookup = 0;
   const handWakeToken = () => {
     const lookup = ++tokenLookup;
+    // A wake only ever reaches a linked browser. With none linked the token is
+    // not looked up, and any registration already held is removed.
+    if (engine.linkedRooms().length === 0) {
+      engine.setWakeToken(undefined);
+      return;
+    }
     if (!wakeToken) return;
     wakeToken()
       .catch(() => null)

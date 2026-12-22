@@ -1609,10 +1609,10 @@ describe('pages', () => {
       ];
       const REGION_OF: Record<string, string> = { a: 'chest', b: 'arms' };
 
-      function phoneWithSaved() {
+      function phoneWithSaved(savedWorkout: () => unknown = () => held) {
         return fakePhone((method: string, params: object) => {
           if (method === 'strength.workouts') return { workouts: [row] };
-          if (method === 'strength.workout') return { workout: held };
+          if (method === 'strength.workout') return { workout: savedWorkout() };
           if (method === 'strength.groups') return { groups: [] };
           if (method === 'strength.picker') {
             const asked = params as { region?: string | null };
@@ -1699,6 +1699,49 @@ describe('pages', () => {
           .findAllByType('li')
           .map((card) => card.findAllByType('input')[0].props.value);
         expect(sets).toEqual(['8', '10', '12']);
+        await act(async () => root.unmount());
+      });
+
+      const repsOfFirstSet = (root: ReactTestRenderer) =>
+        root.root.findAllByProps({ id: 'set-0-0-reps' }).find((node) => node.props.onCommit)!.props
+          .value;
+      const editFirstSetReps = (root: ReactTestRenderer, reps: number) =>
+        act(async () => {
+          root.root
+            .findAllByProps({ id: 'set-0-0-reps' })
+            .find((node) => node.props.onCommit)!
+            .props.onCommit(reps);
+        });
+      const reconnect = (phone: ReturnType<typeof phoneWithSaved>) =>
+        act(async () => {
+          phone.queries.disconnected();
+          phone.queries.connected();
+        });
+
+      it('keeps an unsaved set edit when the phone answers the workout again with equal content', async () => {
+        const phone = phoneWithSaved(() => JSON.parse(JSON.stringify(held)));
+        const root = await open(phone);
+        await editFirstSetReps(root, 12);
+        await settleConnectPageWorkouts();
+        await reconnect(phone);
+        await settleConnectPageWorkouts();
+        expect(phone.callsOf('strength.workout').length).toBeGreaterThan(1);
+        expect(repsOfFirstSet(root)).toBe(12);
+        await act(async () => root.unmount());
+      });
+
+      it('takes a saved change the phone answers with when the draft holds no edit', async () => {
+        let saved: unknown = held;
+        const phone = phoneWithSaved(() => saved);
+        const root = await open(phone);
+        expect(repsOfFirstSet(root)).toBe(8);
+        saved = {
+          ...held,
+          exercises: [{ ...held.exercises[0]!, sets: [SET(9, 60)] }, ...held.exercises.slice(1)],
+        };
+        await reconnect(phone);
+        await settleConnectPageWorkouts();
+        expect(repsOfFirstSet(root)).toBe(9);
         await act(async () => root.unmount());
       });
 

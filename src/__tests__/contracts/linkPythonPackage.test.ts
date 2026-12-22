@@ -36,7 +36,9 @@ describe('veloq Python package', () => {
       cwd: PACKAGE,
       encoding: 'utf8',
     });
-    expect(run.stdout + run.stderr).toMatch(/\d+ passed/);
-    expect(run.status).toBe(0);
+    const output = run.stdout + run.stderr;
+    expect(output).toMatch(/\d+ passed/);
+    // The status alone hides which test failed, so the output rides on the failure.
+    expect(run.status === 0 ? 0 : `${run.status}\n${output}`).toBe(0);
   });
 });

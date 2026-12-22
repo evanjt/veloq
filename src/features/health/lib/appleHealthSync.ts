@@ -50,7 +50,13 @@ export async function syncAppleHealth(
       await engine.storeHealthSession(APPLE_HEALTH_SOURCE, text);
     }
     for (const uuid of page.deleted) {
-      await engine.removeHealthSession(APPLE_HEALTH_SOURCE, uuid);
+      // A refused deletion is stepped past: the anchor has to move on, or the
+      // same page repeats on every read and stops the workouts behind it.
+      try {
+        await engine.removeHealthSession(APPLE_HEALTH_SOURCE, uuid);
+      } catch (error) {
+        console.warn('[AppleHealth] Deletion not applied:', error);
+      }
     }
     await store.save(page.anchor);
     anchor = page.anchor;

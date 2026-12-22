@@ -35,11 +35,12 @@ jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keys
 jest.mock('@expo/vector-icons', () => ({ MaterialCommunityIcons: () => null }));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
-jest.mock('@/features/auth/lib/accountChange', () => ({
-  getLibraryId: jest.fn(async () => 'library-1'),
-}));
 jest.mock('@/features/auth/lib/storedActivityCount', () => ({
-  resolveStoredActivityCount: jest.fn(async () => 0),
+  readLibraryOnDevice: jest.fn(async () => ({
+    demo: false,
+    libraryId: 'library-1',
+    storedActivityCount: 0,
+  })),
 }));
 jest.mock('@/features/recording', () =>
   require('@/__tests__/__shared__/recordingBarrelStub').withRecordingOverrides()

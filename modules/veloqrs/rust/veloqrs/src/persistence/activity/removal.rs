@@ -1314,7 +1314,7 @@ impl PersistentEngine {
     /// False when some section has nothing to move onto, or a geometry version
     /// cut from it could not be stored: the row has to stay, and its versions
     /// are left naming the stream that still exists.
-    pub(super) fn release_section_references(
+    pub(crate) fn release_section_references(
         &mut self,
         activity_id: &str,
         successor: Option<&str>,

@@ -287,7 +287,20 @@ it("adopts an older build's queued recordings before any wipe", async () => {
   expect(adopted).toBeLessThan(wiped);
 });
 
-it("hands an older build's ownerless crash backup to the athlete opening the library before any wipe", async () => {
+it("hands an older build's ownerless crash backup to the library it was written beside, not the athlete", async () => {
+  mockEngineHolder.engine = engine({
+    getSetting: jest.fn((key: string) => (key === '__library_id' ? 'lib-9' : undefined)),
+    getActivityCount: jest.fn(() => 0),
+    getStats: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
+    launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 0 })),
+  });
+  await render(<AuthGate>{null}</AuthGate>);
+
+  await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+  expect(mockAdoptOwnerless).toHaveBeenCalledWith('lib-9');
+});
+
+it("hands no library an older build's ownerless crash backup before a demo library is wiped", async () => {
   mockEngineHolder.engine = engine({
     getSetting: demoMarked(),
     getActivityCount: jest.fn(() => 0),
@@ -297,7 +310,7 @@ it("hands an older build's ownerless crash backup to the athlete opening the lib
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(mockAdoptOwnerless).toHaveBeenCalledWith('i1');
+  expect(mockAdoptOwnerless).toHaveBeenCalledWith(null);
   const [adopted] = mockAdoptOwnerless.mock.invocationCallOrder;
   const [wiped] = mockEngineHolder.engine!.clear.mock.invocationCallOrder;
   expect(adopted).toBeLessThan(wiped);

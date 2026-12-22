@@ -843,6 +843,41 @@ describe('RecordingStore', () => {
           expect(streams.distance[1]).toBeLessThan(120);
         });
 
+        describe('across a pause', () => {
+          const ridePausedAndMoved = (resume: (at: number) => void) => {
+            const store = useRecordingStore;
+            store.getState().startRecording('Ride', 'gps');
+            const t0 = store.getState().startTime!;
+            store.getState().addGpsPoint(makePoint({ latitude: 45.0, timestamp: t0 + 1000 }));
+            store.getState().addGpsPoint(makePoint({ latitude: 45.001, timestamp: t0 + 11_000 }));
+            store.getState().pauseRecording(t0 + 12_000);
+            resume(t0 + 912_000);
+            // 0.09 degrees of latitude is about 10 km, covered in 900 s while paused
+            store.getState().addGpsPoint(makePoint({ latitude: 45.091, timestamp: t0 + 913_000 }));
+            store.getState().addGpsPoint(makePoint({ latitude: 45.0911, timestamp: t0 + 923_000 }));
+            return store.getState().streams;
+          };
+
+          it('adds no distance for ground covered while paused by hand', () => {
+            const streams = ridePausedAndMoved((at) =>
+              useRecordingStore.getState().resumeRecording(at)
+            );
+            const [, beforePause, anchor, next] = streams.distance;
+            expect(anchor).toBe(beforePause);
+            expect(streams.speed[2]).toBeLessThan(20);
+            expect(next - anchor).toBeGreaterThan(10);
+            expect(next - anchor).toBeLessThan(12);
+          });
+
+          it('keeps the short distance covered before an automatic resume', () => {
+            const streams = ridePausedAndMoved((at) =>
+              useRecordingStore.getState().resumeRecording(at, { continuous: true })
+            );
+            const [, beforePause, afterResume] = streams.distance;
+            expect(afterResume - beforePause).toBeGreaterThan(9000);
+          });
+        });
+
         it('accumulates distance over multiple points', () => {
           useRecordingStore.getState().startRecording('Ride', 'gps');
           const startTime = useRecordingStore.getState().startTime!;

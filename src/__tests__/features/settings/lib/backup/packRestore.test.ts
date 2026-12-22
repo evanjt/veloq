@@ -6,6 +6,7 @@
  * before any pack is fetched, each pack is fetched and handed to the engine
  * once, newest month first, a second run hands the engine the same files and
  * stores nothing more, a pack that fails authentication is named by month and
+ * the rest still land, a pack the carrier does not hold is named as missing and
  * the rest still land, a carrier that stops answering leaves the unreached
  * months owed, and a carrier with no manifest offers nothing. The activity
  * object the manifest lists, the recorded strength sessions, is fetched before
@@ -21,6 +22,7 @@ import {
   type PackRestoreEngine,
   type StagedFiles,
 } from '@/features/settings/lib/backup/packRestore';
+import { transferFailure } from '@/features/settings/lib/autobackup/backends/errors';
 
 jest.mock('expo-file-system/legacy', () => ({
   ...jest.requireActual('expo-file-system/legacy'),
@@ -56,13 +58,29 @@ function files(): StagedFiles & { live: Set<string> } {
   };
 }
 
-function carrier(objects: string[], failFetch: string[] = []) {
+const GAPPED: PackOffer = {
+  rides: 4,
+  bytes: 4000,
+  packs: [
+    { name: 'veloq-pack-key-2024-03.sealed', month: '2024-03', bytes: 1000, rides: 2 },
+    { name: 'veloq-pack-key-2024-02.sealed', month: '2024-02', bytes: 1000, rides: 1 },
+    { name: 'veloq-pack-key-2024-01.sealed', month: '2024-01', bytes: 2000, rides: 2 },
+  ],
+};
+
+function carrier(
+  objects: string[],
+  failFetch: string[] = [],
+  statuses: Record<string, number> = {}
+) {
   const fetched: string[] = [];
   return {
     fetched,
     listObjects: async (prefix: string) =>
       objects.filter((name) => name.startsWith(prefix)).map((name) => ({ name, sizeBytes: 1 })),
     fetchObject: async (name: string) => {
+      const status = statuses[name];
+      if (status !== undefined) throw transferFailure('Download backup object', status);
       if (failFetch.includes(name)) throw new Error('offline');
       fetched.push(name);
     },
@@ -109,6 +127,11 @@ describe('pack restore', () => {
     expect(await findPackOffer(engine(), carrier([]), SEAL, files())).toBeNull();
   });
 
+  it('offers the wellness object alone when the carrier holds it without a manifest', async () => {
+    const offer = await findPackOffer(engine(), carrier([WELLNESS]), SEAL, files());
+    expect(offer).toEqual({ rides: 0, bytes: 1, packs: [] });
+  });
+
   it('fetches each pack once, newest first, and a second run stores nothing more', async () => {
     const held = new Set<string>();
     const staged = files();
@@ -137,6 +160,40 @@ describe('pack restore', () => {
       { files: files() }
     );
     expect(summary).toMatchObject({ stored: 1, refusedMonths: ['2024-01'], owedMonths: [] });
+  });
+
+  it('names a pack the carrier does not hold, imports the rest, and restores wellness', async () => {
+    const names = GAPPED.packs.map((p) => p.name);
+    const staged = files();
+    const api = engine();
+    const held = carrier([...names, WELLNESS], [], { [names[1]!]: 404 });
+    const summary = await runPackRestore(api, held, SEAL, GAPPED, { files: staged });
+    expect(held.fetched).toEqual([names[0], names[2], WELLNESS]);
+    expect(summary).toMatchObject({
+      stored: 4,
+      missingMonths: ['2024-02'],
+      refusedMonths: [],
+      owedMonths: [],
+      wellness: 'restored',
+    });
+    expect(staged.live.size).toBe(0);
+  });
+
+  it('owes the rest when a pack is refused with a status other than not-found', async () => {
+    const names = GAPPED.packs.map((p) => p.name);
+    const summary = await runPackRestore(
+      engine(),
+      carrier(names, [], { [names[1]!]: 500 }),
+      SEAL,
+      GAPPED,
+      { files: files() }
+    );
+    expect(summary).toMatchObject({
+      stored: 2,
+      missingMonths: [],
+      owedMonths: ['2024-02', '2024-01'],
+      wellness: 'owed',
+    });
   });
 
   it('leaves the unreached months owed when the carrier stops answering', async () => {
@@ -226,6 +283,15 @@ describe('pack restore', () => {
       { files: files() }
     );
     expect(down).toMatchObject({ stored: 3, activity: 'owed' });
+
+    const gone = await runPackRestore(
+      engine(),
+      carrier([...names], [], { [ACTIVITY]: 404 }),
+      SEAL,
+      listed,
+      { files: files() }
+    );
+    expect(gone).toMatchObject({ stored: 3, activity: 'absent' });
   });
 
   it('stops before the next pack when cancelled', async () => {

@@ -18,7 +18,8 @@ use super::library_export_tests::{
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::archive_import::{
-    ArchiveForm, ArchiveKey, FitOutcome, Prepared, RideImport, archive_form, import_rides, prepare,
+    ArchiveForm, ArchiveKey, FitOutcome, Prepared, RideImport, archive_form, import_rides,
+    import_rides_until, prepare,
 };
 use crate::persistence::originals::original_of;
 use crate::persistence::recordings::FfiRecordingEntry;
@@ -113,6 +114,23 @@ fn a_decrypted_export_restores_each_ride_under_its_packed_key_with_its_census_ro
     );
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM activity_census"), 1);
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM ride_originals"), 1);
+}
+
+#[test]
+fn an_import_the_library_moved_under_stores_no_further_ride() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&seeded(), dir.path(), "all.zip", all());
+    let target = fresh();
+    let prepared = prepare(&path, ArchiveKey::None).unwrap();
+    let asked = std::cell::Cell::new(0);
+
+    let outcome = import_rides_until(&target.db, &path, &prepared, &mut no_fit, &|| {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    });
+
+    assert!(outcome.is_err());
+    assert_eq!(count(&target.db, "SELECT COUNT(*) FROM activity_bodies"), 1);
 }
 
 /// The kept originals of a library without their keys, which an import

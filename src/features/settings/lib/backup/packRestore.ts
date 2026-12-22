@@ -10,15 +10,18 @@
  * the engine store its rides.
  * The engine skips a ride the library already holds, so a restore that stopped
  * and runs again finishes rather than duplicating. A pack that fails
- * authentication is reported by month and skipped, and a carrier that stops
- * answering ends the run with the months still owed. Once the packs are in,
- * the wellness object the carrier holds is fetched and its rows written back.
+ * authentication is reported by month and skipped. A pack the carrier does not
+ * hold is named as missing and passed over, because the carrier answered. A
+ * carrier that stops answering ends the run with the months still owed. Once
+ * the packs are in, the wellness object the carrier holds is fetched and its
+ * rows written back.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
 import type { FfiPackImport, FfiPackOffer, FfiSeal } from 'veloqrs';
 
 import { restoreCopyUri } from '@/shared/storage/cacheFiles';
+import { isMissingObject } from '../autobackup/backends/errors';
 import type { BackupBackend } from '../autobackup/backends/types';
 import { plainPath } from '@/shared/native/plainPath';
 
@@ -50,7 +53,8 @@ export const deviceStagedFiles: StagedFiles = {
 export type PackOffer = FfiPackOffer;
 
 /**
- * The offer a carrier's manifest makes, or null when the carrier holds none.
+ * The offer a carrier's manifest makes, or null when the carrier holds neither a manifest nor a
+ * wellness object.
  * Rejects when the manifest is unreadable or the key does not open it.
  */
 export async function findPackOffer(
@@ -61,7 +65,8 @@ export async function findPackOffer(
 ): Promise<PackOffer | null> {
   const name = engine.packManifestName(seal);
   const listed = await carrier.listObjects(name);
-  if (!listed.some((object) => object.name === name)) return null;
+  if (!listed.some((object) => object.name === name))
+    return wellnessOnlyOffer(engine, carrier, seal);
   const uri = await files.uri(name);
   try {
     await carrier.fetchObject(name, plainPath(uri));
@@ -69,6 +74,21 @@ export async function findPackOffer(
   } finally {
     await files.remove(uri);
   }
+}
+
+/**
+ * The offer for a carrier that holds the wellness object and no manifest, which a backup with the
+ * wellness scope on and the activity scope off leaves: no months, and the object's length. Null
+ * when the carrier holds neither.
+ */
+async function wellnessOnlyOffer(
+  engine: PackRestoreEngine,
+  carrier: Carrier,
+  seal: FfiSeal
+): Promise<PackOffer | null> {
+  const name = engine.wellnessObjectName(seal);
+  const held = (await carrier.listObjects(name)).find((object) => object.name === name);
+  return held ? { rides: 0, bytes: held.sizeBytes, packs: [] } : null;
 }
 
 /** What a pack restore did, for the summary the screen shows. */
@@ -79,11 +99,16 @@ export interface PackRestoreSummary {
   refused: number;
   /** Months whose pack failed authentication or could not be read, and were skipped. */
   refusedMonths: string[];
+  /**
+   * Months whose pack the carrier does not hold, such as one deleted from the
+   * athlete's folder. They are passed over and not owed: the carrier answered.
+   */
+  missingMonths: string[];
   /** Months not reached because the carrier stopped answering, owed to the next run. */
   owedMonths: string[];
   /**
    * What became of the activity object the manifest lists: its rows placed,
-   * none listed, refused by the engine, or not fetched because the carrier did
+   * none listed or held by the carrier, refused by the engine, or not fetched because the carrier did
    * not answer, which owes the offer to the next run.
    */
   activity: 'restored' | 'absent' | 'refused' | 'owed';
@@ -119,6 +144,7 @@ export async function runPackRestore(
     skipped: 0,
     refused: 0,
     refusedMonths: [],
+    missingMonths: [],
     owedMonths: [],
     activity: 'absent',
     wellness: 'owed',
@@ -136,19 +162,27 @@ export async function runPackRestore(
     }
     const uri = await files.uri(pack.name);
     try {
+      let fetched: boolean;
       try {
         await carrier.fetchObject(pack.name, plainPath(uri));
-      } catch {
-        summary.owedMonths.push(...offer.packs.slice(at).map((p) => p.month));
-        break;
+        fetched = true;
+      } catch (error) {
+        if (!isMissingObject(error)) {
+          summary.owedMonths.push(...offer.packs.slice(at).map((p) => p.month));
+          break;
+        }
+        summary.missingMonths.push(pack.month);
+        fetched = false;
       }
-      try {
-        const done = await engine.importPack(plainPath(uri), seal);
-        summary.stored += done.stored;
-        summary.skipped += done.skipped;
-        summary.refused += done.refused;
-      } catch {
-        summary.refusedMonths.push(pack.month);
+      if (fetched) {
+        try {
+          const done = await engine.importPack(plainPath(uri), seal);
+          summary.stored += done.stored;
+          summary.skipped += done.skipped;
+          summary.refused += done.refused;
+        } catch {
+          summary.refusedMonths.push(pack.month);
+        }
       }
     } finally {
       await files.remove(uri);
@@ -172,8 +206,8 @@ async function restoreActivity(
   try {
     try {
       await carrier.fetchObject(name, plainPath(uri));
-    } catch {
-      return 'owed';
+    } catch (error) {
+      return isMissingObject(error) ? 'absent' : 'owed';
     }
     try {
       await engine.importActivityObject(plainPath(uri), seal);

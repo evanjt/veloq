@@ -12,6 +12,7 @@ import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { clearCrashLog } from '@/shared/debug/crashLog';
 import {
   forgetDemoLibraryMirror,
+  forgetLegacyAthleteIdMirror,
   forgetLibraryIdMirror,
   forgetStoredActivityCount,
 } from './libraryMirror';
@@ -215,6 +216,7 @@ export async function wipeLibrary(): Promise<void> {
     () => forgetDemoLibraryMirror(),
     () => forgetStoredActivityCount(),
     () => forgetLibraryIdMirror(),
+    () => forgetLegacyAthleteIdMirror(),
     () => deleteCachedAthleteFiles(),
     () => {
       // Required here: the store reaches this module through the storage barrel.

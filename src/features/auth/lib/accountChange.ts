@@ -92,6 +92,11 @@ export interface LibraryOnDevice {
   libraryId: string | null;
   /** How many activities it holds, 0 when the device cannot say. */
   storedActivityCount: number;
+  /**
+   * A database file is on disk and could not be opened to be read, so what it
+   * holds is unknown and counts as full.
+   */
+  unreadable?: boolean;
 }
 
 /**
@@ -113,7 +118,7 @@ export function accountChangeAction(
   library: LibraryOnDevice,
   incomingAthleteId: string
 ): AccountChangeAction {
-  const full = library.storedActivityCount > 0;
+  const full = library.storedActivityCount > 0 || library.unreadable === true;
   if (incomingAthleteId === DEMO_ATHLETE_ID) {
     return !library.demo && full ? 'confirm-then-wipe' : 'keep';
   }

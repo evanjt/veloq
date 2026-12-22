@@ -14,7 +14,7 @@ import { SettingsCard } from './SettingsCard';
 
 /**
  * Leave demo, in a card of its own at the foot of the account page. It is drawn only in a demo,
- * whose confirm says only that the sample library closes: a demo holds no credentials.
+ * whose confirm says nothing from the demo is kept, so the library is wiped with the session.
  */
 export function DemoLeaveSection() {
   const { isDark } = useTheme();
@@ -32,7 +32,7 @@ export function DemoLeaveSection() {
       cancelLabel: t('common.cancel'),
       destructive: true,
       onConfirm: () => {
-        finishLogout(false);
+        finishLogout(true);
       },
     });
   };

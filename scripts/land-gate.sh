@@ -350,10 +350,15 @@ await_regeneration() {
     fi
     sleep 0.2
   done
+  if [ "$(cat "$logs/regenerate-link-files.status")" != 0 ]; then
+    echo "gate: regenerate-link-files failed, so this lane does not run" >&2
+    return 1
+  fi
 }
 jest_zone() {
   zone=$1
   shift
+  await_regeneration || return 1
   step "the core Jest suites in $zone" "$jest_bound" env "TZ=$zone" "$LANE_ENV" scripts/land-jest.sh "$@"
 }
 locale_suites() {

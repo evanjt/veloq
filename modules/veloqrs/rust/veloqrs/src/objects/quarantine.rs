@@ -44,6 +44,12 @@ pub struct FfiQuarantineReport {
     /// Their files are no longer marked as read, so importing them again
     /// brings them back.
     pub rides_lost: u32,
+    /// Export and backup choices carried over: the export home and its radius,
+    /// automatic backup, the backup folder and scopes.
+    pub settings: u32,
+    /// The old file's settings could not be read, so the export home radius
+    /// and the backup switches may need setting again.
+    pub settings_unread: bool,
 }
 
 /// The quarantine this process did, until something reads it.
@@ -64,6 +70,8 @@ pub(crate) fn record_quarantine(salvaged: &SalvageCounts) {
         route_names: salvaged.route_names as u32,
         rides_carried: salvaged.rides_carried as u32,
         rides_lost: salvaged.rides_lost as u32,
+        settings: salvaged.settings as u32,
+        settings_unread: salvaged.settings_unread,
     };
     *LAST.lock_recover() = Some(report);
 }
@@ -93,6 +101,8 @@ mod tests {
             route_names: 7,
             rides_carried: 8,
             rides_lost: 9,
+            settings: 10,
+            settings_unread: true,
         }
     }
 
@@ -111,6 +121,8 @@ mod tests {
         assert_eq!(report.route_names, 7);
         assert_eq!(report.rides_carried, 8);
         assert_eq!(report.rides_lost, 9);
+        assert_eq!(report.settings, 10);
+        assert!(report.settings_unread);
 
         assert_eq!(take_quarantine_report(), None);
     }

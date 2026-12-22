@@ -25,6 +25,7 @@ use crate::net::offline_prefetch::ALL_TIME_CURVE_DAYS;
 use crate::net::types::StreamDto;
 use crate::persistence::curves::FfiCurveActivity;
 use crate::persistence::fitness::fitness_series::stored_ride_sql;
+use crate::persistence::fitness::ride_metrics::hold_by_own_spacing;
 
 /// The `activity_curves.kind` of an activity's heart-rate figures.
 pub(crate) const KIND: &str = "hr";
@@ -109,6 +110,10 @@ pub(crate) fn best_mean_unbroken(per_second: &[f64], durations: &[u32]) -> Vec<f
 pub(crate) fn heart_rate_points(streams: &[StreamDto]) -> Option<Vec<f32>> {
     let readings = stream_values(streams, "heartrate")?;
     let clock = finite_clock(streams);
+    let readings = match clock.as_deref() {
+        Some(clock) => hold_by_own_spacing(clock, &readings),
+        None => readings,
+    };
     let mut per_second = resample_1hz(clock.as_deref(), &readings);
     if let Some(clock) = clock.as_deref() {
         hold_across_cadence(clock, &mut per_second);

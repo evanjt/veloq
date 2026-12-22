@@ -7,7 +7,7 @@
  * given, or a run stopped part way, stays owed and is picked up again.
  */
 
-import type { FfiSeal } from 'veloqrs';
+import { settings, type FfiSeal } from 'veloqrs';
 
 import { backupKey } from './backupKey';
 import {
@@ -103,32 +103,112 @@ export async function offerRestoredPacks(args: {
   }
 }
 
+type PackRestoreProgressListener = (progress: PackRestoreProgress) => void;
+
+interface InFlightRun {
+  run: Promise<PackRestoreSummary>;
+  listeners: Set<PackRestoreProgressListener>;
+}
+
+/** The one pack restore on this device, shared by every caller that accepts while it runs. */
+let inFlight: InFlightRun | null = null;
+
 /**
  * Run the offer the athlete accepted. Months the carrier did not reach, and an
- * activity object it did not answer for, stay owed.
+ * activity or wellness object it did not answer for, stay owed.
+ *
+ * The consented entry is written before the first fetch, so a run the app is killed in is taken
+ * up by the owed resume. A caller that accepts while a run is going gets that run's summary and
+ * progress, not a second run beside it.
  */
-export async function acceptPackOffer(args: {
+export function acceptPackOffer(args: {
   engine: PackOfferEngine;
   carrier: PackCarrier;
   entryId: string;
   pending: PendingPackOffer;
   files?: StagedFiles;
   owed?: OwedPackLedger;
-  onProgress?: (progress: PackRestoreProgress) => void;
+  onProgress?: PackRestoreProgressListener;
 }): Promise<PackRestoreSummary> {
-  const { engine, carrier, entryId, pending, files, onProgress, owed = deviceOwedLedger } = args;
-  const summary = await runPackRestore(engine, carrier, pending.seal, pending.offer, {
-    ...(files ? { files } : {}),
-    ...(onProgress ? { onProgress } : {}),
+  if (inFlight) {
+    if (args.onProgress) inFlight.listeners.add(args.onProgress);
+    return inFlight.run;
+  }
+  const listeners = new Set<PackRestoreProgressListener>();
+  if (args.onProgress) listeners.add(args.onProgress);
+  const run = runAcceptedOffer({
+    ...args,
+    owed: args.owed ?? deviceOwedLedger,
+    onProgress: (progress) => listeners.forEach((listener) => listener(progress)),
+  }).finally(() => {
+    inFlight = null;
   });
+  inFlight = { run, listeners };
+  return run;
+}
+
+async function runAcceptedOffer(args: {
+  engine: PackOfferEngine;
+  carrier: PackCarrier;
+  entryId: string;
+  pending: PendingPackOffer;
+  files?: StagedFiles;
+  owed: OwedPackLedger;
+  onProgress: PackRestoreProgressListener;
+}): Promise<PackRestoreSummary> {
+  const { engine, carrier, entryId, pending, files, onProgress, owed } = args;
+  const previous = owed.read();
+  // Read before the first await, so a wipe while the run starts already counts as a move.
+  const install = settings.engineInstall();
+  const libraryMoved = (): boolean => {
+    try {
+      return settings.engineInstall() !== install;
+    } catch {
+      // A read that fails cannot say this is still the library the offer was made for.
+      return true;
+    }
+  };
+  owed.write({ carrierId: carrier.id, entryId, consented: true });
+  let summary: PackRestoreSummary;
+  try {
+    summary = await runPackRestore(engine, carrier, pending.seal, pending.offer, {
+      ...(files ? { files } : {}),
+      onProgress,
+      isCancelled: libraryMoved,
+    });
+  } catch (error) {
+    // A run that throws is not left owed as consented: the entry it wrote is taken back, so a
+    // failure that will not pass does not repeat on every sync.
+    if (!libraryMoved()) owed.write(previous);
+    throw error;
+  }
+  const owes =
+    summary.owedMonths.length > 0 || summary.activity === 'owed' || summary.wellness === 'owed';
+  // The wipe forgot the destination and the owed offer with it, so a run that outlived its library
+  // writes neither back.
+  if (!owes && !libraryMoved()) owed.write(null);
   // The packs stored rides after the record settled, so every read taken before them is stale.
   await queryClient.invalidateQueries();
-  const owes = summary.owedMonths.length > 0 || summary.activity === 'owed';
-  owed.write(owes ? { carrierId: carrier.id, entryId, consented: true } : null);
   return summary;
 }
 
-/** The owed offer once its carrier answers: asked again, or run when the athlete had agreed. */
+/** The offer cut down to what a run left owed: the months not reached, and the activity object. */
+function owedPart(offer: PackOffer, summary: PackRestoreSummary): PackOffer {
+  const packs = offer.packs.filter((pack) => summary.owedMonths.includes(pack.month));
+  const { activity, ...rest } = offer;
+  return {
+    ...rest,
+    packs,
+    rides: packs.reduce((total, pack) => total + pack.rides, 0),
+    bytes: packs.reduce((total, pack) => total + pack.bytes, 0),
+    ...(activity && summary.activity === 'owed' ? { activity } : {}),
+  };
+}
+
+/**
+ * The owed offer once its carrier answers: asked again, or run when the athlete had agreed. A run
+ * that agreed and was cut short is asked again for what it left.
+ */
 export type ResumedPackOffer =
   | { kind: 'offer'; carrier: PackCarrier; entryId: string; pending: PendingPackOffer }
   | { kind: 'summary'; summary: PackRestoreSummary };
@@ -177,6 +257,15 @@ export async function resumeOwedPackOffer(args: {
       ...(files ? { files } : {}),
       owed,
     });
+    const stillOwed = summary.owedMonths.length > 0 || summary.activity === 'owed';
+    if (stillOwed) {
+      return {
+        kind: 'offer',
+        carrier,
+        entryId: waiting.entryId,
+        pending: { seal, offer: owedPart(offer, summary) },
+      };
+    }
     return { kind: 'summary', summary };
   } catch {
     // empty-on-error: the key or the carrier did not answer, and the offer stays for the next try.

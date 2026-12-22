@@ -99,14 +99,70 @@ struct Second {
     speed: Option<f64>,
 }
 
+/// The median (the lower of two) of the positive steps between consecutive stamps, or `None`
+/// when there is no step.
+fn usual_spacing(stamps: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut previous: Option<f64> = None;
+    let mut steps: Vec<f64> = Vec::new();
+    for stamp in stamps {
+        if let Some(before) = previous.filter(|before| stamp > *before) {
+            steps.push(stamp - before);
+        }
+        previous = Some(stamp);
+    }
+    steps.sort_by(f64::total_cmp);
+    steps.get(steps.len().saturating_sub(1) / 2).copied()
+}
+
+/// The longest gap a reading is held across on this clock: the usual spacing
+/// of the stamps when that is wider than [`MAX_HOLD_SECONDS`], so a stream
+/// that is read every fifteen seconds counts all of them.
+pub(crate) fn hold_limit(time: &[f64]) -> f64 {
+    usual_spacing(time.iter().copied()).map_or(MAX_HOLD_SECONDS, |u| u.max(MAX_HOLD_SECONDS))
+}
+
 /// The seconds the reading at `i` counts for: the gap to the next stamp,
 /// rounded and at least one. The last reading, a stamp that does not advance
-/// and a gap past [`MAX_HOLD_SECONDS`] count one.
-pub(crate) fn held_seconds(time: &[f64], i: usize) -> usize {
+/// and a gap past `limit` (from [`hold_limit`]) count one.
+pub(crate) fn held_seconds(time: &[f64], i: usize, limit: f64) -> usize {
     time.get(i + 1)
         .map(|next| next - time[i])
-        .filter(|gap| *gap > 0.0 && *gap <= MAX_HOLD_SECONDS)
+        .filter(|gap| *gap > 0.0 && *gap <= limit)
         .map_or(1, |gap| gap.round().max(1.0) as usize)
+}
+
+/// One channel with each reading held across the rows after it, for as long
+/// as that channel's own usual spacing. A sensor that reads every few seconds
+/// on a clock that ticks faster stands for the seconds it opens, and a gap
+/// longer than its usual spacing is a dropout and stays empty. Held by the
+/// channel's own spacing, so the scorer and the curves count one sensor alike.
+pub(crate) fn hold_by_own_spacing(time: &[f64], values: &[Option<f64>]) -> Vec<Option<f64>> {
+    let present = |i: usize| {
+        values
+            .get(i)
+            .copied()
+            .flatten()
+            .filter(|v| v.is_finite())
+            .and(time.get(i).copied())
+            .filter(|t| t.is_finite())
+    };
+    let mut out: Vec<Option<f64>> = values.to_vec();
+    let stamps = (0..time.len()).filter_map(present);
+    let Some(spacing) = usual_spacing(stamps) else {
+        return out;
+    };
+    let mut holding: Option<(f64, f64)> = None;
+    for i in 0..time.len().min(values.len()) {
+        if let Some(at) = present(i) {
+            holding = values[i].map(|v| (at, v));
+        } else if let (Some((from, v)), Some(now)) = (holding, time.get(i).copied())
+            && now > from
+            && now - from < spacing
+        {
+            out[i] = Some(v);
+        }
+    }
+    out
 }
 
 /// One entry per second ridden. A reading is held across the seconds up to
@@ -120,13 +176,20 @@ fn seconds(samples: &Samples) -> Vec<Second> {
             .flatten()
             .filter(|v| v.is_finite() && *v >= 0.0)
     };
+    let held_channel = |series: &[Option<f64>]| hold_by_own_spacing(&samples.time, series);
+    let (watts, heart_rate, speed) = (
+        held_channel(&samples.watts),
+        held_channel(&samples.heart_rate),
+        held_channel(&samples.speed),
+    );
+    let limit = hold_limit(&samples.time);
     let mut out = Vec::with_capacity(samples.time.len());
     for i in 0..samples.time.len() {
-        let held = held_seconds(&samples.time, i);
+        let held = held_seconds(&samples.time, i, limit);
         let second = Second {
-            watts: at(&samples.watts, i),
-            heart_rate: at(&samples.heart_rate, i).filter(|hr| *hr > 0.0),
-            speed: at(&samples.speed, i),
+            watts: at(&watts, i),
+            heart_rate: at(&heart_rate, i).filter(|hr| *hr > 0.0),
+            speed: at(&speed, i),
         };
         out.extend(std::iter::repeat_n(second, held));
     }

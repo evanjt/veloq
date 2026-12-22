@@ -13,6 +13,8 @@
  * `enabled` is the settings switch, whether the heatmap layer exists at all.
  * `heatmapVisible`, `activitiesVisible` and `routesVisible` are the checks in
  * the map's layers menu, persisted like any other view setting.
+ * `applyFilterToHeatmap` is the switch in the Map tab's filters that says whether
+ * the filter reaches the heatmap, on by default.
  */
 
 import { create } from 'zustand';
@@ -27,6 +29,7 @@ const HEATMAP_KEY = 'veloq-heatmap-enabled';
 const ROUTES_VISIBLE_KEY = 'veloq-map-routes-visible';
 const HEATMAP_VISIBLE_KEY = 'veloq-map-heatmap-visible';
 const ACTIVITIES_VISIBLE_KEY = 'veloq-map-activities-visible';
+const FILTER_ON_HEATMAP_KEY = 'veloq-map-filter-on-heatmap';
 /** One key per map kind, each default off; the detail maps remember their own choice. */
 const DETAIL_HEATMAP_KEYS = {
   activity: 'veloq-map-heatmap-detail-activity',
@@ -82,6 +85,8 @@ interface HeatmapPreferenceState {
   /** Whether the global map draws activity markers and traces. */
   activitiesVisible: boolean;
   sectionsVisible: boolean;
+  /** Whether the Map tab's filter also narrows the heatmap. Off, the heatmap is the whole library's. */
+  applyFilterToHeatmap: boolean;
   /** Whether each kind of detail map draws the heatmap under its subject. Off until turned on. */
   detailHeatmap: Record<DetailMapKind, boolean>;
   /** Whether each kind of detail map draws the library's sections or routes under its subject. */
@@ -92,6 +97,7 @@ interface HeatmapPreferenceState {
   setHeatmapVisible: (visible: boolean) => void;
   setActivitiesVisible: (visible: boolean) => void;
   setSectionsVisible: (visible: boolean) => void;
+  setApplyFilterToHeatmap: (apply: boolean) => void;
   setDetailHeatmap: (kind: DetailMapKind, visible: boolean) => void;
   setDetailContext: (layer: DetailContextLayer, kind: DetailMapKind, visible: boolean) => void;
   initialise: () => Promise<void>;
@@ -152,6 +158,7 @@ export const useHeatmapPreference = create<HeatmapPreferenceState>((set, get) =>
   heatmapVisible: true,
   activitiesVisible: true,
   sectionsVisible: true,
+  applyFilterToHeatmap: true,
   detailHeatmap: DETAIL_HEATMAP_OFF,
   detailContext: DETAIL_CONTEXT_OFF,
   isLoaded: false,
@@ -162,6 +169,7 @@ export const useHeatmapPreference = create<HeatmapPreferenceState>((set, get) =>
         routesVisible: (await getSetting(ROUTES_VISIBLE_KEY)) === 'true',
         heatmapVisible: await readVisible(HEATMAP_VISIBLE_KEY),
         activitiesVisible: await readVisible(ACTIVITIES_VISIBLE_KEY),
+        applyFilterToHeatmap: await readVisible(FILTER_ON_HEATMAP_KEY),
         detailHeatmap: await readDetailHeatmap(),
         detailContext: await readDetailContext(),
       });
@@ -208,6 +216,15 @@ export const useHeatmapPreference = create<HeatmapPreferenceState>((set, get) =>
   },
 
   setSectionsVisible: (visible: boolean) => set({ sectionsVisible: visible }),
+
+  setApplyFilterToHeatmap: (apply: boolean) => {
+    const { applyFilterToHeatmap } = get();
+    void showWhileStoring(
+      () => set({ applyFilterToHeatmap: apply }),
+      () => stored(setSetting(FILTER_ON_HEATMAP_KEY, String(apply)), 'the filter on the heatmap'),
+      () => set({ applyFilterToHeatmap })
+    );
+  },
 
   setDetailHeatmap: (kind: DetailMapKind, visible: boolean) => {
     const before = get().detailHeatmap[kind];

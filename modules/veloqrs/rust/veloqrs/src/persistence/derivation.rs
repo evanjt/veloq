@@ -23,7 +23,7 @@ pub const LAPS: i64 = 1;
 
 /// The load, intensity and the other scored numbers. Raised by a change to the
 /// scoring.
-pub const FIGURES: i64 = 1;
+pub const FIGURES: i64 = 2;
 
 /// The time in each zone. Raised by a change to how a ride is binned into
 /// zones.

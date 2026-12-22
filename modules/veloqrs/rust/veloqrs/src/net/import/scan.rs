@@ -175,6 +175,7 @@ fn walk_run(
         mut counts,
         mut digests,
     } = start;
+    let plan = super::begin_walk(install, run_id, true)?;
     let total = walk::entry_total(path).and_then(|total| u32::try_from(total).ok());
     let reading = |entries: u64, current: Option<String>| Reading {
         run_id,
@@ -195,6 +196,15 @@ fn walk_run(
                 halt = Some(Halt::Cancelled);
                 return ControlFlow::Break(());
             }
+            let entry = if plan.skip == Some(idx) {
+                super::left_out(entry)
+            } else {
+                if plan.careful && !super::mark_entry(install, run_id, idx) {
+                    halt = Some(Halt::Unstorable);
+                    return ControlFlow::Break(());
+                }
+                entry
+            };
             let scanned = classify(idx, entry, &mut digests, &index);
             let written = write(install, |e| {
                 import_runs::record_scanned(&e.db, run_id, &scanned, now())

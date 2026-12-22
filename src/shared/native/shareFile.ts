@@ -234,6 +234,26 @@ export async function shareExistingFile(
   });
 }
 
+const MAX_NAME_LENGTH = 128;
+
+/**
+ * A name another app sent, reduced to one file name that cannot leave the folder it is written
+ * into: nothing up to the last slash or backslash, no control characters, no `%`, `#` or `?`
+ * (which a file URI reads as an escape or the end of the path), and never `.` or `..`. Empty
+ * when nothing usable is left, so the caller falls back to a name of its own.
+ */
+export function safeFileName(name: string | null | undefined): string {
+  const last = (name ?? '').slice(
+    Math.max((name ?? '').lastIndexOf('/'), (name ?? '').lastIndexOf('\\')) + 1
+  );
+  const clean = last
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[%#?]/g, '_')
+    .trim()
+    .slice(0, MAX_NAME_LENGTH);
+  return /^\.+$/.test(clean) ? '' : clean;
+}
+
 /**
  * Every file another app last shared into this one, taken so they are handed
  * over once. Empty when the share carried no file.
@@ -244,7 +264,7 @@ export async function takeSharedFiles(): Promise<{ uri: string; name: string | n
     const payloads = await Sharing.getResolvedSharedPayloadsAsync();
     return payloads.flatMap((payload) =>
       payload.contentUri && payload.contentType === 'file'
-        ? [{ uri: payload.contentUri, name: payload.originalName }]
+        ? [{ uri: payload.contentUri, name: safeFileName(payload.originalName) || null }]
         : []
     );
   } finally {

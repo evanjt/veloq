@@ -114,3 +114,52 @@ fn decoupling_is_the_fall_in_efficiency_from_the_first_half_to_the_second() {
     let level = compute(&ride(1200, |_| 200.0, |_| 125.0), &judged());
     near(level.decoupling, 0.0);
 }
+
+fn sparse_hr(seconds: usize, every: usize, bpm: f64) -> Samples {
+    Samples {
+        time: (0..seconds).map(|s| s as f64).collect(),
+        watts: Vec::new(),
+        heart_rate: (0..seconds)
+            .map(|s| (s % every == 0).then_some(bpm))
+            .collect(),
+        speed: Vec::new(),
+    }
+}
+
+#[test]
+fn heart_rate_read_every_fifth_second_on_a_one_second_clock_counts_the_whole_hour() {
+    let sparse = compute(&sparse_hr(3600, 5, 150.0), &judged());
+    let dense = compute(&sparse_hr(3600, 1, 150.0), &judged());
+    assert_eq!(sparse.hr_zone_seconds, dense.hr_zone_seconds);
+    assert_eq!(
+        sparse.hr_zone_seconds.map(|z| z.iter().sum::<u32>()),
+        Some(3600)
+    );
+    near(sparse.training_load, dense.training_load.unwrap());
+}
+
+#[test]
+fn heart_rate_read_every_fifteen_seconds_counts_the_whole_hour() {
+    let samples = Samples {
+        time: (0..240).map(|s| f64::from(s) * 15.0).collect(),
+        watts: Vec::new(),
+        heart_rate: vec![Some(150.0); 240],
+        speed: Vec::new(),
+    };
+    let m = compute(&samples, &judged());
+    // The last reading has no next stamp, so it counts one second.
+    assert_eq!(m.hr_zone_seconds, Some(vec![0, 0, 239 * 15 + 1, 0, 0]));
+    let dense = compute(&sparse_hr(3586, 1, 150.0), &judged());
+    near(m.training_load, dense.training_load.unwrap());
+}
+
+#[test]
+fn a_dropout_longer_than_the_usual_spacing_is_still_not_counted() {
+    let mut samples = sparse_hr(3600, 5, 150.0);
+    for hr in &mut samples.heart_rate[1800..2400] {
+        *hr = None;
+    }
+    let m = compute(&samples, &judged());
+    let total = m.hr_zone_seconds.map(|z| z.iter().sum::<u32>()).unwrap();
+    assert!((3000..3010).contains(&total), "{total}");
+}

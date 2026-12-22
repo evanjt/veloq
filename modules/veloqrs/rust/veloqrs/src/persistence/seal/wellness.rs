@@ -194,6 +194,10 @@ struct State {
     digest: String,
     staged_at: i64,
     carried_at: Option<i64>,
+    /// Every destination the carry reached took the object staged at
+    /// `staged_at`. A state saved before the mark reads as not taken.
+    #[serde(default)]
+    carried: bool,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -250,10 +254,13 @@ fn stage_wellness(
     let digest = hex(&digest.finish());
     let key_id = hex(&sealing.key_id);
     let previous = held_read(|| read_state(conn))?;
-    if previous
-        .as_ref()
-        .is_some_and(|state| state.key_id == key_id && state.digest == digest)
-    {
+    let name = wellness_name(&sealing.key_id);
+    // An object no reached destination took and no carrier owes was staged by
+    // a run the app did not live to carry, so it is sealed again.
+    let owed = held_read(|| super::pack_run::owed_objects(conn))?;
+    if previous.as_ref().is_some_and(|state| {
+        state.key_id == key_id && state.digest == digest && (state.carried || owed.contains(&name))
+    }) {
         return Ok(WellnessRun {
             staged: Vec::new(),
             removed: Vec::new(),
@@ -264,7 +271,6 @@ fn stage_wellness(
         return Err(why);
     }
     let object = seal_bare(&plaintext, Kind::Wellness, sealing, rng).map_err(|e| e.to_string())?;
-    let name = wellness_name(&sealing.key_id);
     *written = Some(stage(staging, &name, &object)?);
     let same_key = previous.as_ref().filter(|state| state.key_id == key_id);
     save_state(
@@ -274,6 +280,7 @@ fn stage_wellness(
             digest,
             staged_at: now_seconds(),
             carried_at: same_key.and_then(|state| state.carried_at),
+            carried: false,
         },
     )?;
     let removed = previous
@@ -293,7 +300,8 @@ fn stage_wellness(
 
 /// Seal the library's wellness rows into `staging` when `chosen`, the athlete's
 /// choice of the wellness scope, holds. The object is staged only when its rows
-/// or key changed since the last run.
+/// or key changed since the last run, or when no destination took the last one
+/// and no carrier is owed it.
 ///
 /// `stop` is asked before the rows are read and before the object is sealed,
 /// and answers why the run must end. A run that ends early or fails stages
@@ -372,6 +380,7 @@ pub fn mark_wellness_carried(
         return Ok(());
     }
     state.carried_at = Some(now_seconds());
+    state.carried = true;
     save_state(conn, &state)
 }
 

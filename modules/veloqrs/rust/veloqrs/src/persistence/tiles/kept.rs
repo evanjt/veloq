@@ -79,7 +79,15 @@ static PRESENT_KEPT: Mutex<Option<KeptActivities>> = Mutex::new(None);
 /// Hold the activities a filter keeps as the present filter and answer the
 /// token that names it in a heatmap source, or `None` when the heatmap under
 /// it is the whole library's (no filter is then held) or no heatmap is served.
-pub fn publish_kept(ids: impl IntoIterator<Item = String>) -> Option<String> {
+///
+/// `follows` is whether the filter reaches the heatmap at all. Off, nothing is
+/// held and no token is named, whatever the filter keeps, so the heat and a tap
+/// under it are the whole library's.
+pub fn publish_kept(ids: impl IntoIterator<Item = String>, follows: bool) -> Option<String> {
+    if !follows {
+        *PRESENT_KEPT.lock_recover() = None;
+        return None;
+    }
     let kept = KeptActivities::new(ids);
     let all = heatmap_source().is_none_or(|source| kept.keeps_all_of(&source));
     let mut present = PRESENT_KEPT.lock_recover();

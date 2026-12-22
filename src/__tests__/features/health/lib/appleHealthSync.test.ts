@@ -95,6 +95,14 @@ describe('syncAppleHealth', () => {
     expect(f.anchor()).toBe('a3');
   });
 
+  it('steps past a deletion the engine refuses and still saves the anchor', async () => {
+    const f = fixture([page({ deleted: ['stuck', 'after'], anchor: 'a3' })], 'a2');
+    f.engine.removeHealthSession.mockRejectedValueOnce(new Error('storage failure'));
+    await syncAppleHealth(f.platform, f.engine, f.store);
+    expect(f.removed).toEqual([{ source: APPLE_HEALTH_SOURCE, id: 'after' }]);
+    expect(f.anchor()).toBe('a3');
+  });
+
   it('saves the anchor only after the page is stored and its deletions applied', async () => {
     const f = fixture([page({ sessions: [session('a')], deleted: ['x'], anchor: 'a1' })]);
     await syncAppleHealth(f.platform, f.engine, f.store);

@@ -22,9 +22,12 @@ type LaunchIdentityAction = 'proceed' | 'wipe-then-proceed';
  */
 export function launchIdentityAction(
   demoLibrary: boolean,
-  credentialsAthleteId: string | null | undefined
+  credentialsAthleteId: string | null | undefined,
+  authMethod?: string | null
 ): LaunchIdentityAction {
-  if (!demoLibrary || !credentialsAthleteId) return 'proceed';
+  if (!demoLibrary) return 'proceed';
+  // A files session names no athlete, but its library is the athlete's own from the first import.
+  if (!credentialsAthleteId) return authMethod === 'files' ? 'wipe-then-proceed' : 'proceed';
   return credentialsAthleteId === DEMO_ATHLETE_ID ? 'proceed' : 'wipe-then-proceed';
 }
 

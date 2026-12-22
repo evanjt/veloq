@@ -61,6 +61,7 @@ mod migration_import_runs;
 mod migration_activity_body_crc;
 mod migration_stream_exact_codec;
 
+mod migration_import_attempt_marks;
 mod migration_import_entry_facts;
 mod migration_import_scan;
 mod migration_import_wellness_days;
@@ -180,6 +181,7 @@ mod migration_garmin_recordings_to_uploads;
 mod migration_intervals_link_holders;
 
 mod migration_library_sources;
+mod migration_measured_elevation_gain;
 mod migration_measured_moving_time;
 
 mod migration_wellness_sources;

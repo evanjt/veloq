@@ -119,6 +119,8 @@ const none = {
   routeNames: 0,
   ridesCarried: 0,
   ridesLost: 0,
+  settings: 0,
+  settingsUnread: false,
 };
 
 function lastAlert() {

@@ -12,10 +12,14 @@
 //! state is saved only once it is: a run that stops or fails leaves the state
 //! as it found it and removes what it had staged.
 //!
-//! The run stages objects and does not carry them. A month left out of a run's
-//! staged list is one the destination already holds from an earlier run.
+//! The run stages objects and does not carry them. An object counts as held
+//! only once every destination the carry reached took it, or while a carrier
+//! is owed it: a month, or the activity or wellness object, that no carrier
+//! owes and some reached destination lacks is staged again, so an app ended
+//! between staging and carrying loses nothing. A month left out of a run's
+//! staged list is one every destination holds or a carrier is owed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
@@ -156,6 +160,8 @@ fn list_months(
 
 /// What the last run sealed for one month.
 pub(super) struct Sealed {
+    /// Every destination the carry reached took the month's object.
+    carried: bool,
     pub(super) key_id: Vec<u8>,
     digest: Vec<u8>,
     /// What [`month_stamp`] gave when the month was last gathered, none for a
@@ -169,7 +175,9 @@ pub(super) struct Sealed {
 /// row names the newest pack holding its rides.
 pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, String> {
     let mut statement = conn
-        .prepare("SELECT month, key_id, digest, ride_keys, object_bytes, stamp FROM pack_state")
+        .prepare(
+            "SELECT month, key_id, digest, ride_keys, object_bytes, stamp, carried FROM pack_state",
+        )
         .map_err(sql)?;
     let rows = statement
         .query_map([], |row| {
@@ -180,12 +188,13 @@ pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, S
                 row.get::<_, String>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, Option<Vec<u8>>>(5)?,
+                row.get::<_, bool>(6)?,
             ))
         })
         .map_err(sql)?;
     let mut state = BTreeMap::new();
     for row in rows {
-        let (month, key_id, digest, ride_keys, object_bytes, stamp) = row.map_err(sql)?;
+        let (month, key_id, digest, ride_keys, object_bytes, stamp, carried) = row.map_err(sql)?;
         // A row this build cannot read is a month with no row: sealed again.
         let (Ok(month), Ok(ride_keys), Ok(object_bytes)) = (
             month.parse::<Month>(),
@@ -197,6 +206,7 @@ pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, S
         state.insert(
             month,
             Sealed {
+                carried,
                 key_id,
                 digest,
                 stamp,
@@ -428,6 +438,50 @@ fn holds_whole_copy_of_owing_ride(
         .any(|ride| owing.contains(&ride.key) && row.ride_keys.contains(&ride.key)))
 }
 
+/// The months some destination lacks at the target it writes to now.
+///
+/// A destination counts once it has taken a pack, so one never set up, or one
+/// that writes no packs, is left out. It lacks a month when its record of that
+/// month names another target or another key than the month is sealed under,
+/// or none at all. Such a month is sealed again even when nothing in it moved,
+/// since the run's staged objects are what a destination is sent.
+fn months_a_destination_lacks(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let targets = destination_targets(conn)?;
+    let mut held: BTreeMap<String, BTreeSet<(String, String, Vec<u8>)>> = BTreeMap::new();
+    let mut statement =
+        conn.prepare("SELECT destination, month, target, key_id FROM pack_carried")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Vec<u8>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (destination, month, target, key_id) = row?;
+        held.entry(destination)
+            .or_default()
+            .insert((month, target, key_id));
+    }
+    let mut statement = conn.prepare("SELECT month, key_id FROM pack_state")?;
+    let months: Vec<(String, Vec<u8>)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut lacked = BTreeSet::new();
+    for (destination, rows) in &held {
+        let Some(target) = targets.get(destination) else {
+            continue;
+        };
+        for (month, key_id) in &months {
+            if !rows.contains(&(month.clone(), target.clone(), key_id.clone())) {
+                lacked.insert(month.clone());
+            }
+        }
+    }
+    Ok(lacked)
+}
+
 fn pack_months(
     conn: &Connection,
     staging: &Path,
@@ -439,6 +493,8 @@ fn pack_months(
     keep_recording_fits(conn)?;
     let listed = held_read(|| list_months(conn, None, None, &RideNarrowing::default()))?;
     let previous = held_read(|| read_state(conn))?;
+    let lacked = held_read(|| months_a_destination_lacks(conn).map_err(sql))?;
+    let owed = held_read(|| owed_objects(conn))?;
     let mut staged = Vec::new();
     let mut sealed: Vec<Month1> = Vec::with_capacity(listed.len());
     let mut unreadable: Vec<String> = Vec::new();
@@ -449,8 +505,16 @@ fn pack_months(
         }
         let stamp =
             held_read(|| month_stamp(conn, rides, PACK_FORMAT_VERSION, ROWS_FORMAT_VERSION))?;
+        let lacking = lacked.contains(&month.to_string());
+        // A month no reached destination took and no carrier owes was staged
+        // by a run the app did not live to carry, so it is sealed again.
+        let lost = previous
+            .get(month)
+            .is_some_and(|row| !row.carried && !owed.contains(&pack_name(&sealing.key_id, *month)));
         let held = previous
             .get(month)
+            .filter(|_| !lacking)
+            .filter(|_| !lost)
             .filter(|row| row.key_id == sealing.key_id)
             .filter(|row| row.stamp.as_deref() == Some(stamp.as_slice()));
         if let Some(row) = held {
@@ -472,9 +536,10 @@ fn pack_months(
         unreadable.extend(gathered.unreadable.iter().map(|ride| ride.key.clone()));
         let unchanged = previous
             .get(month)
+            .filter(|_| !lacking)
             .filter(|row| row.key_id == sealing.key_id)
             .filter(|row| {
-                row.digest == gathered.digest
+                (row.digest == gathered.digest && !lost)
                     || held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
                         // A read that fails leaves the month as it is.
                         .unwrap_or(true)
@@ -488,7 +553,7 @@ fn pack_months(
                 // A month kept only because a part is owed a repair has moved
                 // since its pack was sealed, so the stamp stays the one the
                 // pack was sealed under and the month gathers once it is free.
-                stamp: if row.digest == gathered.digest {
+                stamp: if row.digest == gathered.digest && !lost {
                     stamp
                 } else {
                     row.stamp
@@ -520,7 +585,7 @@ fn pack_months(
     if let Some(why) = stop() {
         return Err(why);
     }
-    let activity = stage_activity(conn, staging, sealing, rng, written)?;
+    let activity = stage_activity(conn, staging, sealing, rng, &owed, written)?;
     staged.extend(activity.staged.clone());
 
     if let Some(why) = stop() {
@@ -624,6 +689,37 @@ pub fn mark_pack_carried(
         }
     }
     transaction.commit()
+}
+
+/// The setting the objects each carrier is still owed are kept under, as JSON
+/// keyed by carrier id, each entry naming its owed packs and manifest.
+pub const OWED_OBJECTS_KEY: &str = "__backup_owed_objects";
+
+/// Every object name some carrier is still owed, a pack, the activity or
+/// wellness object or a manifest. A setting this build cannot read owes nothing,
+/// so what it names is staged again rather than lost.
+pub(super) fn owed_objects(conn: &Connection) -> Result<BTreeSet<String>, String> {
+    let raw = crate::persistence::settings::setting_from(conn, OWED_OBJECTS_KEY).map_err(sql)?;
+    let Some(owed) =
+        raw.and_then(|raw| serde_json::from_str::<BTreeMap<String, serde_json::Value>>(&raw).ok())
+    else {
+        return Ok(BTreeSet::new());
+    };
+    let mut names = BTreeSet::new();
+    for entry in owed.values() {
+        let packs = entry.get("packs").and_then(serde_json::Value::as_array);
+        names.extend(
+            packs
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_string),
+        );
+        if let Some(manifest) = entry.get("manifest").and_then(serde_json::Value::as_str) {
+            names.insert(manifest.to_string());
+        }
+    }
+    Ok(names)
 }
 
 /// The setting each destination's stamp is kept under: its last backup time and

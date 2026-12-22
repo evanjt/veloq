@@ -22,6 +22,8 @@ export {
   rememberLibraryId,
   forgetLibraryIdMirror,
   readLibraryIdMirror,
+  readLegacyAthleteIdMirror,
+  forgetLegacyAthleteIdMirror,
   rememberDemoLibrary,
   forgetDemoLibraryMirror,
   readDemoLibraryMirror,

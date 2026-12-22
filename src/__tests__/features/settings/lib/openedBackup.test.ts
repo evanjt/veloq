@@ -477,6 +477,38 @@ describe('an activity file opened into the app', () => {
     expect(mockQueued).toHaveLength(0);
   });
 
+  it.each([
+    ['../../garmin-swap/i1.previous.fit', 'i1.previous.fit'],
+    ['..\\..\\files\\ride.fit', 'ride.fit'],
+    ['..%2F..%2Fride.fit', '.._2F.._2Fride.fit'],
+    ['Ride #3.fit', 'Ride _3.fit'],
+    ['..', 'blob.fit'],
+    ['', 'blob.fit'],
+  ])('stages a file shared as %j inside its own folder as %j', async (sent, staged) => {
+    mockHead = fitHead();
+    jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([
+      {
+        value: 'content://a/b',
+        shareType: 'file',
+        contentUri: 'file:///cache/shared-into/1/blob',
+        contentType: 'file',
+        contentMimeType: 'application/octet-stream',
+        originalName: sent,
+        contentSize: 1024,
+      },
+    ]);
+    receiveOpenedFile('veloq://expo-sharing');
+
+    await applyOpenedFile(t);
+
+    const targets = jest
+      .mocked(FileSystem.copyAsync)
+      .mock.calls.map(([options]) => (options as { to: string }).to)
+      .filter((to) => to.includes('/opened-activities/'));
+    expect(targets).toHaveLength(1);
+    expect(targets[0]).toMatch(new RegExp(`/opened-activities/[^/]+/${staged}$`));
+  });
+
   it('tells a shared file from an opened one by the origin it scans under', async () => {
     mockHead = fitHead();
     jest.mocked(getResolvedSharedPayloadsAsync).mockResolvedValue([

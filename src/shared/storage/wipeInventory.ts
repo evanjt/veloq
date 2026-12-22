@@ -49,8 +49,13 @@ export const WIPE_INVENTORY = {
   backupSetup: 'deleted',
   names: 'deleted',
   sectionEdits: 'deleted',
+  activityEdits: 'deleted',
+  thresholds: 'deleted',
+  heatmapHidden: 'deleted',
+  savedViews: 'deleted',
   sensors: 'deleted',
   strengthSessions: 'deleted',
+  strengthEquipment: 'deleted',
   garminKey: 'deleted',
   linkedDevices: 'deleted',
   exportPrivacy: 'deleted',
@@ -60,6 +65,40 @@ export const WIPE_INVENTORY = {
 } as const satisfies Record<string, WipeFate>;
 
 export type WipeLine = keyof typeof WIPE_INVENTORY;
+
+/**
+ * Each Record table the wipe empties, under the line of the confirm that names
+ * what it holds, or the reason it has none. A Record table with no entry is
+ * data the athlete loses without the confirm saying so.
+ */
+export const WIPE_TABLE_OWNERS = {
+  activity_edits: 'activityEdits',
+  activity_labels: 'activityEdits',
+  manual_entries: 'activityEdits',
+  exercise_set_corrections: 'activityEdits',
+  athlete_thresholds: 'thresholds',
+  profile_values: 'thresholds',
+  zone_settings: 'thresholds',
+  heatmap_hidden_activities: 'heatmapHidden',
+  saved_views: 'savedViews',
+  strength_equipment_bars: 'strengthEquipment',
+  strength_equipment_plates: 'strengthEquipment',
+  strength_equipment_fixed: 'strengthEquipment',
+  route_names: 'names',
+  route_numbers: 'names',
+  section_numbers: 'names',
+  section_forced_matches: 'sectionEdits',
+  section_history: 'sectionEdits',
+  section_intents: 'sectionEdits',
+  section_pins: 'sectionEdits',
+  strength_sessions: 'strengthSessions',
+  strength_session_exercises: 'strengthSessions',
+  strength_session_groups: 'strengthSessions',
+  strength_session_heart_rate: 'strengthSessions',
+  strength_session_rests: 'strengthSessions',
+  strength_session_sets: 'strengthSessions',
+  library_sources: { none: 'the confirm names each source it disconnects' },
+} as const satisfies Record<string, WipeLine | { none: string }>;
 
 /** The lines a source can send back again. Each comes back while some source is connected. */
 const SOURCED: ReadonlySet<WipeLine> = new Set<WipeLine>(['wellness', 'detectedSections']);
@@ -100,8 +139,13 @@ const LINE: Record<WipeLine, (t: TFunction) => string> = {
   backupSetup: (t) => t('alerts.wipeList.backupSetup'),
   names: (t) => t('alerts.wipeList.names'),
   sectionEdits: (t) => t('alerts.wipeList.sectionEdits'),
+  activityEdits: (t) => t('alerts.wipeList.activityEdits'),
+  thresholds: (t) => t('alerts.wipeList.thresholds'),
+  heatmapHidden: (t) => t('alerts.wipeList.heatmapHidden'),
+  savedViews: (t) => t('alerts.wipeList.savedViews'),
   sensors: (t) => t('alerts.wipeList.sensors'),
   strengthSessions: (t) => t('alerts.wipeList.strengthSessions'),
+  strengthEquipment: (t) => t('alerts.wipeList.strengthEquipment'),
   garminKey: (t) => t('alerts.wipeList.garminKey'),
   linkedDevices: (t) => t('alerts.wipeList.linkedDevices'),
   exportPrivacy: (t) => t('alerts.wipeList.exportPrivacy'),

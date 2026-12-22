@@ -21,7 +21,7 @@ import { createAwakeClock } from '@/shared/app/awakeClock';
 
 import { safeGetTime } from '@/shared/format/format';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
-import { BackupTransferError } from './errors';
+import { BackupTransferError, missingObjectFailure } from './errors';
 import { backupsToPrune } from './retention';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupCarrier, BackupEntry, BackupObject } from './types';
@@ -143,11 +143,32 @@ async function copyOut(operation: string, name: string, destPath: string): Promi
   if (!api) throw new Error('iCloud is not available on this device');
   const { cs, scope } = api;
   const from = remotePath(name);
-  await attempt(operation, () => cs.triggerSync(from));
-  // The copy refuses to overwrite, so clear what a failed restore left behind.
-  await FileSystem.deleteAsync(fileUri(destPath), { idempotent: true });
-  // The scope is passed so the call copies the file rather than only fetching it.
-  await attempt(operation, () => cs.downloadFile(from, plainPath(destPath), scope));
+  try {
+    await attempt(operation, () => cs.triggerSync(from));
+    // The copy refuses to overwrite, so clear what a failed restore left behind.
+    await FileSystem.deleteAsync(fileUri(destPath), { idempotent: true });
+    // The scope is passed so the call copies the file rather than only fetching it.
+    await attempt(operation, () => cs.downloadFile(from, plainPath(destPath), scope));
+  } catch (error) {
+    if (await containerLacks(cs, name)) throw missingObjectFailure(operation, name);
+    throw error;
+  }
+}
+
+/**
+ * Whether the container's listing does not hold the name. A listing that cannot be read answers
+ * no, so the original failure stands.
+ */
+async function containerLacks(
+  cs: CloudStorageModule['CloudStorage'],
+  name: string
+): Promise<boolean> {
+  try {
+    if (!(await cs.exists(REMOTE_DIR))) return true;
+    return !(await cs.readdir(REMOTE_DIR)).includes(name);
+  } catch {
+    return false;
+  }
 }
 
 export const icloudBackend: BackupCarrier = {

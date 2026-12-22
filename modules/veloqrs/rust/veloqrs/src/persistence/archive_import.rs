@@ -40,7 +40,7 @@ use super::record_backup::{
 };
 use super::seal::activity::read_activity;
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
-use super::seal::pack_restore::{PackImport, store_pack, store_ride};
+use super::seal::pack_restore::{PackImport, store_pack_until, store_ride};
 use super::seal::table_rows::{library_activity_tables, place_library_rows};
 use super::seal::wellness::{Cell, TableRows, place_wellness, resolve_restored, restore_wellness};
 use super::seal::{Kind, PlatformKey, Sealing, header};
@@ -348,12 +348,16 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
     conn: &Connection,
     archive: &mut zip::ZipArchive<R>,
     fit_only: &mut dyn FnMut(&str, &[u8]) -> FitOutcome,
+    stop: &dyn Fn() -> bool,
 ) -> Result<RideImport, String> {
     let index = read_entry(archive, "library.json", INDEX_LIMIT)?
         .ok_or("This export has no library.json")?;
     let listing: Listing = serde_json::from_slice(&index).map_err(|e| e.to_string())?;
     let mut done = RideImport::default();
     for ride in listing.rides {
+        if stop() {
+            return Err(STOPPED.to_string());
+        }
         if check_key(&ride.key).is_err() {
             done.refused += 1;
             continue;
@@ -548,6 +552,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     sealing: &Sealing,
     library_rows: &[TableRows],
+    stop: &dyn Fn() -> bool,
 ) -> Result<RideImport, String> {
     let entries = sealed_entries(archive);
     let mut expected: Vec<(String, u32)> = Vec::new();
@@ -577,7 +582,10 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
         }
         seen.push(name);
         let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
-        match store_pack(conn, &bytes, &sealing.dek) {
+        if stop() {
+            return Err(STOPPED.to_string());
+        }
+        match store_pack_until(conn, &bytes, &sealing.dek, stop) {
             Ok(pack) => done.add(pack.into()),
             Err(_) => {
                 let listed = expected
@@ -601,11 +609,31 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
 /// # Errors
 ///
 /// Fails when the archive cannot be read as the form `prepared` says it is.
+#[cfg(test)]
 pub(crate) fn import_rides(
     conn: &Connection,
     path: &Path,
     prepared: &Prepared,
     fit_only: &mut dyn FnMut(&str, &[u8]) -> FitOutcome,
+) -> Result<RideImport, String> {
+    import_rides_until(conn, path, prepared, fit_only, &|| false)
+}
+
+/// What an import that `stop` ended fails with.
+pub(crate) const STOPPED: &str = "The library changed during the import";
+
+/// [`import_rides`] that asks `stop` before each ride and each pack, and fails
+/// with [`STOPPED`] once it answers true, writing nothing more.
+///
+/// # Errors
+///
+/// As [`import_rides`], and when `stop` answers true.
+pub(crate) fn import_rides_until(
+    conn: &Connection,
+    path: &Path,
+    prepared: &Prepared,
+    fit_only: &mut dyn FnMut(&str, &[u8]) -> FitOutcome,
+    stop: &dyn Fn() -> bool,
 ) -> Result<RideImport, String> {
     let open = || -> Result<_, String> {
         let file = File::open(path).map_err(|e| e.to_string())?;
@@ -613,14 +641,14 @@ pub(crate) fn import_rides(
     };
     let stored = match prepared.form {
         ArchiveForm::Files | ArchiveForm::Record => Ok(RideImport::default()),
-        ArchiveForm::Decrypted => import_decrypted(conn, &mut open()?, fit_only),
+        ArchiveForm::Decrypted => import_decrypted(conn, &mut open()?, fit_only, stop),
         ArchiveForm::Encrypted => {
             let sealing = prepared
                 .record
                 .as_ref()
                 .and_then(|record| record.sealing.as_ref())
                 .ok_or("The sealed record holds no key for the packs")?;
-            import_encrypted(conn, &mut open()?, sealing, &prepared.library_rows)
+            import_encrypted(conn, &mut open()?, sealing, &prepared.library_rows, stop)
         }
     }?;
     // An interrupted import that stored nothing this time may have left bodies

@@ -117,7 +117,7 @@ export function veloqAppStorageStats(): VeloqAppStorageStatsModule | null {
 
 /** The `VeloqGoogleDrive` module, Android only: the app data folder's authorisation. */
 export interface VeloqGoogleDriveModule {
-  authorizeGoogleDrive(interactive: boolean): Promise<string>;
+  authorizeGoogleDrive(interactive: boolean, account: string | null): Promise<string>;
   clearGoogleDriveToken(token: string): Promise<void>;
 }
 

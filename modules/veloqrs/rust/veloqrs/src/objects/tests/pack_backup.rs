@@ -1,5 +1,5 @@
 //! Scenario: the app asks the engine for the ride packs of a sealed library,
-//! twice, with nothing changed between.
+//! twice, with nothing changed between but the first run's packs carried.
 //!
 //! Expected behaviour: the first call stages a pack for each month and the
 //! manifest and resolves with their names and lengths, the second stages the
@@ -56,6 +56,11 @@ fn a_pack_run_resolves_with_the_staged_objects_and_a_second_stages_the_manifest_
         assert_eq!(length as f64, object.bytes);
     }
 
+    for pack in &first.staged[..2] {
+        engine
+            .mark_pack_carried(pack.name.clone(), vec!["folder".to_string()], Vec::new())
+            .expect("the carried mark");
+    }
     let second = crate::runtime::block_on(engine.run_pack_backup(dir, seal)).expect("the second");
     let names: Vec<&str> = second.staged.iter().map(|o| o.name.as_str()).collect();
     assert_eq!(names, [first.staged[2].name.as_str()]);

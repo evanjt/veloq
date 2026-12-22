@@ -64,9 +64,34 @@ export function PackRestoreCard({
               {t('backup.packRefusedMonths', { months: summary.refusedMonths.join(', ') })}
             </Txt>
           ) : null}
+          {summary.missingMonths.length > 0 ? (
+            <Txt role="caption" tone="secondary">
+              {t('backup.packMissingMonths', { months: summary.missingMonths.join(', ') })}
+            </Txt>
+          ) : null}
           {summary.owedMonths.length > 0 ? (
             <Txt role="caption" tone="secondary">
               {t('backup.packOwed', { months: summary.owedMonths.join(', ') })}
+            </Txt>
+          ) : null}
+          {summary.activity === 'owed' ? (
+            <Txt testID="pack-restore-activity-owed" role="caption" tone="secondary">
+              {t('backup.activityOwed')}
+            </Txt>
+          ) : null}
+          {summary.activity === 'refused' ? (
+            <Txt testID="pack-restore-activity-refused" role="caption" tone="secondary">
+              {t('backup.activityRefused')}
+            </Txt>
+          ) : null}
+          {summary.wellness === 'owed' ? (
+            <Txt testID="pack-restore-wellness-owed" role="caption" tone="secondary">
+              {t('backup.wellnessOwed')}
+            </Txt>
+          ) : null}
+          {summary.wellness === 'refused' ? (
+            <Txt testID="pack-restore-wellness-refused" role="caption" tone="secondary">
+              {t('backup.wellnessRefused')}
             </Txt>
           ) : null}
         </View>

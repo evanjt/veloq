@@ -17,21 +17,32 @@ import type { DelegateHost } from './host';
  * Everything the map tab paints with in one round-trip: the engine total, the
  * sport types the filter chips offer, and the activities inside the window.
  *
- * `heldRouteLines` and `heldSections` are the stamps of the layers the caller
- * already holds. A layer still current under its stamp comes back without its
- * lines.
+ * `heatmapFollowsFilter` is whether the filter also narrows the heatmap and a tap
+ * under it. `heldRouteLines` and `heldSections` are the stamps of the layers the
+ * caller already holds. A layer still current under its stamp comes back without
+ * its lines.
  */
 export function getMapScreenData(
   host: DelegateHost,
   filter: FfiMapFilter,
   routeLines: boolean,
   sections: boolean,
+  heatmapFollowsFilter: boolean,
   heldRouteLines?: number,
   heldSections?: number
 ): FfiMapScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getMapScreenData', () =>
-    host.engine.maps().getScreenData(filter, routeLines, sections, heldRouteLines, heldSections)
+    host.engine
+      .maps()
+      .getScreenData(
+        filter,
+        routeLines,
+        sections,
+        heatmapFollowsFilter,
+        heldRouteLines,
+        heldSections
+      )
   );
 }
 

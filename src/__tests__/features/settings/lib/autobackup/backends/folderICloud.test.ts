@@ -19,6 +19,9 @@ const mockNative = {
   inICloud: false,
   holds: [] as string[],
   scopes: { activity: false, wellness: false },
+  shared: false,
+  sharedFiles: [] as string[],
+  readError: null as Error | null,
 };
 
 jest.mock('@/shared/debug/debug', () => {
@@ -43,7 +46,11 @@ jest.mock('@/shared/native/backupFolder', () => ({
   backupFolderTarget: () => mockNative.held,
   heldBackupFolder: () => mockNative.held,
   heldBackupFolderName: () => 'Picked',
-  isSharedBackupFolder: () => false,
+  isSharedBackupFolder: () => mockNative.shared,
+  listSharedFolder: async () => mockNative.sharedFiles.map((name) => ({ name, size: 1 })),
+  readFromSharedFolder: async () => {
+    if (mockNative.readError) throw mockNative.readError;
+  },
   isFolderUnavailableError: () => false,
   isHeldFolderInICloud: async () => mockNative.inICloud,
   isPickedFolderInICloud: async () => mockNative.inICloud,
@@ -134,5 +141,36 @@ describe('the folder carrier on Android', () => {
 
     expect(folderBackend.takes(ACTIVITY)).toBe(true);
     expect(folderBackend.scopeRefusal?.(ACTIVITY)).toBeNull();
+  });
+});
+
+describe('the folder carrier fetching a file from a shared folder', () => {
+  beforeEach(() => {
+    onPlatform('android');
+    mockNative.shared = true;
+  });
+
+  afterEach(() => {
+    mockNative.shared = false;
+    mockNative.sharedFiles = [];
+    mockNative.readError = null;
+  });
+
+  it('names a file the folder no longer lists as missing, not as the carrier stopping', async () => {
+    mockNative.sharedFiles = ['veloq-pack-key-2024-03.sealed'];
+    mockNative.readError = new Error('ENOENT');
+
+    await expect(
+      folderBackend.fetchObject('veloq-pack-key-2024-02.sealed', 'file:///stage/pack')
+    ).rejects.toMatchObject({ kind: 'path', status: 404 });
+  });
+
+  it('rethrows a read that fails for a file the folder still lists', async () => {
+    mockNative.sharedFiles = ['veloq-pack-key-2024-02.sealed'];
+    mockNative.readError = new Error('I/O error');
+
+    await expect(
+      folderBackend.fetchObject('veloq-pack-key-2024-02.sealed', 'file:///stage/pack')
+    ).rejects.toThrow('I/O error');
   });
 });

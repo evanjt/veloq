@@ -35,7 +35,12 @@ import {
   holdGoogleDriveAccount,
   loadGoogleDriveAccount,
 } from '../googleDriveAccount';
-import { BackupTransferError, classifyStatus, transportFailure } from './errors';
+import {
+  BackupTransferError,
+  classifyStatus,
+  missingObjectFailure,
+  transportFailure,
+} from './errors';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { backupsToPrune } from './retention';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
@@ -46,7 +51,6 @@ const log = debug.create('GoogleDriveBackend');
 
 const DRIVE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
-const REVOKE = 'https://oauth2.googleapis.com/revoke';
 const APP_DATA = 'appDataFolder';
 
 /** The Drive file id behind each name this process wrote or listed. */
@@ -87,10 +91,20 @@ function driveFailure(operation: string, status: number, body = ''): BackupTrans
   return new BackupTransferError(operation, kind, `${operation} failed (${status})`, status);
 }
 
+/**
+ * The held account's address, or null when the held value is the fallback
+ * label and not an address. A silent request names it, so a phone with two
+ * granted accounts never writes to the other.
+ */
+function heldAddress(): string | null {
+  const held = getGoogleDriveAccount();
+  return held !== null && held.includes('@') ? held : null;
+}
+
 /** A token for a request in a run, which never shows the consent screen. */
 async function accessToken(operation: string): Promise<string> {
   try {
-    return await authorizeGoogleDrive(false);
+    return await authorizeGoogleDrive(false, heldAddress());
   } catch (error) {
     if (googleAuthorizationCode(error) === GOOGLE_SIGN_IN_NEEDED) {
       throw new BackupTransferError(
@@ -194,13 +208,7 @@ async function fileIdOf(operation: string, name: string): Promise<string> {
   const known = fileIds.get(name);
   if (known) return known;
   const [file] = await listAppData(operation, name);
-  if (!file) {
-    throw new BackupTransferError(
-      operation,
-      'path',
-      `${operation} failed: ${name} is not in Drive`
-    );
-  }
+  if (!file) throw missingObjectFailure(operation, name);
   return file.id;
 }
 
@@ -213,7 +221,7 @@ export async function signInToGoogleDrive(): Promise<string | null> {
   if (!isGoogleDriveSupported()) throw new Error('Google Drive is not available on this device');
   let token: string;
   try {
-    token = await authorizeGoogleDrive(true);
+    token = await authorizeGoogleDrive(true, null);
   } catch (error) {
     if (googleAuthorizationCode(error) === GOOGLE_SIGN_IN_CANCELLED) return null;
     throw error;
@@ -239,32 +247,27 @@ export async function signInToGoogleDrive(): Promise<string | null> {
 }
 
 /**
- * Forget the account and give the grant back to Google, so a later sign-in
- * asks again. The backups in the folder are the athlete's and stay. The
- * account is forgotten at once; the revocation follows, and one that cannot
- * reach Google leaves a grant only Veloq can use, which the athlete can remove
- * from their Google account.
+ * Forget the account. The grant stays with Google until the athlete removes
+ * Veloq in their Google account, and the backups in the folder stay with it.
+ * The account is forgotten at once; the token Play services cached for it is
+ * dropped afterwards, and a failure there is logged and never thrown.
  */
 export function forgetGoogleDrive(): Promise<void> {
+  const address = heldAddress();
   const held = getGoogleDriveAccount() !== null;
   const cleared = clearGoogleDriveAccount().catch(() => {});
   if (!held || !isGoogleDriveSupported()) return cleared;
-  const revoked = (async () => {
-    const token = await authorizeGoogleDrive(false);
-    await fetchWithDeadline(REVOKE, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: `token=${encodeURIComponent(token)}`,
-    });
+  const dropped = (async () => {
+    const token = await authorizeGoogleDrive(false, address);
     await clearGoogleDriveToken(token);
   })().catch((error) => {
     log.warn(
-      'Could not revoke the Google Drive grant:',
+      'Could not drop the cached Google Drive token:',
       error instanceof Error ? error.message : error
     );
   });
   fileIds.clear();
-  return Promise.all([cleared, revoked]).then(() => undefined);
+  return Promise.all([cleared, dropped]).then(() => undefined);
 }
 
 /**

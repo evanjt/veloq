@@ -7,15 +7,22 @@ import { isActivityType } from '@/types';
 import type { ReviewDraft, RecordingBackup } from '../../types';
 import { replaceFile } from '@/shared/native/replaceFile';
 import { safeJsonParse } from '@/shared/validation/validation';
-import { documentFile } from './recordingFiles';
+import { ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
+import { DOCUMENTS_ROOT, documentFile } from './recordingFiles';
 
 const log = debug.create('RecordingBackup');
 
-const BACKUP_PATH = documentFile('recording_backup.json');
+/** The draft lives in a folder kept out of the device backup; a file replaced in place loses its own mark. */
+const DRAFT_FOLDER = 'recording-drafts/';
+const BACKUP_PATH = documentFile(`${DRAFT_FOLDER}recording_backup.json`);
 const BACKUP_VERSION = 3;
-const OWNERLESS_PENDING_KEY = 'ownerless_recording_backup_pending_athlete';
+/** Holds the library id the ownerless backup is being moved to, not an athlete. */
+const OWNERLESS_PENDING_KEY = 'ownerless_recording_backup_pending_library';
 const OWNERLESS_SETTLED_KEY = 'ownerless_recording_backup_settled';
+const ATHLETE_KEYED_SETTLED_KEY = 'athlete_recording_backups_settled';
 export const OWNERLESS_RECORDINGS_SETTLED_KEY = 'ownerless_recordings_settled';
+const ATHLETE_KEYED_FILE = /^recording_backup_(.+)\.json$/;
+const SET_ASIDE_SUFFIX = /\.interrupted(\.\d+)?$/;
 const pendingWrites = new Map<string, Promise<void>>();
 
 function queueBackupOperation<T>(path: string, operation: () => Promise<T>): Promise<T> {
@@ -34,8 +41,25 @@ function queueBackupOperation<T>(path: string, operation: () => Promise<T>): Pro
 
 function backupPath(athleteId: string | null | undefined): string {
   return athleteId
-    ? documentFile(`recording_backup_${encodeURIComponent(athleteId)}.json`)
+    ? documentFile(`${DRAFT_FOLDER}recording_backup_${encodeURIComponent(athleteId)}.json`)
     : BACKUP_PATH;
+}
+
+/** Where an earlier build wrote the draft: loose in Documents, which the device backup carries. */
+function legacyDraftPath(path: string): string {
+  return documentFile(path.slice(path.lastIndexOf('/') + 1));
+}
+
+/** Make the draft folder and mark it, and bring a draft an earlier build left loose into it. */
+async function prepareDraftFolder(path: string): Promise<void> {
+  await ensureExcludedFolder(DRAFT_FOLDER);
+  const legacy = legacyDraftPath(path);
+  if (!(await FileSystem.getInfoAsync(legacy)).exists) return;
+  if (!(await FileSystem.getInfoAsync(path)).exists) {
+    await FileSystem.moveAsync({ from: legacy, to: path });
+  } else {
+    await FileSystem.deleteAsync(legacy, { idempotent: true });
+  }
 }
 
 /**
@@ -306,6 +330,7 @@ export async function saveRecordingBackup(backup: RecordingBackup): Promise<bool
   const path = backupPath(backup.athleteId);
   return queueBackupOperation(path, async () => {
     try {
+      await prepareDraftFolder(path);
       await FileSystem.writeAsStringAsync(
         `${path}.tmp`,
         JSON.stringify({ ...backup, version: BACKUP_VERSION })
@@ -336,6 +361,7 @@ export async function loadRecordingBackup(
   return queueBackupOperation(path, async () => {
     await clearTemporaryBackup(path);
     try {
+      await prepareDraftFolder(path);
       await restorePreserved(path);
       const info = await FileSystem.getInfoAsync(path);
       if (!info.exists) return null;
@@ -384,32 +410,150 @@ export async function clearRecordingBackup(
 }
 
 /**
- * Builds before the athlete stamp wrote one backup with no owner. The ride is
- * the athlete's whose library it was written beside, so the first launch that
- * opens that library hands it to them, before a sign-in can wipe or rename it.
- * It settles once: a library named later is not the one the ride was recorded
- * beside. With no library to name, an unreadable file, or a newer backup of
- * the athlete's own in the way, the old file stays on disk and nobody is
- * offered it. A failed lookup, read or copy is not a settlement: the athlete
- * the library named is recorded as pending and the next launch retries for
- * that athlete, until `settleOwnerlessAdoptions` ends it. The old file is
- * deleted only once its copy reads back.
+ * Moves the crash backups an older build left beside the library this device
+ * holds to that library's own key, before a sign-in can wipe or rename
+ * anything. `libraryId` names the library, and null while it cannot be named
+ * leaves everything where it is. Two kinds are adopted:
+ *
+ * - A backup a release before the library id keyed by the athlete. Files are
+ *   found by name on disk, not from the athlete id, because a credential that
+ *   has expired has already let that id go. Runs on every launch until it
+ *   settles, whatever the ownerless adoption has done.
+ * - A backup with no owner, from a build before the athlete stamp. The ride
+ *   belongs to the library it was written beside. It settles once: a library
+ *   named later is not the one the ride was recorded beside.
+ *
+ * A failed lookup, read or copy is not a settlement, and the next launch
+ * retries. Nothing is deleted until its copy reads back.
  */
 export async function adoptOwnerlessRecordingBackup(
-  libraryAthlete: () => Promise<string | null>
+  libraryId: () => Promise<string | null>
 ): Promise<void> {
+  await adoptAthleteKeyedBackups(libraryId);
+  await adoptOwnerlessBackup(libraryId);
+}
+
+function isAthleteKeyedBackup(name: string): boolean {
+  const match = ATHLETE_KEYED_FILE.exec(name);
+  return match !== null && !SET_ASIDE_SUFFIX.test(match[1] ?? '');
+}
+
+async function adoptAthleteKeyedBackups(libraryId: () => Promise<string | null>): Promise<void> {
+  try {
+    if (await AsyncStorage.getItem(ATHLETE_KEYED_SETTLED_KEY)) return;
+  } catch {
+    return;
+  }
+  try {
+    const names = await FileSystem.readDirectoryAsync(DOCUMENTS_ROOT);
+    const athleteFiles = names.filter(isAthleteKeyedBackup);
+    if (athleteFiles.length === 0) return;
+    const owner = await libraryId();
+    if (!owner) return;
+    const target = backupPath(owner);
+    await prepareDraftFolder(target);
+    for (const name of athleteFiles) {
+      const source = documentFile(name);
+      if (source !== target) await moveAthleteKeyedBackup(source, owner);
+    }
+    await AsyncStorage.setItem(ATHLETE_KEYED_SETTLED_KEY, '1');
+  } catch (error) {
+    log.warn('Recording backups of an earlier release left where they were, retrying:', error);
+  }
+}
+
+/**
+ * Moves one athlete-keyed backup and its set-aside rides to the library's key.
+ * The set-aside rides go first in slot order and the main ride last, so the
+ * newest one takes the main path when the library holds none.
+ */
+async function moveAthleteKeyedBackup(source: string, libraryId: string): Promise<void> {
+  const target = backupPath(libraryId);
+  await queueBackupOperation(target, () =>
+    queueBackupOperation(source, async () => {
+      const rides: { path: string; main: boolean }[] = [];
+      for (let slot = 0; slot < MAX_SET_ASIDE; slot++) {
+        const aside = preservedPath(source, slot);
+        if ((await FileSystem.getInfoAsync(aside)).exists) rides.push({ path: aside, main: false });
+      }
+      if ((await FileSystem.getInfoAsync(source)).exists) {
+        rides.push({ path: source, main: true });
+      }
+      for (const ride of rides) {
+        await moveAthleteKeyedRide(ride.path, ride.main, target, libraryId);
+      }
+    })
+  );
+}
+
+async function readRideAt(path: string): Promise<RecordingBackup | null> {
+  if (!(await FileSystem.getInfoAsync(path)).exists) return null;
+  return parseBackup(safeJsonParse<unknown>(await FileSystem.readAsStringAsync(path), null));
+}
+
+async function moveAthleteKeyedRide(
+  from: string,
+  main: boolean,
+  target: string,
+  libraryId: string
+): Promise<void> {
+  const ride = await readRideAt(from);
+  if (!ride) {
+    log.warn('An unreadable recording backup of an earlier release is left where it is');
+    return;
+  }
+  const held = [
+    target,
+    ...Array.from({ length: MAX_SET_ASIDE }, (_, slot) => preservedPath(target, slot)),
+  ];
+  for (const path of held) {
+    if ((await readRideAt(path))?.startTime === ride.startTime) {
+      await FileSystem.deleteAsync(from, { idempotent: true });
+      return;
+    }
+  }
+  const dest = await freeLibrarySlot(target, main);
+  if (!dest) {
+    log.warn('Every set-aside slot of the library is taken, keeping a ride of an earlier release');
+    return;
+  }
+  const owned = { ...ride, athleteId: libraryId };
+  await FileSystem.writeAsStringAsync(
+    `${dest}.tmp`,
+    JSON.stringify({ ...owned, version: BACKUP_VERSION })
+  );
+  await replaceFile(`${dest}.tmp`, dest);
+  const copy = await readRideAt(dest);
+  if (copy?.athleteId !== libraryId || copy.startTime !== ride.startTime) {
+    throw new Error('Athlete-keyed recording backup copy did not read back');
+  }
+  await FileSystem.deleteAsync(from, { idempotent: true });
+  log.log('Moved a recording backup of an earlier release to its library');
+}
+
+async function freeLibrarySlot(target: string, main: boolean): Promise<string | null> {
+  if (main && !(await FileSystem.getInfoAsync(target)).exists) return target;
+  for (let slot = 0; slot < MAX_SET_ASIDE; slot++) {
+    const aside = preservedPath(target, slot);
+    if (!(await FileSystem.getInfoAsync(aside)).exists) return aside;
+  }
+  return null;
+}
+
+async function adoptOwnerlessBackup(libraryId: () => Promise<string | null>): Promise<void> {
   try {
     if (await AsyncStorage.getItem(OWNERLESS_SETTLED_KEY)) return;
   } catch {
     return;
   }
   try {
+    await prepareDraftFolder(BACKUP_PATH);
     if ((await FileSystem.getInfoAsync(BACKUP_PATH)).exists) {
       const pending = await AsyncStorage.getItem(OWNERLESS_PENDING_KEY);
-      const athleteId = pending ?? (await libraryAthlete());
-      if (athleteId) {
-        if (!pending) await AsyncStorage.setItem(OWNERLESS_PENDING_KEY, athleteId);
-        await moveOwnerlessBackup(athleteId);
+      const owner = pending ?? (await libraryId());
+      if (owner) {
+        if (!pending) await AsyncStorage.setItem(OWNERLESS_PENDING_KEY, owner);
+        await moveOwnerlessBackup(owner);
       }
     }
   } catch (error) {
@@ -420,7 +564,7 @@ export async function adoptOwnerlessRecordingBackup(
     await AsyncStorage.setItem(OWNERLESS_SETTLED_KEY, '1');
     await AsyncStorage.removeItem(OWNERLESS_PENDING_KEY);
   } catch {
-    // Unsettled, the next launch retries for the athlete recorded as pending
+    // Unsettled, the next launch retries for the library recorded as pending
   }
 }
 
@@ -431,13 +575,17 @@ export async function adoptOwnerlessRecordingBackup(
  * athlete left behind stays on disk under no account rather than passing to
  * the athlete the library is named for next.
  *
- * It rejects when either marker could not be written, after trying both: an
+ * It rejects when any marker could not be written, after trying all of them: an
  * unwritten marker leaves the next launch free to adopt for whichever library
  * is open then, so the caller must not wipe or rename the library on that.
  */
 export async function settleOwnerlessAdoptions(): Promise<void> {
   let failure: unknown;
-  for (const key of [OWNERLESS_SETTLED_KEY, OWNERLESS_RECORDINGS_SETTLED_KEY]) {
+  for (const key of [
+    OWNERLESS_SETTLED_KEY,
+    OWNERLESS_RECORDINGS_SETTLED_KEY,
+    ATHLETE_KEYED_SETTLED_KEY,
+  ]) {
     try {
       await AsyncStorage.setItem(key, '1');
     } catch (error) {

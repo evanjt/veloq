@@ -370,7 +370,11 @@ pub fn record_entry(
     // The column is the outcome's own token, one of a fixed set.
     let column = entry.outcome.token();
     conn.execute(
-        &format!("UPDATE import_runs SET {column} = {column} + 1, next_entry = ?2 WHERE id = ?1"),
+        &format!(
+            "UPDATE import_runs SET {column} = {column} + 1, next_entry = ?2,
+                 walk_starts = 0, attempt_entry = NULL, attempts = 0
+             WHERE id = ?1"
+        ),
         params![run_id, signed(entry.idx + 1)],
     )?;
     Ok(())
@@ -442,12 +446,83 @@ pub fn end_run(
 ) -> SqlResult<()> {
     conn.execute(
         "UPDATE import_runs
-         SET state = ?2, halt_reason = ?3, ended_at = ?4,
+         SET state = ?2, halt_reason = ?3, ended_at = ?4, walk_starts = 0,
              total_entries = CASE WHEN ?2 = 'done' THEN coalesce(total_entries, next_entry)
                                    ELSE total_entries END
          WHERE id = ?1",
         params![run_id, state.token(), halt_reason, now],
     )?;
+    Ok(())
+}
+
+/// How a walk of a run goes, read from what the walks the process ended left
+/// on the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkPlan {
+    /// Walk the run. `careful` marks each entry before it is read and writes
+    /// it as soon as it is read, so a kill names the entry that caused it.
+    /// `skip` is an entry begun twice and never finished, recorded unreadable
+    /// without being decoded.
+    Go { careful: bool, skip: Option<u64> },
+    /// Two walks ended before any entry was begun, so a third would end the
+    /// same way. The run is stopped.
+    Stop,
+}
+
+/// Note that a walk of run `run_id` begins, and say how it goes. A walk that
+/// follows one that ended with nothing written is careful; one that follows
+/// two that ended before an entry was marked stops the run.
+pub fn begin_walk(conn: &Connection, run_id: i64) -> SqlResult<WalkPlan> {
+    let (starts, marked, attempts): (i64, Option<i64>, i64) = conn.query_row(
+        "SELECT walk_starts, attempt_entry, attempts FROM import_runs WHERE id = ?1",
+        [run_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    if let Some(entry) = marked
+        && attempts >= UNFINISHED_ATTEMPTS
+    {
+        conn.execute(
+            "UPDATE import_runs SET walk_starts = walk_starts + 1 WHERE id = ?1",
+            [run_id],
+        )?;
+        return Ok(WalkPlan::Go {
+            careful: true,
+            skip: Some(u64::try_from(entry.max(0)).unwrap_or(0)),
+        });
+    }
+    if starts >= UNMARKED_STARTS && marked.is_none() {
+        conn.execute(
+            "UPDATE import_runs SET walk_starts = 0 WHERE id = ?1",
+            [run_id],
+        )?;
+        return Ok(WalkPlan::Stop);
+    }
+    conn.execute(
+        "UPDATE import_runs SET walk_starts = walk_starts + 1 WHERE id = ?1",
+        [run_id],
+    )?;
+    Ok(WalkPlan::Go {
+        careful: starts >= 1 || marked.is_some(),
+        skip: None,
+    })
+}
+
+/// Times an entry may be begun and not finished before it is left out.
+const UNFINISHED_ATTEMPTS: i64 = 2;
+
+/// Walks that may end with no entry marked before the run is stopped.
+const UNMARKED_STARTS: i64 = 2;
+
+/// Note, before its bytes are decoded, that entry `idx` of run `run_id` is
+/// about to be read. The note stays until the entry is recorded.
+pub fn mark_entry(conn: &Connection, run_id: i64, idx: u64) -> SqlResult<()> {
+    conn.prepare_cached(
+        "UPDATE import_runs
+         SET attempts = CASE WHEN attempt_entry = ?2 THEN attempts + 1 ELSE 1 END,
+             attempt_entry = ?2
+         WHERE id = ?1",
+    )?
+    .execute(params![run_id, signed(idx)])?;
     Ok(())
 }
 
@@ -769,7 +844,10 @@ pub fn record_scanned(
         rivals,
         entry.listed_name,
     ])?;
-    conn.prepare_cached("UPDATE import_runs SET next_entry = ?2 WHERE id = ?1")?
+    conn.prepare_cached(
+        "UPDATE import_runs SET next_entry = ?2, walk_starts = 0, attempt_entry = NULL, attempts = 0
+         WHERE id = ?1",
+    )?
         .execute(params![run_id, signed(entry.idx.saturating_add(1))])?;
     let Some(sha256) = &entry.sha256 else {
         return Ok(());
@@ -797,7 +875,8 @@ pub fn record_scanned(
 /// End the scan of run `run_id`: it is previewed, with `total` entries.
 pub fn end_scan(conn: &Connection, run_id: i64, total: u64, now: i64) -> SqlResult<()> {
     conn.execute(
-        "UPDATE import_runs SET state = 'previewed', scanned_at = ?2, total_entries = ?3
+        "UPDATE import_runs SET state = 'previewed', scanned_at = ?2, total_entries = ?3,
+             walk_starts = 0, attempt_entry = NULL, attempts = 0
          WHERE id = ?1",
         params![run_id, now, signed(total)],
     )?;

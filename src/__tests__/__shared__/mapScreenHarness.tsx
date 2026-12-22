@@ -39,6 +39,10 @@ export const mapScreenState = {
   mapClearance: undefined as number | undefined,
   params: {} as { activity?: string; section?: string },
   routeMatchingEnabled: true,
+  /** The heatmap switch in the Map tab's filters, and the settings and layers checks that gate it. */
+  applyFilterToHeatmap: true,
+  heatmapEnabled: true,
+  heatmapShown: true,
   /** The html of each page the map's web view was handed, and how many times one mounted. */
   pageHtml: [] as string[],
   pageMounts: 0,
@@ -68,6 +72,9 @@ export function chooseMapScreen(screen: MapScreenCase): void {
   mapScreenState.mapClearance = undefined;
   mapScreenState.params = {};
   mapScreenState.routeMatchingEnabled = true;
+  mapScreenState.applyFilterToHeatmap = true;
+  mapScreenState.heatmapEnabled = true;
+  mapScreenState.heatmapShown = true;
   mapScreenState.pageHtml.length = 0;
   mapScreenState.pageMounts = 0;
 }
@@ -78,6 +85,7 @@ export const mockUseMap = jest.fn();
 export const mockMapView = jest.fn((_props: unknown) => null);
 export const mockLogScreenRender = jest.fn((_name: string) => () => {});
 export const mockNavigateTo = jest.fn();
+export const mockSetApplyFilterToHeatmap = jest.fn();
 export const mockOpenHistoryRange = jest.fn();
 
 // The period's start is read against one clock, so a choice is compared to the instant it names.
@@ -157,7 +165,15 @@ const emptyRead = () => ({
   unmapped: { withoutGps: 0, downloading: 0 },
 });
 
-const routesHidden = (select: (s: unknown) => unknown) => select({ routesVisible: false });
+/** The heatmap preference the screen reads, from the state the tests set on `mapScreenState`. */
+const heatmapPreference = (select: (s: unknown) => unknown) =>
+  select({
+    routesVisible: false,
+    enabled: mapScreenState.heatmapEnabled,
+    heatmapVisible: mapScreenState.heatmapShown,
+    applyFilterToHeatmap: mapScreenState.applyFilterToHeatmap,
+    setApplyFilterToHeatmap: mockSetApplyFilterToHeatmap,
+  });
 
 const twoCategories = (types: string[]) =>
   new Map<string, string[]>([
@@ -270,7 +286,7 @@ function maps(): Module {
       RegionalMapView: CreditingMap,
       SyncProgressBanner: () => null,
       useEngineMapActivities: emptyRead,
-      useHeatmapPreference: routesHidden,
+      useHeatmapPreference: heatmapPreference,
     }),
     bottomPills: () => ({
       ...focus(),
@@ -285,7 +301,7 @@ function maps(): Module {
       RegionalMapView: TerrainlessMap,
       SyncProgressBanner: () => null,
       useEngineMapActivities: emptyRead,
-      useHeatmapPreference: routesHidden,
+      useHeatmapPreference: heatmapPreference,
     }),
     filterSheetReach: () => ({
       ...focus(),
@@ -306,7 +322,7 @@ function maps(): Module {
         totalCount: 2,
         unmapped: { withoutGps: 0, downloading: 0 },
       }),
-      useHeatmapPreference: routesHidden,
+      useHeatmapPreference: heatmapPreference,
     }),
     librarySummary: () => ({
       resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
@@ -332,7 +348,7 @@ function maps(): Module {
       },
       SyncProgressBanner: () => null,
       useEngineMapActivities: engineRead,
-      useHeatmapPreference: routesHidden,
+      useHeatmapPreference: heatmapPreference,
     }),
     routeMatching: () => ({
       ...focus(),
@@ -348,7 +364,7 @@ function maps(): Module {
       RegionalMapView: (props: unknown) => mockMapView(props),
       SyncProgressBanner: () => null,
       useEngineMapActivities: engineRead,
-      useHeatmapPreference: routesHidden,
+      useHeatmapPreference: heatmapPreference,
     }),
   });
 }

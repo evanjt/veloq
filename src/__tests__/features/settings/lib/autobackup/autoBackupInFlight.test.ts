@@ -27,6 +27,7 @@ import {
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import {
   getGoogleDriveAccount,
+  forgetGoogleDrive,
   googleDriveBackend,
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
@@ -626,6 +627,7 @@ function mockDriveAnswer(
   mockDrive.requests.push(`${method} ${at.pathname}`);
   if (at.host === 'oauth2.googleapis.com' && at.pathname === '/revoke') {
     mockDrive.revoked.push(String(body).replace(/^token=/, ''));
+    mockDrive.files.clear();
     return { status: 200, body: '' };
   }
   if (headers.Authorization !== `Bearer ${mockDrive.token}`) {
@@ -1458,7 +1460,10 @@ describe('googleDriveBackupCarrier', () => {
 
     it('holds the account the sign-in chose, for the row label', () => {
       expect(getGoogleDriveAccount()).toBe(ACCOUNT);
-      expect(mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive).toHaveBeenCalledWith(true);
+      expect(mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive).toHaveBeenCalledWith(
+        true,
+        null
+      );
     });
 
     it('creates one zip in the app data folder from a run, reads it back and stamps it', async () => {
@@ -1598,7 +1603,8 @@ describe('googleDriveBackupCarrier', () => {
 
       expect(result.carriers.googleDrive).toEqual({ status: 'failed', kind: 'signin' });
       expect(mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive).toHaveBeenLastCalledWith(
-        false
+        false,
+        ACCOUNT
       );
     });
 
@@ -1654,7 +1660,7 @@ describe('googleDriveBackupCarrier', () => {
       expect(getBackupFailures().googleDrive?.kind).toBe('quota');
     });
 
-    it('forgets the account and revokes the grant with the carriers, and deletes no file', async () => {
+    it('forgets the account with the carriers and leaves the grant and every backup', async () => {
       await performBackup(true);
 
       forgetBackupCarrier();
@@ -1662,12 +1668,53 @@ describe('googleDriveBackupCarrier', () => {
 
       expect(getGoogleDriveAccount()).toBeNull();
       expect(await googleDriveBackend.isAvailable()).toBe(false);
-      expect(mockDrive.revoked).toEqual(['token-1']);
+      expect(mockDrive.revoked).toEqual([]);
       expect(mockNativeGoogleDriveBackupCarrier.clearGoogleDriveToken).toHaveBeenCalledWith(
         'token-1'
       );
       expect(mockDrive.deletes).toEqual([]);
       expect(driveFiles()).toHaveLength(1);
+
+      await signInToGoogleDrive();
+      expect(await googleDriveBackend.listBackups()).toHaveLength(1);
+    });
+
+    it('signing out alone leaves the grant and the backups, and a later sign-in lists them', async () => {
+      await performBackup(true);
+
+      await forgetGoogleDrive();
+
+      expect(getGoogleDriveAccount()).toBeNull();
+      expect(mockDrive.revoked).toEqual([]);
+      await signInToGoogleDrive();
+      expect(await googleDriveBackend.listBackups()).toHaveLength(1);
+    });
+
+    it('a sign-out that cannot reach Play services still forgets the account and never throws', async () => {
+      await performBackup(true);
+      mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive.mockRejectedValueOnce(
+        new Error('offline')
+      );
+
+      await expect(forgetGoogleDrive()).resolves.toBeUndefined();
+
+      expect(getGoogleDriveAccount()).toBeNull();
+      expect(mockDrive.revoked).toEqual([]);
+    });
+
+    it('asks Play services for the held account on a silent request, and for none on a sign-in', async () => {
+      await signInToGoogleDrive();
+      expect(mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive).toHaveBeenLastCalledWith(
+        true,
+        null
+      );
+
+      await performBackup(true);
+
+      expect(mockNativeGoogleDriveBackupCarrier.authorizeGoogleDrive).toHaveBeenLastCalledWith(
+        false,
+        ACCOUNT
+      );
     });
 
     it('deletes the zips outside the retention rule after a confirmed write, and no pack', async () => {

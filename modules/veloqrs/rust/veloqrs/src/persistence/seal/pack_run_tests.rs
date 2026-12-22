@@ -3,8 +3,9 @@
 //! whose rides or bytes changed.
 //!
 //! Expected behaviour: a first run stages every month and the manifest, a run
-//! on an unchanged library stages the manifest alone, a new ride restages its
-//! month alone, a key change restages every month and names the objects it
+//! on an unchanged library whose months were carried stages the manifest alone,
+//! a month no destination took and no carrier owes is staged again, a new ride
+//! restages its month alone, a key change restages every month and names the objects it
 //! leaves behind, a month that empties is dropped from the manifest, every
 //! staged pack reads back to the bytes `packed_entries` gives, and a stopped
 //! run leaves the state as it was.
@@ -17,9 +18,10 @@ use super::super::tests::{Counter, cheap_sealing};
 use super::*;
 use crate::persistence::PersistentEngine;
 use crate::persistence::originals::keep_original;
+use crate::persistence::seal::activity::mark_activity_carried;
 use crate::persistence::seal::layout::KEY_ID_LEN;
 use crate::persistence::seal::pack::{
-    EntryKind, Month, manifest_name, pack_name, read_manifest, read_pack,
+    EntryKind, Month, activity_name, manifest_name, pack_name, read_manifest, read_pack,
 };
 use crate::persistence::seal::ride_bytes::packed_entries;
 
@@ -64,6 +66,17 @@ fn seeded() -> PersistentEngine {
 
 fn run(engine: &PersistentEngine, dir: &Path, sealing: &Sealing) -> PackRun {
     run_pack_backup(&engine.db, dir, sealing, &mut Counter(40), &never).expect("the run")
+}
+
+/// A run whose staged months every destination then took, as a carry that
+/// completes marks them.
+fn run_carried(engine: &PersistentEngine, dir: &Path, sealing: &Sealing) -> PackRun {
+    let staged = run(engine, dir, sealing);
+    engine
+        .db
+        .execute("UPDATE pack_state SET carried = 1", [])
+        .unwrap();
+    staged
 }
 
 fn names(run: &PackRun) -> Vec<&str> {
@@ -195,7 +208,7 @@ fn a_run_on_an_unchanged_library_stages_the_manifest_alone() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
 
     let second = run(&engine, dir.path(), &sealing);
 
@@ -209,7 +222,7 @@ fn a_new_ride_restages_its_month_and_the_manifest_only() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
 
     seed_ride(&engine.db, "d", NOVEMBER_LATE + 60);
     let next = run(&engine, dir.path(), &sealing);
@@ -235,7 +248,7 @@ fn a_changed_byte_of_a_ride_restages_its_month() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
 
     engine
         .db
@@ -267,7 +280,7 @@ fn months_gathered_after(change: impl FnOnce(&Connection)) -> usize {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
     change(&engine.db);
     gathered_by(|| {
         run(&engine, dir.path(), &sealing);
@@ -382,7 +395,7 @@ fn a_month_holding_a_part_owed_a_repair_is_left_as_its_pack_holds_it() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
     let before = read_state(&engine.db).unwrap();
 
     engine
@@ -465,7 +478,7 @@ fn a_month_that_empties_leaves_the_manifest_and_is_named_removed() {
     let engine = seeded();
     let dir = tempfile::tempdir().unwrap();
     let sealing = cheap_sealing(b"1234");
-    run(&engine, dir.path(), &sealing);
+    run_carried(&engine, dir.path(), &sealing);
 
     engine
         .db
@@ -596,6 +609,117 @@ fn a_carried_month_stays_carried_until_a_run_seals_it_again() {
     assert_eq!(carried_months(&engine), ["2023-12"]);
 }
 
+/// Owes `names` to `carrier`, as the carry writes it before its first upload.
+fn owe(engine: &PersistentEngine, carrier: &str, names: &[String]) {
+    let owed = serde_json::json!({ carrier: { "packs": names, "manifest": null } });
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(OWED_OBJECTS_KEY.to_string(), owed.to_string())],
+    )
+    .unwrap();
+}
+
+/// Scenario: a run stages November and December, December is carried, and the
+/// app is ended at some point of carrying November: before any destination
+/// took it or any carrier was told it owes it, after one destination took it
+/// and another missed it, or once a carrier owes it.
+///
+/// Expected behaviour: the next run stages November again, and names it, when
+/// a destination the run reached lacks it and no carrier owes it. A month every
+/// reached destination took, or one a carrier owes, is left as it was.
+#[test]
+fn a_month_no_destination_holds_and_no_carrier_owes_is_staged_again() {
+    // (took, missed, owed to the server, staged again)
+    let cases: [(&[&str], &[&str], bool, bool); 6] = [
+        (&[], &[], false, true),
+        (&["folder"], &["webdav"], false, true),
+        (&["folder"], &[], false, false),
+        (&[], &[], true, false),
+        (&["folder"], &["webdav"], true, false),
+        (&["folder", "webdav"], &[], false, false),
+    ];
+    for (took, missed, owed, staged_again) in cases {
+        let engine = seeded();
+        let dir = tempfile::tempdir().unwrap();
+        let sealing = cheap_sealing(b"1234");
+        run(&engine, dir.path(), &sealing);
+        carry_to(&engine, &sealing, "2023-12", &["folder", "webdav"]);
+        let november = pack_name(&sealing.key_id, month("2023-11"));
+        let strings = |ids: &[&str]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+        if !took.is_empty() {
+            mark_pack_carried(&engine.db, &november, &strings(took), &strings(missed)).unwrap();
+        }
+        if owed {
+            owe(&engine, "webdav", std::slice::from_ref(&november));
+        }
+
+        let next = run(&engine, dir.path(), &sealing);
+
+        let manifest = manifest_name(&sealing.key_id);
+        let expected: Vec<&str> = if staged_again {
+            vec![november.as_str(), manifest.as_str()]
+        } else {
+            vec![manifest.as_str()]
+        };
+        assert_eq!(
+            names(&next),
+            expected,
+            "took {took:?}, missed {missed:?}, owed {owed}"
+        );
+        assert_eq!((next.months, next.rides), (2, 3));
+    }
+}
+
+/// A library whose activity object holds one curve and no ride.
+fn with_activity_rows() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    engine
+        .db
+        .execute(
+            "INSERT INTO curve_bodies (kind, sport, days, gap, raw, updated_at)
+             VALUES ('power', 'Ride', 42, 0, '{}', 1700000456.75)",
+            [],
+        )
+        .unwrap();
+    engine
+}
+
+/// Scenario: a run stages the activity object and the app is ended before any
+/// destination took it, after one took it, or once a carrier owes it.
+///
+/// Expected behaviour: the next run stages the object again only when no
+/// destination took it and no carrier owes it.
+#[test]
+fn an_activity_object_no_destination_took_and_no_carrier_owes_is_staged_again() {
+    // (taken, owed, staged again)
+    for (taken, owed, staged_again) in [
+        (false, false, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let engine = with_activity_rows();
+        let dir = tempfile::tempdir().unwrap();
+        let sealing = cheap_sealing(b"1234");
+        let first = run(&engine, dir.path(), &sealing);
+        let activity = activity_name(&sealing.key_id);
+        assert!(names(&first).contains(&activity.as_str()));
+        if taken {
+            mark_activity_carried(&engine.db, &activity, &["folder".to_string()], &[]).unwrap();
+        }
+        if owed {
+            owe(&engine, "webdav", std::slice::from_ref(&activity));
+        }
+
+        let next = run(&engine, dir.path(), &sealing);
+
+        assert_eq!(
+            names(&next).contains(&activity.as_str()),
+            staged_again,
+            "taken {taken}, owed {owed}"
+        );
+    }
+}
+
 /// Scenario: a library of three rides in two months, a record stamp, two
 /// destination stamps and one month carried.
 ///
@@ -721,6 +845,60 @@ fn carry_to(engine: &PersistentEngine, sealing: &Sealing, month_text: &str, took
         &[],
     )
     .unwrap();
+}
+
+fn stamp_targets(engine: &PersistentEngine, folder_to: &str, webdav_to: &str) {
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(
+            DESTINATION_STAMPS_KEY.to_string(),
+            format!(
+                r#"{{"folder":{{"at":2,"to":"{folder_to}"}},"webdav":{{"at":3,"to":"{webdav_to}"}}}}"#
+            ),
+        )],
+    )
+    .unwrap();
+}
+
+/// Scenario: a folder and a server have taken both months. The folder is then
+/// pointed at another place, and the library has not changed.
+///
+/// Expected behaviour: the next run stages both month packs again, because the
+/// new place holds none of them. A run after the new place took them stages
+/// the manifest alone, and a destination set up for the first time, which has
+/// no carried month, restages nothing.
+#[test]
+fn a_destination_pointed_elsewhere_is_owed_every_month_again() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    run(&engine, dir.path(), &sealing);
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder", "webdav"]);
+    }
+    let manifest = manifest_name(&sealing.key_id);
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
+
+    stamp_targets(&engine, "folder-b", "https://dav.example");
+    let moved = run(&engine, dir.path(), &sealing);
+    let november = pack_name(&sealing.key_id, month("2023-11"));
+    let december = pack_name(&sealing.key_id, month("2023-12"));
+    assert_eq!(
+        names(&moved),
+        [november.as_str(), december.as_str(), manifest.as_str()]
+    );
+
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder"]);
+    }
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
 }
 
 /// Scenario: a folder and a server both take the first backup of November and

@@ -14,6 +14,7 @@ import {
   resumeOwedPackOffer,
   type PackOfferEngine,
 } from '@/features/settings/lib/backup/restorePackOffer';
+import { settings } from 'veloqrs';
 import { queryClient } from '@/shared/query/QueryProvider';
 import type { StagedFiles } from '@/features/settings/lib/backup/packRestore';
 import type { OwedPackLedger } from '@/features/settings/lib/backup/owedPackLedger';
@@ -199,7 +200,109 @@ it('owes the offer when the key prompt is dismissed beside a restored record', a
   expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: false });
 });
 
+function gatedFetch(c: ReturnType<typeof carrier>) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  c.fetchObject = async (name: string) => {
+    await gate;
+    c.fetched.push(name);
+  };
+  return release;
+}
+
 describe('acceptPackOffer', () => {
+  it('stops at the next pack and writes nothing owed once the library is wiped under the run', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    const c = carrier();
+    let install = 1;
+    (settings.engineInstall as jest.Mock).mockImplementation(() => install);
+    e.importPack = async (path) => {
+      imported.push(path);
+      install += 1;
+      owed.write(null);
+      return { stored: 1, skipped: 0, refused: 0 };
+    };
+    const summary = await acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    (settings.engineInstall as jest.Mock).mockReset();
+    expect(imported).toHaveLength(1);
+    expect(c.fetched).toEqual(['p-2024-02.sealed']);
+    expect(summary.wellness).toBe('owed');
+    expect(owed.value).toBeNull();
+  });
+
+  it('writes the consented owed offer before the first fetch returns', async () => {
+    const { e } = engine();
+    const owed = store();
+    const c = carrier();
+    const release = gatedFetch(c);
+    const run = acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+    release();
+    await run;
+    expect(owed.value).toBeNull();
+  });
+
+  it('shares one run between two callers accepting the same offer', async () => {
+    const { e, imported } = engine();
+    const owed = store();
+    const c = carrier();
+    const release = gatedFetch(c);
+    const args = {
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    };
+    const first = acceptPackOffer(args);
+    const second = acceptPackOffer(args);
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(b).toBe(a);
+    expect(c.fetched).toEqual(['p-2024-02.sealed', 'p-2024-01.sealed']);
+    expect(imported).toHaveLength(2);
+  });
+
+  it('takes back the entry its own run wrote when the run throws', async () => {
+    const { e } = engine();
+    const owed = store();
+    const failing: StagedFiles = {
+      uri: async () => {
+        throw new Error('disk full');
+      },
+      remove: async () => {},
+    };
+    await expect(
+      acceptPackOffer({
+        engine: e,
+        carrier: carrier(),
+        entryId: 'rec.sealed',
+        pending: { seal: SEAL, offer: OFFER },
+        files: failing,
+        owed,
+      })
+    ).rejects.toThrow('disk full');
+    expect(owed.value).toBeNull();
+  });
+
   it('refetches every cached read once the rides are stored', async () => {
     const { e } = engine();
     (queryClient.invalidateQueries as jest.Mock).mockClear();
@@ -273,6 +376,26 @@ describe('acceptPackOffer', () => {
     expect(summary).toMatchObject({ owedMonths: [], activity: 'owed' });
     expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
   });
+
+  it('keeps the offer owed, consented, when every pack landed and the wellness object was not fetched', async () => {
+    const { e } = engine();
+    const owed = store();
+    const c = carrier();
+    c.listObjects = async () => [{ name: 'veloq-wellness-key.sealed', sizeBytes: 1 }];
+    c.fetchObject = async (name: string) => {
+      if (name === 'veloq-wellness-key.sealed') throw new Error('offline');
+    };
+    const summary = await acceptPackOffer({
+      engine: e,
+      carrier: c,
+      entryId: 'rec.sealed',
+      pending: { seal: SEAL, offer: OFFER },
+      files,
+      owed,
+    });
+    expect(summary).toMatchObject({ owedMonths: [], wellness: 'owed' });
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
+  });
 });
 
 describe('resumeOwedPackOffer', () => {
@@ -305,6 +428,33 @@ describe('resumeOwedPackOffer', () => {
     expect(result?.kind).toBe('summary');
     expect(imported).toHaveLength(2);
     expect(owed.value).toBeNull();
+  });
+
+  it('offers the months still owed when a consented run is cut short', async () => {
+    const { e } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'rec.sealed', consented: true };
+    const c = carrier();
+    const fetch = c.fetchObject;
+    c.fetchObject = async (name: string) => {
+      if (name.startsWith('p-2024-01')) throw new Error('offline');
+      await fetch(name);
+    };
+    const result = await resumeOwedPackOffer({
+      engine: e,
+      carriers: [c],
+      files,
+      platformKey: platform,
+      owed,
+      restoreCopy: async () => '/r',
+    });
+    expect(result?.kind).toBe('offer');
+    if (result?.kind !== 'offer') return;
+    expect(result.entryId).toBe('rec.sealed');
+    expect(result.pending.offer.packs.map((p) => p.month)).toEqual(['2024-01']);
+    expect(result.pending.offer.rides).toBe(2);
+    expect(result.pending.offer.bytes).toBe(2000);
+    expect(owed.value).toEqual({ carrierId: 'webdav', entryId: 'rec.sealed', consented: true });
   });
 
   it('offers again, unconsented, once the carrier answers', async () => {

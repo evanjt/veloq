@@ -56530,6 +56530,16 @@ export type FfiQuarantineReport = {
    * brings them back.
    */
   ridesLost: number;
+  /**
+   * Export and backup choices carried over: the export home and its radius,
+   * automatic backup, the backup folder and scopes.
+   */
+  settings: number;
+  /**
+   * The old file's settings could not be read, so the export home radius
+   * and the backup switches may need setting again.
+   */
+  settingsUnread: boolean;
 };
 
 /**
@@ -56563,6 +56573,8 @@ const FfiConverterTypeFfiQuarantineReport = (() => {
         routeNames: FfiConverterUInt32.readFromCursor(c),
         ridesCarried: FfiConverterUInt32.readFromCursor(c),
         ridesLost: FfiConverterUInt32.readFromCursor(c),
+        settings: FfiConverterUInt32.readFromCursor(c),
+        settingsUnread: FfiConverterBool.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -56575,6 +56587,8 @@ const FfiConverterTypeFfiQuarantineReport = (() => {
       FfiConverterUInt32.writeIntoCursor(value.routeNames, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesCarried, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesLost, c);
+      FfiConverterUInt32.writeIntoCursor(value.settings, c);
+      FfiConverterBool.writeIntoCursor(value.settingsUnread, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -56586,7 +56600,9 @@ const FfiConverterTypeFfiQuarantineReport = (() => {
         FfiConverterUInt32.allocationSize(value.recordings) +
         FfiConverterUInt32.allocationSize(value.routeNames) +
         FfiConverterUInt32.allocationSize(value.ridesCarried) +
-        FfiConverterUInt32.allocationSize(value.ridesLost)
+        FfiConverterUInt32.allocationSize(value.ridesLost) +
+        FfiConverterUInt32.allocationSize(value.settings) +
+        FfiConverterBool.allocationSize(value.settingsUnread)
       );
     }
   }
@@ -88648,8 +88664,8 @@ export interface VeloqEngineLike {
   /**
    * Record that the destinations in `took` hold a staged object, and mark
    * it carried once no destination in `missed`, the others the run reached,
-   * lacks it: a pack's month, or the wellness object. `name` is the
-   * object's name as the run staged it.
+   * lacks it: a pack's month, the activity object or the wellness object.
+   * `name` is the object's name as the run staged it.
    */
   markPackCarried(
     name: string,
@@ -89739,8 +89755,8 @@ export class VeloqEngine
   /**
    * Record that the destinations in `took` hold a staged object, and mark
    * it carried once no destination in `missed`, the others the run reached,
-   * lacks it: a pack's month, or the wellness object. `name` is the
-   * object's name as the run staged it.
+   * lacks it: a pack's month, the activity object or the wellness object.
+   * `name` is the object's name as the run staged it.
    */
   markPackCarried(
     name: string,
@@ -96537,7 +96553,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_veloqengine_mark_pack_carried() !==
-    5185
+    57645
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_veloqengine_mark_pack_carried",

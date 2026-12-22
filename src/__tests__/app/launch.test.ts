@@ -642,6 +642,29 @@ describe('launch', () => {
         expect(marked).toContain('file:///data/documents/backups/');
       });
 
+      it('keeps every athlete data folder out of the device backup, signed in or not', async () => {
+        keychain({});
+        mockRouteDbPath = '/group/app/routes.db';
+        const { excludeFromBackup } = jest.requireMock('@/shared/native/backupExclusion');
+
+        await initialiseApp();
+
+        const marked = excludeFromBackup.mock.calls.map(([path]: [string]) => path);
+        expect(marked).toEqual(
+          expect.arrayContaining([
+            'file:///data/documents/recordings/',
+            'file:///data/documents/recording-drafts/',
+            'file:///data/documents/garmin-swap/',
+            'file:///data/documents/opened-activities/',
+            'file:///data/documents/opened-previews/',
+            'file:///data/documents/held-import/',
+            '/group/app/exports/',
+            '/group/app/imports/',
+            '/group/app/shared-into/',
+          ])
+        );
+      });
+
       it('does not mark a directory the store refused', async () => {
         keychain({ intervals_api_key: 'key', intervals_athlete_id: 'i12345' });
         const basemap = jest.requireMock('veloqrs').basemapStore();

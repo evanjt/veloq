@@ -772,6 +772,58 @@ describe('the gate Jest lane', () => {
     );
   });
 
+  /**
+   * Scenario: a landing touches engine source and app source, so the link files regenerate while
+   * the Jest lane runs, and the suites read what the regeneration writes.
+   * Expected behaviour: the Jest lane starts only after the regeneration has exited 0, and a
+   * regeneration that exits non-zero fails the gate under its own name.
+   */
+  const MIXED_PATHS = 'src/a.ts web/connect/methods.json';
+
+  function regenerateFixture(regenerate: string) {
+    const { root } = fixture();
+    write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+    write(root, 'scripts/run-guards.mjs', '');
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+    write(root, 'scripts/typecheck.sh', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
+    write(root, 'scripts/regenerate-link-files.mjs', regenerate);
+    write(
+      root,
+      'scripts/land-jest.sh',
+      '#!/bin/sh\nif [ -f regenerated ]; then echo after >> order.txt; else echo before >> order.txt; fi\n'
+    );
+    chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+    const result = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: MIXED_PATHS },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return { root, status: result.status, output: `${result.stdout}${result.stderr}` };
+  }
+
+  it('starts the Jest lane only after a slow regeneration has exited', () => {
+    const { root, status } = regenerateFixture(
+      `import { writeFileSync } from 'node:fs';
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+writeFileSync('regenerated', '');
+`
+    );
+    expect(status).toBe(0);
+    expect(readFileSync(join(root, 'order.txt'), 'utf8').trim()).toBe('after');
+  });
+
+  it('fails the gate under the regeneration name when it exits non-zero, and runs no Jest', () => {
+    const { root, status, output } = regenerateFixture('process.exit(3);\n');
+    expect(status).toBe(1);
+    expect(output).toContain('--- gate: regenerate-link-files failed');
+    expect(existsSync(join(root, 'order.txt'))).toBe(false);
+  });
+
   it('runs no Jest suite for a Rust-only landing', () => {
     const { root } = jestFixture(
       'echo ran >> jest-calls.txt',

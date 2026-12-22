@@ -132,6 +132,9 @@ interface RecordingState {
   _rejectedFixes: { latitude: number; longitude: number; elapsedSec: number }[];
   // Internal: track pause start for duration accumulation
   _pauseStart: number | null;
+  // Internal: the next fix starts a new stretch after a pause by hand, so it
+  // measures nothing from the fix before the pause
+  _anchorNextFix: boolean;
   // Actions
   startRecording: (type: ActivityType, mode: RecordingMode, pairedEventId?: number) => void;
   /**
@@ -145,8 +148,13 @@ interface RecordingState {
   advanceWorkout: () => void;
   /** `at` is when the pause began, for a pause decided from fixes taken earlier. */
   pauseRecording: (at?: number) => void;
-  /** `at` is when the ride moved again, for a resume decided from fixes taken earlier. */
-  resumeRecording: (at?: number) => void;
+  /**
+   * `at` is when the ride moved again, for a resume decided from fixes taken earlier.
+   * A resume anchors the next fix: the ground covered while paused adds no distance.
+   * An automatic resume passes `continuous`, since the short distance covered before
+   * it latches is ridden.
+   */
+  resumeRecording: (at?: number, options?: { continuous?: boolean }) => void;
   stopRecording: () => void;
   /**
    * Take a stopped, unsaved ride back to a paused recording. The time since the
@@ -223,6 +231,7 @@ function idleState() {
     _lastRawFix: null,
     _rejectedFixes: [],
     _pauseStart: null,
+    _anchorNextFix: false,
   };
 }
 
@@ -273,7 +282,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     set({ status: 'paused', _pauseStart: clampStamp(at, floor) });
   },
 
-  resumeRecording: (at) => {
+  resumeRecording: (at, options) => {
     const state = get();
     const { status, _pauseStart } = state;
     if (status !== 'paused') return;
@@ -282,6 +291,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       status: 'recording',
       ...withPauseClosed(state, _pauseStart, now),
       _pauseStart: null,
+      _anchorNextFix: !options?.continuous,
     });
   },
 
@@ -333,7 +343,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
   },
 
   addGpsPoint: (point) => {
-    const { status, startTime, streams, activityType } = get();
+    const { status, startTime, streams, activityType, _anchorNextFix } = get();
     if (status !== 'recording' || !startTime) return;
 
     // A fix timestamped before the ride began is a cached position from earlier
@@ -352,7 +362,9 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     // sentinel so this fix lands at its own index in the time-aligned streams.
     while (streams.latlng.length < streams.time.length) streams.latlng.push([0, 0]);
     const prevIndex = lastPositionedIndex(streams.latlng);
-    const prevLatlng = prevIndex >= 0 ? streams.latlng[prevIndex] : undefined;
+    // The first fix after a pause by hand starts a new stretch: the ground
+    // covered while paused is not ridden, and its implied speed is not a speed.
+    const prevLatlng = prevIndex >= 0 && !_anchorNextFix ? streams.latlng[prevIndex] : undefined;
     const prevDist = streams.distance[streams.distance.length - 1] ?? 0;
 
     let dist = prevDist;
@@ -410,6 +422,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     set({
       streams: { ...streams },
       _rejectedFixes: [],
+      _anchorNextFix: false,
       totals: accumulate(totals, altitude, heartrate),
       // Each fix moves the plan on at its own time, so a distance step ends on
       // the fix that covered it, in the foreground or in a background batch.

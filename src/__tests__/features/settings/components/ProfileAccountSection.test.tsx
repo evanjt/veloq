@@ -1,6 +1,7 @@
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
+import { DemoLeaveSection } from '@/features/settings/components/DemoLeaveSection';
 import { LibraryActionsSection } from '@/features/settings/components/LibraryActionsSection';
 import * as haptics from '@/shared/ui/haptics';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
@@ -216,6 +217,26 @@ describe('ProfileAccountSection', () => {
       await waitFor(() => expect(clearCredentials).toHaveBeenCalled());
       expect(alert).toHaveBeenCalledTimes(1);
       expect(mockRecordings.get('r1')?.uploadStatus).toBe('pending');
+    } finally {
+      alert.mockRestore();
+    }
+  });
+
+  it('wipes the demo library when leaving demo is confirmed', async () => {
+    const clearCredentials = jest.fn(async () => {});
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true, clearCredentials });
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await render(<DemoLeaveSection />);
+      await fireEvent.press(screen.getByTestId('settings-logout-button'));
+      const buttons = alert.mock.calls[0][2];
+      await act(async () => {
+        buttons?.find((b) => b.style === 'destructive')?.onPress?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(clearCredentials).toHaveBeenCalled());
+      expect(clearAccountData).toHaveBeenCalledTimes(1);
+      expect(clearAuthOnly).not.toHaveBeenCalled();
     } finally {
       alert.mockRestore();
     }

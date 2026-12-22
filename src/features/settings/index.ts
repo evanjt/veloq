@@ -58,6 +58,7 @@ export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { GarminAccountOnly } from './components/GarminAccountOnly';
 export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
+export { developerLinksOpen } from './lib/developerLinks';
 export type { SectionRowStyle } from './lib/sectionRowStyles';
 export { useExperimental, useGarminAccountShown } from './lib/experimental';
 export {

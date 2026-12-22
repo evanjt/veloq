@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import { nativeColours } from '@/theme';
 import { debug } from '@/shared/debug/debug';
 import { linkWakeOf, pushDataAthleteId, tapTargetFromPushData } from '@/features/insights/light';
-import { isForSignedInAthlete, routeFromData } from '@/shared/app/entryRoutes';
+import { isForSignedInAthlete, pushTapRoute, routeFromData } from '@/shared/app/entryRoutes';
 import { ensureCredentialsHydrated, getStoredCredentials } from '@/shared/app/AuthStore';
 import { isRestAlertData, REST_ALERT_ID } from '@/shared/app/restAlert';
 import {
@@ -312,6 +312,14 @@ export function routeFromNotificationData(data: unknown): void {
   }
   const target = tapTargetFromPushData(data);
   if (!target) return;
+  if (target.mode === 'navigate') {
+    const allowed = pushTapRoute(target.path);
+    if (!allowed) {
+      log.log('Tap names a route the app does not publish for a push, opening the app where it is');
+      return;
+    }
+    target.path = allowed;
+  }
   const signedIn = getStoredCredentials().athleteId;
   if (!isForSignedInAthlete(pushDataAthleteId(data), signedIn)) {
     log.log('Tap is not for the athlete signed in, opening the app where it is');

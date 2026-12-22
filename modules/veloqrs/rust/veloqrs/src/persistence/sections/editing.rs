@@ -8,6 +8,7 @@
 mod enabled;
 use crate::persistence::PersistentEngine;
 use crate::persistence::sections::geometry;
+use crate::persistence::sections::mutations::UserDecisions;
 use rusqlite::{OptionalExtension, params};
 use std::collections::HashSet;
 use tracematch::GpsPoint;
@@ -827,6 +828,9 @@ impl PersistentEngine {
         .map_err(|e| format!("Failed to revert section: {e}"))?;
 
         let departed = self.rebuild_section_junctions(section_id, &polyline)?;
+        if !live {
+            self.reapply_exclusions(section_id, &self.retired_exclusions(section_id))?;
+        }
 
         let pinned = self
             .pin_section_geometry(section_id, version)
@@ -1053,8 +1057,10 @@ impl PersistentEngine {
     /// The one place a restorable section leaves the catalogue for the ledger:
     /// its row, junction rows, forced matches and pin go, the sections it hid
     /// show again, and its departure is recorded. Its archived states stay,
-    /// and a row that had none gets one first, so the retired list can always
-    /// roll it back. With `into` and the `superseded` kind the pair is written
+    /// and its current state is archived first unless the newest archived row
+    /// already holds the same line, name and sport, so the retired list rolls
+    /// back to the state it left in. The excluded rides go into the departure
+    /// snapshot for the restore to replay. With `into` and the `superseded` kind the pair is written
     /// on both ids, so the retired list shows the link.
     ///
     /// Runs inside the caller's write transaction and returns the ids it freed;
@@ -1067,13 +1073,7 @@ impl PersistentEngine {
         kind: &str,
         into: Option<&str>,
     ) -> Result<Vec<String>, String> {
-        if crate::persistence::sections::history::pooled::restorable_version_of(
-            &self.db, section_id,
-        )
-        .is_none()
-        {
-            self.archive_live_section(section_id)?;
-        }
+        self.archive_live_section(section_id)?;
         let mut snapshot = serde_json::Map::new();
         crate::persistence::sections::history::pooled::retirement_snapshot_on(
             &self.db,
@@ -1083,6 +1083,13 @@ impl PersistentEngine {
         let forced = self.forced_activity_ids(section_id);
         if !forced.is_empty() {
             snapshot.insert("forced_activity_ids".into(), serde_json::json!(forced));
+        }
+        let decisions = self.capture_exclusions(section_id);
+        if !decisions.full.is_empty() || !decisions.partial.is_empty() {
+            snapshot.insert(
+                "excluded".into(),
+                serde_json::json!({ "full": decisions.full, "partial": decisions.partial }),
+            );
         }
         let freed: Vec<String> = self
             .db
@@ -1145,7 +1152,9 @@ impl PersistentEngine {
     }
 
     /// Keep a live section's current state as an `archived` ledger row, the
-    /// shape a restore reads, so a row retired without one can come back.
+    /// shape a restore reads, so a retired row comes back as it left. Nothing
+    /// is written when the newest archived row already holds the same line,
+    /// name and sport.
     fn archive_live_section(&mut self, section_id: &str) -> Result<(), String> {
         type Row = (
             Option<String>,
@@ -1192,6 +1201,9 @@ impl PersistentEngine {
             )
             .map_err(|e| format!("Failed to read section {section_id}: {e}"))?;
         let line = self.stored_section_polyline(section_id)?;
+        if self.newest_archived_state_matches(section_id, &line, name.as_deref(), &sport) {
+            return Ok(());
+        }
         let reference =
             super::geometry::reference(rep_activity.as_deref(), rep_start, rep_end, rep_reversed);
         let version =
@@ -1215,6 +1227,43 @@ impl PersistentEngine {
         )
         .map_err(|e| format!("Failed to keep the section's state: {e}"))?;
         Ok(())
+    }
+
+    /// Whether the archived state a restore would read holds `line`, `name`
+    /// and `sport`.
+    fn newest_archived_state_matches(
+        &self,
+        section_id: &str,
+        line: &[GpsPoint],
+        name: Option<&str>,
+        sport: &str,
+    ) -> bool {
+        let Some(version) = crate::persistence::sections::history::pooled::restorable_version_of(
+            &self.db, section_id,
+        ) else {
+            return false;
+        };
+        let details: Option<String> = self
+            .db
+            .query_row(
+                "SELECT details FROM section_history
+                 WHERE section_id = ? AND kind = ? AND geometry_version = ?
+                 ORDER BY id DESC LIMIT 1",
+                params![section_id, super::KIND_ARCHIVED, version.0],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let details: serde_json::Value = details
+            .as_deref()
+            .and_then(|d| serde_json::from_str(d).ok())
+            .unwrap_or(serde_json::Value::Null);
+        details.get("sport_type").and_then(|v| v.as_str()) == Some(sport)
+            && details.get("name").and_then(|v| v.as_str()) == name
+            && self
+                .section_geometry_version(section_id, version.0)
+                .is_some_and(|(stored, _)| stored == line)
     }
 
     /// The in-memory half of [`Self::retire_section_to_ledger`], after its
@@ -1317,6 +1366,31 @@ impl PersistentEngine {
             )
             .map_err(|e| format!("Failed to recreate section: {e}"))?;
         self.restore_forced_matches(section_id)
+    }
+
+    /// The exclusions the section's newest departure snapshot records, which
+    /// the retirement took out with the junction rows.
+    fn retired_exclusions(&self, section_id: &str) -> UserDecisions {
+        let Ok(mut stmt) = self.db.prepare(
+            "SELECT details FROM section_history
+             WHERE section_id = ? AND details IS NOT NULL ORDER BY id DESC",
+        ) else {
+            return UserDecisions::default();
+        };
+        let Ok(rows) = stmt.query_map(params![section_id], |row| row.get::<_, String>(0)) else {
+            return UserDecisions::default();
+        };
+        rows.flatten()
+            .find_map(|details| {
+                let value: serde_json::Value = serde_json::from_str(&details).ok()?;
+                let held = value.get("excluded")?;
+                Some(UserDecisions {
+                    full: serde_json::from_value(held.get("full")?.clone()).ok()?,
+                    partial: serde_json::from_value(held.get("partial")?.clone()).ok()?,
+                    forced: Vec::new(),
+                })
+            })
+            .unwrap_or_default()
     }
 
     /// Record again the rides the athlete attached by hand before the section

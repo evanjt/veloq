@@ -18,6 +18,21 @@ object GoogleDriveAuthorization {
   /** Anything else: no network, Play services out of date, or a build Google does not know. */
   const val AUTHORIZATION_FAILED = "ERR_GOOGLE_AUTHORIZATION_FAILED"
 
+  /** What a request asks Play services for beyond the scope. */
+  data class RequestShape(val selectAccount: Boolean, val account: String?)
+
+  /**
+   * An interactive request always shows the account picker and names no account. A silent
+   * one shows nothing and names the held account when it is an address, so a phone with two
+   * granted accounts cannot write to the other.
+   */
+  fun requestShape(interactive: Boolean, heldAccount: String?): RequestShape =
+    if (interactive) {
+      RequestShape(selectAccount = true, account = null)
+    } else {
+      RequestShape(selectAccount = false, account = heldAccount?.takeIf { it.contains('@') })
+    }
+
   private const val STATUS_SIGN_IN_REQUIRED = 4
   private const val STATUS_CANCELED = 16
 

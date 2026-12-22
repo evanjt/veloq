@@ -1050,6 +1050,7 @@ interface NativeModuleInterface {
     filter: Uint8Array,
     routeLines: number,
     sections: number,
+    heatmapFollowsFilter: number,
     heldRouteLines: Uint8Array,
     heldSections: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,

@@ -298,6 +298,36 @@ describe('syncNotification', () => {
       expect(router.navigate).toHaveBeenCalledWith('/fitness');
     });
 
+    const tapWithRoute = async (data: Record<string, unknown>) => {
+      setupNotificationResponseHandler();
+      addListenerMock.mock.calls[0][0]({
+        notification: {
+          request: { identifier: `tap-${JSON.stringify(data)}`, content: { data } },
+        },
+      });
+      await settle();
+    };
+
+    it('opens nothing for a route the app does not write into its notifications', async () => {
+      await tapWithRoute({ route: '/debug', athleteId: 'i1' });
+      await tapWithRoute({ route: '/dev-gallery', athleteId: 'i1' });
+      await tapWithRoute({ route: '/login', athleteId: 'i1' });
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+    });
+
+    it('opens a listed route with its query dropped', async () => {
+      await tapWithRoute({ route: '/linked-devices?code=x', athleteId: 'i1' });
+      expect(router.navigate).toHaveBeenCalledWith('/linked-devices');
+    });
+
+    it('encodes the activity and section ids written into the path', async () => {
+      await tapWithRoute({ activityId: '../x', athleteId: 'i1' });
+      expect(router.push).toHaveBeenCalledWith('/activity/..%2Fx');
+      await tapWithRoute({ sectionId: 'a/b?c', athleteId: 'i1' });
+      expect(router.push).toHaveBeenCalledWith('/section/a%2Fb%3Fc');
+    });
+
     it('gracefully handles missing data in notification response', async () => {
       setupNotificationResponseHandler();
 

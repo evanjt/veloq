@@ -251,6 +251,18 @@ describe('wipeInventory', () => {
       );
     });
 
+    it('deletes for good the edits to activities, thresholds, equipment, saved pages and heatmap choices', () => {
+      expect(wipeLines('deleted')).toEqual(
+        expect.arrayContaining([
+          'activityEdits',
+          'thresholds',
+          'strengthEquipment',
+          'savedViews',
+          'heatmapHidden',
+        ])
+      );
+    });
+
     it('brings back only what intervals.icu holds', () => {
       expect(wipeLines('returns')).toEqual(['wellness', 'detectedSections']);
     });
@@ -314,10 +326,21 @@ describe('wipeInventory', () => {
 
       expect(deleted).toMatch(/[Bb]ackups stored on this phone/);
       expect(deleted).toMatch(/WebDAV login/);
-      expect(deleted).toMatch(/[Nn]ames you gave sections and routes/);
+      expect(deleted).toMatch(/[Nn]ames and numbers you gave sections and routes/);
       expect(deleted).toMatch(/trimmed/);
       expect(deleted).toMatch(/pinned/);
+      expect(deleted).toMatch(/matched by hand/);
       expect(deleted).toMatch(/[Pp]aired sensors/);
+    });
+
+    it('lists the edits to activities, thresholds, equipment, saved pages and heatmap choices as deleted for good', () => {
+      const deleted = listUnder(message, t('alerts.wipeList.deleted')).join('\n');
+
+      expect(deleted).toMatch(/[Cc]hanges you made to activities/);
+      expect(deleted).toMatch(/[Tt]hresholds, training zones/);
+      expect(deleted).toMatch(/[Ss]trength equipment/);
+      expect(deleted).toMatch(/[Ss]aved pages/);
+      expect(deleted).toMatch(/[Hh]idden from the heatmap/);
     });
 
     it('lists strength sessions and saved workouts, the Garmin key and linked browsers as deleted for good', () => {

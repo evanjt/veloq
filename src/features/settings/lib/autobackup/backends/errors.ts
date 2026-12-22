@@ -147,3 +147,22 @@ export function transportFailure(operation: string, cause: unknown): BackupTrans
 export function addressFailure(operation: string, problem: string): BackupTransferError {
   return new BackupTransferError(operation, 'address', `${operation} refused: address ${problem}`);
 }
+
+/**
+ * The carrier answered and does not hold the object: a `path` failure with status 404. WebDAV,
+ * Google Drive and the folder carrier report it this way, so a caller can tell it from a carrier
+ * that stopped answering.
+ */
+export function missingObjectFailure(operation: string, name: string): BackupTransferError {
+  return new BackupTransferError(
+    operation,
+    'path',
+    `${operation} failed: ${name} is not in the backup location`,
+    404
+  );
+}
+
+/** True when the carrier answered and holds no object of that name. */
+export function isMissingObject(error: unknown): boolean {
+  return isBackupTransferError(error) && error.kind === 'path' && error.status === 404;
+}

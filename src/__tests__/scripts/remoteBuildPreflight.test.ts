@@ -145,6 +145,8 @@ beforeEach(() => {
     'git',
     `echo "git $*" >> "${dir}/calls.log"
 case "$*" in
+  *"rev-parse FETCH_HEAD"*) echo "\${REMOTE_HEAD:-${COMMIT}}" ;;
+  *merge-base*) exit "\${NOT_DESCENDANT:-0}" ;;
   *rev-parse*) echo ${COMMIT} ;;
   *ls-tree*) printf '160000 commit ${PIN}\\tmodules/veloqrs/rust/tracematch\\n' ;;
 esac
@@ -177,6 +179,47 @@ describe('remote-lanes.sh', () => {
     expect(r.stdout).not.toContain('local gate');
   });
 
+  describe('commits the gate makes on the host', () => {
+    const GATE_COMMIT = '3333333333333333333333333333333333333333';
+    const passingGate = () => stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 0`);
+
+    it('fast-forwards the local worktree to a commit the gate added', () => {
+      passingGate();
+      const r = run({ VELOQ_LANES_HOST: 'build-host', REMOTE_HEAD: GATE_COMMIT });
+      expect(r.status).toBe(0);
+      expect(r.calls).toContain(`git merge -q --ff-only ${GATE_COMMIT}`);
+    });
+
+    it('leaves the worktree at the candidate when the host HEAD did not move', () => {
+      passingGate();
+      const r = run({ VELOQ_LANES_HOST: 'build-host' });
+      expect(r.status).toBe(0);
+      expect(r.calls.some((c) => c.startsWith('git merge -q'))).toBe(false);
+    });
+
+    it('fails when the host HEAD does not descend from the candidate', () => {
+      passingGate();
+      const r = run({
+        VELOQ_LANES_HOST: 'build-host',
+        REMOTE_HEAD: GATE_COMMIT,
+        NOT_DESCENDANT: '1',
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/does not descend/);
+      expect(r.calls.some((c) => c.startsWith('git merge -q'))).toBe(false);
+    });
+
+    it('brings nothing back when the gate fails', () => {
+      stub(
+        'ssh',
+        `echo "ssh $*" >> "${dir}/calls.log"\ncase "$*" in *land-gate*) exit 5 ;; esac\nexit 0`
+      );
+      const r = run({ VELOQ_LANES_HOST: 'build-host', REMOTE_HEAD: GATE_COMMIT });
+      expect(r.status).toBe(5);
+      expect(r.calls.some((c) => c.startsWith('git fetch'))).toBe(false);
+    });
+  });
+
   it('runs the gate locally and says so when the host cannot be reached', () => {
     stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 255`);
     const r = run({ VELOQ_LANES_HOST: 'build-host' }, ['--canary']);
@@ -191,5 +234,57 @@ describe('remote-lanes.sh', () => {
     expect(r.stdout).toContain('local gate');
     expect(r.calls.filter((c) => c.startsWith('ssh'))).toEqual([]);
     expect(r.status).toBe(7);
+  });
+
+  describe('the oauth-proxy install on the host', () => {
+    let lanes: string;
+    let lock: string;
+    let proxyModules: string;
+
+    // The remote command runs in a local shell, so the install it makes is observed directly.
+    function runOnHost() {
+      stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nfor last; do :; done\nsh -c "$last"`);
+      return run({ VELOQ_LANES_HOST: 'build-host', VELOQ_LANES_DIR: lanes });
+    }
+
+    beforeEach(() => {
+      lanes = path.join(dir, 'lanes');
+      proxyModules = path.join(lanes, 'oauth-proxy', 'node_modules');
+      lock = path.join(lanes, 'oauth-proxy', 'package-lock.json');
+      fs.mkdirSync(path.join(lanes, 'node_modules'), { recursive: true });
+      fs.mkdirSync(path.join(lanes, 'scripts'));
+      fs.writeFileSync(path.join(lanes, 'scripts', 'land-gate.sh'), '#!/bin/sh\nexit 0\n', {
+        mode: 0o755,
+      });
+      fs.mkdirSync(path.join(lanes, 'oauth-proxy'));
+      fs.writeFileSync(lock, '{"lockfileVersion":3,"packages":{}}\n');
+      stub(
+        'npm',
+        `echo "npm $* in $(basename "$(pwd)")" >> "${dir}/calls.log"\nmkdir -p node_modules`
+      );
+    });
+
+    it('installs the proxy packages when its node_modules is absent', () => {
+      const r = runOnHost();
+      expect(r.status).toBe(0);
+      expect(r.calls).toContain('npm ci --no-audit --no-fund in oauth-proxy');
+      expect(fs.existsSync(path.join(proxyModules, '.veloq-lock'))).toBe(true);
+    });
+
+    it('skips the install when its node_modules was made from the current lockfile', () => {
+      fs.mkdirSync(proxyModules, { recursive: true });
+      fs.copyFileSync(lock, path.join(proxyModules, '.veloq-lock'));
+      const r = runOnHost();
+      expect(r.status).toBe(0);
+      expect(r.calls.some((c) => c.startsWith('npm'))).toBe(false);
+    });
+
+    it('installs again when the lockfile changed since its node_modules was made', () => {
+      fs.mkdirSync(proxyModules, { recursive: true });
+      fs.writeFileSync(path.join(proxyModules, '.veloq-lock'), '{"packages":{}}\n');
+      const r = runOnHost();
+      expect(r.status).toBe(0);
+      expect(r.calls).toContain('npm ci --no-audit --no-fund in oauth-proxy');
+    });
   });
 });

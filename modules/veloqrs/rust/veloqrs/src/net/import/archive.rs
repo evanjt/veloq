@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use super::{Batch, Progress, read_file};
-use crate::persistence::archive_import::{FitOutcome, Prepared, RideImport, import_rides};
+use crate::persistence::archive_import::{FitOutcome, Prepared, RideImport, import_rides_until};
 use crate::persistence::import_runs::Outcome;
 
 /// Store the rides of the archive at `path` into the library open at
@@ -27,30 +27,37 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
     let mut progress = Progress::default();
     let mut batch = Batch::default();
     let mut closed = false;
-    let done = import_rides(&conn, path, prepared, &mut |name, bytes| {
-        // A library export is restored rather than walked as a run, so the
-        // entry's record has nowhere to go.
-        let (record, decoded, held) = read_file(
-            0,
-            name.to_string(),
-            bytes.to_vec(),
-            None,
-            &mut progress,
-            &batch.index,
-        );
-        let outcome = match &decoded {
-            Some(decoded) if decoded.prepared.is_ok() => FitOutcome::Stored,
-            Some(_) => FitOutcome::Refused,
-            None if record.outcome == Outcome::Held => FitOutcome::Skipped,
-            None => FitOutcome::Refused,
-        };
-        batch.push(record, decoded, held);
-        if batch.is_full() && batch.finish(install, None, &mut progress).is_err() {
-            closed = true;
-            return FitOutcome::Refused;
-        }
-        outcome
-    })?;
+    let stop = || crate::persistence::engine_install() != install;
+    let done = import_rides_until(
+        &conn,
+        path,
+        prepared,
+        &mut |name, bytes| {
+            // A library export is restored rather than walked as a run, so the
+            // entry's record has nowhere to go.
+            let (record, decoded, held) = read_file(
+                0,
+                name.to_string(),
+                bytes.to_vec(),
+                None,
+                &mut progress,
+                &batch.index,
+            );
+            let outcome = match &decoded {
+                Some(decoded) if decoded.prepared.is_ok() => FitOutcome::Stored,
+                Some(_) => FitOutcome::Refused,
+                None if record.outcome == Outcome::Held => FitOutcome::Skipped,
+                None => FitOutcome::Refused,
+            };
+            batch.push(record, decoded, held);
+            if batch.is_full() && batch.finish(install, None, &mut progress).is_err() {
+                closed = true;
+                return FitOutcome::Refused;
+            }
+            outcome
+        },
+        &stop,
+    )?;
     closed |= batch.finish(install, None, &mut progress).is_err();
     batch.condition(install);
     if closed {

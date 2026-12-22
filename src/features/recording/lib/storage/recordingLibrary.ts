@@ -2,6 +2,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { debug } from '@/shared/debug/debug';
 import { getEngine } from '@/shared/native/engine';
 import { present } from 'veloqrs/src/delegates/optional';
@@ -115,6 +116,10 @@ async function ensureRecordingsDir(): Promise<void> {
   if (!dirInfo.exists) {
     await FileSystem.makeDirectoryAsync(RECORDINGS_DIR, { intermediates: true });
     log.log('Created recordings directory');
+  }
+  // Every time: the folder may be one an earlier build made unmarked.
+  if (excludeFromBackup(RECORDINGS_DIR) === false) {
+    log.warn('Recordings directory is not excluded from the device backup');
   }
 }
 

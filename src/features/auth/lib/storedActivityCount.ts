@@ -12,9 +12,19 @@
  * mirror the restore left behind.
  */
 
-import { getEngine, isEngineReady } from '@/shared/native/engine';
+import * as FileSystem from 'expo-file-system/legacy';
+
+import { getEngine, getRouteDbPath, isEngineReady } from '@/shared/native/engine';
 import { readLibraryCount } from '@/shared/native/libraryCount';
-import { readStoredActivityCountMirror } from '@/shared/storage';
+import { openLibraryAsync } from '@/shared/storage/routeDbLocation';
+import {
+  forgetLegacyAthleteIdMirror,
+  readDemoLibraryMirror,
+  readLegacyAthleteIdMirror,
+  readLibraryIdMirror,
+  readStoredActivityCountMirror,
+  rememberStoredActivityCount,
+} from '@/shared/storage';
 import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
 import {
   accountChangeAction,
@@ -33,14 +43,50 @@ export async function resolveStoredActivityCount(): Promise<number> {
 }
 
 /**
+ * Learns what an older release's library is when the engine is closed and no
+ * mirror names it. Releases before the current mirrors wrote none, or wrote
+ * the athlete id under another key, and the engine opens only when signed in,
+ * so the login screen would read the library as empty. The library is opened
+ * off the JavaScript thread, which also runs its upgrade, and the mirrors are
+ * written from it. Returns true when a database file is on disk and could not
+ * be opened, so what it holds is unknown.
+ */
+async function learnClosedLibrary(): Promise<boolean> {
+  if (isEngineReady() || (await readLibraryIdMirror())) return false;
+  const engine = getEngine();
+  if (!engine) return false;
+  const dbPath = getRouteDbPath();
+  if (!dbPath) return false;
+  try {
+    const info = await FileSystem.getInfoAsync(`file://${dbPath}`);
+    if (!info.exists) return false;
+    if (!(await openLibraryAsync(engine, dbPath))) return true;
+  } catch {
+    return true;
+  }
+  await getLibraryId();
+  await isDemoLibrary();
+  await rememberStoredActivityCount(await resolveStoredActivityCount());
+  await forgetLegacyAthleteIdMirror();
+  return false;
+}
+
+/**
  * What the device can say about its library, read the same way whether the
  * engine is open or not: the demo marker, the library's own id and its count.
+ * A library that cannot be read reads as the older id mirror says, and as full.
  */
 export async function readLibraryOnDevice(): Promise<LibraryOnDevice> {
+  const unreadable = await learnClosedLibrary();
+  const legacyId = unreadable ? await readLegacyAthleteIdMirror() : null;
+  const legacyDemo = legacyId === DEMO_ATHLETE_ID;
+  const libraryId = await getLibraryId();
   return {
-    demo: await isDemoLibrary(),
-    libraryId: await getLibraryId(),
+    demo:
+      (await isDemoLibrary()) || (unreadable && (legacyDemo || (await readDemoLibraryMirror()))),
+    libraryId: libraryId ?? (legacyId && !legacyDemo ? legacyId : null),
     storedActivityCount: await resolveStoredActivityCount(),
+    unreadable,
   };
 }
 

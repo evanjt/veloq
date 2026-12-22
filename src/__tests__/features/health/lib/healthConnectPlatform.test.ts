@@ -73,9 +73,11 @@ function fakeApi(overrides: Partial<HealthConnectApi> = {}) {
   };
   const api: HealthConnectApi = {
     ExerciseType: { BIKING: 8, RUNNING: 56 },
-    getGrantedPermissions: jest.fn(async () => [
-      { accessType: 'read', recordType: 'ExerciseSession' },
-    ]),
+    getGrantedPermissions: jest.fn(async () =>
+      ['ExerciseSession', 'HeartRate', 'Power', 'Speed', 'CyclingPedalingCadence', 'Distance'].map(
+        (recordType) => ({ accessType: 'read', recordType })
+      )
+    ),
     requestPermission: jest.fn(async (wanted) => wanted),
     requestExerciseRoute: jest.fn(async () => sessionRecord().exerciseRoute.route),
     readRecord: jest.fn(async () => sessionRecord()),
@@ -209,18 +211,42 @@ describe('readSessions', () => {
     });
   });
 
-  it('keeps a session whose series read is refused', async () => {
-    const { api } = fakeApi();
-    const read = api.readRecords as jest.Mock;
-    const base = read.getMockImplementation() as (type: string) => Promise<unknown>;
-    read.mockImplementation(async (type: string) => {
-      if (type === 'Power') throw new Error('permission denied');
-      return base(type);
+  it('keeps a session whose series the athlete has not granted, and reads no such series', async () => {
+    const { api } = fakeApi({
+      getGrantedPermissions: jest.fn(async () => [
+        { accessType: 'read', recordType: 'ExerciseSession' },
+        { accessType: 'read', recordType: 'HeartRate' },
+      ]),
     });
     const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
       .sessions;
     expect(s?.power).toEqual([]);
     expect(s?.heartRate).toHaveLength(1);
+    expect(api.readRecords).not.toHaveBeenCalledWith('Power', expect.anything());
+  });
+
+  it.each(['service connection dropped', 'rate limit exceeded'])(
+    'rejects the read when a granted series fails with "%s", so no session is stored short of it',
+    async (message) => {
+      const { api } = fakeApi();
+      const read = api.readRecords as jest.Mock;
+      const base = read.getMockImplementation() as (type: string) => Promise<unknown>;
+      read.mockImplementation(async (type: string) => {
+        if (type === 'Power') throw new Error(message);
+        return base(type);
+      });
+      await expect(
+        createHealthConnectPlatform(api).readSessions({ includeRoute: true })
+      ).rejects.toThrow(message);
+    }
+  );
+
+  it('reads the granted record types once for a platform, not once per session', async () => {
+    const { api, series } = fakeApi();
+    series.ExerciseSession = [sessionRecord(), sessionRecord({ metadata: { id: 'hc-2' } })];
+    const page = await createHealthConnectPlatform(api).readSessions({ includeRoute: true });
+    expect(page.sessions).toHaveLength(2);
+    expect(api.getGrantedPermissions).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -332,6 +358,18 @@ describe('changesToken and permissions', () => {
       { accessType: 'read', recordType: 'HeartRate' },
     ]);
     expect(await createHealthConnectPlatform(api).routeGranted()).toBe(false);
+  });
+
+  it('names the granted series a session read takes, and no other record type', async () => {
+    const { api } = fakeApi();
+    (api.getGrantedPermissions as jest.Mock).mockResolvedValueOnce([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'Power' },
+      { accessType: 'read', recordType: 'Weight' },
+      { accessType: 'write', recordType: 'HeartRate' },
+      { accessType: 'read', recordType: 'HeartRate' },
+    ]);
+    expect(await createHealthConnectPlatform(api).seriesGranted()).toEqual(['HeartRate', 'Power']);
   });
 
   it('requests the first-slice list and reports whether sessions may be read', async () => {

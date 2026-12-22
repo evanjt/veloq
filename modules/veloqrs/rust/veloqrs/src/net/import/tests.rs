@@ -2878,3 +2878,194 @@ fn a_resumed_scan_whose_folder_changed_is_dropped() {
 
 mod export_index;
 mod export_wellness;
+
+fn two_rides() -> TempDir {
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride-000.fit", &ride_at(0));
+    write(files.path(), "ride-001.fit", &ride_at(3_600));
+    files
+}
+
+/// Leave run `run_id` as a process killed inside entry `entry` leaves it, the
+/// entry begun `attempts` times and never finished.
+fn begun_and_never_finished(install: u64, run_id: i64, entry: i64, attempts: i64, starts: i64) {
+    test_engine(install, |e| {
+        e.db.execute(
+            "UPDATE import_runs SET attempt_entry = ?2, attempts = ?3, walk_starts = ?4
+             WHERE id = ?1",
+            rusqlite::params![run_id, entry, attempts, starts],
+        )
+        .unwrap();
+    })
+    .unwrap();
+}
+
+fn entries_of(install: u64, run_id: i64) -> Vec<(i64, String, Option<String>)> {
+    test_engine(install, |e| {
+        e.db.prepare(
+            "SELECT idx, coalesce(outcome, class), reason FROM import_entries
+             WHERE run_id = ?1 ORDER BY idx",
+        )
+        .unwrap()
+        .query_map([run_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+    })
+    .unwrap()
+}
+
+/// Scenario: a run is left running with its first entry begun twice and never
+/// finished, which is what two kills inside that entry leave.
+///
+/// Expected behaviour: the launch records that entry unreadable with its own
+/// reason without decoding it, stores the second entry and ends the run done.
+#[test]
+fn an_entry_begun_twice_and_never_finished_is_left_out_when_the_run_resumes() {
+    use crate::ffi_types::FfiImportPhase;
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_left_out.db");
+    let install = crate::persistence::engine_install();
+    let files = two_rides();
+    let digest = walk::identity(files.path()).unwrap();
+    let (run_id, _) = test_engine(install, |e| {
+        import_runs::open_run(
+            &e.db,
+            Origin::Picker,
+            None,
+            &digest,
+            &files.path().to_string_lossy(),
+            1_700_000_000,
+        )
+    })
+    .unwrap()
+    .unwrap();
+    begun_and_never_finished(install, run_id, 0, 2, 2);
+
+    assert_eq!(resume_left_running(install).as_deref(), Some(files.path()));
+
+    assert_eq!(wait_until_ended().phase, FfiImportPhase::Done);
+    let entries = entries_of(install, run_id);
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].1, "unreadable");
+    assert_eq!(entries[0].2.as_deref(), Some(LEFT_OUT_REASON));
+    assert_eq!(entries[1].1, "stored");
+    assert_eq!(keys(install).len(), 1);
+    assert_eq!(run_on_disk(install).0, "done");
+    assert_eq!(resume_left_running(install), None);
+}
+
+/// Scenario: a scanned run, confirmed, is left running with its first entry
+/// begun twice and never finished.
+///
+/// Expected behaviour: the launch leaves that entry out as unreadable, stores
+/// the other and ends the run done.
+#[test]
+fn a_confirmed_entry_begun_twice_and_never_finished_is_left_out_when_the_run_resumes() {
+    use crate::ffi_types::FfiImportPhase;
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_left_out_confirm.db");
+    let install = crate::persistence::engine_install();
+    let files = two_rides();
+    let run_id = scan_of(install, files.path(), Origin::Picker).scan.run_id;
+    test_engine(install, |e| {
+        import_runs::confirm_run(&e.db, run_id, 1_700_000_000)
+    })
+    .unwrap()
+    .unwrap();
+    begun_and_never_finished(install, run_id, 0, 2, 2);
+
+    assert_eq!(resume_left_running(install).as_deref(), Some(files.path()));
+
+    assert_eq!(wait_until_ended().phase, FfiImportPhase::Done);
+    let entries = entries_of(install, run_id);
+    assert_eq!(entries[0].1, "unreadable");
+    assert_eq!(entries[0].2.as_deref(), Some(LEFT_OUT_REASON));
+    assert_eq!(entries[1].1, "stored");
+    assert_eq!(keys(install).len(), 1);
+}
+
+/// Scenario: a scan is left scanning with its first entry begun twice and
+/// never finished.
+///
+/// Expected behaviour: the launch classes that entry unreadable without
+/// decoding it, classes the other as new and ends the scan previewed.
+#[test]
+fn a_scanned_entry_begun_twice_and_never_finished_is_left_out_when_the_scan_resumes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_left_out_scan.db");
+    let install = crate::persistence::engine_install();
+    let files = two_rides();
+    let digest = walk::identity(files.path()).unwrap();
+    let run_id = test_engine(install, |e| {
+        import_runs::open_scan(
+            &e.db,
+            Origin::Picker,
+            None,
+            &files.path().to_string_lossy(),
+            &digest,
+            1_700_000_000,
+        )
+    })
+    .unwrap()
+    .unwrap();
+    begun_and_never_finished(install, run_id, 0, 2, 2);
+
+    assert_eq!(resume_left_running(install).as_deref(), Some(files.path()));
+    let ended = loop {
+        let run = scan_run(install, run_id).expect("the run");
+        if run.state != import_runs::RunState::Scanning {
+            break run;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+
+    assert_eq!(ended.state, import_runs::RunState::Previewed);
+    let entries = entries_of(install, run_id);
+    assert_eq!(entries[0].1, "unreadable");
+    assert_eq!(entries[0].2.as_deref(), Some(LEFT_OUT_REASON));
+    assert_eq!(entries[1].1, "new");
+}
+
+/// Scenario: a run is left running after two walks that ended before any
+/// entry was begun, in the walks of its index and wellness files.
+///
+/// Expected behaviour: the launch stops the run with the reason and reads no
+/// entry, so the next launch does not take it up.
+#[test]
+fn a_run_whose_walks_ended_before_any_entry_is_stopped_at_launch() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_stopped_unmarked.db");
+    let install = crate::persistence::engine_install();
+    let files = two_rides();
+    let digest = walk::identity(files.path()).unwrap();
+    let (run_id, _) = test_engine(install, |e| {
+        import_runs::open_run(
+            &e.db,
+            Origin::Picker,
+            None,
+            &digest,
+            &files.path().to_string_lossy(),
+            1_700_000_000,
+        )
+    })
+    .unwrap()
+    .unwrap();
+    test_engine(install, |e| {
+        e.db.execute(
+            "UPDATE import_runs SET walk_starts = 2 WHERE id = ?1",
+            [run_id],
+        )
+        .unwrap();
+    })
+    .unwrap();
+
+    resume_left_running(install);
+    let _ = wait_until_ended();
+
+    let run = scan_run(install, run_id).expect("the run");
+    assert_eq!(run.state, import_runs::RunState::Stopped);
+    assert_eq!(run.halt_reason.as_deref(), Some(STOPPED_REASON));
+    assert!(keys(install).is_empty());
+    assert_eq!(resume_left_running(install), None);
+}

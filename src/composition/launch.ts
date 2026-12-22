@@ -32,6 +32,7 @@ import {
   TERRAIN_PREVIEW_DIR,
   discardLegacyTerrainPreviews,
 } from '@/shared/storage/terrainPreviewRoot';
+import { excludeAthleteFoldersFromDeviceBackup } from '@/shared/storage/athleteDataFolders';
 import { openLibraryAsync, routeDbFilePaths } from '@/shared/storage/routeDbLocation';
 import { getEngine, getRouteDbPath, resolveRouteDbPath } from '@/shared/native/engine';
 import {
@@ -89,6 +90,14 @@ function excludeDatabaseFromDeviceBackup(): void {
       console.warn(`[launch] ${file} is not excluded from the device backup`);
     }
   }
+}
+
+/**
+ * Keep every folder that holds athlete data out of the device backup, signed
+ * in or not. The list and the marking live in `athleteDataFolders`.
+ */
+function excludeAthleteFoldersFromBackup(): void {
+  excludeAthleteFoldersFromDeviceBackup(getRouteDbPath());
 }
 
 /**
@@ -204,6 +213,7 @@ const PRE_STORE_STEPS: readonly [StartupArea, () => void][] = [
   ['other', excludeDatabaseFromDeviceBackup],
   ['maps', openBasemapStore],
   ['maps', openTerrainPreviews],
+  ['other', excludeAthleteFoldersFromBackup],
   ['other', cleanUpRetiredBackupSettings],
 ];
 

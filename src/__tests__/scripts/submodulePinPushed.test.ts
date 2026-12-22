@@ -6,8 +6,11 @@
  * Expected behaviour: `.husky/pre-push` reads the submodule pin at the tip of
  * each pushed ref and refuses it unless the submodule's published repository
  * (the URL in `.gitmodules`, never the local clone's `origin`) holds that commit
- * on a branch or tag. Deleted refs are skipped, and so is a `gate/` ref pushed
- * to the iOS gate's remote, which builds from its own checkout of the submodule.
+ * on a branch or tag. The check applies to pushes to the project's GitHub remote
+ * only: a push to any other URL, such as a build host's tree, carries its pin
+ * beside the candidate, so the tree can always fetch it. Deleted refs are
+ * skipped, and so is a `gate/` ref pushed to the iOS gate's remote, which builds
+ * from its own checkout of the submodule.
  */
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,6 +22,7 @@ import { gitFreeEnv, runGit } from '../__shared__/gitFixture';
 const ROOT = join(__dirname, '../../..');
 const ZERO = '0'.repeat(40);
 const PIN_PATH = 'modules/veloqrs/rust/tracematch';
+const GITHUB_URL = 'git@github.com:example/app.git';
 
 const roots: string[] = [];
 
@@ -85,10 +89,11 @@ function push(
   ref: string,
   local: string,
   remote = ZERO,
-  remoteName = 'origin'
+  remoteName = 'origin',
+  url = GITHUB_URL
 ): { status: number; stderr: string } {
   try {
-    execFileSync('sh', ['.husky/pre-push', remoteName, 'url'], {
+    execFileSync('sh', ['.husky/pre-push', remoteName, url], {
       cwd: superproject,
       env: gitFreeEnv(),
       input: `${ref} ${local} ${ref} ${remote}\n`,
@@ -112,6 +117,30 @@ describe('submodule pin published check in pre-push', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(local);
     expect(result.stderr).toContain(`git -C ${PIN_PATH} push origin ${local}:main`);
+  });
+
+  it('passes a push to a non-GitHub URL whose pin is unpublished, since the lanes tree gets the pin beside it', () => {
+    const { superproject, library } = fixture();
+    const tip = pin(superproject, commitIn(library, 'two'));
+    const lanes = 'build@192.0.2.10:lanes-tree';
+
+    expect(push(superproject, 'refs/lanes/candidate', tip, ZERO, lanes, lanes).status).toBe(0);
+  });
+
+  it('refuses an unpublished pin pushed to GitHub over https', () => {
+    const { superproject, library } = fixture();
+    const tip = pin(superproject, commitIn(library, 'two'));
+
+    const result = push(
+      superproject,
+      'refs/heads/main',
+      tip,
+      ZERO,
+      'origin',
+      'https://github.com/example/app.git'
+    );
+
+    expect(result.status).toBe(1);
   });
 
   it('passes a ref pinned at the published tip', () => {

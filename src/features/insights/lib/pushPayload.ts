@@ -179,9 +179,9 @@ export function tapTargetFromPushData(data: unknown): PushTapTarget | null {
     // The library key, when the push's activity lives on a row its id does
     // not key: the engine names it and the native handler writes it here.
     const activityId = text(obj.activityKey) ?? text(obj.activityId) ?? text(obj.activity_id);
-    if (activityId) return { path: `/activity/${activityId}`, mode: 'push' };
+    if (activityId) return { path: `/activity/${encodeURIComponent(activityId)}`, mode: 'push' };
     const sectionId = text(obj.sectionId) ?? text(obj.section_id);
-    if (sectionId) return { path: `/section/${sectionId}`, mode: 'push' };
+    if (sectionId) return { path: `/section/${encodeURIComponent(sectionId)}`, mode: 'push' };
     const route = text(obj.route);
     if (route) return { path: route, mode: 'navigate' };
   }

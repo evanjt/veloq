@@ -41,6 +41,7 @@ export const PREFERENCE_KEYS = [
   'veloq-map-routes-visible',
   'veloq-map-heatmap-visible',
   'veloq-map-activities-visible',
+  'veloq-map-filter-on-heatmap',
   'veloq-map-heatmap-detail-activity',
   'veloq-map-heatmap-detail-section',
   'veloq-map-heatmap-detail-route',

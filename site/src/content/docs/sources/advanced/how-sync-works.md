@@ -22,7 +22,9 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#OVERLAP_DAYS
   - says: A Garmin backfill walks back a month at a time to the oldest activity and keeps the month it has finished, so a stop resumes at the next one.
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#CURSOR
-  - says: Garmin wellness is taken from the trailing week every pass, then a year further back each pass until two years in a row answer empty or the oldest activity's day is reached.
+  - says: Every pass asks Garmin for wellness from the trailing week, or from the newest day a pass stored a figure for when that is further back, reaching no more than a year back. A gap left by time away is asked for on the next pass.
+    proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#WELLNESS_WATERMARK
+  - says: Garmin wellness is also walked a year further back each pass until two years in a row answer empty or the oldest activity's day is reached.
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#WELLNESS_EMPTY_YEARS_TO_STOP
   - says: A background check lists only Garmin's last local days, downloads and announces the rides the library lacks, and moves no watermark, cursor or failure count.
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#LIGHT_CHECK_DAYS

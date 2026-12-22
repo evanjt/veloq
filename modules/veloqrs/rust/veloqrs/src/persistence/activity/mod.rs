@@ -25,7 +25,7 @@ use crate::persistence::schema_info;
 use crate::persistence::sql::{
     FailedChunk, IN_LIST_CHUNK, TrackChunkEvent, question_marks, read_track_chunks,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::sync::{Arc, LazyLock};
 
@@ -46,6 +46,38 @@ use crate::{LibraryCoverage, RangeCoverage};
 use super::origin::{ActivityOrigin, origin_of};
 use super::ride_parts::Part;
 use super::source_kind::Origin;
+
+/// The series a sensor measures, which a source may hand over on a later read
+/// when the first read lacked one.
+const MEASURED_SERIES: [&str; 5] = [
+    "heartrate",
+    "watts",
+    "cadence",
+    "velocity_smooth",
+    "distance",
+];
+
+/// The body a ride takes when its source works it out again: every figure of
+/// `worked`, with the name, type and description `held` gives. Answers the
+/// body as text and the sport it names.
+fn worked_body(held: &str, worked: &crate::FfiActivityBody) -> SqlResult<(String, String)> {
+    let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+    let mut raw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(held).map_err(invalid)?;
+    let worked: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&worked.raw).map_err(invalid)?;
+    for (field, value) in worked {
+        if !matches!(field.as_str(), "name" | "type" | "description") {
+            raw.insert(field, value);
+        }
+    }
+    let sport = raw
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or(crate::sport::UNKNOWN)
+        .to_string();
+    Ok((serde_json::Value::Object(raw).to_string(), sport))
+}
 
 /// Write one activity's signature row, the one writer of `signatures` rows.
 pub(super) fn write_signature(
@@ -935,22 +967,7 @@ impl PersistentEngine {
         if tracked {
             return Ok(false);
         }
-        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
-        let mut raw: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&held).map_err(invalid)?;
-        let worked: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&body.raw).map_err(invalid)?;
-        for (field, value) in worked {
-            if !matches!(field.as_str(), "name" | "type" | "description") {
-                raw.insert(field, value);
-            }
-        }
-        let sport = raw
-            .get("type")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(crate::sport::UNKNOWN)
-            .to_string();
-        let raw = serde_json::Value::Object(raw).to_string();
+        let (raw, sport) = worked_body(&held, body)?;
         let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
         crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
@@ -987,6 +1004,81 @@ impl PersistentEngine {
         };
         self.cache_metrics(metrics);
         self.publish_written_track(id, coords, Some(series), written, false);
+        Ok(true)
+    }
+
+    /// Give a stored ride the measured series its source now holds and the
+    /// row lacks, such as a heart rate whose read failed when the ride was
+    /// stored. `true` when they were written.
+    ///
+    /// The series are written only when they hold every measured series the
+    /// row holds and at least one more, so a read that holds less never takes
+    /// one away. They are indexed as the row is: on its track, which `coords`
+    /// must then match point for point, or on their own samples when the row
+    /// has no track and `coords` is empty. The body takes what the new one
+    /// works out while the name, type and description held stay. A ride none
+    /// is stored for writes nothing.
+    pub(crate) fn fill_series_on_row(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        body: &crate::FfiActivityBody,
+        series: &FileSeries<'_>,
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        if self.get_gps_track(id).map_or(0, |track| track.len()) != coords.len() {
+            return Ok(false);
+        }
+        let index = if coords.is_empty() {
+            SeriesIndex::Samples
+        } else {
+            SeriesIndex::Track
+        };
+        let offered: BTreeSet<&str> = super::streams::pack_activity_streams(series.streams, index)
+            .into_iter()
+            .map(|(kind, _, _)| kind)
+            .filter(|kind| MEASURED_SERIES.contains(kind))
+            .collect();
+        let holds: BTreeSet<String> = self
+            .db
+            .prepare("SELECT kind FROM activity_streams WHERE activity_id = ?1")?
+            .query_map(params![id], |row| row.get::<_, String>(0))?
+            .collect::<SqlResult<_>>()?;
+        let holds: BTreeSet<&str> = holds
+            .iter()
+            .map(String::as_str)
+            .filter(|kind| MEASURED_SERIES.contains(kind))
+            .collect();
+        if !offered.is_superset(&holds) || offered.len() == holds.len() {
+            return Ok(false);
+        }
+        let (raw, _) = worked_body(&held, body)?;
+        let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
+        crate::persistence::begin_write_txn(&self.db)?;
+        let result = (|| {
+            // The corrected altitude is indexed on the track, which stays.
+            self.db.execute(
+                "DELETE FROM activity_streams WHERE activity_id = ?1 AND kind <> 'fixed_altitude'",
+                params![id],
+            )?;
+            self.write_file_series(id, coords, series)?;
+            self.db.execute(
+                "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
+                 WHERE activity_id = ?1",
+                params![id, raw],
+            )?;
+            super::body_check::stamp(&self.db, id)?;
+            self.write_activity_metrics(&[&metrics], true)?;
+            crate::persistence::commit_write_txn(&self.db)
+        })();
+        if let Err(error) = result {
+            crate::persistence::rollback_write_txn(&self.db);
+            return Err(error);
+        }
+        self.cache_metrics(metrics);
+        self.invalidate_perf_cache();
         Ok(true)
     }
 

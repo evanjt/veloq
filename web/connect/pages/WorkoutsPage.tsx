@@ -643,14 +643,22 @@ function WorkoutBuilder({ route }: { route: Route }) {
   const { catalogue, names, symbol } = useCatalogue(now);
 
   // Opening a workout from the address starts the draft from it. The page is
-  // keyed by the address, so a different workout is a fresh page.
+  // keyed by the address, so a different workout is a fresh page. Each answer
+  // of the workout is compared by content: the same content keeps the draft,
+  // and changed content replaces it only while the draft holds no edit.
   const opened = useRead('strength.workout', editing === null ? null : { id: editing });
   const openedWorkout = opened.data?.workout;
-  const [startedFrom, setStartedFrom] = useState<unknown>(null);
-  if (openedWorkout && openedWorkout !== startedFrom) {
-    setStartedFrom(openedWorkout);
-    setDraft(fromWorkout(openedWorkout));
-    setStarted(fromWorkout(openedWorkout));
+  const [startedFrom, setStartedFrom] = useState<string | null>(null);
+  if (openedWorkout) {
+    const saved = fromWorkout(openedWorkout);
+    if (saved.id !== startedFrom) {
+      setStartedFrom(saved.id);
+      setDraft(saved);
+      setStarted(saved);
+    } else if (isChanged(saved, started) && !isChanged(draft, started)) {
+      setDraft(saved);
+      setStarted(saved);
+    }
   }
 
   // The last-time sets of the exercise being added: the read lands in the draft once.

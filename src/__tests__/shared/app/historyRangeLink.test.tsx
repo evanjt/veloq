@@ -8,7 +8,7 @@
 import { renderHook } from '@testing-library/react-native';
 import { FfiSourceKind, FfiSourceState } from 'veloqrs';
 
-import { openableSystemPath } from '@/shared/app/entryRoutes';
+import { linkedDevicesInvite, openableSystemPath } from '@/shared/app/entryRoutes';
 import {
   HISTORY_RANGE_PARAM,
   useHistoryRangeOffered,
@@ -76,4 +76,27 @@ describe('the retired history range link', () => {
       expect(openableSystemPath(link, 'i1')).toBe(`/settings?${HISTORY_RANGE_PARAM}=1`);
     }
   );
+});
+
+// A link or a push carrying a pairing invitation comes from outside the app, so in the release
+// build the invitation must not reach Linked devices.
+const INVITATION = 'ABC234DEF567';
+
+describe('linkedDevicesInvite', () => {
+  it('passes the invitation on where developer links open', () => {
+    expect(linkedDevicesInvite(INVITATION, true)).toBe(INVITATION);
+  });
+
+  it('drops the invitation a link carries in the release build', () => {
+    expect(linkedDevicesInvite(INVITATION, false)).toBeUndefined();
+  });
+
+  it('gives no invitation when the link carries none, in either build', () => {
+    expect(linkedDevicesInvite(undefined, true)).toBeUndefined();
+    expect(linkedDevicesInvite(undefined, false)).toBeUndefined();
+  });
+
+  it('drops a repeated parameter the router hands over as a list', () => {
+    expect(linkedDevicesInvite([INVITATION, INVITATION], true)).toBeUndefined();
+  });
 });

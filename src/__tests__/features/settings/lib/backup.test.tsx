@@ -916,9 +916,9 @@ const DEVICE_WRITES: DeviceWrite[] = [
     holds: "a backup's record or an older backup's names and settings, waiting for a sign-in",
     wiped: {
       files: [
-        'file:///docs/veloq-held-import.veloq',
-        'file:///docs/veloq-held-import.zip',
-        'file:///docs/veloq-held-import.from.json',
+        'file:///docs/held-import/veloq-held-import.veloq',
+        'file:///docs/held-import/veloq-held-import.zip',
+        'file:///docs/held-import/veloq-held-import.from.json',
       ],
     },
   },
@@ -1105,14 +1105,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['recordings'],
     where:
-      'Documents/recording_backup.json and recording_backup_<athlete>.json, the .interrupted copies of earlier rides set aside beside them, which an adopting athlete takes over, their .tmp siblings, and the AsyncStorage ownerless_recording_backup_settled marker and ownerless_recording_backup_pending_athlete key',
+      'Documents/recording-drafts/recording_backup.json and recording_backup_<library>.json (the folder is kept out of the device backup), the .interrupted copies of earlier rides set aside beside them, their .tmp siblings, and the AsyncStorage ownerless_recording_backup_settled, athlete_recording_backups_settled markers and ownerless_recording_backup_pending_library key; a recording_backup_<athlete>.json an earlier release wrote loose in Documents or in the folder is moved to its library the same way',
     writers: [
       'src/features/recording/lib/storage/recordingBackup.ts',
+      'src/shared/storage/athleteDataFolders.ts',
       'src/shared/native/replaceFile.ts',
     ],
     holds:
-      'the ride in progress, whether an unowned backup from an older build went to its athlete, and which athlete a failed adoption retries for',
-    kept: 'a ride in progress, cleared with its temporary file when saved or discarded; stale temporary files are removed on load; the marker and the pending athlete stay so a later library is never handed a ride it did not record',
+      'the ride in progress, an unowned backup from an older build and a backup an earlier release keyed by athlete, both moved to their library, and which library a failed adoption retries for',
+    kept: 'a ride in progress, cleared with its temporary file when saved or discarded; stale temporary files are removed on load; the markers and the pending library stay so a later library is never handed a ride it did not record; the adoption copies a ride an earlier release keyed by athlete to the library key and deletes its source only once the copy reads back, and the wipe keeps both, since it settles the adoptions before it empties the library',
   },
   {
     confirm: [],
@@ -1633,7 +1634,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap, tiles, debug, the developer section row style, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
+      'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap and its filter switch, tiles, debug, the developer section row style, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
     writers: [
       'src/shared/app/UnitPreferenceStore.ts',
       'src/shared/app/LanguageStore.ts',

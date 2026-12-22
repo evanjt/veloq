@@ -26,6 +26,7 @@ import {
 } from './backup/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { inform } from '@/shared/ui/dialog';
+import { documentFolder, ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
 import { showRestoreNotice, type RestoreReport } from './backup/restoreNotice';
 import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './backup/restoreRefusal';
 import {
@@ -56,8 +57,7 @@ interface HeldOrigin {
 }
 
 function heldUri(name: string): string | null {
-  const docDir = FileSystem.documentDirectory;
-  return docDir ? `${docDir}${name}` : null;
+  return documentFolder('held-import/')?.concat(name) ?? null;
 }
 
 async function exists(uri: string): Promise<boolean> {
@@ -73,6 +73,9 @@ export async function discardHeldImport(): Promise<void> {
   for (const name of [HELD_LEGACY_JSON, HELD_RECORD_ZIP, HELD_SEALED_RECORD, HELD_ORIGIN]) {
     const uri = heldUri(name);
     if (uri) await FileSystem.deleteAsync(uri, { idempotent: true });
+    // Where an earlier build held it, loose in Documents and in the device backup.
+    const docs = FileSystem.documentDirectory;
+    if (docs) await FileSystem.deleteAsync(`${docs}${name}`, { idempotent: true });
   }
 }
 
@@ -116,6 +119,7 @@ export async function holdImportWhileSignedOut(
   if (!jsonUri || !zipUri || !sealedUri) {
     throw new Error('No documents directory to keep the backup in');
   }
+  await ensureExcludedFolder('held-import/');
 
   if (legacyJson) {
     const json = await FileSystem.readAsStringAsync(fileUri, {

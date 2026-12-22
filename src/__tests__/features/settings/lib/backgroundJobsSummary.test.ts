@@ -94,6 +94,38 @@ describe('summariseBackgroundJobs', () => {
     expect(summariseBackgroundJobs([job('detection')], QUIET)).toEqual({ kind: 'idle', count: 0 });
     expect(summariseBackgroundJobs([], { ...QUIET, refreshing: true }).kind).not.toBe('idle');
   });
+
+  it('holds no mark for a wait the athlete cannot act on, whatever it waits for', () => {
+    const tomorrow = 86_400_000;
+    const waits = [
+      new FfiJobWait.DailyShare(),
+      new FfiJobWait.Upstream(),
+      new FfiJobWait.SharedPool(),
+      new FfiJobWait.Network(),
+      new FfiJobWait.AnotherJob({ job: 'detection' }),
+      new FfiJobWait.NextLaunch(),
+    ];
+    for (const waitsOn of waits) {
+      expect(
+        summariseBackgroundJobs([
+          job('streamBackfill', { state: FfiJobState.Waiting, waitsOn, untilMs: tomorrow }),
+        ])
+      ).toEqual({ kind: 'idle', count: 0 });
+    }
+  });
+
+  it('keeps a failure on the mark when a wait rests beside it', () => {
+    expect(
+      summariseBackgroundJobs([
+        job('streamBackfill', {
+          state: FfiJobState.Waiting,
+          waitsOn: new FfiJobWait.DailyShare(),
+          untilMs: 86_400_000,
+        }),
+        job('detection', { lastRun: failedRun }),
+      ])
+    ).toEqual({ kind: 'failed', count: 1 });
+  });
 });
 
 /**
@@ -134,7 +166,7 @@ describe('jobsMarkRing', () => {
       shape: 'spin',
       tone: 'progress',
     });
-    expect(jobsMarkRing({ ...AT_REST, kind: 'waiting', indicator: 'notice' })).toEqual({
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'notice' })).toEqual({
       shape: 'spin',
       tone: 'progress',
     });
@@ -158,7 +190,6 @@ describe('jobsMarkRing', () => {
 
   it('draws no ring when nothing runs and nothing needs the athlete', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'idle' })).toEqual({ shape: 'none' });
-    expect(jobsMarkRing({ ...AT_REST, kind: 'waiting' })).toEqual({ shape: 'none' });
     expect(jobsMarkRing({ ...AT_REST, kind: 'paused', progress: 0.5 })).toEqual({
       shape: 'none',
     });

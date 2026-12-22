@@ -17,9 +17,11 @@
 //! mirror rows the payload's `library_rows` holds once those are placed,
 //! keeping any row the library already holds. The object is named
 //! by key id (`pack::activity_name`) and listed in the manifest. A run seals it
-//! again only when the rows it would hold, or the key, are not what the last
-//! run recorded, and seals none for a library that holds no such row.
+//! again when the rows it would hold, or the key, are not what the last run
+//! recorded, or when no destination took the last one and no carrier is owed
+//! it, and seals none for a library that holds no such row.
 
+use std::collections::BTreeSet;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -92,6 +94,10 @@ pub(super) struct State {
     key_id: String,
     digest: String,
     bytes: u64,
+    /// Every destination the carry reached took this object. A state saved
+    /// before the mark reads as not taken.
+    #[serde(default)]
+    carried: bool,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -152,6 +158,7 @@ pub(super) fn stage_activity(
     staging: &Path,
     sealing: &Sealing,
     rng: &mut dyn Randomness,
+    owed: &BTreeSet<String>,
     written: &mut Vec<PathBuf>,
 ) -> Result<Staged, String> {
     let previous = held_read(|| read_state(conn))?;
@@ -174,6 +181,7 @@ pub(super) fn stage_activity(
     if let Some(state) = previous
         .as_ref()
         .filter(|state| state.key_id == key_id && state.digest == digest)
+        .filter(|state| state.carried || owed.contains(&name))
     {
         return Ok(Staged {
             listed: Some(ManifestObject {
@@ -200,8 +208,49 @@ pub(super) fn stage_activity(
             key_id,
             digest,
             bytes,
+            carried: false,
         }),
     })
+}
+
+/// Record that a destination took the staged activity object `name`: when
+/// `took` is not empty and no destination in `missed`, the others the run
+/// reached, still lacks it. A name that is not the object the last run staged
+/// marks nothing.
+///
+/// # Errors
+///
+/// Fails when the state cannot be read or written.
+pub fn mark_activity_carried(
+    conn: &Connection,
+    name: &str,
+    took: &[String],
+    missed: &[String],
+) -> Result<(), String> {
+    if took.is_empty() || !missed.is_empty() {
+        return Ok(());
+    }
+    let Some(mut state) = read_state(conn)? else {
+        return Ok(());
+    };
+    if key_id_of(&state.key_id)
+        .map(|key_id| activity_name(&key_id))
+        .as_deref()
+        != Some(name)
+    {
+        return Ok(());
+    }
+    state.carried = true;
+    write_state(conn, &state)
+}
+
+fn write_state(conn: &Connection, state: &State) -> Result<(), String> {
+    let _write = suspension::begin_write()
+        .ok_or_else(|| "The backup was refused while the engine is suspended".to_string())?;
+    let value = serde_json::to_string(state).map_err(|e| e.to_string())?;
+    crate::persistence::settings::set_settings_on(conn, &[(ACTIVITY_STATE_KEY.to_string(), value)])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Save what a run staged as the state the next run compares against. A run
@@ -215,21 +264,12 @@ pub(super) fn save(conn: &Connection, staged: &Staged) -> Result<(), String> {
     if staged.listed.is_some() && staged.state.is_none() {
         return Ok(());
     }
+    if let Some(state) = &staged.state {
+        return write_state(conn, state);
+    }
     let _write = suspension::begin_write()
         .ok_or_else(|| "The backup was refused while the engine is suspended".to_string())?;
-    match &staged.state {
-        Some(state) => {
-            let value = serde_json::to_string(state).map_err(|e| e.to_string())?;
-            crate::persistence::settings::set_settings_on(
-                conn,
-                &[(ACTIVITY_STATE_KEY.to_string(), value)],
-            )
-            .map(|_| ())
-            .map_err(|e| e.to_string())
-        }
-        None => conn
-            .execute("DELETE FROM settings WHERE key = ?1", [ACTIVITY_STATE_KEY])
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
-    }
+    conn.execute("DELETE FROM settings WHERE key = ?1", [ACTIVITY_STATE_KEY])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }

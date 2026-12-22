@@ -81,7 +81,10 @@ import {
   owedCarriersDue,
   recordBackupFailure,
   recordDeviceFailure,
+  forgetUploadedNames,
+  recordUploadedName,
   stampDestination,
+  uploadedPlainNames,
   writeOwedCarriers,
   writeWaitingOnKey,
 } from './backupLedger';
@@ -162,6 +165,7 @@ export function forgetBackupCarrier(): void {
   forgetOwedPackOffer();
   useWhatsNewStore.getState().clearPackOffer();
   forgetBackupFolder();
+  // The Google grant stays until the athlete removes Veloq in their Google account.
   void forgetGoogleDrive();
 }
 
@@ -410,6 +414,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         if (libraryMoved()) return NOTHING_WRITTEN;
         backupId = await carrier.upload(writtenUri, entry);
         if (libraryMoved()) return NOTHING_WRITTEN;
+        recordUploadedName(carrier.id, backupId);
         await verifyCarrierCopy(carrier, backupId, sentZip(writtenUri));
       } catch (error) {
         const msg = errorMessage(error);
@@ -425,7 +430,9 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       }
       if (libraryMoved()) return NOTHING_WRITTEN;
       await pruneCarrier(carrier, backupId);
-      await removePlainBackups(carrier);
+      const ownPlain = uploadedPlainNames(carrier.id);
+      await removePlainBackups(carrier, ownPlain);
+      forgetUploadedNames(carrier.id, ownPlain);
       clearBackupFailure(carrier.id);
       stampDestination(carrier.id, Date.now());
       carriers[carrier.id] = { status: 'written' };

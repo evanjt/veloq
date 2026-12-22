@@ -11,12 +11,18 @@
  * re-read from the last stored session start.
  *
  * The token moves only when every session of the read stored, so a failure is
- * read again next time.
+ * read again next time. A first or re-read that fails part way keeps the token
+ * it began with and the page it stopped at, and the next read carries on from
+ * that page rather than from the start of the history.
  *
  * A route the athlete has not shared is asked for after the sessions are stored,
  * newest first, and only on a read the athlete started: the first refusal ends
  * the asking for that read. A ride still without its route is remembered and
  * handed over again once the platform gives the route.
+ *
+ * The state names the series types every stored session was read with. When
+ * the athlete grants one more, or the state names none, every session is read
+ * again after the changes, and the engine gives each ride the series it lacks.
  *
  * The daily vitals (resting heart rate, RMSSD HRV, sleep and body weight) are
  * a second read, one record per day, of the record types the athlete granted.
@@ -137,6 +143,8 @@ export interface SessionQuery {
 
 export interface HealthPlatform {
   routeGranted(): Promise<boolean>;
+  /** The series record types the athlete lets a session read take, sorted. */
+  seriesGranted(): Promise<string[]>;
   changesToken(): Promise<string>;
   readSessions(query: SessionQuery): Promise<SessionPage>;
   readChanges(token: string, includeRoute: boolean): Promise<SessionChanges>;
@@ -156,6 +164,19 @@ export interface HealthSyncState {
   lastSessionStart: number | null;
   /** Sessions stored without the route the platform withheld, oldest first. */
   pendingRoutes?: string[];
+  /**
+   * A session read that failed on a page: the changes token it began with, the
+   * bound it read from (null for none) and the page token it had reached.
+   */
+  resume?: HealthSyncResume;
+  /** The series record types every stored session was read with granted. */
+  seriesGranted?: string[];
+}
+
+export interface HealthSyncResume {
+  token: string;
+  fromUnix: number | null;
+  pageToken?: string | undefined;
 }
 
 export interface HealthSyncStore {
@@ -185,6 +206,11 @@ export async function syncHealthConnect(
   const state = await store.load();
   const pending = new Set(state.pendingRoutes);
   const includeRoute = await platform.routeGranted();
+  const granted = await platform.seriesGranted();
+  // What every stored session was read with: a type taken away since is no
+  // longer, so granting it back reads every session again.
+  let covered = (state.seriesGranted ?? []).filter((type) => granted.includes(type));
+  const seriesOwed = () => granted.some((type) => !covered.includes(type));
   let lastStart = state.lastSessionStart;
   const noteStart = (unix: number) => {
     if (lastStart === null || unix > lastStart) lastStart = unix;
@@ -199,9 +225,11 @@ export async function syncHealthConnect(
     else pending.delete(session.id);
   };
 
-  const save = (token: string) => {
+  const save = (token: string | null, resume?: HealthSyncResume) => {
     const next: HealthSyncState = { token, lastSessionStart: lastStart };
     if (pending.size > 0) next.pendingRoutes = [...pending];
+    if (resume) next.resume = resume;
+    if (covered.length > 0) next.seriesGranted = covered;
     return store.save(next);
   };
 
@@ -233,18 +261,30 @@ export async function syncHealthConnect(
     if (pending.size !== waiting) await save(token);
   };
 
-  const readFrom = async (fromUnix: number | undefined) => {
+  const readFrom = async (fromUnix: number | undefined, resumeAt?: HealthSyncResume) => {
     // Taken first: a session written during the read then shows as a change.
-    const token = await platform.changesToken();
-    let pageToken: string | undefined;
-    do {
-      const page = await platform.readSessions({ fromUnix, includeRoute, pageToken });
-      for (const session of page.sessions) await hand(session);
-      pageToken = page.nextPageToken;
-    } while (pageToken);
+    const token = resumeAt?.token ?? (await platform.changesToken());
+    let pageToken = resumeAt?.pageToken;
+    try {
+      do {
+        const page = await platform.readSessions({ fromUnix, includeRoute, pageToken });
+        for (const session of page.sessions) await hand(session);
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+    } catch (error) {
+      // The page that failed is read again first; the sessions already stored are held.
+      await save(state.token, { token, fromUnix: fromUnix ?? null, pageToken });
+      throw error;
+    }
+    if (fromUnix === undefined) covered = granted;
     await save(token);
     if (includeRoute) await fetchRoutes(token);
   };
+
+  if (state.resume) {
+    await readFrom(state.resume.fromUnix ?? undefined, state.resume);
+    return withheld;
+  }
 
   if (state.token === null) {
     await readFrom(undefined);
@@ -255,12 +295,18 @@ export async function syncHealthConnect(
   for (;;) {
     const changes = await platform.readChanges(token, includeRoute);
     if (changes.expired) {
-      await readFrom(state.lastSessionStart ?? undefined);
+      await readFrom(seriesOwed() ? undefined : (state.lastSessionStart ?? undefined));
       return withheld;
     }
     for (const session of changes.upserted) await hand(session);
     for (const id of changes.deletedIds) {
-      await engine.removeHealthSession(HEALTH_CONNECT_SOURCE, id);
+      // A refused deletion is stepped past: the token has to move on, or the
+      // same change repeats on every read and stops the sessions behind it.
+      try {
+        await engine.removeHealthSession(HEALTH_CONNECT_SOURCE, id);
+      } catch (error) {
+        console.warn('[HealthConnect] Deletion not applied:', error);
+      }
       pending.delete(id);
     }
     token = changes.nextToken;
@@ -268,6 +314,8 @@ export async function syncHealthConnect(
   }
   await save(token);
   if (includeRoute) await fetchRoutes(token);
+  // After the changes, so a session deleted since the token is removed first.
+  if (seriesOwed()) await readFrom(undefined);
   return withheld;
 }
 

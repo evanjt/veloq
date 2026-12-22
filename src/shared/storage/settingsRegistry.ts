@@ -41,6 +41,7 @@ export const SETTINGS_REGISTRY: readonly SettingEntry[] = [
   entry('veloq-map-routes-visible', 'initialiseHeatmapPreference'),
   entry('veloq-map-heatmap-visible', 'initialiseHeatmapPreference'),
   entry('veloq-map-activities-visible', 'initialiseHeatmapPreference'),
+  entry('veloq-map-filter-on-heatmap', 'initialiseHeatmapPreference'),
   entry('veloq-map-heatmap-detail-activity', 'initialiseHeatmapPreference'),
   entry('veloq-map-heatmap-detail-section', 'initialiseHeatmapPreference'),
   entry('veloq-map-heatmap-detail-route', 'initialiseHeatmapPreference'),

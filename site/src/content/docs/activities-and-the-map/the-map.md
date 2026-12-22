@@ -16,6 +16,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/under_point.rs
   - says: At most 500 activities are listed under a tap and 100 tracks are drawn.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/under_point.rs
+  - says: The raised filters' Apply to heatmap switch decides whether the filter also narrows the heatmap and what a tap under it lists.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/tiles/kept.rs
 ---
 
 The **{{label navigation.map}}** tab shows all of your activities on one map.
@@ -28,7 +30,7 @@ Each activity is a dot in its sport's colour, so a loop of runs and a loop of ri
 
 ## Filters
 
-The sheet at the bottom has two heights. Lowered, it shows sport chips with counts, the period, and a count line. Raised, with **{{label mapScreen.showFilters}}**, it adds a name search and sliders for date, distance, duration and climb. A slider moves the filter once you let go of a handle.
+The sheet at the bottom has two heights. Lowered, it shows sport chips with counts, the period, and a count line. Raised, with **{{label mapScreen.showFilters}}**, it adds a name search and sliders for date, distance, duration and climb. A slider moves the filter once you let go of a handle. **{{label mapScreen.applyFilterToHeatmap}}** sets whether the filter also narrows the heatmap. On, the heatmap shows only the activities the filter keeps. Off, the heatmap shows the whole library while the dots and tracks still follow the filter. The switch is dimmed, with the reason, while the heatmap is off under Settings or hidden in **{{label maps.layers}}**.
 
 - **Period:** all time, this year, six months, three months, a month, a week.
 - **Date:** a custom range of days, which the period button then names. Choosing a period again replaces it.

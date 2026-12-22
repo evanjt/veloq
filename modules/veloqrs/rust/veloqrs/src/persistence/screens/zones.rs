@@ -1,7 +1,7 @@
 //! Screen reads for the zones family.
 
-use crate::persistence::fitness::ride_metrics::held_seconds;
 use crate::persistence::fitness::ride_metrics::zone_of;
+use crate::persistence::fitness::ride_metrics::{held_seconds, hold_by_own_spacing, hold_limit};
 use crate::persistence::fitness::sport_settings::POWER_ZONE_OPEN_TOP_PERCENT;
 use crate::persistence::fitness::sport_settings::Sourced;
 use crate::persistence::fitness::sport_settings::SportSettings;
@@ -458,9 +458,11 @@ pub(super) fn activity_hr_zones(
     } else {
         let (heartrate, times) = (heartrate?, times?);
         let times: Vec<f64> = times.iter().map(|t| f64::from(*t)).collect();
+        let heartrate = hold_by_own_spacing(&times, heartrate);
+        let limit = hold_limit(&times);
         for (i, hr) in heartrate.iter().take(times.len()).enumerate() {
             if let Some(zone) = hr.and_then(|hr| hr_zone_index(&bounds, hr)) {
-                seconds[zone as usize - 1] += held_seconds(&times, i) as f64;
+                seconds[zone as usize - 1] += held_seconds(&times, i, limit) as f64;
             }
         }
     }

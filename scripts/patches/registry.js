@@ -27,6 +27,14 @@ const ENTRIES = [
     linkedTree: true,
   },
   {
+    id: 'expo-sharing',
+    package: 'expo-sharing',
+    consequence:
+      'A build here would let any app on an Android phone overwrite the library by sharing a file named with a path.',
+    checked: true,
+    linkedTree: true,
+  },
+  {
     id: 'screens-sheet-width',
     package: 'react-native-screens',
     consequence: 'A build here would draw every sheet across the full width of a tablet.',

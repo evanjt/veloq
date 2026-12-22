@@ -34,13 +34,17 @@ export function googleAuthorizationCode(error: unknown): string | null {
 
 /**
  * An access token for the app data folder. `interactive` shows the account
- * picker and consent screen when Google needs them; without it a missing grant
- * throws `GOOGLE_SIGN_IN_NEEDED` and nothing is shown.
+ * picker and consent screen; without it a missing grant throws
+ * `GOOGLE_SIGN_IN_NEEDED` and nothing is shown. A silent request names the
+ * held `account` by address, or none when only a label is held.
  */
-export async function authorizeGoogleDrive(interactive: boolean): Promise<string> {
+export async function authorizeGoogleDrive(
+  interactive: boolean,
+  account: string | null
+): Promise<string> {
   const mod = nativeModule();
   if (!mod) throw new Error('Google Drive is not available in this build');
-  return mod.authorizeGoogleDrive(interactive);
+  return mod.authorizeGoogleDrive(interactive, account);
 }
 
 /** Drop a token from Play services' cache, so the next request fetches a fresh one. */

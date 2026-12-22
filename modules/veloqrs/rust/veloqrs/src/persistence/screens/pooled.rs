@@ -2511,6 +2511,8 @@ pub(crate) fn map_kept_activities(
 pub struct MapLayers {
     pub route_lines: Option<Option<f64>>,
     pub sections: Option<Option<f64>>,
+    /// Whether the filter narrows the heatmap as well as the marks.
+    pub heatmap_follows_filter: bool,
 }
 
 /// The screen itself, given the chips whoever asked for it is entitled to.
@@ -2586,6 +2588,7 @@ pub(crate) fn screen_data(
         activities
             .iter()
             .map(|activity| activity.activity_id.clone()),
+        layers.heatmap_follows_filter,
     );
     // The cause is read off the whole window, before the filters, since
     // a filter is the first cause it names.

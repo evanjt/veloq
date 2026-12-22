@@ -14,8 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { useAuthStore, type SessionExpiredReason } from '@/shared/app/AuthStore';
-import { getLibraryId } from '@/features/auth/lib/accountChange';
-import { resolveStoredActivityCount } from '@/features/auth/lib/storedActivityCount';
+import { readLibraryOnDevice } from '@/features/auth/lib/storedActivityCount';
 import { heldRideStart } from '@/features/recording';
 
 export interface SessionExpiryNotice {
@@ -31,8 +30,8 @@ export interface SessionExpiryNotice {
 
 /** Whether a library is on the device: its own id, or activities without one. */
 async function libraryKept(): Promise<boolean> {
-  if (await getLibraryId()) return true;
-  return (await resolveStoredActivityCount()) > 0;
+  const library = await readLibraryOnDevice();
+  return !!library.libraryId || library.storedActivityCount > 0 || library.unreadable === true;
 }
 
 /** The notice to show, and the dismissal a fresh login failure owes it. */

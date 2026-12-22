@@ -27,4 +27,24 @@ class GoogleDriveAuthorizationTest {
     assertEquals(GoogleDriveAuthorization.AUTHORIZATION_FAILED, GoogleDriveAuthorization.refusalCode(7))
     assertEquals(GoogleDriveAuthorization.AUTHORIZATION_FAILED, GoogleDriveAuthorization.refusalCode(null))
   }
+
+  @Test
+  fun an_interactive_request_shows_the_picker_and_names_no_account() {
+    val shape = GoogleDriveAuthorization.requestShape(true, "rider@example.org")
+    assertEquals(true, shape.selectAccount)
+    assertEquals(null, shape.account)
+  }
+
+  @Test
+  fun a_silent_request_names_the_held_address_and_shows_no_picker() {
+    val shape = GoogleDriveAuthorization.requestShape(false, "rider@example.org")
+    assertEquals(false, shape.selectAccount)
+    assertEquals("rider@example.org", shape.account)
+  }
+
+  @Test
+  fun a_held_label_that_is_not_an_address_sets_no_account() {
+    assertEquals(null, GoogleDriveAuthorization.requestShape(false, "Google Drive").account)
+    assertEquals(null, GoogleDriveAuthorization.requestShape(false, null).account)
+  }
 }

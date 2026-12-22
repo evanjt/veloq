@@ -7,7 +7,6 @@ export type BackgroundJobsSummary =
   | { kind: 'running'; count: number }
   | { kind: 'failed'; count: number }
   | { kind: 'paused'; until: number; source: FfiSourceKind | null }
-  | { kind: 'waiting'; count: number; until: number | null }
   | { kind: 'refreshing' }
   | { kind: 'idle'; count: 0 };
 
@@ -32,18 +31,16 @@ function stoppedEarly(row: FfiJobRow): boolean {
   );
 }
 
-/** A job the engine holds back and resumes by itself. */
-function isWaiting(row: FfiJobRow): boolean {
-  return row.state === FfiJobState.Waiting;
-}
-
 /**
  * The one state the jobs mark shows, so the athlete need not open the jobs
  * screen to learn whether anything is running. The order is offline, running,
- * failed, paused, waiting, refreshing, then idle. Offline comes first because
- * no job or sync reaches the engine without a network. A refresh with no job
- * behind it comes last of the held states, so its ring never hides a failure
- * or a wait.
+ * failed, paused, refreshing, then idle. Offline comes first because no job or
+ * sync reaches the engine without a network. A refresh with no job behind it
+ * comes last of the held states, so its ring never hides a failure.
+ *
+ * A job waiting on its own resume (a day's share, a server's request, the
+ * shared pool, another job, the next launch) is not on the mark: the athlete
+ * cannot act on it, and it shows in the list under its group.
  */
 export function summariseBackgroundJobs(
   rows: readonly FfiJobRow[],
@@ -59,18 +56,6 @@ export function summariseBackgroundJobs(
 
   if (context.paused !== null) {
     return { kind: 'paused', until: context.paused.until, source: context.paused.source };
-  }
-
-  const waiting = rows.filter(isWaiting);
-  if (waiting.length > 0) {
-    const times = waiting
-      .map((row) => row.untilMs)
-      .filter((time): time is number => time !== undefined);
-    return {
-      kind: 'waiting',
-      count: waiting.length,
-      until: times.length > 0 ? Math.min(...times) : null,
-    };
   }
 
   if (context.refreshing) return { kind: 'refreshing' };

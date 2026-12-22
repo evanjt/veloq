@@ -29,6 +29,7 @@ import {
   transferFailure,
   BackupTransferError,
   transportFailure,
+  isMissingObject,
 } from '@/features/settings/lib/autobackup/backends/errors';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
@@ -2060,6 +2061,10 @@ describe('autoBackupRecordArchive', () => {
       };
       mockCarriers.length = 0;
       mockCarriers.push(holder);
+      mockSettings.set(
+        '__backup_uploaded_plain',
+        JSON.stringify({ [holder.id]: ['veloq-backup-2026-03-13-073005.zip'] })
+      );
 
       await performBackup(true);
 
@@ -2764,6 +2769,24 @@ describe('icloudBackupCarrier', () => {
         ARCHIVE,
         OLDER,
       ]);
+    });
+
+    it('reports an object the container does not list as missing', async () => {
+      seedEarlierArchives();
+
+      const error = await icloudBackend
+        .fetchObject('veloq-pack-abcd-2024-05.sealed', 'file:///cache/out')
+        .catch((e: unknown) => e);
+
+      expect(isMissingObject(error)).toBe(true);
+    });
+
+    it('does not report an object the container lists as missing', async () => {
+      const pack = 'veloq-pack-abcd-2024-05.sealed';
+      seedEarlierArchives();
+      mockCloud.files.set(`/Veloq/${pack}`, new Uint8Array([1]));
+
+      await expect(icloudBackend.fetchObject(pack, 'file:///cache/out')).resolves.toBeUndefined();
     });
 
     it('lists nothing from a container with no folder', async () => {

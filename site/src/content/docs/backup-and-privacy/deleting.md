@@ -27,7 +27,7 @@ Signs you out and keeps the library. Your rides, sections and settings stay on t
 Signs you out and deletes the library on this phone. It cannot be undone. Before it does anything, it shows a list in three parts:
 
 - what comes back when you sign in again, such as rides from intervals.icu and the sections found in them;
-- what is deleted for good, such as section names and edits, backup set-up, paired sensors, strength sessions and linked browsers;
+- what is deleted for good, such as your changes to activities, labels, thresholds and zones, section names and edits, backup set-up, paired sensors, strength sessions and linked browsers;
 - what stays on the phone, which is activities you recorded on it.
 
 Read the middle part. It is the one that matters. If you want a copy first, the confirm offers a backup first, and then asks you again. To see what a backup holds and where it goes, look at **{{label backup.title}}**.
@@ -36,6 +36,6 @@ Read the middle part. It is the one that matters. If you want a copy first, the 
 
 ## What this does not reach
 
-A backup you already put at a folder, a server or Google Drive stays where you put it. Signing out of Google Drive leaves the backups there. Delete those where they are.
+A backup you already put at a folder, a server or Google Drive stays where you put it. Signing out of Google Drive leaves the backups there, and Veloq stays listed in your Google account's connections until you remove it there. Removing it, or deleting the hidden app data in Drive's settings, is what deletes the backups. Delete those where they are.
 
 Data we hold is small: the sign-in proxy and the push token for your device. [Delete your Veloq data](/delete-data/) says how to ask for them to go.

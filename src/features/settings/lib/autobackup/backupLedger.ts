@@ -42,6 +42,12 @@ export const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
  * and the settings row read it from here.
  */
 export const SETTING_WAITING_ON_KEY = '__backup_waiting_on_key';
+/**
+ * The plain zip names this install uploaded, by carrier, as JSON. Only these
+ * are deleted once a sealed copy is verified: another phone's or athlete's zip
+ * at the same place is never this install's to remove.
+ */
+export const SETTING_UPLOADED_PLAIN = '__backup_uploaded_plain';
 /** Told whenever the pause for the recovery key may have started or lifted. */
 const pausedForKeyListeners = new Set<() => void>();
 
@@ -281,4 +287,44 @@ export function writeOwedCarriers(ids: string[]): void {
   const value = ids.length === 0 ? '' : JSON.stringify(ids);
   if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
   writeSettingNow(SETTING_OWED_CARRIERS, value);
+}
+
+function readUploadedPlain(): Record<string, string[]> {
+  const raw = settings.getSetting(SETTING_UPLOADED_PLAIN);
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string[]>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The plain zip names this install uploaded to a carrier and has not yet removed. */
+export function uploadedPlainNames(carrierId: string): string[] {
+  const names = readUploadedPlain()[carrierId];
+  return Array.isArray(names) ? names : [];
+}
+
+function writeUploadedPlain(carrierId: string, names: string[]): void {
+  const all = { ...readUploadedPlain() };
+  if (names.length === 0) delete all[carrierId];
+  else all[carrierId] = names;
+  writeSettingNow(SETTING_UPLOADED_PLAIN, Object.keys(all).length === 0 ? '' : JSON.stringify(all));
+}
+
+/** Note that this install uploaded a file to a carrier, when it is a plain zip. */
+export function recordUploadedName(carrierId: string, id: string): void {
+  if (!id.endsWith('.zip')) return;
+  const names = uploadedPlainNames(carrierId);
+  if (!names.includes(id)) writeUploadedPlain(carrierId, [...names, id]);
+}
+
+/** Forget the names that are no longer on the carrier. */
+export function forgetUploadedNames(carrierId: string, gone: readonly string[]): void {
+  const names = uploadedPlainNames(carrierId);
+  const kept = names.filter((name) => !gone.includes(name));
+  if (kept.length !== names.length) writeUploadedPlain(carrierId, kept);
 }

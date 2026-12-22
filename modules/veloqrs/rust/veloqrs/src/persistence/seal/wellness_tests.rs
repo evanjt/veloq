@@ -218,3 +218,88 @@ fn a_staged_wellness_object_restores_every_row_bit_for_bit_with_no_network() {
         assert_eq!(&after[table], rows, "{table} came back different");
     }
 }
+
+/// Scenario: a run stages the wellness object and the app is ended before any
+/// destination took it, after one took it and another missed it, after every
+/// destination took it, or once a carrier owes it.
+///
+/// Expected behaviour: the next run on unchanged rows stages the object again
+/// only when a destination the run reached lacks it and no carrier owes it.
+#[test]
+fn a_wellness_object_no_destination_took_and_no_carrier_owes_is_staged_again() {
+    // (took, missed, owed, staged again)
+    let cases: [(&[&str], &[&str], bool, bool); 5] = [
+        (&[], &[], false, true),
+        (&["folder"], &["webdav"], false, true),
+        (&["folder"], &[], false, false),
+        (&[], &[], true, false),
+        (&["folder"], &["webdav"], true, false),
+    ];
+    for (took, missed, owed, staged_again) in cases {
+        let engine = PersistentEngine::in_memory().expect("in-memory engine");
+        write_intervals_days(
+            &engine.db,
+            &[WellnessRow {
+                date: day(0),
+                ctl: Some(40.0),
+                atl: None,
+                ramp_rate: None,
+                hrv: None,
+                resting_hr: Some(48.0),
+                weight: None,
+                sleep_secs: None,
+                sleep_score: None,
+                soreness: None,
+                fatigue: None,
+                stress: None,
+                mood: None,
+                motivation: None,
+                raw: None,
+            }],
+        )
+        .unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let sealing = cheap_sealing(b"1234");
+        let stage = || {
+            run_wellness_backup(
+                &engine.db,
+                staging.path(),
+                &sealing,
+                true,
+                &mut Counter(7),
+                &never,
+            )
+            .unwrap()
+        };
+        stage();
+        let name = wellness_name(&sealing.key_id);
+        let strings = |ids: &[&str]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
+        if !took.is_empty() {
+            mark_wellness_carried(&engine.db, &name, &strings(took), &strings(missed)).unwrap();
+        }
+        if owed {
+            let owed = serde_json::json!({ "webdav": { "packs": [name], "manifest": null } });
+            crate::persistence::settings::set_settings_on(
+                &engine.db,
+                &[(
+                    crate::persistence::seal::pack_run::OWED_OBJECTS_KEY.to_string(),
+                    owed.to_string(),
+                )],
+            )
+            .unwrap();
+        }
+
+        let next = stage();
+
+        let staged: Vec<&str> = next.staged.iter().map(|o| o.name.as_str()).collect();
+        let expected: Vec<&str> = if staged_again {
+            vec![name.as_str()]
+        } else {
+            vec![]
+        };
+        assert_eq!(
+            staged, expected,
+            "took {took:?}, missed {missed:?}, owed {owed}"
+        );
+    }
+}

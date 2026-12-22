@@ -42,7 +42,8 @@ jest.mock('@/shared/native/engine', () => ({
   }),
 }));
 jest.mock('@/shared/storage/platformRecord', () => ({
-  platformRecordUri: () => 'file:///docs/veloq-decisions.zip',
+  platformRecordUri: (sealed = false) =>
+    sealed ? 'file:///docs/veloq-decisions.sealed' : 'file:///docs/veloq-decisions.zip',
 }));
 jest.mock('@/features/settings/lib/backup/backup', () => ({
   checkRecordBackup: (uri: string) => mockCheckRecordBackup(uri),
@@ -84,7 +85,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockSettings.clear();
   mockCheckRecordBackup.mockReset().mockResolvedValue(CHECKED);
-  getInfoAsync.mockResolvedValue({ exists: true, size: 4096, modificationTime: 0 } as never);
+  getInfoAsync.mockImplementation(
+    async (uri: string) =>
+      (uri.endsWith('.sealed')
+        ? { exists: false }
+        : { exists: true, size: 4096, modificationTime: 0 }) as never
+  );
   useWhatsNewStore.getState().setRestoreOffer(null);
 });
 
@@ -115,6 +121,26 @@ describe('the record zip a device backup brings back, on a signed-in launch', ()
     expect(restore).toHaveBeenCalledWith(ZIP, ZIP, t);
     expect(offer()).toBeNull();
     expect(mockSettings.get(MARKER)).toBe('1');
+  });
+
+  it('offers a sealed record and restores it from its own uri', async () => {
+    const SEALED = 'file:///docs/veloq-decisions.sealed';
+    getInfoAsync.mockImplementation(
+      async (uri: string) =>
+        (uri === SEALED
+          ? { exists: true, size: 4096, modificationTime: 0 }
+          : { exists: false }) as never
+    );
+    await runLaunchRestores(0, t, () => true);
+    const found = offer();
+    expect(found).toEqual(
+      expect.objectContaining({ source: 'device', entry: expect.objectContaining({ id: SEALED }) })
+    );
+    expect(mockCheckRecordBackup).not.toHaveBeenCalled();
+
+    await restoreFoundBackup(found!, t, jest.fn());
+
+    expect(restore).toHaveBeenCalledWith(SEALED, SEALED, t);
   });
 
   it('is not restored on Dismiss, and no later launch offers it', async () => {

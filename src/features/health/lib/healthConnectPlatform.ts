@@ -12,8 +12,9 @@
  * A route comes with its record and a type: only `DATA` carries positions.
  * `CONSENT_REQUIRED` (the athlete has not shared that route) marks the session
  * as withheld, and `requestRoute` shows the platform's dialog for it.
- * A series whose read is refused leaves the session without it, never without
- * the session.
+ * A series the athlete has not granted is left out of the session. A series
+ * whose read fails rejects the read, so the session is not stored without it
+ * and the read is taken again.
  */
 import type {
   CadenceReading,
@@ -142,6 +143,9 @@ export async function healthConnectSessionsGranted(api: HealthConnectApi): Promi
   return holdsSessionRead(await api.getGrantedPermissions());
 }
 
+/** The series a session read takes, by the record type the platform names. */
+const SESSION_SERIES = ['HeartRate', 'Power', 'Speed', 'CyclingPedalingCadence', 'Distance'];
+
 function holdsSessionRead(granted: Granted[]): boolean {
   return granted.some((p) => p.accessType === 'read' && p.recordType === 'ExerciseSession');
 }
@@ -249,6 +253,21 @@ function tokenExpired(error: unknown): boolean {
 export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatform {
   const kindNames = new Map(Object.entries(api.ExerciseType).map(([name, n]) => [n, name]));
 
+  // The record types the athlete granted for reading, asked once for this
+  // platform. The read logic makes one platform per read, so every page and
+  // session of that read shares the one answer.
+  let granted: Promise<ReadonlySet<string>> | undefined;
+  const grantedTypes = (): Promise<ReadonlySet<string>> => {
+    if (granted === undefined) {
+      granted = api
+        .getGrantedPermissions()
+        .then(
+          (list) => new Set(list.filter((p) => p.accessType === 'read').map((p) => p.recordType))
+        );
+    }
+    return granted;
+  };
+
   async function readAll(type: string, range: Interval): Promise<unknown[]> {
     const out: unknown[] = [];
     let pageToken: string | undefined;
@@ -269,20 +288,23 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     return out;
   }
 
-  // A refused or failed series read leaves the session without that series.
-  const seriesOf = (type: string, range: Interval) => readAll(type, range).catch(() => []);
+  // A series not granted has nothing to read, so the session has none of it. A
+  // granted series that fails to read rejects, through readAll, and the caller.
+  const seriesOf = async (type: string, range: Interval, granted: ReadonlySet<string>) =>
+    granted.has(type) ? readAll(type, range) : [];
 
   async function toSession(
     record: LibrarySession,
-    includeRoute: boolean
+    includeRoute: boolean,
+    granted: ReadonlySet<string>
   ): Promise<PlatformSession> {
     const range = { startTime: record.startTime, endTime: record.endTime };
     const [heartRate, power, speed, pedalling, distance] = await Promise.all([
-      seriesOf('HeartRate', range),
-      seriesOf('Power', range),
-      seriesOf('Speed', range),
-      seriesOf('CyclingPedalingCadence', range),
-      seriesOf('Distance', range),
+      seriesOf('HeartRate', range, granted),
+      seriesOf('Power', range, granted),
+      seriesOf('Speed', range, granted),
+      seriesOf('CyclingPedalingCadence', range, granted),
+      seriesOf('Distance', range, granted),
     ]);
     const cadence: CadenceReading[] = samplesOf<{ time: string; revolutionsPerMinute: number }>(
       pedalling,
@@ -325,8 +347,10 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
 
   const toSessions = async (records: LibrarySession[], includeRoute: boolean) => {
     const sessions: PlatformSession[] = [];
+    if (records.length === 0) return sessions;
+    const granted = await grantedTypes();
     for (const record of records) {
-      if (record.metadata?.id) sessions.push(await toSession(record, includeRoute));
+      if (record.metadata?.id) sessions.push(await toSession(record, includeRoute, granted));
     }
     return sessions;
   };
@@ -334,6 +358,13 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
   return {
     async routeGranted() {
       return healthConnectSessionsGranted(api);
+    },
+
+    async seriesGranted() {
+      const granted = await api.getGrantedPermissions();
+      return SESSION_SERIES.filter((type) =>
+        granted.some((p) => p.accessType === 'read' && p.recordType === type)
+      ).sort();
     },
 
     async requestRoute(recordId: string) {
@@ -348,7 +379,7 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
 
     async readSession(recordId: string) {
       const record = (await api.readRecord('ExerciseSession', recordId)) as LibrarySession;
-      return toSession({ ...record, recordType: 'ExerciseSession' }, true);
+      return toSession({ ...record, recordType: 'ExerciseSession' }, true, await grantedTypes());
     },
 
     async changesToken() {

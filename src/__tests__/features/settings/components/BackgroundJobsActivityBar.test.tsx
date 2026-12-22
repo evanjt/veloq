@@ -365,6 +365,28 @@ describe('BackgroundJobsActivityBar', () => {
         );
       });
 
+      it('draws a row waiting on its own resume with no warning dot, and keeps the dot on a held row', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData(
+            [
+              jobRow('streamBackfill', {
+                state: FfiJobState.Waiting,
+                owed: 12,
+                waitsOn: new FfiJobWait.DailyShare(),
+                untilMs: Date.now() + 3_600_000,
+              }),
+              jobRow('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() }),
+            ],
+            { used: 100, perDay: 100, resetsAtMs: Date.now() + 3_600_000 }
+          )
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-job-streamBackfill-wait')).toBeTruthy();
+        expect(tree.queryByTestId('background-job-streamBackfill-dot')).toBeNull();
+        expect(tree.getByTestId('background-job-garminPull-dot')).toBeTruthy();
+      });
+
       it('names the job a row waits for by its title', async () => {
         mockUseJobsList.mockReturnValue(
           listData([
@@ -640,6 +662,46 @@ describe('BackgroundJobsHeaderItem as the notice anchor', () => {
     await tree.unmount();
     expect(useNoticeAnchor.getState().box).toBeNull();
     measure.mockRestore();
+  });
+});
+
+/**
+ * Scenario: the only job not at rest waits for the day's request share to reset.
+ *
+ * Expected behaviour: the mark reads as nothing to see, with no warning dot and no until time,
+ * since the athlete cannot act on the wait. The job still shows in the list.
+ */
+describe('BackgroundJobsHeaderItem for a wait the athlete cannot act on', () => {
+  beforeAll(() => {
+    useVariant('veloqrs', 2);
+    useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/routes', 0);
+    useVariant('@/shared/app/navigation', 1);
+  });
+
+  beforeEach(() => {
+    mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
+    mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
+    mockUseSyncStatus.mockReturnValue(null);
+    mockUseReduceMotion.mockReturnValue(false);
+  });
+
+  it('draws no dot and names no time for a job waiting until tomorrow', async () => {
+    mockRows([
+      job('streamBackfill', {
+        state: FfiJobState.Waiting,
+        waitsOn: new FfiJobWait.DailyShare(),
+        untilMs: Date.now() + 86_400_000,
+      }),
+    ]);
+    const tree = await render(<BackgroundJobsHeaderItem />);
+
+    expect(tree.getByTestId('background-jobs-header-item')).toHaveProp(
+      'accessibilityLabel',
+      'All background jobs done'
+    );
+    expect(tree.queryByTestId('background-jobs-header-waiting')).toBeNull();
   });
 });
 

@@ -212,22 +212,47 @@ fn keep_file_thresholds(conn: &Connection, key: &str, original: &[u8]) {
 /// Fails, writing nothing, when the bytes are not a pack this build reads or
 /// the key does not authenticate them.
 pub fn import_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, String> {
-    let done = store_pack(conn, bytes, dek)?;
+    import_pack_until(conn, bytes, dek, &|| false)
+}
+
+/// [`import_pack`] that asks `stop` before each ride and keeps the rides
+/// stored so far, and what they derive, when it answers true.
+///
+/// # Errors
+///
+/// As [`import_pack`].
+pub fn import_pack_until(
+    conn: &Connection,
+    bytes: &[u8],
+    dek: &Dek,
+    stop: &dyn Fn() -> bool,
+) -> Result<PackImport, String> {
+    let done = store_pack_until(conn, bytes, dek, stop)?;
     derive_restored(conn, done.stored)?;
     Ok(done)
 }
 
 /// Store the rides of one sealed pack and derive nothing, for a caller that
-/// stores several packs and derives once after the last.
+/// stores several packs and derives once after the last. `stop` is asked
+/// before each ride, and the rides after the one it answers true for are left
+/// unstored, so a wipe of the library ends the pack at a ride boundary.
 ///
 /// # Errors
 ///
 /// Fails, writing nothing, when the bytes are not a pack this build reads or
 /// the key does not authenticate them.
-pub(crate) fn store_pack(conn: &Connection, bytes: &[u8], dek: &Dek) -> Result<PackImport, String> {
+pub(crate) fn store_pack_until(
+    conn: &Connection,
+    bytes: &[u8],
+    dek: &Dek,
+    stop: &dyn Fn() -> bool,
+) -> Result<PackImport, String> {
     let pack = read_pack(bytes, dek).map_err(|e| e.to_string())?;
     let mut done = PackImport::default();
     for ride in &pack.rides {
+        if stop() {
+            break;
+        }
         match store_ride(conn, ride) {
             Ok(true) => done.stored += 1,
             Ok(false) => done.skipped += 1,

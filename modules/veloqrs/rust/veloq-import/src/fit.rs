@@ -604,6 +604,21 @@ fn device_of(record: &fitparser::FitDataRecord) -> Option<String> {
 /// The speed, in metres per second, below which a recording is stopped.
 pub const MOVING_SPEED_FLOOR: f64 = 1.0;
 
+/// The climb of a recording's altitudes by the engine's one gain rule: a
+/// 3-point mean with a hysteresis anchor, never the sum of every step. `None`
+/// when no sample carries an altitude; a single altitude climbs nothing.
+pub fn ascent(samples: &[FitSample]) -> Option<f64> {
+    let points: Vec<tracematch::GpsPoint> = samples
+        .iter()
+        .filter_map(|s| s.altitude.filter(|a| a.is_finite()))
+        .map(|altitude| tracematch::GpsPoint::with_elevation(0.0, 0.0, altitude))
+        .collect();
+    if points.is_empty() {
+        return None;
+    }
+    Some(tracematch::geo_utils::elevation_stats(&points).map_or(0.0, |(gain, _, _)| gain))
+}
+
 /// The seconds a recording spent moving: the sum of the gaps between
 /// consecutive samples whose speed is at least [`MOVING_SPEED_FLOOR`]. The
 /// speed of a gap is the distance covered over it where both samples carry a

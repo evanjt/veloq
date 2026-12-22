@@ -332,3 +332,13 @@ fn a_garmin_only_library_is_walked_for_heart_rate_but_not_for_power() {
         "the refresh owns a Garmin-only library's power curve"
     );
 }
+
+#[test]
+fn heart_rate_read_every_fifth_second_on_a_one_second_clock_is_unbroken() {
+    let bpm: Vec<Option<f64>> = (0..900).map(|s| (s % 5 == 0).then_some(160.0)).collect();
+    let streams = [clock(900), stream("heartrate", bpm)];
+
+    let points = heart_rate_points(&streams).unwrap();
+
+    assert_eq!(points[slot(600)], 160.0);
+}

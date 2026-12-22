@@ -119,10 +119,6 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
         return t('backgroundJobs.headerStopped', { count: summary.count });
       case 'paused':
         return t('backgroundJobs.headerPaused', { time: formatClockOrDate(summary.until) });
-      case 'waiting':
-        return summary.until === null
-          ? t('backgroundJobs.headerWaitingNoTime')
-          : t('backgroundJobs.headerWaiting', { time: formatClockOrDate(summary.until) });
       case 'refreshing':
         return t('backgroundJobs.headerRefreshing');
       default:
@@ -146,7 +142,6 @@ function glyphFor(kind: BackgroundJobsSummary['kind']): Glyph {
       return 'sync';
     case 'failed':
     case 'paused':
-    case 'waiting':
       return 'progress-clock';
     default:
       return 'check-circle-outline';
@@ -174,9 +169,8 @@ function openBackgroundJobs() {
 }
 
 /**
- * The mark inside its button: the glyph, the ring, the dot of a wait the
- * engine resumes by itself, and the running count. The button around it is
- * the caller's.
+ * The mark inside its button: the glyph, the ring, the dot of a paused sync,
+ * and the running count. The button around it is the caller's.
  */
 function BackgroundJobsMarkGlyph({
   mark,
@@ -213,7 +207,7 @@ function BackgroundJobsMarkGlyph({
         />
       ) : null}
       <IconButton.Glyph name={mark.bar.out ? 'close' : glyphFor(summary.kind)} size={iconSize.md} />
-      {mark.bar.out ? null : summary.kind === 'waiting' || summary.kind === 'paused' ? (
+      {mark.bar.out ? null : summary.kind === 'paused' ? (
         <View
           testID={`${testIDPrefix}-${summary.kind}`}
           style={[styles.dot, { backgroundColor: palette.warningText }]}

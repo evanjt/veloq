@@ -19,6 +19,10 @@ impl MapManager {
     /// Everything the map tab paints with: the engine total, the sport types
     /// the filter chips offer, and the activities inside the window.
     ///
+    /// `heatmap_follows_filter` says whether the filter also narrows the
+    /// heatmap. Off, the heatmap is the whole library's and a tap under it lists
+    /// the whole library too.
+    ///
     /// `held_route_lines` and `held_sections` are the stamps of the layers the
     /// caller already holds. A layer whose stamp is still current comes back
     /// without its lines, so a filter change does not ship them again.
@@ -27,6 +31,7 @@ impl MapManager {
         filter: crate::FfiMapFilter,
         route_lines: bool,
         sections: bool,
+        heatmap_follows_filter: bool,
         held_route_lines: Option<f64>,
         held_sections: Option<f64>,
     ) -> Result<crate::FfiMapScreenData, VeloqError> {
@@ -39,6 +44,7 @@ impl MapManager {
                 crate::persistence::screens::pooled::MapLayers {
                     route_lines: route_lines.then_some(held_route_lines),
                     sections: sections.then_some(held_sections),
+                    heatmap_follows_filter,
                 },
             )
         })
@@ -194,6 +200,7 @@ mod tests {
                 },
                 false,
                 false,
+                true,
                 None,
                 None,
             )
@@ -211,6 +218,7 @@ mod tests {
                 },
                 false,
                 false,
+                true,
                 None,
                 None,
             )
@@ -285,6 +293,7 @@ mod tests {
                 name_needle: needle.into(),
                 ..Default::default()
             },
+            true,
             true,
             true,
             held_route_lines,

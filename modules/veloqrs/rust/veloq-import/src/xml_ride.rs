@@ -10,7 +10,7 @@
 //! no date is.
 
 use crate::TextFault;
-use crate::fit::{FitActivity, FitSample, FitTotals, mean, moving_seconds};
+use crate::fit::{FitActivity, FitSample, FitTotals, ascent, mean, moving_seconds};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
@@ -182,12 +182,6 @@ pub(crate) fn activity(
         });
     }
 
-    let ascent = samples
-        .windows(2)
-        .filter_map(|pair| Some(pair[1].altitude? - pair[0].altitude?))
-        .filter(|rise| *rise > 0.0)
-        .sum::<f64>();
-    let has_altitude = samples.iter().any(|s| s.altitude.is_some());
     let elapsed = (end_unix - start_unix) as f64;
     let distance = samples.last().and_then(|s| s.distance).filter(|d| *d > 0.0);
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
@@ -196,7 +190,7 @@ pub(crate) fn activity(
         moving_secs: moving_seconds(&samples),
         elapsed_secs: Some(elapsed),
         distance,
-        ascent: has_altitude.then_some(ascent),
+        ascent: ascent(&samples),
         max_heart_rate: heart().reduce(f64::max),
         avg_heart_rate: mean(heart()),
         avg_cadence: mean(samples.iter().filter_map(|s| s.cadence)),
@@ -243,6 +237,26 @@ mod tests {
         let moving = ride.totals.moving_secs.expect("measured");
         assert_eq!(ride.totals.elapsed_secs, Some(3600.0));
         assert!((moving - 3000.0).abs() <= 20.0, "{moving}");
+    }
+
+    #[test]
+    fn altitude_jitter_on_a_steady_climb_is_not_summed_step_by_step() {
+        let points = (0..226)
+            .map(|i| Point {
+                altitude: Some(i as f64 * (10.0 / 225.0) + if i % 2 == 0 { 1.5 } else { -1.5 }),
+                ..fix(i, 46.5 + i as f64 * 0.00001, 6.5)
+            })
+            .collect();
+        let ride = activity(points, None, "GPX").expect("ride");
+        let ascent = ride.totals.ascent.expect("altitude present");
+        assert!((ascent - 10.0).abs() <= 1.0, "{ascent}");
+    }
+
+    #[test]
+    fn a_track_with_no_altitude_has_no_ascent() {
+        let points = (0..5).map(|i| fix(i, 46.5, 6.5)).collect();
+        let ride = activity(points, None, "GPX").expect("ride");
+        assert_eq!(ride.totals.ascent, None);
     }
 
     #[test]

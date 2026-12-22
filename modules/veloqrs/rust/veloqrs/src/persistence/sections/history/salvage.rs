@@ -99,6 +99,48 @@ pub(super) fn salvage_declared_records(
     records
 }
 
+/// The settings an athlete chose and nothing else rebuilds: the record's own
+/// internal choices, the export home, and the backup folder, switches and
+/// scopes. Library state (cursors, stamps, caches) is left behind.
+fn chosen_setting_keys() -> Vec<&'static str> {
+    use crate::persistence::seal::scope_choice::{ACTIVITY_SCOPE_KEY, WELLNESS_SCOPE_KEY};
+    let mut keys: Vec<&'static str> =
+        crate::persistence::record_backup::RECORD_INTERNAL_SETTINGS.to_vec();
+    keys.extend(crate::persistence::record_backup::EXPORT_HOME);
+    keys.extend([
+        "__backup_folder",
+        "__backup_folder_name",
+        "__backup_folder_off",
+        ACTIVITY_SCOPE_KEY,
+        WELLNESS_SCOPE_KEY,
+    ]);
+    keys
+}
+
+/// Carry the athlete's choices out of `settings`. Answers the rows written and
+/// whether the table could be read at all: an unreadable table says nothing
+/// about a missing radius, which reads as no trim.
+pub(super) fn salvage_settings(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+) -> (usize, bool) {
+    let readable = src
+        .query_row("SELECT COUNT(*) FROM settings", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .is_ok();
+    if !readable {
+        return (0, true);
+    }
+    let list = chosen_setting_keys()
+        .iter()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let written = salvage_table(src, dst, "settings", &format!("WHERE key IN ({list})"));
+    (written, false)
+}
+
 /// The ride-keyed table a derived clear empties whole rather than per ride, so
 /// the next detect sees every kept ride again.
 pub(super) const RIDE_TABLES_CLEARED_WHOLE: &[&str] = &["processed_activities"];

@@ -454,6 +454,7 @@ impl crate::persistence::PersistentEngine {
             pooled::MapLayers {
                 route_lines: route_lines.then_some(None),
                 sections: sections.then_some(None),
+                heatmap_follows_filter: true,
             },
             chips,
         )

@@ -466,3 +466,34 @@ fn a_restored_library_with_no_account_gets_its_curves_and_fitness_back() {
         "a second restore folds nothing more"
     );
 }
+
+#[test]
+fn a_pack_stops_storing_once_the_stop_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+    let asked = std::cell::Cell::new(0);
+
+    let done = store_pack_until(&target.db, &bytes, &sealing.dek, &|| {
+        asked.set(asked.get() + 1);
+        asked.get() > 1
+    })
+    .unwrap();
+
+    assert_eq!(done.stored, 1);
+    assert_eq!(count(&target, "activities"), 1);
+}
+
+#[test]
+fn a_pack_stopped_before_its_first_ride_stores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+
+    let done = store_pack_until(&target.db, &bytes, &sealing.dek, &|| true).unwrap();
+
+    assert_eq!(done, PackImport::default());
+    assert_eq!(count(&target, "activities"), 0);
+}

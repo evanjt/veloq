@@ -19,11 +19,13 @@ import { renderStaged } from '../__shared__/stagedRender';
 import { advanceAnimationByTime, getAnimatedStyle } from '../__shared__/reanimatedJest';
 import {
   chooseMapScreen,
+  mapScreenState,
   mockLogScreenRender,
   mockMapView,
   mockNavigateTo,
   mockOpenHistoryRange,
   mockPinnedNow,
+  mockSetApplyFilterToHeatmap,
   mockTranslate,
   mockUseMap,
 } from '../__shared__/mapScreenHarness';
@@ -867,6 +869,104 @@ describe('the map tab over its library read', () => {
           distanceRange: DISTANCE,
         })
       );
+    });
+  });
+
+  describe('the filter on the heatmap', () => {
+    // The engine names the filter in the heat only when the read is asked to carry it.
+    const readAnswering = ({
+      heatmapFollowsFilter,
+      selectedFamilies,
+    }: {
+      heatmapFollowsFilter: boolean;
+      selectedFamilies: Set<string>;
+    }) => ({
+      activities: [
+        { id: 'ride-1', type: 'Ride' },
+        { id: 'run-1', type: 'Run' },
+      ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type)),
+      availableTypes: ['Ride', 'Run'],
+      categoryCounts: [
+        { category: 'Ride', count: 1 },
+        { category: 'Run', count: 1 },
+      ],
+      totalCount: 292,
+      heatmapToken: heatmapFollowsFilter && selectedFamilies.size > 0 ? 'ride-kept' : undefined,
+    });
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockUseMap.mockImplementation(readAnswering);
+    });
+
+    it('asks the read to carry the filter into the heatmap and draws the token it answers, while the switch is on', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-sport-Ride'));
+
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          selectedFamilies: new Set(['Ride']),
+          heatmapFollowsFilter: true,
+        })
+      );
+      expect(mockMapView).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heatmapToken: 'ride-kept',
+          activities: [{ id: 'ride-1', type: 'Ride' }],
+        })
+      );
+    });
+
+    it('asks for the whole library heat with no token while the switch is off, and keeps the marks narrowed', async () => {
+      mapScreenState.applyFilterToHeatmap = false;
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-sport-Ride'));
+
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          selectedFamilies: new Set(['Ride']),
+          heatmapFollowsFilter: false,
+        })
+      );
+      expect(mockMapView).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          heatmapToken: undefined,
+          activities: [{ id: 'ride-1', type: 'Ride' }],
+        })
+      );
+    });
+
+    it('is a switch in the raised sheet, on by default, that sets the choice when pressed', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+
+      const row = view.getByTestId('map-heatmap-filter-switch');
+      expect(row.props.accessibilityState).toEqual({ checked: true, disabled: false });
+      await fireEvent.press(row);
+      expect(mockSetApplyFilterToHeatmap).toHaveBeenCalledWith(false);
+    });
+
+    it('is disabled, and says why, while the heatmap is off in Settings', async () => {
+      mapScreenState.heatmapEnabled = false;
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+
+      const row = view.getByTestId('map-heatmap-filter-switch');
+      expect(row.props.accessibilityState).toEqual({ checked: true, disabled: true });
+      expect(view.getByText('mapScreen.applyFilterToHeatmapOffInSettings')).toBeTruthy();
+      await fireEvent.press(row);
+      expect(mockSetApplyFilterToHeatmap).not.toHaveBeenCalled();
+    });
+
+    it('is disabled, and says why, while the heatmap is hidden in the layers menu', async () => {
+      mapScreenState.heatmapShown = false;
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+
+      const row = view.getByTestId('map-heatmap-filter-switch');
+      expect(row.props.accessibilityState).toEqual({ checked: true, disabled: true });
+      expect(view.getByText('mapScreen.applyFilterToHeatmapHidden')).toBeTruthy();
+      expect(view.queryByText('mapScreen.applyFilterToHeatmapOffInSettings')).toBeNull();
     });
   });
 

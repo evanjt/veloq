@@ -14,6 +14,9 @@
 //! is stored. A session that arrives first is kept, and a file that arrives
 //! later is linked into its row by the import path. More than one candidate
 //! links nothing: the session is stored as a row of its own and counted.
+//! A session read again gives its own row what it now holds and the row
+//! lacks, the route or a measured series such as a heart rate whose read
+//! failed, and a read that holds less takes nothing away.
 //!
 //! The source, Health Connect or Apple Health, is a parameter, since more than
 //! one platform hands sessions over. A row is keyed `src-<store>-<record id>`
@@ -179,8 +182,9 @@ pub struct HealthLap {
 /// What storing a session did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {
-    /// A new row. `ambiguous` is set when more than one row could have been
-    /// its ride, so none was chosen.
+    /// A new row, or the session's own row given what it lacked. `ambiguous`
+    /// is set when more than one row could have been its ride, so none was
+    /// chosen.
     Row {
         key: String,
         tracked: bool,
@@ -201,6 +205,9 @@ pub enum Removed {
     /// The session's name was taken off the row that holds it, and the ride
     /// stays because another source holds it too.
     Unlinked,
+    /// A section is cut from the ride and has no other visit to be cut from,
+    /// so the ride stays and the session's name is taken off it.
+    Kept,
     /// The library held nothing of the session.
     Nothing,
 }
@@ -477,11 +484,6 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
         .or_else(|| samples.last().map(|s| s.timestamp))
         .unwrap_or(session.start_unix);
     let elapsed = (end - session.start_unix).max(0) as f64;
-    let ascent = samples
-        .windows(2)
-        .filter_map(|pair| Some(pair[1].altitude? - pair[0].altitude?))
-        .filter(|rise| *rise > 0.0)
-        .sum::<f64>();
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
     let totals = FitTotals {
@@ -492,10 +494,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
             .rev()
             .find_map(|s| s.distance)
             .filter(|d| *d > 0.0),
-        ascent: samples
-            .iter()
-            .any(|s| s.altitude.is_some())
-            .then_some(ascent),
+        ascent: veloq_import::fit::ascent(&samples),
         max_heart_rate: heart().reduce(f64::max),
         avg_heart_rate: mean(heart()),
         avg_cadence: mean(samples.iter().filter_map(|s| s.cadence)),
@@ -547,16 +546,18 @@ fn offer_original(
     .map_err(|e| IngestError::Storage(e.to_string()))
 }
 
-/// Give the ride a session made, stored before its route could be read, the
-/// track the session now holds. The text with the route replaces the original,
-/// which is set aside.
-fn add_route(
+/// Give the ride a session made what the session now holds and the row lacks:
+/// the track, when the ride was stored before its route could be read, or a
+/// measured series, when its read failed or was not yet granted. The text that
+/// holds them replaces the original, which is set aside. `Some` with whether
+/// the ride is tracked when the row was written.
+fn refresh_own_row(
     engine: &mut PersistentEngine,
     key: &str,
     source: SourceKind,
     session: &HealthSession,
     text: Option<&str>,
-) -> Result<bool, IngestError> {
+) -> Result<Option<bool>, IngestError> {
     let prepared =
         ingest::prepare_activity(key.to_string(), &activity_of(session), None, "health")?;
     let series = FileSeries {
@@ -565,11 +566,14 @@ fn add_route(
         origin: Origin::from(source),
     };
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
-    if !engine
+    let wrote = engine
         .add_route_to_row(key, &prepared.coords, &prepared.body, &series)
         .map_err(storage)?
-    {
-        return Ok(false);
+        || engine
+            .fill_series_on_row(key, &prepared.coords, &prepared.body, &series)
+            .map_err(storage)?;
+    if !wrote {
+        return Ok(None);
     }
     if let Some(text) = text {
         crate::persistence::originals::replace_original(
@@ -583,7 +587,7 @@ fn add_route(
         .map_err(storage)?;
     }
     ingest::finish_batch(engine, &[key.to_string()]);
-    Ok(true)
+    Ok(Some(!prepared.coords.is_empty()))
 }
 
 /// Store a session read from `source`, or link it to the ride the library
@@ -615,12 +619,11 @@ pub fn store_session(
     };
     if let Some(row) = held {
         if row == key
-            && !session.route.is_empty()
-            && add_route(engine, &key, source, session, text.as_deref())?
+            && let Some(tracked) = refresh_own_row(engine, &key, source, session, text.as_deref())?
         {
             return Ok(Stored::Row {
                 key,
-                tracked: true,
+                tracked,
                 ambiguous: false,
             });
         }
@@ -684,8 +687,7 @@ pub fn store_session(
 ///
 /// # Errors
 ///
-/// A source that is not a health store, a ride that sections reference, or a
-/// removal the library refused.
+/// A source that is not a health store, or a removal the library refused.
 pub fn remove_session(
     engine: &mut PersistentEngine,
     source: SourceKind,
@@ -719,12 +721,18 @@ pub fn remove_session(
         )
         .map_err(storage)?;
     if holder == key_of(source, record_id) && others == 0 {
-        let referencing = engine.sections_referencing_activity(&holder);
-        if !referencing.is_empty() {
-            return Err(IngestError::Storage(format!(
-                "the ride is part of sections: {}",
-                referencing.join(",")
-            )));
+        if !engine.release_section_references(&holder, None) {
+            // A section has nothing else to be cut from, so the row stays and
+            // the store's claim on it goes: a later read must not see the
+            // deletion again.
+            engine
+                .db
+                .execute(
+                    "DELETE FROM ride_sources WHERE kind = ?1 AND upstream_ref = ?2",
+                    rusqlite::params![source, record_id],
+                )
+                .map_err(storage)?;
+            return Ok(Removed::Kept);
         }
         engine.remove_activity(&holder).map_err(storage)?;
         return Ok(Removed::Row);

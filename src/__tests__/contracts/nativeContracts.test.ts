@@ -14,6 +14,7 @@ import path from 'path';
 
 import { loadableLocales, loadLocale, localesToLoad } from '@/i18n/localeBundles';
 import type { SupportedLocale } from '@/i18n/types';
+import { WIPE_INVENTORY, WIPE_TABLE_OWNERS } from '@/shared/storage/wipeInventory';
 
 import {
   MAPLIBRE_GL_CSS_FILE,
@@ -2823,6 +2824,24 @@ describe("the relay command and the phone's relay setting name each other", () =
     const quoted = Object.entries(shared.labels);
     expect(quoted.map(([key]) => [key, textAt('en-GB', key)])).toEqual(quoted);
   });
+});
+
+it('gives every Record table a line in the Delete library confirm, or a stated reason', () => {
+  const declared = [...read(`${RUST}/persistence/tables.rs`).matchAll(/"(\w+)",\s*Record,/g)].map(
+    (match) => match[1]
+  );
+  expect(declared.length).toBeGreaterThan(0);
+
+  const unowned = declared.filter((table) => !(table in WIPE_TABLE_OWNERS));
+  expect(unowned).toEqual([]);
+
+  const stale = Object.keys(WIPE_TABLE_OWNERS).filter((table) => !declared.includes(table));
+  expect(stale).toEqual([]);
+
+  const dangling = Object.entries(WIPE_TABLE_OWNERS).flatMap(([table, owner]) =>
+    typeof owner === 'string' && !(owner in WIPE_INVENTORY) ? [`${table} -> ${owner}`] : []
+  );
+  expect(dangling).toEqual([]);
 });
 
 it('reads each native source file from disk once', () => {

@@ -42,7 +42,8 @@ own_repository() {
 # Every submodule the candidate pins, checked out at that pin. With VELOQ_JOB_GATE=1 a submodule
 # that is already a repository of its own is left as it is. The objects come
 # from a clone already on this disk: the main checkout's, then the branch's own
-# worktree, which is where a branch that moves the pin made its engine commit.
+# worktree, which is where a branch that moves the pin made its engine commit, then every other
+# worktree of the main checkout, which is where a landing's replay of that commit was made.
 provision_submodules() {
   [ -f "$TREE/.gitmodules" ] || return 0
   local path pin sub source
@@ -70,7 +71,15 @@ provision_submodules() {
     fi
 
     if ! git -C "$sub" cat-file -e "$pin^{commit}" 2>/dev/null; then
-      for source in "$MAIN/$path" ${BRANCH_TREE:+"$BRANCH_TREE/$path"}; do
+      # A landing that replays an engine commit makes it in the clone of whichever worktree it
+      # replays in, so every worktree of the main checkout is a source after the first two.
+      local -a sources=("$MAIN/$path")
+      [ -z "$BRANCH_TREE" ] || sources+=("$BRANCH_TREE/$path")
+      while read -r _ other; do
+        [ "$(cd "$other" 2>/dev/null && pwd -P)" = "$(cd "$TREE" && pwd -P)" ] && continue
+        sources+=("$other/$path")
+      done < <(git -C "$MAIN" worktree list --porcelain 2>/dev/null | grep '^worktree ' || true)
+      for source in "${sources[@]}"; do
         own_repository "$source" || continue
         git -C "$sub" fetch -q "$source" '+HEAD:refs/landing/head' '+refs/heads/*:refs/landing/heads/*' \
           2>/dev/null || true

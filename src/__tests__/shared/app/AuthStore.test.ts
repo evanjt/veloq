@@ -627,11 +627,11 @@ describe('authStore', () => {
 
           await waitFor(() => {
             expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
-              'file:///docs/veloq-held-import.veloq',
+              'file:///docs/held-import/veloq-held-import.veloq',
               expect.anything()
             );
             expect(FileSystem.deleteAsync).toHaveBeenCalledWith(
-              'file:///docs/veloq-held-import.zip',
+              'file:///docs/held-import/veloq-held-import.zip',
               expect.anything()
             );
           });

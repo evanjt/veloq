@@ -284,3 +284,100 @@ fn attaching_a_ride_keeps_the_sections_pin() {
 
     assert_eq!(engine.pinned_section_version(&sid), Some(version));
 }
+
+/// Retire a section the way a delete does, settling the memory state after.
+fn retire(engine: &mut PersistentEngine, section_id: &str) {
+    let freed = engine
+        .in_write_txn(|e| e.retire_section_to_ledger(section_id, "dissolved", None))
+        .unwrap();
+    engine.finish_retirement(section_id, &freed);
+}
+
+/// Add a ride along the section and attach it by hand.
+fn attach_ride(engine: &mut PersistentEngine, section_id: &str, id: &str) {
+    add_ride(engine, id, ride(0.0));
+    detach(engine, section_id, id);
+    assert!(engine.rematch_activity_to_section(id, section_id).unwrap());
+}
+
+fn restore_newest_archived(engine: &mut PersistentEngine, section_id: &str) {
+    let version = crate::persistence::sections::history::pooled::restorable_version_of(
+        &engine.db, section_id,
+    )
+    .expect("an archived state")
+    .0;
+    engine
+        .revert_section_to_version(section_id, version)
+        .unwrap();
+}
+
+/// Scenario: a section is retired and restored, then trimmed, renamed and
+/// given an excluded ride, retired again and restored again.
+/// Expected behaviour: the second restore returns the trimmed line, the new
+/// name and the exclusion, not the state of the first retirement.
+#[test]
+fn a_second_restore_brings_back_the_state_the_section_left_in() {
+    let (mut engine, sid) = engine_with_section(true);
+    attach_ride(&mut engine, &sid, "kept");
+    attach_ride(&mut engine, &sid, "bad");
+
+    retire(&mut engine, &sid);
+    restore_newest_archived(&mut engine, &sid);
+
+    engine.trim_section(&sid, 20, 180).unwrap();
+    engine.set_section_name(&sid, Some("Dam wall")).unwrap();
+    engine
+        .set_section_exclusion(&sid, "bad", None, true)
+        .unwrap();
+    let trimmed = engine.stored_section_polyline(&sid).unwrap();
+
+    retire(&mut engine, &sid);
+    restore_newest_archived(&mut engine, &sid);
+
+    assert!(
+        engine.stored_section_polyline(&sid).unwrap() == trimmed,
+        "the restored line is not the trimmed one"
+    );
+    assert_eq!(
+        crate::persistence::sections::naming::pooled::section_name(&engine.db, &sid).as_deref(),
+        Some("Dam wall")
+    );
+    let excluded: Vec<String> = engine
+        .db
+        .prepare(
+            "SELECT DISTINCT activity_id FROM section_activities
+             WHERE section_id = ? AND excluded = 1",
+        )
+        .unwrap()
+        .query_map(params![sid], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(excluded, vec!["bad".to_string()]);
+}
+
+/// Scenario: a section with an excluded ride is retired once and restored.
+/// Expected behaviour: the exclusion comes back with the first restore.
+#[test]
+fn a_first_restore_keeps_the_excluded_ride_excluded() {
+    let (mut engine, sid) = engine_with_section(true);
+    attach_ride(&mut engine, &sid, "kept");
+    attach_ride(&mut engine, &sid, "bad");
+    engine
+        .set_section_exclusion(&sid, "bad", None, true)
+        .unwrap();
+
+    retire(&mut engine, &sid);
+    restore_newest_archived(&mut engine, &sid);
+
+    let excluded: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities
+             WHERE section_id = ? AND activity_id = 'bad' AND excluded = 1",
+            params![sid],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(excluded > 0);
+}

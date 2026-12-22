@@ -81,6 +81,7 @@ import {
   SHEET_CORNER_RADIUS,
 } from '@/theme';
 import { SportIconRow } from '@/shared/ui/SportIconRow';
+import { SwitchRow } from '@/shared/ui/SwitchRow';
 import {
   groupTypesByCategory,
   isSportFamily,
@@ -280,6 +281,16 @@ function MapScreenContent({
 
   const showRoutes = useHeatmapPreference((s) => s.routesVisible);
   const showSections = useHeatmapPreference((s) => s.sectionsVisible);
+  const heatmapOn = useHeatmapPreference((s) => s.enabled);
+  const heatmapShown = useHeatmapPreference((s) => s.heatmapVisible);
+  const applyFilterToHeatmap = useHeatmapPreference((s) => s.applyFilterToHeatmap);
+  const setApplyFilterToHeatmap = useHeatmapPreference((s) => s.setApplyFilterToHeatmap);
+  // The switch is set but cannot act while the heatmap is off, so it says which setting turns it on.
+  const heatmapSwitchReason = !heatmapOn
+    ? t('mapScreen.applyFilterToHeatmapOffInSettings')
+    : !heatmapShown
+      ? t('mapScreen.applyFilterToHeatmapHidden')
+      : undefined;
 
   const selectedCategorySet = useMemo(() => new Set(selectedCategories), [selectedCategories]);
   const sliderSpan = useFeedFilterBounds(selectedCategorySet).data;
@@ -323,6 +334,7 @@ function MapScreenContent({
     nameNeedle: searchedNeedle,
     showRoutes,
     showSections,
+    heatmapFollowsFilter: applyFilterToHeatmap,
     sectionsEnabled,
     enabled: isReady,
   });
@@ -712,6 +724,17 @@ function MapScreenContent({
                     }
                   />
                 </View>
+                <View style={styles.heatmapControls}>
+                  <SwitchRow
+                    testID="map-heatmap-filter-switch"
+                    title={t('mapScreen.applyFilterToHeatmap')}
+                    description={heatmapSwitchReason}
+                    value={applyFilterToHeatmap}
+                    onValueChange={setApplyFilterToHeatmap}
+                    disabled={heatmapSwitchReason !== undefined}
+                    inset="none"
+                  />
+                </View>
               </View>
             </Animated.ScrollView>
           </GestureDetector>
@@ -859,6 +882,9 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
   },
   sliderControls: {
+    paddingBottom: spacing.md,
+  },
+  heatmapControls: {
     paddingBottom: spacing.md,
   },
   infoRow: {

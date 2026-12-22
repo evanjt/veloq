@@ -159,7 +159,7 @@ describe('a sealed record downloaded from a destination while signed out', () =>
     expect(mockOfferPacks).toHaveBeenCalledWith(
       expect.objectContaining({
         entryId: NAME,
-        recordPath: '/docs/veloq-held-import.sealed',
+        recordPath: '/docs/held-import/veloq-held-import.sealed',
         carrier: expect.objectContaining({ id: 'webdav' }),
       })
     );
@@ -304,8 +304,8 @@ describe('a sealed record picked or downloaded while signed out', () => {
   it('keeps a copy under its own name, leaving the source for its owner to delete', async () => {
     expect(await holdImportWhileSignedOut(PICKED_SEALED, NAME)).toBe(true);
 
-    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
-    expect(mockFiles.get('file:///docs/veloq-held-import.sealed')).toBe(SEALED);
+    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.sealed']);
+    expect(mockFiles.get('file:///docs/held-import/veloq-held-import.sealed')).toBe(SEALED);
     expect(mockFiles.has(PICKED_SEALED)).toBe(true);
     expect(mockRestoreRecordBackup).not.toHaveBeenCalled();
     expect(mockConvert).not.toHaveBeenCalled();
@@ -331,9 +331,9 @@ describe('a sealed record picked or downloaded while signed out', () => {
     await holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip');
     await holdImportWhileSignedOut(PICKED_SEALED, NAME);
 
-    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.sealed']);
     await holdImportWhileSignedOut(PICKED_ZIP, 'veloq-backup.zip');
-    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.zip']);
+    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.zip']);
   });
 
   it('is restored through the record path at the first signed-in launch', async () => {
@@ -344,7 +344,9 @@ describe('a sealed record picked or downloaded while signed out', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(mockRestoreRecordBackup).toHaveBeenCalledWith('file:///docs/veloq-held-import.sealed');
+    expect(mockRestoreRecordBackup).toHaveBeenCalledWith(
+      'file:///docs/held-import/veloq-held-import.sealed'
+    );
     expect(notice).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'backup.recordRestored\nbackup.restoreSiblingsHint' })
     );
@@ -380,7 +382,7 @@ describe('a sealed record picked or downloaded while signed out', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.sealed']);
     expect(mockMarkAnswered).not.toHaveBeenCalled();
   });
 
@@ -392,7 +394,7 @@ describe('a sealed record picked or downloaded while signed out', () => {
 
     expect(await applyHeldImport(t)).toBe(true);
 
-    expect(heldFiles()).toEqual(['file:///docs/veloq-held-import.sealed']);
+    expect(heldFiles()).toEqual(['file:///docs/held-import/veloq-held-import.sealed']);
     expect(mockMarkAnswered).not.toHaveBeenCalled();
   });
 });
@@ -546,7 +548,7 @@ describe('the first signed-in launch', () => {
 describe('discarding a held import', () => {
   it('deletes a held .veloq file and a held record zip', async () => {
     await holdImportWhileSignedOut(PICKED_VELOQ, 'old.veloq');
-    mockFiles.set('file:///docs/veloq-held-import.zip', RECORD_ZIP);
+    mockFiles.set('file:///docs/held-import/veloq-held-import.zip', RECORD_ZIP);
     expect(heldFiles()).toHaveLength(2);
 
     await discardHeldImport();

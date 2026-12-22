@@ -757,7 +757,7 @@ pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
 /// happen to sit behind the `__` prefix. Every other `__` key is this
 /// library's own state, so neither a backup writes it nor a restore places
 /// it.
-const RECORD_INTERNAL_SETTINGS: &[&str] = &[
+pub(crate) const RECORD_INTERNAL_SETTINGS: &[&str] = &[
     "__match_min_match_pct",
     "__match_endpoint_threshold",
     "__section_proximity_threshold",

@@ -751,7 +751,22 @@ impl Garmin {
     /// Daily summaries for `from` to `to`, holding one day with a resting
     /// heart rate.
     fn summarises<'a>(&'a self, from: &'a str, to: &'a str, on: &str) -> httpmock::Mock<'a> {
-        let body = json!({"data": [{"calendarDate": on, "heartRate": {"restingValue": 48}}]});
+        self.summarises_days(from, to, &[on.to_string()])
+    }
+
+    /// Daily summaries for `from` to `to`, holding a day with a resting heart
+    /// rate for each of `on`.
+    fn summarises_days<'a>(
+        &'a self,
+        from: &'a str,
+        to: &'a str,
+        on: &[String],
+    ) -> httpmock::Mock<'a> {
+        let days: Vec<_> = on
+            .iter()
+            .map(|on| json!({"calendarDate": on, "heartRate": {"restingValue": 48}}))
+            .collect();
+        let body = json!({"data": days});
         self.server.mock(|when, then| {
             when.method(GET)
                 .path(SUMMARIES_PATH)
@@ -905,6 +920,100 @@ fn a_refused_wellness_path_does_not_fail_the_ride_pull() {
     assert_eq!(store.ingested(), vec![5]);
     assert_eq!(store.get(WATERMARK).as_deref(), Some("2026-10-25"));
     assert_eq!(store.get(WELLNESS_CURSOR), None);
+}
+
+/// The `count` days after `start`, as Garmin dates them.
+fn days_after(start: NaiveDate, count: i64) -> Vec<String> {
+    (1..=count)
+        .map(|n| (start + Duration::days(n)).format("%Y-%m-%d").to_string())
+        .collect()
+}
+
+/// Scenario: a library's wellness is pulled on day D, and the next pass is
+/// three weeks later, after the athlete has not opened the app.
+///
+/// Expected behaviour: the second pass asks from the newest day the first one
+/// stored a figure for, so the fourteen days between the two passes are
+/// stored, not skipped for good.
+#[test]
+fn a_gap_left_by_time_away_is_asked_for_on_the_next_pass() {
+    let garmin = Garmin::new();
+    garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    let away = garmin.summarises_days(
+        "2026-10-24",
+        "2026-11-15",
+        &days_after(day(2026, 10, 25), 14),
+    );
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    run(&garmin, &store, day(2026, 11, 15), &never()).unwrap();
+
+    away.assert_calls(1);
+    let stored = store.vitals_dates();
+    for date in days_after(day(2026, 10, 25), 14) {
+        assert!(stored.contains(&date), "{date} was not stored: {stored:?}");
+    }
+}
+
+/// Scenario: the wellness request of a pass three weeks after the last one
+/// fails with a server error, and the request of the pass after it answers.
+///
+/// Expected behaviour: the failed pass does not move the watermark, so the
+/// pass after it asks from the same day and stores the fourteen days in
+/// between.
+#[test]
+fn a_failed_wellness_request_is_asked_for_again_on_the_next_pass() {
+    let garmin = Garmin::new();
+    garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    let failed = garmin.server.mock(|when, then| {
+        when.method(GET)
+            .path(SUMMARIES_PATH)
+            .query_param("startDate", "2026-10-24")
+            .query_param("endDate", "2026-11-15");
+        then.status(500);
+    });
+    let recovered = garmin.summarises_days(
+        "2026-10-24",
+        "2026-11-24",
+        &days_after(day(2026, 10, 25), 14),
+    );
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    run(&garmin, &store, day(2026, 11, 15), &never()).unwrap();
+    assert!(failed.calls() > 0, "the failing request was never sent");
+    run(&garmin, &store, day(2026, 11, 24), &never()).unwrap();
+
+    recovered.assert_calls(1);
+    let stored = store.vitals_dates();
+    for date in days_after(day(2026, 10, 25), 14) {
+        assert!(stored.contains(&date), "{date} was not stored: {stored:?}");
+    }
+}
+
+/// Scenario: the watermark is two years back, as a library left unopened for
+/// a long time would leave it.
+///
+/// Expected behaviour: the pass asks from a year back and no further, since
+/// one request is capped at the span Garmin answers and a longer wait does not
+/// make a longer ask.
+#[test]
+fn the_wellness_look_back_stops_at_a_year() {
+    let garmin = Garmin::new();
+    let capped = garmin.summarises("2025-10-25", "2026-10-25", "2026-10-24");
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+    store.set_setting(WELLNESS_WATERMARK, "2024-10-25");
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    capped.assert_calls(1);
 }
 
 /// A listing of rides each with its start in UTC, as Garmin's

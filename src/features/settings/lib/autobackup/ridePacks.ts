@@ -7,8 +7,9 @@
  * month and the manifest, and each staged object goes to every carrier that
  * took the record, the manifest last. An object a carrier did not take is owed
  * to it and sent alone on a later trigger, from the staged file, which stays
- * until no carrier owes it. The engine counts an object staged once it is
- * written, so nothing is staged again for a carrier that missed it. Each pack a
+ * until no carrier owes it. The engine reads that owed list: an object a
+ * carrier owes is not staged again, and one no carrier owes that a reached
+ * carrier never took is, so an app ended mid-carry loses nothing. Each pack a
  * carrier takes is reported with the carriers that took it and those that
  * missed it, because the backup status counts what each destination holds, and
  * counts a month for the library only once every carrier the run reached has it.
@@ -336,9 +337,10 @@ async function carry(
 
   const remaining = new Map<string, OwedObjects>();
   for (const [id, plan] of plans) {
-    const absentNow = !recipients.some((c) => c.id === id);
-    remaining.set(id, { packs: [...plan.packs], manifest: absentNow ? plan.manifest : null });
+    remaining.set(id, { packs: [...plan.packs], manifest: plan.manifest });
   }
+  // Owed before the first upload, so a kill part way through leaves each object on the ledger.
+  writeOwed(ledgerAfter(owed, remaining));
   const dead = new Set<string>();
   let done = 0;
   setProgress({ done, total: allPacks.length });
@@ -351,42 +353,46 @@ async function carry(
         try {
           await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
+          writeOwed(ledgerAfter(owed, remaining));
         } catch (error) {
           log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
           dead.add(carrier.id);
         }
       }
+      markTakenPacks([name], recipients, plans, remaining);
       done += 1;
       setProgress({ done, total: allPacks.length });
     }
-    markTakenPacks(allPacks, recipients, plans, remaining);
     for (const carrier of recipients) {
-      const plan = plans.get(carrier.id);
       const left = remaining.get(carrier.id);
-      if (!plan || !left) continue;
-      if (!plan.manifest) continue;
-      if (left.packs.length > 0 || dead.has(carrier.id) || !stillCurrent()) {
-        left.manifest = plan.manifest;
-        continue;
-      }
+      const manifest = left?.manifest ?? null;
+      if (!left || !manifest) continue;
+      if (left.packs.length > 0 || dead.has(carrier.id) || !stillCurrent()) continue;
       try {
-        await putVerified(carrier, dir, plan.manifest);
+        await putVerified(carrier, dir, manifest);
+        left.manifest = null;
+        writeOwed(ledgerAfter(owed, remaining));
       } catch (error) {
-        log.warn(`Carrying ${plan.manifest} to ${carrier.id} failed:`, errorMessage(error));
-        left.manifest = plan.manifest;
+        log.warn(`Carrying ${manifest} to ${carrier.id} failed:`, errorMessage(error));
       }
     }
   } finally {
     setProgress(null);
   }
 
+  const next = ledgerAfter(owed, remaining);
+  writeOwed(next);
+  await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
+}
+
+/** The ledger with this run's carriers set to what each is still owed, and the others as they were. */
+function ledgerAfter(owed: OwedByCarrier, remaining: Map<string, OwedObjects>): OwedByCarrier {
   const next: OwedByCarrier = { ...owed };
   for (const [id, left] of remaining) {
     if (left.packs.length > 0 || left.manifest) next[id] = left;
     else delete next[id];
   }
-  writeOwed(next);
-  await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
+  return next;
 }
 
 /**

@@ -28,6 +28,7 @@ beforeEach(async () => {
     routesVisible: false,
     heatmapVisible: true,
     activitiesVisible: true,
+    applyFilterToHeatmap: true,
     isLoaded: false,
   });
 });
@@ -115,6 +116,27 @@ describe('the heatmap and activities layer checks', () => {
 
     expect(isHeatmapEnabled()).toBe(true);
     expect(await AsyncStorage.getItem(HEATMAP_KEY)).toBe('true');
+  });
+});
+
+describe('the filter on the heatmap', () => {
+  vaultIt('is on by default, so the heat follows the Map tab filter', async () => {
+    await initialiseHeatmapPreference();
+
+    expect(useHeatmapPreference.getState().applyFilterToHeatmap).toBe(true);
+  });
+
+  it('survives a relaunch once turned off, and the Map tab is left alone', async () => {
+    await initialiseHeatmapPreference();
+
+    useHeatmapPreference.getState().setApplyFilterToHeatmap(false);
+    await written();
+    useHeatmapPreference.setState({ applyFilterToHeatmap: true, isLoaded: false });
+
+    await initialiseHeatmapPreference();
+    expect(useHeatmapPreference.getState().applyFilterToHeatmap).toBe(false);
+    expect(useHeatmapPreference.getState().heatmapVisible).toBe(true);
+    expect(isHeatmapEnabled()).toBe(true);
   });
 });
 

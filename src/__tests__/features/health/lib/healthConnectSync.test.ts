@@ -8,7 +8,8 @@
  * whose route was not granted still stores, without positions; each series
  * reaches the engine apart from the others, in milliseconds, with no samples
  * joined here; a sync state saved before the series went apart reads as a
- * first read once.
+ * first read once; a series type granted after sessions were stored, or one
+ * no saved state records, reads every session again once, after the changes.
  *
  * Over two nights of sleep sessions, resting heart rate, RMSSD and body
  * weight, each local day is handed over once, HRV carries the method `rmssd`,
@@ -23,6 +24,8 @@ import {
   type HealthPlatform,
   type HealthSyncState,
   type PlatformSession,
+  type SessionPage,
+  type SessionQuery,
 } from '@/features/health/lib/healthConnectSync';
 import { healthConnectSyncSettings } from '@/features/health/lib/healthConnectSyncState';
 import type { HealthConnectApi } from '@/features/health/lib/healthConnectPlatform';
@@ -89,6 +92,7 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
   };
   const platform: HealthPlatform = {
     routeGranted: async () => true,
+    seriesGranted: async () => [],
     requestRoute: jest.fn(async () => null),
     readSession: jest.fn(async (id: string) => session(id, 1000)),
     changesToken: jest.fn(async () => 'token-1'),
@@ -190,6 +194,22 @@ describe('syncHealthConnect', () => {
     await f.state.save({ token: 'token-2', lastSessionStart: 3000 });
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(f.removed).toEqual([{ source: HEALTH_CONNECT_SOURCE, id: 'a' }]);
+    expect(f.memory().token).toBe('token-3');
+  });
+
+  it('steps past a deletion the engine refuses and still saves the token', async () => {
+    const f = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: ['stuck', 'after'],
+        nextToken: 'token-3',
+        expired: false,
+      })),
+    });
+    f.engine.removeHealthSession.mockRejectedValueOnce(new Error('storage failure'));
+    await f.state.save({ token: 'token-2', lastSessionStart: 3000 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.removed).toEqual([{ source: HEALTH_CONNECT_SOURCE, id: 'after' }]);
     expect(f.memory().token).toBe('token-3');
   });
 
@@ -324,11 +344,127 @@ describe('syncHealthConnect', () => {
     expect(f.memory().token).toBe('token-2');
   });
 
+  it('carries a read stopped on a page on from that page, with the token it began with', async () => {
+    mockSettings.clear();
+    const pages = new Map<string | undefined, SessionPage>([
+      [undefined, { sessions: [session('a', 1000)], nextPageToken: 'p2' }],
+      ['p2', { sessions: [session('b', 2000)], nextPageToken: undefined }],
+    ]);
+    let rateLimited = true;
+    const readSessions = jest.fn(async ({ pageToken }: SessionQuery) => {
+      if (pageToken === 'p2' && rateLimited) throw new Error('rate limit exceeded');
+      return pages.get(pageToken)!;
+    });
+    const f = fixture({ readSessions });
+    await expect(
+      syncHealthConnect(f.platform, f.engine, healthConnectSyncSettings)
+    ).rejects.toThrow('rate limit exceeded');
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['a']);
+    expect(JSON.parse(mockSettings.get('health_connect_sync_state')!)).toMatchObject({
+      token: null,
+      resume: { token: 'token-1', fromUnix: null, pageToken: 'p2' },
+    });
+
+    rateLimited = false;
+    await syncHealthConnect(f.platform, f.engine, healthConnectSyncSettings);
+    expect(readSessions).toHaveBeenLastCalledWith(expect.objectContaining({ pageToken: 'p2' }));
+    expect(f.platform.changesToken).toHaveBeenCalledTimes(1);
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b']);
+    expect(JSON.parse(mockSettings.get('health_connect_sync_state')!)).toEqual({
+      token: 'token-1',
+      lastSessionStart: 2000,
+      layout: 3,
+    });
+  });
+
   it('reads nothing and stores nothing for an empty first read', async () => {
     const f = fixture();
     await syncHealthConnect(f.platform, f.engine, f.state);
     expect(f.stored).toEqual([]);
     expect(f.memory()).toEqual({ token: 'token-1', lastSessionStart: null });
+  });
+
+  it('reads every session again once a series is newly granted, after the changes', async () => {
+    const readSessions = onePage(session('a', 1000), session('d', 4000));
+    const f = fixture({
+      seriesGranted: async () => ['HeartRate', 'Power'],
+      readSessions,
+      readChanges: jest.fn(async () => ({
+        upserted: [],
+        deletedIds: ['gone'],
+        nextToken: 'token-3',
+        expired: false,
+      })),
+    });
+    await f.state.save({ token: 'token-2', lastSessionStart: 4000, seriesGranted: ['Power'] });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.removed.map((r) => r.id)).toEqual(['gone']);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(readSessions).toHaveBeenCalledWith(expect.objectContaining({ fromUnix: undefined }));
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'd']);
+    expect(f.memory()).toEqual({
+      token: 'token-1',
+      lastSessionStart: 4000,
+      seriesGranted: ['HeartRate', 'Power'],
+    });
+
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads every session again once when the saved state records no series', async () => {
+    const readSessions = onePage(session('a', 1000));
+    const f = fixture({ seriesGranted: async () => ['HeartRate'], readSessions });
+    await f.state.save({ token: 'token-2', lastSessionStart: 1000 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+    expect(f.memory().seriesGranted).toEqual(['HeartRate']);
+  });
+
+  vaultIt('reads every session again when a series is taken away and granted back', async () => {
+    let granted = ['Power'];
+    const readSessions = onePage(session('a', 1000));
+    const f = fixture({ seriesGranted: async () => granted, readSessions });
+    await f.state.save({
+      token: 'token-2',
+      lastSessionStart: 1000,
+      seriesGranted: ['HeartRate', 'Power'],
+    });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).not.toHaveBeenCalled();
+    expect(f.memory().seriesGranted).toEqual(['Power']);
+
+    granted = ['HeartRate', 'Power'];
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(readSessions).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('keeps the series owed when the read again fails', async () => {
+    const f = fixture({
+      seriesGranted: async () => ['HeartRate'],
+      readSessions: onePage(session('a', 1000)),
+    });
+    f.engine.storeHealthSession.mockRejectedValueOnce(new Error('disk full'));
+    await f.state.save({ token: 'token-2', lastSessionStart: 1000 });
+    await expect(syncHealthConnect(f.platform, f.engine, f.state)).rejects.toThrow('disk full');
+    expect(f.memory().seriesGranted).toBeUndefined();
+  });
+
+  vaultIt('a saved state keeps the series it was read with', async () => {
+    mockSettings.set(
+      'health_connect_sync_state',
+      JSON.stringify({
+        token: 'token-2',
+        lastSessionStart: 3000,
+        seriesGranted: ['HeartRate', 7],
+        layout: 3,
+      })
+    );
+    expect(await healthConnectSyncSettings.load()).toEqual({
+      token: 'token-2',
+      lastSessionStart: 3000,
+      seriesGranted: ['HeartRate'],
+    });
   });
 
   it('reads a sync state saved before the series went apart as a first read, once', async () => {

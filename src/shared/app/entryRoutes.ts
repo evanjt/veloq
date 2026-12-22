@@ -111,6 +111,54 @@ export function openableSystemPath(
 }
 
 /**
+ * The routes the app writes into its own notifications, each with the query parameters it names:
+ * the tabs, Record and its list, the route list and Linked devices. Insights opens on a tab and
+ * an insight card; the rest name none.
+ */
+const PUSH_TAP_ROUTES: ReadonlyMap<string, readonly string[]> = new Map([
+  ['/', []],
+  ['/fitness', []],
+  ['/insights', ['tab', 'insightId']],
+  ['/map', []],
+  ['/routes', []],
+  ['/record', []],
+  ['/recordings', []],
+  ['/linked-devices', []],
+]);
+
+/**
+ * The route a push tap may open, or null. A route the app does not write into a notification
+ * (a developer screen, a sheet, any other screen) opens nothing. The query keeps only the
+ * parameters that route names, re-encoded, and the fragment is dropped, so a push cannot hand a
+ * screen a parameter it does not read.
+ */
+export function pushTapRoute(path: string): string | null {
+  const [beforeFragment = ''] = path.split('#', 1);
+  const queryAt = beforeFragment.indexOf('?');
+  const bare = queryAt < 0 ? beforeFragment : beforeFragment.slice(0, queryAt);
+  const trimmed = bare.length > 1 ? bare.replace(/\/+$/, '') : bare;
+  const named = PUSH_TAP_ROUTES.get(trimmed);
+  if (!named) return null;
+  const kept = new URLSearchParams(queryAt < 0 ? '' : beforeFragment.slice(queryAt + 1));
+  const query = named
+    .filter((key) => kept.has(key))
+    .map((key) => `${key}=${encodeURIComponent(kept.get(key) ?? '')}`)
+    .join('&');
+  return query ? `${trimmed}?${query}` : trimmed;
+}
+
+/**
+ * The pairing invitation Linked devices may start from, given the one its opening link carries.
+ * A link or a push comes from outside the app and opens the screen in every build, so the code
+ * it carries counts only where developer links open; the release build opens the screen without
+ * it. Every way into the screen passes through this, a link, a notification's route and the
+ * native intent alike.
+ */
+export function linkedDevicesInvite(code: unknown, developer: boolean): string | undefined {
+  return developer && typeof code === 'string' ? code : undefined;
+}
+
+/**
  * A route that arrives as data (a push payload path, a stored pending route, a sheet's screen
  * name) typed as the router's `Href`. It is the one place a path the generated route list cannot
  * check crosses into a navigation call.

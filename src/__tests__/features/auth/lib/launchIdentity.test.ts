@@ -230,6 +230,17 @@ describe('launchIdentity.launchIdentityGate', () => {
       expect(launchIdentityAction(true, 'demo')).toBe('proceed');
     });
 
+    it('clears demo fixtures before a files or Garmin-only session proceeds', () => {
+      expect(launchIdentityAction(true, null, 'files')).toBe('wipe-then-proceed');
+      expect(launchIdentityAction(true, 'garmin:8841', 'garmin')).toBe('wipe-then-proceed');
+      expect(launchIdentityAction(false, null, 'files')).toBe('proceed');
+    });
+
+    it('keeps the demo fixtures while the session is the demo', () => {
+      expect(launchIdentityAction(true, null, null)).toBe('proceed');
+      expect(launchIdentityAction(true, 'demo', 'demo')).toBe('proceed');
+    });
+
     it('clears leftover demo fixtures before a real athlete proceeds', () => {
       expect(launchIdentityAction(true, 'i2')).toBe('wipe-then-proceed');
       expect(launchIdentityAction(true, 'garmin:8841')).toBe('wipe-then-proceed');

@@ -110,7 +110,6 @@ import {
   remoteLink,
   RemoteLinkBanner,
 } from '@/features/settings';
-import { DEMO_ATHLETE_ID } from '@/shared/app/source';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
@@ -336,11 +335,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         const attemptInit = async (attempt: number): Promise<EngineInitAttempt> => {
           if (openLibrary(engine, dbPath)) {
             captureQuarantineReport();
-            // An older build's unowned crash backup goes to the athlete opening
-            // this library, read before the identity check below can wipe it.
+            // An older build's crash backups go to this library's own id, read
+            // before the identity check below can wipe it. A demo library is the
+            // one that check wipes, and its id goes with the wipe, so nothing
+            // is adopted into it.
             await adoptOwnerlessRecordingBackup(async () => {
-              const athleteId = useAuthStore.getState().athleteId;
-              return athleteId && athleteId !== DEMO_ATHLETE_ID ? athleteId : null;
+              if (settings.getSetting(DEMO_LIBRARY_SETTING) === '1') return null;
+              return getLibraryId();
             });
             // The rides an older build kept in AsyncStorage join the library.
             await adoptOwnerlessRecordings();
@@ -356,7 +357,11 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
               return 'failed';
             }
             const credentialsAthleteId = useAuthStore.getState().athleteId;
-            const action = launchIdentityAction(demoLibrary, credentialsAthleteId);
+            const action = launchIdentityAction(
+              demoLibrary,
+              credentialsAthleteId,
+              useAuthStore.getState().authMethod
+            );
             if (action !== 'proceed' && __DEV__) {
               log.log(`[Engine] Demo library under ${credentialsAthleteId}, ${action}`);
             }

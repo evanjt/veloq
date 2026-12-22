@@ -29,6 +29,10 @@ jest.mock('@/shared/debug/debug', () =>
   ])
 );
 
+jest.mock('@/shared/storage/athleteDataFolders', () => ({
+  ensureExcludedFolder: jest.fn(async (folder: string) => `/mock/docs/${folder}`),
+}));
+
 jest.mock('@/features/recording/lib/recordingOwner', () =>
   require('@/__tests__/__shared__/recordingOwnerStandIn').recordingOwnerStandIn()
 );
@@ -49,6 +53,12 @@ jest.mock('expo-file-system/legacy', () =>
         if (!mockFileStore.has(path)) throw new Error('ENOENT');
         return mockFileStore.get(path)!;
       }),
+      readDirectoryAsync: jest.fn(async (dir: string) =>
+        [...mockFileStore.keys()]
+          .filter((path) => path.startsWith(dir))
+          .map((path) => path.slice(dir.length))
+          .filter((name) => !name.includes('/'))
+      ),
       moveAsync: jest.fn(async ({ from, to }: { from: string; to: string }) => {
         if (!mockFileStore.has(from)) throw new Error('ENOENT');
         mockFileStore.set(to, mockFileStore.get(from)!);
@@ -79,7 +89,7 @@ jest.mock('expo-file-system/legacy', () =>
 
 const mockFileStore = new Map<string, string>();
 
-const BACKUP_PATH = '/mock/docs/recording_backup.json';
+const BACKUP_PATH = '/mock/docs/recording-drafts/recording_backup.json';
 
 function makeStreams(): RecordingStreams {
   return {
@@ -222,6 +232,34 @@ describe('recordingBackup', () => {
       expect(buildRecordingBackup(makeState({ activityType: null }))).toBeNull();
       expect(buildRecordingBackup(makeState({ mode: null }))).toBeNull();
       expect(buildRecordingBackup(makeState({ startTime: null }))).toBeNull();
+    });
+  });
+
+  describe('where the draft is kept', () => {
+    it('writes inside a folder kept out of the device backup, made before the write', async () => {
+      const { ensureExcludedFolder } = jest.requireMock('@/shared/storage/athleteDataFolders');
+      ensureExcludedFolder.mockClear();
+
+      await saveRecordingBackup(buildRecordingBackup(makeState())!);
+
+      expect(ensureExcludedFolder).toHaveBeenCalledWith('recording-drafts/');
+      const written = [...mockFileStore.keys()];
+      expect(written.length).toBeGreaterThan(0);
+      expect(written.every((path) => path.startsWith('/mock/docs/recording-drafts/'))).toBe(true);
+    });
+
+    it('brings a draft an earlier build left loose in Documents into the folder on load', async () => {
+      const backup = buildRecordingBackup(makeState())!;
+      await saveRecordingBackup(backup);
+      const [inFolder] = [...mockFileStore.keys()];
+      const loose = `/mock/docs/${inFolder.slice(inFolder.lastIndexOf('/') + 1)}`;
+      mockFileStore.set(loose, mockFileStore.get(inFolder)!);
+      mockFileStore.delete(inFolder);
+
+      expect(await loadRecordingBackup()).not.toBeNull();
+
+      expect(mockFileStore.has(loose)).toBe(false);
+      expect(mockFileStore.has(inFolder)).toBe(true);
     });
   });
 
@@ -407,7 +445,7 @@ describe('recordingBackup', () => {
     });
 
     it('writes the new ride when the file on disk is unreadable', async () => {
-      mockFileStore.set('/mock/docs/recording_backup_i1.json', '{cut short');
+      mockFileStore.set('/mock/docs/recording-drafts/recording_backup_i1.json', '{cut short');
       await saveRecordingBackup(owned(2_000_000));
       expect((await loadRecordingBackup())?.startTime).toBe(2_000_000);
     });
@@ -507,7 +545,7 @@ describe('recordingBackup', () => {
   });
 
   describe('an ownerless backup from a build before the athlete stamp', () => {
-    const ATHLETE_PATH = '/mock/docs/recording_backup_i1.json';
+    const ATHLETE_PATH = '/mock/docs/recording-drafts/recording_backup_i1.json';
 
     function writeOwnerless(overrides: Record<string, unknown> = {}) {
       const backup = buildRecordingBackup(makeState({ status: 'stopped', stopTime: 1_900_000 }))!;
@@ -563,7 +601,7 @@ describe('recordingBackup', () => {
       await adoptOwnerlessRecordingBackup(async () => 'i2');
 
       expect(mockFileStore.has(BACKUP_PATH)).toBe(true);
-      expect(mockFileStore.has('/mock/docs/recording_backup_i2.json')).toBe(false);
+      expect(mockFileStore.has('/mock/docs/recording-drafts/recording_backup_i2.json')).toBe(false);
     });
 
     it("never overwrites the athlete's own newer backup", async () => {
@@ -662,7 +700,7 @@ describe('recordingBackup', () => {
       await adoptOwnerlessRecordingBackup(async () => 'i2');
 
       expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
-      expect(mockFileStore.has('/mock/docs/recording_backup_i2.json')).toBe(false);
+      expect(mockFileStore.has('/mock/docs/recording-drafts/recording_backup_i2.json')).toBe(false);
     });
 
     it('does not retry once the adoptions are settled for an account change', async () => {
@@ -736,13 +774,17 @@ describe('recordingBackup', () => {
       await adoptOwnerlessRecordingBackup(async () => 'i2');
 
       expect(mockFileStore.get(BACKUP_PATH)).toBe(before);
-      expect(mockFileStore.has('/mock/docs/recording_backup_i2.json')).toBe(false);
+      expect(mockFileStore.has('/mock/docs/recording-drafts/recording_backup_i2.json')).toBe(false);
       useAuthStore.setState({ athleteId: 'i2' });
       expect(await loadRecordingBackup()).toBeNull();
     });
 
     describe('when a settlement marker cannot be written', () => {
-      const markers = ['ownerless_recording_backup_settled', 'ownerless_recordings_settled'];
+      const markers = [
+        'ownerless_recording_backup_settled',
+        'ownerless_recordings_settled',
+        'athlete_recording_backups_settled',
+      ];
       let written: string[];
       const setItem = AsyncStorage.setItem as jest.Mock;
       const original = setItem.getMockImplementation();
@@ -790,9 +832,91 @@ describe('recordingBackup', () => {
     });
   });
 
+  describe('a backup an earlier release keyed by the athlete', () => {
+    const ATHLETE_PATH = '/mock/docs/recording_backup_i1.json';
+    const ATHLETE_ASIDE = '/mock/docs/recording_backup_i1.interrupted.json';
+    const ATHLETE_ASIDE_1 = '/mock/docs/recording_backup_i1.interrupted.1.json';
+    const LIBRARY_PATH = '/mock/docs/recording_backup_lib-9.json';
+
+    function writeAthleteRide(path: string, startTime: number) {
+      const backup = buildRecordingBackup(
+        makeState({ status: 'stopped', startTime, stopTime: startTime + 600_000 })
+      )!;
+      mockFileStore.set(path, JSON.stringify({ ...backup, athleteId: 'i1', version: 3 }));
+      return backup;
+    }
+
+    it('moves to the library it is kept under, and names that library as its owner', async () => {
+      const backup = writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
+      const loaded = await loadRecordingBackup('lib-9');
+      expect(loaded?.athleteId).toBe('lib-9');
+      expect(loaded?.startTime).toBe(backup.startTime);
+      expect(loaded?.streams.latlng).toEqual(backup.streams.latlng);
+    });
+
+    it('keeps the set-aside rides, offering the main one first and then each in order', async () => {
+      writeAthleteRide(ATHLETE_ASIDE, 1_000_000);
+      writeAthleteRide(ATHLETE_ASIDE_1, 2_000_000);
+      writeAthleteRide(ATHLETE_PATH, 3_000_000);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      const offered: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const loaded = await loadRecordingBackup('lib-9');
+        if (loaded) offered.push(loaded.startTime);
+        await clearRecordingBackup('lib-9');
+      }
+      expect(offered).toEqual([3_000_000, 1_000_000, 2_000_000]);
+      expect(await loadRecordingBackup('lib-9')).toBeNull();
+    });
+
+    it('moves the backup when the ownerless adoption settled on an earlier build', async () => {
+      await AsyncStorage.setItem('ownerless_recording_backup_settled', '1');
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      expect((await loadRecordingBackup('lib-9'))?.startTime).toBe(1_000_000);
+    });
+
+    it('waits for a library to be named, and moves nothing into none', async () => {
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      await adoptOwnerlessRecordingBackup(async () => null);
+
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+      expect((await loadRecordingBackup('lib-9'))?.startTime).toBe(1_000_000);
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
+    });
+
+    it('does not put a second copy of a ride the library already holds', async () => {
+      const backup = writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      mockFileStore.set(
+        LIBRARY_PATH,
+        JSON.stringify({ ...backup, athleteId: 'lib-9', version: 3 })
+      );
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
+      expect(mockFileStore.has('/mock/docs/recording_backup_lib-9.interrupted.json')).toBe(false);
+      expect((await loadRecordingBackup('lib-9'))?.startTime).toBe(1_000_000);
+    });
+
+    it('is not moved into a library once the adoptions were settled', async () => {
+      await settleOwnerlessAdoptions();
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+      expect(mockFileStore.has(LIBRARY_PATH)).toBe(false);
+    });
+  });
+
   describe.each([null, 'rider/one'])('atomic backup for %s', (athleteId) => {
     const path = athleteId
-      ? `/mock/docs/recording_backup_${encodeURIComponent(athleteId)}.json`
+      ? `/mock/docs/recording-drafts/recording_backup_${encodeURIComponent(athleteId)}.json`
       : BACKUP_PATH;
     const tempPath = `${path}.tmp`;
 

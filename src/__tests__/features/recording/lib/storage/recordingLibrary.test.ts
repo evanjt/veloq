@@ -102,6 +102,10 @@ jest.mock('expo-file-system/legacy', () =>
   ])
 );
 
+jest.mock('@/shared/native/backupExclusion', () => ({
+  excludeFromBackup: jest.fn(() => true),
+}));
+
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
     () => ({
@@ -300,6 +304,19 @@ describe('recordingLibrary', () => {
     mockSignedInAthlete = 'i296629';
     mockAuthMethod = 'oauth';
     mockSources = [{ kind: FfiSourceKind.Intervals, accountRef: 'i296629', enabled: true }];
+  });
+
+  describe('the recordings folder and the device backup', () => {
+    it('marks the folder it writes a FIT into, every save', async () => {
+      const { excludeFromBackup } = jest.requireMock('@/shared/native/backupExclusion');
+      excludeFromBackup.mockClear();
+
+      await saveOne();
+      await saveOne({ startTime: 1_700_000_100_000 });
+
+      expect(excludeFromBackup).toHaveBeenCalledWith('/mock/docs/recordings/');
+      expect(excludeFromBackup.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
   });
 
   describe('saveRecording', () => {

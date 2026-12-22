@@ -165,4 +165,16 @@ describe('carrying staged packs', () => {
 
     expect(put).not.toHaveBeenCalled();
   });
+
+  it('owes a carrier its packs and manifest before its first upload is confirmed', async () => {
+    const stuck = {
+      ...carrier('stuck', { fraction: 1 }),
+      putObject: () => new Promise<void>(() => {}),
+    } as BackupBackend;
+    void carryStagedPacks(stage, {} as never, [stuck], [], () => true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed.stuck).toEqual({ packs: [PACK], manifest: MANIFEST });
+  });
 });

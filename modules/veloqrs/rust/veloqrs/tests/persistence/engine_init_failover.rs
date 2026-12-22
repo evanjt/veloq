@@ -958,6 +958,70 @@ fn a_quarantine_is_readable_once_with_what_it_salvaged() {
     );
 }
 
+/// The athlete's export home, its trim radius and the backup switches live in
+/// the settings table, which no declared record class covers. A rebuild keeps
+/// them: a home that came back untrimmed would publish the athlete's door.
+#[test]
+fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("choices.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    drop(PersistentEngine::new(&db_str).unwrap());
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let chosen = [
+        ("__export_home_lat", "46.5"),
+        ("__export_home_lng", "7.25"),
+        ("__export_home_chosen", "1"),
+        ("__export_privacy_radius_m", "250"),
+        ("__auto_backup_enabled", "1"),
+        ("__backup_folder", "content://tree/folder"),
+        ("__backup_folder_name", "Backups"),
+        ("__backup_folder_off", "1"),
+        ("__backup_icloud_enabled", "0"),
+        ("__backup_scope_activity", "0"),
+        ("__backup_scope_wellness", "1"),
+    ];
+    for (key, value) in chosen {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?1, ?2, 1)",
+            [key, value],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES ('__sync_cursor_probe', 'x', 1)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+    corrupt_activities_pages(&db_path, &db_str);
+    take_quarantine_report();
+
+    assert!(persistent_engine_init(db_str.clone()));
+    let report = take_quarantine_report().expect("quarantine report");
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    for (key, value) in chosen {
+        let kept: Option<String> = fresh
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .ok();
+        assert_eq!(kept.as_deref(), Some(value), "{key} must survive");
+    }
+    let library_state: i64 = fresh
+        .query_row(
+            "SELECT COUNT(*) FROM settings WHERE key = '__sync_cursor_probe'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(library_state, 0, "library state is left behind");
+    assert_eq!(report.settings, chosen.len() as u32);
+    assert!(!report.settings_unread);
+}
+
 /// An init that opens the file it was given has nothing to report, so a launch
 /// on a healthy library never shows the notice.
 #[test]

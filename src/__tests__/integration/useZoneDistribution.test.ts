@@ -376,6 +376,7 @@ describe('engineMemoSubscriptions', () => {
         },
         false,
         true,
+        true,
         undefined,
         undefined
       );

@@ -777,15 +777,15 @@
     "from": "src/features/recording/lib/strengthRest.ts",
     "symbol": "REST_PRESETS_SECS"
   },
-  "recording.setConfirmSeconds": {
-    "value": 10,
-    "from": "src/features/recording/screens/StrengthSetSheet.tsx",
-    "symbol": "ENDING_COUNTDOWN_SECS"
-  },
   "recording.sensorStaleSeconds": {
     "value": 5,
     "from": "src/features/recording/lib/sensorSamples.ts",
     "symbol": "SENSOR_STALE_MS"
+  },
+  "recording.setConfirmSeconds": {
+    "value": 10,
+    "from": "src/features/recording/screens/StrengthSetSheet.tsx",
+    "symbol": "ENDING_COUNTDOWN_SECS"
   },
   "recording.supersetRestSeconds": {
     "value": 30,

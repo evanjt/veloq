@@ -130,6 +130,33 @@ describe('gate gives the tree the engine submodule before its lanes', () => {
     expect(runGit(['rev-parse', 'HEAD'], join(tree, ENGINE)).trim()).toBe(pin);
   });
 
+  it('finds a replayed engine commit held only by another worktree of the main checkout', () => {
+    const { tree, pin } = trees(true);
+    const box = dirname(tree);
+    const batch = join(box, 'batch');
+    runGit(['worktree', 'add', '-q', '--detach', batch], join(box, 'main'));
+    const sub = join(batch, ENGINE);
+    rmSync(sub, { recursive: true, force: true });
+    runGit(['clone', '-q', '--no-checkout', join(box, 'main', ENGINE), sub], box);
+    runGit(['checkout', '-q', '--detach', pin], sub);
+    write(sub, 'replayed.rs', 'fn replayed() {}\n');
+    runGit(['add', '-A'], sub);
+    runGit(
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'replay'],
+      sub
+    );
+    const replayed = runGit(['rev-parse', 'HEAD'], sub).trim();
+    runGit(['update-index', '--cacheinfo', `160000,${replayed},${ENGINE}`], tree);
+    runGit(
+      ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'Pin'],
+      tree
+    );
+
+    const result = run(tree);
+    expect(result.status).toBe(0);
+    expect(runGit(['rev-parse', 'HEAD'], join(tree, ENGINE)).trim()).toBe(replayed);
+  });
+
   it('outside a job puts a moved or dirty engine back at the pin, clean', () => {
     const { tree, pin } = trees(true);
     const sub = cloneEngine(tree, pin);

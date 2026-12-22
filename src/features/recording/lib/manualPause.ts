@@ -89,7 +89,7 @@ export function evaluateAutoPause(): void {
     pauseRecording(detector.stoppedSince() ?? rawSpeed.at);
   } else if (result === 'resume' && status === 'paused' && live.autoPaused) {
     live.setAutoPaused(false);
-    resumeRecording(rawSpeed.at);
+    resumeRecording(rawSpeed.at, { continuous: true });
   }
 }
 

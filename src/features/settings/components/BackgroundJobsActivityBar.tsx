@@ -333,9 +333,9 @@ function groupRows(rows: readonly FfiJobRow[]): { group: FfiJobGroup; rows: FfiJ
 }
 
 /**
- * One job as a row: its icon and plain title, its state as a dot and a word,
- * a bar and its count when it counts, what it waits on, and a chevron. The
- * row opens the job's own page.
+ * One job as a row: its icon and plain title, its state as a word, with a dot
+ * unless it is a wait the engine resumes by itself, a bar and its count when it
+ * counts, what it waits on, and a chevron. The row opens the job's own page.
  */
 function JobRowView({
   row,
@@ -351,7 +351,7 @@ function JobRowView({
   const stateWord = t(STATE_WORD_KEYS[row.state]);
   const ink = {
     [FfiJobState.Running]: palette.actionLink,
-    [FfiJobState.Waiting]: palette.warningText,
+    [FfiJobState.Waiting]: palette.textSecondary,
     [FfiJobState.Paused]: palette.textSecondary,
     [FfiJobState.Done]: palette.successText,
     [FfiJobState.Failed]: palette.errorText,
@@ -360,6 +360,8 @@ function JobRowView({
   }[row.state];
   const wait = row.state === FfiJobState.Running ? null : waitLine(t, row, dailyLimit);
   const id = `background-job-${row.job}`;
+  // A wait the athlete cannot act on is neutral text with its until line, and no dot.
+  const dot = row.state === FfiJobState.Waiting ? null : <Dot color={ink} testID={`${id}-dot`} />;
 
   return (
     <Row
@@ -374,7 +376,7 @@ function JobRowView({
           {title}
         </Text>
         <Stack row gap="xs" testID={`${id}-status`}>
-          <Dot color={ink} />
+          {dot}
           <Text style={[styles.detail, { color: ink }]}>{stateWord}</Text>
         </Stack>
         {row.total > 0 ? (
