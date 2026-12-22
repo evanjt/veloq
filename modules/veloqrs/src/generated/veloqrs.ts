@@ -5653,10 +5653,12 @@ export type FfiLiftPartner = {
   sport: string;
   /**
    * The start on the athlete's wall clock, in seconds.
+   * Unit: epoch_second.
    */
   startLocal: bigint;
   /**
    * Seconds, none when the source gave no length.
+   * Unit: second.
    */
   elapsedSecs?: bigint;
 };
@@ -82445,11 +82447,14 @@ const FfiConverterTypeRecordingManager = new FfiConverterObject(
 
 export interface RemoteManagerLike {
   /**
-   * Answer a linked browser's connection offer and serve its requests.
-   * Refused for a browser that is not linked. Returns the answer, as the
-   * JSON the browser sets as its remote description.
+   * Answer a linked browser's connection offer, which arrived in `room`,
+   * and serve its requests. Refused for a browser that is not linked, and
+   * for a plain offer from a pair that sets up under a seal. Returns the
+   * answer, as the JSON the browser sets as its remote description, sealed
+   * when the offer was.
    */
   acceptOffer(
+    room: string,
     offer: string,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<string>;
@@ -82698,11 +82703,14 @@ export class RemoteManager
   }
 
   /**
-   * Answer a linked browser's connection offer and serve its requests.
-   * Refused for a browser that is not linked. Returns the answer, as the
-   * JSON the browser sets as its remote description.
+   * Answer a linked browser's connection offer, which arrived in `room`,
+   * and serve its requests. Refused for a browser that is not linked, and
+   * for a plain offer from a pair that sets up under a seal. Returns the
+   * answer, as the JSON the browser sets as its remote description, sealed
+   * when the offer was.
    */
   async acceptOffer(
+    room: string,
     offer: string,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<string> /*throws*/ {
@@ -82713,6 +82721,7 @@ export class RemoteManager
         /*rustFutureFunc:*/ () => {
           return nativeModule().ubrn_uniffi_veloqrs_fn_method_remotemanager_accept_offer(
             uniffiTypeRemoteManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(room, nativeModule().rustbuffer_alloc),
             FfiConverterString.lower(offer, nativeModule().rustbuffer_alloc),
           );
         },
@@ -98389,7 +98398,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_remotemanager_accept_offer() !==
-    11886
+    15987
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_remotemanager_accept_offer",

@@ -159,8 +159,10 @@ pub struct FfiLiftPartner {
     pub name: String,
     pub sport: String,
     /// The start on the athlete's wall clock, in seconds.
+    /// Unit: epoch_second.
     pub start_local: i64,
     /// Seconds, none when the source gave no length.
+    /// Unit: second.
     pub elapsed_secs: Option<i64>,
 }
 

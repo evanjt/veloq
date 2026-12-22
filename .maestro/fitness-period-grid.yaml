@@ -1,0 +1,104 @@
+# The period bar's day grid on the Fitness page: a sideways drag on the grid selects days and does
+# not page, a vertical drag that starts on it scrolls the page, a drag from the leading edge never
+# selects, and a press on a segment's lower edge changes the period.
+
+appId: ${APP_ID}
+tags:
+  - tier2
+  - pack-fitness
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+- runFlow:
+    file: helpers/open-link.yaml
+    env:
+      LINK: "veloq://fitness?tab=fitness"
+      TARGET: "fitness-screen"
+- extendedWaitUntil:
+    visible:
+      id: "fitness-range-1m"
+    timeout: 15000
+- tapOn:
+    id: "fitness-range-1m"
+- extendedWaitUntil:
+    visible:
+      id: "fitness-chart-day"
+    timeout: 15000
+
+# A sideways drag across the newest weeks selects a day inside the period. The chart reads that
+# day instead of today, and the page stays on the Fitness tab. The day line takes the segments'
+# place on the track while a day is held.
+- swipe:
+    start: 86%, 28%
+    end: 95%, 28%
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: "fitness-range-day-line"
+    timeout: 5000
+- assertVisible:
+    id: "fitness-chart-day"
+    text: "^(?!Today).+"
+- tapOn:
+    id: "fitness-range-day-clear"
+- assertNotVisible:
+    id: "fitness-range-day-line"
+- assertVisible:
+    id: "fitness-range-1m"
+    selected: true
+
+# A day outside the period shows its line and leaves the period and the chart's day alone.
+# The header names the newest day while the held day has no row, so it reads as today.
+- swipe:
+    start: 8%, 28%
+    end: 25%, 28%
+    duration: 600
+- extendedWaitUntil:
+    visible:
+      id: "fitness-range-day-line"
+    timeout: 5000
+- assertVisible:
+    id: "fitness-chart-day"
+    text: "Today"
+- takeScreenshot: "screenshots/period-grid-outside-today"
+- tapOn:
+    id: "fitness-range-day-clear"
+- assertNotVisible:
+    id: "fitness-range-day-line"
+- assertVisible:
+    id: "fitness-range-1m"
+    selected: true
+
+# A vertical drag that starts on the grid scrolls the page and selects nothing.
+- swipe:
+    start: 50%, 28%
+    end: 50%, 4%
+    duration: 300
+- assertNotVisible:
+    id: "fitness-range-day-line"
+- assertNotVisible:
+    id: "fitness-chart-day"
+- swipe:
+    start: 50%, 40%
+    end: 50%, 85%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "fitness-chart-day"
+    timeout: 5000
+
+# A press on the lower edge of a segment changes the period.
+- tapOn:
+    id: "fitness-range-3m"
+    point: 50%, 92%
+- assertVisible:
+    id: "fitness-range-3m"
+    selected: true
+
+# A drag from the leading 20 dp goes back or does nothing, and never selects.
+- swipe:
+    start: 1%, 28%
+    end: 50%, 28%
+    duration: 400
+- assertNotVisible:
+    id: "fitness-range-day-line"

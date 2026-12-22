@@ -1222,6 +1222,7 @@ interface NativeModuleInterface {
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_remotemanager_accept_offer(
     uniffiSelf: bigint,
+    room: Uint8Array,
     offer: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_remotemanager_begin_pairing(

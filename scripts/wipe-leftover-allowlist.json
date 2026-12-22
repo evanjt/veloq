@@ -51,6 +51,7 @@
     { "key": "com.facebook.react.modules.i18nmanager.I18nUtil:*", "reason": "React Native's layout direction flags" },
     { "key": "com.google.firebase.messaging:*", "reason": "the Firebase messaging library's own flags" },
     { "key": "expo.modules.permissions.asked:*", "reason": "the record of which permissions were asked" },
+    { "key": "SecureStore:key_v1-veloq_device_secret", "reason": "the random secret the next open mints for the emptied library, random and derived from nothing of the athlete" },
     { "key": "TaskManagerModule:*", "reason": "the registered background task names of the install" },
     { "key": "WebViewChromiumPrefs:*", "reason": "the system WebView's own flags" }
   ],

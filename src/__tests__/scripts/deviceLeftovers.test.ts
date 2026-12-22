@@ -68,6 +68,17 @@ function judge(files: Record<string, string | Buffer>, keys: string[], rules: Ru
 }
 
 describe('leftovers after Delete library', () => {
+  it('passes the device secret the next open mints, and no other secure store item', () => {
+    const real: Rules = JSON.parse(
+      fs.readFileSync(path.join(REPO, 'scripts/wipe-leftover-allowlist.json'), 'utf8')
+    );
+    const secret = 'SecureStore:key_v1-veloq_device_secret';
+    expect(judge({}, [secret], real).left).toEqual([]);
+    expect(judge({}, ['SecureStore:key_v1-garmin_personal_key'], real).left).toEqual([
+      'left after Delete library (key): SecureStore:key_v1-garmin_personal_key',
+    ]);
+  });
+
   it('passes a clean pull, with a marker only in an exempt recording', () => {
     const result = judge(
       {

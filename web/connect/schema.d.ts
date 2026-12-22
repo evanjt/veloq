@@ -5612,10 +5612,12 @@ export type FfiLiftPartner = {
   sport: string;
   /**
    * The start on the athlete's wall clock, in seconds.
+   * Unit: epoch_second.
    */
   startLocal: number;
   /**
    * Seconds, none when the source gave no length.
+   * Unit: second.
    */
   elapsedSecs: number | null;
 };

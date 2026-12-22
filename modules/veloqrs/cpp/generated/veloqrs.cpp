@@ -779,7 +779,7 @@ RustBuffer uniffi_veloqrs_fn_method_recordingwindow_summary(
 void uniffi_veloqrs_fn_free_remotemanager(
     /*handle*/ uint64_t handle, RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_remotemanager_accept_offer(
-    /*handle*/ uint64_t ptr, RustBuffer offer);
+    /*handle*/ uint64_t ptr, RustBuffer room, RustBuffer offer);
 RustBuffer uniffi_veloqrs_fn_method_remotemanager_begin_pairing(
     /*handle*/ uint64_t ptr, RustBuffer qr, RustCallStatus *uniffi_out_err);
 void uniffi_veloqrs_fn_method_remotemanager_cancel_pairing(
@@ -9603,7 +9603,7 @@ NativeVeloqrs::NativeVeloqrs(
           rt,
           jsi::PropNameID::forAscii(
               rt, "ubrn_uniffi_veloqrs_fn_method_remotemanager_accept_offer"),
-          2,
+          3,
           [this](jsi::Runtime &rt, const jsi::Value &thisVal,
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
@@ -23871,7 +23871,8 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_remotemanager_accept_offer(
   auto value = uniffi_veloqrs_fn_method_remotemanager_accept_offer(
       uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
                                                         args[0]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]));
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]));
 
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);

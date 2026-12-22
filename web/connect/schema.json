@@ -13519,7 +13519,8 @@
         },
         "startLocal": {
           "type": "number",
-          "description": "The start on the athlete's wall clock, in seconds."
+          "description": "The start on the athlete's wall clock, in seconds.",
+          "unit": "epoch_second"
         },
         "elapsedSecs": {
           "anyOf": [
@@ -13530,7 +13531,8 @@
               "type": "null"
             }
           ],
-          "description": "Seconds, none when the source gave no length."
+          "description": "Seconds, none when the source gave no length.",
+          "unit": "second"
         }
       },
       "required": [
@@ -34732,8 +34734,6 @@
     "FfiLibraryRow.withStreams",
     "FfiLibraryRow.withTrack",
     "FfiLibraryRow.year",
-    "FfiLiftPartner.elapsedSecs",
-    "FfiLiftPartner.startLocal",
     "FfiLinkCurveCheckpointWindow.change",
     "FfiLinkLeanRow.cadence",
     "FfiLinkLeanRow.effort",
