@@ -115,6 +115,22 @@ const DATA_ENUMS = new Map([
     },
   ],
   [
+    'FfiRunEnd',
+    {
+      text: [
+        "  | 'finished'",
+        "  | 'dayShareSpent'",
+        "  | 'serverWait'",
+        "  | 'offline'",
+        "  | 'stopped'",
+        "  | 'appClosed'",
+        "  | 'outOfReach'",
+        '  | { error: { reason: FfiJobFailureReason } }',
+      ].join('\n'),
+      refs: ['FfiJobFailureReason'],
+    },
+  ],
+  [
     'FfiDetectionHold',
     {
       text: [

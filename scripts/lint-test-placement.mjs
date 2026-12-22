@@ -13,7 +13,8 @@
 // A suite that drives several features sits in `src/__tests__/integration/`.
 //
 // Six counts are held in `config/suite-ceilings.json`, each set to today's value. A count over
-// its ceiling is refused, and a change that removes files lowers its ceiling in the same change:
+// its ceiling is refused. A change that removes files lowers its ceiling in the same change, and a
+// landing whose batch leaves a count under its ceiling lowers it there (see `lib/suiteCeilings.mjs`):
 //   appJestFiles      every Jest file under a `__tests__` directory
 //   bugsFiles         files under `src/__tests__/bugs/`
 //   secondHomeFiles   files that are a second home for a unit

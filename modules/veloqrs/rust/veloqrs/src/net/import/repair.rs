@@ -29,7 +29,7 @@
 use crate::net::garmin::redownload::{Live, OriginalSource, Redownloaded, redownload_original};
 use crate::persistence::PersistentEngine;
 use crate::persistence::codec::{self, TrackRead};
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::part_repairs::{self, Part};
 use crate::persistence::seal::Dek;
 use crate::persistence::seal::pack_restore::PackedCopy;
@@ -115,6 +115,16 @@ impl Pass {
             changed: self.from_original + self.from_pack + self.redownloaded,
             retired: self.from_source,
             failed: self.lost + self.failed,
+            ended_because: Some(if self.failed > 0 {
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+            } else if self.lost > 0 {
+                FfiRunEnd::OutOfReach
+            } else {
+                FfiRunEnd::Finished
+            }),
+            // A lost part is marked, not owed; a storage error leaves its
+            // part for the next pass.
+            left: Some(self.failed),
         }
     }
 }
@@ -497,7 +507,7 @@ impl Walk {
 }
 
 /// Record the run, when it looked at anything.
-fn finish(conn: &Connection, pass: &Pass, started_at: i64) {
+pub(crate) fn finish(conn: &Connection, pass: &Pass, started_at: i64) {
     if pass.handled > 0 {
         record_job_run(
             conn,

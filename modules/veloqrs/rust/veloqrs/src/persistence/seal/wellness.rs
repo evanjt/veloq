@@ -198,6 +198,9 @@ struct State {
     /// `staged_at`. A state saved before the mark reads as not taken.
     #[serde(default)]
     carried: bool,
+    /// The target each destination took the object at, by destination id.
+    #[serde(default)]
+    taken: std::collections::BTreeMap<String, String>,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -259,7 +262,13 @@ fn stage_wellness(
     // a run the app did not live to carry, so it is sealed again.
     let owed = held_read(|| super::pack_run::owed_objects(conn))?;
     if previous.as_ref().is_some_and(|state| {
-        state.key_id == key_id && state.digest == digest && (state.carried || owed.contains(&name))
+        state.key_id == key_id
+            && state.digest == digest
+            && (state.carried || owed.contains(&name))
+            && !(state.carried
+                && !owed.contains(&name)
+                && held_read(|| super::pack_run::some_destination_lacks(conn, &state.taken))
+                    .unwrap_or(true))
     }) {
         return Ok(WellnessRun {
             staged: Vec::new(),
@@ -277,10 +286,16 @@ fn stage_wellness(
         conn,
         &State {
             key_id: key_id.clone(),
-            digest,
+            digest: digest.clone(),
             staged_at: now_seconds(),
             carried_at: same_key.and_then(|state| state.carried_at),
             carried: false,
+            // A destination that took the same object keeps what it took.
+            taken: previous
+                .as_ref()
+                .filter(|state| state.key_id == key_id && state.digest == digest)
+                .map(|state| state.taken.clone())
+                .unwrap_or_default(),
         },
     )?;
     let removed = previous
@@ -292,6 +307,7 @@ fn stage_wellness(
         staged: vec![StagedObject {
             name,
             bytes: object.len() as f64,
+            only_for: Vec::new(),
         }],
         removed,
         rows,
@@ -367,7 +383,7 @@ pub fn mark_wellness_carried(
     took: &[String],
     missed: &[String],
 ) -> Result<(), String> {
-    if took.is_empty() || !missed.is_empty() {
+    if took.is_empty() {
         return Ok(());
     }
     let Some(mut state) = read_state(conn)? else {
@@ -379,8 +395,11 @@ pub fn mark_wellness_carried(
     if wellness_name(&key_id) != name {
         return Ok(());
     }
-    state.carried_at = Some(now_seconds());
-    state.carried = true;
+    super::pack_run::note_taken(conn, took, &mut state.taken)?;
+    if missed.is_empty() {
+        state.carried_at = Some(now_seconds());
+        state.carried = true;
+    }
     save_state(conn, &state)
 }
 

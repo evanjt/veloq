@@ -3,12 +3,16 @@
 //! once and returns the types `fit` declares.
 
 use super::{
-    FitExerciseSet, FitParseError, FitPoolLength, FitPoolSwim, FitRecording, STORED_ACTIVE,
-    STORED_REST,
+    FitExerciseSet, FitParseError, FitPoolLength, FitPoolSwim, FitRecording, FitWatchLift,
+    STORED_ACTIVE, STORED_REST,
 };
 use veloq_import::fit::{
     decode, enum_number, finite_number, max_of, semicircles_to_degrees, sum_of,
 };
+
+/// The developer field a watch's data field writes on the session message: the
+/// id of the Veloq session it followed, as a string.
+pub const VELOQ_SESSION_FIELD: &str = "veloq_session";
 
 /// The unit the first set's weight was displayed in, when the file names one. Weights are
 /// kilograms either way; this is only how the athlete read them.
@@ -41,6 +45,43 @@ pub fn parse_fit_strength_sets(data: &[u8]) -> Result<Vec<FitExerciseSet>, FitPa
     }
     let records = decode(data)?;
     Ok(sets_from_records(&records))
+}
+
+/// The Veloq session a watch's file names, with its active sets in the order
+/// the file holds them, from one decode. `None` for a file whose session
+/// message carries no id, which is every file but one a watch's data field
+/// followed a lift in. Rests are left out: each active set is one press of
+/// the watch's lap button.
+pub fn parse_fit_watch_lift(data: &[u8]) -> Result<Option<FitWatchLift>, FitParseError> {
+    if data.is_empty() {
+        return Err(FitParseError::Empty);
+    }
+    let records = decode(data)?;
+    let Some(session_id) = named_session(&records) else {
+        return Ok(None);
+    };
+    let active_sets = sets_from_records(&records)
+        .into_iter()
+        .filter(|set| set.set_type == STORED_ACTIVE)
+        .collect();
+    Ok(Some(FitWatchLift {
+        session_id,
+        active_sets,
+    }))
+}
+
+/// The session id the first session message carries, its padding taken off.
+fn named_session(records: &[fitparser::FitDataRecord]) -> Option<String> {
+    records
+        .iter()
+        .filter(|record| record.kind() == fitparser::profile::MesgNum::Session)
+        .flat_map(|record| record.fields())
+        .find(|field| field.name() == VELOQ_SESSION_FIELD)
+        .and_then(|field| match field.value() {
+            fitparser::Value::String(text) => Some(text.trim_end_matches('\0').trim().to_string()),
+            _ => None,
+        })
+        .filter(|id| !id.is_empty())
 }
 
 /// The positions a FIT file records, in order, in degrees.

@@ -11,6 +11,8 @@ export interface Env extends LinkEnv {
   REGISTER_LIMIT: RateLimit;
   UNREGISTER_LIMIT: RateLimit;
   WEBHOOK_SECRET?: string;
+  /** The build the deploy named, answered at `/health`; unset in a deploy made outside the script. */
+  WORKER_BUILD?: string;
   /** Athlete whose deliveries are described in the log, unset between captures. */
   WEBHOOK_SHAPE_ATHLETE?: string;
 }

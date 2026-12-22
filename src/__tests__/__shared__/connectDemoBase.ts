@@ -1349,6 +1349,7 @@ export function baseResults() {
           connectedSince: 2,
           kind: 'browser',
           scope: ['read', 'edit', 'import'],
+          onlyDirect: false,
         },
         {
           id: '2',
@@ -1359,6 +1360,7 @@ export function baseResults() {
           connectedSince: null,
           kind: 'browser',
           scope: ['read'],
+          onlyDirect: false,
         },
       ],
       thisBrowser: '1',
@@ -1466,6 +1468,6 @@ export function baseResults() {
       wellnessUnprotected: [],
       catchUp: null,
     },
-    'status.jobsList': { rows: [], dailyLimit: null, history: [], stagedHistory: null },
+    'status.jobsList': { rows: [], dailyLimit: null, stagedHistory: null },
   } satisfies Partial<DemoResults>;
 }

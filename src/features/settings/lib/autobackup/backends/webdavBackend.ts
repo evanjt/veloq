@@ -15,7 +15,9 @@ import {
   type BackupObject,
 } from './types';
 import {
+  ensureWebdavConfigRead,
   getWebdavConfig,
+  isWebdavConfigUnread,
   webdavConfigProblem,
   type WebdavConfig,
   type WebdavUrlProblem,
@@ -197,6 +199,14 @@ export const webdavBackend: BackupBackend = {
   isRemote: true,
   takes: () => true,
 
+  async settle(): Promise<void> {
+    await ensureWebdavConfigRead();
+  },
+
+  unread(): boolean {
+    return isWebdavConfigUnread();
+  },
+
   async isAvailable(): Promise<boolean> {
     return webdavConfigProblem() === null;
   },
@@ -351,6 +361,17 @@ export const webdavBackend: BackupBackend = {
     if (result.status < 200 || result.status >= 300) {
       throw transferFailure(operation, result.status);
     }
+  },
+
+  async deleteObject(name: string): Promise<void> {
+    const operation = 'Delete backup object';
+    const config = requireConfig(operation);
+    const headers = authHeaders(config.username, config.password);
+    const res = await request(operation, joinUrl(config.url, REMOTE_DIR, name), {
+      method: 'DELETE',
+      headers,
+    });
+    if (!res.ok && res.status !== 404) throw transferFailure(operation, res.status);
   },
 
   async listObjects(prefix: string): Promise<BackupObject[]> {

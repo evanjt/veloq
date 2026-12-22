@@ -13,6 +13,7 @@ use crate::persistence::settings::setting_from;
 
 const RELAY_KEY: &str = "link-relay";
 const STUN_KEY: &str = "link-stun";
+const HELPER_SERVER_KEY: &str = "link-helper-server";
 
 /// What a link meets its client at: its own addresses where it has them, the
 /// phone's setting for the rest, Veloq's own for what neither names.
@@ -48,6 +49,30 @@ pub fn set_phone(conn: &Connection, endpoints: &Endpoints) -> SqlResult<()> {
                 conn.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Whether the phone waits in relay rooms. On unless the athlete turned it off.
+pub fn helper_server(conn: &Connection) -> SqlResult<bool> {
+    Ok(setting_from(conn, HELPER_SERVER_KEY)?.as_deref() != Some("off"))
+}
+
+/// Store whether the phone waits in relay rooms.
+pub fn set_helper_server(conn: &Connection, on: bool) -> SqlResult<()> {
+    if on {
+        conn.execute(
+            "DELETE FROM settings WHERE key = ?1",
+            params![HELPER_SERVER_KEY],
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at)
+             VALUES (?1, 'off', strftime('%s', 'now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                 updated_at = excluded.updated_at",
+            params![HELPER_SERVER_KEY],
+        )?;
     }
     Ok(())
 }

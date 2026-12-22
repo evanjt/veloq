@@ -40,6 +40,17 @@ const PERMANENT_KINDS: readonly BackupFailureKind[] = [
   'icloud_scope',
 ];
 
+/** Whether a failure of this kind is still there on the next attempt without the athlete acting. */
+export function isPermanentFailureKind(kind: BackupFailureKind): boolean {
+  return PERMANENT_KINDS.includes(kind);
+}
+
+/**
+ * How long a failure that passes on its own may last before the athlete is
+ * told about it. A night offline is not worth a line, a week of it is.
+ */
+export const OWED_NOTICE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+
 export class BackupTransferError extends Error {
   readonly kind: BackupFailureKind;
   readonly status: number | null;
@@ -55,7 +66,7 @@ export class BackupTransferError extends Error {
 
   /** True when retrying without the user changing something will fail the same way. */
   get permanent(): boolean {
-    return PERMANENT_KINDS.includes(this.kind);
+    return isPermanentFailureKind(this.kind);
   }
 
   /**

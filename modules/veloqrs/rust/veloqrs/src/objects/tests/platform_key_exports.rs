@@ -66,3 +66,40 @@ fn a_platform_key_of_the_wrong_length_is_refused() {
     assert!(engine.wrap_platform_key(held_seal(), vec![1; 31]).is_err());
     assert!(engine.wrap_platform_key(held_seal(), Vec::new()).is_err());
 }
+
+#[test]
+fn a_key_made_for_a_typed_recovery_key_opens_with_it_and_has_its_own_key_id() {
+    use crate::persistence::seal::open_with_recovery_key;
+
+    let typed = "abcd efgh-ijkl mnop qrst uvwx yz";
+    let first = make_backup_key_for(typed.to_string(), None).unwrap();
+    let second = make_backup_key_for(typed.to_string(), None).unwrap();
+    assert_ne!(first.key_id, second.key_id);
+    assert_ne!(first.dek, second.dek);
+    let roles: Vec<_> = first.wraps.iter().map(|w| w.by.as_str()).collect();
+    assert_eq!(roles, ["recovery"]);
+
+    let sealing = Sealing::try_from(first).unwrap();
+    let bytes = seal(
+        b"payload",
+        crate::persistence::seal::Kind::Record,
+        &sealing,
+        &mut OsRandom,
+    )
+    .unwrap();
+    assert_eq!(
+        open_with_recovery_key(&bytes, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            .unwrap()
+            .plaintext,
+        b"payload"
+    );
+}
+
+#[test]
+fn a_platform_key_given_with_the_recovery_key_adds_its_wrap() {
+    let key = VeloqEngine.make_platform_key().unwrap();
+    let made = make_backup_key_for("ABCDEFGHIJKLMNOPQRSTUVWXYZ".into(), Some(key)).unwrap();
+    let roles: Vec<_> = made.wraps.iter().map(|w| w.by.as_str()).collect();
+    assert_eq!(roles, ["recovery", "platform"]);
+    assert!(make_backup_key_for("ABCDEFGHIJKLMNOPQRSTUVWXYZ".into(), Some(vec![1; 5])).is_err());
+}

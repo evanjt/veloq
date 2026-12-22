@@ -16,6 +16,7 @@ export {
   type SportCategory,
 } from './lib/sportCategoryDetector';
 export { endRecordingSession } from './lib/endRecordingSession';
+export { DOCUMENTS_ROOT } from './lib/storage/recordingFiles';
 export type { NearbyRouteView } from './lib/nearbyRouteView';
 export { useRecordingLiveStore } from './stores/RecordingLiveStore';
 export {

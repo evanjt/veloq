@@ -29,6 +29,7 @@ use crate::net::source::Source;
 use crate::net::stream_backfill::SeriesPermission;
 use crate::net::transport::NetError;
 use crate::persistence::attempts::now_ms;
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::originals::{
     OwedOriginal, format_of, keep_served, mark_original_absent, originals_owed,
     originals_owed_count,
@@ -255,6 +256,55 @@ enum Stopped {
     Paused,
 }
 
+impl Stopped {
+    /// Why the run ended, as its record says it.
+    fn end(&self) -> (RunOutcome, FfiRunEnd) {
+        use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+        match self {
+            Self::Unauthorized => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
+            Self::Refused => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
+            Self::Offline | Self::NothingToWorkWith => (RunOutcome::Deferred, FfiRunEnd::Offline),
+            Self::StorageFull => (RunOutcome::Failed, FfiRunEnd::error(Reason::StorageFull)),
+            Self::Superseded => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
+            Self::Paused => (RunOutcome::Paused, FfiRunEnd::Stopped),
+        }
+    }
+}
+
+/// Record a pass over `handled` activities: the files it kept, the activities
+/// it found the server holds none for, and what stopped it, `None` for a pass
+/// that walked its whole queue. What it neither kept nor found absent is left.
+pub(crate) fn record_run(
+    conn: &rusqlite::Connection,
+    handled: u32,
+    applied: &Applied,
+    stopped: Option<(RunOutcome, FfiRunEnd)>,
+    started_at: i64,
+) {
+    let left = handled.saturating_sub(applied.kept.saturating_add(applied.absent));
+    let (outcome, ended_because) = stopped.unwrap_or(if left == 0 {
+        (RunOutcome::Complete, FfiRunEnd::Finished)
+    } else {
+        (RunOutcome::Partial, FfiRunEnd::Finished)
+    });
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::OriginalFiles,
+            finished_at: crate::WholeNumber(now_ms()),
+            outcome,
+            handled,
+            added: 0,
+            changed: applied.kept,
+            retired: applied.absent,
+            failed: 0,
+            ended_because: Some(ended_because),
+            left: Some(left),
+        },
+        Some(started_at),
+    );
+}
+
 /// Walk the queue in batches. Returns how many files were kept and how many
 /// activities were marked as having none.
 async fn drain(
@@ -438,6 +488,7 @@ pub fn autostart_original_backfill() -> bool {
 }
 
 fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesPermission) {
+    let started_at = now_ms();
     settle_local_climbs(install);
     let Ok(Ok((originals, climbs))) = crate::error::with_reader(|conn| {
         Ok::<_, rusqlite::Error>((originals_owed(conn)?, recorded_climbs::owed(conn)?))
@@ -477,6 +528,16 @@ fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesP
         applied.absent,
         stopped
     );
+    let handled = u32::try_from(queue.len()).unwrap_or(u32::MAX);
+    let _ = with_persistent_engine_for(install, |engine| {
+        record_run(
+            &engine.db,
+            handled,
+            &applied,
+            stopped.as_ref().map(Stopped::end),
+            started_at,
+        );
+    });
     // A kept file is something the re-derive pass can write a served ride's
     // rounded series from, and keeping it made the ride owed again.
     if applied.kept > 0 {

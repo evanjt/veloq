@@ -21,6 +21,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
   const complete: ActivityDetailBundle = {
     exerciseGroups: [],
     strengthRecord: null,
+    liftPairing: null,
     activityCount: 1,
     hasGpsTrack: false,
     terrainPose: null,

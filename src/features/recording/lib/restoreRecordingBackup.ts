@@ -69,6 +69,7 @@ export function restoreRecordingBackup(
     savedToLibrary: false,
     review: stopped ? (backup.review ?? null) : null,
     startTime: backup.startTime,
+    fixClock: { offset: backup.fixClockOffset ?? 0, pending: null },
     stopTime: stopped ? (backup.stopTime ?? backup.savedAt) : null,
     ...pause,
     streams: backup.streams,

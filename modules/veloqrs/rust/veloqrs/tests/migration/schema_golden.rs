@@ -436,10 +436,29 @@ fn upgraded_from_schema(seed: u32) -> (TempDir, String) {
 // Tests
 // ---------------------------------------------------------------------------
 
-/// The golden is named for the version it describes, so adding a migration
-/// asks for a new artefact instead of quietly rewriting the old one.
+/// One file for every version: two builds that each add a migration replay in
+/// file-name order and the golden is regenerated from the merged list, not
+/// renamed by hand.
 pub(super) fn fresh_golden_name() -> String {
-    format!("v{:02}_fresh", latest_version())
+    "fresh".to_string()
+}
+
+/// The supported version is the migration count, with no typed number to
+/// disagree with it, and the golden's stamp follows the same count.
+#[test]
+fn the_supported_version_is_the_migration_count_and_stamps_the_golden() {
+    assert_eq!(
+        veloqrs::persistence::SUPPORTED_SCHEMA_VERSION as u32,
+        latest_version()
+    );
+    let golden = std::fs::read_to_string(fixture_dir().join("fresh.txt")).expect("fresh golden");
+    assert!(
+        golden
+            .lines()
+            .any(|l| l == format!("user_version {}", latest_version())),
+        "the fresh golden does not stamp user_version {}",
+        latest_version()
+    );
 }
 
 /// Scenario: the golden records a line per column, per index and per foreign

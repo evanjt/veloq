@@ -1566,6 +1566,7 @@ fn gpx_points(xml: &[u8]) -> usize {
 fn a_gpx_export_is_a_zip_of_one_parsing_file_a_ride_with_a_track() {
     let dir = tempfile::tempdir().unwrap();
     let engine = two_rides_and_a_strength_session();
+    answer_whole_track(&engine);
     let path = export(
         &engine,
         dir.path(),
@@ -1615,6 +1616,7 @@ fn a_gpx_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is() {
 fn a_fit_export_is_a_zip_of_one_fit_file_a_ride_with_samples() {
     let dir = tempfile::tempdir().unwrap();
     let engine = two_rides_and_a_strength_session();
+    answer_whole_track(&engine);
     let path = export(
         &engine,
         dir.path(),
@@ -1895,4 +1897,87 @@ fn set_privacy_home(engine: &PersistentEngine) {
     .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
     .collect();
     crate::persistence::settings::set_settings_on(&engine.db, &pairs).unwrap();
+}
+
+fn gpx_fixes(gpx: &str) -> Vec<(f64, f64)> {
+    let mut reader = quick_xml::Reader::from_str(gpx);
+    let mut fixes = Vec::new();
+    loop {
+        match reader.read_event().unwrap() {
+            quick_xml::events::Event::Start(e) if e.name().as_ref() == "trkpt" => {
+                let attr = |name: &str| {
+                    e.attributes()
+                        .flatten()
+                        .find(|a| a.key.as_ref() == name)
+                        .and_then(|a| a.value.parse::<f64>().ok())
+                        .unwrap()
+                };
+                fixes.push((attr("lat"), attr("lon")));
+            }
+            quick_xml::events::Event::Eof => return fixes,
+            _ => {}
+        }
+    }
+}
+
+fn answer_whole_track(engine: &PersistentEngine) {
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M.to_string(),
+            "0".to_string(),
+        )],
+    )
+    .unwrap();
+}
+
+fn single_ride_a_gpx(engine: &PersistentEngine) -> String {
+    match crate::persistence::export::activity_gpx_file_from(&engine.db, "ride-a").unwrap() {
+        crate::persistence::export::ActivityGpx::Ready(file) => file.content,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_activity_shared_before_the_privacy_question_is_answered_leaves_out_its_ends() {
+    let chosen_whole = two_rides_and_a_strength_session();
+    answer_whole_track(&chosen_whole);
+    let whole = gpx_fixes(&single_ride_a_gpx(&chosen_whole));
+    let start = whole[0];
+    let engine = two_rides_and_a_strength_session();
+
+    let shared = gpx_fixes(&single_ride_a_gpx(&engine));
+
+    assert!(shared.len() < whole.len());
+    for (lat, lng) in shared {
+        let metres = crate::persistence::haversine_distance_meters(lat, lng, start.0, start.1);
+        assert!(metres > 250.0, "{metres}");
+    }
+}
+
+#[test]
+fn an_activity_shared_after_the_athlete_chose_the_whole_track_is_whole() {
+    let engine = two_rides_and_a_strength_session();
+    answer_whole_track(&engine);
+
+    assert_eq!(gpx_fixes(&single_ride_a_gpx(&engine)).len(), 40);
+}
+
+#[test]
+fn a_route_or_section_line_stays_whole_while_the_question_is_unanswered() {
+    let engine = two_rides_and_a_strength_session();
+    let points: Vec<crate::GpsPoint> = (0..40)
+        .map(|i| crate::GpsPoint {
+            latitude: 46.2 + f64::from(i) * 0.0001,
+            longitude: 7.35,
+            elevation: None,
+        })
+        .collect();
+
+    let file =
+        crate::persistence::export::single_gpx_file_from(&engine.db, "Line", None, None, &points)
+            .unwrap()
+            .unwrap();
+
+    assert_eq!(gpx_fixes(&file.content).len(), 40);
 }

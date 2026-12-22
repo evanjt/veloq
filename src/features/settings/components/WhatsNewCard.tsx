@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
+import { useBackupKeyUnsaved } from '../hooks/useBackupKeyUnsaved';
 import { useLaunchSurfaces } from '../hooks/useLaunchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 
@@ -19,6 +20,7 @@ export function WhatsNewCard() {
   const startTour = useWhatsNewStore((s) => s.startTour);
   const markSeen = useWhatsNewStore((s) => s.markSeen);
   const cardVersion = card?.version;
+  const backupWaiting = useBackupKeyUnsaved() === true;
 
   const open = useCallback(() => startTour('whatsNew'), [startTour]);
   const dismiss = useCallback(() => {
@@ -31,6 +33,7 @@ export function WhatsNewCard() {
     <WhatsNewCardView
       version={card.version}
       slideCount={card.slideCount}
+      backupWaiting={backupWaiting}
       open={open}
       dismiss={dismiss}
     />
@@ -40,11 +43,19 @@ export function WhatsNewCard() {
 interface ViewProps {
   version: string;
   slideCount: number;
+  /** Automatic backup is waiting on the recovery key, which the card says in one line. */
+  backupWaiting?: boolean;
   open: () => void;
   dismiss: () => void;
 }
 
-export function WhatsNewCardView({ version, slideCount, open, dismiss }: ViewProps) {
+export function WhatsNewCardView({
+  version,
+  slideCount,
+  backupWaiting = false,
+  open,
+  dismiss,
+}: ViewProps) {
   const { t } = useTranslation();
   return (
     <OfferCard
@@ -62,6 +73,7 @@ export function WhatsNewCardView({ version, slideCount, open, dismiss }: ViewPro
       ]}
     >
       <OfferLine>{t('whatsNew.updateCardBody', { count: slideCount })}</OfferLine>
+      {backupWaiting ? <OfferLine>{t('whatsNew.tutorial.backupAwaitingKey')}</OfferLine> : null}
     </OfferCard>
   );
 }

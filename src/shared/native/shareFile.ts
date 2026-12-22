@@ -141,7 +141,7 @@ async function writeAndShare(
   anchor: ShareAnchor | undefined,
   write: (fileUri: string) => Promise<void>
 ): Promise<void> {
-  const fileUri = await exportFileUri(fileNameFor(name, kind));
+  const fileUri = await exportFileUri(fileNameFor(readableFileName(name), kind));
   await write(fileUri);
   await shareExistingFile(fileUri, kind, { anchor });
 }
@@ -159,25 +159,6 @@ function bytesToBase64(buffer: ArrayBuffer): string {
     binary += String.fromCharCode(...bytes.subarray(start, start + SLICE));
   }
   return btoa(binary);
-}
-
-/**
- * Share a copy of a file whose name on disk is not readable, under `name`, and
- * delete the copy once the share has settled either way.
- */
-export async function shareCopyAs(
-  fileUri: string,
-  kind: ShareKind,
-  name: string,
-  anchor?: ShareAnchor
-): Promise<void> {
-  const copyUri = await exportFileUri(fileNameFor(readableFileName(name), kind));
-  await FileSystem.copyAsync({ from: fileUri, to: copyUri });
-  try {
-    await shareExistingFile(copyUri, kind, { anchor });
-  } finally {
-    await FileSystem.deleteAsync(copyUri, { idempotent: true });
-  }
 }
 
 interface ShareExistingFileOptions {

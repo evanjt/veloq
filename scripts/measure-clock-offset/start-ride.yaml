@@ -1,0 +1,19 @@
+# Enter demo mode and start an outdoor ride, leaving it recording.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../.maestro/helpers/setup-demo-mode.yaml
+- runFlow:
+    file: ../../.maestro/helpers/discard-recording.yaml
+- tapOn:
+    id: "record-fab"
+- runFlow:
+    when:
+      visible: "(?i)discard"
+    commands:
+      - tapOn: "(?i)discard"
+- runFlow:
+    file: ../../.maestro/helpers/start-from-entry.yaml
+    env:
+      SPORT: Ride
+      ARMED: "true"

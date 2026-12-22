@@ -30,18 +30,29 @@ interface Fixture {
   jestFiles: string[];
 }
 
-function run(fixture: Fixture, ceilings: Record<string, number>) {
-  const root = mkdtempSync(join(tmpdir(), 'suite-counts-'));
-  roots.push(root);
+/**
+ * Runs the guard on a fixture tree. `ceilings` is written when given; `tree` reuses a tree an
+ * earlier run built, so a later run sees the ceilings the earlier one lowered. `landing` runs the
+ * guard as the landing gate does.
+ */
+function run(
+  fixture: Fixture,
+  ceilings: Record<string, number> | undefined,
+  { landing = false, tree }: { landing?: boolean; tree?: string } = {}
+) {
+  const root = tree ?? mkdtempSync(join(tmpdir(), 'suite-counts-'));
+  if (tree === undefined) {
+    roots.push(root);
+    execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
+  }
   const scratch = mkdtempSync(join(tmpdir(), 'suite-counts-input-'));
   roots.push(scratch);
-  execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
   const files: Record<string, string> = {
-    'config/suite-ceilings.json': JSON.stringify(ceilings),
     'modules/veloqrs/rust/veloqrs/src/widgets.rs': rustFile(fixture.rustCases),
     'modules/veloqrs/rust/veloqrs/tests/disk.rs': fixture.diskSites ?? '',
     'modules/veloqrs/rust/tracematch/src/other.rs': DISK_SITES,
   };
+  if (ceilings !== undefined) files['config/suite-ceilings.json'] = JSON.stringify(ceilings);
   fixture.flows.forEach((tag, i) => {
     files[`.maestro/flow-${i}.yaml`] = flow(tag);
   });
@@ -52,16 +63,17 @@ function run(fixture: Fixture, ceilings: Record<string, number>) {
   execFileSync('git', ['add', '-A'], { cwd: root, env: gitFreeEnv() });
   const jestFile = join(scratch, 'jest.txt');
   writeFileSync(jestFile, fixture.jestFiles.join('\n'));
+  const env = { ...gitFreeEnv(), ...(landing ? { VELOQ_CEILINGS: 'lower' } : {}) };
   try {
     const output = execFileSync('node', [SCRIPT, '--root', root, '--jest-files', jestFile], {
       encoding: 'utf8',
-      env: gitFreeEnv(),
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return { status: 0, output };
+    return { status: 0, output, root };
   } catch (error) {
     const e = error as { status: number; stdout?: string; stderr?: string };
-    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
+    return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}`, root };
   }
 }
 
@@ -126,6 +138,24 @@ it('fails one more veloqrs tempdir site than its ceiling, leaving other crates o
   );
   expect(status).toBe(1);
   expect(output).toContain('rustTempDirs is 3, over its ceiling of 2.');
+});
+
+it('lowers a ceiling a landing finds under its count, and holds the lowered ceiling after', () => {
+  const landed = run({ ...AT_CEILING, flows: ['core'] }, CEILINGS, { landing: true });
+  expect(landed.status).toBe(0);
+  const next = run(AT_CEILING, undefined, { landing: true, tree: landed.root });
+  expect(next.status).toBe(1);
+  expect(next.output).toContain('taggedFlows is 2, over its ceiling of 1.');
+});
+
+it('fails a landing count over its ceiling, and does not lower it', () => {
+  const { status, output } = run(
+    { ...AT_CEILING, flows: [...AT_CEILING.flows, 'tier2'] },
+    CEILINGS,
+    { landing: true }
+  );
+  expect(status).toBe(1);
+  expect(output).toContain('taggedFlows is 3, over its ceiling of 2.');
 });
 
 it('refuses a tempdir ceiling a migration has cut under', () => {

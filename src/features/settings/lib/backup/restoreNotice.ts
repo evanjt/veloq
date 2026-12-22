@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { settings } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
+import type { AdoptOutcome } from './backupKey';
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 import type { LibraryOrigin } from '@/shared/app/source/libraryOrigin';
 import { chooseAction } from '@/shared/ui/dialog';
@@ -28,6 +29,8 @@ export interface RestoreReport extends RestoreDrops {
    * disregards it.
    */
   exportHomeLeftOut: boolean;
+  /** What the restore did about this phone's recovery key, when it went through a record. */
+  recoveryKey?: AdoptOutcome | undefined;
 }
 
 /** `held`: the backup waits for the sign-in that lets it land. Otherwise it is in, with its drops. */
@@ -68,6 +71,22 @@ function listedSources(): boolean {
   }
 }
 
+/** The line saying what became of the recovery key, none when a saved key was left alone. */
+function recoveryKeyLine(
+  outcome: AdoptOutcome | undefined
+): 'backup.recoveryKeyStays' | 'backup.recoveryKeyNewOlder' | 'backup.recoveryKeyNew' | null {
+  switch (outcome) {
+    case 'adopted':
+      return 'backup.recoveryKeyStays';
+    case 'older':
+      return 'backup.recoveryKeyNewOlder';
+    case 'platform':
+      return 'backup.recoveryKeyNew';
+    default:
+      return null;
+  }
+}
+
 /**
  * `alone` marks a sealed record that came as a single file, whose rides and wellness are in files
  * beside it that nothing here can reach.
@@ -83,6 +102,8 @@ export function showRestoreNotice(
   }
   const restored = restoredLineKey(libraryOriginNow());
   const lines = [t(restored), ...restoreDropLines(outcome, t)];
+  const keyLine = recoveryKeyLine(outcome.recoveryKey);
+  if (keyLine) lines.push(t(keyLine));
   if (alone) lines.push(t('backup.restoreSiblingsHint'));
   showNotice({ message: lines.join('\n'), duration: NOTICE_LONG_MS });
   if (outcome.exportHomeLeftOut) askAboutExportHome(t);

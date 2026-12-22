@@ -25,6 +25,10 @@
 # The gate runs in a systemd user scope at a raised CPU weight, so the jobs building on the machine do
 # not stretch it (`gate_cpu_weight`). The canary, the listings and a job's settle run keep their weight.
 #
+# VELOQ_GATE_LANES=fast narrows the gate (never the canary) to types, the commit guards and, when Rust
+# changed, the cargo build and the migration test binary; the Jest lanes and the other engine tests
+# are left to the canary.
+#
 # Usage: scripts/land-gate.sh [--canary] [--list-lanes [BASE]]
 #   (none)         the gate lanes: types, the commit guards, cargo build and the core engine tests when Rust changed, and the
 #                  core Jest suites in the first zone when the app changed
@@ -116,6 +120,11 @@ step() {
 
 cd "$(git rev-parse --show-toplevel)"
 landing=${VELOQ_LAND_BASE:+yes}
+# A landing lowers a suite ceiling that sits above its count, and the batch commits the lowered file
+# after the lanes. A single commit, the canary and a job's own gate keep the ceiling strict.
+if [ -n "$landing" ] && [ -z "$canary" ] && [ "${VELOQ_JOB_GATE:-}" != 1 ]; then
+  export VELOQ_CEILINGS=lower
+fi
 base=${base_arg:-${VELOQ_LAND_BASE:-$(git merge-base HEAD main 2>/dev/null || true)}}
 if [ -n "${VELOQ_LAND_PATHS:-}" ]; then
   changed=$(printf '%s\n' "$VELOQ_LAND_PATHS" | tr -s ' \t' '\n\n' | grep . | sort -u || true)
@@ -138,19 +147,25 @@ touches_app() { printf '%s\n' "$changed" | grep -E "$APP_PATHS" | grep -Evq "$LO
 # tooling suites run once per canary.
 JEST_ZONES=
 tooling_zone=
+# VELOQ_GATE_LANES=fast: the gate plans types, the commit guards and, when Rust changed, the cargo
+# build and the migration test binary, and leaves the Jest lanes and the other engine tests to the
+# canary. The canary ignores it.
+fast=
+if [ -z "$canary" ] && [ "${VELOQ_GATE_LANES:-}" = fast ]; then fast=yes; fi
 if [ -n "$canary" ]; then
   JEST_ZONES=$(node -e "import('./scripts/ci-required.mjs').then((m) => console.log(m.ZONES.join(' ')))") ||
     { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no canary ran" >&2; exit 1; }
   tooling_zone=${JEST_ZONES%% *}
-elif touches_app; then
+elif [ -z "$fast" ] && touches_app; then
   JEST_ZONES=$(node -e "import('./scripts/ci-required.mjs').then((m) => console.log(m.ZONES[0]))") ||
     { echo "gate: cannot read ZONES from scripts/ci-required.mjs, so no Jest lane ran" >&2; exit 1; }
 fi
 
 # What the link-file generators read: the engine crates' Rust source and manifests (a doc comment
-# alone moves a UniFFI checksum, so any Rust source counts), the lockfile, the connect sources, the
+# alone moves a UniFFI checksum, so any Rust source counts, and a migration file moves the fresh-install
+# schema golden), the lockfile, the connect sources, the
 # bindings generator and the generator scripts. A TypeScript edit under the engine module is none of these.
-GENERATOR_INPUTS='^(modules/veloqrs/rust/.*(\.rs|Cargo\.toml|\.udl|\.json)|modules/veloqrs/(scripts/|package\.json)|Cargo\.lock|web/connect/|scripts/(regenerate-link-files\.mjs|generate-link-schema\.mjs|build-api-reference\.mjs|docs-facts\.ts|lib/generated-files\.txt))'
+GENERATOR_INPUTS='^(modules/veloqrs/rust/.*(\.rs|\.sql|Cargo\.toml|\.udl|\.json)|modules/veloqrs/(scripts/|package\.json)|Cargo\.lock|web/connect/|scripts/(regenerate-link-files\.mjs|generate-link-schema\.mjs|build-api-reference\.mjs|docs-facts\.ts|lib/generated-files\.txt))'
 
 planned_steps() {
   if [ -z "$canary" ] && touches "$GENERATOR_INPUTS"; then
@@ -168,14 +183,18 @@ planned_lanes() {
     echo goldens
   elif touches "$RUST_PATHS"; then
     echo rust-check
-    echo rust-device-check
-    echo rust-core-tests
+    if [ -n "$fast" ]; then
+      echo rust-migration-tests
+    else
+      echo rust-device-check
+      echo rust-core-tests
+    fi
   fi
   # The Jest lane covers the locale suites, so a landing that plans it plans no locale lane.
   if [ -z "$canary" ]; then
     if [ -n "$JEST_ZONES" ]; then
       echo "jest-$JEST_ZONES"
-    elif touches "$LOCALE_PATHS"; then
+    elif [ -z "$fast" ] && touches "$LOCALE_PATHS"; then
       echo locale-suites
     fi
   fi
@@ -264,12 +283,22 @@ lane() {
     # The gate also writes each lane's exit status to `<lane>.status` when it ends, and its wall
     # seconds to `<lane>.secs`, so the wait below can act on the first failure.
     (
-      lane_start=$(date +%s)
-      lane_exit=0
-      (lane_time "$file.time" "$@") || lane_exit=$?
-      echo $(($(date +%s) - lane_start)) >"$file.secs"
-      echo "$lane_exit" >"$file.status.tmp"
-      mv "$file.status.tmp" "$file.status"
+      # The lane writes its status on every way out but SIGKILL: a signal the shell can catch, and
+      # a failed command under `set -e`, leave 1 or 143 rather than no file. A lane that has not
+      # reached its own exit status counts as failed.
+      set +e
+      lane_exit=1
+      lane_start=$(date +%s) || lane_start=0
+      lane_finish() {
+        echo $(($(date +%s) - lane_start)) >"$file.secs"
+        echo "$lane_exit" >"$file.status.tmp"
+        mv "$file.status.tmp" "$file.status"
+      }
+      trap lane_finish EXIT
+      trap 'lane_exit=143; exit 143' HUP INT TERM
+      lane_result=0
+      (lane_time "$file.time" "$@") || lane_result=$?
+      lane_exit=$lane_result
       exit "$lane_exit"
     ) >"$file" 2>&1 &
   fi
@@ -280,9 +309,13 @@ lane_base() { printf '%s/%s' "$logs" "$(printf %s "$1" | tr / _)"; }
 
 # Whether a lane's process is still running. A process that has ended is not, and neither is a zombie:
 # `kill -0` still answers for a zombie until the gate waits on it, so the state is read from `ps`.
+# A `ps` that gives no answer (it could not fork, or read the process table, under load) is not
+# a process that has gone: the pid is probed with `kill -0` first, and only a pid that answers there
+# and reads as a zombie in `ps` counts as ended.
 lane_running() {
+  kill -s 0 "$1" 2>/dev/null || return 1
   lr_state=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || lr_state=
-  [ -n "$lr_state" ] && [ "${lr_state#Z}" = "$lr_state" ]
+  [ "${lr_state#Z}" = "$lr_state" ]
 }
 
 # Whether a lane is gone with no status file. A lane writes its status before its process exits, so
@@ -333,6 +366,12 @@ rust_device_check() {
 rust_core_tests() {
   cd modules/veloqrs/rust || return 1
   "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --no-fail-fast \
+    --failure-output immediate-final
+}
+# The migration binary alone: checksums, a fresh install and the upgrade from every release.
+rust_migration_tests() {
+  cd modules/veloqrs/rust || return 1
+  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration --no-fail-fast \
     --failure-output immediate-final
 }
 # The link files follow from the merged tree. The regeneration runs beside the lanes, and the lanes
@@ -402,14 +441,26 @@ goldens() { "$LANE_ENV" scripts/canary-goldens.sh; }
 # files itself, and rustfmt runs in the sweep.
 guards() {
   await_regeneration || return 1
-  # A build's change is not committed when its gate runs, and several guards read the index. The
-  # change is staged while they run, so they judge what would land, and the tree's index is put
-  # back afterwards. They drop GIT_INDEX_FILE, so a second index would not reach them.
+  # Several guards read the index, so they judge what would land and not what is on disk. A build's
+  # change is not committed when its gate runs, so it is staged here. The regeneration has rewritten
+  # its link files in the tree, and a batch gate has staged nothing, so those are staged here too.
+  # The tree's index is put back afterwards. They drop GIT_INDEX_FILE, so a second index would not
+  # reach them.
   index=
-  if [ "${VELOQ_JOB_GATE:-}" = 1 ]; then
+  if [ "${VELOQ_JOB_GATE:-}" = 1 ] || [ -n "$(planned_steps)" ]; then
     index=$(git rev-parse --git-path index)
     cp "$index" "$logs/index" || return 1
+  fi
+  if [ "${VELOQ_JOB_GATE:-}" = 1 ]; then
     git add -A || return 1
+  fi
+  if [ -n "$(planned_steps)" ]; then
+    GENERATED=$(tr '\n' ' ' <scripts/lib/generated-files.txt)
+    # shellcheck disable=SC2086
+    if [ -n "$(git status --porcelain -- $GENERATED)" ]; then
+      # shellcheck disable=SC2086
+      git add -- $GENERATED || return 1
+    fi
   fi
   guards_status=0
   if [ -n "$canary" ]; then
@@ -432,6 +483,7 @@ for name in $(planned_lanes); do
     rust-check) lane "$name" rust_check ;;
     rust-device-check) lane "$name" rust_device_check ;;
     rust-core-tests) lane "$name" rust_core_tests ;;
+    rust-migration-tests) lane "$name" rust_migration_tests ;;
     jest-*)
       # The canary's zones are queued and run in turn below, once the other lanes are running.
       if [ -n "$canary" ]; then
@@ -579,6 +631,15 @@ if [ -z "$failed" ] && [ -n "$landing" ] && [ -n "$(planned_steps)" ]; then
     git add -- $GENERATED
     git -c core.hooksPath=/dev/null commit --quiet -m 'Regenerate the engine bindings over the merged tree'
     echo "gate: regenerated the generated files over the batch and committed them"
+  fi
+fi
+
+# The suite ceilings a landing lowered to the merged counts. A batch whose lanes failed commits nothing.
+if [ -z "$failed" ] && [ -n "$landing" ] && [ -z "$canary" ] && [ "${VELOQ_JOB_GATE:-}" != 1 ]; then
+  if [ -n "$(git status --porcelain -- config/suite-ceilings.json)" ]; then
+    git add -- config/suite-ceilings.json
+    git -c core.hooksPath=/dev/null commit --quiet -m 'Lower the suite ceilings to the merged counts'
+    echo "gate: lowered the suite ceilings to the merged counts and committed them"
   fi
 fi
 

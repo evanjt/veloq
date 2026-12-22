@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>test.hklate</string>
+<key>CFBundleExecutable</key><string>hklate</string>
+<key>CFBundleName</key><string>hklate</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>UILaunchScreen</key><dict/><key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/><key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict><key>UISceneConfigurationName</key><string>Default</string></dict></array></dict></dict>
+<key>NSHealthShareUsageDescription</key><string>This scratch app reads and writes one workout to see when a read returns it.</string>
+<key>NSHealthUpdateUsageDescription</key><string>This scratch app reads and writes one workout to see when a read returns it.</string>
+</dict></plist>

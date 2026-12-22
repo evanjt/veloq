@@ -6,11 +6,13 @@
 
 import * as SecureStore from 'expo-secure-store';
 
+import {
+  WEBDAV_PASSWORD_KEY,
+  WEBDAV_URL_KEY,
+  WEBDAV_USERNAME_KEY,
+} from '@/shared/app/credentialKeychain';
 import { addressFailure } from './backends/errors';
 
-const WEBDAV_URL_KEY = 'veloq-webdav-url';
-const WEBDAV_USERNAME_KEY = 'veloq-webdav-username';
-const WEBDAV_PASSWORD_KEY = 'veloq-webdav-password';
 /** Written by builds that asked for an opt-in to plain http. Nothing reads it now; clearing removes it. */
 const LEGACY_PLAIN_LAN_KEY = 'veloq-webdav-plain-lan';
 
@@ -45,8 +47,17 @@ export function isPlainHttp(url: string): boolean {
   return /^\s*http:/i.test(url);
 }
 
-// In-memory cache (SecureStore is async but we need sync access for isAvailable)
+// In-memory cache (SecureStore is async but we need sync access for isAvailable).
+// Three states: read and present, read and absent, unread. A keychain read that
+// threw leaves it unread, so a locked phone is never taken for a missing server.
 let _webdavCache: WebdavConfig | null = null;
+let _webdavRead = false;
+let _readInFlight: Promise<void> | null = null;
+
+/** Whether the stored config has not been read yet, or the last read failed. */
+export function isWebdavConfigUnread(): boolean {
+  return !_webdavRead;
+}
 
 /** Get WebDAV config (synchronous from cache, call initWebdavConfig first). */
 export function getWebdavConfig(): WebdavConfig | null {
@@ -64,22 +75,39 @@ export function webdavConfigProblem(
   return webdavUrlProblem(config.url);
 }
 
-/** Load WebDAV config from SecureStore into cache. Call on app startup. */
-export async function initWebdavConfig(): Promise<void> {
+async function readWebdavConfig(): Promise<void> {
   try {
     const [url, username, password] = await Promise.all([
       SecureStore.getItemAsync(WEBDAV_URL_KEY),
       SecureStore.getItemAsync(WEBDAV_USERNAME_KEY),
       SecureStore.getItemAsync(WEBDAV_PASSWORD_KEY),
     ]);
-    if (url && username && password) {
-      _webdavCache = { url, username, password };
-    } else {
-      _webdavCache = null;
-    }
+    // A save or clear that settled the state while this read was in flight wins.
+    if (_webdavRead) return;
+    _webdavCache = url && username && password ? { url, username, password } : null;
+    _webdavRead = true;
   } catch {
-    _webdavCache = null;
+    // Unread, not absent: a later call reads again.
   }
+}
+
+/**
+ * Read the stored config once it can be read. Does nothing while the state is
+ * settled, and shares one read in flight. A read that throws leaves it unread.
+ */
+export function ensureWebdavConfigRead(): Promise<void> {
+  if (_webdavRead) return Promise.resolve();
+  if (!_readInFlight) {
+    _readInFlight = readWebdavConfig().finally(() => {
+      _readInFlight = null;
+    });
+  }
+  return _readInFlight;
+}
+
+/** Load WebDAV config from SecureStore into cache. Call on app startup. */
+export function initWebdavConfig(): Promise<void> {
+  return ensureWebdavConfigRead();
 }
 
 /**
@@ -100,6 +128,7 @@ export async function setWebdavConfig(
     SecureStore.setItemAsync(WEBDAV_PASSWORD_KEY, password, opts),
   ]);
   _webdavCache = { url, username, password };
+  _webdavRead = true;
 }
 
 /**
@@ -109,6 +138,7 @@ export async function setWebdavConfig(
  */
 export async function clearWebdavConfig(): Promise<void> {
   _webdavCache = null;
+  _webdavRead = true;
   const results = await Promise.allSettled(
     [WEBDAV_URL_KEY, WEBDAV_USERNAME_KEY, WEBDAV_PASSWORD_KEY, LEGACY_PLAIN_LAN_KEY].map((key) =>
       Promise.resolve().then(() => SecureStore.deleteItemAsync(key))

@@ -12,6 +12,7 @@ Your library is a file on your phone. Backups, exports and imports move copies o
 
 ## The detail
 
+- [Background jobs](background-jobs/)
 - [How backups are sealed](advanced/how-backups-are-sealed/)
 - [Files Veloq reads and writes](advanced/file-formats/)
 - [The Settings screen, row by row](advanced/settings-reference/)

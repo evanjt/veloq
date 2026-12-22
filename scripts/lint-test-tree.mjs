@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 
 import { flag, guardRoot } from './lib/guardArgs.mjs';
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
-import { ceilingFailures, CEILINGS, readCeilings } from './lib/suiteCeilings.mjs';
+import { holdCeilings } from './lib/suiteCeilings.mjs';
 
 const TESTS = 'src/__tests__/';
 const HELPER = 'src/__tests__/__shared__/gitFixture.ts';
@@ -184,7 +184,7 @@ const withoutComments = (source) =>
  * held at the ceiling `gitEnvSpawns` in config/suite-ceilings.json, which only falls: the tree
  * already carried spawns of this kind when the rule was written.
  */
-function gitFailures(tests, ceiling) {
+function gitFailures(tests, root) {
   const failures = [];
   const spawns = [];
   for (const [path, source] of tests) {
@@ -198,8 +198,8 @@ function gitFailures(tests, ceiling) {
     for (const call of unsafeChildSpawns(source)) spawns.push(`${path}: ${call}`);
   }
   failures.push(
-    ...ceilingFailures(
-      { gitEnvSpawns: ceiling },
+    ...holdCeilings(
+      root,
       { gitEnvSpawns: spawns.length },
       {
         gitEnvSpawns: [
@@ -253,8 +253,8 @@ function styleFailures(tests, config) {
 }
 
 /** The failures of the rule group over `tests`, a map of path to source. */
-export function judge(rules, tests, config, gitEnvSpawns = 0) {
-  return rules === 'git' ? gitFailures(tests, gitEnvSpawns) : styleFailures(tests, config);
+export function judge(rules, tests, config, root) {
+  return rules === 'git' ? gitFailures(tests, root) : styleFailures(tests, config);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -273,17 +273,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   );
   const here = join(dirname(fileURLToPath(import.meta.url)), '..');
   const config = createRequire(import.meta.url)(join(here, 'config/jest.tooling.js'));
-  let gitEnvSpawns = 0;
-  if (rules === 'git') {
-    gitEnvSpawns = readCeilings(root)?.gitEnvSpawns;
-    if (!Number.isInteger(gitEnvSpawns)) {
-      console.error(
-        `${CEILINGS} has no integer for gitEnvSpawns, so the spawn count has no ceiling.`
-      );
-      process.exit(1);
-    }
-  }
-  const failures = judge(rules, tests, config, gitEnvSpawns);
+  const failures = judge(rules, tests, config, root);
   if (failures.length > 0) {
     console.error(failures.join('\n'));
     process.exit(1);

@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+  <!-- Android 11 hides other apps unless they are named. The link runs through Garmin Connect. -->
+  <queries>
+    <package android:name="com.garmin.android.apps.connectmobile" />
+  </queries>
+  <application>
+    <!-- Holds the watch link while a lift is followed with the phone locked. -->
+    <service
+      android:name=".WatchLinkService"
+      android:exported="false"
+      android:foregroundServiceType="connectedDevice" />
+  </application>
+</manifest>

@@ -1,0 +1,23 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq lift</string>
+        <string id="Rest">Rest</string>
+        <string id="SetOf">Set $1$ of $2$</string>
+        <string id="LastTime">Last time $1$</string>
+        <string id="NextSet">Next: $1$</string>
+        <string id="AllDone">All sets done</string>
+        <string id="Left">Left</string>
+        <string id="Right">Right</string>
+        <string id="EditReps">Edit reps</string>
+        <string id="Undo">Undo last press</string>
+        <string id="Skip">Skip ahead</string>
+        <string id="AllSets">All sets</string>
+        <string id="Waiting">Waiting for the plan</string>
+        <string id="WaitingHint">Start a lift in Veloq</string>
+        <string id="Sets">Sets</string>
+        <string id="AvgHr">Avg HR</string>
+        <string id="Now">Now</string>
+        <string id="Done">Done</string>
+        <string id="NoLift">No lift running</string>
+    </strings>
+</resources>

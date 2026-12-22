@@ -791,6 +791,9 @@ impl PersistentEngine {
         let live = self.section_row_exists(section_id);
         if !live {
             self.recreate_retired_section(section_id, version, &polyline, reference.as_ref())?;
+            // A restored section is wanted again, so the removal that kept
+            // detection off its ground ends.
+            self.clear_section_intent(section_id)?;
         }
 
         let updated_at = super::stamp_now();
@@ -830,6 +833,7 @@ impl PersistentEngine {
         let departed = self.rebuild_section_junctions(section_id, &polyline)?;
         if !live {
             self.reapply_exclusions(section_id, &self.retired_exclusions(section_id))?;
+            self.undo_merge_on_kept(section_id)?;
         }
 
         let pinned = self
@@ -1155,7 +1159,7 @@ impl PersistentEngine {
     /// shape a restore reads, so a retired row comes back as it left. Nothing
     /// is written when the newest archived row already holds the same line,
     /// name and sport.
-    fn archive_live_section(&mut self, section_id: &str) -> Result<(), String> {
+    pub(super) fn archive_live_section(&self, section_id: &str) -> Result<(), String> {
         type Row = (
             Option<String>,
             String,
@@ -1366,6 +1370,103 @@ impl PersistentEngine {
             )
             .map_err(|e| format!("Failed to recreate section: {e}"))?;
         self.restore_forced_matches(section_id)
+    }
+
+    /// When `section_id` left by a merge, put the kept section back as the
+    /// merge found it: its own name (unless the athlete has renamed it since),
+    /// its user-defined flag, its pin, and none of the forced rides and
+    /// exclusions it took from the donor. A donor that left any other way, or
+    /// whose kept section is gone, changes nothing.
+    fn undo_merge_on_kept(&mut self, section_id: &str) -> Result<(), String> {
+        let details: Option<String> = self
+            .db
+            .query_row(
+                "SELECT details FROM section_history
+                 WHERE section_id = ? AND kind = 'merged' ORDER BY id DESC LIMIT 1",
+                params![section_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Failed to read the merge: {e}"))?
+            .flatten();
+        let Some(details) =
+            details.and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
+        else {
+            return Ok(());
+        };
+        let (Some(kept_id), Some(before)) = (
+            details.get("into").and_then(|v| v.as_str()),
+            details.get("kept"),
+        ) else {
+            return Ok(());
+        };
+        if !self.section_row_exists(kept_id) {
+            return Ok(());
+        }
+        let strings = |key: &str| -> Vec<String> {
+            before
+                .get(key)
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default()
+        };
+        let donor_name = details.get("name").and_then(|v| v.as_str());
+        let current: Option<String> = self
+            .db
+            .query_row(
+                "SELECT name FROM sections WHERE id = ?",
+                params![kept_id],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Failed to read section {kept_id}: {e}"))?;
+        if current.as_deref() == donor_name {
+            let name = before.get("name").and_then(|v| v.as_str());
+            self.db
+                .execute(
+                    "UPDATE sections SET name = ? WHERE id = ?",
+                    params![name, kept_id],
+                )
+                .map_err(|e| format!("Failed to restore the kept name: {e}"))?;
+        }
+        let user_defined = before
+            .get("is_user_defined")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        self.db
+            .execute(
+                "UPDATE sections SET is_user_defined = ? WHERE id = ?",
+                params![user_defined, kept_id],
+            )
+            .map_err(|e| format!("Failed to restore the kept flag: {e}"))?;
+        if let Some(version) = before.get("pin").and_then(|v| v.as_i64()) {
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO section_pins (section_id, version)
+                     SELECT section_id, version FROM section_geometry
+                     WHERE section_id = ?1 AND version = ?2",
+                    params![kept_id, version],
+                )
+                .map_err(|e| format!("Failed to restore the kept pin: {e}"))?;
+        }
+        for activity_id in strings("forced_activity_ids") {
+            self.db
+                .execute(
+                    "DELETE FROM section_forced_matches WHERE section_id = ? AND activity_id = ?",
+                    params![kept_id, activity_id],
+                )
+                .map_err(|e| format!("Failed to drop a carried forced match: {e}"))?;
+        }
+        for activity_id in strings("excluded_activity_ids") {
+            self.db
+                .execute(
+                    "UPDATE section_activities SET excluded = 0
+                     WHERE section_id = ? AND activity_id = ?",
+                    params![kept_id, activity_id],
+                )
+                .map_err(|e| format!("Failed to lift a carried exclusion: {e}"))?;
+        }
+        self.invalidate_section_cache(kept_id);
+        self.refresh_section_in_memory(kept_id);
+        Ok(())
     }
 
     /// The exclusions the section's newest departure snapshot records, which

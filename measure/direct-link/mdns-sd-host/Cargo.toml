@@ -1,0 +1,12 @@
+# A measurement, not a member of the engine's workspace: does the `mdns-sd`
+# crate the engine already carries answer a host name chosen by the caller.
+[package]
+name = "mdns-sd-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+mdns-sd = { version = "0.22", default-features = false }

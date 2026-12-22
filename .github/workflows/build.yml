@@ -90,10 +90,13 @@ jobs:
     uses: ./.github/workflows/build-android.yml
     with:
       variant: production
-      release: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+      release: ${{ github.ref_type == 'tag' }}
       allow-stub: ${{ github.event_name == 'pull_request' }}
       build-type: ${{ inputs.build_type || 'auto' }}
-    secrets: inherit
+    # Named, never inherited. The signing secrets live in the `release`
+    # environment, which the called job names only for a release build.
+    secrets:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
   # ============================================
   # Build iOS
@@ -105,11 +108,21 @@ jobs:
     uses: ./.github/workflows/build-ios.yml
     with:
       variant: production
-      release: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
-      # Every build but a pull request's checks the App Store profiles.
-      check-signing: ${{ github.event_name != 'pull_request' }}
+      release: ${{ github.ref_type == 'tag' }}
+      # A release build checks the App Store profiles itself, and so does a
+      # dispatch, which is the way to rehearse the check before a tag.
+      check-signing: ${{ github.event_name == 'workflow_dispatch' }}
       build-type: ${{ inputs.build_type || 'auto' }}
-    secrets: inherit
+    # Named, never inherited. The signing secrets live in the `release` and
+    # `signing-check` environments, which the called job names when it signs.
+    secrets:
+      MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
+      MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+      MATCH_SSH_PRIVATE_KEY: ${{ secrets.MATCH_SSH_PRIVATE_KEY }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      IOS_DISTRIBUTION_CERT_P12: ${{ secrets.IOS_DISTRIBUTION_CERT_P12 }}
+      IOS_DISTRIBUTION_CERT_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERT_PASSWORD }}
+      FASTLANE_TEAM_ID: ${{ secrets.FASTLANE_TEAM_ID }}
 
   # ============================================
   # Bundle check, for a change that builds nothing native

@@ -178,7 +178,8 @@ export function ManualEntryForm({
         stopWaiting.current = null;
         const auth = useAuthStore.getState();
         const current = useRecordingStore.getState();
-        const signedIn = auth.isAuthenticated && !!owner && auth.athleteId === owner;
+        // The owner is the library's id: a sign-in to that library opens the entry.
+        const signedIn = auth.isAuthenticated && !!owner;
         if (signedIn && current.status === 'idle') {
           openReview();
         } else if (signedIn && current.status === 'stopped' && current.athleteId === owner) {

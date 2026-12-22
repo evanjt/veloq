@@ -176,6 +176,10 @@ pub mod settings_keys {
     /// the home again or disregards it.
     pub const EXPORT_HOME_CHOSEN: &str = "__export_home_chosen";
     pub const EXPORT_PRIVACY_RADIUS_M: &str = "__export_privacy_radius_m";
+    /// The secret that places the zone an export cuts out, drawn again each
+    /// time the home changes. It is held with the home and goes with it: no
+    /// record carries it, and disregarding the home deletes it.
+    pub const EXPORT_ZONE_SEED: &str = "__export_zone_seed";
 
     /// Whether a Garmin Personal key was connected, as earlier builds kept it.
     /// The Garmin row of `library_sources` holds it now: the migration moved
@@ -580,6 +584,52 @@ fn uuid_v4(random: &[u8]) -> String {
     id
 }
 
+/// Draws the export zone's seed when the home or the radius it hangs on was
+/// just written. A new home gets a new seed, so averaging files shared before
+/// and after a move does not undo it; a radius with no seed behind it gets the
+/// first one.
+fn draw_zone_seed_after(conn: &rusqlite::Connection, key: &str) -> SqlResult<()> {
+    let seed_held = || setting_from(conn, settings_keys::EXPORT_ZONE_SEED).map(|v| v.is_some());
+    let draw = match key {
+        settings_keys::EXPORT_HOME_LAT | settings_keys::EXPORT_HOME_LNG => true,
+        settings_keys::EXPORT_PRIVACY_RADIUS_M => !seed_held()?,
+        _ => false,
+    };
+    if !draw {
+        return Ok(());
+    }
+    write_zone_seed(conn)
+}
+
+/// Gives a library whose radius was written before the seed existed a seed,
+/// so the zone is not the one every such library shares. Nothing happens when
+/// there is no radius or a seed is already held.
+pub fn ensure_zone_seed(conn: &rusqlite::Connection) -> SqlResult<()> {
+    if setting_from(conn, settings_keys::EXPORT_PRIVACY_RADIUS_M)?.is_none() {
+        return Ok(());
+    }
+    if setting_from(conn, settings_keys::EXPORT_ZONE_SEED)?.is_some() {
+        return Ok(());
+    }
+    write_zone_seed(conn)
+}
+
+fn write_zone_seed(conn: &rusqlite::Connection) -> SqlResult<()> {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at)
+         VALUES (?, ?, strftime('%s', 'now'))
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        params![
+            settings_keys::EXPORT_ZONE_SEED,
+            u64::from_le_bytes(bytes).to_string()
+        ],
+    )?;
+    Ok(())
+}
+
 /// Upsert several settings in one transaction on `conn`, skipping each pair
 /// whose value is already stored. Returns how many were written.
 ///
@@ -596,6 +646,10 @@ pub fn set_settings_on(
         return Ok(0);
     }
     let tx = crate::persistence::WriteTxn::begin(conn)?;
+    // A batch that brings its own seed, as a restore does, keeps it.
+    let carries_seed = pairs
+        .iter()
+        .any(|(key, _)| key == settings_keys::EXPORT_ZONE_SEED);
     let mut written = 0usize;
     {
         let mut read = tx.prepare("SELECT value FROM settings WHERE key = ?")?;
@@ -613,6 +667,9 @@ pub fn set_settings_on(
             }
             write.execute(params![key, value])?;
             written += 1;
+            if !carries_seed {
+                draw_zone_seed_after(conn, key)?;
+            }
         }
     }
     tx.commit()?;
@@ -626,6 +683,7 @@ pub fn disregard_export_home_on(conn: &rusqlite::Connection) -> SqlResult<()> {
         settings_keys::EXPORT_PRIVACY_RADIUS_M,
         settings_keys::EXPORT_HOME_LAT,
         settings_keys::EXPORT_HOME_LNG,
+        settings_keys::EXPORT_ZONE_SEED,
     ] {
         delete_setting_on(conn, key)?;
     }
@@ -922,7 +980,7 @@ impl PersistentEngine {
              VALUES (?, ?, strftime('%s', 'now'))
              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
         self.db.execute(upsert, params![key, value])?;
-        Ok(())
+        draw_zone_seed_after(&self.db, key)
     }
 
     /// Upsert several settings in one transaction, skipping each pair whose

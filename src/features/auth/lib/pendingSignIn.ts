@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import {
   CREDENTIAL_KEYCHAIN_OPTIONS,
+  PENDING_API_KEY,
   deleteCredential,
   secureStoreIo,
 } from '@/shared/app/credentialKeychain';
@@ -14,7 +15,6 @@ import {
  * the keychain rather than in plain storage because it is an API key whichever
  * side of the check it is on.
  */
-const PENDING_API_KEY = 'intervals_pending_api_key';
 
 /** What a sign-in attempt should do with what the athlete typed. */
 export type SignInPlan = 'validate' | 'queue' | 'empty';

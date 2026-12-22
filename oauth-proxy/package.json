@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "node ../scripts/auth-worker-build.js deploy",
     "dev": "wrangler dev"
   },
   "devDependencies": {

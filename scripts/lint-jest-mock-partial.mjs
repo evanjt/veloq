@@ -13,7 +13,8 @@
 
 import { join, dirname, relative, resolve } from 'node:path';
 import ts from 'typescript';
-import { trackedText, treeView } from './lib/indexedSources.mjs';
+import { treeView } from './lib/indexedSources.mjs';
+import { holdCeilings } from './lib/suiteCeilings.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const ROOT = guardRoot(import.meta.url);
@@ -259,7 +260,6 @@ const GLOBAL_DEFAULTS = {
   'react-native-iap': (factory) =>
     COMPACT(factory.getText()) === COMPACT('() => ({ useIAP: () => ({}), ErrorCode: {} })'),
 };
-const CEILINGS = 'config/suite-ceilings.json';
 const restated = [];
 const restateFailures = [];
 
@@ -335,24 +335,15 @@ for (const file of sourceFiles()) {
   visit(sf);
 }
 
-// A tree with no ceilings file allows none.
-let restatedCeiling = 0;
-const ceilingText = trackedText(ROOT, CEILINGS);
-if (ceilingText !== undefined) {
-  restatedCeiling = JSON.parse(ceilingText).restatedGlobalMocks;
-}
-if (!Number.isInteger(restatedCeiling)) {
-  restateFailures.push(`${CEILINGS} has no integer for restatedGlobalMocks.`);
-} else if (restated.length > restatedCeiling) {
-  restateFailures.push(
-    `Jest mocks that restate a global default: ${restated.length}, over the ceiling of ${restatedCeiling}. The suite already gets the default; delete the line.`,
-    ...restated.map((line) => `  ${line}`)
-  );
-} else if (restated.length < restatedCeiling) {
-  console.log(
-    `restatedGlobalMocks is ${restated.length}, under its ceiling of ${restatedCeiling}. Lower the ceiling to ${restated.length}.`
-  );
-}
+restateFailures.push(
+  ...holdCeilings(
+    ROOT,
+    { restatedGlobalMocks: restated.length },
+    {
+      restatedGlobalMocks: ['The suite already gets the default; delete the line.', ...restated],
+    }
+  )
+);
 
 if (failures.length > 0) {
   console.error(

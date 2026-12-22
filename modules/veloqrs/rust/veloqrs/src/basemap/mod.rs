@@ -31,7 +31,7 @@ mod glyphs;
 mod jni;
 pub mod listener;
 mod notfound;
-mod preseed;
+pub(crate) mod preseed;
 mod store;
 mod throttle;
 

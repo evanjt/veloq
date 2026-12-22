@@ -20,6 +20,7 @@ import {
   importWaitsForSignIn,
   restoreBackup,
   restoreRecordBackup,
+  type RestoreAge,
   type RestoreCheck,
 } from './backup';
 import { RestoreRefusedError } from './restoreRefusal';
@@ -46,7 +47,11 @@ let convertedSequence = 0;
  * an older database file, which is converted to a record zip first. Rejects
  * with the refusal the restore would give.
  */
-export async function checkBackupFile(fileUri: string, fileName: string): Promise<CheckedBackup> {
+export async function checkBackupFile(
+  fileUri: string,
+  fileName: string,
+  age: RestoreAge = {}
+): Promise<CheckedBackup> {
   if (importWaitsForSignIn()) throw new SignInRequiredError();
   const info = await FileSystem.getInfoAsync(fileUri);
   if (!info.exists || info.size === 0) throw new RestoreRefusedError('missing');
@@ -55,7 +60,7 @@ export async function checkBackupFile(fileUri: string, fileName: string): Promis
   if (extension === '.zip' || extension === '.sealed') {
     return {
       check: await checkRecordBackup(fileUri),
-      restore: () => restoreRecordBackup(fileUri),
+      restore: () => restoreRecordBackup(fileUri, age),
       release: async () => {},
     };
   }
@@ -81,7 +86,7 @@ export async function checkBackupFile(fileUri: string, fileName: string): Promis
     await convertLegacyDatabaseFile(fileUri, recordUri);
     return {
       check: await checkRecordBackup(recordUri),
-      restore: () => restoreRecordBackup(recordUri),
+      restore: () => restoreRecordBackup(recordUri, age),
       release,
     };
   } catch (error) {
@@ -129,9 +134,10 @@ export function confirmRestore(check: RestoreCheck | null, t: TFunction): Promis
 export async function restoreCheckedFile(
   fileUri: string,
   fileName: string,
-  t: TFunction
+  t: TFunction,
+  age: RestoreAge = {}
 ): Promise<CheckedRestoreOutcome | 'declined'> {
-  const checked = await checkBackupFile(fileUri, fileName);
+  const checked = await checkBackupFile(fileUri, fileName, age);
   try {
     if (!(await confirmRestore(checked.check, t))) return 'declined';
     return await checked.restore();

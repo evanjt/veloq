@@ -7,6 +7,8 @@ import * as haptics from '@/shared/ui/haptics';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { exportRecordBackup } from '@/features/settings/lib/backup/backup';
+import { backupKey } from '@/features/settings/lib/backup/backupKey';
+import * as backupLedger from '@/features/settings/lib/autobackup/backupLedger';
 import { initialiseI18n } from '@/i18n';
 import { FfiSourceKind, FfiSourceScheme, settings, type FfiProvider } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -210,6 +212,7 @@ describe('ProfileAccountSection', () => {
     try {
       await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId(button));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
       const buttons = alert.mock.calls[0][2];
       await act(async () => {
         buttons?.find((b) => b.style === 'destructive')?.onPress?.();
@@ -250,6 +253,7 @@ describe('ProfileAccountSection', () => {
     try {
       await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId('settings-logout-clear-button'));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
       const buttons = alert.mock.calls[0][2];
       await act(async () => {
         buttons?.find((b) => b.style === 'destructive')?.onPress?.();
@@ -283,8 +287,70 @@ describe('ProfileAccountSection', () => {
       const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       await render(<LibraryActionsSection />);
       await fireEvent.press(screen.getByTestId('settings-logout-clear-button'));
+      await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
       return { alert, clearCredentials };
     }
+
+    function actionLabels(alert: jest.SpyInstance, call = 0): (string | undefined)[] {
+      return (alert.mock.calls[call][2] ?? []).map((button: { text?: string }) => button.text);
+    }
+
+    it("offers Show recovery key first when a backup went elsewhere and the key was saved on the athlete's word", async () => {
+      const typed = jest.spyOn(backupKey, 'recoveryTypedBack').mockResolvedValue(false);
+      const elsewhere = jest.spyOn(backupLedger, 'hasOffPhoneBackup').mockReturnValue(true);
+      try {
+        const { alert } = await openConfirm();
+        try {
+          expect(actionLabels(alert)).toContain('alerts.disconnectAndClearShowKey');
+          expect(actionLabels(alert)).not.toContain('alerts.disconnectAndClearBackUpFirst');
+        } finally {
+          alert.mockRestore();
+        }
+      } finally {
+        typed.mockRestore();
+        elsewhere.mockRestore();
+      }
+    });
+
+    it('keeps Back up first when the recovery key was typed back', async () => {
+      const typed = jest.spyOn(backupKey, 'recoveryTypedBack').mockResolvedValue(true);
+      const elsewhere = jest.spyOn(backupLedger, 'hasOffPhoneBackup').mockReturnValue(true);
+      try {
+        const { alert } = await openConfirm();
+        try {
+          expect(actionLabels(alert)).toContain('alerts.disconnectAndClearBackUpFirst');
+          expect(actionLabels(alert)).not.toContain('alerts.disconnectAndClearShowKey');
+        } finally {
+          alert.mockRestore();
+        }
+      } finally {
+        typed.mockRestore();
+        elsewhere.mockRestore();
+      }
+    });
+
+    it('offers Show recovery key again after a backup when the key was not typed back', async () => {
+      const typed = jest.spyOn(backupKey, 'recoveryTypedBack').mockResolvedValue(false);
+      try {
+        const { alert } = await openConfirm();
+        try {
+          const backUp = alert.mock.calls[0][2]?.find(
+            (b) => b.text === 'alerts.disconnectAndClearBackUpFirst'
+          );
+          await act(async () => {
+            backUp?.onPress?.();
+          });
+
+          await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+          expect(actionLabels(alert, 1)).not.toContain('alerts.disconnectAndClearBackUpFirst');
+          expect(actionLabels(alert, 1)).toContain('alerts.disconnectAndClearShowKey');
+        } finally {
+          alert.mockRestore();
+        }
+      } finally {
+        typed.mockRestore();
+      }
+    });
 
     beforeEach(() => {
       jest.mocked(exportRecordBackup).mockReset();
@@ -384,6 +450,7 @@ describe('the library actions name the sources they act on', () => {
     useAuthStore.setState({ authMethod, isDemoMode: false, athleteId: 'i1' });
     await render(<LibraryActionsSection />);
     await fireEvent.press(screen.getByTestId(button));
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     return `${alert.mock.calls[0][1]}`.split('\n').filter(Boolean);
   }
 

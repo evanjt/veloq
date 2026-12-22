@@ -64,6 +64,7 @@ import {
   adoptOwnerlessRecordingBackup,
   adoptOwnerlessRecordings,
   RecordingTitle,
+  recordingOwnerId,
   resumeHeldRecordingForAthlete,
   RecordingReturnPill,
   installRecordingSession,
@@ -177,6 +178,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [identitySettledRun, setIdentitySettledRun] = useState(0);
   const athleteId = useAuthStore((s) => s.athleteId);
   const authMethod = useAuthStore((s) => s.authMethod);
+  // The held ride is named by the library's id, which the engine reports only once it is open.
+  const engineReadyNonce = useEngineStatus((s) => s.readyNonce);
   const heldRideChecked = useRef<string | null>(null);
   const initialiseRange = useSyncDateRange((s) => s.initialiseRange);
 
@@ -490,22 +493,25 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     return undefined;
   }, [isAuthenticated, isLoading, identitySettledRun, routeParts, router]);
 
+  // Keyed on the library's owner rather than the account, so a files library with
+  // no account resumes too, and a sign-in to the same library does not reset a live ride.
   useEffect(() => {
-    if (!isAuthenticated || !athleteId) {
+    const owner = isAuthenticated ? recordingOwnerId() : null;
+    if (!owner) {
       heldRideChecked.current = null;
       return;
     }
-    if (routeParts.includes('login' as never) || heldRideChecked.current === athleteId) return;
-    heldRideChecked.current = athleteId;
+    if (routeParts.includes('login' as never) || heldRideChecked.current === owner) return;
+    heldRideChecked.current = owner;
     // The ride takes the place of a screen a cold link opened, and is pushed over
     // the tab group, which a replace would take the place of.
     const overStackScreen = routeParts.length > 0 && routeParts[0] !== '(tabs)';
-    void resumeHeldRecordingForAthlete(athleteId).then((route) => {
-      if (!route || useAuthStore.getState().athleteId !== athleteId) return;
+    void resumeHeldRecordingForAthlete(owner).then((route) => {
+      if (!route || recordingOwnerId() !== owner) return;
       if (overStackScreen) router.replace(route);
       else router.push(route);
     });
-  }, [athleteId, isAuthenticated, routeParts, router]);
+  }, [athleteId, authMethod, engineReadyNonce, isAuthenticated, routeParts, router]);
 
   const interactionTouch = useInteractionPacing(pushInteracting);
 

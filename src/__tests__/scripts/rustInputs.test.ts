@@ -614,6 +614,21 @@ describe('rustInputs', () => {
 
   afterEach(() => rmSync(rustDir, { recursive: true, force: true }));
 
+  describe('a crate with a build script', () => {
+    it('hashes the Swift sources beside it, and moves when one changes', () => {
+      writeRustInputs('bridge/build.rs', 'fn main() {}\n');
+      writeRustInputs('bridge/swift/Bridge.swift', 'let a = 1\n');
+      const before = hashRustInputsRustInputs(rustDir);
+      writeRustInputs('bridge/swift/Bridge.swift', 'let a = 2\n');
+      expect(hashRustInputsRustInputs(rustDir)).not.toBe(before);
+    });
+
+    it('refuses a build script with no Swift directory beside it', () => {
+      writeRustInputs('bridge/build.rs', 'fn main() {}\n');
+      expect(() => rustInputFiles(rustDir)).toThrow('is a build script');
+    });
+  });
+
   describe('the Rust input hash', () => {
     it('moves with the Cargo features, in both directions, whatever order they are named', () => {
       const plain = hashRustInputsRustInputs(rustDir);

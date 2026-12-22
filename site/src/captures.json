@@ -1775,8 +1775,8 @@
     }
   },
   "settings-account-leave-demo": {
-    "sha": "7c4a5cd05d",
-    "build": "7c4a5cd05d+99111b90",
+    "sha": "dd3d757097",
+    "build": "dd3d757097",
     "theme": "light",
     "walk": {
       "steps": [
@@ -1795,20 +1795,30 @@
     },
     "sources": {
       "src/app/account.tsx": "f0090601abcf0e661ddb4404218d88eaa95acc81",
-      "src/features/settings/components/DemoLeaveSection.tsx": "603eacbf343ac9ffcf4200d7320dd92ee8582ecf",
+      "src/features/settings/components/DemoLeaveSection.tsx": "c60b408e7b87affc64caa52f6c89be68eb3cf4fe",
       "src/features/settings/components/LicensesScreen.tsx": "a65eaabc2f15e5404b5432b4878316cec0cb18cb",
-      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
-      "src/i18n/locales/en-GB.json": "3fab054c8fb4cf8944832c2a6e1e418b7352f473",
-      "src/shared/app/screenHeaders.ts": "e6e68f30710e52ebf2418b5478fb8687f46e7ced",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "2d7f651835a48839a6dc52c199078418375ba426",
+      "src/i18n/locales/en-GB.json": "5d0c9787733e089682c8dc5bbd150bfcbe168d48",
+      "src/shared/app/screenHeaders.ts": "dcbb122dcbfe2c73f225eafcda272896c69f64e4",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
       "left": 42,
-      "top": 1147,
+      "top": 1212,
       "right": 1038,
-      "bottom": 1273
+      "bottom": 1338
     },
-    "picture": "site/src/assets/walks/settings-account-leave-demo.png"
+    "picture": "site/src/assets/walks/settings-account-leave-demo.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-account-leave-demo--dark.png",
+      "build": "dd3d757097",
+      "bounds": {
+        "left": 42,
+        "top": 1212,
+        "right": 1038,
+        "bottom": 1338
+      }
+    }
   },
   "settings-backup": {
     "sha": "a9d0dc33d9",
@@ -2318,8 +2328,8 @@
     }
   },
   "sign-in-other-ways": {
-    "sha": "7c4a5cd05d",
-    "build": "7c4a5cd05d+99111b90",
+    "sha": "dd3d757097",
+    "build": "dd3d757097",
     "theme": "light",
     "walk": {
       "steps": [
@@ -2333,9 +2343,10 @@
     },
     "sources": {
       "src/app/login.tsx": "86967e6bada2e7b87bf46acff9092091aa19f6ec",
-      "src/features/auth/screens/LoginScreen.tsx": "3f28aee42099d92ed7830499f1ee500844c23f66",
-      "src/i18n/locales/en-GB.json": "3fab054c8fb4cf8944832c2a6e1e418b7352f473",
-      "src/shared/app/screenHeaders.ts": "e6e68f30710e52ebf2418b5478fb8687f46e7ced",
+      "src/features/activity/components/FilterSliders.tsx": "ec51113040f47fab207c121db918db87708e54cb",
+      "src/features/auth/screens/LoginScreen.tsx": "30256d8ec89e4c27b3d6f5abb2208599b604a86c",
+      "src/i18n/locales/en-GB.json": "5d0c9787733e089682c8dc5bbd150bfcbe168d48",
+      "src/shared/app/screenHeaders.ts": "dcbb122dcbfe2c73f225eafcda272896c69f64e4",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
@@ -2344,7 +2355,17 @@
       "right": 1080,
       "bottom": 2400
     },
-    "picture": "site/src/assets/walks/sign-in-other-ways.png"
+    "picture": "site/src/assets/walks/sign-in-other-ways.png",
+    "dark": {
+      "picture": "site/src/assets/walks/sign-in-other-ways--dark.png",
+      "build": "dd3d757097",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
   },
   "tab-feed": {
     "sha": "0615231f8d",

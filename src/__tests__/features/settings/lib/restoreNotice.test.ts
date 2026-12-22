@@ -147,3 +147,23 @@ it('ignores a removed intervals.icu source', () => {
   showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
   expect(shownMessage()).toBe('backup.recordRestoredGarmin');
 });
+
+it.each([
+  ['adopted', 'backup.recoveryKeyStays'],
+  ['older', 'backup.recoveryKeyNewOlder'],
+  ['platform', 'backup.recoveryKeyNew'],
+] as const)('says what became of the recovery key after a restore: %s', (recoveryKey, line) => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, recoveryKey },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual(['backup.recordRestored', line]);
+});
+
+it('says nothing of the recovery key when a saved key was left alone', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, recoveryKey: 'unchanged' },
+    t
+  );
+  expect(shownMessage()).toBe('backup.recordRestored');
+});

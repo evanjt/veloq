@@ -9,7 +9,9 @@
  * nothing said so. When nothing could be carried across, the card still says
  * the library was rebuilt, without a kept list. Rides read from a file that
  * could not be kept are named on a line of their own, with the way back:
- * importing their files again.
+ * importing their files again. Export and backup choices kept with the rest
+ * are named in the kept list; when their settings table could not be read, a
+ * line says which settings to check.
  *
  * An engine open captures the one-shot report, including an open after this
  * notice mounted on the login screen. The notice is the platform alert, raised
@@ -25,6 +27,7 @@ import { useEngineStatus } from '@/shared/native/engineStatus';
 import {
   quarantineNoticeParts,
   quarantineRidesLost,
+  quarantineSettingsUnread,
   type QuarantineNoticeKey,
 } from '../lib/backup/quarantineNotice';
 import { clearQuarantineReport } from '../lib/backup/quarantineReport';
@@ -46,6 +49,7 @@ const KEPT_KEY = {
   geometry: 'engine.quarantine.kept.geometry',
   pins: 'engine.quarantine.kept.pins',
   intents: 'engine.quarantine.kept.intents',
+  settings: 'engine.quarantine.kept.settings',
 } as const satisfies Record<QuarantineNoticeKey, string>;
 
 export function LibraryRebuiltNotice() {
@@ -75,6 +79,7 @@ export function LibraryRebuiltNotice() {
     const lines = [
       keptLine,
       ...(ridesLost > 0 ? [t('engine.quarantine.ridesLost', { count: ridesLost })] : []),
+      ...(quarantineSettingsUnread(report) ? [t('engine.quarantine.settingsUnread')] : []),
       t('engine.quarantine.resyncing'),
     ];
 

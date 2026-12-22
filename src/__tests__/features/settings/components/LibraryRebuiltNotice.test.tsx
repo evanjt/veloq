@@ -267,6 +267,27 @@ describe('libraryRebuiltNotice', () => {
       );
     });
 
+    it('names the export and backup choices as kept when they came across', async () => {
+      mockTake.mockReturnValue({ ...none, sections: 1, settings: 6 });
+      captureQuarantineReport();
+      await render(<LibraryRebuiltNotice />);
+
+      expect(lastAlert().body).toContain('engine.quarantine.kept.settings');
+      expect(lastAlert().body).not.toContain('engine.quarantine.settingsUnread');
+    });
+
+    it('says the export and backup choices could not be read, and how to check them', async () => {
+      mockTake.mockReturnValue({ ...none, sections: 1, settingsUnread: true });
+      captureQuarantineReport();
+      await render(<LibraryRebuiltNotice />);
+
+      expect(lastAlert().body).toBe(
+        'engine.quarantine.kept.lead(engine.quarantine.kept.sections:1)\n' +
+          'engine.quarantine.settingsUnread\n' +
+          'engine.quarantine.resyncing'
+      );
+    });
+
     it('speaks once however often it rerenders, and the engine is asked once per open', async () => {
       mockTake.mockReturnValue({ ...none, sections: 1 });
       captureQuarantineReport();

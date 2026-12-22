@@ -370,6 +370,7 @@
     "clearFailedTitle": "Cache ikke ryddet",
     "disconnectFailedTitle": "Konto ikke afbrudt",
     "disconnectAndClearBackUpFirst": "Tag backup først",
+    "disconnectAndClearShowKey": "Vis gendannelsesnøgle",
     "wipeList": {
       "returns": "Kommer tilbage, når du logger ind igen:",
       "deleted": "Slettes for altid:",
@@ -383,6 +384,7 @@
       "detectedSections": "Sektioner og ruter fundet i dine aktiviteter",
       "localBackups": "Backups gemt på denne telefon",
       "backupSetup": "Backupopsætning: WebDAV-login, Google Drev-konto og backupmappe",
+      "backupKey": "Gendannelsesnøgle til backups. Backups gemt andre steder åbner igen kun med en kopi, du har gemt, medmindre din telefons sky gemmer nøglen.",
       "names": "Navne og numre, du har givet sektioner og ruter",
       "sectionEdits": "Sektioner, du har oprettet, beskåret, fastgjort eller matchet manuelt",
       "activityEdits": "Ændringer, du har lavet på aktiviteter, og oplysninger, du har skrevet til dem",
@@ -457,6 +459,7 @@
     "catchUpFaster": "Indhent hurtigere",
     "exportSaveKeyFirst": "Gem gendannelsesnøgle først",
     "statusBackedUp": "Sikkerhedskopieret {{date}} til {{destinations}}",
+    "statusBehind": "{{destination}} svarede sidst den {{date}}",
     "statusEncrypted": "krypteret",
     "statusRides_one": "{{count}} tur",
     "statusRides_other": "{{count}} ture",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "Skift",
     "recoveryKeyNotShownMessage": "Nøglen vises, når denne enhed har bekræftet, at det er dig.",
     "recoveryKeyChangeTitle": "Skift gendannelsesnøglen?",
-    "recoveryKeyChangeMessage": "En ny nøgle erstatter den gamle ved senere sikkerhedskopier og eksporter. Sikkerhedskopier, der allerede er lavet, kan stadig åbnes med den gamle nøgle, så behold den, indtil de er væk.",
+    "recoveryKeyChangeMessage": "Der laves en ny nøgle, og alt krypteres igen med den og sendes igen til hvert sted. De gamle sikkerhedskopier der fjernes, når de nye er bekræftet, og den gamle nøgle åbner intet, der laves fra nu af. En fil, du allerede har eksporteret eller kopieret andre steder, kan stadig åbnes med den gamle nøgle. Din enhedslås bliver spurgt først.",
     "restoreInfo": "Gendannelse erstatter dine indstillinger og sektionsnavne med sikkerhedskopiens. På en ny telefon skal du først oprette samme sted og derefter trykke på Find sikkerhedskopier.",
     "notSavedTitle": "Sikkerhedskopi ikke gemt",
     "notRestoredTitle": "Sikkerhedskopi ikke gendannet",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "Sikkerhedskopieres altid. {{count}} tur, som ingen tilsluttet kilde sender igen, udelades, mens aktivitetsdata er slået fra.",
     "scopeMetadataCaptionLostNone_other": "Sikkerhedskopieres altid. {{count}} ture, som ingen tilsluttet kilde sender igen, udelades, mens aktivitetsdata er slået fra.",
     "recordRestoredNoRides": "Data gendannet.",
-    "restoreSiblingsHint": "Ture og velværedata ligger i separate filer ved siden af denne sikkerhedskopi. Gendan fra sikkerhedskopimappen eller serveren under historikken på skærmen Sikkerhedskopiering for at få dem tilbage."
+    "restoreSiblingsHint": "Ture og velværedata ligger i separate filer ved siden af denne sikkerhedskopi. Gendan fra sikkerhedskopimappen eller serveren under historikken på skærmen Sikkerhedskopiering for at få dem tilbage.",
+    "recoveryKeyStays": "Din gendannelsesnøgle forbliver den samme.",
+    "recoveryKeyNew": "Denne telefon har en ny gendannelsesnøgle, som endnu ikke er gemt. Gem den på sikkerhedskopiskærmen.",
+    "recoveryKeyNewOlder": "Denne telefon har en ny gendannelsesnøgle, som endnu ikke er gemt, fordi den gendannede sikkerhedskopi ikke er den nyeste på sin destination. Gem den på sikkerhedskopiskærmen."
   },
   "backupDestinations": {
     "device": "denne enhed",
@@ -849,6 +855,7 @@
       "keptNothing": "Nogle data kunne ikke læses, så biblioteket blev genopbygget. Intet kunne beholdes.",
       "ridesLost_one": "{{count}} aktivitet læst fra en fil kunne ikke beholdes. Importér filen igen for at få den tilbage.",
       "ridesLost_other": "{{count}} aktiviteter læst fra filer kunne ikke beholdes. Importér filerne igen for at få dem tilbage.",
+      "settingsUnread": "Dine valg for eksport og sikkerhedskopi kunne ikke læses. Tjek Udelad hjemmet og Automatisk sikkerhedskopi under Indstillinger.",
       "kept": {
         "lead": "Nogle data kunne ikke læses, så biblioteket blev genopbygget. Beholdt: {{kept}}.",
         "ridesCarried_one": "{{count}} aktivitet fra en fil eller denne telefon",
@@ -866,7 +873,8 @@
         "recordings_one": "{{count}} optagelse på denne enhed",
         "recordings_other": "{{count}} optagelser på denne enhed",
         "routeNames_one": "{{count}} navngiven rute",
-        "routeNames_other": "{{count}} navngivne ruter"
+        "routeNames_other": "{{count}} navngivne ruter",
+        "settings": "dine valg for eksport og sikkerhedskopi"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "Denne aktivitet har intet GPS-spor.",
     "noSamples": "Denne aktivitet har ingen registrerede målinger.",
     "gpxTrimmedAway": "Intet at eksportere. Beskæring omkring hjemmet efterlod for lidt af sporet.",
+    "privacyAskTitle": "Udelad start og slut?",
+    "privacyAskMessage": "Delte filer viser, hvor du starter og slutter, ofte lige ved din hoveddør. Udelad de første og sidste 250 m af hver aktivitet, eller del hele ruten. Du spørges kun én gang; Indstillinger, Sikkerhedskopi, Udelad hjem ændrer det.",
+    "privacyAskLeaveOut": "Udelad start og slut",
+    "privacyAskWhole": "Del hele ruten",
     "failedTitle": "Eksport mislykkedes",
     "share": "Del",
     "saveToDevice": "Gem på enheden",
@@ -2226,7 +2238,7 @@
     "avg": "Gns",
     "best": "Bedste",
     "deleteSection": "Slet sektion",
-    "deleteSectionConfirm": "Slet “{{name}}”? Det kan ikke fortrydes.",
+    "deleteSectionConfirm": "Slet “{{name}}”?",
     "disabled": "Deaktiveret",
     "removeSection": "Fjern sektion",
     "removedCount_one": "{{count}} fjernet sektion",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "Op til 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min til 1,5 t",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 til 2,5 t",
-    "dailyTimeOverTwoAndAHalfHours": "Over 2,5 t",
-    "dayTotal": "{{duration}} i alt"
+    "dailyTimeOverTwoAndAHalfHours": "Over 2,5 t"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP-trend",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "Tryk på et punkt på varmekortet for at se de ture, ruter og sektioner, der går under det.",
       "pointSheetTip": "Tryk et sted langs en travl vej.",
       "courseTitle": "Del en rute som FIT-kurs",
-      "courseBody": "Send en rute til en cykelcomputer som FIT-kurs, med start- og slutpunkt."
+      "courseBody": "Send en rute til en cykelcomputer som FIT-kurs, med start- og slutpunkt.",
+      "backupKeyTitle": "Dine sikkerhedskopier er nu krypteret",
+      "backupKeyBody": "Gem din gendannelsesnøgle én gang, så kører de daglige sikkerhedskopier videre.",
+      "backupKeyTip": "Åbn Gendannelsesnøgle for at gemme den."
     },
     "tutorial": {
       "firstLoadLine": "Den første indlæsning kører. Dit feed fyldes, efterhånden som aktiviteter kommer ind.",
@@ -3202,7 +3216,9 @@
       "backupWhere": "Den forseglede post sikkerhedskopieres dagligt til din egen iPhone-backup, når du har gemt gendannelsesnøglen. Tilføj WebDAV, en mappe eller et skydrev under Indstillinger.",
       "backupWhereAndroid": "Sikkerhedskopierer dagligt til de steder, du har sat op i Indstillinger: WebDAV, en mappe eller Google Drev.",
       "backupOn": "Automatisk sikkerhedskopi er slået til. Du kan ændre det i Indstillinger.",
-      "backupLater": "Du kan altid slå automatisk sikkerhedskopi til i Indstillinger."
+      "backupLater": "Du kan altid slå automatisk sikkerhedskopi til i Indstillinger.",
+      "backupAwaitingKey": "Sikkerhedskopier starter, når din gendannelsesnøgle er gemt.",
+      "saveKey": "Gem nøgle"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "Åbn historik for {{exercise}}",
     "history": "Øvelseshistorik",
     "changeExercise": "Skift øvelse",
+    "editSet": {
+      "edit": "Rediger sæt",
+      "add": "Tilføj et sæt efter det",
+      "remove": "Fjern sæt",
+      "actions": "Handlinger for sæt {{n}}",
+      "invalidReps": "Angiv et helt antal gentagelser over nul.",
+      "invalidWeight": "Angiv en vægt på nul eller mere."
+    },
     "changeSets_one": "Ændr {{count}} sæt",
     "changeSets_other": "Ændr {{count}} sæt",
     "exerciseCount_one": "{{count}} øvelse",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} sæt",
       "endSet": "Afslut sæt",
       "startSet": "Start sæt"
+    },
+    "pairWithWatch": "Par med en urindspilning",
+    "pairedWithWatch": "Parret med en optagelse af denne træning fra et andet sted",
+    "unpair": "Ophæv parring",
+    "pairFailed": "Optagelserne kunne ikke parres",
+    "unpairFailed": "Parringen kunne ikke ophæves",
+    "watch": {
+      "connected": "Ur forbundet",
+      "waiting": "Venter på uret",
+      "notAnswering": "Uret svarer ikke",
+      "undo": "Fortryd sidste tryk på uret",
+      "lockedTitle": "Hold uret forbundet",
+      "lockedMessage": "Tillad enheder i nærheden, så dit ur når Veloq, mens telefonen er låst. Uden det følger uret stadig med, mens Veloq er på skærmen.",
+      "lockedAllow": "Tillad",
+      "lockedNotNow": "Ikke nu"
     }
   },
   "support": {
@@ -3755,7 +3794,6 @@
     "headerPaused": "Synkronisering sat på pause indtil {{time}}",
     "headerRefreshing": "Opdaterer",
     "now": "Nu",
-    "history": "Historik",
     "offlineDetail": "Synkronisering og uploads genoptages, når du er online igen",
     "lastRunNoChange": "Ingen ændringer",
     "lastRunStopped": "Stoppet",
@@ -3877,6 +3915,35 @@
       "waitPoolNoTime": "Efterhentning sat på pause, så alles synkronisering kan fortsætte",
       "waitJob": "Venter på {{job}}",
       "waitAthlete": "Venter på dig"
+    },
+    "run": {
+      "title": "Kørsel",
+      "gone": "Denne kørsel er ikke længere i historikken.",
+      "why": "Hvorfor den sluttede",
+      "when": "Hvornår",
+      "started": "Startede",
+      "finished": "Sluttede",
+      "duration": "Varighed",
+      "counts": "Hvad den gjorde",
+      "handled": "Taget op",
+      "added": "Tilføjet",
+      "changed": "Ændret",
+      "retired": "Udgået",
+      "failed": "Mislykkedes",
+      "left_one": "{{count}} tilbage til en senere kørsel",
+      "left_other": "{{count}} tilbage til en senere kørsel",
+      "leftNone": "Intet tilbage til en senere kørsel",
+      "end": {
+        "finished": "Den nåede alt, den skulle",
+        "dayShareSpent": "Dagens andel af forespørgsler var brugt",
+        "serverWait": "Serveren bad den vente",
+        "offline": "Forbindelsen blev afbrudt",
+        "stopped": "Den blev stoppet",
+        "appClosed": "Appen lukkede, mens den kørte",
+        "outOfReach": "Nogle elementer kan ikke nås",
+        "error": "Den mislykkedes: {{reason}}",
+        "unknown": "Ikke registreret for denne kørsel"
+      }
     },
     "controls": {
       "title": "Styring",
@@ -4192,6 +4259,11 @@
     "intro": "En tilknyttet enhed kan gennemse dette bibliotek. Dine data går direkte fra telefonen til enheden. Den kan bede telefonen om at sende det, der er ændret, i nogle sekunder, også når Veloq ikke er åben. Skærmen forbliver tændt, mens den er forbundet.",
     "directTitle": "Forbind direkte på dette netværk",
     "directDescription": "En tilknyttet enhed på samme netværk når denne telefon uden Veloqs hjælpeserver, mens Veloq er åben.",
+    "onlyDirect": "Sat til kun at forbinde på samme netværk. Veloqs hjælpeserver bruges ikke til den.",
+    "onlyDirectClear": "Brug hjælpeserveren igen",
+    "helperServerTitle": "Brug Veloqs hjælpeserver",
+    "helperServerDescription": "Lader en forbundet enhed finde denne telefon uden for hjemmet og vække den.",
+    "helperServerOffDescription": "Veloq skal være åben på samme netværk som en forbundet enhed. Vækninger stopper. Forbindelserne beholdes.",
     "directAddressHint": "Skriv dette én gang i enhedens indstillinger for tilknytning.",
     "directAddressCopy": "Kopiér adresse",
     "relayLabel": "Relæadresse",

@@ -4,8 +4,7 @@
 
 use crate::observer::Announcement;
 use crate::persistence::attempts::now_ms;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
-use crate::persistence::with_persistent_engine_for;
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::poison::Recover;
 use std::collections::HashMap;
 use std::future::Future;
@@ -124,9 +123,23 @@ pub(crate) struct Ran {
 pub(crate) enum Ended {
     /// Another pass held the slot, so there is nothing to record.
     Refused,
-    /// The pass could not proceed.
-    Failed,
+    /// The pass could not proceed, and why.
+    Failed(FfiRunEnd),
     Finished(Ran),
+}
+
+/// Why a pass that settled on waiting stopped: the connection, this install's
+/// own share of the day, or a wait the server or the shared pool asked for.
+pub(crate) fn waiting_end() -> FfiRunEnd {
+    if crate::net::connectivity::is_offline() {
+        return FfiRunEnd::Offline;
+    }
+    match crate::net::resume::downloads_hold() {
+        Some(hold) if hold.cause == crate::net::resume::HoldCause::Budget => {
+            FfiRunEnd::DayShareSpent
+        }
+        _ => FfiRunEnd::ServerWait,
+    }
 }
 
 /// How a finished pass reads in the last-run summary. A pass that walked its
@@ -159,10 +172,31 @@ pub(crate) fn summary<P: PassPhase>(
     interrupted: (P, RunOutcome),
     finished_at_ms: i64,
 ) -> Option<JobRun> {
-    let (outcome, ran) = match ended {
+    let (outcome, ran, ended_because, left) = match ended {
         Ended::Refused => return None,
-        Ended::Failed => (RunOutcome::Failed, Ran::default()),
-        Ended::Finished(ran) => (run_outcome(phase, ran.failed, interrupted), *ran),
+        Ended::Failed(end) => (RunOutcome::Failed, Ran::default(), *end, None),
+        Ended::Finished(ran) => {
+            let end = if phase == interrupted.0 {
+                FfiRunEnd::Stopped
+            } else if phase == P::WAITING {
+                waiting_end()
+            } else if phase == P::FAILED {
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+            } else {
+                FfiRunEnd::Finished
+            };
+            // What it neither stored nor retired is still owed, failures
+            // included, which a later pass asks for again.
+            let left = ran
+                .handled
+                .saturating_sub(ran.changed.saturating_add(ran.retired));
+            (
+                run_outcome(phase, ran.failed, interrupted),
+                *ran,
+                end,
+                Some(left),
+            )
+        }
     };
     Some(JobRun {
         job,
@@ -173,13 +207,15 @@ pub(crate) fn summary<P: PassPhase>(
         changed: ran.changed,
         retired: ran.retired,
         failed: ran.failed,
+        ended_because: Some(ended_because),
+        left,
     })
 }
 
 /// The pass's one exit: the last-run summary is written here, so no early
 /// return can skip it.
 pub(crate) fn record_run<P: PassPhase>(
-    install: u64,
+    conn: &rusqlite::Connection,
     job: BackgroundJob,
     started_at: i64,
     ended: &Ended,
@@ -187,9 +223,7 @@ pub(crate) fn record_run<P: PassPhase>(
     interrupted: (P, RunOutcome),
 ) {
     if let Some(run) = summary(job, ended, phase, interrupted, now_ms()) {
-        let _ = with_persistent_engine_for(install, |engine| {
-            record_job_run(&engine.db, &run, Some(started_at))
-        });
+        record_job_run(conn, &run, Some(started_at));
     }
 }
 

@@ -40,6 +40,10 @@ mdns-sd = { version = "0.22", optional = true, default-features = false }
 [target.'cfg(target_vendor = "apple")'.dependencies]
 str0m = { workspace = true, features = ["apple-crypto"], optional = true }
 
+# The AES-GCM bridge is Swift over CryptoKit, compiled by the build script.
+[build-dependencies]
+swift-rs = { version = "1.0.9", features = ["build"] }
+
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
 str0m = { workspace = true, features = ["rust-crypto"], optional = true }
 hmac = "0.13"

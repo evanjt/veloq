@@ -96,7 +96,24 @@ const PICKED_ROW = { category: 28, name: 3, displayName: 'Lat Pulldown' };
 
 const platformOS = Platform.OS;
 
-function set(order: number, category: number, name: number, label: string, recorded?: string) {
+function set(
+  order: number,
+  category: number,
+  name: number,
+  label: string,
+  recorded?: string
+): {
+  activityId: string;
+  setOrder: number;
+  exerciseCategory: number;
+  exerciseName: number;
+  displayName: string;
+  setType: number;
+  repetitions: number;
+  weightKg: number;
+  recordedDisplayName?: string;
+  side?: string;
+} {
   return {
     activityId: 'lift1',
     setOrder: order,
@@ -161,6 +178,7 @@ const engine = {
   subscribe: jest.fn(() => () => {}),
   correctExerciseSets: jest.fn(),
   revertExerciseCorrections: jest.fn(),
+  editRecordedStrengthSet: jest.fn(),
 };
 
 function mount() {
@@ -240,7 +258,8 @@ describe('ExerciseTable', () => {
      *
      * Expected behaviour: a group's action and a long-press selection both send the picked pair and
      * the chosen set orders to the engine, a corrected set shows the watch's label and its group can be
-     * reverted, and a session recorded on the phone offers none of it.
+     * reverted. A lift recorded on the phone takes the same exercise change through its own session,
+     * and a tap on a set edits its values, adds a copy below it or removes it.
      */
 
     beforeAll(async () => {
@@ -333,15 +352,102 @@ describe('ExerciseTable', () => {
 
         expect(engine.revertExerciseCorrections).toHaveBeenCalledWith('lift1', [0]);
       });
+    });
 
-      it('offers nothing on a session recorded on the phone', async () => {
-        engine.getExerciseSets.mockReturnValue(sessionOf(watchSets, true));
+    describe('correcting a lift recorded on the phone', () => {
+      const phoneSets = [set(0, 1, 1, 'Press'), set(1, 1, 1, 'Press'), set(2, 2, 2, 'Row')];
+
+      beforeEach(() => {
+        engine.getExerciseSets.mockReturnValue(sessionOf(phoneSets, true));
+        engine.editRecordedStrengthSet.mockReturnValue(sessionOf(phoneSets, true));
+      });
+
+      const sent = () => {
+        const [activityId, edit] = engine.editRecordedStrengthSet.mock.calls[0] as [
+          string,
+          unknown,
+        ];
+        return { activityId, edit };
+      };
+
+      it('changes the exercise of a group through the session, not the watch correction', async () => {
         await mount();
-        await screen.findByText('Row');
+        await openOverflow(0, 'Change exercise');
 
-        expect(screen.queryByTestId('exercise-overflow-0')).toBeNull();
-        await fireEvent(screen.getByTestId('exercise-set-0'), 'longPress');
-        expect(screen.queryByTestId('exercise-selection-cancel')).toBeNull();
+        await waitFor(() => expect(engine.editRecordedStrengthSet).toHaveBeenCalled());
+        expect(sent()).toEqual({
+          activityId: 'lift1',
+          edit: { kind: 'Exercise', setOrders: [0, 1], category: 28, name: 3 },
+        });
+        expect(engine.correctExerciseSets).not.toHaveBeenCalled();
+      });
+
+      it("writes the reps, weight and side the set's sheet resolves", async () => {
+        mockOpenSheet.mockImplementation(async (route: string) =>
+          route === 'sheets/recorded-set'
+            ? { kind: 'selected', value: { reps: 6, weightKg: 18.5, side: 'left' } }
+            : { kind: 'cancelled' }
+        );
+        await mount();
+        await fireEvent.press(await screen.findByTestId('exercise-set-2'));
+        await fireEvent.press(await screen.findByText('Edit set'));
+
+        await waitFor(() => expect(engine.editRecordedStrengthSet).toHaveBeenCalled());
+        expect(mockOpenSheet).toHaveBeenCalledWith(
+          'sheets/recorded-set',
+          expect.objectContaining({ reps: 8, weightKg: 40 })
+        );
+        expect(sent()).toEqual({
+          activityId: 'lift1',
+          edit: { kind: 'Values', setOrder: 2, reps: 6, weightKg: 18.5, side: 'left' },
+        });
+      });
+
+      it('sends nothing when the set sheet is cancelled', async () => {
+        mockOpenSheet.mockResolvedValue({ kind: 'cancelled' });
+        await mount();
+        await fireEvent.press(await screen.findByTestId('exercise-set-1'));
+        await fireEvent.press(await screen.findByText('Edit set'));
+
+        await waitFor(() => expect(mockOpenSheet).toHaveBeenCalled());
+        expect(engine.editRecordedStrengthSet).not.toHaveBeenCalled();
+      });
+
+      it('adds a copy of a set below it', async () => {
+        await mount();
+        await fireEvent.press(await screen.findByTestId('exercise-set-1'));
+        await fireEvent.press(await screen.findByText('Add a set after it'));
+
+        await waitFor(() => expect(engine.editRecordedStrengthSet).toHaveBeenCalled());
+        expect(sent()).toEqual({ activityId: 'lift1', edit: { kind: 'Add', after: 1 } });
+      });
+
+      it('removes a set', async () => {
+        await mount();
+        await fireEvent.press(await screen.findByTestId('exercise-set-1'));
+        await fireEvent.press(await screen.findByText('Remove set'));
+
+        await waitFor(() => expect(engine.editRecordedStrengthSet).toHaveBeenCalled());
+        expect(sent()).toEqual({ activityId: 'lift1', edit: { kind: 'Remove', setOrder: 1 } });
+      });
+
+      it('offers no removal of the only set', async () => {
+        engine.getExerciseSets.mockReturnValue(sessionOf([set(0, 1, 1, 'Press')], true));
+        await mount();
+        await fireEvent.press(await screen.findByTestId('exercise-set-0'));
+
+        expect(await screen.findByText('Edit set')).toBeTruthy();
+        expect(screen.queryByText('Remove set')).toBeNull();
+      });
+
+      it('shows the side a set was done on', async () => {
+        engine.getExerciseSets.mockReturnValue(
+          sessionOf([{ ...set(0, 1, 1, 'Press'), side: 'right' }, set(1, 1, 1, 'Press')], true)
+        );
+        await mount();
+
+        expect(await screen.findByTestId('exercise-set-side-0')).toHaveTextContent('Right');
+        expect(screen.queryByTestId('exercise-set-side-1')).toBeNull();
       });
     });
   });

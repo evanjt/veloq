@@ -5,6 +5,7 @@ import {
 } from '@/features/recording/stores/RecordingStore';
 import type { RecordingGpsPoint } from '@/types';
 import { AppState } from 'react-native';
+import { fixesArriveWhenMade } from '../__shared__/fixesArriveWhenMade';
 import * as Location from 'expo-location';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import {
@@ -291,6 +292,8 @@ function resetStore() {
   useRecordingStore.getState().reset();
 }
 
+let restoreAddGpsPoint: () => void = () => {};
+
 const started = Location.startLocationUpdatesAsync as jest.Mock;
 
 const hasStarted = Location.hasStartedLocationUpdatesAsync as jest.Mock;
@@ -394,7 +397,7 @@ function liveRuntime() {
   AppStateBackgroundedRideBackup = require('react-native').AppState;
   const { useRecordingStore } = require('@/features/recording/stores/RecordingStore');
   const { useAuthStore } = require('@/shared/app/AuthStore');
-  const { handleBackgroundLocations } = require('@/features/recording/lib/backgroundLocation');
+  const backgroundLocation = require('@/features/recording/lib/backgroundLocation');
   const { saveRecordingBackup } = require('@/features/recording/lib/storage/recordingBackup') as {
     saveRecordingBackup: jest.Mock;
   };
@@ -414,6 +417,11 @@ function liveRuntime() {
       },
       timestamp: startTime + second * 1000,
     }));
+  // A batch is handed over as its newest fix is made, on a phone with a correct clock.
+  const handleBackgroundLocations = (locations: { timestamp: number }[]) => {
+    jest.spyOn(Date, 'now').mockReturnValue(Math.max(...locations.map((l) => l.timestamp)));
+    return backgroundLocation.handleBackgroundLocations(locations);
+  };
   return { useRecordingStore, handleBackgroundLocations, saveRecordingBackup, fixesAt };
 }
 
@@ -530,7 +538,10 @@ describe('RecordingStore', () => {
       beforeEach(() => {
         resetStore();
         jest.restoreAllMocks();
+        restoreAddGpsPoint = fixesArriveWhenMade();
       });
+
+      afterEach(() => restoreAddGpsPoint());
 
       describe('initial state', () => {
         it('starts with idle status and empty streams', () => {
@@ -841,6 +852,98 @@ describe('RecordingStore', () => {
           expect(streams.distance[0]).toBe(0); // First point: no previous
           expect(streams.distance[1]).toBeGreaterThan(100);
           expect(streams.distance[1]).toBeLessThan(120);
+        });
+
+        describe('against a phone clock that differs from the fix clock', () => {
+          const T = 1_700_000_000_000;
+
+          beforeEach(() => {
+            restoreAddGpsPoint();
+            jest.useFakeTimers({ now: T });
+          });
+
+          afterEach(() => {
+            jest.useRealTimers();
+            restoreAddGpsPoint = fixesArriveWhenMade();
+          });
+
+          // One fix a second stamped with true time, the phone clock `skewMs` off it.
+          const ride = (skewMs: number, seconds: number, firstFix = 1) => {
+            jest.setSystemTime(T + skewMs);
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            for (let i = 0; i < seconds; i++) {
+              jest.setSystemTime(T + skewMs + (i + firstFix) * 1000);
+              useRecordingStore
+                .getState()
+                .addGpsPoint(
+                  makePoint({ latitude: 45 + i * 0.00005, timestamp: T + (i + firstFix) * 1000 })
+                );
+            }
+            return useRecordingStore.getState();
+          };
+
+          it('records every fix after the first when the phone clock is ahead', () => {
+            const { streams } = ride(600_000, 60);
+            expect(streams.time).toHaveLength(59);
+            expect(streams.time[0]).toBeLessThan(5);
+            expect(streams.time.at(-1)).toBe(60);
+          });
+
+          it('opens no empty minutes when the phone clock is behind', () => {
+            const { streams } = ride(-600_000, 60);
+            expect(streams.time[0]).toBeLessThan(5);
+            expect(streams.time).toHaveLength(59);
+          });
+
+          it('places fixes by their own time on a correct clock', () => {
+            const state = ride(0, 5);
+            expect(state.fixClock.offset).toBe(0);
+            expect(state.streams.time).toEqual([1, 2, 3, 4, 5]);
+          });
+
+          it('treats a clock a few seconds off as correct', () => {
+            const state = ride(2500, 5);
+            expect(state.fixClock.offset).toBe(0);
+            expect(state.streams.time).toEqual([0.5, 1.5, 2.5]);
+          });
+
+          it('still drops a cached fix from before the ride on a correct clock', () => {
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            const start = useRecordingStore.getState().startTime!;
+            const add = (timestamp: number) => {
+              jest.setSystemTime(Math.max(timestamp, start));
+              useRecordingStore.getState().addGpsPoint(makePoint({ timestamp }));
+            };
+            add(start - 600_000);
+            add(start + 1000);
+            add(start + 2000);
+            expect(useRecordingStore.getState().streams.time).toEqual([1, 2]);
+          });
+
+          it('drops a cached fix amid live fixes on a clock that is ahead', () => {
+            ride(600_000, 3);
+            const before = useRecordingStore.getState().streams.time.length;
+            jest.setSystemTime(T + 600_000 + 10_000);
+            useRecordingStore.getState().addGpsPoint(makePoint({ timestamp: T - 300_000 }));
+            expect(useRecordingStore.getState().streams.time).toHaveLength(before);
+          });
+
+          it('does not let a late background batch lower the standing offset', () => {
+            ride(-600_000, 5);
+            expect(useRecordingStore.getState().fixClock.offset).toBe(600_000);
+            // Handed over 30 s after its newest fix was made.
+            jest.setSystemTime(T - 600_000 + 40_000);
+            useRecordingStore.getState().observeFixClock(T + 10_000);
+            expect(useRecordingStore.getState().fixClock.offset).toBe(600_000);
+          });
+
+          it('resets the offset when a new ride starts', () => {
+            ride(600_000, 5);
+            expect(useRecordingStore.getState().fixClock.offset).toBe(-600_000);
+            useRecordingStore.getState().reset();
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            expect(useRecordingStore.getState().fixClock.offset).toBe(0);
+          });
         });
 
         describe('across a pause', () => {

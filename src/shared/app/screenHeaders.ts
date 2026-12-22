@@ -52,6 +52,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/tile-cache-budget': null,
   'sheets/param-editor': null,
   'sheets/rename': null,
+  'sheets/recorded-set': null,
   'sheets/threshold-editor': null,
   'sheets/strength-set': null,
   'sheets/strength-import': null,
@@ -105,6 +106,8 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'background-jobs/[job]': { titleKey: 'backgroundJobs.jobTitle.unknown' },
   // The page replaces this with the reason's own name once it knows it.
   'background-jobs/[job]/errors/[reason]': { titleKey: 'backgroundJobs.errors.title' },
+  // The page replaces this with the job's own title once it knows the token.
+  'background-jobs/[job]/runs/[id]': { titleKey: 'backgroundJobs.run.title' },
   'backup-destinations': { titleKey: 'backup.sectionDestinations', largeTitle: true },
   'backup-export': { titleKey: 'backup.sectionExport', largeTitle: true },
   'backup-history': { titleKey: 'backup.history', largeTitle: true },
@@ -240,6 +243,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/tile-cache-budget': 'read',
   'sheets/param-editor': 'form',
   'sheets/rename': 'form',
+  'sheets/recorded-set': 'form',
   'sheets/strength-set': 'form',
   'sheets/strength-import': 'choose',
   'sheets/threshold-editor': 'form',

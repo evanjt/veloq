@@ -439,6 +439,9 @@ impl SyncService {
                 bodies_at_start: inner.run_bodies_at_start.take(),
                 bodies_changed: std::mem::take(&mut inner.run_bodies_changed),
                 outcome: RunOutcome::Failed,
+                ended_because: FfiRunEnd::error(
+                    crate::persistence::job_failures::FfiJobFailureReason::Other,
+                ),
             });
             // A park outlives whatever was running when it landed. Without
             // this the interrupted run's own tail wrote `Idle` over it and
@@ -499,13 +502,14 @@ impl SyncService {
                 .as_ref()
                 .map(|f| f.reason)
                 .filter(|_| !run_is_paused(inner.retry_at, inner.deferred_until, cooldown, now));
-            let outcome = sync_outcome(
-                failure.is_some(),
-                failed_with.is_some(),
-                success,
-                inner.deferred_until.is_some_and(|at| at > now),
-            );
-            ended_run = started.map(|ended| EndedSync { outcome, ..ended });
+            let deferred = inner.deferred_until.is_some_and(|at| at > now);
+            let outcome = sync_outcome(failure.is_some(), failed_with.is_some(), success, deferred);
+            let ended_because = sync_end(failure.as_ref().map(|f| f.reason), success, deferred);
+            ended_run = started.map(|ended| EndedSync {
+                outcome,
+                ended_because,
+                ..ended
+            });
             inner.last_error = failure.map(|f| f.message);
             // A parked credential starts nothing, so a waiting restart goes
             // with it.
@@ -913,12 +917,47 @@ pub(crate) struct RunningSync {
 
 /// A sync run that has ended, as its history row is written.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct EndedSync {
-    pub(super) started_ms: i64,
-    pub(super) cause: SyncCause,
-    pub(super) bodies_at_start: Option<u64>,
-    pub(super) bodies_changed: u64,
-    pub(super) outcome: RunOutcome,
+pub(crate) struct EndedSync {
+    pub(crate) started_ms: i64,
+    pub(crate) cause: SyncCause,
+    pub(crate) bodies_at_start: Option<u64>,
+    pub(crate) bodies_changed: u64,
+    pub(crate) outcome: RunOutcome,
+    pub(crate) ended_because: FfiRunEnd,
+}
+
+/// Why a sync ended: the failure's reason when one ended it, the request
+/// allowance when it was deferred with none, finished when it succeeded, and
+/// stopped otherwise (a cancel, a sign-out or a clear).
+pub(super) fn sync_end(
+    failure: Option<FfiSyncErrorReason>,
+    success: bool,
+    deferred: bool,
+) -> FfiRunEnd {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    let Some(reason) = failure else {
+        return if success {
+            FfiRunEnd::Finished
+        } else if deferred {
+            FfiRunEnd::DayShareSpent
+        } else {
+            FfiRunEnd::Stopped
+        };
+    };
+    match reason {
+        FfiSyncErrorReason::Network => FfiRunEnd::Offline,
+        FfiSyncErrorReason::RateLimited => FfiRunEnd::ServerWait,
+        FfiSyncErrorReason::EngineClosed => FfiRunEnd::AppClosed,
+        FfiSyncErrorReason::Unauthorized | FfiSyncErrorReason::NotConfigured => {
+            FfiRunEnd::error(Reason::SignInExpired)
+        }
+        FfiSyncErrorReason::Server => FfiRunEnd::error(Reason::ServerRefused),
+        FfiSyncErrorReason::Storage => FfiRunEnd::error(Reason::UnreadableFile),
+        FfiSyncErrorReason::StorageFull => FfiRunEnd::error(Reason::StorageFull),
+        FfiSyncErrorReason::Internal | FfiSyncErrorReason::PermissionWithdrawn => {
+            FfiRunEnd::error(Reason::Other)
+        }
+    }
 }
 
 /// How a sync ended. A failure the banner shows is a failed run, and one it
@@ -949,26 +988,33 @@ pub(super) fn stored_bodies(conn: &rusqlite::Connection) -> Option<u64> {
 /// `changed` the bodies the run replaced with a different one.
 pub(super) fn record_sync_end(install: u64, ended: EndedSync) {
     let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
-        let added = ended
-            .bodies_at_start
-            .zip(stored_bodies(&engine.db))
-            .map_or(0, |(before, after)| after.saturating_sub(before));
-        let added = u32::try_from(added).unwrap_or(u32::MAX);
-        let changed = u32::try_from(ended.bodies_changed).unwrap_or(u32::MAX);
-        crate::persistence::job_runs::record_sync_run(
-            &engine.db,
-            &JobRun {
-                job: BackgroundJob::Sync,
-                finished_at: crate::WholeNumber(now_ms()),
-                outcome: ended.outcome,
-                handled: added.saturating_add(changed),
-                added,
-                changed,
-                retired: 0,
-                failed: 0,
-            },
-            Some(ended.started_ms),
-            ended.cause,
-        );
+        write_sync_end(&engine.db, ended);
     });
+}
+
+/// [`record_sync_end`] on `conn`.
+pub(crate) fn write_sync_end(conn: &rusqlite::Connection, ended: EndedSync) {
+    let added = ended
+        .bodies_at_start
+        .zip(stored_bodies(conn))
+        .map_or(0, |(before, after)| after.saturating_sub(before));
+    let added = u32::try_from(added).unwrap_or(u32::MAX);
+    let changed = u32::try_from(ended.bodies_changed).unwrap_or(u32::MAX);
+    crate::persistence::job_runs::record_sync_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::Sync,
+            finished_at: crate::WholeNumber(now_ms()),
+            outcome: ended.outcome,
+            handled: added.saturating_add(changed),
+            added,
+            changed,
+            retired: 0,
+            failed: 0,
+            ended_because: Some(ended.ended_because),
+            left: None,
+        },
+        Some(ended.started_ms),
+        ended.cause,
+    );
 }

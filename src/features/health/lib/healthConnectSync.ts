@@ -20,6 +20,11 @@
  * the asking for that read. A ride still without its route is remembered and
  * handed over again once the platform gives the route.
  *
+ * A series record written after its session was read is no change to the
+ * session, so the engine names the sessions it first stored in the last two
+ * days and each is read whole again, before the token is saved. A session the
+ * platform no longer holds is passed over, as its deletion arrives as a change.
+ *
  * The state names the series types every stored session was read with. When
  * the athlete grants one more, or the state names none, every session is read
  * again after the changes, and the engine gives each ride the series it lacks.
@@ -159,6 +164,20 @@ export interface HealthEngine {
   removeHealthSession(source: FfiSourceKind, recordId: string): Promise<unknown>;
 }
 
+/** The engine's side of the Health Connect read: the port, and the sessions to read again. */
+export interface HealthConnectEngine extends HealthEngine {
+  /** Record ids of the source's sessions stored in the last two days, newest first. */
+  recentHealthSessions(source: FfiSourceKind, nowUnix: number): Promise<string[]>;
+}
+
+/** `readSession` could not find the session: the platform no longer holds it. */
+export class SessionGoneError extends Error {
+  constructor(recordId: string) {
+    super(`The session ${recordId} is no longer held`);
+    this.name = 'SessionGoneError';
+  }
+}
+
 export interface HealthSyncState {
   token: string | null;
   lastSessionStart: number | null;
@@ -197,7 +216,7 @@ function payload(session: PlatformSession): string {
  */
 export async function syncHealthConnect(
   platform: HealthPlatform,
-  engine: HealthEngine,
+  engine: HealthConnectEngine,
   store: HealthSyncStore,
   { askForRoutes = false }: { askForRoutes?: boolean } = {}
 ): Promise<boolean> {
@@ -215,7 +234,10 @@ export async function syncHealthConnect(
   const noteStart = (unix: number) => {
     if (lastStart === null || unix > lastStart) lastStart = unix;
   };
+  // The sessions handed over in this read, so none is read twice.
+  const handed = new Set<string>();
   const hand = async (session: PlatformSession) => {
+    handed.add(session.id);
     const outcome = await engine.storeHealthSession(HEALTH_CONNECT_SOURCE, payload(session));
     noteStart(session.startUnix);
     // A ride another source holds takes its track from that source.
@@ -261,6 +283,23 @@ export async function syncHealthConnect(
     if (pending.size !== waiting) await save(token);
   };
 
+  // Sessions stored in the last two days, whose series may have been written
+  // after they were read. A read that fails here leaves the token as it was.
+  const readRecent = async () => {
+    const now = Math.floor(Date.now() / 1000); // true-instant: the engine compares it with when a session was first stored
+    for (const id of await engine.recentHealthSessions(HEALTH_CONNECT_SOURCE, now)) {
+      if (handed.has(id)) continue;
+      let session: PlatformSession;
+      try {
+        session = await platform.readSession(id);
+      } catch (error) {
+        if (error instanceof SessionGoneError) continue;
+        throw error;
+      }
+      await hand(session);
+    }
+  };
+
   const readFrom = async (fromUnix: number | undefined, resumeAt?: HealthSyncResume) => {
     // Taken first: a session written during the read then shows as a change.
     const token = resumeAt?.token ?? (await platform.changesToken());
@@ -276,6 +315,7 @@ export async function syncHealthConnect(
       await save(state.token, { token, fromUnix: fromUnix ?? null, pageToken });
       throw error;
     }
+    await readRecent();
     if (fromUnix === undefined) covered = granted;
     await save(token);
     if (includeRoute) await fetchRoutes(token);
@@ -312,6 +352,7 @@ export async function syncHealthConnect(
     token = changes.nextToken;
     if (!changes.hasMore) break;
   }
+  await readRecent();
   await save(token);
   if (includeRoute) await fetchRoutes(token);
   // After the changes, so a session deleted since the token is removed first.
@@ -462,6 +503,7 @@ export async function syncHealthConnectWellness(
     HRV_METHOD,
     engine,
     store,
-    today
+    today,
+    WELLNESS_TYPES.filter((type) => granted.has(type))
   );
 }

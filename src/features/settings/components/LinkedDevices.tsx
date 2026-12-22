@@ -179,6 +179,16 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     if (asked === probeAsked.current) setRelayProbe(answered ? 'answered' : 'noAnswer');
   };
 
+  const clearOnlyDirect = (device: FfiLinkedDevice) => {
+    remote.setLinkOnlyDirect(device.id, false);
+    reload();
+  };
+
+  const changeHelperServer = (on: boolean) => {
+    remote.setLinkHelperServer(on);
+    reload();
+  };
+
   const saveEndpoints = () => {
     forgetRelayProbe();
     try {
@@ -284,6 +294,19 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                       </Text>
                     </View>
                   </Row>
+                  {device.onlyDirect ? (
+                    <View style={styles.actions} testID={`linked-device-only-direct-${device.id}`}>
+                      <Text style={[styles.detail, { color: palette.textSecondary }]}>
+                        {t('remoteLink.onlyDirect')}
+                      </Text>
+                      <Button
+                        label={t('remoteLink.onlyDirectClear')}
+                        onPress={() => clearOnlyDirect(device)}
+                        variant="ghost"
+                        testID={`linked-device-only-direct-clear-${device.id}`}
+                      />
+                    </View>
+                  ) : null}
                   <LiveConnections
                     deviceId={device.id}
                     deviceName={device.name}
@@ -364,6 +387,17 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
             value={direct}
             onValueChange={changeDirect}
             testID="remote-link-direct"
+          />
+          <SwitchRow
+            title={t('remoteLink.helperServerTitle')}
+            description={t(
+              screen.helperServer
+                ? 'remoteLink.helperServerDescription'
+                : 'remoteLink.helperServerOffDescription'
+            )}
+            value={screen.helperServer}
+            onValueChange={changeHelperServer}
+            testID="remote-link-helper-server"
           />
           <View style={styles.actions}>
             <TextField

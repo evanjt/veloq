@@ -130,10 +130,11 @@ const GUARDS = [
   },
   {
     name: 'check:bindings-fresh',
-    // A Rust source change regenerates the bindings at landing, and the landing commits them over
-    // the batch, so the canary, which runs after the landing, does not repeat the check. The sweep
-    // runs it on main.
-    kind: 'style',
+    // A landing regenerates the bindings when a Rust source changed, but a landing that skipped the
+    // regeneration, or left an export's removal out of it, committed bindings naming a symbol the
+    // engine no longer has, and only the native link failed. The canary judges the landed head, so
+    // it runs the check too.
+    kind: 'build',
     // It compiles Rust on a cold cache, which takes longer than the 120 s default on a CI runner.
     bound: 300,
     cmd: node('check-bindings-fresh.mjs'),

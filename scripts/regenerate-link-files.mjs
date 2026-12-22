@@ -9,6 +9,7 @@
 //   4. web/connect/schema.d.ts and web/connect/schema.json, from the others;
 //   5. site/static/api/index.html, the published API reference, from the schema;
 //   6. site/src/facts.json, the docs facts, which read the method table.
+//   7. the fresh-install schema golden, rewritten from the merged migration list.
 //
 // Two branches that each add a method change all three, and git merges them
 // by taking one side (the `regenerated` driver in `.gitattributes`), so this
@@ -66,3 +67,20 @@ run('node', ['scripts/generate-link-schema.mjs'], { stdio: 'inherit' });
 run('node', ['scripts/build-api-reference.mjs'], { stdio: 'inherit' });
 // The docs facts read the method table (and the other generated files), so they follow it.
 run('npx', ['tsx', 'scripts/docs-facts.ts'], { stdio: 'inherit' });
+// The fresh-install schema golden stamps the migration count and lists every table, so a batch that
+// adds a migration rewrites it from the merged list. Only the fresh-install test writes it; the
+// upgrade tests still compare every release against it afterwards.
+run(
+  'cargo',
+  [
+    'test',
+    '-q',
+    '-p',
+    'veloqrs',
+    ...FEATURES,
+    '--test',
+    'migration',
+    'fresh_install_matches_its_golden',
+  ],
+  { cwd: join(ROOT, 'modules/veloqrs/rust'), env: { ...env, UPDATE_GOLDEN: '1' }, stdio: 'inherit' }
+);

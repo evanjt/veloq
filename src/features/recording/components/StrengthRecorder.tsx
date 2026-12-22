@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { readPlannedWorkout } from '@/features/recording/lib/plannedWorkout';
 import { engineLineText } from '@/features/recording/lib/planFollow';
 import { useForgottenWorkout } from '@/features/recording/hooks/useForgottenWorkout';
+import { useStrengthStartWatch } from '@/features/recording/hooks/useStrengthWatch';
 import { useLiveStrengthSession } from '@/features/recording/hooks/useLiveStrengthSession';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
 import type { ActivityType } from '@/types';
@@ -30,6 +31,7 @@ export function StrengthRecorder({
 }) {
   const { t } = useTranslation();
   const live = useLiveStrengthSession();
+  useStrengthStartWatch(live);
   // The live screen sets its own header title and actions, and options set by one screen outlive
   // it, so the start screen and the review set them back to the sport's title with no actions.
   const plainHeader = (

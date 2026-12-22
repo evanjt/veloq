@@ -23,6 +23,7 @@ use veloq_link::driver::{Away, Driver, Options, Progress};
 use veloq_link::endpoints::Endpoints;
 use veloq_link::request::{Farewell, MIN_PROTOCOL_VERSION, PROTOCOL_VERSION};
 use veloq_link::stun::Stun;
+use veloq_link_client::atomic::write_atomic;
 use veloq_link_client::flow::{
     Reconnect, Settings, browse, pair_asking, pair_by_code, reconnect_kept,
 };
@@ -454,15 +455,17 @@ impl Link {
             self.with(|opened| {
                 settle(opened);
                 still_up(opened)?;
-                let mut out = std::fs::File::create(&path)
-                    .map(std::io::BufWriter::new)
-                    .map_err(|e| Error::File(e.to_string()))?;
-                let mut driver = Driver::new(&mut opened.link, driver_options);
-                let exported = driver.export(&asked, &mut out, |p| callbacks.report(&p));
-                opened.link.open = driver.into_connection();
-                opened.ended |= disconnected(&exported);
-                let exported = exported?;
-                std::io::Write::flush(&mut out).map_err(|e| Error::File(e.to_string()))?;
+                let exported = write_atomic(
+                    &path,
+                    |out| -> Result<_, Error> {
+                        let mut driver = Driver::new(&mut opened.link, driver_options);
+                        let exported = driver.export(&asked, out, |p| callbacks.report(&p));
+                        opened.link.open = driver.into_connection();
+                        opened.ended |= disconnected(&exported);
+                        Ok(exported?)
+                    },
+                    |e| Error::File(e.to_string()),
+                )?;
                 Ok(json!({
                     "path": path,
                     "exportId": exported.export_id,

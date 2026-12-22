@@ -337,7 +337,10 @@
     "trendHint": "Wellness (HRV, resting HR, sleep, sleep score, weight) turns up here once it's logged."
   },
   "strength": {
-    "exerciseActivitiesFailed": "Couldn't load the workouts for this exercise."
+    "exerciseActivitiesFailed": "Couldn't load the workouts for this exercise.",
+    "watch": {
+      "lockedMessage": "Let Veloq see nearby devices and your watch reaches it with the phone locked. Skip it and the watch still follows while Veloq's on screen."
+    }
   },
   "support": {
     "feedbackDescription": "Your feedback helps shape the app, so fire away.",

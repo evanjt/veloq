@@ -35,6 +35,18 @@ export async function readBackupSeal(): Promise<RunSeal> {
   return source ? source() : SEAL_WITHHELD;
 }
 
+let heldKeyId: () => string | null = () => null;
+
+/** Install the reader of the held key's id, hex, or null while none is known. */
+export function setHeldBackupKeyIdSource(next: (() => string | null) | null): void {
+  heldKeyId = next ?? (() => null);
+}
+
+/** The id of the key the keychain entry holds now, hex, or null. A run compares it with the one it started under. */
+export function readHeldBackupKeyId(): string | null {
+  return heldKeyId();
+}
+
 /** An export refused because the recovery key is not saved yet. */
 export class RecoveryKeyNotSavedError extends Error {
   constructor() {

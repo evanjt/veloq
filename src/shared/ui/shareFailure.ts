@@ -16,11 +16,25 @@ export class SharingUnavailableError extends Error {
   }
 }
 
+/** The privacy trim leaves too little of the track for the file to be worth sending. */
+export class NothingToShareError extends Error {
+  constructor() {
+    super('The export privacy trim leaves too little of the track');
+    this.name = 'NothingToShareError';
+  }
+}
+
 export function informShareFailed(error: unknown, t: TFunction): void {
   inform({
     title: t('export.shareFailedTitle'),
-    message: t(
-      error instanceof SharingUnavailableError ? 'export.shareUnavailable' : 'export.shareFailed'
-    ),
+    message: t(messageKeyFor(error)),
   });
+}
+
+function messageKeyFor(
+  error: unknown
+): 'export.shareUnavailable' | 'export.gpxTrimmedAway' | 'export.shareFailed' {
+  if (error instanceof SharingUnavailableError) return 'export.shareUnavailable';
+  if (error instanceof NothingToShareError) return 'export.gpxTrimmedAway';
+  return 'export.shareFailed';
 }

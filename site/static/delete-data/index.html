@@ -1,6 +1,38 @@
 <!doctype html>
 <html lang="en" id="html-root">
   <head>
+<script>
+(function () {
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try {
+      window[name].getItem('veloq-probe');
+      return;
+    } catch (refused) {}
+    var held = {};
+    var standIn = {
+      getItem: function (key) {
+        return Object.prototype.hasOwnProperty.call(held, key) ? held[key] : null;
+      },
+      setItem: function (key, value) {
+        held[key] = String(value);
+      },
+      removeItem: function (key) {
+        delete held[key];
+      },
+      clear: function () {
+        held = {};
+      },
+      key: function (index) {
+        return Object.keys(held)[index] || null;
+      },
+      get length() {
+        return Object.keys(held).length;
+      },
+    };
+    Object.defineProperty(window, name, { value: standIn, configurable: true });
+  });
+})();
+</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Delete your Veloq data - Veloq</title>
@@ -327,7 +359,7 @@
         <ul>
           <li data-i18n="steps.app"><strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server as soon as your phone is online. Remove each linked browser under Linked devices to clear its wake record.</li>
           <li data-i18n="steps.email"><strong>By email:</strong> write to <a href="mailto:developer@veloq.fit">developer@veloq.fit</a> from any address, with your intervals.icu athlete id, and the record is removed by hand.</li>
-          <li data-i18n="steps.phone"><strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone.</li>
+          <li data-i18n="steps.phone"><strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone, including the sign-in and connector secrets. The one item kept is the key that opens your device backups, so a backup can be restored after a reinstall.</li>
         </ul>
 
         <h2 data-i18n="server.title">What Veloq's server holds</h2>
@@ -390,7 +422,7 @@
           "steps.title": "How to delete your data",
           "steps.app": "<strong>In the app:</strong> turn notifications off in Veloq's settings, or sign out. Either removes your push record from Veloq's server as soon as your phone is online. Remove each linked browser under Linked devices to clear its wake record.",
           "steps.email": "<strong>By email:</strong> write to <a href=\"mailto:developer@veloq.fit\">developer@veloq.fit</a> from any address, with your intervals.icu athlete id, and the record is removed by hand.",
-          "steps.phone": "<strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone.",
+          "steps.phone": "<strong>On your phone:</strong> uninstalling Veloq, or clearing its data in the device settings, removes everything it holds on the phone, including the sign-in and connector secrets. The one item kept is the key that opens your device backups, so a backup can be restored after a reinstall.",
           "server.title": "What Veloq's server holds",
           "server.content": "The server holds your intervals.icu athlete id and your push token. While a browser is linked to your phone, it also holds a wake record for that link: a key, your phone's push token and platform, and the times of recent wakes. Unlinking the browser removes the push token and the wake times, and keeps only the key until the link lapses. The steps above delete the athlete id and push token, and in any case they expire 30 days after they were last renewed, which happens when you open the app and 15 days have passed since the last renewal. A wake record ends 30 days after the link's last connection. Short-lived records expire on their own: sign-in state after 5 minutes, a rate-limit counter after 60 seconds, a handled webhook after 5 minutes, and the delivery receipt of a push, with your athlete id and push token, after 3 hours at most.",
           "elsewhere.title": "What is not Veloq's to delete",

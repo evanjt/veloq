@@ -113,6 +113,18 @@
 //              since the runner pastes the value into the shell text before
 //              it starts and a dispatch or pull request value runs as commands;
 //              the step passes it through `env:` and reads it quoted instead
+//   secrets    a signing or store secret (the Android keystore and key, the Apple
+//              certificate, match and App Store Connect keys, the Play service
+//              account) is read only by a job that names an `environment:`, so
+//              the environment's branch or tag rule and reviewer gate it, and
+//              no call passes `secrets: inherit`, which hands every secret of
+//              the repository to the called workflow
+//   publishers a job holding `id-token: write` or `contents: write`, its own or the
+//              workflow's, installs no npm packages (the npm-ci action, `npm ci`,
+//              `npm install`) and runs no `cargo publish` without `--no-verify`,
+//              since dependency install and build scripts would run beside the
+//              identity token or the write access. A read-only job builds and
+//              uploads, and the publishing job downloads
 //
 // Usage: node scripts/lint-workflows.mjs [--root <dir>]
 
@@ -1628,6 +1640,71 @@ function checkAggregators(file, workflow) {
   }
 }
 
+/** Secrets that sign a build or reach a store, by name. The token and the build configuration are not. */
+const PROTECTED_SECRET =
+  /\bsecrets\.((?:ANDROID_KEY|ASC_|FASTLANE_|GOOGLE_PLAY_|IOS_|MATCH_)[A-Za-z0-9_]*)/g;
+
+/** A signing or store secret is read behind an environment, and a call never inherits every secret. */
+function checkSecretScope(file, id, job) {
+  if (job.secrets === 'inherit') {
+    fail(
+      file,
+      `job ${id}`,
+      'passes `secrets: inherit`, which gives the called workflow every secret of the repository. Name the secrets it needs.'
+    );
+  }
+  const read = new Set(
+    [...JSON.stringify({ env: job.env, steps: job.steps ?? [] }).matchAll(PROTECTED_SECRET)].map(
+      (match) => match[1]
+    )
+  );
+  if (read.size > 0 && !job.environment) {
+    fail(
+      file,
+      `job ${id}`,
+      `reads ${[...read].join(', ')} with no \`environment:\`, so any branch that runs this workflow can read it. Name the environment that holds it.`
+    );
+  }
+}
+
+const NPM_INSTALL = /(^|[\s;&|(])npm\s+(ci|install|i|add)\b/;
+const CARGO_PUBLISH = /(^|[\s;&|(])cargo\s+publish\b([^\n;&|]*)/g;
+
+/** The write permissions of a job, its own `permissions:` replacing the workflow's whole map. */
+function publishingPermissions(job, workflowPermissions) {
+  const own = job.permissions ?? workflowPermissions;
+  if (own === 'write-all') return ['write-all'];
+  if (!own || typeof own !== 'object') return [];
+  return ['id-token', 'contents'].filter((name) => own[name] === 'write');
+}
+
+/** A job that can publish or release runs no dependency install or build script of a package. */
+function checkPublisher(file, id, job, workflowPermissions) {
+  const held = publishingPermissions(job, workflowPermissions);
+  if (held.length === 0) return;
+  const holding = held.map((name) => (name === 'write-all' ? name : `${name}: write`)).join(', ');
+  for (const step of job.steps ?? []) {
+    const run = text(step.run);
+    const installs = action(step) === './.github/actions/npm-ci' || NPM_INSTALL.test(run);
+    if (installs) {
+      fail(
+        file,
+        `job ${id}`,
+        `installs npm packages while holding ${holding}, so a dependency's install or build script runs beside the write access. Build in a job with read access and hand the files over as an artifact.`
+      );
+    }
+    for (const match of run.matchAll(CARGO_PUBLISH)) {
+      if (!/(^|\s)--no-verify(\s|$)/.test(match[2])) {
+        fail(
+          file,
+          `job ${id}`,
+          `runs cargo publish with its verify build while holding ${holding}, so crate build scripts run beside the registry credential. Verify in a read-only job and publish with --no-verify.`
+        );
+      }
+    }
+  }
+}
+
 const PUSH_GATE_STEPS = 'scripts/lib/push-gate-steps.txt';
 const PUSH_GATE_WORKFLOWS = ['.github/workflows/test.yml', '.github/workflows/vault.yml'];
 
@@ -1704,6 +1781,8 @@ for (const [file, { doc, isAction }] of parsed) {
     checkTimeout(file, id, job);
     checkShards(file, id, job);
     checkSubmodules(file, id, job.steps ?? []);
+    checkSecretScope(file, id, job);
+    checkPublisher(file, id, job, doc.permissions);
     checkPinned(file, `job ${id}`, job.uses);
     if (startsOnTagOnly(triggers)) checkTagDeploys(file, id, job);
   }

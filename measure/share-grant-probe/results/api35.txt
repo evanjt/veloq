@@ -1,0 +1,68 @@
+
+== device
+sdk 35, release 15, google/sdk_gphone64_x86_64/emu64xa:15/AP31.240617.003/12088229:user/release-keys
+installed sender
+installed bystander
+installed target
+
+== share with the explicit grants, nothing picked yet
+send query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Read
+send query: com.example.shareprobe.target/com.example.shareprobe.reader.Read
+chooser query: com.android.intentresolver/com.android.intentresolver.ChooserActivityLauncher granted
+chooser query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Pick granted
+chooser query returned 2
+  mCurrentFocus=Window{d2cce16 u0 com.android.intentresolver/com.android.intentresolver.ChooserActivityLauncher}
+
+== grant table
+ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)
+  Granted Uri Permissions:
+  * UID 10094 holds:
+    UriPermission{b4f346b content://com.example.shareprobe.sender.files/exports/probe-key.txt [user 0]}
+      targetUserId=0 sourcePkg=com.example.shareprobe.sender targetPkg=com.android.intentresolver
+      mode=0x1 owned=0x0 global=0x1 persistable=0x0 persisted=0x0
+  * UID 10206 holds:
+    UriPermission{8741bc8 content://com.example.shareprobe.sender.files/exports/probe-key.txt [user 0]}
+      targetUserId=0 sourcePkg=com.example.shareprobe.sender targetPkg=com.example.shareprobe.bystander
+      mode=0x1 owned=0x0 global=0x1 persistable=0x0 persisted=0x0
+
+== bystander and target open the address, neither picked
+read OK by com.example.shareprobe.bystander (asked): first
+read FAILED for com.example.shareprobe.target (asked): java.io.FileNotFoundException: No content provider: content://com.example.shareprobe.sender.files/exports/probe-key.txt
+
+== pick the target in the chooser
+labels on screen: text="" text="Android Accessibility Suite" text="Bluetooth" text="Chrome" text="Drive" text="Gmail" text="Messages" text="No recommended people to share with" text="Probebystander" text="probe-key.txt" text="Probetarget" text="Quick Share" text="Read aloud" text="Save" text="Sharing 1 file" 
+read OK by com.example.shareprobe.target (chosen): first
+
+== kill the sender's process, bystander opens the address
+read OK by com.example.shareprobe.bystander (asked): first
+
+== sender rewrites the file under the same name and shares nothing, bystander opens it
+sender wrote second and shared nothing
+read OK by com.example.shareprobe.bystander (asked): second
+
+== force-stop the sender, bystander opens the address
+read DENIED to com.example.shareprobe.bystander (asked): SecurityException
+
+== grant table at the end
+(no grant on com.example.shareprobe.sender.files)
+
+== control: reinstall the readers, share without the explicit grants
+send query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Read
+send query: com.example.shareprobe.target/com.example.shareprobe.reader.Read
+chooser query: com.android.intentresolver/com.android.intentresolver.ChooserActivityLauncher not granted
+chooser query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Pick not granted
+chooser query returned 2
+  mCurrentFocus=Window{a3d1a99 u0 com.android.intentresolver/com.android.intentresolver.ChooserActivityLauncher}
+
+== grant table
+(no grant on com.example.shareprobe.sender.files)
+
+== bystander opens the address, then the target is picked
+labels on screen: text="" text="Android Accessibility Suite" text="Bluetooth" text="Chrome" text="Drive" text="Gmail" text="Messages" text="No recommended people to share with" text="Probebystander" text="probe-key.txt" text="Probetarget" text="Quick Share" text="Read aloud" text="Save" text="Sharing 1 file" 
+read FAILED for com.example.shareprobe.bystander (asked): java.io.FileNotFoundException: No content provider: content://com.example.shareprobe.sender.files/exports/probe-key.txt
+read OK by com.example.shareprobe.target (chosen): third
+
+== grant table after the pick
+(no grant on com.example.shareprobe.sender.files)
+
+== probe apps removed

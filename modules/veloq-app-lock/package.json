@@ -1,0 +1,17 @@
+{
+  "name": "veloq-app-lock",
+  "version": "0.1.0",
+  "description": "Keeps whether the app lock is on and how long to stay away before it asks, in the phone's own preferences, readable before the library opens",
+  "main": "index.ts",
+  "author": "Evan Thomas <evan@evanjt.com>",
+  "homepage": "https://github.com/evanjt/veloq",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "expo-modules-core": "*"
+  }
+}

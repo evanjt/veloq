@@ -22,7 +22,7 @@ import { createAwakeClock } from '@/shared/app/awakeClock';
 import { safeGetTime } from '@/shared/format/format';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
 import { BackupTransferError, missingObjectFailure } from './errors';
-import { backupsToPrune } from './retention';
+import { prunable, type KeyIdOf } from './retention';
 import { readBackupScopes, type BackupScopes } from '../backupScopes';
 import type { BackupCarrier, BackupEntry, BackupObject } from './types';
 import { fileUri, plainPath } from '@/shared/native/plainPath';
@@ -247,10 +247,10 @@ export const icloudBackend: BackupCarrier = {
   },
 
   /** Delete the zips the retention rule drops, once `writtenId` is listed. */
-  async prune(writtenId: string): Promise<void> {
+  async prune(writtenId: string, keyIdOf?: KeyIdOf): Promise<void> {
     const api = cloudStorage();
     if (!api) return;
-    const doomed = backupsToPrune(await icloudBackend.listBackups(), writtenId);
+    const doomed = await prunable(await icloudBackend.listBackups(), writtenId, keyIdOf);
     for (const name of doomed) {
       await attempt('Delete old backups', () => api.cs.unlink(remotePath(name), api.scope));
     }

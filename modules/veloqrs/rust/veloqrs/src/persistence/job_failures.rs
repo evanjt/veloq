@@ -46,6 +46,40 @@ pub enum FfiJobFailureReason {
     Other,
 }
 
+impl FfiJobFailureReason {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Offline,
+        Self::ServerRefused,
+        Self::SignInExpired,
+        Self::NotFound,
+        Self::NoTrack,
+        Self::TooShort,
+        Self::UnreadableFile,
+        Self::StorageFull,
+        Self::Other,
+    ];
+
+    /// The stored token, the name the app reads the reason by.
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::ServerRefused => "serverRefused",
+            Self::SignInExpired => "signInExpired",
+            Self::NotFound => "notFound",
+            Self::NoTrack => "noTrack",
+            Self::TooShort => "tooShort",
+            Self::UnreadableFile => "unreadableFile",
+            Self::StorageFull => "storageFull",
+            Self::Other => "other",
+        }
+    }
+
+    /// The reason a stored token names, `None` for one this build does not know.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.token() == token)
+    }
+}
+
 /// One reason and how many activities it affects.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -173,19 +207,33 @@ fn import_reason_of(text: &str) -> FfiJobFailureReason {
     }
 }
 
-/// Every (subject, reason) a job's stores hold, each pair once.
+/// The epoch milliseconds a run started and finished at, both ends included.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RunWindow {
+    pub(crate) from_ms: i64,
+    pub(crate) to_ms: i64,
+}
+
+/// Every (subject, reason) a job's stores hold, each pair once. With a
+/// `window`, only what was written inside it: a store that keeps no time for
+/// its rows (a census refusal, a Garmin activity given up) cannot be placed in a
+/// run and is left out.
 fn standing(
     conn: &Connection,
     job: BackgroundJob,
+    window: Option<RunWindow>,
 ) -> SqlResult<BTreeSet<(Subject, FfiJobFailureReason)>> {
+    let (from_ms, to_ms) = window.map_or((None, None), |w| (Some(w.from_ms), Some(w.to_ms)));
     let mut found = BTreeSet::new();
     for store in stores_of(job) {
         match store {
             Store::Attempts(kinds) => {
                 let mut stmt = conn.prepare(
-                    "SELECT key, last_refusal, last_error FROM job_attempts WHERE attempts > 0",
+                    "SELECT key, last_refusal, last_error FROM job_attempts
+                     WHERE attempts > 0
+                       AND (?1 IS NULL OR last_attempt_at BETWEEN ?1 AND ?2)",
                 )?;
-                let rows = stmt.query_map([], |row| {
+                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, Option<String>>(1)?,
@@ -206,6 +254,7 @@ fn standing(
                     }
                 }
             }
+            Store::CensusRefusals | Store::GarminGivenUp if window.is_some() => {}
             Store::CensusRefusals => {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT c.intervals_id, c.track_refusal FROM activity_census c WHERE {}",
@@ -224,8 +273,11 @@ fn standing(
                 }
             }
             Store::OriginalAbsent => {
-                let mut stmt = conn.prepare("SELECT activity_id FROM original_absent")?;
-                for id in stmt.query_map([], |row| row.get::<_, String>(0))? {
+                let mut stmt = conn.prepare(
+                    "SELECT activity_id FROM original_absent
+                     WHERE ?1 IS NULL OR checked_at BETWEEN ?1 AND ?2",
+                )?;
+                for id in stmt.query_map(params![from_ms, to_ms], |row| row.get::<_, String>(0))? {
                     found.insert((Subject::Activity(id?), FfiJobFailureReason::NotFound));
                 }
             }
@@ -246,9 +298,14 @@ fn standing(
                        AND NOT EXISTS (
                            SELECT 1 FROM import_entries later
                            WHERE later.path = e.path AND later.run_id > e.run_id
-                             AND later.outcome IN ('stored', 'ambiguous', 'linked', 'held'))",
+                             AND later.outcome IN ('stored', 'ambiguous', 'linked', 'held'))
+                       AND (?1 IS NULL OR EXISTS (
+                           SELECT 1 FROM import_runs r
+                           WHERE r.id = e.run_id
+                             AND r.started_at * 1000 <= ?2
+                             AND COALESCE(r.ended_at, r.started_at) * 1000 >= ?1))",
                 )?;
-                let rows = stmt.query_map([], |row| {
+                let rows = stmt.query_map(params![from_ms, to_ms], |row| {
                     Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
                 })?;
                 for row in rows {
@@ -264,8 +321,24 @@ fn standing(
 /// A job's standing failures, each reason with the activities it affects,
 /// largest first. At most one row per reason.
 pub fn job_failures(conn: &Connection, job: BackgroundJob) -> SqlResult<Vec<FfiJobFailureCount>> {
+    counts_of(standing(conn, job, None)?)
+}
+
+/// The failures still standing that one run wrote, inside its window, each
+/// reason with the activities it affects, largest first.
+pub(crate) fn job_failures_in(
+    conn: &Connection,
+    job: BackgroundJob,
+    window: RunWindow,
+) -> SqlResult<Vec<FfiJobFailureCount>> {
+    counts_of(standing(conn, job, Some(window))?)
+}
+
+fn counts_of(
+    standing: BTreeSet<(Subject, FfiJobFailureReason)>,
+) -> SqlResult<Vec<FfiJobFailureCount>> {
     let mut by_reason = std::collections::BTreeMap::<FfiJobFailureReason, u32>::new();
-    for (_, reason) in standing(conn, job)? {
+    for (_, reason) in standing {
         *by_reason.entry(reason).or_default() += 1;
     }
     let mut counts: Vec<FfiJobFailureCount> = by_reason
@@ -278,7 +351,7 @@ pub fn job_failures(conn: &Connection, job: BackgroundJob) -> SqlResult<Vec<FfiJ
 
 /// How many activities a job has a standing failure for, each once.
 pub fn failed_activities(conn: &Connection, job: BackgroundJob) -> SqlResult<u32> {
-    let subjects: BTreeSet<Subject> = standing(conn, job)?
+    let subjects: BTreeSet<Subject> = standing(conn, job, None)?
         .into_iter()
         .map(|(subject, _)| subject)
         .collect();
@@ -325,7 +398,7 @@ pub fn job_failure_activities(
 ) -> SqlResult<Vec<FfiFailedActivity>> {
     let mut ids: Vec<String> = Vec::new();
     let mut others: Vec<Subject> = Vec::new();
-    for (subject, found) in standing(conn, job)? {
+    for (subject, found) in standing(conn, job, None)? {
         if found != reason {
             continue;
         }

@@ -1,6 +1,7 @@
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { ManualEntryForm } from '@/features/recording/components/ManualEntryForm';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
+import { useAuthStore } from '@/shared/app/AuthStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { AccessibilityInfo, Platform } from 'react-native';
@@ -18,6 +19,14 @@ jest.mock('react-i18next', () =>
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+
+// The library's own id is not the account id: a recording is owned by the library.
+jest.mock('@/features/recording/lib/recordingOwner', () => ({
+  recordingOwnerId: () => 'lib-9',
+  ownLibraryId: () => 'lib-9',
+  useRecordingOwner: () => 'lib-9',
+  connectedIntervalsAccount: () => null,
+}));
 
 jest.mock('@/shared/app/useMetricSystem', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/useMetricSystem', [
@@ -166,6 +175,36 @@ describe('manualEntryFieldErrors', () => {
 
     await fireEvent.changeText(view.getByTestId('manual-entry-distance'), '12');
     expect(view.queryByTestId('manual-entry-distance-error')).toBeNull();
+  });
+});
+
+describe('manualEntryWaitsForHandoff', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 1);
+    useVariant('@/shared/app/useMetricSystem', 1);
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    useRecordingStore.getState().reset();
+    useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1', authMethod: 'oauth' });
+  });
+
+  it('opens the review for a signed-in athlete once a handoff of another library’s ride clears', async () => {
+    useRecordingStore.getState().startRecording('Ride', 'gps');
+    useRecordingStore.setState({ athleteId: 'lib-2' });
+    const view = await render(inStack(<ManualEntryForm activityType="Yoga" bottomPadding={0} />));
+    await fireEvent.changeText(view.getByTestId('manual-entry-duration'), '30');
+    await fireEvent.press(view.getByTestId('manual-entry-continue'));
+    expect(navigateTo).not.toHaveBeenCalled();
+
+    act(() => useRecordingStore.getState().reset());
+
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith(
+        expect.objectContaining({ pathname: '/recording/review' })
+      )
+    );
   });
 });
 

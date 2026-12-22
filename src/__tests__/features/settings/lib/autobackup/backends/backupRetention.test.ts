@@ -74,4 +74,41 @@ describe('backupsToPrune', () => {
     const b = backupsToPrune([...entries].reverse(), 'b99').sort();
     expect(b).toEqual(a);
   });
+
+  describe('records of more than one key', () => {
+    const sealedDaily = (count: number, from: number, prefix: string) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `${prefix}${i}`,
+        timestamp: new Date(START + (from + i) * DAY).toISOString(),
+        sealed: true,
+      }));
+
+    it('keeps the newest record of an older key that later records of another key crowd out', () => {
+      const old = sealedDaily(3, 0, 'a');
+      const fresh = sealedDaily(10, 3, 'b');
+      const keyIds = new Map<string, string>([
+        ...old.map((e) => [e.id, 'key-a'] as [string, string]),
+        ...fresh.map((e) => [e.id, 'key-b'] as [string, string]),
+      ]);
+      const pruned = backupsToPrune([...old, ...fresh], 'b9', keyIds);
+      expect(pruned).not.toContain('a2');
+      expect(pruned).toContain('a0');
+    });
+
+    it('keeps a sealed record whose key could not be read', () => {
+      const old = sealedDaily(3, 0, 'a');
+      const fresh = sealedDaily(10, 3, 'b');
+      const keyIds = new Map(fresh.map((e) => [e.id, 'key-b'] as [string, string]));
+      const pruned = backupsToPrune([...old, ...fresh], 'b9', keyIds);
+      expect(pruned).not.toContain('a0');
+    });
+
+    it('prunes as before when every record carries one key', () => {
+      const entries = sealedDaily(40, 0, 'c');
+      const keyIds = new Map(entries.map((e) => [e.id, 'key-c'] as [string, string]));
+      expect(backupsToPrune(entries, 'c39', keyIds).sort()).toEqual(
+        backupsToPrune(entries, 'c39').sort()
+      );
+    });
+  });
 });

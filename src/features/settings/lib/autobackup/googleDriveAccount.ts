@@ -10,7 +10,9 @@
 
 import * as SecureStore from 'expo-secure-store';
 
-const ACCOUNT_KEY = 'veloq-google-drive-account';
+import { GOOGLE_DRIVE_ACCOUNT_KEY } from '@/shared/app/credentialKeychain';
+
+const ACCOUNT_KEY = GOOGLE_DRIVE_ACCOUNT_KEY;
 
 let cached: string | null = null;
 let loaded = false;

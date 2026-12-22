@@ -274,6 +274,24 @@ describe('runGuards', () => {
       expect(readFileSync(join(root, BINDING), 'utf8')).toBe('local edit\n');
     });
 
+    it('refuses bindings that still declare an export the Rust source removed', () => {
+      const root = fixtureBindingsFreshGuard();
+      put(root, SOURCE, '');
+      runGit(['add', SOURCE], root);
+
+      const result = runGuard(root);
+
+      expect(result.status).toBe(1);
+      expect(result.output).toContain(BINDING);
+    });
+
+    it('runs in the set the canary judges, so a landing that left the bindings stale turns it red', () => {
+      const listing = runScript(RUNNER, ['--set', 'canary', '--json'], { cwd: ROOT });
+      const names = (JSON.parse(listing.stdout) as { name: string }[]).map((g) => g.name);
+
+      expect(names).toContain('check:bindings-fresh');
+    });
+
     it('refuses stale C++ bindings', () => {
       const root = fixtureBindingsFreshGuard();
       const header = `${MODULE}/cpp/generated/sample.hpp`;
@@ -328,16 +346,20 @@ process.exit(Number(code));`
 const SCHEMA_CRATE = 'modules/veloqrs/rust/veloqrs';
 const SCHEMA_GUARD = join(ROOT, 'scripts/check-schema-golden.mjs');
 
-function schemaFixture(version: number, goldens: string[]): string {
+function schemaFixture(migrations: number, golden: string | null): string {
   const root = mkdtempSync(join(tmpdir(), 'schema-golden-'));
   mkdirSync(join(root, SCHEMA_CRATE, 'src/persistence'), { recursive: true });
   mkdirSync(join(root, SCHEMA_CRATE, 'tests/fixtures/schema'), { recursive: true });
+  const includes = Array.from(
+    { length: migrations },
+    (_, i) => `    include_str!("../migrations/m2026_${i}.sql"),\n`
+  ).join('');
   writeFileSync(
     join(root, SCHEMA_CRATE, 'src/persistence/schema.rs'),
-    `pub const SUPPORTED_SCHEMA_VERSION: i32 = ${version};\n`
+    `const MIGRATION_SQL: &[&str] = &[\n${includes}];\npub const SUPPORTED_SCHEMA_VERSION: i32 = MIGRATION_SQL.len() as i32;\n`
   );
-  for (const g of goldens)
-    writeFileSync(join(root, SCHEMA_CRATE, 'tests/fixtures/schema', g), 'x\n');
+  if (golden !== null)
+    writeFileSync(join(root, SCHEMA_CRATE, 'tests/fixtures/schema/fresh.txt'), golden);
   return root;
 }
 
@@ -349,32 +371,33 @@ function schemaGuardIn(root: string): { status: number; output: string } {
   return { status: r.status ?? -1, output: `${r.stdout}${r.stderr}` };
 }
 
-/** A schema version raised without its fresh-install golden file must fail the guard. */
+/** The fresh-install golden is one file, and its user_version is the number of migrations listed. */
 describe('check-schema-golden', () => {
-  const make = (version: number, goldens: string[]) => {
-    const d = schemaFixture(version, goldens);
+  const make = (migrations: number, golden: string | null) => {
+    const d = schemaFixture(migrations, golden);
     dirs.push(d);
     return d;
   };
 
-  it('fails when the current version has no golden, and names the write form', () => {
-    const r = schemaGuardIn(make(168, ['v167_fresh.txt']));
+  it('fails when there is no golden, and names the write form', () => {
+    const r = schemaGuardIn(make(3, null));
     expect(r.status).toBe(1);
-    expect(r.output).toContain('v168_fresh.txt');
+    expect(r.output).toContain('fresh.txt');
     expect(r.output).toContain('UPDATE_GOLDEN=1');
   });
 
-  it('passes once the golden exists', () => {
-    expect(schemaGuardIn(make(168, ['v167_fresh.txt', 'v168_fresh.txt'])).status).toBe(0);
+  it('passes when the golden stamps the listed migration count', () => {
+    expect(schemaGuardIn(make(3, 'table a\nuser_version 3\n')).status).toBe(0);
   });
 
-  it('pads a version below ten the way the test names it', () => {
-    expect(schemaGuardIn(make(7, [])).status).toBe(1);
-    expect(schemaGuardIn(make(7, ['v07_fresh.txt'])).status).toBe(0);
+  it('fails when the golden stamps another count, as after two builds each add one migration', () => {
+    const r = schemaGuardIn(make(4, 'table a\nuser_version 3\n'));
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('UPDATE_GOLDEN=1');
   });
 
-  it('fails when the version constant cannot be read', () => {
-    const root = make(168, []);
+  it('fails when the migration list cannot be read', () => {
+    const root = make(3, 'user_version 3\n');
     writeFileSync(join(root, SCHEMA_CRATE, 'src/persistence/schema.rs'), '// nothing\n');
     expect(schemaGuardIn(root).status).toBe(1);
   });
@@ -383,9 +406,9 @@ describe('check-schema-golden', () => {
 const TABLE_GUARD = join(ROOT, 'scripts/check-table-registrations.mjs');
 
 interface TableTree {
-  /** Tables the previous fresh golden holds. */
+  /** Tables the committed fresh golden holds. */
   before: string[];
-  /** Tables the current fresh golden holds. */
+  /** Tables the working fresh golden holds. */
   after: string[];
   owner: string[];
   clear: string[];
@@ -400,13 +423,17 @@ function tableTree(t: TableTree): string {
   for (const d of ['src/persistence/activity', 'src/persistence/tests', 'src/migrations'])
     mkdirSync(join(crate, d), { recursive: true });
   mkdirSync(join(crate, 'tests/fixtures/schema'), { recursive: true });
-  writeFileSync(
-    join(crate, 'src/persistence/schema.rs'),
-    'pub const SUPPORTED_SCHEMA_VERSION: i32 = 12;\n'
-  );
   const golden = (names: string[]) => names.map((n) => `table ${n}\n  column id\n`).join('');
-  writeFileSync(join(crate, 'tests/fixtures/schema/v11_fresh.txt'), golden(t.before));
-  writeFileSync(join(crate, 'tests/fixtures/schema/v12_fresh.txt'), golden(t.after));
+  const goldenPath = join(crate, 'tests/fixtures/schema/fresh.txt');
+  writeFileSync(goldenPath, golden(t.before));
+  const git = (...args: string[]) =>
+    spawnSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      env: gitFreeEnv(),
+    });
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-q', '-m', 'previous golden');
+  writeFileSync(goldenPath, golden(t.after));
   writeFileSync(
     join(crate, 'src/persistence/tables.rs'),
     t.owner.map((n) => `    t(\n        "${n}",\n        Derived,\n    ),\n`).join('')
@@ -475,7 +502,7 @@ describe('check-table-registrations', () => {
     expect(r.output).toContain('fresh_two');
   });
 
-  it('does not ask a table the previous golden already held to be new', () => {
+  it('does not ask a table the committed golden already held to be new', () => {
     expect(tableGuardIn(make({ clear: ['fresh_two'], seed: ['fresh_two'] })).status).toBe(0);
   });
 

@@ -90,6 +90,9 @@ pub struct Prepared {
     pub samples: usize,
     /// What the original's bytes are, as the originals table names it.
     pub format: &'static str,
+    /// The Veloq session a watch's data field named in a strength file, with
+    /// the file's active sets. Such a file belongs to that session's ride.
+    pub watch_lift: Option<crate::fit::FitWatchLift>,
 }
 
 /// The wall clock minus UTC in seconds from a list entry's two start times.
@@ -228,7 +231,18 @@ fn prepare_with(
     listed: Option<&ListedActivity>,
 ) -> Result<Prepared, IngestError> {
     let activity = parse_fit_activity(fit).map_err(IngestError::Fit)?;
-    prepare_activity(key, &activity, listed, "fit")
+    let mut prepared = prepare_activity(key, &activity, listed, "fit")?;
+    // Only a strength file can name a lift, so no other sport is read twice.
+    if prepared.sport == "WeightTraining" {
+        prepared.watch_lift = crate::fit::parse::parse_fit_watch_lift(fit).unwrap_or_else(|e| {
+            log::warn!(
+                "veloqrs: [garmin] the lift {} names was not read: {e}",
+                prepared.key
+            );
+            None
+        });
+    }
+    Ok(prepared)
 }
 
 /// Build what a decoded activity stores, whichever file format it was read
@@ -310,6 +324,7 @@ pub fn prepare_activity(
         laps: crate::persistence::intervals::lap_body(activity),
         thresholds: activity.thresholds.clone(),
         format,
+        watch_lift: None,
     })
 }
 
@@ -543,6 +558,10 @@ pub fn finish_batch_for(install: u64, keys: &[String]) -> bool {
 /// Where the door places a prepared file arriving as the source `kind` calls
 /// `upstream_ref`. A file that did not decode is placed by its reference alone,
 /// and a failed read of the library places it nowhere.
+///
+/// A file that names a Veloq session is the same ride as the row that session
+/// is held under, whatever their starts, unless the library already holds the
+/// file itself.
 pub fn place_file(
     engine: &PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
@@ -556,10 +575,32 @@ pub fn place_file(
         declared,
         identity: prepared.as_ref().ok().map(|p| &p.identity),
     };
-    ride_door::place(&engine.db, &arrival).unwrap_or_else(|e| {
+    let placed = ride_door::place(&engine.db, &arrival).unwrap_or_else(|e| {
         log::warn!("veloqrs: [garmin] the library was not asked for {upstream_ref}: {e}");
         Placed::New { rivals: Vec::new() }
-    })
+    });
+    match (placed, named_row(engine, prepared)) {
+        (held @ Placed::Held(_), _) => held,
+        (_, Some(row)) => Placed::Same(row),
+        (placed, None) => placed,
+    }
+}
+
+/// The row of the finished session a file names, when the library stores it.
+fn named_row(
+    engine: &PersistentEngine,
+    prepared: &Result<Prepared, IngestError>,
+) -> Option<String> {
+    let lift = prepared.as_ref().ok()?.watch_lift.as_ref()?;
+    engine
+        .row_of_finished_session(&lift.session_id)
+        .unwrap_or_else(|e| {
+            log::warn!(
+                "veloqrs: [garmin] the row of the session {} was not read: {e}",
+                lift.session_id
+            );
+            None
+        })
 }
 
 /// A file whose ride the library holds as the row `row`: no row is stored.
@@ -618,6 +659,15 @@ pub fn link_to_row(
             engine.store_file_laps(row, laps, file_records_of(prepared), Origin::from(source))
     {
         log::warn!("veloqrs: [garmin] laps of {row} not kept: {e}");
+    }
+    // A watch's file of a lift the phone followed fills the sets it missed.
+    if let Ok(Prepared {
+        watch_lift: Some(lift),
+        ..
+    }) = prepared
+        && let Err(e) = engine.fill_from_watch_file(row, lift)
+    {
+        log::warn!("veloqrs: [garmin] sets of {row} not filled from the watch: {e}");
     }
     Ok(Ingested::Linked {
         to: row.to_string(),
@@ -683,6 +733,8 @@ fn file_records_of(prepared: &Prepared) -> u32 {
 /// holds, whether it names the Garmin id or matches by identity, or no row at
 /// all, leaves the original to be stored, and the Garmin link then decides
 /// whether the copy joins it under the original's key. `None` is that case.
+/// A row the original names by its Veloq session is that row's whoever holds
+/// it.
 fn placed_original(
     engine: &mut PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
@@ -707,7 +759,12 @@ fn placed_original(
     };
     match place_file(engine, prepared, SourceKind::Garmin, &id, &declared) {
         Placed::Held(_) => Some(Ok(Ingested::AlreadyStored)),
-        Placed::Same(row) if held_by_intervals(engine, &row) => None,
+        Placed::Same(row)
+            if named_row(engine, prepared).as_deref() != Some(row.as_str())
+                && held_by_intervals(engine, &row) =>
+        {
+            None
+        }
         Placed::Same(row) => {
             let known_as = (SourceKind::Garmin, id.as_str());
             Some(link_to_row(

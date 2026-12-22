@@ -6,6 +6,7 @@ import {
   adoptOwnerlessRecordingBackup,
   settleOwnerlessAdoptions,
 } from '@/features/recording/lib/storage/recordingBackup';
+import { restoreRecordingBackup } from '@/features/recording/lib/restoreRecordingBackup';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system/legacy';
 import type { RecordingStreams } from '@/features/recording/types';
@@ -191,6 +192,55 @@ describe('recordingBackup', () => {
       expect(backup!.stopTime).toBeNull();
       expect(backup!.streams.time).toHaveLength(3);
       expect(backup!.savedAt).toBeGreaterThan(0);
+    });
+
+    it('carries the fix clock offset, and none when the clocks agree', () => {
+      expect(buildRecordingBackup(makeState({ fixClock: { offset: -600_000 } }))).toMatchObject({
+        fixClockOffset: -600_000,
+      });
+      expect(buildRecordingBackup(makeState({ fixClock: { offset: 0 } }))).not.toHaveProperty(
+        'fixClockOffset'
+      );
+    });
+
+    it('restores the offset, so the next fix lands one second after the last', () => {
+      const T = 1_700_000_000_000;
+      jest.useFakeTimers({ now: T + 600_000 });
+      const store = useRecordingStore.getState();
+      store.reset();
+      store.startRecording('Ride', 'gps');
+      for (let i = 1; i <= 4; i++) {
+        jest.setSystemTime(T + 600_000 + i * 1000);
+        store.addGpsPoint({
+          latitude: 45 + i * 0.00005,
+          longitude: 10,
+          altitude: 100,
+          accuracy: 5,
+          speed: 5,
+          heading: 0,
+          timestamp: T + i * 1000,
+        });
+      }
+      const backup = buildRecordingBackup(useRecordingStore.getState())!;
+      store.reset();
+
+      restoreRecordingBackup(backup, { headless: true });
+      const lastTime = useRecordingStore.getState().streams.time.at(-1)!;
+      useRecordingStore.getState().addGpsPoint(
+        {
+          latitude: 45 + 5 * 0.00005,
+          longitude: 10,
+          altitude: 100,
+          accuracy: 5,
+          speed: 5,
+          heading: 0,
+          timestamp: T + 5000,
+        },
+        { batch: true }
+      );
+      const { time } = useRecordingStore.getState().streams;
+      expect(time.at(-1)).toBe(lastTime + 1);
+      jest.useRealTimers();
     });
 
     it('folds an ongoing pause into pausedDuration', () => {
@@ -902,6 +952,39 @@ describe('recordingBackup', () => {
       expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
       expect(mockFileStore.has('/mock/docs/recording_backup_lib-9.interrupted.json')).toBe(false);
       expect((await loadRecordingBackup('lib-9'))?.startTime).toBe(1_000_000);
+    });
+
+    it('reaches the library from the files a 0.4.0 install left on disk', async () => {
+      const release040 = {
+        version: 2,
+        athleteId: 'i1',
+        activityType: 'Ride',
+        mode: 'gps',
+        status: 'stopped',
+        startTime: 1_000_000,
+        stopTime: 1_600_000,
+        pausedDuration: 0,
+        pauseIntervals: [],
+        streams: { ...makeStreams(), altitude: [400, null, 402] },
+        laps: [],
+        pairedEventId: null,
+        savedAt: 1_600_500,
+      };
+      const encoded = '/mock/docs/recording_backup_rider%2Fone.json';
+      mockFileStore.set(ATHLETE_PATH, JSON.stringify(release040));
+      mockFileStore.set(encoded, JSON.stringify({ ...release040, startTime: 2_000_000 }));
+      await AsyncStorage.setItem('ownerless_recording_backup_settled', '1');
+
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      const loaded = await loadRecordingBackup('lib-9');
+      expect(loaded?.athleteId).toBe('lib-9');
+      expect(loaded?.status).toBe('stopped');
+      expect(loaded?.streams.latlng).toEqual(makeStreams().latlng);
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
+      expect(mockFileStore.has(encoded)).toBe(false);
+      await clearRecordingBackup('lib-9');
+      expect((await loadRecordingBackup('lib-9'))?.athleteId).toBe('lib-9');
     });
 
     it('is not moved into a library once the adoptions were settled', async () => {

@@ -50,8 +50,10 @@ fi
 
 args=
 for a in "$@"; do args="$args '$(printf %s "$a" | sed "s/'/'\\\\''/g")'"; done
+# VELOQ_GATE_WEIGHTED is not forwarded: it marks a run already inside the local systemd scope, and the
+# host decides its own scope.
 envs=
-for v in VELOQ_LAND_BASE VELOQ_LAND_PATHS VELOQ_STEP_TIMEOUT VELOQ_JOB_GATE VELOQ_JEST_TIMEOUT VELOQ_PROVISION_TIMEOUT VELOQ_GATE_CPU_WEIGHT; do
+for v in VELOQ_LAND_BASE VELOQ_LAND_PATHS VELOQ_STEP_TIMEOUT VELOQ_JOB_GATE VELOQ_JEST_TIMEOUT VELOQ_PROVISION_TIMEOUT VELOQ_GATE_CPU_WEIGHT VELOQ_GATE_LANES; do
   eval "set_=\${$v+x}"
   [ -n "$set_" ] || continue
   eval "val=\${$v}"

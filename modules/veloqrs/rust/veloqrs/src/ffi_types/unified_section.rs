@@ -85,6 +85,12 @@ pub struct FfiSection {
     pub superseded_by: Option<String>,
     /// Unit: metre.
     pub elevation_loss_m: Option<f64>,
+    /// The vertical the section's header and row print, chosen once by
+    /// `sections::shown_elevation`, the same figure the list row carries.
+    /// Unit: metre.
+    pub elevation_m: Option<f64>,
+    /// Whether `elevation_m` is the loss rather than the gain.
+    pub elevation_is_loss: bool,
     /// Unit: percent.
     pub max_grade_percent: Option<f64>,
     pub klass: Option<String>,
@@ -97,6 +103,11 @@ pub struct FfiSection {
 
 impl From<crate::sections::Section> for FfiSection {
     fn from(s: crate::sections::Section) -> Self {
+        let shown = crate::sections::shown_elevation(
+            s.elevation_gain_m,
+            s.elevation_loss_m,
+            s.klass.as_deref(),
+        );
         Self {
             id: s.id,
             section_type: s.section_type.as_str().to_string(),
@@ -119,6 +130,8 @@ impl From<crate::sections::Section> for FfiSection {
             elevation_gain_m: s.elevation_gain_m,
             avg_grade_percent: s.avg_grade_percent,
             elevation_loss_m: s.elevation_loss_m,
+            elevation_m: shown.map(|(metres, _)| metres),
+            elevation_is_loss: shown.is_some_and(|(_, loss)| loss),
             max_grade_percent: s.max_grade_percent,
             klass: s.klass,
             is_lift: s.is_lift,
@@ -154,6 +167,12 @@ impl FfiSection {
 /// row-backed reads use `Section`.
 impl From<&tracematch::FrequentSection> for FfiSection {
     fn from(s: &tracematch::FrequentSection) -> Self {
+        let klass = s.enrichment.klass.map(|k| k.as_str().to_string());
+        let shown = crate::sections::shown_elevation(
+            s.elevation_gain_m,
+            s.enrichment.elevation_loss_m,
+            klass.as_deref(),
+        );
         Self {
             id: s.id.clone(),
             section_type: crate::sections::SectionType::Auto.as_str().to_string(),
@@ -190,8 +209,10 @@ impl From<&tracematch::FrequentSection> for FfiSection {
             disabled: false,
             superseded_by: None,
             elevation_loss_m: s.enrichment.elevation_loss_m,
+            elevation_m: shown.map(|(metres, _)| metres),
+            elevation_is_loss: shown.is_some_and(|(_, loss)| loss),
             max_grade_percent: s.enrichment.max_grade_percent,
-            klass: s.enrichment.klass.map(|k| k.as_str().to_string()),
+            klass,
             is_lift: s.enrichment.is_lift,
             rank_score: s.rank.as_ref().map(|r| r.score),
             sport_rank_score: s.rank.as_ref().map(|r| r.sport_score),

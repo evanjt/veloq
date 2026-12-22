@@ -1,0 +1,344 @@
+/**
+ * Scenario: the recovery key was changed, so each destination holds sealed
+ * records and objects of the retired key beside the new key's.
+ *
+ * Expected behaviour: a destination loses everything of the retired key id,
+ * and only that, once the new set is confirmed there. Another destination that
+ * does not yet hold the new set keeps all of it. A removal cut short carries on
+ * from what is left on the next run.
+ */
+
+import { removeRetiredKeySets } from '@/features/settings/lib/autobackup/keyRetirement';
+import { base32Lower, readRetiredKeys } from '@/features/settings/lib/autobackup/ridePacks';
+import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
+import { fromHex, toHex } from '@/shared/format/hex';
+import type { FfiSeal } from 'veloqrs';
+
+const mockFiles = new Map<string, string>();
+const mockSettings = new Map<string, string>();
+
+jest.mock('@/shared/storage/cacheFiles', () => ({
+  readBackCopyUri: async (name: string) => `file:///cache/${name}`,
+}));
+jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
+  documentDirectory: 'file:///docs/',
+  deleteAsync: jest.fn(async (uri: string) => {
+    mockFiles.delete(uri);
+  }),
+}));
+jest.mock('veloqrs', () =>
+  require('@/__tests__/__shared__/veloqrsStub').withOverrides({
+    settings: {
+      getSetting: (key: string) => mockSettings.get(key) ?? null,
+      setSetting: (key: string, value: string) => mockSettings.set(key, value),
+      deleteSetting: (key: string) => mockSettings.delete(key),
+    },
+  })
+);
+
+const HELD = 'aabbccddeeff0011';
+const RETIRED = '0102030405060708';
+const OTHER = '1112131415161718';
+
+const tokenOf = (keyId: string) => base32Lower(fromHex(keyId));
+const packName = (keyId: string, month: string) => `veloq-pack-${tokenOf(keyId)}-${month}.sealed`;
+const manifestName = (keyId: string) => `veloq-packs-${tokenOf(keyId)}.manifest.sealed`;
+const wellnessName = (keyId: string) => `veloq-wellness-${tokenOf(keyId)}.sealed`;
+const activityName = (keyId: string) => `veloq-activity-${tokenOf(keyId)}.sealed`;
+
+interface Place {
+  records: Map<string, string>;
+  objects: Set<string>;
+  deletes: string[];
+  failDeletesAfter: number;
+}
+
+function place(): Place {
+  return { records: new Map(), objects: new Set(), deletes: [], failDeletesAfter: Infinity };
+}
+
+function carrierOver(id: string, held: Place): BackupBackend {
+  const spend = (what: string) => {
+    if (held.deletes.length >= held.failDeletesAfter) throw new Error('the place went away');
+    held.deletes.push(what);
+  };
+  return {
+    id,
+    takes: () => true,
+    isAvailable: async () => true,
+    putObject: async () => {},
+    listBackups: async () =>
+      [...held.records.keys()].map((name) => ({
+        id: name,
+        timestamp: '2026-12-01T00:00:00.000Z',
+        sizeBytes: 1,
+        appVersion: '',
+        sealed: true,
+      })),
+    download: async (name: string, dest: string) => {
+      mockFiles.set(dest, held.records.get(name) ?? '');
+    },
+    deleteBackup: async (name: string) => {
+      spend(name);
+      held.records.delete(name);
+    },
+    listObjects: async (prefix: string) =>
+      [...held.objects].filter((n) => n.startsWith(prefix)).map((name) => ({ name, sizeBytes: 1 })),
+    fetchObject: async (name: string, dest: string) => {
+      if (!held.objects.has(name)) throw new Error(`${name} is not there`);
+      mockFiles.set(dest.startsWith('file://') ? dest : `file://${dest}`, name);
+    },
+    deleteObject: async (name: string) => {
+      spend(name);
+      held.objects.delete(name);
+    },
+  } as unknown as BackupBackend;
+}
+
+/** A destination holding the retired key's set, an unrelated key's record, and the new key's. */
+function withOldSet(held: Place, newSet: 'whole' | 'none') {
+  held.records.set('veloq-2026-10-01-000000.sealed', RETIRED);
+  held.records.set('veloq-2026-10-02-000000.sealed', OTHER);
+  for (const month of ['2026-08', '2026-09', '2026-10']) held.objects.add(packName(RETIRED, month));
+  held.objects.add(manifestName(RETIRED));
+  held.objects.add(wellnessName(RETIRED));
+  held.objects.add(activityName(RETIRED));
+  if (newSet === 'whole') {
+    held.records.set('veloq-2026-12-01-000000.sealed', HELD);
+    held.objects.add(packName(HELD, '2026-10'));
+    held.objects.add(manifestName(HELD));
+    held.objects.add(wellnessName(HELD));
+    held.objects.add(activityName(HELD));
+  }
+}
+
+const removePlatformKey = jest.fn(async (_keyId: string) => true);
+const retargeted = new Set<string>();
+
+/** Ride keys each manifest name lists; a name absent from the map does not open. */
+const manifests = new Map<string, string[]>();
+/** Rides this phone no longer holds, and rides it owes or has lost the original of. */
+const goneFromPhone = new Set<string>();
+const heldBack = new Set<string>();
+/** Key ids whose platform key this phone still holds. */
+const platformKeys = new Set<string>();
+
+const platformKeyOf = (keyId: string) => fromHex(keyId.repeat(4));
+const sealOf = (keyId: string) =>
+  ({ keyId: fromHex(keyId).buffer, dek: new ArrayBuffer(32) }) as unknown as FfiSeal;
+const rideHolds = jest.fn((keys: string[]) => ({
+  gone: keys.filter((key) => goneFromPhone.has(key)),
+  heldBack: keys.filter((key) => heldBack.has(key)),
+}));
+
+/** The content of a file the engine is handed, which it reads only by a plain path. */
+function engineFile(path: string): string {
+  if (path.startsWith('file://')) throw new Error(`No such file or directory: ${path}`);
+  const content = mockFiles.get(`file://${path}`);
+  if (content === undefined) throw new Error(`No such file or directory: ${path}`);
+  return content;
+}
+
+const engine = {
+  sealedKeyId: async (path: string) => fromHex(engineFile(path)).buffer as ArrayBuffer,
+  readRecordSeal: async (path: string, _secret?: ArrayBuffer, platformKey?: ArrayBuffer) => {
+    const keyId = engineFile(path);
+    if (!platformKey || toHex(platformKey) !== toHex(platformKeyOf(keyId))) {
+      throw new Error('the key opens nothing');
+    }
+    return sealOf(keyId);
+  },
+  readManifestRides: async (path: string, seal: FfiSeal) => {
+    const name = engineFile(path);
+    const rides = manifests.get(name);
+    if (!rides || !name.includes(tokenOf(toHex(seal.keyId)))) {
+      throw new Error('the manifest does not open');
+    }
+    return rides;
+  },
+  rideHolds,
+};
+
+function run(places: Record<string, Place>) {
+  return removeRetiredKeySets({
+    heldKeyId: HELD,
+    heldSeal: sealOf(HELD),
+    carriers: Object.entries(places).map(([id, held]) => carrierOver(id, held)),
+    engine,
+    readPlatformKey: async (keyId: string) =>
+      platformKeys.has(keyId) ? platformKeyOf(keyId) : undefined,
+    removePlatformKey,
+    retargeted: (id: string) => retargeted.has(id),
+    scopes: { activity: true, wellness: true },
+  });
+}
+
+const left = (held: Place) => ({
+  records: [...held.records.values()].sort(),
+  objects: [...held.objects].filter((n) => n.includes(tokenOf(RETIRED))),
+});
+
+beforeEach(() => {
+  mockFiles.clear();
+  mockSettings.clear();
+  removePlatformKey.mockClear();
+  retargeted.clear();
+  manifests.clear();
+  goneFromPhone.clear();
+  heldBack.clear();
+  platformKeys.clear();
+  platformKeys.add(RETIRED);
+  rideHolds.mockClear();
+  manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b']);
+  manifests.set(manifestName(HELD), ['ride-a', 'ride-b']);
+  mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav', 'folder'] }));
+});
+
+describe('removing a retired key from the destinations', () => {
+  it('clears the destination holding the new set and keeps the one that lacks a part of it', async () => {
+    const dav = place();
+    const folder = place();
+    withOldSet(dav, 'whole');
+    withOldSet(folder, 'whole');
+    folder.objects.delete(manifestName(HELD));
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({ folder: { packs: [], manifest: manifestName(HELD) } })
+    );
+
+    await run({ dav, folder });
+
+    expect(left(dav)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+    expect(left(folder).objects).toHaveLength(6);
+    expect(left(folder).records).toEqual([HELD, OTHER, RETIRED].sort());
+    expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['folder'] });
+    expect(removePlatformKey).not.toHaveBeenCalled();
+
+    mockSettings.set('__backup_owed_objects', '');
+    folder.objects.add(manifestName(HELD));
+    await run({ dav, folder });
+
+    expect(left(folder)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+    expect(readRetiredKeys(null)).toEqual({});
+    expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  it('removes nothing from a destination that holds no record under the held key', async () => {
+    const dav = place();
+    withOldSet(dav, 'none');
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+    await run({ dav });
+
+    expect(dav.deletes).toEqual([]);
+    expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+  });
+
+  it('carries on from what is left after a removal cut short', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+    dav.failDeletesAfter = 2;
+
+    await run({ dav });
+
+    expect(dav.deletes).toHaveLength(2);
+    expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+    expect(removePlatformKey).not.toHaveBeenCalled();
+
+    dav.failDeletesAfter = Infinity;
+    await run({ dav });
+
+    expect(left(dav)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
+    expect(readRetiredKeys(null)).toEqual({});
+    expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  it('strikes a destination retargeted since the change without deleting there', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+    retargeted.add('dav');
+
+    await run({ dav });
+
+    expect(dav.deletes).toEqual([]);
+    expect(readRetiredKeys(null)).toEqual({});
+    expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  describe('while the old manifest names an activity the new set does not cover', () => {
+    async function runOnWhole() {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+      await run({ dav });
+      return dav;
+    }
+
+    it('leaves the destination untouched when the new manifest lacks an old activity this phone holds', async () => {
+      manifests.set(manifestName(HELD), ['ride-a']);
+
+      const dav = await runOnWhole();
+
+      expect(dav.deletes).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+      expect(removePlatformKey).not.toHaveBeenCalled();
+    });
+
+    it('clears it when the missing activity was deleted on this phone', async () => {
+      manifests.set(manifestName(HELD), ['ride-a']);
+      goneFromPhone.add('ride-b');
+
+      const dav = await runOnWhole();
+
+      expect(left(dav).objects).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({});
+    });
+
+    it('holds while an old-set activity is owing or has lost its original, even when the new set lists it', async () => {
+      heldBack.add('ride-a');
+
+      const dav = await runOnWhole();
+
+      expect(dav.deletes).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+    });
+
+    it('holds when the old manifest cannot be read', async () => {
+      manifests.delete(manifestName(RETIRED));
+
+      const dav = await runOnWhole();
+
+      expect(dav.deletes).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+    });
+
+    it('holds when the new manifest cannot be read', async () => {
+      manifests.delete(manifestName(HELD));
+
+      const dav = await runOnWhole();
+
+      expect(dav.deletes).toEqual([]);
+    });
+
+    it('holds when this phone no longer holds the platform key that opens the old manifest', async () => {
+      platformKeys.delete(RETIRED);
+
+      const dav = await runOnWhole();
+
+      expect(dav.deletes).toEqual([]);
+      expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
+    });
+
+    it('asks the phone once where every old-set activity stands', async () => {
+      manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b', 'ride-a']);
+
+      await runOnWhole();
+
+      expect(rideHolds).toHaveBeenCalledTimes(1);
+      expect([...rideHolds.mock.calls[0][0]].sort()).toEqual(['ride-a', 'ride-b']);
+    });
+  });
+});

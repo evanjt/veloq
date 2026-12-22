@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -8,6 +8,7 @@ import { useTheme } from '@/shared/app';
 import { textStyle } from '@/shared/ui';
 import { formatFullDate } from '@/shared/format/format';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
+import { OWED_NOTICE_AFTER_MS } from '@/features/settings/lib/autobackup/backends/errors';
 import { settingsStyles } from './settingsStyles';
 
 /** The fields of the engine's backup screen read that the status line prints. */
@@ -23,11 +24,42 @@ export type BackupStatus = Pick<
   | 'scopes'
 >;
 
+type Destination = BackupStatus['destinations'][number];
+
+function destinationName(t: TFunction, id: string): string {
+  return id === 'device' ? t('backupDestinations.device') : carrierName(t, id);
+}
+
+/** The date of the newest copy across the places that hold one. */
+function newestCopy(destinations: Destination[]): number | undefined {
+  return destinations.length > 0
+    ? Math.max(...destinations.map((destination) => destination.lastAt))
+    : undefined;
+}
+
 /**
- * The one line that says where the library stands: when the last backup ran,
- * where it went, whether it is encrypted and how many rides the destination
- * holds. The record's own stamp decides that a backup happened; rides still on
- * their way show only while a run is going, as a count beside it.
+ * The places behind the newest copy that have gone unanswered for
+ * `OWED_NOTICE_AFTER_MS`, oldest first. The newest copy is the one the main line
+ * dates, so a place holding it is never listed here.
+ */
+function behindDestinations(destinations: Destination[], now: number): Destination[] {
+  const newest = newestCopy(destinations);
+  if (newest === undefined) return [];
+  return destinations
+    .filter(
+      (destination) =>
+        destination.lastAt < newest && now - destination.lastAt >= OWED_NOTICE_AFTER_MS
+    )
+    .sort((a, b) => a.lastAt - b.lastAt);
+}
+
+/**
+ * The line that says where the library stands: when the newest copy was made
+ * and the places that hold it, whether it is encrypted and how many rides the
+ * destination holds. A place behind the newest copy is named on a line of its
+ * own with the date it last answered. The record's own stamp decides that a
+ * backup happened; rides still on their way show only while a run is going, as
+ * a count beside it.
  */
 function backupStatusText(
   t: TFunction,
@@ -38,15 +70,15 @@ function backupStatusText(
   if (status.lastBackupAt === undefined) {
     return t('backup.lastBackupNever');
   }
-  const date = formatFullDate(new Date(status.lastBackupAt));
-  const destinations = status.destinations
-    .map((destination) =>
-      destination.id === 'device' ? t('backupDestinations.device') : carrierName(t, destination.id)
-    )
+  const newest = newestCopy(status.destinations) ?? status.lastBackupAt;
+  const date = formatFullDate(new Date(newest));
+  const holders = status.destinations
+    .filter((destination) => destination.lastAt === newest)
+    .map((destination) => destinationName(t, destination.id))
     .join(', ');
   const parts = [
-    destinations
-      ? t('backup.statusBackedUp', { date, destinations })
+    holders
+      ? t('backup.statusBackedUp', { date, destinations: holders })
       : t('backup.lastBackup', { date }),
   ];
   if (status.sealed) parts.push(t('backup.statusEncrypted'));
@@ -94,8 +126,11 @@ interface BackupStatusLineProps {
 export function BackupStatusLine({ status, running, testID }: BackupStatusLineProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  // Each place's age is read when the line mounts, so the line is not re-dated while it stays on screen.
+  const [mountedAt] = useState(() => Date.now());
   const text = backupStatusText(t, status, running);
   if (text === null) return null;
+  const behind = behindDestinations(status?.destinations ?? [], mountedAt);
   const wellness = wellnessUnprotectedText(t, status);
   const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
   return (
@@ -103,6 +138,18 @@ export function BackupStatusLine({ status, running, testID }: BackupStatusLinePr
       <Text testID={testID} style={style}>
         {text}
       </Text>
+      {behind.map((destination) => (
+        <Text
+          key={destination.id}
+          testID={testID ? `${testID}-behind-${destination.id}` : undefined}
+          style={style}
+        >
+          {t('backup.statusBehind', {
+            destination: destinationName(t, destination.id),
+            date: formatFullDate(new Date(destination.lastAt)),
+          })}
+        </Text>
+      ))}
       {wellness !== null && (
         <Text testID={testID ? `${testID}-wellness` : undefined} style={style}>
           {wellness}

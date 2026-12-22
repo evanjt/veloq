@@ -213,6 +213,24 @@ impl RemoteManager {
         Ok(endpoints.into())
     }
 
+    /// Keep whether the link `id` is reached only at the phone's address. Off,
+    /// the phone waits for it in its relay room again. False when no such link
+    /// exists.
+    fn set_link_only_direct(&self, id: String, only_direct: bool) -> Result<bool, VeloqError> {
+        crate::remote::service::set_link_only_direct(&id, only_direct).map_err(VeloqError::database)
+    }
+
+    /// Switch the phone's use of relay rooms on or off. Off, every room is
+    /// left out and a linked browser reaches the phone only on the same
+    /// network, and wakes stop. No wake record is removed.
+    fn set_link_helper_server(&self, on: bool) -> Result<(), VeloqError> {
+        crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::link_endpoints::set_helper_server(conn, on)
+        })
+        .ok_or_else(crate::error::engine_refused)??;
+        Ok(())
+    }
+
     /// Whether the relay the phone's setting names, Veloq's own while unset,
     /// takes a WebSocket within a few seconds.
     async fn probe_relay(&self) -> Result<bool, VeloqError> {

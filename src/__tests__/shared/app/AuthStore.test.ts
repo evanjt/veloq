@@ -50,6 +50,15 @@ jest.mock('@/features/recording/lib/holdRecordingOnSignOut', () =>
   )
 );
 
+// The library's own id is not the account id, and a sign-out hands the hold
+// the library's id, which is what a recording is stamped with.
+jest.mock('@/features/recording/lib/recordingOwner', () => ({
+  recordingOwnerId: () => 'lib-9',
+  ownLibraryId: () => 'lib-9',
+  useRecordingOwner: () => 'lib-9',
+  connectedIntervalsAccount: () => null,
+}));
+
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
     () => {
@@ -318,19 +327,24 @@ describe('authStore', () => {
         useNotificationPreferences.setState({ enabled: false, privacyAccepted: false });
       });
 
-      it('holds a ride before explicit sign-out clears its athlete', async () => {
+      it('holds the ride of the library before explicit sign-out clears the session', async () => {
         useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true, authMethod: 'oauth' });
         await useAuthStore.getState().clearCredentials();
-        expect(holdRecordingOnSignOut).toHaveBeenCalledWith('i1');
+        expect(holdRecordingOnSignOut).toHaveBeenCalledWith('lib-9');
       });
 
-      it('holds a ride before a rejected credential clears its athlete', async () => {
+      it('holds the ride of the library before a rejected credential clears the session', async () => {
         useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true, authMethod: 'oauth' });
         await useAuthStore.getState().handleSessionExpired();
-        expect(holdRecordingOnSignOut).toHaveBeenCalledWith('i1');
+        expect(holdRecordingOnSignOut).toHaveBeenCalledWith('lib-9');
       });
 
       describe('initialise()', () => {
+        // An install that has run before leaves its marker, as every launch does.
+        beforeEach(async () => {
+          await AsyncStorage.clear();
+          await AsyncStorage.setItem('install_marker', '1');
+        });
         it('restores the rejected-key notice after relaunch without signing in', async () => {
           mockGetItemAsync.mockImplementation(async (key) => {
             if (key === API_KEY_STORAGE_KEY) return 'rejected-key';
@@ -403,6 +417,78 @@ describe('authStore', () => {
           const state = useAuthStore.getState();
           expect(state.authMethod).toBe('oauth');
           expect(state.isAuthenticated).toBe(true);
+        });
+
+        describe('after the app was deleted and installed again', () => {
+          const signedIn: Record<string, string> = {
+            [API_KEY_STORAGE_KEY]: 'test-api-key',
+            [ATHLETE_ID_STORAGE_KEY]: 'i12345',
+            [GARMIN_KEY_STORAGE_KEY]: 'garmin-key',
+            'veloq-webdav-password': 'secret',
+            veloq_backup_key: 'backup-key',
+          };
+          const sessionKeys = [
+            API_KEY_STORAGE_KEY,
+            ATHLETE_ID_STORAGE_KEY,
+            GARMIN_KEY_STORAGE_KEY,
+            'veloq-webdav-password',
+          ];
+
+          beforeEach(async () => {
+            await AsyncStorage.clear();
+            const held = { ...signedIn };
+            keychain(held);
+            mockDeleteItemAsync.mockImplementation(async (key: string) => {
+              delete held[key];
+            });
+            jest.mocked(FileSystem.getInfoAsync).mockClear();
+          });
+
+          it('opens signed out and deletes the secrets when the sandbox is empty', async () => {
+            await useAuthStore.getState().initialise();
+            expect(useAuthStore.getState().isAuthenticated).toBe(false);
+            expect(deletedKeys()).toEqual(expect.arrayContaining(sessionKeys));
+            expect(deletedKeys()).not.toContain('veloq_backup_key');
+          });
+
+          it('writes the marker, so the next launch stays signed in', async () => {
+            await useAuthStore.getState().initialise();
+            expect(await AsyncStorage.getItem('install_marker')).not.toBeNull();
+            mockDeleteItemAsync.mockClear();
+            await useAuthStore.getState().initialise();
+            expect(deletedKeys()).toEqual([]);
+          });
+
+          it('stays signed in when stored settings exist but no marker', async () => {
+            await AsyncStorage.setItem('some_setting', 'x');
+            await useAuthStore.getState().initialise();
+            expect(useAuthStore.getState().isAuthenticated).toBe(true);
+            expect(deletedKeys()).toEqual([]);
+          });
+
+          it('stays signed in when a library file exists but no marker', async () => {
+            jest.mocked(FileSystem.getInfoAsync).mockImplementation(
+              async (uri: string) =>
+                ({ exists: uri.endsWith('routes.db'), isDirectory: false, uri }) as never
+            );
+            await useAuthStore.getState().initialise();
+            expect(useAuthStore.getState().isAuthenticated).toBe(true);
+            expect(deletedKeys()).toEqual([]);
+          });
+
+          it('stays signed in when the sandbox would not read', async () => {
+            jest.spyOn(AsyncStorage, 'getAllKeys').mockRejectedValueOnce(new Error('locked'));
+            await useAuthStore.getState().initialise();
+            expect(useAuthStore.getState().isAuthenticated).toBe(true);
+            expect(deletedKeys()).toEqual([]);
+          });
+
+          it('stays signed in when the library file would not read', async () => {
+            jest.mocked(FileSystem.getInfoAsync).mockRejectedValueOnce(new Error('locked'));
+            await useAuthStore.getState().initialise();
+            expect(useAuthStore.getState().isAuthenticated).toBe(true);
+            expect(deletedKeys()).toEqual([]);
+          });
         });
 
         it('sets unauthenticated state when no credentials found', async () => {
@@ -647,7 +733,7 @@ describe('authStore', () => {
           });
 
           await useAuthStore.getState().exitDemoMode();
-          expect(holdRecordingOnSignOut).toHaveBeenCalledWith(DEMO_ATHLETE_ID);
+          expect(holdRecordingOnSignOut).toHaveBeenCalledWith('lib-9');
 
           const state = useAuthStore.getState();
           expect(state.isDemoMode).toBe(false);
@@ -1542,6 +1628,15 @@ describe('authStore', () => {
 
         expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
         expect(await readFilesSession()).toBe(false);
+      });
+
+      it('holds a ride of the library before the files session ends', async () => {
+        useAuthStore.getState().enterFilesMode();
+        await Promise.resolve();
+
+        await useAuthStore.getState().exitFilesMode();
+
+        expect(holdRecordingOnSignOut).toHaveBeenCalledWith('lib-9');
       });
 
       it('ends at a sign-in, so a later relaunch reads that account', async () => {

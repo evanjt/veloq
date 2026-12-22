@@ -13,6 +13,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { isAutoBackupEnabled, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
+import { useBackupKeyUnsaved } from '@/features/settings/hooks/useBackupKeyUnsaved';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
 import { Card } from '@/shared/ui';
@@ -26,6 +27,9 @@ export function BackupSlide() {
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const [autoEnabled, setAutoEnabled] = useState(() => isAutoBackupEnabled());
+  // A run that the turn-on starts can report the key is still owed before the key read changes.
+  const [keyWaiting, setKeyWaiting] = useState(false);
+  const keyUnsaved = useBackupKeyUnsaved();
   const answered = useWhatsNewStore((s) => s.tourOffer.answers.backup);
   const answerSetup = useWhatsNewStore((s) => s.answerSetup);
   const palette = isDark ? darkColors : colors;
@@ -36,19 +40,29 @@ export function BackupSlide() {
     answerSetup('backup', 'on');
     turnOnAutoBackup()
       .then((result) => {
-        if (result.waitingOnRecoveryKey) void openRecoverySetupStep();
+        if (!result.waitingOnRecoveryKey) return;
+        setKeyWaiting(true);
+        void openRecoverySetupStep();
       })
       .catch(() => undefined);
   }, [answerSetup]);
 
   const never = useCallback(() => answerSetup('backup', 'never'), [answerSetup]);
+  const saveKey = useCallback(() => {
+    void openRecoverySetupStep();
+  }, []);
+
+  // Backups wait on the key until it is saved, so the line says so rather than that backup is on.
+  const awaitingKey = autoEnabled && (keyWaiting || keyUnsaved === true);
 
   // In place of the buttons, the one line that says why there is nothing to answer.
-  const status = autoEnabled
-    ? t('whatsNew.tutorial.backupOn')
-    : answered === 'never'
-      ? t('whatsNew.tutorial.backupLater')
-      : null;
+  const status = awaitingKey
+    ? t('whatsNew.tutorial.backupAwaitingKey')
+    : autoEnabled
+      ? t('whatsNew.tutorial.backupOn')
+      : answered === 'never'
+        ? t('whatsNew.tutorial.backupLater')
+        : null;
 
   return (
     <View style={styles.container}>
@@ -65,7 +79,21 @@ export function BackupSlide() {
 
       {status ? (
         <Text style={[styles.status, { color: palette.textSecondary }]}>{status}</Text>
-      ) : (
+      ) : null}
+      {awaitingKey ? (
+        <ButtonRow
+          actions={[
+            {
+              testID: 'tour-backup-save-key',
+              label: t('whatsNew.tutorial.saveKey'),
+              variant: 'primary',
+              size: 'sm',
+              onPress: saveKey,
+            },
+          ]}
+        />
+      ) : null}
+      {status ? null : (
         <ButtonRow
           actions={[
             {

@@ -5,13 +5,15 @@
  * the pinned version, matching whole components, and the iOS workflow sets
  * that pin once and runs the check after selecting Xcode.
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
 
 const yaml = require('js-yaml') as { load: (source: string) => unknown };
 
 const SCRIPT = resolve(__dirname, '../../../scripts/check-xcode-version.mjs');
+const APPLE_CRYPTO = resolve(__dirname, '../../../scripts/check-apple-crypto.mjs');
 const WORKFLOW = resolve(__dirname, '../../../.github/workflows/build-ios.yml');
 
 function check(expected: string, stdin: string) {
@@ -72,5 +74,60 @@ describe('build-ios.yml Xcode pin', () => {
       const select = job.steps.findIndex(isSelect);
       expect(job.steps[select + 1]?.run).toContain('check-xcode-version.mjs "$XCODE_VERSION"');
     }
+  });
+});
+
+/**
+ * Scenario: an Apple build that declares a CommonCrypto GCM call from the private
+ * header links symbols the store may refuse at upload.
+ * Expected behaviour: the check exits 1 naming each first-party source that
+ * mentions a CCCryptorGCM symbol or the private header, and exits 0 otherwise.
+ */
+function checkSources(files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'apple-crypto-'));
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      const full = join(root, path);
+      mkdirSync(join(full, '..'), { recursive: true });
+      writeFileSync(full, text);
+    }
+    return spawnSync('node', [APPLE_CRYPTO, '--sources', root], { encoding: 'utf8' });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe('check-apple-crypto sources', () => {
+  it('fails when Rust declares a CommonCrypto GCM call', () => {
+    const result = checkSources({
+      'seal/aead/apple.rs': 'unsafe extern "C" { fn CCCryptorGCMOneshotEncrypt(); }\n',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('seal/aead/apple.rs');
+    expect(result.stderr).toContain('CCCryptorGCMOneshotEncrypt');
+  });
+
+  it('fails on the private header in Swift and Objective-C', () => {
+    expect(checkSources({ 'bridge.swift': '// follows CommonCryptorSPI.h\n' }).status).toBe(1);
+    expect(
+      checkSources({ 'bridge.m': '#include <CommonCrypto/CommonCryptorSPI.h>\n' }).status
+    ).toBe(1);
+  });
+
+  it('fails on the incremental GCM calls', () => {
+    expect(checkSources({ 'x.h': 'int CCCryptorGCMFinal(void);\n' }).status).toBe(1);
+  });
+
+  it('passes a tree that uses CryptoKit', () => {
+    const result = checkSources({
+      'bridge.swift': 'import CryptoKit\nlet _ = AES.GCM.self\n',
+      'apple.rs': 'extern "C" { fn veloq_aes_gcm_seal(); }\n',
+    });
+    expect(result.status).toBe(0);
+  });
+
+  it('ignores vendored and build output directories', () => {
+    expect(checkSources({ 'vendor/dep/x.rs': 'CCCryptorGCMOneshotEncrypt\n' }).status).toBe(0);
+    expect(checkSources({ 'target/debug/x.rs': 'CCCryptorGCMOneshotEncrypt\n' }).status).toBe(0);
   });
 });

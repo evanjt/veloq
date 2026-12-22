@@ -187,7 +187,7 @@ pub(crate) fn activity(
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
     let totals = FitTotals {
-        moving_secs: moving_seconds(&samples),
+        moving_secs: moving_seconds(&samples, sport),
         elapsed_secs: Some(elapsed),
         distance,
         ascent: ascent(&samples),

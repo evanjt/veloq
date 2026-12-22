@@ -116,6 +116,35 @@ final class HealthPageReader {
     store.execute(query)
   }
 
+  /// The workouts with these UUIDs, each joined with its route and series as
+  /// the store holds them now, as JSON session text. A UUID the store no longer
+  /// holds is absent from the answer.
+  func readWorkouts(uuids: [String], _ done: @escaping (Result<[String], Error>) -> Void) {
+    let ids = Set(uuids.compactMap { UUID(uuidString: $0) })
+    guard !ids.isEmpty else { return done(.success([])) }
+    let query = HKSampleQuery(
+      sampleType: HKObjectType.workoutType(),
+      predicate: HKQuery.predicateForObjects(with: ids),
+      limit: HKObjectQueryNoLimit,
+      sortDescriptors: nil
+    ) { [self] _, samples, error in
+      if let error { return done(.failure(error)) }
+      let workouts = (samples ?? []).compactMap { $0 as? HKWorkout }
+      join(workouts) { [self] joined in
+        work.async {
+          do {
+            let encoder = JSONEncoder()
+            let texts = try joined.get().map { String(decoding: try encoder.encode($0), as: UTF8.self) }
+            done(.success(texts))
+          } catch {
+            done(.failure(error))
+          }
+        }
+      }
+    }
+    store.execute(query)
+  }
+
   // MARK: - The join
 
   /// Every workout of a page with its route and series. A series is read with

@@ -167,12 +167,21 @@ export function ExportPrivacyRow() {
   // Off, the row describes and draws the radius the switch would turn back on.
   const mapRadius = activeRadius > 0 ? activeRadius : (radius ?? DEFAULT_RADIUS_M);
 
+  // Measured at the radius the map draws, so off it still shows the zone the
+  // switch would apply; the count is only worded when the trim is on.
   const preview: ExportPrivacyPreview | null = useMemo(() => {
-    if (!home || !ready) return null;
+    if (!mapHome || !ready) return null;
     return advisory('preview the trim', () =>
-      settings.exportPrivacyPreview(home.lat, home.lng, activeRadius)
+      settings.exportPrivacyPreview(mapHome[1], mapHome[0], mapRadius)
     );
-  }, [ready, home, activeRadius]);
+  }, [ready, mapHome, mapRadius]);
+  const zone = useMemo(
+    () =>
+      preview && preview.zoneRadiusM > 0
+        ? { centre: [preview.zoneLng, preview.zoneLat] as LngLat, radiusM: preview.zoneRadiusM }
+        : undefined,
+    [preview]
+  );
 
   // Placing the pin and confirming the guess are the same two writes.
   const handleMove = useCallback((next: LngLat) => {
@@ -249,6 +258,7 @@ export function ExportPrivacyRow() {
           <HomeRadiusMap
             home={mapHome}
             radiusM={mapRadius}
+            zone={zone}
             onMove={handleMove}
             testID="export-privacy-map"
           />

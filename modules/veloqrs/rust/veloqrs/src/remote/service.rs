@@ -365,6 +365,11 @@ pub(super) fn end_reason(reason: Option<DisconnectReason>) -> &'static str {
 /// Keep what the client at `fingerprint` said it is in its hello on its
 /// open connection's row. A hello with no description keeps nothing.
 fn keep_client(fingerprint: &str, request: &serde_json::Value) {
+    if let Some(only_direct) = request["params"]["onlyDirect"].as_bool() {
+        let _ = settings_conn::with_settings_conn(|conn| {
+            linked_devices::set_only_direct(conn, fingerprint, only_direct)
+        });
+    }
     let Ok(client) = serde_json::from_value::<super::protocol::FfiLinkClient>(
         request["params"]["client"].clone(),
     ) else {
@@ -930,7 +935,8 @@ pub(crate) fn accept_offer_with<G: Gate>(
     Ok(answer)
 }
 
-/// The rooms the phone waits in while open, one for each linked browser.
+/// The rooms the phone waits in while open, one for each linked browser that
+/// is not set to connect only directly.
 ///
 /// Links that have lapsed are removed first, and any connection of one is
 /// ended as an unlink ends it, so a lapsed browser has no room and no
@@ -938,13 +944,24 @@ pub(crate) fn accept_offer_with<G: Gate>(
 pub fn linked_rooms() -> Result<Vec<String>, String> {
     sweep_lapsed()?;
     let now = now();
-    let browsers = read_pool::with_read_conn(|conn| linked_devices::room_keys(conn, now))
+    let browsers = read_pool::with_read_conn(|conn| linked_devices::relay_room_keys(conn, now))
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
     if browsers.is_empty() {
         return Ok(Vec::new());
     }
     Ok(rooms_for(&browsers, &certificate()?.certificate))
+}
+
+/// Keep whether the link `id` is reached only at the phone's address, as the
+/// athlete chose it on the phone. False when no such link exists.
+pub fn set_link_only_direct(id: &str, only_direct: bool) -> Result<bool, String> {
+    settings_conn::with_settings_conn(|conn| match linked_devices::fingerprint_of(conn, id)? {
+        Some(fingerprint) => linked_devices::set_only_direct(conn, &fingerprint, only_direct),
+        None => Ok(false),
+    })
+    .ok_or("engine not initialised")?
+    .map_err(|error| error.to_string())
 }
 
 /// Remove every link that has lapsed and end its connection with

@@ -10,6 +10,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#backupFailedServer
   - says: A wrong key does not open a backup, and nothing is changed.
     proof: src/i18n/locales/en-GB.json#recoveryKeyWrong
+  - says: A destination that has not answered for three days is named on the Backup & restore screen with the day it last answered.
+    proof: src/features/settings/components/BackupStatusLine.tsx
 ---
 
 Open **{{label backup.title}}**. A failure shows on the destination that failed, with the day of the last attempt.
@@ -32,6 +34,8 @@ Open **{{label backup.title}}**. A failure shows on the destination that failed,
 ## It will try again
 
 **The server did not respond** and **Veloq could not reach the server** are not your fault, and need nothing from you. Veloq tries again later. The same goes for a backup it wrote but could not read back to check.
+
+A short outage is not shown. If a destination has not answered for three days or more, the Backup & restore screen names it on a line of its own with the day it last answered, and the failure shows on that destination. The top line names only the places that hold the newest copy. Once the destination answers again, its line and the failure go.
 
 ## A restore did not take
 

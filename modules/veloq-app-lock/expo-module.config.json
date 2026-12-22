@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["VeloqAppLockModule"]
+  },
+  "android": {
+    "modules": ["com.veloq.applock.VeloqAppLockModule"]
+  }
+}

@@ -24,7 +24,7 @@ use tracematch::{Bounds, GpsPoint};
 mod kept;
 mod markers;
 mod on_request;
-mod pass;
+pub(crate) mod pass;
 mod test_hooks;
 
 pub use self::kept::*;
@@ -432,9 +432,11 @@ impl PersistentEngine {
         // of the same one and not of a library signed in since.
         let install = super::engine_install();
 
+        let started_at = crate::persistence::attempts::now_ms();
         crate::threads::spawn_background("veloq-tiles", move || {
             let mut remarked = false;
             let cancelled;
+            let corrupt;
             let ran_from = started_on.clone();
             let generated = {
                 // The slot is held for the generation itself, and released
@@ -459,6 +461,7 @@ impl PersistentEngine {
                 // ground undrawn on purpose, so clearing the marker would make
                 // the heatmap permanently half-drawn.
                 cancelled = run.cancelled;
+                corrupt = run.corrupt;
                 if run.cancelled {
                     info!(
                         "[heatmap] Pass cancelled after {} tiles, the set stays dirty",
@@ -475,6 +478,18 @@ impl PersistentEngine {
                 }
                 run.generated
             };
+            let _ = super::with_persistent_engine_for(install, |engine| {
+                pass::record_tile_run(
+                    &engine.db,
+                    started_at,
+                    pass::TileRun {
+                        planned: total_clone.load(Ordering::SeqCst),
+                        drawn: generated,
+                        unreadable: u32::try_from(corrupt).unwrap_or(u32::MAX),
+                        cancelled,
+                    },
+                );
+            });
             // Stored before the follow-up request and the count, so whoever
             // reads the count finds it, and before any wait on the receiver.
             worker_elapsed.store(

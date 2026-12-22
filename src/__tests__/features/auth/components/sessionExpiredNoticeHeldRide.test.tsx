@@ -1,5 +1,5 @@
 /**
- * Scenario: a forced sign-out holds a ride for the athlete who recorded it,
+ * Scenario: a forced sign-out holds a ride for the library that recorded it,
  * and the login screen says what was kept.
  *
  * Expected behaviour: the notice names the held ride and says it opens on the
@@ -43,7 +43,9 @@ jest.mock('@/features/auth/lib/storedActivityCount', () => ({
   })),
 }));
 jest.mock('@/features/recording', () =>
-  require('@/__tests__/__shared__/recordingBarrelStub').withRecordingOverrides()
+  require('@/__tests__/__shared__/recordingBarrelStub').withRecordingOverrides({
+    ownLibraryId: () => 'library-1',
+  })
 );
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
   holdsRecordingStartingIn: jest.fn(() => false),
@@ -54,7 +56,7 @@ const START = 1_700_000_000_000;
 
 function backup(overrides: Partial<RecordingBackup> = {}): RecordingBackup {
   return {
-    athleteId: 'i1',
+    athleteId: 'library-1',
     activityType: 'Ride',
     mode: 'gps',
     status: 'stopped',
@@ -85,7 +87,7 @@ beforeEach(() => {
 });
 
 describe('the notice source', () => {
-  it('reads the outgoing athlete’s held ride', async () => {
+  it('reads the held ride of the library the session ended in', async () => {
     await saveRecordingBackup(backup());
     useAuthStore.setState({ sessionExpired: 'signed_out', expiredAthleteId: 'i1' });
     const { result } = await renderHook(() => useSessionExpiryNotice());
@@ -97,9 +99,9 @@ describe('the notice source', () => {
     });
   });
 
-  it('holds no ride for a backup of a live ride or of another athlete', async () => {
+  it('holds no ride for a backup of a live ride or of another library', async () => {
     await saveRecordingBackup(backup({ status: 'paused', stopTime: null }));
-    await saveRecordingBackup(backup({ athleteId: 'i2' }));
+    await saveRecordingBackup(backup({ athleteId: 'library-2' }));
     useAuthStore.setState({ sessionExpired: 'signed_out', expiredAthleteId: 'i1' });
     const { result } = await renderHook(() => useSessionExpiryNotice());
     await waitFor(() => expect(result.current[0]).not.toBeNull());

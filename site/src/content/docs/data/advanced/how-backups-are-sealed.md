@@ -12,8 +12,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/platform.rs#INFO_LABEL
   - says: A reader refuses a header that asks for more memory, passes or lanes than the format allows.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs#MAX_M_KIB
-  - says: Changing the key wraps the data key again and encrypts nothing again.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs#rewrap
+  - says: Changing the recovery key makes a whole new data key and key id, and the old recovery key opens nothing sealed under the new one.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#make_backup_key_with
   - says: The recovery key is 16 random bytes written as 26 letters and digits, and spaces, hyphens and letter case do not matter when it is typed.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/backup_key.rs#normalise_recovery_key
   - says: A sealed file is one of five kinds, a record, a month of rides, the list of those months, the wellness rows and the recorded strength sessions.
@@ -59,7 +59,7 @@ Each backup is encrypted with a random **data key**, made once for your library.
 
 The platform key lives in the iCloud Keychain on an iPhone, and in Google's Block Store on Android where end-to-end encrypted backup is available. It exists so a restore on a new phone signed in to the same account can need no typing. Veloq tries it silently first and asks for the recovery key when it does not open the file. It cannot be used on a computer, only the recovery key can.
 
-Because the data key is wrapped and not used directly, changing your recovery key wraps it again and encrypts no ride again. A backup made under the old key still needs the old key.
+Changing your recovery key makes a whole new data key, so the old recovery key opens nothing sealed from then on. Everything is encrypted again under the new key and sent again to each destination. A file made under the old key still needs the old key.
 
 ### The recovery key
 

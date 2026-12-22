@@ -40,6 +40,10 @@ pub struct FfiActivityDetailData {
     /// it sends. None for any other sport, for a session that set none, and
     /// before the app has stored its notification templates.
     pub strength_record: Option<String>,
+    /// Whether this lift the phone recorded is paired with a recording of it
+    /// from elsewhere, and the recordings of its day it could be paired with.
+    /// None for an activity the phone did not record and for any other sport.
+    pub lift_pairing: Option<crate::persistence::lift_pairing::FfiLiftPairing>,
     /// This activity's addition to the daily fitness, fatigue and form loads.
     pub fitness_impact: Option<FfiActivityFitnessImpact>,
     /// The eFTP step this ride caused, the figures the push states. None for

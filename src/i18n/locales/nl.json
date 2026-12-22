@@ -370,6 +370,7 @@
     "clearFailedTitle": "Cache niet gewist",
     "disconnectFailedTitle": "Account niet losgekoppeld",
     "disconnectAndClearBackUpFirst": "Eerst back-up maken",
+    "disconnectAndClearShowKey": "Herstelsleutel tonen",
     "wipeList": {
       "returns": "Komt terug wanneer je weer inlogt:",
       "deleted": "Voorgoed verwijderd:",
@@ -383,6 +384,7 @@
       "detectedSections": "Secties en routes gevonden in je activiteiten",
       "localBackups": "Back-ups op deze telefoon",
       "backupSetup": "Back-upinstelling: WebDAV-login, Google Drive-account en back-upmap",
+      "backupKey": "Herstelsleutel voor back-ups. Back-ups die elders zijn bewaard, zijn alleen weer te openen met een kopie die je hebt opgeslagen, tenzij de cloud van je telefoon de sleutel bewaart.",
       "names": "Namen en nummers die je secties en routes gaf",
       "sectionEdits": "Secties die je maakte, inkortte, vastzette of met de hand koppelde",
       "activityEdits": "Wijzigingen die je aan activiteiten maakte, en gegevens die je erbij invulde",
@@ -457,6 +459,7 @@
     "catchUpFaster": "Sneller bijwerken",
     "exportSaveKeyFirst": "Sla eerst de herstelsleutel op",
     "statusBackedUp": "Back-up gemaakt op {{date}} naar {{destinations}}",
+    "statusBehind": "{{destination}} heeft voor het laatst op {{date}} gereageerd",
     "statusEncrypted": "versleuteld",
     "statusRides_one": "{{count}} rit",
     "statusRides_other": "{{count}} ritten",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "Wijzigen",
     "recoveryKeyNotShownMessage": "De sleutel wordt getoond nadat dit apparaat heeft bevestigd dat jij het bent.",
     "recoveryKeyChangeTitle": "Herstelsleutel wijzigen?",
-    "recoveryKeyChangeMessage": "Een nieuwe sleutel vervangt de oude voor latere back-ups en exports. Bestaande back-ups gaan nog open met de oude sleutel, dus bewaar die tot ze weg zijn.",
+    "recoveryKeyChangeMessage": "Er wordt een nieuwe sleutel gemaakt, alles wordt er opnieuw mee versleuteld en opnieuw naar elke bestemming gestuurd. De oude back-ups daar worden verwijderd zodra de nieuwe zijn bevestigd, en de oude sleutel opent niets wat vanaf nu wordt gemaakt. Een bestand dat je al hebt geëxporteerd of ergens anders naartoe hebt gekopieerd, gaat nog open met de oude sleutel. Eerst wordt om je apparaatvergrendeling gevraagd.",
     "restoreInfo": "Herstellen vervangt je instellingen en sectienamen door die uit de back-up. Stel op een nieuwe telefoon eerst dezelfde locatie in en tik dan op Back-ups zoeken.",
     "notSavedTitle": "Back-up niet opgeslagen",
     "notRestoredTitle": "Back-up niet hersteld",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "Altijd opgeslagen. {{count}} rit die geen verbonden bron terugstuurt, blijft buiten de back-up zolang activiteitsgegevens uit staan.",
     "scopeMetadataCaptionLostNone_other": "Altijd opgeslagen. {{count}} ritten die geen verbonden bron terugstuurt, blijven buiten de back-up zolang activiteitsgegevens uit staan.",
     "recordRestoredNoRides": "Gegevens hersteld.",
-    "restoreSiblingsHint": "Ritten en welzijnsgegevens staan in aparte bestanden naast deze back-up. Herstel vanuit de back-upmap of server onder de geschiedenis op het back-upscherm om ze terug te krijgen."
+    "restoreSiblingsHint": "Ritten en welzijnsgegevens staan in aparte bestanden naast deze back-up. Herstel vanuit de back-upmap of server onder de geschiedenis op het back-upscherm om ze terug te krijgen.",
+    "recoveryKeyStays": "Je herstelsleutel blijft hetzelfde.",
+    "recoveryKeyNew": "Deze telefoon heeft een nieuwe herstelsleutel, die nog niet is bewaard. Bewaar hem op het back-upscherm.",
+    "recoveryKeyNewOlder": "Deze telefoon heeft een nieuwe herstelsleutel, die nog niet is bewaard, omdat de herstelde back-up niet de nieuwste op zijn bestemming is. Bewaar hem op het back-upscherm."
   },
   "backupDestinations": {
     "device": "dit apparaat",
@@ -849,6 +855,7 @@
       "keptNothing": "Sommige gegevens waren onleesbaar, dus de bibliotheek is opnieuw opgebouwd. Er kon niets worden bewaard.",
       "ridesLost_one": "{{count}} activiteit uit een bestand kon niet worden bewaard. Importeer het bestand opnieuw om die terug te halen.",
       "ridesLost_other": "{{count}} activiteiten uit bestanden konden niet worden bewaard. Importeer de bestanden opnieuw om ze terug te halen.",
+      "settingsUnread": "Je export- en back-upinstellingen konden niet worden gelezen. Controleer Thuis weglaten en Automatische back-up in Instellingen.",
       "kept": {
         "lead": "Sommige gegevens waren onleesbaar, dus de bibliotheek is opnieuw opgebouwd. Bewaard: {{kept}}.",
         "ridesCarried_one": "{{count}} activiteit uit een bestand of van deze telefoon",
@@ -866,7 +873,8 @@
         "recordings_one": "{{count}} opname op dit apparaat",
         "recordings_other": "{{count}} opnamen op dit apparaat",
         "routeNames_one": "{{count}} benoemde route",
-        "routeNames_other": "{{count}} benoemde routes"
+        "routeNames_other": "{{count}} benoemde routes",
+        "settings": "je export- en back-upinstellingen"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "Deze activiteit heeft geen gps-track.",
     "noSamples": "Deze activiteit heeft geen opgenomen metingen.",
     "gpxTrimmedAway": "Niets om te exporteren. Bijsnijden rond thuis liet te weinig van het spoor over.",
+    "privacyAskTitle": "Start en finish weglaten?",
+    "privacyAskMessage": "Gedeelde bestanden tonen waar je start en eindigt, vaak je voordeur. Laat de eerste en laatste 250 m van elke activiteit weg of deel het hele traject. Je wordt maar één keer gevraagd; Instellingen, Back-up, Thuis weglaten past het aan.",
+    "privacyAskLeaveOut": "Start en finish weglaten",
+    "privacyAskWhole": "Heel traject delen",
     "failedTitle": "Exporteren mislukt",
     "share": "Delen",
     "saveToDevice": "Opslaan op apparaat",
@@ -2226,7 +2238,7 @@
     "avg": "Gem",
     "best": "Beste",
     "deleteSection": "Sectie verwijderen",
-    "deleteSectionConfirm": "“{{name}}” verwijderen? Dit kan niet ongedaan worden gemaakt.",
+    "deleteSectionConfirm": "“{{name}}” verwijderen?",
     "disabled": "Uitgeschakeld",
     "removeSection": "Sectie verwijderen",
     "removedCount_one": "{{count}} verwijderde sectie",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "Tot 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min tot 1,5 u",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 tot 2,5 u",
-    "dailyTimeOverTwoAndAHalfHours": "Meer dan 2,5 u",
-    "dayTotal": "{{duration}} in totaal"
+    "dailyTimeOverTwoAndAHalfHours": "Meer dan 2,5 u"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP-trend",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "Tik op een punt op de heatmap om de ritten, routes en secties te zien die er langs lopen.",
       "pointSheetTip": "Tik ergens langs een drukke weg.",
       "courseTitle": "Deel een route als FIT-parcours",
-      "courseBody": "Stuur een route als FIT-parcours met alleen het start- en eindpunt naar een fietscomputer."
+      "courseBody": "Stuur een route als FIT-parcours met alleen het start- en eindpunt naar een fietscomputer.",
+      "backupKeyTitle": "Je back-ups zijn nu versleuteld",
+      "backupKeyBody": "Sla je herstelsleutel één keer op, dan gaan de dagelijkse back-ups door.",
+      "backupKeyTip": "Open Herstelsleutel om hem op te slaan."
     },
     "tutorial": {
       "firstLoadLine": "De eerste keer laden is bezig. Je feed vult zich zodra activiteiten binnenkomen.",
@@ -3202,7 +3216,9 @@
       "backupWhere": "Het versleutelde archief wordt elke dag in de eigen back-up van je iPhone opgeslagen, zodra je de herstelsleutel hebt bewaard. Voeg in Instellingen WebDAV, een map of een clouddrive toe.",
       "backupWhereAndroid": "Maakt elke dag een back-up naar de plekken die je in Instellingen instelt: WebDAV, een map of Google Drive.",
       "backupOn": "Automatische back-up staat aan. Je kunt het wijzigen in Instellingen.",
-      "backupLater": "Je kunt automatische back-up altijd aanzetten in Instellingen."
+      "backupLater": "Je kunt automatische back-up altijd aanzetten in Instellingen.",
+      "backupAwaitingKey": "Back-ups starten zodra je herstelsleutel is opgeslagen.",
+      "saveKey": "Sleutel opslaan"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "Geschiedenis van {{exercise}} openen",
     "history": "Oefeninggeschiedenis",
     "changeExercise": "Oefening wijzigen",
+    "editSet": {
+      "edit": "Set bewerken",
+      "add": "Set erna toevoegen",
+      "remove": "Set verwijderen",
+      "actions": "Acties voor set {{n}}",
+      "invalidReps": "Voer een heel aantal herhalingen boven nul in.",
+      "invalidWeight": "Voer een gewicht van nul of meer in."
+    },
     "changeSets_one": "{{count}} set wijzigen",
     "changeSets_other": "{{count}} sets wijzigen",
     "exerciseCount_one": "{{count}} oefening",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} sets",
       "endSet": "Set beëindigen",
       "startSet": "Set starten"
+    },
+    "pairWithWatch": "Koppelen aan een horloge-opname",
+    "pairedWithWatch": "Gekoppeld aan een opname van deze training van elders",
+    "unpair": "Ontkoppelen",
+    "pairFailed": "Deze opnamen konden niet worden gekoppeld",
+    "unpairFailed": "Deze training kon niet worden ontkoppeld",
+    "watch": {
+      "connected": "Horloge verbonden",
+      "waiting": "Wachten op het horloge",
+      "notAnswering": "Horloge reageert niet",
+      "undo": "Laatste druk op het horloge ongedaan maken",
+      "lockedTitle": "Horloge verbonden houden",
+      "lockedMessage": "Sta apparaten in de buurt toe zodat je horloge Veloq bereikt met de telefoon vergrendeld. Zonder deze toestemming volgt het horloge zolang Veloq op het scherm staat.",
+      "lockedAllow": "Toestaan",
+      "lockedNotNow": "Niet nu"
     }
   },
   "support": {
@@ -3755,7 +3794,6 @@
     "headerPaused": "Synchronisatie gepauzeerd tot {{time}}",
     "headerRefreshing": "Wordt bijgewerkt",
     "now": "Nu",
-    "history": "Geschiedenis",
     "offlineDetail": "Synchronisatie en uploads gaan verder zodra je weer online bent",
     "lastRunNoChange": "Geen wijzigingen",
     "lastRunStopped": "Gestopt",
@@ -3877,6 +3915,35 @@
       "waitPoolNoTime": "Inhalen gepauzeerd zodat ieders synchronisatie doorgaat",
       "waitJob": "Wacht op {{job}}",
       "waitAthlete": "Wacht op jou"
+    },
+    "run": {
+      "title": "Uitvoering",
+      "gone": "Deze uitvoering staat niet meer in de geschiedenis.",
+      "why": "Waarom ze stopte",
+      "when": "Wanneer",
+      "started": "Gestart",
+      "finished": "Afgerond",
+      "duration": "Duur",
+      "counts": "Wat ze deed",
+      "handled": "Opgepakt",
+      "added": "Toegevoegd",
+      "changed": "Gewijzigd",
+      "retired": "Verwijderd",
+      "failed": "Mislukt",
+      "left_one": "{{count}} over voor een latere uitvoering",
+      "left_other": "{{count}} over voor een latere uitvoering",
+      "leftNone": "Niets over voor een latere uitvoering",
+      "end": {
+        "finished": "Ze heeft alles gedaan wat ze moest doen",
+        "dayShareSpent": "Het dagelijkse aandeel verzoeken was op",
+        "serverWait": "De server vroeg om te wachten",
+        "offline": "De verbinding viel weg",
+        "stopped": "Ze werd gestopt",
+        "appClosed": "De app werd gesloten tijdens de uitvoering",
+        "outOfReach": "Sommige onderdelen zijn niet bereikbaar",
+        "error": "Mislukt: {{reason}}",
+        "unknown": "Niet vastgelegd voor deze uitvoering"
+      }
     },
     "controls": {
       "title": "Bediening",
@@ -4192,6 +4259,11 @@
     "intro": "Een gekoppeld apparaat kan deze bibliotheek bekijken. Je gegevens gaan rechtstreeks van de telefoon naar dat apparaat. Het kan de telefoon vragen om wijzigingen een paar seconden door te sturen, ook als Veloq niet open is. Het scherm blijft aan zolang er verbinding is.",
     "directTitle": "Direct verbinden op dit netwerk",
     "directDescription": "Een gekoppeld apparaat op hetzelfde netwerk bereikt deze telefoon zonder de hulpserver van Veloq, zolang Veloq open is.",
+    "onlyDirect": "Ingesteld om alleen op hetzelfde netwerk te verbinden. De hulpserver van Veloq wordt er niet voor gebruikt.",
+    "onlyDirectClear": "Hulpserver weer gebruiken",
+    "helperServerTitle": "Hulpserver van Veloq gebruiken",
+    "helperServerDescription": "Laat een gekoppeld apparaat deze telefoon buitenshuis vinden en wakker maken.",
+    "helperServerOffDescription": "Veloq moet geopend zijn op hetzelfde netwerk als een gekoppeld apparaat. Wekken stopt. De koppelingen blijven bewaard.",
     "directAddressHint": "Typ dit één keer in de koppelinstellingen van het apparaat.",
     "directAddressCopy": "Adres kopiëren",
     "relayLabel": "Relay-adres",

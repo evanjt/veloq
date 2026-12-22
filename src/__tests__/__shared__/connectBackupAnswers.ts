@@ -30,8 +30,8 @@ export const TAKEN_BACKUP = {
   ...NEVER_BACKUP,
   lastBackupAt: 1_765_000_000_000,
   destinations: [
-    { id: 'device', lastAt: 1_765_000_000_000 },
-    { id: 'webdav', lastAt: 1_764_000_000_000 },
+    { id: 'device', lastAt: 1_765_000_000_000, behind: false },
+    { id: 'webdav', lastAt: 1_764_000_000_000, behind: false },
   ],
   ridesTotal: 120,
   ridesBackedUp: 96,

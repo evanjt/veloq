@@ -1,0 +1,23 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq lift</string>
+        <string id="Rest">休憩</string>
+        <string id="SetOf">$2$セット中$1$セット目</string>
+        <string id="LastTime">前回 $1$</string>
+        <string id="NextSet">次: $1$</string>
+        <string id="AllDone">全セット完了</string>
+        <string id="Left">左</string>
+        <string id="Right">右</string>
+        <string id="EditReps">回数を編集</string>
+        <string id="Undo">直前の操作を取り消す</string>
+        <string id="Skip">先へ進む</string>
+        <string id="AllSets">全セット</string>
+        <string id="Waiting">プランを待っています</string>
+        <string id="WaitingHint">Veloqで筋トレを開始</string>
+        <string id="Sets">セット</string>
+        <string id="AvgHr">平均心拍</string>
+        <string id="Now">現在</string>
+        <string id="Done">完了</string>
+        <string id="NoLift">進行中の筋トレなし</string>
+    </strings>
+</resources>

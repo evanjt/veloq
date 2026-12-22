@@ -1,0 +1,9 @@
+appId: test.hklate
+---
+- repeat:
+    times: 4
+    commands:
+      - swipe:
+          direction: UP
+          duration: 300
+- tapOn: "Allow|Continue"

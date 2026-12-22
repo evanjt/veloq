@@ -22,6 +22,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: Plates are chosen by the fewest plates, then the heaviest first, and when a weight cannot be made the nearest two are named.
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
+  - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
+    proof: src/features/recording/lib/strengthWatch.ts
   - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
 ---
@@ -62,6 +64,10 @@ When you end a set, its sheet shows the count you did and counts down in its con
 {{gallery strength-focus set}}
 
 {{gallery strength-focus rest}}
+
+On Android, a Garmin watch running Veloq's data field follows the workout with you. It gets the plan when the workout starts and after every change you make on the phone, and a lap press on the watch ticks the set here too. A small watch mark in the header says whether the watch is connected, still waiting for the plan, or no longer answering. **{{label strength.watch.undo}}** takes back the last press from the watch and moves the watch back with it. With no watch, nothing changes.
+
+To keep hearing the watch with the phone locked, Android needs Veloq to have nearby devices. Say no and the watch still follows while Veloq is on screen.
 
 Rest is off until you turn it on. Choose a default under **{{label recording.settings}}**, or set it for one exercise. When a rest ends you get a notification with the next set, on Android and iPhone, so you can leave the screen. On Android a notification can arrive late, because Veloq does not ask for exact alarms.
 

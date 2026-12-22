@@ -44,6 +44,7 @@ import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
+import { runEndLine, runLeftLine } from '../lib/runEnd';
 import { JobControls } from './JobControls';
 import {
   STATE_WORD_KEYS,
@@ -238,10 +239,30 @@ function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
   const id = `background-job-run-${entry.run.id}`;
   const glyph = runGlyph(entry.run.outcome);
 
+  const left = runLeftLine(t, entry.run.left);
+  const ended = [runEndLine(t, entry.run.endedBecause), left].filter(Boolean).join(' · ');
+
   return (
-    <Row testID={id} icon={glyph.icon} iconTone={glyph.iconTone}>
+    <Row
+      testID={id}
+      icon={glyph.icon}
+      iconTone={glyph.iconTone}
+      behaviour="navigate"
+      accessibilityLabel={runLine(t, job, entry.run)}
+      onPress={() =>
+        navigateTo(
+          routeFromData({
+            pathname: '/background-jobs/[job]/runs/[id]',
+            params: { job, id: String(entry.run.id) },
+          })
+        )
+      }
+    >
       <View style={styles.rowText}>
         <Text style={[styles.detail, secondary]}>{runLine(t, job, entry.run)}</Text>
+        <Text style={[styles.detail, secondary]} testID={`${id}-end`}>
+          {ended}
+        </Text>
         {entry.durationMs !== undefined ? (
           <Text style={[styles.detail, secondary]} testID={`${id}-duration`}>
             {entry.durationMs < 1000

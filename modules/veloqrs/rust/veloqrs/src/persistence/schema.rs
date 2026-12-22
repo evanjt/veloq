@@ -18,15 +18,14 @@ pub(super) mod template;
 /// App-level schema version, written to `schema_info` after the migration
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
-/// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 194;
+/// one with the migration list. It is the length of that list, so a merge of
+/// two branches that each add a migration has nothing to reconcile.
+pub const SUPPORTED_SCHEMA_VERSION: i32 = MIGRATION_SQL.len() as i32;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
 
-/// The migration SQL in application order. The stamp and the list must end
-/// together: a merge of two branches that each add one migration writes the
-/// same version on both sides and lists both files, and this refuses to compile it.
+/// The migration SQL in application order. The supported version is its length.
 const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/001_initial_schema.sql"),
     include_str!("../migrations/002_unified_sections.sql"),
@@ -222,12 +221,14 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261222_004802_evidence_clusters.sql"),
     include_str!("../migrations/m20261222_024436_import_attempt_marks.sql"),
     include_str!("../migrations/m20261222_024643_measured_elevation_gain.sql"),
+    include_str!("../migrations/m20261222_052303_remeasured_moving_time.sql"),
+    include_str!("../migrations/m20261222_064500_strength_watch_link.sql"),
+    include_str!("../migrations/m20261222_070000_link_only_direct.sql"),
+    include_str!("../migrations/m20261222_071000_job_run_end.sql"),
+    include_str!("../migrations/m20261222_074524_strength_file_replace_owed.sql"),
+    include_str!("../migrations/m20261222_084303_watch_file_sets.sql"),
+    include_str!("../migrations/m20261222_084304_lift_pairs.sql"),
 ];
-
-const _: () = assert!(
-    MIGRATION_SQL.len() == SUPPORTED_SCHEMA_VERSION as usize,
-    "SUPPORTED_SCHEMA_VERSION must equal the number of migrations in MIGRATION_SQL"
-);
 
 /// The migration that drops the cutover archive tables, counted from one. The
 /// open carries their rows into the ledger before it runs.

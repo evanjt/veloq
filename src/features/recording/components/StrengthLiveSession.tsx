@@ -17,6 +17,7 @@ import type { LiveStrengthSessionHandle } from '@/features/recording/hooks/useLi
 import { useStrengthFocus } from '@/features/recording/hooks/useStrengthFocus';
 import { useRestAnnouncements } from '@/features/recording/hooks/useRestAnnouncements';
 import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHeartRate';
+import { useStrengthWatch } from '@/features/recording/hooks/useStrengthWatch';
 import { dropPoint, resolveDrop, type CardBox } from '@/features/recording/lib/strengthDrop';
 import { focusList } from '@/features/recording/lib/strengthFocus';
 import { Button } from '@/shared/ui/Button';
@@ -64,6 +65,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
   const bottomClearance = useBottomClearance();
   const { names, nowMs } = useStrengthFocus(session, focus);
   useStrengthHeartRate(session);
+  const watch = useStrengthWatch(live);
   const boxes = useRef<(CardBox | undefined)[]>([]);
   const listRef = useRef<ScrollViewInstance>(null);
   // The set in hand is scrolled to once, when the list first lays out.
@@ -298,6 +300,8 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             startedAt={session.startedAt ?? Date.now() / 1000}
             setsDone={session.setsDone}
             setCount={session.setCount}
+            watch={watch.mark}
+            onWatchPress={watch.askLocked}
           />
         ),
         headerRight: () => (
@@ -311,6 +315,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             onChangeWorkout={discard}
             onDiscard={askDiscard}
             onFinish={finish}
+            onUndoWatch={watch.mark === 'connected' && watch.canUndo ? watch.undo : undefined}
           />
         ),
       }}

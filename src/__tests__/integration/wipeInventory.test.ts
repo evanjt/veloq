@@ -263,6 +263,10 @@ describe('wipeInventory', () => {
       );
     });
 
+    it('deletes for good the recovery key for backups, which the wipe forgets from the phone', () => {
+      expect(wipeLines('deleted')).toContain('backupKey');
+    });
+
     it('brings back only what intervals.icu holds', () => {
       expect(wipeLines('returns')).toEqual(['wellness', 'detectedSections']);
     });
@@ -331,6 +335,14 @@ describe('wipeInventory', () => {
       expect(deleted).toMatch(/pinned/);
       expect(deleted).toMatch(/matched by hand/);
       expect(deleted).toMatch(/[Pp]aired sensors/);
+    });
+
+    it('says the phone forgets the recovery key, and that backups kept elsewhere need a saved copy', () => {
+      const deleted = listUnder(message, t('alerts.wipeList.deleted')).join('\n');
+
+      expect(deleted).toMatch(/[Rr]ecovery key for backups/);
+      expect(deleted).toMatch(/[Bb]ackups kept elsewhere/);
+      expect(deleted).toMatch(/copy you saved/);
     });
 
     it('lists the edits to activities, thresholds, equipment, saved pages and heatmap choices as deleted for good', () => {

@@ -1,0 +1,26 @@
+[package]
+name = "library-cipher-study"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[features]
+# Plain is the bundled SQLite the engine ships. Cipher swaps in the encrypting
+# build with a statically linked crypto library, the shape an Android build needs.
+plain = ["rusqlite/bundled"]
+cipher = ["rusqlite/bundled-sqlcipher-vendored-openssl"]
+
+[dependencies]
+rusqlite = { version = "=0.41.1", features = ["backup"] }
+
+[profile.release]
+# The engine workspace's release profile.
+lto = true
+codegen-units = 1
+strip = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[workspace]

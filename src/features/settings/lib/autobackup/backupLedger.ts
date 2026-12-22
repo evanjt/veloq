@@ -7,7 +7,12 @@
 import { settings } from 'veloqrs';
 import { backupFolderTarget } from '@/shared/native/backupFolder';
 import { backupCarriers } from './backends/carriers';
-import { isBackupTransferError, type BackupFailureKind } from './backends/errors';
+import {
+  isBackupTransferError,
+  isPermanentFailureKind,
+  OWED_NOTICE_AFTER_MS,
+  type BackupFailureKind,
+} from './backends/errors';
 import { ICLOUD_CONTAINER, SETTING_ICLOUD_ENABLED } from './backends/icloudBackend';
 import { getGoogleDriveAccount } from './googleDriveAccount';
 import { carriersOwedObjects } from './ridePacks';
@@ -142,34 +147,59 @@ export function pruneStaleDestinationStamps(): void {
   writeDestinationStamps(kept);
 }
 
+/**
+ * Whether a destination once took a backup and is now set up to a different
+ * server, folder or account, so what it held cannot be reached as it was.
+ */
+export function destinationRetargeted(id: BackupDestination): boolean {
+  const stamp = readDestinationStamps()[id];
+  return stamp !== undefined && !stampMatchesTarget(id, stamp);
+}
+
 /** When this destination, as it is set up now, last took a backup, or null. */
 export function getDestinationLastBackup(id: BackupDestination): number | null {
   const stamp = readDestinationStamps()[id];
   return stampMatchesTarget(id, stamp) ? stamp.at : null;
 }
 
+/**
+ * Whether a backup a run wrote is held somewhere off the phone that is still
+ * set up: a folder, a WebDAV server, Google Drive, or the iCloud copies of an
+ * earlier build. The device's own zip is left out, since the wipe deletes it.
+ */
+export function hasOffPhoneBackup(): boolean {
+  return (
+    hasEarlierIcloudBackups() ||
+    (['webdav', 'folder', 'googleDrive'] as const).some(
+      (id) => getDestinationLastBackup(id) !== null
+    )
+  );
+}
+
 export interface BackupFailure {
   kind: BackupFailureKind;
   status: number | null;
-  /** Epoch millis of the attempt */
+  /** Epoch millis of the latest attempt */
   at: number;
+  /** Epoch millis of the first attempt in the run of failures this one ends */
+  since: number;
 }
 
-/**
- * The failures that need the user to act, by carrier id.
- *
- * Only permanent failures are kept. A backup that lost the network will be
- * retried without anyone doing anything, so standing text about it would be
- * noise rather than information.
- */
-export function getBackupFailures(): Record<string, BackupFailure> {
+function readRecordedFailures(): Record<string, BackupFailure> {
   const raw = settings.getSetting(SETTING_LAST_FAILURE);
   if (!raw) return {};
   try {
-    const parsed = JSON.parse(raw) as Record<string, BackupFailure>;
+    const parsed = JSON.parse(raw) as Record<string, Partial<BackupFailure>>;
     const failures: Record<string, BackupFailure> = {};
     for (const [id, failure] of Object.entries(parsed ?? {})) {
-      if (typeof failure?.kind === 'string') failures[id] = failure;
+      if (typeof failure?.kind !== 'string') continue;
+      const at = typeof failure.at === 'number' ? failure.at : 0;
+      failures[id] = {
+        kind: failure.kind,
+        status: failure.status ?? null,
+        at,
+        since: typeof failure.since === 'number' ? failure.since : at,
+      };
     }
     return failures;
   } catch {
@@ -177,7 +207,34 @@ export function getBackupFailures(): Record<string, BackupFailure> {
   }
 }
 
-/** The most recent failure across carriers, or null. */
+/**
+ * Every failure on record, the ones that pass on their own included, as the
+ * last runs left them. Each carries `since`, the first attempt of the run of
+ * failures it ends, so a destination that has been failing for a week says so.
+ */
+export function getRecordedFailures(): Record<string, BackupFailure> {
+  return readRecordedFailures();
+}
+
+/**
+ * The failures the athlete is told about, by carrier id. A permanent failure
+ * is told at once, since the athlete has to act on it. A failure that passes
+ * on its own is told only once it has lasted `OWED_NOTICE_AFTER_MS`, so a night
+ * without a connection says nothing. The device's own failure is always told.
+ */
+export function getBackupFailures(): Record<string, BackupFailure> {
+  const now = Date.now();
+  return Object.fromEntries(
+    Object.entries(readRecordedFailures()).filter(
+      ([, failure]) =>
+        failure.kind === DEVICE_FAILURE_ID ||
+        isPermanentFailureKind(failure.kind) ||
+        now - failure.since >= OWED_NOTICE_AFTER_MS
+    )
+  );
+}
+
+/** The most recent failure told to the athlete across carriers, or null. */
 export function getLastBackupFailure(): BackupFailure | null {
   const all = Object.values(getBackupFailures());
   if (all.length === 0) return null;
@@ -192,7 +249,7 @@ function writeBackupFailures(failures: Record<string, BackupFailure>): void {
 }
 
 export function clearBackupFailure(carrierId: string): void {
-  const failures = getBackupFailures();
+  const failures = readRecordedFailures();
   if (!(carrierId in failures)) return;
   delete failures[carrierId];
   writeBackupFailures(failures);
@@ -201,19 +258,36 @@ export function clearBackupFailure(carrierId: string): void {
 /** The id the run's own failure is kept under, beside the carriers' ids. */
 export const DEVICE_FAILURE_ID = 'device';
 
+/** The id a carrier's object failure is kept under, apart from its record failure. */
+export function objectFailureId(carrierId: string): string {
+  return `${carrierId}:objects`;
+}
+
 /** A run that could not write the record archive on this phone, whatever the cause. */
 export function recordDeviceFailure(): void {
+  const now = Date.now();
   writeBackupFailures({
-    ...getBackupFailures(),
-    [DEVICE_FAILURE_ID]: { kind: 'device', status: null, at: Date.now() },
+    ...readRecordedFailures(),
+    [DEVICE_FAILURE_ID]: { kind: 'device', status: null, at: now, since: now },
   });
 }
 
+/**
+ * Records a transfer failure for a carrier. A run of failures keeps the first
+ * attempt's date, so the record shows how long the carrier has been failing.
+ */
 export function recordBackupFailure(carrierId: string, error: unknown): void {
-  if (!isBackupTransferError(error) || !error.permanent) return;
+  if (!isBackupTransferError(error)) return;
+  const failures = readRecordedFailures();
+  const now = Date.now();
   writeBackupFailures({
-    ...getBackupFailures(),
-    [carrierId]: { kind: error.kind, status: error.status, at: Date.now() },
+    ...failures,
+    [carrierId]: {
+      kind: error.kind,
+      status: error.status,
+      at: now,
+      since: failures[carrierId]?.since ?? now,
+    },
   });
 }
 
@@ -241,7 +315,7 @@ export function getOwedCarriers(): string[] {
  * the athlete and goes when they sign in again, rather than on every trigger.
  */
 export function owedCarriersDue(): string[] {
-  const failures = getBackupFailures();
+  const failures = readRecordedFailures();
   return getOwedCarriers().filter((id) => failures[id]?.kind !== 'signin');
 }
 

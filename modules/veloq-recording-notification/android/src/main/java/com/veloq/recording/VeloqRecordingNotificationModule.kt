@@ -227,6 +227,7 @@ class VeloqRecordingNotificationModule : Module() {
       return
     }
     manager.notify(target.id, build(payload, target.channelId))
+    replacedOwnId(target)?.let { manager.cancel(it) }
   }
 
   /**

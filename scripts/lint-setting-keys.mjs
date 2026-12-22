@@ -77,6 +77,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__detection_enabled', 'Engine-only detection preference'],
   ['__export_home_lat', 'Engine-only export privacy preference'],
   ['__export_home_lng', 'Engine-only export privacy preference'],
+  ['__export_home_chosen', 'Engine-only export privacy preference'],
   ['__export_privacy_radius_m', 'Engine-only export privacy preference'],
   ['oldest_activity_date', 'Demo library boundary'],
   ['sync.last_success_at', 'Engine sync history'],
@@ -95,6 +96,10 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine backup state: the plain zip names this install uploaded, the only ones it may delete',
   ],
   ['__backup_owed_objects', 'Engine backup state: the ride packs each carrier is still owed'],
+  [
+    '__backup_retired_keys',
+    'Engine backup state: key ids a recovery key change retired, with their destinations',
+  ],
   ['__pack_restore_owed', 'Engine restore state: the ride packs a carrier still owes this restore'],
   ['__last_backup_by_destination', 'Engine backup history, per destination'],
   ['__backup_folder', 'Engine-only backup folder grant, bound to this device'],

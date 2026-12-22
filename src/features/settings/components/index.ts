@@ -45,3 +45,4 @@ export { SupportSection } from './SupportSection';
 export { SyncRangePanel } from './SyncRangePanel';
 export { BackgroundJobPage } from './BackgroundJobPage';
 export { JobErrorActivities } from './JobErrorActivities';
+export { JobRunDetail } from './JobRunDetail';

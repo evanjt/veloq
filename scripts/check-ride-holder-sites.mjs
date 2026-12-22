@@ -6,9 +6,12 @@
 // prefix or an `intervals_id` column, is a second judge. A new source that
 // meets such a rule is deleted or asked for by the wrong one. The owner modules
 // may hold any number. Every other Rust file under the engine's source tree,
-// and every migration, holds the count in CEILINGS below. A file over its
-// ceiling names its lines, and a file under its ceiling asks for the lower
-// number, so the table only moves down.
+// and every migration, holds its count under a `rideHolderSites:` key in
+// config/suite-ceilings.json. A file with no key may hold none. A file over its
+// ceiling names its lines, and a file under its ceiling is lowered by the
+// landing gate, so the table only moves down. A migration that needs one of
+// these sites gets a key with its reason in the commit, since a migration's text
+// is checksummed and stays.
 //
 // Counted: an SQL `LIKE` on a `local-`, `src-` or `demo-` key prefix; the key
 // prefix constants and the source-key helpers by name; and an SQL statement
@@ -18,57 +21,27 @@
 // code, both `tests/` directories and `*tests.rs` files and `#[cfg(test)]`
 // modules, is left out, and so are `//` and `--` comment lines.
 //
-// Usage: node scripts/check-ride-holder-sites.mjs [--root DIR] [--ceilings FILE.json]
-// `--ceilings` swaps the table for a test's own, the way `--root` points the lints at a
-// fixture tree. The table is read from the index in a checkout and from the disk otherwise.
+// Usage: node scripts/check-ride-holder-sites.mjs [--root DIR]
+// `--root` points the lint at a fixture tree, and the ceilings are read from that tree.
 
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
+import { holdCeilings, readCeilings } from './lib/suiteCeilings.mjs';
 
 const argOf = (name) => {
   const at = process.argv.indexOf(name);
   return at < 0 ? undefined : process.argv[at + 1];
 };
 const root = resolve(argOf('--root') ?? '.');
-const ceilingsFile = argOf('--ceilings');
+
+// The key a file's count is held under in config/suite-ceilings.json.
+const KEY = 'rideHolderSites:';
 
 const SCAN = 'modules/veloqrs/rust/veloqrs/src';
 
 // The owner modules: a ride's source is decided here and may be decided here in any number.
 const OWNERS = new Set([`${SCAN}/persistence/origin.rs`, `${SCAN}/persistence/ride_sources.rs`]);
-
-// Every other file's count, as it stands. A file that holds none is not listed, so its ceiling is
-// zero, and so is a new migration's. A migration that needs one of these sites names itself here
-// with its reason on the line above the entry, since a migration's text is checksummed and stays.
-const CEILINGS = {
-  'modules/veloqrs/rust/veloqrs/src/basemap/fetch.rs': 2,
-  'modules/veloqrs/rust/veloqrs/src/migrations/024_activity_intervals_id.sql': 1,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261209_010000_ride_sources.sql': 4,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261209_010200_library_sources.sql': 5,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261214_004919_phone_sources.sql': 1,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261214_010000_intervals_link_holders.sql': 2,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261214_110000_drop_intervals_id_columns.sql': 2,
-  'modules/veloqrs/rust/veloqrs/src/migrations/m20261216_054331_ride_parts.sql': 20,
-  'modules/veloqrs/rust/veloqrs/src/net/elevation_backfill.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/net/garmin/ingest.rs': 3,
-  'modules/veloqrs/rust/veloqrs/src/net/sync/process.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/objects/strength.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/activity/census.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/activity/pooled.rs': 2,
-  'modules/veloqrs/rust/veloqrs/src/persistence/activity/upstream_link.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/feed_match.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs': 3,
-  'modules/veloqrs/rust/veloqrs/src/persistence/health_session.rs': 2,
-  'modules/veloqrs/rust/veloqrs/src/persistence/originals.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/record_restore.rs': 3,
-  'modules/veloqrs/rust/veloqrs/src/persistence/record_restore/ledger.rs': 3,
-  'modules/veloqrs/rust/veloqrs/src/persistence/recorded_climbs.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/ride_parts.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/screens/history.rs': 1,
-  'modules/veloqrs/rust/veloqrs/src/persistence/streams.rs': 2,
-};
 
 const LIKE_PREFIX = /LIKE\s+'(?:local|src|demo)-[^']*%'/g;
 const NAMED_RULE =
@@ -168,7 +141,6 @@ function sitesIn(file, text) {
   return sites.sort((a, b) => a.line - b.line);
 }
 
-const ceilings = ceilingsFile ? JSON.parse(readFileSync(ceilingsFile, 'utf8')) : CEILINGS;
 const sources = treeSources(root, [SCAN]);
 refuseEmptyListing(sources, `source files under ${SCAN}`);
 
@@ -179,24 +151,21 @@ for (const [file, bytes] of sources) {
   if (sites.length > 0) counted.set(file, sites);
 }
 
-const failures = [];
-const files = new Set([...counted.keys(), ...Object.keys(ceilings)]);
-for (const file of [...files].sort()) {
-  if (OWNERS.has(file)) continue;
-  const sites = counted.get(file) ?? [];
-  const ceiling = ceilings[file] ?? 0;
-  if (sites.length > ceiling) {
-    failures.push(
-      `${file} holds ${sites.length} ride-source sites, over its ceiling of ${ceiling}:`
-    );
-    for (const site of sites) failures.push(`  ${file}:${site.line}  ${site.what}`);
-  } else if (sites.length < ceiling) {
-    failures.push(
-      `${file} holds ${sites.length}, under its ceiling of ${ceiling}. Lower the ceiling to ${sites.length}.`
-    );
+const counts = {};
+const detail = {};
+for (const file of counted.keys()) {
+  const sites = counted.get(file);
+  counts[KEY + file] = sites.length;
+  detail[KEY + file] = sites.map((site) => `${file}:${site.line}  ${site.what}`);
+}
+// A file whose key is in the ceilings but holds no site now is counted at zero, so it is lowered.
+for (const key of Object.keys(readCeilings(root) ?? {})) {
+  if (key.startsWith(KEY) && !(key in counts)) {
+    counts[key] = 0;
+    detail[key] = [];
   }
 }
-
+const failures = holdCeilings(root, counts, detail, { absent: 0 });
 if (failures.length > 0) {
   console.error('A ride is decided by its source in one owner, persistence/origin.rs and');
   console.error('persistence/ride_sources.rs. These sites decide it elsewhere, or a count moved');

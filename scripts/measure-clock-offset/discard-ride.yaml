@@ -1,0 +1,5 @@
+# Discard the ride the measurement left running.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../.maestro/helpers/discard-recording.yaml

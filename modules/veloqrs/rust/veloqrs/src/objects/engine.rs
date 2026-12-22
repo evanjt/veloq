@@ -206,12 +206,25 @@ pub fn make_backup_key(platform_key: Option<Vec<u8>>) -> Result<FfiBackupKey, Ve
     })
 }
 
-/// A new recovery key, as 26 base32 characters. It opens nothing until
-/// `rewrap_backup_key` wraps the data key under it.
+/// A new data key and key id with a recovery wrap under `recovery_key`, as
+/// typed or as shown, and a platform wrap when a platform key is given. A phone
+/// that restored with a recovery key keeps it through this, with a data key of
+/// its own.
 #[uniffi::export]
-pub fn make_recovery_key() -> Result<String, VeloqError> {
-    crate::persistence::seal::make_recovery_key(&mut crate::persistence::seal::OsRandom)
-        .map_err(seal_error)
+pub fn make_backup_key_for(
+    recovery_key: String,
+    platform_key: Option<Vec<u8>>,
+) -> Result<FfiSeal, VeloqError> {
+    use crate::persistence::seal::{KdfParams, OsRandom, PlatformKey, make_backup_key_with};
+    let mut rng = OsRandom;
+    let platform = platform_key
+        .map(|bytes| PlatformKey::from_slice(&bytes))
+        .transpose()
+        .map_err(seal_error)?;
+    let kdf = KdfParams::standard(&mut rng).map_err(seal_error)?;
+    let sealing = make_backup_key_with(kdf, &recovery_key, platform.as_ref(), &mut rng)
+        .map_err(seal_error)?;
+    Ok(FfiSeal::from(&sealing))
 }
 
 /// The same data key with a platform wrap under `platform_key`, replacing any
@@ -259,16 +272,6 @@ pub fn wellness_object_name(seal: FfiSeal) -> Result<String, VeloqError> {
     Ok(crate::persistence::seal::pack::wellness_name(
         &sealing.key_id,
     ))
-}
-
-/// The same data key under a new recovery key. Archives sealed before still
-/// open with the old one; the next archive carries the new wrap.
-#[uniffi::export]
-pub fn rewrap_backup_key(seal: FfiSeal, recovery_key: String) -> Result<FfiSeal, VeloqError> {
-    use crate::persistence::seal::{OsRandom, Sealing, rewrap_recovery_key};
-    let sealing = Sealing::try_from(seal)?;
-    let next = rewrap_recovery_key(&sealing, &recovery_key, &mut OsRandom).map_err(seal_error)?;
-    Ok(FfiSeal::from(&next))
 }
 
 fn fixed<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N], VeloqError> {
@@ -981,6 +984,8 @@ impl VeloqEngine {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = RunSlot::open(&RECORD_BACKUP_RUN, std::sync::Arc::clone(&cancel));
         let handle = backup_handle(&dest_path, Some((scope, cancel, seal)))?;
+        let install = crate::persistence::engine_install();
+        let started_at = crate::persistence::attempts::now_ms();
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 let outcome = handle
@@ -988,6 +993,13 @@ impl VeloqEngine {
                     .unwrap_or_else(|| Err("Backup thread died without a result".to_string()));
                 drop(run);
                 drop(slot);
+                record_archive_end(
+                    install,
+                    crate::persistence::job_runs::BackgroundJob::Backup,
+                    started_at,
+                    &outcome,
+                    |()| 1,
+                );
                 outcome
             })
             .await
@@ -1014,6 +1026,7 @@ impl VeloqEngine {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = RunSlot::open(&PACK_BACKUP_RUN, std::sync::Arc::clone(&cancel));
         let install = crate::persistence::engine_install();
+        let started_at = crate::persistence::attempts::now_ms();
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
@@ -1035,6 +1048,13 @@ impl VeloqEngine {
                 );
                 drop(run);
                 drop(slot);
+                record_archive_end(
+                    install,
+                    crate::persistence::job_runs::BackgroundJob::Backup,
+                    started_at,
+                    &outcome,
+                    |run| u32::try_from(run.staged.len()).unwrap_or(u32::MAX),
+                );
                 outcome
             })
             .await
@@ -1064,6 +1084,7 @@ impl VeloqEngine {
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let run = RunSlot::open(&WELLNESS_BACKUP_RUN, std::sync::Arc::clone(&cancel));
         let install = crate::persistence::engine_install();
+        let started_at = crate::persistence::attempts::now_ms();
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
@@ -1086,6 +1107,13 @@ impl VeloqEngine {
                 );
                 drop(run);
                 drop(slot);
+                record_archive_end(
+                    install,
+                    crate::persistence::job_runs::BackgroundJob::Backup,
+                    started_at,
+                    &outcome,
+                    |run| run.rows,
+                );
                 outcome
             })
             .await
@@ -1328,6 +1356,34 @@ impl VeloqEngine {
             .map_err(VeloqError::database)
     }
 
+    /// The ride keys the sealed manifest at `path` lists across its packs,
+    /// each once, opened under `seal`. Off the JS thread, since it reads the
+    /// file.
+    async fn read_manifest_rides(
+        &self,
+        path: String,
+        seal: FfiSeal,
+    ) -> Result<Vec<String>, VeloqError> {
+        let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+                crate::persistence::seal::pack_restore::read_manifest_rides(&bytes, &seal.dek)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(VeloqError::database)
+    }
+
+    /// Where each of `keys` stands in the library: gone from it, held back
+    /// because a part is owed a repair or its original is lost, or else held.
+    fn ride_holds(
+        &self,
+        keys: Vec<String>,
+    ) -> Result<crate::persistence::seal::pack_restore::RideHolds, VeloqError> {
+        with_reader_try(|conn| crate::persistence::seal::pack_restore::ride_holds(conn, &keys))
+    }
+
     /// Store the rides of the sealed pack at `path`, skipping those the
     /// library already holds. A pack that does not authenticate is refused
     /// whole and writes nothing. Off the JS thread, on a connection of its own.
@@ -1471,6 +1527,7 @@ impl VeloqEngine {
             std::sync::Arc::new(crate::persistence::export::BulkExportProgress::default());
         let run = RunSlot::open(&BULK_EXPORT_RUN, std::sync::Arc::clone(&progress));
         let install = crate::persistence::engine_install();
+        let started_at = crate::persistence::attempts::now_ms();
         let db_path = with_reader(|conn| conn.path().map(str::to_string))?
             .filter(|path| !path.is_empty())
             .ok_or(VeloqError::NotInitialized)?;
@@ -1485,12 +1542,20 @@ impl VeloqEngine {
                     .unwrap_or_else(|| Err("Export thread died without a result".to_string()));
                 drop(run);
                 drop(slot);
-                settle_bulk_export(
+                let outcome = settle_bulk_export(
                     install,
                     crate::persistence::engine_install(),
                     &dest_path,
                     outcome,
-                )
+                );
+                record_archive_end(
+                    install,
+                    crate::persistence::job_runs::BackgroundJob::GpxExport,
+                    started_at,
+                    &outcome,
+                    |result| result.rides,
+                );
+                outcome
             })
             .await
             .unwrap_or_else(|e| Err(format!("Export thread died without a result: {e}")))
@@ -1583,6 +1648,25 @@ enum ArchiveSecret {
     None,
     Typed(Vec<u8>),
     Platform(crate::persistence::seal::PlatformKey),
+}
+
+/// Record an archive job's run in the library it started against, through
+/// [`crate::persistence::export::record_archive_run`]. `written` counts what
+/// a finished run wrote.
+fn record_archive_end<T>(
+    install: u64,
+    job: crate::persistence::job_runs::BackgroundJob,
+    started_at: i64,
+    outcome: &Result<T, String>,
+    written: impl FnOnce(&T) -> u32,
+) {
+    let ended = match outcome {
+        Ok(value) => Ok(written(value)),
+        Err(text) => Err(text.as_str()),
+    };
+    let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+        crate::persistence::export::record_archive_run(&engine.db, job, started_at, ended);
+    });
 }
 
 /// What an export answers once its worker has ended. A library wiped while it

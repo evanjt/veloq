@@ -113,6 +113,9 @@ pub(crate) trait Uplink {
     /// Read the activity an upload created back off the target, for the
     /// ride's owner `athlete`.
     fn read_back(&self, athlete: Option<&str>, upstream_ref: &str) -> FfiCallOutcome;
+    /// Replace the file of the activity `upstream_ref` with the one at `path`,
+    /// in place: the activity keeps its id, name and notes.
+    fn replace_file(&self, upstream_ref: &str, path: &Path, filename: &str) -> FfiCallOutcome;
     /// Look on the target for the activity an earlier attempt at the ride
     /// may have created, which carries `external_id`. `Ok` with a reference is
     /// that activity, `Ok` with none says the target holds none, and anything
@@ -178,6 +181,16 @@ impl Uplink for Live {
         crate::runtime::block_on(crate::net::sync::read_back_activity(
             athlete.map(str::to_string),
             upstream_ref.to_string(),
+        ))
+    }
+
+    fn replace_file(&self, upstream_ref: &str, path: &Path, filename: &str) -> FfiCallOutcome {
+        // A lift's sets are its file's own, so no interval edited on the server is kept over them.
+        crate::runtime::block_on(crate::net::sync::replace_activity_file_in_place(
+            upstream_ref.to_string(),
+            path.to_string_lossy().into_owned(),
+            filename.to_string(),
+            false,
         ))
     }
 
@@ -398,11 +411,16 @@ pub(crate) fn set_files_root(root: &str) {
 /// container an update has moved, so it resolves by its file name under the
 /// live `recordings/`. Any other absolute path is taken as it is.
 pub(crate) fn recording_file(stored: &str) -> Option<PathBuf> {
+    recording_file_under(DOCUMENTS_DIR.lock_recover().clone(), stored)
+}
+
+/// Where a file a row names sits under the documents directory `root`, as
+/// [`recording_file`] resolves it against the live one.
+pub(crate) fn recording_file_under(root: Option<PathBuf>, stored: &str) -> Option<PathBuf> {
     let stored = crate::net::transport::strip_file_scheme(stored);
     if stored.is_empty() {
         return None;
     }
-    let root = DOCUMENTS_DIR.lock_recover().clone();
     let path = Path::new(stored);
     if path.is_relative() {
         return root.map(|root| root.join(path));
@@ -520,7 +538,7 @@ pub(crate) fn classify(answer: &FfiCallOutcome) -> Verdict {
 /// the server applied it, and a call that ended without reporting says
 /// nothing. Only a success or a refusal the server or the engine gave before
 /// acting settles it.
-fn may_have_landed(answer: &FfiCallOutcome) -> bool {
+pub(crate) fn may_have_landed(answer: &FfiCallOutcome) -> bool {
     match (answer.kind, answer.status) {
         (FfiCallKind::Ok | FfiCallKind::OtherAthlete, _) => false,
         (_, Some(status)) => status >= 500 || status == 408,
@@ -1060,23 +1078,86 @@ fn after_landing(install: u64, ride: &FfiRecordingEntry, upstream_ref: &str, upl
 /// a row a refused write left pending cannot be sent twice in a row.
 pub(crate) fn drain(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) {
     let install = crate::persistence::engine_install();
+    let started_at = now_ms();
     let mut attempted = HashSet::new();
-    loop {
-        let Some(next) = under(install, |e| e.next_pending_recording(now_ms()))
-            .and_then(Result::ok)
-            .flatten()
-        else {
-            return;
-        };
+    let mut outcomes = Vec::new();
+    while let Some(next) = under(install, |e| e.next_pending_recording(now_ms()))
+        .and_then(Result::ok)
+        .flatten()
+    {
         if !attempted.insert(next.id.clone()) {
-            return;
+            break;
         }
         let result = upload_ride_under(install, &next.id, false, uplink, now_ms);
         notify(Announcement::RecordingsChanged);
+        outcomes.push(result.outcome);
         if !result.outcome.drain_continues() {
-            return;
+            break;
         }
     }
+    if !outcomes.is_empty() {
+        let _ = under(install, |e| record_drain_run(&e.db, started_at, &outcomes));
+    }
+}
+
+/// Record a drain that sent the recordings `outcomes` lists, in order: those
+/// that landed, those parked for good, what stopped it, and the recordings
+/// still pending after it.
+pub(crate) fn record_drain_run(
+    conn: &rusqlite::Connection,
+    started_at: i64,
+    outcomes: &[FfiUploadOutcome],
+) {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let count = |wanted: &[FfiUploadOutcome]| {
+        u32::try_from(outcomes.iter().filter(|o| wanted.contains(o)).count()).unwrap_or(u32::MAX)
+    };
+    let uploaded = count(&[FfiUploadOutcome::Uploaded]);
+    let parked = count(&[FfiUploadOutcome::Rejected, FfiUploadOutcome::Missing]);
+    let stopped_by = outcomes.last().copied().filter(|o| !o.drain_continues());
+    let ended_because = match stopped_by {
+        None => {
+            if parked > 0 {
+                FfiRunEnd::OutOfReach
+            } else {
+                FfiRunEnd::Finished
+            }
+        }
+        Some(FfiUploadOutcome::PermissionBlocked | FfiUploadOutcome::AuthExpired) => {
+            FfiRunEnd::error(Reason::SignInExpired)
+        }
+        Some(FfiUploadOutcome::Retriable) => FfiRunEnd::ServerWait,
+        Some(FfiUploadOutcome::Network) => FfiRunEnd::Offline,
+        Some(FfiUploadOutcome::OtherAthlete) => FfiRunEnd::OutOfReach,
+        Some(_) => FfiRunEnd::Stopped,
+    };
+    let outcome = match (stopped_by, parked) {
+        (None, 0) => RunOutcome::Complete,
+        (None, _) => RunOutcome::Partial,
+        (Some(FfiUploadOutcome::Retriable | FfiUploadOutcome::Network), _) => RunOutcome::Deferred,
+        (Some(FfiUploadOutcome::NotStarted), _) => RunOutcome::Stopped,
+        (Some(_), _) => RunOutcome::Failed,
+    };
+    let left = crate::persistence::recordings::pooled::pending_count(conn).ok();
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::RecordingUpload,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome,
+            handled: u32::try_from(outcomes.len()).unwrap_or(u32::MAX),
+            added: uploaded,
+            changed: 0,
+            retired: 0,
+            failed: parked + u32::from(outcome == RunOutcome::Failed),
+            ended_because: Some(ended_because),
+            left,
+        },
+        Some(started_at),
+    );
 }
 
 /// What the server's read-back of a landed upload says about it.
@@ -1123,6 +1204,7 @@ pub(crate) fn sweep(uplink: &dyn Uplink, now_ms: &dyn Fn() -> i64) -> bool {
     if let Some(athlete) = uplink.signed_in() {
         changed |= offer_garmin_originals(install, &athlete, &mut owed);
         changed |= send_owed_efforts(install, &athlete, uplink, &mut owed);
+        send_owed_replacements(install, uplink, &mut owed);
         changed |= confirm_landed(install, &athlete, uplink, now_ms, &mut owed);
     }
     if changed {
@@ -1166,6 +1248,72 @@ pub(crate) fn offer_garmin_originals(install: u64, athlete: &str, owed: &mut boo
         }
     }
     queued
+}
+
+/// Send intervals.icu the file of every lift recorded on the phone that a
+/// correction changed after its upload landed, in place of the file it holds,
+/// and settle each one that lands. The file is written beside the recordings
+/// for the request and removed after it. One that is not sent sets `owed`.
+fn send_owed_replacements(install: u64, uplink: &dyn Uplink, owed: &mut bool) {
+    if !uplink.writes().replace_file {
+        return;
+    }
+    let replacements = match under(install, |e| e.owed_strength_file_replacements()) {
+        Some(Ok(replacements)) => replacements,
+        Some(Err(err)) => {
+            *owed = true;
+            log::warn!("veloqrs: [upload] could not read the owed file replacements: {err}");
+            return;
+        }
+        None => return,
+    };
+    if replacements.is_empty() {
+        return;
+    }
+    let Some(dir) = recording_file(RECORDINGS_DIR) else {
+        *owed = true;
+        return;
+    };
+    for replacement in replacements {
+        let path = dir.join(format!("replace-{}.fit", replacement.session_id));
+        let staged =
+            std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &replacement.fit));
+        if let Err(err) = staged {
+            *owed = true;
+            log::warn!(
+                "veloqrs: [upload] could not stage the new file of {}: {err}",
+                replacement.intervals_id
+            );
+            continue;
+        }
+        let filename = format!("{}.fit", replacement.intervals_id);
+        let answer = uplink.replace_file(&replacement.intervals_id, &path, &filename);
+        if let Err(err) = std::fs::remove_file(&path)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "veloqrs: [upload] could not delete {}: {err}",
+                path.display()
+            );
+        }
+        if answer.kind != FfiCallKind::Ok {
+            *owed = true;
+            log::warn!(
+                "veloqrs: [upload] could not replace the file of {}, the next sweep retries it",
+                replacement.intervals_id
+            );
+            continue;
+        }
+        if !matches!(
+            under(install, |e| e.settle_strength_file_replacement(
+                &replacement.session_id,
+                replacement.revision
+            )),
+            Some(Ok(_))
+        ) {
+            *owed = true;
+        }
+    }
 }
 
 /// Every recording as its upload sends it: the athlete each names is the

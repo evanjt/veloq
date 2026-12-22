@@ -42,7 +42,7 @@ import {
   transportFailure,
 } from './errors';
 import { backupFileName, backupMimeType, backupNameTimestamp } from './backupName';
-import { backupsToPrune } from './retention';
+import { prunable, type KeyIdOf } from './retention';
 import type { BackupBackend, BackupEntry, BackupObject } from './types';
 
 export { getGoogleDriveAccount, isGoogleDriveSupported, loadGoogleDriveAccount };
@@ -401,9 +401,9 @@ export const googleDriveBackend: BackupBackend = {
    * Delete the zips the retention rule drops. The listing is read after the
    * write, so a zip that did not land deletes nothing.
    */
-  async prune(writtenId: string): Promise<void> {
+  async prune(writtenId: string, keyIdOf?: KeyIdOf): Promise<void> {
     const operation = 'Delete old backups';
-    const doomed = backupsToPrune(await googleDriveBackend.listBackups(), writtenId);
+    const doomed = await prunable(await googleDriveBackend.listBackups(), writtenId, keyIdOf);
     if (doomed.length === 0) return;
     const token = await accessToken(operation);
     for (const name of doomed) {
@@ -450,6 +450,20 @@ export const googleDriveBackend: BackupBackend = {
     const token = await accessToken(operation);
     const failure = await sendContent(operation, token, existing.id, localPath, OBJECT_MIME_TYPE);
     if (failure) throw failure;
+  },
+
+  async deleteObject(name: string): Promise<void> {
+    const operation = 'Delete backup object';
+    const token = await accessToken(operation);
+    for (const file of await listAppData(operation, name)) {
+      if (file.name !== name) continue;
+      const res = await request(operation, `${DRIVE}/files/${encodeURIComponent(file.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok && res.status !== 404) throw driveFailure(operation, res.status, res.body);
+    }
+    fileIds.delete(name);
   },
 
   /**

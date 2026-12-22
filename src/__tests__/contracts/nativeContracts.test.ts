@@ -58,6 +58,7 @@ import { PANIC_LOG_NAME, ROUTE_DB_FILES } from '@/shared/storage/routeDbLocation
 import { QUARANTINE_INFIX } from '@/features/settings/lib/backup/databaseSidecars';
 import { RECORD_TEMP_PREFIX } from '@/shared/storage/platformRecord';
 import { ACTIVITY_LINK_ATHLETE_PARAM } from '@/shared/app/entryRoutes';
+import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { EXPERIMENTAL_KEY, experimentalFromStored } from '@/features/settings/stores/DebugStore';
 import { DETAIL_STREAM_TYPES, streamTypesKey } from '@/features/activity/lib/engineStreams';
@@ -317,6 +318,8 @@ const PUSH = 'push/ios/VeloqPushExtension';
 const PUSH_RS = 'modules/veloqrs/rust/veloqrs/src/push';
 const TILE_IOS = 'modules/veloqrs/ios';
 const TILE_ANDROID = 'modules/veloqrs/android/src/main/java/com/veloq';
+const WATCH_ANDROID = 'modules/veloq-watch/android/src/main';
+const WATCH_KOTLIN = `${WATCH_ANDROID}/java/com/veloq/watch`;
 const APP_GROUP = KEYCHAIN_ACCESS_GROUP;
 
 /** A string literal in a TypeScript or JavaScript source, in either quote the formatter may write. */
@@ -513,6 +516,14 @@ const CONTRACTS: Contract[] = [
     a: { file: `${RUST}/persistence/settings.rs`, has: rust },
     b: { file, has: ts },
   })),
+  {
+    agree: 'the Apple Health module defines readWorkouts, which the bridge calls',
+    a: {
+      file: 'modules/veloq-health/ios/VeloqHealthModule.swift',
+      has: 'AsyncFunction("readWorkouts")',
+    },
+    b: { file: 'src/features/health/lib/appleHealthNative.ts', has: 'native.readWorkouts(' },
+  },
   {
     agree: 'the wipe and the open use the panic log name the engine appends to',
     a: { file: `${RUST}/persistence/persistent_engine_ffi.rs`, has: `.join("${PANIC_LOG_NAME}")` },
@@ -942,6 +953,91 @@ const CONTRACTS: Contract[] = [
       has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE',
     },
   },
+  {
+    agree: 'the watch module declares the Garmin Connect package it checks is installed',
+    a: {
+      file: `${WATCH_ANDROID}/AndroidManifest.xml`,
+      has: '<package android:name="com.garmin.android.apps.connectmobile" />',
+    },
+    b: { file: `${WATCH_KOTLIN}/WatchLink.kt`, has: '"com.garmin.android.apps.connectmobile"' },
+  },
+  {
+    agree: "R8 keeps every class of the Garmin library the watch module's link uses",
+    a: {
+      file: 'modules/veloq-watch/android/proguard-rules.pro',
+      has: '-keep class com.garmin.android.connectiq.** { *; }',
+    },
+    b: { file: `${WATCH_KOTLIN}/WatchLink.kt`, has: 'import com.garmin.android.connectiq.' },
+  },
+  {
+    agree: "the watch module hands its keep rule to the app's release build",
+    a: {
+      file: 'modules/veloq-watch/android/build.gradle',
+      has: "consumerProguardFiles 'proguard-rules.pro'",
+    },
+    b: { file: 'modules/veloq-watch/android/proguard-rules.pro', has: '-keep class' },
+  },
+  {
+    agree: 'the watch link service is declared with the foreground type it starts with',
+    a: {
+      file: `${WATCH_ANDROID}/AndroidManifest.xml`,
+      has: /android:name="\.WatchLinkService"[\s\S]*?android:foregroundServiceType="connectedDevice"/,
+    },
+    b: {
+      file: `${WATCH_KOTLIN}/WatchLinkService.kt`,
+      has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE',
+    },
+  },
+  {
+    agree: 'the app holds the permission the watch link service type needs to start',
+    a: {
+      file: `${WATCH_ANDROID}/AndroidManifest.xml`,
+      has: 'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+    },
+    b: {
+      file: `${WATCH_KOTLIN}/WatchLinkService.kt`,
+      has: 'ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE',
+    },
+  },
+  {
+    agree: "the watch link service posts on the channel a workout's notification is posted over",
+    a: {
+      file: `${WATCH_KOTLIN}/WatchLinkService.kt`,
+      has: 'const val RECORDING_CHANNEL_SUFFIX = "veloq-indoor-recording"',
+    },
+    b: {
+      file: 'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/IndoorRecordingService.kt',
+      has: 'const val INDOOR_CHANNEL_SUFFIX = "veloq-indoor-recording"',
+    },
+  },
+  {
+    agree: 'the watch module is registered under the name the bridge asks for',
+    a: {
+      file: 'modules/veloq-watch/expo-module.config.json',
+      has: '"com.veloq.watch.VeloqWatchModule"',
+    },
+    b: { file: `${WATCH_KOTLIN}/VeloqWatchModule.kt`, has: 'Name("VeloqWatch")' },
+  },
+  {
+    agree: 'the bridge asks for the watch module by the name it is registered under',
+    a: { file: `${WATCH_KOTLIN}/VeloqWatchModule.kt`, has: 'Name("VeloqWatch")' },
+    b: {
+      file: 'src/shared/native/modules.ts',
+      has: "requireOptionalNativeModule<VeloqWatchModule>('VeloqWatch')",
+    },
+  },
+  ...[
+    ['Function("state")', 'module.state()'],
+    ['Function("start")', 'module.start(appId, '],
+    ['Function("stop")', 'module.stop()'],
+    ['AsyncFunction("send")', 'module.send(message)'],
+    ['"onMessage"', "addListener('onMessage', "],
+    ['"onState"', "addListener('onState', "],
+  ].map(([native, bridge]) => ({
+    agree: `the watch module defines ${native}, which the bridge reaches as ${bridge}`,
+    a: { file: `${WATCH_KOTLIN}/VeloqWatchModule.kt`, has: native },
+    b: { file: 'src/shared/native/garminWatch.ts', has: bridge },
+  })),
   {
     agree: 'the import bridge declares the JNI symbol Rust exports for the job read',
     a: {
@@ -2704,7 +2800,7 @@ describe('the connect page schema follows the engine', () => {
       .sort();
     // A value past 2^53 would lose digits as a JSON number. These records hold
     // an instant in epoch milliseconds or seconds, which stays exact until the year 287396,
-    // a stored geometry version number, or a history row id, which counts
+    // a length in seconds, a stored geometry version number, or a history row id, which counts
     // up from one.
     // A record added to a method that carries a count or an id of this width
     // is a decision to make here, not a surprise on a page.
@@ -2715,8 +2811,8 @@ describe('the connect page schema follows the engine', () => {
       'FfiGarminPull',
       'FfiJobRow',
       'FfiJobRun',
-      'FfiJobRunEntry',
       'FfiLibraryCheck',
+      'FfiLiftPartner',
       'FfiLinkActivityPreview',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',
@@ -2847,4 +2943,13 @@ it('gives every Record table a line in the Delete library confirm, or a stated r
 it('reads each native source file from disk once', () => {
   const repeated = [...diskReads].filter(([, n]) => n > 1).map(([file, n]) => `${file} x${n}`);
   expect(repeated).toEqual([]);
+});
+
+describe('the phone links to the watch field its manifest declares', () => {
+  it('passes Garmin the id the data field is built with', () => {
+    const manifest = read('watch/garmin/manifest.xml');
+    const id = /<iq:application\b[^>]*\bid="([0-9a-f]{32})"/.exec(manifest)?.[1];
+    expect(id).toBeDefined();
+    expect(LIFT_FIELD_APP_ID.replace(/-/g, '')).toBe(id);
+  });
 });

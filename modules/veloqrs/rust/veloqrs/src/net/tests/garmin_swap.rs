@@ -35,6 +35,17 @@ fn http(status: u16) -> FfiCallOutcome {
     }
 }
 
+fn network() -> FfiCallOutcome {
+    FfiCallOutcome {
+        kind: FfiCallKind::Network,
+        id: None,
+        status: None,
+        detail: None,
+        retry_at_ms: None,
+        message: "connection reset".into(),
+    }
+}
+
 fn ok(id: Option<&str>) -> FfiCallOutcome {
     FfiCallOutcome {
         kind: FfiCallKind::Ok,
@@ -66,6 +77,9 @@ struct Fake {
     file_refused: bool,
     /// The file read fails with this instead of a refusal.
     file_failure: Option<FfiCallOutcome>,
+    /// The file read fails with this once a replace has sent, as on a
+    /// connection that drops after the write.
+    read_back_failure: Option<FfiCallOutcome>,
     /// The activity's JSON cannot be read, as on a flaky connection.
     json_refused: bool,
     kept_originals: RefCell<Vec<(i64, Vec<u8>)>>,
@@ -94,6 +108,7 @@ impl Fake {
             json_reads: RefCell::new(0),
             file_refused: false,
             file_failure: None,
+            read_back_failure: None,
             json_refused: false,
             kept_originals: RefCell::new(Vec::new()),
             keep_answer: Ok(()),
@@ -149,6 +164,11 @@ impl SwapLink for Fake {
     fn activity_file(&self, _id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
         *self.file_reads.borrow_mut() += 1;
         if let Some(failure) = &self.file_failure {
+            return Err(failure.clone());
+        }
+        if let Some(failure) = &self.read_back_failure
+            && !self.sent.borrow().is_empty()
+        {
             return Err(failure.clone());
         }
         if self.file_refused {
@@ -221,6 +241,44 @@ fn a_swap_keeps_the_earlier_file_before_sending_and_reads_the_result_back() {
     assert_eq!(*link.kept_when_sent.borrow(), vec![true]);
     assert_eq!(std::fs::read(link.kept_path("i500")).unwrap(), thin());
     assert_eq!(*link.held.borrow(), full());
+}
+
+#[test]
+fn a_swap_whose_write_may_have_landed_keeps_the_earlier_file_when_the_read_back_fails() {
+    let mut link = Fake::new(full(), thin());
+    *link.answer.borrow_mut() = network();
+    link.lands_unannounced = true;
+    link.read_back_failure = Some(network());
+
+    let result = replace(&link, "i500");
+
+    assert_eq!(result.outcome, FfiSwapOutcome::Failed, "{result:?}");
+    assert_eq!(*link.held.borrow(), full());
+    assert_eq!(std::fs::read(link.kept_path("i500")).unwrap(), thin());
+    assert_eq!(state(&link, "i500"), FfiSwapState::Undoable);
+}
+
+#[test]
+fn a_swap_known_not_to_have_written_removes_the_earlier_file() {
+    // The server refused before acting: a rate limit is answered before the
+    // write, so nothing can have replaced the earlier file.
+    let mut refused = Fake::new(full(), thin());
+    *refused.answer.borrow_mut() = http(429);
+    refused.read_back_failure = Some(network());
+
+    assert_eq!(replace(&refused, "i500").outcome, FfiSwapOutcome::Failed);
+    assert!(!refused.kept_path("i500").exists());
+    assert_ne!(state(&refused, "i500"), FfiSwapState::Undoable);
+
+    // The read-back shows the earlier file still held.
+    let mut unchanged = Fake::new(full(), thin());
+    *unchanged.answer.borrow_mut() = network();
+    unchanged.drops = true;
+
+    assert_eq!(replace(&unchanged, "i500").outcome, FfiSwapOutcome::Failed);
+    assert_eq!(*unchanged.held.borrow(), thin());
+    assert!(!unchanged.kept_path("i500").exists());
+    assert_ne!(state(&unchanged, "i500"), FfiSwapState::Undoable);
 }
 
 #[test]

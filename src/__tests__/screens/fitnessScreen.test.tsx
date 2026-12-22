@@ -10,7 +10,7 @@ import { formChartSeries, formZoneBands } from '@/features/fitness/lib/fitness';
 import type { WellnessData } from '@/types';
 import { ScrollView } from 'react-native';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
-import { FTPTrendChart } from '@/features/stats';
+import { ActivityHeatmap, FTPTrendChart } from '@/features/stats';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { formatLocalDate } from '@/shared/time/localDay';
 
@@ -960,6 +960,28 @@ describe('fitnessDayGrid', () => {
       expect(grid).toBeGreaterThanOrEqual(0);
       expect(sport).toBeGreaterThan(grid);
     }
+    client.clear();
+  });
+
+  it('pins the day grid on the Calendar page, and a day selected on it reaches the calendar card', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+    await fireEvent.press(await screen.findByTestId('tab-calendar'));
+    const calendar = within(screen.getByTestId('tab-page-calendar'));
+    const cardDay = () => calendar.UNSAFE_getByType(ActivityHeatmap).props.selectedDate;
+
+    expect(pinnedOn('calendar').ids).toContain('fitness-range-grid');
+    expect(cardDay()).toBeNull();
+
+    await fireEvent(calendar.getByTestId('fitness-range-days'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
+
+    expect(cardDay()).toBe(formatLocalDate(new Date()));
     client.clear();
   });
 

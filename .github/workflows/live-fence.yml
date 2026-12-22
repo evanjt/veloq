@@ -1,0 +1,29 @@
+name: Live Fence
+
+# The sandbox header that keeps the docs and pages from reading the connect page's link keys is
+# set by a Cloudflare rule outside this repository. This reads the live site every day and fails
+# when the rule is missing from a fenced page or present on the connect page.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the check only
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            scripts/check-live-fence.mjs
+            scripts/lib/sandboxFence.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Read the header on each path
+        run: node scripts/check-live-fence.mjs

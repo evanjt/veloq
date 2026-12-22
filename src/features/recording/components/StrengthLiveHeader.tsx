@@ -10,10 +10,22 @@ import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { Icon } from '@/shared/ui/Icon';
 import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
+import { PressTarget } from '@/shared/ui/PressTarget';
 import { Stack } from '@/shared/ui/Stack';
-import { colors, darkColors, iconSize, layout, recording, spacing, typography } from '@/theme';
+import {
+  colors,
+  darkColors,
+  iconSize,
+  layout,
+  recording,
+  spacing,
+  typography,
+  verdictColor,
+} from '@/theme';
+import type { IconName } from '@/shared/ui/Icon';
 
 import { useClock } from '../hooks/useTimer';
+import type { WatchMark } from '../lib/strengthWatch';
 import { useStatusPulseAnimation } from '../hooks/useStatusPulseAnimation';
 import { useRecordingStore } from '../stores/RecordingStore';
 
@@ -24,6 +36,51 @@ interface TitleProps {
   startedAt: number;
   setsDone: number;
   setCount: number;
+  /** The watch following the lift, absent with none. */
+  watch?: WatchMark | null | undefined;
+  /** Asks for what keeps the watch linked with the phone locked, when that is missing. */
+  onWatchPress?: (() => void) | undefined;
+}
+
+// Told apart by shape as well as colour.
+const WATCH_GLYPH: Record<WatchMark, IconName> = {
+  connected: 'watch-variant',
+  waiting: 'watch-import-variant',
+  notAnswering: 'watch-vibrate-off',
+};
+
+const WATCH_LABEL = {
+  connected: 'strength.watch.connected',
+  waiting: 'strength.watch.waiting',
+  notAnswering: 'strength.watch.notAnswering',
+} as const satisfies Record<WatchMark, string>;
+
+function WatchBadge({ mark, onPress }: { mark: WatchMark; onPress?: (() => void) | undefined }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const tone = mark === 'connected' ? 'positive' : mark === 'notAnswering' ? 'caution' : 'neutral';
+  const label = t(WATCH_LABEL[mark]);
+  const glyph = (
+    <Icon
+      testID={`strength-header-watch-${mark}`}
+      name={WATCH_GLYPH[mark]}
+      size={iconSize.sm}
+      color={verdictColor(tone, isDark)}
+      accessibilityLabel={onPress ? undefined : label}
+    />
+  );
+  if (!onPress) return glyph;
+  return (
+    <PressTarget
+      testID="strength-header-watch"
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${t('strength.watch.lockedTitle')}`}
+      onPress={onPress}
+      hitSlop={spacing.md}
+    >
+      {glyph}
+    </PressTarget>
+  );
 }
 
 /**
@@ -31,7 +88,13 @@ interface TitleProps {
  * strap's heart rate while one sends. It subscribes to the one-second clock itself, so only this
  * title re-renders each second.
  */
-export function StrengthHeaderTitle({ startedAt, setsDone, setCount }: TitleProps) {
+export function StrengthHeaderTitle({
+  startedAt,
+  setsDone,
+  setCount,
+  watch,
+  onWatchPress,
+}: TitleProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
@@ -57,6 +120,7 @@ export function StrengthHeaderTitle({ startedAt, setsDone, setCount }: TitleProp
         >
           {elapsed}
         </Text>
+        {watch ? <WatchBadge mark={watch} onPress={onWatchPress} /> : null}
       </Stack>
       <Text
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
@@ -82,6 +146,8 @@ interface ActionsProps {
   onChangeWorkout: () => void;
   onDiscard: () => void;
   onFinish: () => void;
+  /** Undoes the last press from the watch, absent when there is none to undo. */
+  onUndoWatch?: (() => void) | undefined;
 }
 
 /**
@@ -98,6 +164,7 @@ export function StrengthHeaderActions({
   onChangeWorkout,
   onDiscard,
   onFinish,
+  onUndoWatch,
 }: ActionsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -136,6 +203,17 @@ export function StrengthHeaderActions({
   const labelled = width / fontScale >= DISCARD_LABEL_MIN_WIDTH;
   return (
     <Stack row style={styles.actions}>
+      {onUndoWatch ? (
+        <IconButton
+          testID="strength-undo-watch"
+          compact
+          variant="ghost"
+          accessibilityLabel={t('strength.watch.undo')}
+          onPress={onUndoWatch}
+        >
+          <Icon name="undo" size={iconSize.md} color={palette.textSecondary} />
+        </IconButton>
+      ) : null}
       <MenuPopup
         title={t('strength.recorder.workoutMenu')}
         entries={entries}

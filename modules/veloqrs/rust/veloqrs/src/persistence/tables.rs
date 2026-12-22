@@ -665,6 +665,21 @@ static TABLES: &[Table] = &[
          link until the relay is told to remove it; a backup never carries them",
     ).feeds_none(),
     t(
+        "strength_watch_link",
+        Device,
+        "where the watch following the live strength session stands: the last \
+         event applied, the phone's moves and the plan last sent; a backup never \
+         carries it",
+    ).feeds_none(),
+    t(
+        "lift_pairs",
+        Device,
+        "each phone lift paired with a recording of it from elsewhere: the sets that \
+         recording had before the phone's replaced them, and when the athlete parted the \
+         pair by hand, after which the ride door pairs it with nothing again; a backup never \
+         carries them",
+    ).feeds_none(),
+    t(
         "remote_spent",
         Device,
         "the pairing secrets this phone has spent, each until its invitation \

@@ -226,6 +226,45 @@ setInterval(() => {}, 1000);
       expect(Number(line?.split(' ')[1])).toBeGreaterThanOrEqual(REGENERATE_MEASURED_WORST_SECONDS);
     });
   });
+
+  /**
+   * Scenario: two builds each add a migration and each rewrite the fresh-install schema golden from
+   * its own base, so the one landing second replays a golden stamped one migration short.
+   * Expected behaviour: a landing whose paths include a migration file plans the regeneration step,
+   * which rewrites the golden over the batch; a landing of an unrelated app file plans none.
+   */
+  describe('land gate regenerates the fresh schema golden when a migration is added', () => {
+    function steps(paths: string): string {
+      const { root } = fixture();
+      const result = spawnSync('sh', ['scripts/land-gate.sh', '--list-steps'], {
+        cwd: root,
+        env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+      expect(result.status).toBe(0);
+      return result.stdout;
+    }
+
+    it('plans the regeneration for a new migration file', () => {
+      expect(
+        steps('modules/veloqrs/rust/veloqrs/src/migrations/m20261230_010203_add_notes.sql')
+      ).toContain('regenerate-link-files');
+    });
+
+    it('plans none for an unrelated file', () => {
+      expect(steps('site/readme.txt')).toBe('');
+    });
+
+    it('lists the golden among the generated files and marks it regenerated', () => {
+      const listed = readFileSync(join(ROOT, 'scripts/lib/generated-files.txt'), 'utf8');
+      const golden = 'modules/veloqrs/rust/veloqrs/tests/fixtures/schema/fresh.txt';
+      expect(listed.split('\n')).toContain(golden);
+      expect(readFileSync(join(ROOT, '.gitattributes'), 'utf8')).toContain(
+        `${golden} merge=regenerated`
+      );
+    });
+  });
 });
 
 describe('landGateInstall', () => {
@@ -403,10 +442,15 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
  */
 
 describe('landing gate lanes', () => {
-  function lanes(root: string, paths: string, args: string[] = []): string[] {
+  function lanes(
+    root: string,
+    paths: string,
+    args: string[] = [],
+    extraEnv: Record<string, string> = {}
+  ): string[] {
     return spawnSync('sh', ['scripts/land-gate.sh', ...args, '--list-lanes'], {
       cwd: root,
-      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths },
+      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: paths, ...extraEnv },
       encoding: 'utf8',
       timeout: 60_000,
     }).stdout.split('\n');
@@ -471,6 +515,49 @@ describe('landing gate lanes', () => {
     const canary = lanes(root, 'src/i18n/locales/fr.json', ['--canary']);
     expect(canary).toContain('jest-UTC');
     expect(canary).not.toContain('locale-suites');
+  });
+
+  describe('with VELOQ_GATE_LANES=fast', () => {
+    const fast = { VELOQ_GATE_LANES: 'fast' };
+    const rustPath = 'modules/veloqrs/rust/veloqrs/src/lib.rs';
+
+    it('plans types, guards, the cargo build and the migration lane for a Rust landing, and no Jest lane', () => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      const planned = lanes(root, `src/a.ts\n${rustPath}`, [], fast).filter(Boolean);
+      expect(planned).toEqual(['types', 'guards', 'rust-check', 'rust-migration-tests']);
+    });
+
+    it('plans types and guards only for an app-only landing', () => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      expect(lanes(root, 'src/a.ts', [], fast).filter(Boolean)).toEqual(['types', 'guards']);
+    });
+
+    it('plans no locale suites lane for a locale-only landing', () => {
+      const { root } = fixture();
+      expect(lanes(root, 'src/i18n/locales/fr.json', [], fast).filter(Boolean)).toEqual([
+        'types',
+        'guards',
+      ]);
+    });
+
+    it('leaves the canary unchanged', () => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      const canary = lanes(root, rustPath, ['--canary'], fast);
+      expect(canary).toContain('jest-UTC');
+      expect(canary).toContain('rust-tests');
+      expect(canary).not.toContain('rust-migration-tests');
+    });
+
+    it('leaves the gate unchanged for any other value', () => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      const planned = lanes(root, `src/a.ts\n${rustPath}`, [], { VELOQ_GATE_LANES: 'all' });
+      expect(planned).toContain('jest-UTC');
+      expect(planned).toContain('rust-core-tests');
+    });
   });
 });
 
@@ -599,6 +686,64 @@ process.exit(indexedSources(process.cwd(), ['src']).has('src/added.ts') ? 0 : 1)
     });
     expect(tracked.stdout).toBe('');
     expect(run(root, []).stdout).toContain('--- gate: guards failed');
+  });
+
+  /**
+   * Scenario: a batch gate judges a landing that stales a link file. The regeneration rewrites that
+   * file in the tree, and a batch gate has staged nothing, so a guard that reads the index before
+   * the commit sees the stale copy.
+   * Expected behaviour: the guards judge the regenerated file, and the index is left as it was.
+   */
+  it('shows the guards the regenerated link files in a batch gate', () => {
+    const { root } = fixture();
+    const reader = 'scripts/lib/indexedSources.mjs';
+    cpSync(join(ROOT, reader), join(root, reader));
+    for (const path of readFileSync(join(ROOT, 'scripts/lib/generated-files.txt'), 'utf8')
+      .split('\n')
+      .filter(Boolean)) {
+      write(root, path, 'stale\n');
+    }
+    runGit(['add', 'web'], root);
+    runGit(['commit', '-q', '-m', 'Change the method table'], root);
+    write(
+      root,
+      'scripts/regenerate-link-files.mjs',
+      [
+        "import { writeFileSync } from 'node:fs';",
+        "writeFileSync('web/connect/schema.d.ts', 'fresh\\n');",
+        '',
+      ].join('\n')
+    );
+    write(
+      root,
+      'scripts/run-guards.mjs',
+      `import { trackedText } from './lib/indexedSources.mjs';
+process.exit(trackedText(process.cwd(), 'web/connect/schema.d.ts') === 'fresh\\n' ? 0 : 1);
+`
+    );
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+    chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+
+    const batch = spawnSync('sh', ['scripts/land-gate.sh'], {
+      cwd: root,
+      env: {
+        ...gitFreeEnv(),
+        PATH: process.env.PATH ?? '',
+        VELOQ_LAND_PATHS: 'web/connect/methods.json',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+
+    expect(`${batch.stdout}${batch.stderr}`).not.toContain('--- gate: guards failed');
+    expect(batch.status).toBe(0);
+    const staged = spawnSync('git', ['diff', '--cached', '--name-only'], {
+      cwd: root,
+      env: gitFreeEnv(),
+      encoding: 'utf8',
+    });
+    expect(staged.stdout).toBe('');
   });
 });
 
@@ -780,8 +925,13 @@ describe('the gate Jest lane', () => {
    */
   const MIXED_PATHS = 'src/a.ts web/connect/methods.json';
 
-  function regenerateFixture(regenerate: string) {
+  function regenerateFixture(regenerate: string, stubs: Record<string, string> = {}) {
     const { root } = fixture();
+    const stubDir = join(root, 'stub-bin');
+    for (const [name, body] of Object.entries(stubs)) {
+      write(root, `stub-bin/${name}`, `#!/bin/sh\n${body}\n`);
+      chmodSync(join(stubDir, name), 0o755);
+    }
     write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
     write(root, 'scripts/run-guards.mjs', '');
     write(root, 'scripts/gate-lane-summary.mjs', '');
@@ -799,12 +949,55 @@ describe('the gate Jest lane', () => {
     chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
     const result = spawnSync('sh', ['scripts/land-gate.sh'], {
       cwd: root,
-      env: { ...gitFreeEnv(), PATH: process.env.PATH ?? '', VELOQ_LAND_PATHS: MIXED_PATHS },
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${stubDir}:${process.env.PATH ?? ''}`,
+        VELOQ_LAND_PATHS: MIXED_PATHS,
+      },
       encoding: 'utf8',
       timeout: 60_000,
     });
     return { root, status: result.status, output: `${result.stdout}${result.stderr}` };
   }
+
+  /**
+   * Scenario: `ps` cannot answer while the machine is loaded (it fails to fork or to read the
+   * process table), and the regeneration is still working.
+   * Expected behaviour: the waiting lane does not call the regeneration dead on the strength of
+   * an empty `ps`; the gate passes once the regeneration exits 0.
+   */
+  it('does not call a running regeneration dead when ps gives no answer', () => {
+    const { root, status, output } = regenerateFixture(
+      `import { writeFileSync } from 'node:fs';
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+writeFileSync('regenerated', '');
+`,
+      { ps: 'exit 1' }
+    );
+    expect(output).not.toContain('died without a status');
+    expect(status).toBe(0);
+    expect(readFileSync(join(root, 'order.txt'), 'utf8').trim()).toBe('after');
+  });
+
+  /**
+   * Scenario: the regeneration's lane is ended by SIGTERM (a session ends, the gate is stopped).
+   * Expected behaviour: the lane writes a status on the way out, so the gate names a failure and
+   * never reports a lane that died without one.
+   */
+  it('records a status for a lane ended by a signal', () => {
+    const { output, status } = regenerateFixture(`import { execFileSync } from 'node:child_process';
+// inherits-git-env: deliberate, the gate under test hands this script a git-free environment, and ps reads no git.
+const parentOf = (pid) =>
+  Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+let lane = process.pid;
+for (let depth = 0; depth < 3; depth += 1) lane = parentOf(lane);
+process.kill(lane, 'SIGTERM');
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+`);
+    expect(status).not.toBe(0);
+    expect(output).toContain('--- gate: regenerate-link-files failed');
+    expect(output).not.toContain('died without a status');
+  });
 
   it('starts the Jest lane only after a slow regeneration has exited', () => {
     const { root, status } = regenerateFixture(

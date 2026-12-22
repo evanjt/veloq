@@ -1,6 +1,38 @@
 <!doctype html>
 <html lang="en" id="html-root">
   <head>
+<script>
+(function () {
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try {
+      window[name].getItem('veloq-probe');
+      return;
+    } catch (refused) {}
+    var held = {};
+    var standIn = {
+      getItem: function (key) {
+        return Object.prototype.hasOwnProperty.call(held, key) ? held[key] : null;
+      },
+      setItem: function (key, value) {
+        held[key] = String(value);
+      },
+      removeItem: function (key) {
+        delete held[key];
+      },
+      clear: function () {
+        held = {};
+      },
+      key: function (index) {
+        return Object.keys(held)[index] || null;
+      },
+      get length() {
+        return Object.keys(held).length;
+      },
+    };
+    Object.defineProperty(window, name, { value: standIn, configurable: true });
+  });
+})();
+</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Open a Veloq export on your computer - Veloq</title>

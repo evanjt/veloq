@@ -28,8 +28,13 @@ jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn().mockResolvedValue(null),
   setSetting: jest.fn().mockResolvedValue(undefined),
 }));
+let mockKeyUnsaved: boolean | null = false;
+jest.mock('@/features/settings/hooks/useBackupKeyUnsaved', () => ({
+  useBackupKeyUnsaved: () => mockKeyUnsaved,
+}));
 
 beforeEach(() => {
+  mockKeyUnsaved = false;
   jest.mocked(setSetting).mockClear();
   openLaunchSession();
   useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
@@ -80,4 +85,16 @@ it('shows nothing in a first session', async () => {
   useWhatsNewStore.setState({ lastSeenVersion: null });
   await render(<WhatsNewCard />);
   expect(screen.queryByTestId('whats-new-update-card')).toBeNull();
+});
+
+it('adds one line when automatic backup is waiting on the recovery key', async () => {
+  mockKeyUnsaved = true;
+  await render(<WhatsNewCard />);
+  expect(screen.getByText('whatsNew.tutorial.backupAwaitingKey')).toBeTruthy();
+});
+
+it('adds no backup line once the key is saved', async () => {
+  mockKeyUnsaved = false;
+  await render(<WhatsNewCard />);
+  expect(screen.queryByText('whatsNew.tutorial.backupAwaitingKey')).toBeNull();
 });

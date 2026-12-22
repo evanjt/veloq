@@ -297,6 +297,11 @@ export const folderBackend: BackupBackend = {
     }
   },
 
+  /** An object has no sidecar, so removing it is removing the file of that name, which is a success when none is there. */
+  async deleteObject(name: string): Promise<void> {
+    await folderBackend.deleteBackup?.(name);
+  },
+
   async listObjects(prefix: string): Promise<BackupObject[]> {
     const files = await folderFiles('List backup objects');
     return files

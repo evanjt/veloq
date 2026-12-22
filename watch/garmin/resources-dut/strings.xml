@@ -1,0 +1,23 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq lift</string>
+        <string id="Rest">Rust</string>
+        <string id="SetOf">Set $1$ van $2$</string>
+        <string id="LastTime">Vorige keer $1$</string>
+        <string id="NextSet">Volgende: $1$</string>
+        <string id="AllDone">Alle sets klaar</string>
+        <string id="Left">Links</string>
+        <string id="Right">Rechts</string>
+        <string id="EditReps">Herhalingen bewerken</string>
+        <string id="Undo">Laatste druk ongedaan maken</string>
+        <string id="Skip">Doorgaan</string>
+        <string id="AllSets">Alle sets</string>
+        <string id="Waiting">Wachten op het plan</string>
+        <string id="WaitingHint">Start een training in Veloq</string>
+        <string id="Sets">Sets</string>
+        <string id="AvgHr">Gem. HS</string>
+        <string id="Now">Nu</string>
+        <string id="Done">Klaar</string>
+        <string id="NoLift">Geen training bezig</string>
+    </strings>
+</resources>

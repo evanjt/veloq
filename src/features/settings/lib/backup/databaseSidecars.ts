@@ -41,18 +41,24 @@ export const QUARANTINE_INFIX = '.corrupt-';
  */
 export const PRE_UPGRADE_INFIX = '.pre-upgrade-';
 
+/** The rollback copy a clear writes beside the library (`clearSnapshot.ts`). */
+export const CLEAR_SNAPSHOT_SUFFIX = '.clear-bak';
+
 /**
  * Every copy of the library set aside beside `dbPath` and its pair, as file
  * URIs: each quarantined generation, each library the move into the App
  * Group found at its target and moved aside, and the copy an upgrade took
- * before migrating. A directory that is not there holds none.
+ * before migrating, and the rollback copy a clear killed part way leaves. A directory that is not there holds none.
  */
 export async function setAsideCopies(dbPath: string): Promise<string[]> {
   const slash = dbPath.lastIndexOf('/');
   const dir = `file://${dbPath.slice(0, slash + 1)}`;
-  const prefixes = [QUARANTINE_INFIX, DISPLACED_INFIX, PRE_UPGRADE_INFIX].map(
-    (infix) => `${dbPath.slice(slash + 1)}${infix}`
-  );
+  const prefixes = [
+    QUARANTINE_INFIX,
+    DISPLACED_INFIX,
+    PRE_UPGRADE_INFIX,
+    CLEAR_SNAPSHOT_SUFFIX,
+  ].map((infix) => `${dbPath.slice(slash + 1)}${infix}`);
   let names: string[];
   try {
     names = await FileSystem.readDirectoryAsync(dir);

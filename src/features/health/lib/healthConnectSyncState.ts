@@ -4,6 +4,7 @@ import type { PlatformWellnessStore } from './platformWellness';
 
 const KEY = 'health_connect_sync_state';
 const WELLNESS_SINCE_KEY = 'health_connect.wellness_read_from';
+const WELLNESS_KINDS_KEY = 'health_connect.wellness_read_types';
 const EMPTY: HealthSyncState = { token: null, lastSessionStart: null };
 
 /**
@@ -59,6 +60,15 @@ export const healthConnectSyncSettings: HealthSyncStore = {
 export const healthConnectWellnessStore: PlatformWellnessStore = {
   load: () => getSetting(WELLNESS_SINCE_KEY),
   save: (day) => setSetting(WELLNESS_SINCE_KEY, day),
+  loadKinds: async () => {
+    try {
+      const parsed: unknown = JSON.parse((await getSetting(WELLNESS_KINDS_KEY)) ?? 'null');
+      return Array.isArray(parsed) ? parsed.filter((k) => typeof k === 'string') : null;
+    } catch {
+      return null;
+    }
+  },
+  saveKinds: (kinds) => setSetting(WELLNESS_KINDS_KEY, JSON.stringify(kinds)),
 };
 
 /**
@@ -68,4 +78,5 @@ export const healthConnectWellnessStore: PlatformWellnessStore = {
 export const forgetHealthConnectSyncState = async (): Promise<void> => {
   await removeSetting(KEY);
   await removeSetting(WELLNESS_SINCE_KEY);
+  await removeSetting(WELLNESS_KINDS_KEY);
 };

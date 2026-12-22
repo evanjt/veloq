@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { strength, type GpxFile, type StrengthFile } from 'veloqrs';
+import { settings, strength, type GpxFile, type StrengthFile } from 'veloqrs';
 import {
   buildActivityFitFile,
   buildActivityGpxFile,
@@ -10,7 +10,24 @@ import {
   buildSectionGpxFile,
 } from '@/shared/native/gpxFile';
 import { shareFile, shareFileBytes, type ShareAnchor } from '@/shared/native/shareFile';
-import { inform } from '@/shared/ui/dialog';
+import { chooseAction, inform } from '@/shared/ui/dialog';
+import { writeSettingsNow } from '@/shared/storage/settingsStorage';
+
+const RADIUS_KEY = '__export_privacy_radius_m';
+const HOME_CHOSEN_KEY = '__export_home_chosen';
+
+/** Metres left out at each end when the athlete asks for the start and end to be left out. */
+const LEAVE_OUT_RADIUS_M = '250';
+
+/** Whether the athlete has said what an activity file shows of its start and end. */
+function privacyAnswered(): boolean {
+  try {
+    return settings.getSetting(RADIUS_KEY) != null;
+  } catch {
+    // A read that fails is not an unanswered question: the engine refuses the file itself.
+    return true;
+  }
+}
 
 /** An activity shared by id: the engine reads its track and names it. */
 interface ExportParams {
@@ -38,7 +55,9 @@ export function useGpxExport() {
   const { t } = useTranslation();
 
   /**
-   * Build the engine's file, then send it. Nothing is sent, and the athlete is
+   * Build the engine's file, then send it. An activity file asks once, while the
+   * athlete has not answered, whether to leave the start and end out, and a
+   * dismissal shares nothing. Nothing is sent, and the athlete is
    * told why, when the engine builds nothing. A failure is reported, not thrown.
    */
   const share = useCallback(
@@ -46,9 +65,33 @@ export function useGpxExport() {
       kind: ExportKind,
       build: () => F | null,
       send: (file: F) => Promise<void>,
-      failure: FailureKey
+      failure: FailureKey,
+      asksPrivacy = false
     ) => {
       if (exporting) return;
+      if (asksPrivacy && !privacyAnswered()) {
+        chooseAction({
+          title: t('export.privacyAskTitle'),
+          message: t('export.privacyAskMessage'),
+          cancelLabel: t('common.cancel'),
+          actions: [
+            {
+              label: t('export.privacyAskWhole'),
+              onPress: () => {
+                if (writeSettingsNow({ [RADIUS_KEY]: '0' })) void share(kind, build, send, failure);
+              },
+            },
+            {
+              label: t('export.privacyAskLeaveOut'),
+              onPress: () => {
+                if (writeSettingsNow({ [RADIUS_KEY]: LEAVE_OUT_RADIUS_M, [HOME_CHOSEN_KEY]: '1' }))
+                  void share(kind, build, send, failure);
+              },
+            },
+          ],
+        });
+        return;
+      }
       setExportingKind(kind);
       try {
         const file = build();
@@ -73,7 +116,8 @@ export function useGpxExport() {
         () => buildActivityGpxFile(id),
         (file: GpxFile) =>
           shareFile({ content: file.content, name: file.filename, kind: 'gpx', anchor }),
-        'export.error'
+        'export.error',
+        true
       ),
     [share]
   );
@@ -84,7 +128,8 @@ export function useGpxExport() {
         'fit',
         () => buildActivityFitFile(id),
         (file) => shareFileBytes({ bytes: file.content, name: file.filename, kind: 'fit', anchor }),
-        'export.fitError'
+        'export.fitError',
+        true
       ),
     [share]
   );

@@ -9,11 +9,14 @@ import { strength } from 'veloqrs';
 import { clearRecordingNotification } from './recordingNotification';
 import { endStrengthLiveActivity } from './liveActivity/controller';
 import { createRestAlert, notificationRestAlertPort } from './liveActivity/restAlert';
+import { stopStrengthWatch } from './strengthWatch';
 
 /** The one pending rest alert, held here so it can be cancelled after its screen is gone. */
 export const strengthRestAlert = createRestAlert(notificationRestAlertPort);
 
 export function endStrengthSurfaces(): void {
+  // The link to the watch goes first: its service holds the notification cleared next.
+  stopStrengthWatch();
   clearRecordingNotification();
   endStrengthLiveActivity();
   void strengthRestAlert.clear();

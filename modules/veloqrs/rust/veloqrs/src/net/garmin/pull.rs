@@ -206,6 +206,8 @@ pub(crate) trait PullStore: Send + Sync {
     }
     /// Keep the record of a light check that has ended.
     fn record_check(&self, _record: &CheckRecord) {}
+    /// Keep the run record of a pull that has ended.
+    fn record_run(&self, _run: &PullRun) {}
     /// Store the vitals Garmin answered for these days. False when the
     /// library is gone.
     fn store_vitals(&self, days: &[GarminDay]) -> bool;
@@ -248,6 +250,12 @@ impl PullStore for InstallStore {
 
     fn delete_setting(&self, key: &str) {
         self.write_setting(key, None);
+    }
+
+    fn record_run(&self, run: &PullRun) {
+        let _ = crate::persistence::with_persistent_engine_for(self.0, |e| {
+            record_pull_run(&e.db, run);
+        });
     }
 
     fn settled(&self, end: &Result<(), Halt>) {
@@ -1138,6 +1146,51 @@ async fn wait_out(until: DateTime<Utc>, cancel: &AtomicBool) -> bool {
     !cancel.load(Ordering::SeqCst)
 }
 
+/// A pull that has ended, as its run record keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PullRun {
+    pub(crate) started_at: i64,
+    /// The pull's progress when it started and when it ended.
+    pub(crate) before: Progress,
+    pub(crate) after: Progress,
+    pub(crate) end: Result<(), Halt>,
+}
+
+/// Record a pull's run: the originals it stored, the activities it gave up on and
+/// why it ended.
+pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let (outcome, ended_because) = match &run.end {
+        Ok(()) => (RunOutcome::Complete, FfiRunEnd::Finished),
+        Err(Halt::Cancelled) => (RunOutcome::Stopped, FfiRunEnd::Stopped),
+        Err(Halt::Paused { .. }) => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
+        Err(Halt::KeyRejected) => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
+        Err(Halt::Unreachable) => (RunOutcome::Deferred, FfiRunEnd::Offline),
+        Err(Halt::Unstorable) => (RunOutcome::Failed, FfiRunEnd::error(Reason::Other)),
+    };
+    let added = run.after.stored.saturating_sub(run.before.stored);
+    let given_up = run.after.given_up.saturating_sub(run.before.given_up);
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::GarminPull,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome,
+            handled: added.saturating_add(given_up),
+            added,
+            changed: 0,
+            retired: 0,
+            failed: given_up,
+            ended_because: Some(ended_because),
+            left: None,
+        },
+        Some(run.started_at),
+    );
+}
+
 /// [`run_pass`] again after each pause Garmin asks for, until the pull is
 /// done or something other than a pause stops it.
 pub(crate) async fn run_settled(
@@ -1146,21 +1199,30 @@ pub(crate) async fn run_settled(
     today: impl Fn() -> NaiveDate,
     cancel: &AtomicBool,
 ) -> Result<(), Halt> {
-    loop {
+    let started_at = crate::persistence::attempts::now_ms();
+    let before = progress(store);
+    let end = loop {
         match run_pass(client, store, today(), cancel).await {
             Err(Halt::Paused { until }) => {
                 set_state(PullState::Paused { until });
                 if !wait_out(until, cancel).await {
-                    return Err(Halt::Cancelled);
+                    break Err(Halt::Cancelled);
                 }
                 set_state(PullState::Running);
             }
             other => {
                 store.settled(&other);
-                return other;
+                break other;
             }
         }
-    }
+    };
+    store.record_run(&PullRun {
+        started_at,
+        before,
+        after: progress(store),
+        end: end.clone(),
+    });
+    end
 }
 
 /// Holds the Garmin lane. Clears the running mark however the pass ends, a

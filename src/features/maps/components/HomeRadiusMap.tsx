@@ -40,6 +40,8 @@ const MIN_FIT_M = 100;
 export interface HomeRadiusMapProps {
   home: LngLat;
   radiusM: number;
+  /** The circle the export cuts, displaced from home. Drawn in place of the plain radius. */
+  zone?: { centre: LngLat; radiusM: number } | undefined;
   onMove: (home: LngLat) => void;
   testID?: string;
 }
@@ -52,7 +54,7 @@ function homeRadiusCamera(home: LngLat, radiusM: number): MapCameraSpec {
   };
 }
 
-export function HomeRadiusMap({ home, radiusM, onMove, testID }: HomeRadiusMapProps) {
+export function HomeRadiusMap({ home, radiusM, zone, onMove, testID }: HomeRadiusMapProps) {
   const { isDark } = useTheme();
   // A settings row has no base of its own to pick, so it draws the theme's.
   const base = isDark ? 'dark' : 'light';
@@ -61,7 +63,7 @@ export function HomeRadiusMap({ home, radiusM, onMove, testID }: HomeRadiusMapPr
   const screenFocused = useIsFocused();
 
   const sources = useMemo<Record<string, MapSourceSpec>>(() => {
-    const circle = circlePolygon(home, radiusM);
+    const circle = zone ? circlePolygon(zone.centre, zone.radiusM) : circlePolygon(home, radiusM);
     return {
       [HOME_RADIUS_SOURCE]: {
         kind: 'geojson',
@@ -69,11 +71,14 @@ export function HomeRadiusMap({ home, radiusM, onMove, testID }: HomeRadiusMapPr
       },
       [HOME_POINT_SOURCE]: { kind: 'geojson', data: featureCollection([pointFeature(home)]) },
     };
-  }, [home, radiusM]);
+  }, [home, radiusM, zone]);
 
   // First paint takes the camera as a prop. Every later change goes through
   // the ref, since the page is never rebuilt for a camera move.
-  const camera = useMemo(() => homeRadiusCamera(home, radiusM), [home, radiusM]);
+  const camera = useMemo(
+    () => (zone ? homeRadiusCamera(zone.centre, zone.radiusM) : homeRadiusCamera(home, radiusM)),
+    [home, radiusM, zone]
+  );
   const [initialCamera] = useState(camera);
   useEffect(() => {
     if (camera !== initialCamera) surfaceRef.current?.setCamera(camera);

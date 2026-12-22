@@ -1,0 +1,23 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq lift</string>
+        <string id="Rest">休息</string>
+        <string id="SetOf">第 $1$ 组，共 $2$ 组</string>
+        <string id="LastTime">上次 $1$</string>
+        <string id="NextSet">接下来：$1$</string>
+        <string id="AllDone">所有组已完成</string>
+        <string id="Left">左侧</string>
+        <string id="Right">右侧</string>
+        <string id="EditReps">编辑次数</string>
+        <string id="Undo">撤销上一次按键</string>
+        <string id="Skip">跳到下一步</string>
+        <string id="AllSets">所有组</string>
+        <string id="Waiting">正在等待计划</string>
+        <string id="WaitingHint">在 Veloq 中开始训练</string>
+        <string id="Sets">组数</string>
+        <string id="AvgHr">平均心率</string>
+        <string id="Now">当前</string>
+        <string id="Done">完成</string>
+        <string id="NoLift">没有进行中的训练</string>
+    </strings>
+</resources>

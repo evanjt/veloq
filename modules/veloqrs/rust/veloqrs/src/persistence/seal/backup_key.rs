@@ -9,7 +9,7 @@
 
 use super::{
     Dek, KEY_ID_LEN, KdfParams, Opened, PlatformKey, Randomness, SealError, Sealing, WrapBy, open,
-    random, rewrap, wrap_dek, wrap_platform,
+    random, wrap_dek, wrap_platform,
 };
 
 const RECOVERY_BYTES: usize = 16;
@@ -81,25 +81,6 @@ pub fn make_backup_key_with(
         kdf,
         wraps,
     })
-}
-
-/// The same data key under a new recovery key, which replaces the recovery
-/// wrap and leaves the platform wrap.
-///
-/// # Errors
-///
-/// Fails when the random source or the derivation does.
-pub fn rewrap_recovery_key(
-    sealing: &Sealing,
-    recovery_key: &str,
-    rng: &mut dyn Randomness,
-) -> Result<Sealing, SealError> {
-    rewrap(
-        sealing,
-        WrapBy::Recovery,
-        normalise_recovery_key(recovery_key).as_bytes(),
-        rng,
-    )
 }
 
 /// Open a container with the recovery key as the athlete typed it.

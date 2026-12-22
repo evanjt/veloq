@@ -4977,6 +4977,7 @@ dependencies = [
  "sha2",
  "str0m",
  "subtle",
+ "swift-rs",
  "tungstenite",
 ]
 
@@ -4987,6 +4988,7 @@ dependencies = [
  "qrcode",
  "rustls",
  "serde_json",
+ "tempfile",
  "tungstenite",
  "veloq-link",
 ]

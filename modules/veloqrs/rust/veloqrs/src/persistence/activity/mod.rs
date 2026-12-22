@@ -25,7 +25,7 @@ use crate::persistence::schema_info;
 use crate::persistence::sql::{
     FailedChunk, IN_LIST_CHUNK, TrackChunkEvent, question_marks, read_track_chunks,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::convert::Infallible;
 use std::sync::{Arc, LazyLock};
 
@@ -46,16 +46,6 @@ use crate::{LibraryCoverage, RangeCoverage};
 use super::origin::{ActivityOrigin, origin_of};
 use super::ride_parts::Part;
 use super::source_kind::Origin;
-
-/// The series a sensor measures, which a source may hand over on a later read
-/// when the first read lacked one.
-const MEASURED_SERIES: [&str; 5] = [
-    "heartrate",
-    "watts",
-    "cadence",
-    "velocity_smooth",
-    "distance",
-];
 
 /// The body a ride takes when its source works it out again: every figure of
 /// `worked`, with the name, type and description `held` gives. Answers the
@@ -862,6 +852,8 @@ impl PersistentEngine {
         if track_replaced {
             self.moved_tracks
                 .insert(id.to_owned(), self.groups_dirty_epoch);
+            // The next detect reads the new track rather than skipping it.
+            self.evict_processed_activity_ids(&[id.to_owned()]);
         }
         self.sections_dirty = true;
         self.invalidate_perf_cache();
@@ -939,52 +931,64 @@ impl PersistentEngine {
         Ok(true)
     }
 
-    /// Give a stored ride that has no track the one `coords` make, with the
-    /// series indexed on it. `true` when they were written.
+    /// Rewrite a stored ride from a fuller read of its own source. `true` when
+    /// it was written.
     ///
-    /// For a source that stored its own ride before it could give the route.
-    /// The series held on the ride's own samples are replaced, and the body
-    /// takes what the new one works out while the name, type and description
-    /// held stay. A ride with a track, or none stored, writes nothing.
-    pub(crate) fn add_route_to_row(
+    /// The caller judges the read fuller. The series held on the ride are
+    /// replaced by `series`, and the body takes what `body` works out while
+    /// the name, type and description held stay. The track is written when
+    /// the ride has none or `coords` is longer than the one held, with what a
+    /// replaced track owes its routes and sections; a held track of the same
+    /// length stays, and the series are indexed on it. With no track and no
+    /// `coords` the series stay on their own samples. A `coords` shorter than
+    /// the held track cannot index the series, so it writes nothing, as does a
+    /// ride none is stored for.
+    pub(crate) fn refill_row(
         &mut self,
         id: &str,
         coords: &[GpsPoint],
         body: &crate::FfiActivityBody,
         series: &FileSeries<'_>,
     ) -> SqlResult<bool> {
-        if coords.is_empty() {
-            return Ok(false);
-        }
         let Some(held) = self.get_activity_body(id) else {
             return Ok(false);
         };
-        let tracked: bool = self.db.query_row(
-            "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
-            params![id],
-            |row| row.get(0),
-        )?;
-        if tracked {
+        let held_points = self.get_gps_track(id).map_or(0, |track| track.len());
+        if coords.len() < held_points {
             return Ok(false);
         }
+        let retrack = coords.len() > held_points;
+        let track_replaced = retrack && held_points > 0;
         let (raw, sport) = worked_body(&held, body)?;
         let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
         crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
-            self.db.execute(
-                "DELETE FROM activity_streams WHERE activity_id = ?1",
-                params![id],
-            )?;
-            let written = self.write_activities_batch(
-                &[(id.to_owned(), coords.to_vec(), sport)],
-                series.origin,
-            )?;
-            self.record_elevation_source(&[(
-                id.to_owned(),
-                elevation_source_of(coords, ElevationSeries::Recorded),
-            )])?;
+            let written = if retrack {
+                self.db.execute(
+                    "DELETE FROM activity_streams WHERE activity_id = ?1",
+                    params![id],
+                )?;
+                let written = self.write_activities_batch(
+                    &[(id.to_owned(), coords.to_vec(), sport)],
+                    series.origin,
+                )?;
+                self.record_elevation_source(&[(
+                    id.to_owned(),
+                    elevation_source_of(coords, ElevationSeries::Recorded),
+                )])?;
+                written
+            } else {
+                // The corrected altitude is indexed on the track, which stays.
+                self.db.execute(
+                    "DELETE FROM activity_streams WHERE activity_id = ?1 AND kind <> 'fixed_altitude'",
+                    params![id],
+                )?;
+                Vec::new()
+            };
             self.write_file_series(id, coords, series)?;
-            super::climb_bests::refresh(&self.db, id)?;
+            if retrack {
+                super::climb_bests::refresh(&self.db, id)?;
+            }
             self.db.execute(
                 "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
                  WHERE activity_id = ?1",
@@ -1003,82 +1007,15 @@ impl PersistentEngine {
             }
         };
         self.cache_metrics(metrics);
-        self.publish_written_track(id, coords, Some(series), written, false);
-        Ok(true)
-    }
-
-    /// Give a stored ride the measured series its source now holds and the
-    /// row lacks, such as a heart rate whose read failed when the ride was
-    /// stored. `true` when they were written.
-    ///
-    /// The series are written only when they hold every measured series the
-    /// row holds and at least one more, so a read that holds less never takes
-    /// one away. They are indexed as the row is: on its track, which `coords`
-    /// must then match point for point, or on their own samples when the row
-    /// has no track and `coords` is empty. The body takes what the new one
-    /// works out while the name, type and description held stay. A ride none
-    /// is stored for writes nothing.
-    pub(crate) fn fill_series_on_row(
-        &mut self,
-        id: &str,
-        coords: &[GpsPoint],
-        body: &crate::FfiActivityBody,
-        series: &FileSeries<'_>,
-    ) -> SqlResult<bool> {
-        let Some(held) = self.get_activity_body(id) else {
-            return Ok(false);
-        };
-        if self.get_gps_track(id).map_or(0, |track| track.len()) != coords.len() {
-            return Ok(false);
-        }
-        let index = if coords.is_empty() {
-            SeriesIndex::Samples
+        if retrack {
+            self.publish_written_track(id, coords, Some(series), written, track_replaced);
         } else {
-            SeriesIndex::Track
-        };
-        let offered: BTreeSet<&str> = super::streams::pack_activity_streams(series.streams, index)
-            .into_iter()
-            .map(|(kind, _, _)| kind)
-            .filter(|kind| MEASURED_SERIES.contains(kind))
-            .collect();
-        let holds: BTreeSet<String> = self
-            .db
-            .prepare("SELECT kind FROM activity_streams WHERE activity_id = ?1")?
-            .query_map(params![id], |row| row.get::<_, String>(0))?
-            .collect::<SqlResult<_>>()?;
-        let holds: BTreeSet<&str> = holds
-            .iter()
-            .map(String::as_str)
-            .filter(|kind| MEASURED_SERIES.contains(kind))
-            .collect();
-        if !offered.is_superset(&holds) || offered.len() == holds.len() {
-            return Ok(false);
+            self.invalidate_perf_cache();
         }
-        let (raw, _) = worked_body(&held, body)?;
-        let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
-        crate::persistence::begin_write_txn(&self.db)?;
-        let result = (|| {
-            // The corrected altitude is indexed on the track, which stays.
-            self.db.execute(
-                "DELETE FROM activity_streams WHERE activity_id = ?1 AND kind <> 'fixed_altitude'",
-                params![id],
-            )?;
-            self.write_file_series(id, coords, series)?;
-            self.db.execute(
-                "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
-                 WHERE activity_id = ?1",
-                params![id, raw],
-            )?;
-            super::body_check::stamp(&self.db, id)?;
-            self.write_activity_metrics(&[&metrics], true)?;
-            crate::persistence::commit_write_txn(&self.db)
-        })();
-        if let Err(error) = result {
-            crate::persistence::rollback_write_txn(&self.db);
-            return Err(error);
+        if track_replaced {
+            // The visits held address the old track's points.
+            self.attach_after_store(id, true);
         }
-        self.cache_metrics(metrics);
-        self.invalidate_perf_cache();
         Ok(true)
     }
 

@@ -87,6 +87,9 @@ jobs:
     name: Android ${{ inputs.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # The signing secrets live in this environment, so only a release build,
+    # which a tag starts, can read them.
+    environment: ${{ inputs.release && 'release' || '' }}
     env:
       # Expo configuration is read again by Gradle and the bundler, so the
       # identity holds for every step rather than for prebuild alone.
@@ -325,12 +328,12 @@ jobs:
             :veloq-device-storage:testDebugUnitTest \
             :veloq-widget:testDebugUnitTest \
             :veloq-focus:testDebugUnitTest \
+            :veloq-watch:testDebugUnitTest \
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 
-      # A production build signs with the release key when the secrets are
-      # there, and Gradle falls back to debug signing otherwise. A Dev build is
-      # never signed with the release key.
+      # A release build signs with the release key and fails without it. Every
+      # other build is signed with the debug key, and its job holds no keystore.
       # Runs on a cache hit too, so the release gate holds whatever the cache holds.
       - name: Setup signing
         id: signing
@@ -341,7 +344,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ "$VARIANT" = production ] && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+          if [ "$VARIANT" = production ] && [ "$RELEASE_BUILD" = true ] && [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
             mkdir -p android/app
             echo "$ANDROID_KEYSTORE_BASE64" | tr -d ' \n\r\t' | base64 -d > android/app/release.keystore
 

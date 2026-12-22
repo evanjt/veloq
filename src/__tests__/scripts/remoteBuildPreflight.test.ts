@@ -179,6 +179,22 @@ describe('remote-lanes.sh', () => {
     expect(r.stdout).not.toContain('local gate');
   });
 
+  it('forwards the fast gate setting to the host gate', () => {
+    stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 0`);
+    const r = run({ VELOQ_LANES_HOST: 'build-host', VELOQ_GATE_LANES: 'fast' });
+    expect(r.status).toBe(0);
+    const gateCall = r.calls.find((c) => c.startsWith('ssh') && c.includes('land-gate'));
+    expect(gateCall).toContain("VELOQ_GATE_LANES='fast'");
+  });
+
+  it('does not set the fast gate setting on the host when the caller does not', () => {
+    stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 0`);
+    const r = run({ VELOQ_LANES_HOST: 'build-host' });
+    expect(r.status).toBe(0);
+    const gateCall = r.calls.find((c) => c.startsWith('ssh') && c.includes('land-gate'));
+    expect(gateCall).not.toContain('VELOQ_GATE_LANES');
+  });
+
   describe('commits the gate makes on the host', () => {
     const GATE_COMMIT = '3333333333333333333333333333333333333333';
     const passingGate = () => stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 0`);

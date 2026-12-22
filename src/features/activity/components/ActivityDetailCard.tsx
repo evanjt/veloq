@@ -17,6 +17,7 @@ import { Platform, ScrollView, StyleSheet, View, useWindowDimensions } from 'rea
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { heatmap } from 'veloqrs';
+import { router } from 'expo-router';
 import type { RouteGroup as NativeRouteGroup, Section as NativeSection } from 'veloqrs';
 
 import {
@@ -641,6 +642,12 @@ export function ActivityDetailCard({
               athleteSex={athlete?.sex}
               exerciseGroups={detail?.exerciseGroups}
               strengthRecord={detail?.strengthRecord}
+              liftPairing={detail?.liftPairing}
+              onPairingChanged={(key) => {
+                // Pairing moves the lift onto its partner's row, so the page follows it.
+                if (key === id) refreshDetail();
+                else router.replace(`/activity/${key}`);
+              }}
             />
           ) : null}
 

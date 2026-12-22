@@ -12,10 +12,10 @@ export function clearQuarantineReport(): void {
 
 /**
  * Read what the open just salvaged, and keep every copy of the library set
- * aside out of the device backup. Called after every foreground open, which is
- * the only place the engine quarantines and comes after the App Group move sets
- * a library aside, so a copy is marked on the open that made it and one an
- * earlier build left is marked on the next. Documents is read too, because
+ * aside out of the device backup. Called after every foreground open, which
+ * comes after the App Group move sets a library aside. The engine marks the
+ * files it makes itself, in whichever process opens the library; this is the
+ * check that a mark took and the mark for a copy an earlier build left. Documents is read too, because
  * every build before the App Group move quarantined there and the move takes
  * only the database.
  */

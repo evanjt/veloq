@@ -462,7 +462,10 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'undo',
     reason: 'the athlete retires it with section.delete, which section.restore reverses',
   },
-  'section.merge': { safe: 'undo', reason: 'the engine answers the split that reverts it' },
+  'section.merge': {
+    safe: 'undo',
+    reason: 'section.restore brings the merged-away section back from its ledger',
+  },
   'section.restore': { safe: 'undo', reason: 'section.delete retires it again' },
   'route.rename': { safe: 'undo', reason: 'renamed back to the old name' },
   'route.excludeActivity': { safe: 'undo', reason: 'route.includeActivity counts it again' },

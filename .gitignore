@@ -134,6 +134,8 @@ widget-captures/
 !modules/veloqrs/assets/basemap/**/*.png
 !modules/veloqrs/rust/veloqrs/floor/**/*.png
 !/site/static/icon.png
+# The watch field's launcher icon, which its build needs.
+!watch/garmin/resources/*.png
 
 # Worktrees
 .worktrees/

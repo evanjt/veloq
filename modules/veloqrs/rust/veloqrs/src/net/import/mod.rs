@@ -424,7 +424,14 @@ fn begin(install: u64, path: PathBuf, origin: Origin, taken: Option<TakenUp>) ->
         let _claim = claim;
         let last = Mutex::new(Progress::default());
         let outcome = match archive_import::archive_form(&path) {
-            ArchiveForm::Decrypted | ArchiveForm::Encrypted => import_library_archive(&path),
+            ArchiveForm::Decrypted | ArchiveForm::Encrypted => {
+                let started_at = crate::persistence::attempts::now_ms();
+                let ended = import_library_archive(&path);
+                let _ = write(install, |e| {
+                    record_import_run(&e.db, &ended, Some(started_at))
+                });
+                ended
+            }
             ArchiveForm::Files | ArchiveForm::Record => import_as(
                 install,
                 &path,
@@ -993,11 +1000,64 @@ fn end_run(install: u64, run_id: i64, ended: &Result<Progress, Box<(Halt, Progre
         },
     };
     let written = write(install, |e| {
-        import_runs::end_run(&e.db, run_id, state, reason.as_deref(), now())
+        import_runs::end_run(&e.db, run_id, state, reason.as_deref(), now())?;
+        let started_at = import_runs::run(&e.db, run_id)?.map(|run| run.started_at * 1000);
+        record_import_run(&e.db, ended, started_at);
+        Ok::<(), rusqlite::Error>(())
     });
     if let Some(Err(e)) = written {
         log::warn!("veloqrs: [import] the run's end was not written: {e}");
     }
+}
+
+/// Record an import's run in the background jobs' history: the files it
+/// read, the activities it stored, those it already held, those that failed, and
+/// why it ended.
+pub(crate) fn record_import_run(
+    conn: &rusqlite::Connection,
+    ended: &Result<Progress, Box<(Halt, Progress)>>,
+    started_at: Option<i64>,
+) {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let (outcome, ended_because, progress) = match ended {
+        Ok(progress) if progress.failed == 0 => {
+            (RunOutcome::Complete, FfiRunEnd::Finished, progress)
+        }
+        Ok(progress) => (RunOutcome::Partial, FfiRunEnd::Finished, progress),
+        Err(stopped) => {
+            let (halt, progress) = stopped.as_ref();
+            let (outcome, end) = match halt {
+                Halt::Cancelled => (RunOutcome::Stopped, FfiRunEnd::Stopped),
+                Halt::Unreadable(_) => {
+                    (RunOutcome::Failed, FfiRunEnd::error(Reason::UnreadableFile))
+                }
+                Halt::Unstorable => (RunOutcome::Failed, FfiRunEnd::error(Reason::Other)),
+            };
+            (outcome, end, progress)
+        }
+    };
+    let left = progress
+        .total
+        .map(|total| total.saturating_sub(progress.seen));
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::CollectionImport,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome,
+            handled: progress.seen,
+            added: progress.stored,
+            changed: progress.already_stored,
+            retired: 0,
+            failed: progress.failed,
+            ended_because: Some(ended_because),
+            left,
+        },
+        started_at,
+    );
 }
 
 /// A decoded file waiting for its batch's transaction.

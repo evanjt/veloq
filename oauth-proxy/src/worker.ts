@@ -54,9 +54,10 @@ export default {
     }
 
     try {
-      // Health check
+      // Health check: names the build the deploy bound, so a check can tell
+      // which source is live
       if (path === '/health') {
-        return new Response('OK', { status: 200 });
+        return new Response(env.WORKER_BUILD ? `OK ${env.WORKER_BUILD}` : 'OK', { status: 200 });
       }
 
       // Builds that named routes and sections from their places ask here for

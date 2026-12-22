@@ -422,11 +422,18 @@ describe('recordingSession auto-pause', () => {
 
   // A fix handled the way a location batch handles it: published raw, then
   // recorded if auto-pause left the ride recording.
-  function recordFix(secondsIn: number, metresNorth: number) {
+  // A late batch is handed over after its fixes were made, and is placed by the standing clock
+  // offset. Any other fix is handed over as it is made.
+  function recordFix(secondsIn: number, metresNorth: number, { late = false } = {}) {
     const fix = fixAt(secondsIn, metresNorth);
     useRecordingStore.getState().setRawLocationFix(fix);
-    if (useRecordingStore.getState().status === 'recording') {
-      useRecordingStore.getState().addGpsPoint(fix);
+    if (useRecordingStore.getState().status !== 'recording') return;
+    const clock = Date.now;
+    if (!late) Date.now = () => fix.timestamp;
+    try {
+      useRecordingStore.getState().addGpsPoint(fix, { batch: late });
+    } finally {
+      Date.now = clock;
     }
   }
 
@@ -652,6 +659,7 @@ describe('recordingSession auto-pause', () => {
       const deliver = (second: number, metres: number) => {
         const fix = fixAt(second, metres);
         const { timestamp, ...coords } = fix;
+        jest.setSystemTime(timestamp);
         onFix({ coords, timestamp });
       };
       let metres = 0;
@@ -711,8 +719,10 @@ describe('recordingSession auto-pause', () => {
 
       // Fixes from 101 to 110 s, the rider setting off at 102 s, arrive at 120 s.
       now.mockReturnValue(FIX_EPOCH + 120_000);
-      recordFix(101, metres);
-      for (let second = 102; second <= 110; second++) recordFix(second, (metres += 10));
+      recordFix(101, metres, { late: true });
+      for (let second = 102; second <= 110; second++) {
+        recordFix(second, (metres += 10), { late: true });
+      }
 
       const { pauseIntervals, streams } = useRecordingStore.getState();
       expect(pauseIntervals).toEqual([{ start: 4, end: 102 }]);

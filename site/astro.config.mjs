@@ -112,6 +112,7 @@ export default defineConfig({
         Banner: './src/components/Banner.astro',
         FallbackContentNotice: './src/components/FallbackContentNotice.astro',
         LanguageSelect: './src/components/LanguageSelect.astro',
+        ThemeProvider: './src/components/ThemeProvider.astro',
       },
       defaultLocale: 'root',
       locales: DOCS_LOCALES,

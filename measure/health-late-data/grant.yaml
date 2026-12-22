@@ -1,0 +1,6 @@
+appId: test.hklate
+---
+- tapOn: "Select All.*"
+- scrollUntilVisible:
+    element: "Allow"
+- tapOn: "Allow"

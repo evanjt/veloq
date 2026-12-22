@@ -15,6 +15,17 @@ export const KEYCHAIN_ACCESS_GROUP = 'group.com.veloq.app';
 /** The keychain item holding the Garmin Personal key the athlete pasted. */
 export const GARMIN_KEY_STORAGE_KEY = 'garmin_personal_key';
 
+/** The keychain items of the WebDAV backup connector. */
+export const WEBDAV_URL_KEY = 'veloq-webdav-url';
+export const WEBDAV_USERNAME_KEY = 'veloq-webdav-username';
+export const WEBDAV_PASSWORD_KEY = 'veloq-webdav-password';
+/** The keychain item holding the Google Drive account the backup connector uses. */
+export const GOOGLE_DRIVE_ACCOUNT_KEY = 'veloq-google-drive-account';
+/** The keychain item holding an API key typed at a sign-in still in flight. */
+export const PENDING_API_KEY = 'intervals_pending_api_key';
+/** The keychain item holding an OAuth flow still in flight. */
+export const PENDING_FLOW_KEY = 'oauth_pending_flow';
+
 /**
  * How every credential is written from now on.
  *

@@ -2,6 +2,7 @@ import { lifecycle } from '@/shared/app/lifecycleSteps';
 import { useAuthStore } from '@/shared/app/AuthStore';
 
 import { holdRecordingOnSignOut } from './holdRecordingOnSignOut';
+import { recordingOwnerId } from './recordingOwner';
 import { settleOwnerlessAdoptions } from './storage/recordingBackup';
 import { holdRecordingsOfOtherAthletes } from './storage/recordingLibrary';
 import { useUploadPermissionStore } from '../stores/UploadPermissionStore';
@@ -9,8 +10,9 @@ import { useUploadPermissionStore } from '../stores/UploadPermissionStore';
 /** The recording feature's part of sign-out, sign-in and the library wipe. */
 export function registerRecordingLifecycle(): void {
   const { session, wipe } = lifecycle;
-  session.holdOutgoing.register('recording-outgoing-queue', (athleteId) =>
-    holdRecordingOnSignOut(athleteId)
+  // Runs before the session is cleared, so the owner is still the signed-in library's.
+  session.holdOutgoing.register('recording-outgoing-queue', () =>
+    holdRecordingOnSignOut(recordingOwnerId())
   );
   session.holdIncoming.register('recording-incoming-queue', (athleteId) =>
     holdRecordingsOfOtherAthletes(athleteId)

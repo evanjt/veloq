@@ -960,7 +960,10 @@ fn a_quarantine_is_readable_once_with_what_it_salvaged() {
 
 /// The athlete's export home, its trim radius and the backup switches live in
 /// the settings table, which no declared record class covers. A rebuild keeps
-/// them: a home that came back untrimmed would publish the athlete's door.
+/// them: a home that came back untrimmed would publish the athlete's door. The
+/// library's own id is not a choice and stays behind, so the backup key entry
+/// sees a library other than the one it sealed and starts a set of its own
+/// rather than sealing the emptier library under the fuller set's names.
 #[test]
 fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
     let _serial_state = crate::serial_state();
@@ -970,6 +973,15 @@ fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
     let db_str = db_path.to_string_lossy().into_owned();
     drop(PersistentEngine::new(&db_str).unwrap());
     let conn = rusqlite::Connection::open(&db_path).unwrap();
+    let library_id = |conn: &rusqlite::Connection| -> String {
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = '__library_id'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let damaged_library = library_id(&conn);
     let chosen = [
         ("__export_home_lat", "46.5"),
         ("__export_home_lng", "7.25"),
@@ -1018,6 +1030,11 @@ fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
         )
         .unwrap();
     assert_eq!(library_state, 0, "library state is left behind");
+    assert_ne!(
+        library_id(&fresh),
+        damaged_library,
+        "the rebuilt library is another library"
+    );
     assert_eq!(report.settings, chosen.len() as u32);
     assert!(!report.settings_unread);
 }

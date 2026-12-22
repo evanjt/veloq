@@ -109,6 +109,69 @@ pub fn read_pack_offer(bytes: &[u8], dek: &Dek) -> Result<PackOffer, String> {
     })
 }
 
+/// The ride keys a sealed manifest's packs hold, each once, in key order.
+///
+/// # Errors
+///
+/// Fails when the bytes are not a manifest this build reads or the key does
+/// not authenticate them.
+pub fn read_manifest_rides(bytes: &[u8], dek: &Dek) -> Result<Vec<String>, String> {
+    let manifest = read_manifest(bytes, dek).map_err(|e| e.to_string())?;
+    let keys: BTreeSet<String> = manifest
+        .packs
+        .into_iter()
+        .flat_map(|pack| pack.keys)
+        .collect();
+    Ok(keys.into_iter().collect())
+}
+
+/// Where the rides of an old set stand in this library, for a caller deciding
+/// whether that set can go. A ride named in neither list is held whole here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiRideHolds")]
+#[serde(rename_all = "camelCase")]
+pub struct RideHolds {
+    /// Rides the library holds no row of: deleted here, or never held.
+    pub gone: Vec<String>,
+    /// Rides with a part owed a repair or marked lost, or whose kept original
+    /// is lost: a sealed pack may hold the only whole copy.
+    pub held_back: Vec<String>,
+}
+
+/// Where each of `keys` stands in the library, each list in key order.
+///
+/// # Errors
+///
+/// Fails when the library cannot be read.
+pub fn ride_holds(conn: &Connection, keys: &[String]) -> Result<RideHolds, String> {
+    let sql = |e: rusqlite::Error| e.to_string();
+    let owing = crate::persistence::part_repairs::rides_owing(conn).map_err(sql)?;
+    let lost: BTreeSet<String> = crate::persistence::originals::lost_originals(conn)
+        .map_err(sql)?
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let mut held = conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM activities WHERE id = ?1)
+                 OR EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = ?1)",
+        )
+        .map_err(sql)?;
+    let mut holds = RideHolds::default();
+    let keys: BTreeSet<&String> = keys.iter().collect();
+    for key in keys {
+        if owing.contains(key) || lost.contains(key) {
+            holds.held_back.push(key.clone());
+        } else if !held
+            .query_row([key], |row| row.get::<_, bool>(0))
+            .map_err(sql)?
+        {
+            holds.gone.push(key.clone());
+        }
+    }
+    Ok(holds)
+}
+
 /// The decoded rows a packed ride carries, refused when they are another
 /// ride's.
 fn rows_of(ride: &PackRide) -> Result<PackedRide, String> {

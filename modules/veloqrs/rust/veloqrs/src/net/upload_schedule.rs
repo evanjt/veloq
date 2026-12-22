@@ -49,6 +49,8 @@ pub fn schedule_loop(
 ) {
     let mut owed = sweep();
     loop {
+        // A sweep asked for while offline stays owed until the device is back.
+        owed |= SWEEP_ASKED.swap(false, Ordering::SeqCst);
         let mut drained = false;
         let rest = match next_due() {
             None => RESTING_WAIT,
@@ -72,6 +74,16 @@ pub fn schedule_loop(
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Work the sweep finishes was made outside the schedule, such as a correction
+/// of a landed lift that owes intervals.icu its new file.
+static SWEEP_ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Have the schedule run its sweep on its next pass, and wake it.
+pub fn ask_for_sweep() {
+    SWEEP_ASKED.store(true, Ordering::SeqCst);
+    start_or_wake();
+}
 
 /// Whether a drain of the queue is in flight now, apart from the worker's
 /// sleep between drains.

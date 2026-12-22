@@ -411,7 +411,10 @@ describe('record backup import', () => {
       mockEngine.sealedKeyId.mockResolvedValue(keyId);
       mockEngine.importArchiveWithPlatformKey.mockResolvedValue(imported(result));
 
-      await expect(restoreRecordBackup('content://picked/backup.sealed')).resolves.toEqual(result);
+      await expect(restoreRecordBackup('content://picked/backup.sealed')).resolves.toEqual({
+        ...result,
+        recoveryKey: 'platform',
+      });
 
       const [, key] = mockEngine.importArchiveWithPlatformKey.mock.calls[0];
       expect(Array.from(new Uint8Array(key as ArrayBuffer))).toEqual(Array(32).fill(7));

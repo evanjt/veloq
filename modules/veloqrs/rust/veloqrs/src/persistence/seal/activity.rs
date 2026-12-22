@@ -98,6 +98,9 @@ pub(super) struct State {
     /// before the mark reads as not taken.
     #[serde(default)]
     carried: bool,
+    /// The target each destination took the object at, by destination id.
+    #[serde(default)]
+    taken: std::collections::BTreeMap<String, String>,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -182,6 +185,12 @@ pub(super) fn stage_activity(
         .as_ref()
         .filter(|state| state.key_id == key_id && state.digest == digest)
         .filter(|state| state.carried || owed.contains(&name))
+        .filter(|state| {
+            owed.contains(&name)
+                || !state.carried
+                || !held_read(|| super::pack_run::some_destination_lacks(conn, &state.taken))
+                    .unwrap_or(true)
+        })
     {
         return Ok(Staged {
             listed: Some(ManifestObject {
@@ -202,13 +211,20 @@ pub(super) fn stage_activity(
         staged: Some(StagedObject {
             name,
             bytes: bytes as f64,
+            only_for: Vec::new(),
         }),
         removed: removed_of(true),
         state: Some(State {
-            key_id,
-            digest,
+            key_id: key_id.clone(),
+            digest: digest.clone(),
             bytes,
             carried: false,
+            // A destination that took the same object keeps what it took.
+            taken: previous
+                .as_ref()
+                .filter(|state| state.key_id == key_id && state.digest == digest)
+                .map(|state| state.taken.clone())
+                .unwrap_or_default(),
         }),
     })
 }
@@ -227,7 +243,7 @@ pub fn mark_activity_carried(
     took: &[String],
     missed: &[String],
 ) -> Result<(), String> {
-    if took.is_empty() || !missed.is_empty() {
+    if took.is_empty() {
         return Ok(());
     }
     let Some(mut state) = read_state(conn)? else {
@@ -240,7 +256,10 @@ pub fn mark_activity_carried(
     {
         return Ok(());
     }
-    state.carried = true;
+    super::pack_run::note_taken(conn, took, &mut state.taken)?;
+    if missed.is_empty() {
+        state.carried = true;
+    }
     write_state(conn, &state)
 }
 

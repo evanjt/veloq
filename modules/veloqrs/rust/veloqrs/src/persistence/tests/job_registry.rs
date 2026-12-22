@@ -362,6 +362,8 @@ fn a_finished_run_rests_done_and_a_failed_one_rests_failed() {
         changed: 0,
         retired: 0,
         failed: 0,
+        ended_because: None,
+        left: None,
     };
     record_job_run(
         &engine.db,
@@ -547,6 +549,8 @@ mod controls {
             changed: 0,
             retired: 0,
             failed: 0,
+            ended_because: None,
+            left: None,
         };
         let rows = rows_of(&LiveJobs::resting(), &owed, &[stopped]);
         let row = row_of(&rows, BackgroundJob::Cutover);
@@ -949,6 +953,8 @@ mod detail {
             changed: 1,
             retired: 0,
             failed: 0,
+            ended_because: None,
+            left: None,
         };
         let repair = BackgroundJob::PartRepair;
         record_job_run(&engine.db, &run(repair, NOW_MS - 3_000_000), None);
@@ -1399,5 +1405,234 @@ mod owed_counts_held_between_commits {
 
         read_cache::close();
         read_pool::close();
+    }
+}
+
+/// Each job's end path, the function its run calls once it is over, run on
+/// `conn` with an ending that job can reach. The match is exhaustive, so a job
+/// added to the registry without an end path does not compile.
+fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
+    use crate::persistence::job_runs::{FfiRunEnd, RunOutcome};
+    match job {
+        BackgroundJob::Detection => |conn| {
+            crate::persistence::sections::detection::record_applied_run(
+                conn,
+                3,
+                &crate::persistence::sections::identity::SectionChangeCounts::default(),
+                1,
+                1_000,
+            );
+        },
+        BackgroundJob::ElevationBackfill => |conn| {
+            crate::net::elevation_backfill::record_run(
+                conn,
+                &crate::net::elevation_backfill::BackfillRun::Failed("transport error".into()),
+                1_000,
+            );
+        },
+        BackgroundJob::StreamBackfill => |conn| {
+            crate::net::stream_backfill::record_run(
+                conn,
+                &crate::net::stream_backfill::StreamBackfillRun::Failed("http 503".into()),
+                1_000,
+            );
+        },
+        BackgroundJob::Cutover => |conn| {
+            crate::persistence::cutover::record_cutover_run(
+                conn,
+                RunOutcome::Stopped,
+                None,
+                Some(1_000),
+            );
+        },
+        BackgroundJob::PassRecount => |conn| {
+            crate::persistence::sections::pass_rule::record_pass_recount(
+                conn,
+                &crate::persistence::sections::pass_rule::PassRecountReport {
+                    thread: std::thread::current().id(),
+                    sections: 4,
+                    complete: true,
+                    unreadable: 1,
+                },
+                1_000,
+            );
+        },
+        BackgroundJob::LibraryCheck => |conn| {
+            crate::persistence::library::check::run_check(conn, "");
+        },
+        BackgroundJob::PartRepair => |conn| {
+            crate::net::import::repair::finish(
+                conn,
+                &crate::net::import::repair::Pass {
+                    handled: 2,
+                    lost: 1,
+                    ..Default::default()
+                },
+                1_000,
+            );
+        },
+        BackgroundJob::TemperatureBackfill => |conn| {
+            crate::net::import::rebuild::temperature::record_run(conn, 3, 2, 1, 1_000);
+        },
+        BackgroundJob::PartRederive => |conn| {
+            crate::net::import::rebuild::rederive::record_run(conn, true, 1, 0, 0, 1_000);
+        },
+        BackgroundJob::Sync => |conn| {
+            crate::net::sync::write_sync_end(
+                conn,
+                crate::net::sync::EndedSync {
+                    started_ms: 1_000,
+                    cause: crate::persistence::job_runs::SyncCause::Pull,
+                    bodies_at_start: None,
+                    bodies_changed: 2,
+                    outcome: RunOutcome::Complete,
+                    ended_because: FfiRunEnd::Finished,
+                },
+            );
+        },
+        BackgroundJob::OriginalFiles => |conn| {
+            crate::net::original_backfill::record_run(
+                conn,
+                5,
+                &crate::net::original_backfill::Applied { kept: 2, absent: 1 },
+                Some((RunOutcome::Deferred, FfiRunEnd::DayShareSpent)),
+                1_000,
+            );
+        },
+        BackgroundJob::GarminPull => |conn| {
+            let progress = |stored| crate::net::garmin::pull::Progress {
+                stored,
+                reached: None,
+                backfill_done: false,
+                given_up: 0,
+            };
+            crate::net::garmin::pull::record_pull_run(
+                conn,
+                &crate::net::garmin::pull::PullRun {
+                    started_at: 1_000,
+                    before: progress(4),
+                    after: progress(9),
+                    end: Err(crate::net::garmin::pull::Halt::Unreachable),
+                },
+            );
+        },
+        BackgroundJob::CollectionImport => |conn| {
+            crate::net::import::record_import_run(
+                conn,
+                &Ok(crate::net::import::Progress::default()),
+                Some(1_000),
+            );
+        },
+        BackgroundJob::Backup => |conn| {
+            crate::persistence::export::record_archive_run(
+                conn,
+                BackgroundJob::Backup,
+                1_000,
+                Err(crate::persistence::export::JOB_CANCELLED),
+            );
+        },
+        BackgroundJob::TrackDownload => |conn| {
+            crate::net::gps_pass::record_download_run(
+                conn,
+                1_000,
+                6,
+                2,
+                crate::net::gps_pass::PassEnd::NetworkLost,
+            );
+        },
+        BackgroundJob::ActivityRefetch => |conn| {
+            crate::net::ready_many::record_end(
+                conn,
+                crate::net::ready_many::FfiReadyManyProgress {
+                    running: false,
+                    done: 2,
+                    failed: 0,
+                    left: 3,
+                },
+                1_000,
+                FfiRunEnd::Stopped,
+            );
+        },
+        BackgroundJob::RecordingUpload => |conn| {
+            crate::net::upload_recording::record_drain_run(
+                conn,
+                1_000,
+                &[
+                    crate::net::upload_recording::FfiUploadOutcome::Uploaded,
+                    crate::net::upload_recording::FfiUploadOutcome::Network,
+                ],
+            );
+        },
+        BackgroundJob::HeatmapTiles => |conn| {
+            crate::persistence::tiles::pass::record_tile_run(
+                conn,
+                1_000,
+                crate::persistence::tiles::pass::TileRun {
+                    planned: 40,
+                    drawn: 40,
+                    unreadable: 0,
+                    cancelled: false,
+                },
+            );
+        },
+        BackgroundJob::NewGround => |conn| {
+            crate::persistence::new_ground::record_run(conn, 1_000, 7);
+        },
+        BackgroundJob::OfflineMap => |conn| {
+            crate::basemap::preseed::record_ground_run(
+                conn,
+                1_000,
+                12,
+                &crate::basemap::preseed::SeedOutcome::default(),
+            );
+        },
+        BackgroundJob::RouteGrouping => |conn| {
+            crate::persistence::regroup::record_regroup_run(
+                conn,
+                1_000,
+                crate::persistence::regroup::GroupSave::Committed,
+                5,
+            );
+        },
+        BackgroundJob::GpxExport => |conn| {
+            crate::persistence::export::record_archive_run(
+                conn,
+                BackgroundJob::GpxExport,
+                1_000,
+                Ok(12),
+            );
+        },
+    }
+}
+
+/// Scenario: every background job comes to the end of a run.
+///
+/// Expected behaviour: each one leaves a run in its history saying why it
+/// ended, so its page lists it and the run opens to its detail.
+#[test]
+fn every_job_records_a_run_at_its_end_with_why_it_ended() {
+    use crate::persistence::job_runs::{job_run_history_of, job_runs};
+    use crate::persistence::screens::job_run_data;
+    for job in BackgroundJob::ALL {
+        let engine = PersistentEngine::in_memory().unwrap();
+        end_path(job)(&engine.db);
+        let last = job_runs(&engine.db).unwrap();
+        let [last] = last.as_slice() else {
+            panic!("{} left {} last runs", job.token(), last.len());
+        };
+        assert_eq!(last.job, job);
+        assert!(
+            last.ended_because.is_some(),
+            "{} says why its run ended",
+            job.token()
+        );
+        let history = job_run_history_of(&engine.db, job, 5).unwrap();
+        let [entry] = history.as_slice() else {
+            panic!("{} logged {} runs", job.token(), history.len());
+        };
+        let detail = job_run_data(&engine.db, entry.id)
+            .unwrap()
+            .unwrap_or_else(|| panic!("{}'s run opens to its detail", job.token()));
+        assert_eq!(detail.run.ended_because, last.ended_because);
     }
 }

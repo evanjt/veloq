@@ -8,6 +8,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { iconSize, spacing, themePalette } from '@/theme';
 import { SportIcons } from '@/shared/activity/SportIcons';
+import { engineElevation } from '@/features/routes/lib/heroStats';
 import { normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { TrackMetaTag, TrackMetaText, TrackRow } from '@/shared/ui/TrackRow';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
@@ -60,10 +61,7 @@ export const SectionRow = memo(function SectionRow({
   const palette = themePalette(isDark);
   const isMetric = useMetricSystem();
 
-  const elevation =
-    section.elevationM != null
-      ? { metres: section.elevationM, direction: section.elevationIsLoss ? 'loss' : 'gain' }
-      : undefined;
+  const elevation = engineElevation(section);
 
   // The page the list reads carries every row's polyline, so a row draws what it
   // was given and reads nothing. Twelve mounted rows each fetching their own was

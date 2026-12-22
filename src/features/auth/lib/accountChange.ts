@@ -9,6 +9,7 @@
 import { settings } from 'veloqrs';
 import { i18n } from '@/i18n';
 import { isEngineReady } from '@/shared/native/engine';
+import { readLibraryId } from '@/shared/native/libraryId';
 import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
 import {
   DEMO_LIBRARY_SETTING,
@@ -19,9 +20,6 @@ import {
   wipeListText,
 } from '@/shared/storage';
 import { confirmAction } from '@/shared/ui/dialog';
-
-/** The engine setting holding the library's own id, minted at its first open. */
-const LIBRARY_ID_SETTING = '__library_id';
 
 /**
  * The library's own id, or null when the device cannot say.
@@ -35,7 +33,7 @@ export async function getLibraryId(): Promise<string | null> {
   if (isEngineReady()) {
     let id: string | undefined;
     try {
-      id = settings.getSetting(LIBRARY_ID_SETTING) || undefined;
+      id = readLibraryId() ?? undefined;
     } catch {
       // A failed read names nothing, and the mirror below is the fallback.
       id = undefined;

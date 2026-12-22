@@ -99,6 +99,16 @@ impl crate::persistence::PersistentEngine {
         super::job_detail_data(self.cold_connection(), job)
     }
 
+    /// One past run's detail, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn job_run_data(
+        &self,
+        id: crate::WholeNumber,
+    ) -> Result<Option<crate::FfiJobRunDetail>, crate::error::VeloqError> {
+        super::job_run_data(self.cold_connection(), id)
+    }
+
     /// The exercise detail read, on this engine's own connection, for the gate
     /// that measures what each screen read hands across.
     #[doc(hidden)]

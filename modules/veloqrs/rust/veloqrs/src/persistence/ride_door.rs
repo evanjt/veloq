@@ -10,12 +10,15 @@
 //! 2. **Declared.** A row holds one of the references the arrival names for
 //!    other sources, such as the intervals.icu copy that names a Garmin id,
 //!    unless it holds another reference of the arrival's own exclusive kind.
-//! 3. **Same.** [`existing_ride_for`] finds the ride by its identity. A row
+//! 3. **Same.** [`existing_ride_for`] finds the ride by its identity, and
+//!    failing that, for a lift one side of which this phone recorded,
+//!    [`overlapping_lift_for`] finds it by the time the two ran at once. A row
 //!    that already holds another reference of the arrival's kind, or of a kind
 //!    the arrival declares, is another ride when that kind is exclusive:
 //!    intervals.icu and Garmin each name a ride once. Files, phone recordings
 //!    and health sessions are not exclusive, so two files or two sessions of
-//!    one ride share a row.
+//!    one ride share a row. A phone recording the athlete parted from its pair
+//!    by hand is placed by none of this ([`super::lift_pairing`]).
 //! 4. **New.** No row holds it. The candidates the identity found, when there
 //!    were several, are returned so the caller can count the ambiguity.
 //!
@@ -26,7 +29,7 @@ use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde::{Deserialize, Serialize};
 
 use super::origin::{garmin_id_named, garmin_source_key};
-use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
+use super::ride_identity::{Existing, RideIdentity, existing_ride_for, overlapping_lift_for};
 use super::ride_sources::garmin_id_of;
 use super::source_kind::SourceKind;
 
@@ -192,8 +195,15 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
             return Ok(Placed::Declared(row));
         }
     }
-    same_by_identity(conn, arrival.identity, |key| {
-        names_another_ride(conn, key, arrival)
+    let from_phone = arrival.kind == SourceKind::Phone;
+    if from_phone && super::lift_pairing::parted(conn, arrival.upstream_ref)? {
+        return Ok(Placed::New { rivals: Vec::new() });
+    }
+    same_by_identity(conn, arrival.identity, from_phone, |key| {
+        Ok(
+            names_another_ride(conn, key, arrival)?
+                || super::lift_pairing::holds_parted(conn, key)?,
+        )
     })
 }
 
@@ -204,20 +214,28 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
 ///
 /// A read of the library that failed.
 pub fn place_by_identity(conn: &Connection, identity: Option<&RideIdentity>) -> SqlResult<Placed> {
-    same_by_identity(conn, identity, |_| Ok(false))
+    same_by_identity(conn, identity, false, |key| {
+        super::lift_pairing::holds_parted(conn, key)
+    })
 }
 
 /// The door's last two steps: the row `identity` finds, less any that `other`
-/// says is another ride.
+/// says is another ride. `from_phone` says the arrival is a phone recording,
+/// which a lift it overlaps can be.
 fn same_by_identity(
     conn: &Connection,
     identity: Option<&RideIdentity>,
+    from_phone: bool,
     other: impl Fn(&str) -> SqlResult<bool>,
 ) -> SqlResult<Placed> {
     let Some(identity) = identity else {
         return Ok(Placed::New { rivals: Vec::new() });
     };
-    let found = match existing_ride_for(conn, identity)? {
+    let by_start = match existing_ride_for(conn, identity)? {
+        Existing::Nothing => overlapping_lift_for(conn, identity, from_phone)?,
+        found => found,
+    };
+    let found = match by_start {
         Existing::Nothing => Vec::new(),
         Existing::One(key) => vec![key],
         Existing::Ambiguous(keys) => keys,

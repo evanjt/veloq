@@ -97,7 +97,7 @@ use crate::net::{LiveSource, live_source};
 use crate::objects::detection::wait_on_slot;
 use crate::observer::Announcement;
 use crate::persistence::cutover::CutoverOutcome;
-use crate::persistence::job_runs::{BackgroundJob, RunOutcome};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome};
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
 use crate::persistence::sections::detection_slot::SlotWait;
 use crate::persistence::settings::detection_switched_off;
@@ -1053,7 +1053,7 @@ fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> BackfillR
     if let BackfillRun::Finished(outcome) = &run {
         fold_landed_elevation(install, outcome);
     }
-    record_run(install, &run, started_at);
+    let _ = with_persistent_engine_for(install, |engine| record_run(&engine.db, &run, started_at));
     run
 }
 
@@ -1100,10 +1100,10 @@ fn fold_landed_elevation(install: u64, outcome: &BackfillOutcome) -> bool {
 
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
-fn record_run(install: u64, run: &BackfillRun, started_at: i64) {
+pub(crate) fn record_run(conn: &rusqlite::Connection, run: &BackfillRun, started_at: i64) {
     let ended = match run {
         BackfillRun::Refused => Ended::Refused,
-        BackfillRun::Failed(_) => Ended::Failed,
+        BackfillRun::Failed(message) => Ended::Failed(FfiRunEnd::from_error_text(message)),
         BackfillRun::Finished(outcome) => Ended::Finished(Ran {
             handled: outcome.queued,
             added: 0,
@@ -1113,7 +1113,7 @@ fn record_run(install: u64, run: &BackfillRun, started_at: i64) {
         }),
     };
     backfill_pass::record_run(
-        install,
+        conn,
         BackgroundJob::ElevationBackfill,
         started_at,
         &ended,

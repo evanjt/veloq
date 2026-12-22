@@ -1,11 +1,13 @@
 //! Scenario: the library's backup key carries a recovery wrap always and a
 //! platform wrap when the device can keep one, and changing the recovery key
-//! rewraps the same data key.
+//! makes a whole new key.
 //!
 //! Expected behaviour: an archive opens with the recovery key as typed in
 //! groups or lower case, and with the platform key; a wrong key is refused; an
-//! archive sealed before a change still opens with the old recovery key.
+//! archive sealed before a change still opens with the old recovery key, and
+//! the data key it gives opens nothing sealed under the new key.
 
+use super::super::pack::{read_manifest, write_manifest};
 use super::super::tests::{Counter, cheap_kdf};
 use super::super::{Kind, PlatformKey, SealError, WrapBy, open_with_platform_key, seal};
 use super::*;
@@ -68,19 +70,19 @@ fn a_wrong_recovery_key_is_refused() {
 }
 
 #[test]
-fn changing_the_recovery_key_keeps_the_data_key_and_the_old_archive_opens() {
+fn a_new_key_opens_nothing_an_old_recovery_key_opened_and_the_old_archive_still_opens() {
     let platform = PlatformKey::from_bytes([7; 32]);
     let old = RECOVERY.to_string();
-    let sealing =
-        make_backup_key_with(cheap_kdf(), &old, Some(&platform), &mut Counter(0)).unwrap();
-    let before = seal(b"before", Kind::Record, &sealing, &mut Counter(90)).unwrap();
+    let first = make_backup_key_with(cheap_kdf(), &old, Some(&platform), &mut Counter(0)).unwrap();
+    let before = seal(b"before", Kind::Record, &first, &mut Counter(90)).unwrap();
 
     let new = make_recovery_key(&mut Counter(200)).unwrap();
-    let changed = rewrap_recovery_key(&sealing, &new, &mut Counter(201)).unwrap();
+    let second =
+        make_backup_key_with(cheap_kdf(), &new, Some(&platform), &mut Counter(201)).unwrap();
     assert_ne!(old, new);
-    assert_eq!(changed.dek.as_bytes(), sealing.dek.as_bytes());
-    assert_eq!(changed.key_id, sealing.key_id);
-    let after = seal(b"after", Kind::Record, &changed, &mut Counter(91)).unwrap();
+    assert_ne!(second.dek.as_bytes(), first.dek.as_bytes());
+    assert_ne!(second.key_id, first.key_id);
+    let after = seal(b"after", Kind::Record, &second, &mut Counter(91)).unwrap();
 
     assert_eq!(
         open_with_recovery_key(&after, &new).unwrap().plaintext,
@@ -94,14 +96,10 @@ fn changing_the_recovery_key_keeps_the_data_key_and_the_old_archive_opens() {
         open_with_recovery_key(&before, &old).unwrap().plaintext,
         b"before"
     );
-    assert_eq!(
-        open_with_platform_key(&before, &platform)
-            .unwrap()
-            .plaintext,
-        b"before"
-    );
-    assert_eq!(
-        open_with_platform_key(&after, &platform).unwrap().plaintext,
-        b"after"
-    );
+
+    let manifest = write_manifest(&[], &second, &mut Counter(92)).unwrap();
+    let old_dek = open_with_recovery_key(&before, &old).unwrap().sealing.dek;
+    assert!(read_manifest(&manifest, &old_dek).is_err());
+    let new_dek = open_with_recovery_key(&after, &new).unwrap().sealing.dek;
+    assert!(read_manifest(&manifest, &new_dek).is_ok());
 }

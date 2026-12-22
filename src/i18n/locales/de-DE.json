@@ -370,6 +370,7 @@
     "clearFailedTitle": "Cache nicht gelöscht",
     "disconnectFailedTitle": "Konto nicht getrennt",
     "disconnectAndClearBackUpFirst": "Erst sichern",
+    "disconnectAndClearShowKey": "Wiederherstellungsschlüssel zeigen",
     "wipeList": {
       "returns": "Kommt bei der nächsten Anmeldung zurück:",
       "deleted": "Endgültig gelöscht:",
@@ -383,6 +384,7 @@
       "detectedSections": "Abschnitte und Routen aus deinen Aktivitäten",
       "localBackups": "Sicherungen auf diesem Telefon",
       "backupSetup": "Sicherungseinrichtung: WebDAV-Anmeldung, Google-Drive-Konto und Sicherungsordner",
+      "backupKey": "Wiederherstellungsschlüssel für Backups. Backups an anderen Orten öffnen sich nur mit einer gespeicherten Kopie, es sei denn, die Cloud deines Telefons behält den Schlüssel.",
       "names": "Namen und Nummern, die du Abschnitten und Routen gegeben hast",
       "sectionEdits": "Abschnitte, die du erstellt, gekürzt, angeheftet oder von Hand zugeordnet hast",
       "activityEdits": "Änderungen an Aktivitäten und Angaben, die du dazu eingetragen hast",
@@ -457,6 +459,7 @@
     "catchUpFaster": "Schneller aufholen",
     "exportSaveKeyFirst": "Zuerst Wiederherstellungsschlüssel speichern",
     "statusBackedUp": "Gesichert am {{date}} auf {{destinations}}",
+    "statusBehind": "{{destination}} hat zuletzt am {{date}} geantwortet",
     "statusEncrypted": "verschlüsselt",
     "statusRides_one": "{{count}} Fahrt",
     "statusRides_other": "{{count}} Fahrten",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "Ändern",
     "recoveryKeyNotShownMessage": "Der Schlüssel wird angezeigt, nachdem dieses Gerät bestätigt hat, dass du es bist.",
     "recoveryKeyChangeTitle": "Wiederherstellungsschlüssel ändern?",
-    "recoveryKeyChangeMessage": "Ein neuer Schlüssel ersetzt den alten für spätere Sicherungen und Exporte. Bereits erstellte Sicherungen lassen sich weiter mit dem alten Schlüssel öffnen, bewahre ihn also auf, bis sie gelöscht sind.",
+    "recoveryKeyChangeMessage": "Es wird ein neuer Schlüssel erstellt, alles wird damit neu verschlüsselt und erneut an jedes Ziel gesendet. Die alten Sicherungen dort werden entfernt, sobald die neuen bestätigt sind, und der alte Schlüssel öffnet nichts, was ab jetzt entsteht. Eine Datei, die du schon exportiert oder anderswohin kopiert hast, lässt sich weiter mit dem alten Schlüssel öffnen. Zuerst wird deine Gerätesperre abgefragt.",
     "restoreInfo": "Beim Wiederherstellen werden deine Einstellungen und die Namen deiner Abschnitte durch die der Sicherung ersetzt. Richte auf einem neuen Telefon zuerst denselben Speicherort ein und tippe dann auf „Backups suchen“.",
     "notSavedTitle": "Sicherung nicht gespeichert",
     "notRestoredTitle": "Sicherung nicht wiederhergestellt",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "Wird immer gesichert. {{count}} Fahrt, die keine verbundene Quelle zurückliefert, bleibt draußen, solange die Aktivitätsdaten aus sind.",
     "scopeMetadataCaptionLostNone_other": "Wird immer gesichert. {{count}} Fahrten, die keine verbundene Quelle zurückliefert, bleiben draußen, solange die Aktivitätsdaten aus sind.",
     "recordRestoredNoRides": "Datensicherung wiederhergestellt.",
-    "restoreSiblingsHint": "Fahrten und Gesundheitsdaten liegen in eigenen Dateien neben dieser Sicherung. Um sie zurückzuholen, stelle sie auf der Sicherungsseite unter „Verlauf“ aus dem Sicherungsordner oder vom Server wieder her."
+    "restoreSiblingsHint": "Fahrten und Gesundheitsdaten liegen in eigenen Dateien neben dieser Sicherung. Um sie zurückzuholen, stelle sie auf der Sicherungsseite unter „Verlauf“ aus dem Sicherungsordner oder vom Server wieder her.",
+    "recoveryKeyStays": "Dein Wiederherstellungsschlüssel bleibt derselbe.",
+    "recoveryKeyNew": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist. Sichere ihn auf dem Sicherungsbildschirm.",
+    "recoveryKeyNewOlder": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist, weil die wiederhergestellte Sicherung nicht die neueste an ihrem Ziel ist. Sichere ihn auf dem Sicherungsbildschirm."
   },
   "backupDestinations": {
     "device": "dieses Gerät",
@@ -849,6 +855,7 @@
       "keptNothing": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Nichts davon konnte behalten werden.",
       "ridesLost_one": "{{count}} aus einer Datei gelesene Aktivität konnte nicht behalten werden. Importiere die Datei erneut, um sie zurückzuholen.",
       "ridesLost_other": "{{count}} aus Dateien gelesene Aktivitäten konnten nicht behalten werden. Importiere die Dateien erneut, um sie zurückzuholen.",
+      "settingsUnread": "Deine Export- und Sicherungseinstellungen konnten nicht gelesen werden. Prüfe unter Einstellungen Zuhause auslassen und Automatische Sicherung.",
       "kept": {
         "lead": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Behalten: {{kept}}.",
         "ridesCarried_one": "{{count}} Aktivität aus einer Datei oder von diesem Telefon",
@@ -866,7 +873,8 @@
         "recordings_one": "{{count}} Aufzeichnung auf diesem Gerät",
         "recordings_other": "{{count}} Aufzeichnungen auf diesem Gerät",
         "routeNames_one": "{{count}} benannte Route",
-        "routeNames_other": "{{count}} benannte Routen"
+        "routeNames_other": "{{count}} benannte Routen",
+        "settings": "deine Export- und Sicherungseinstellungen"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "Diese Aktivität hat keinen GPS-Track.",
     "noSamples": "Diese Aktivität hat keine aufgezeichneten Messwerte.",
     "gpxTrimmedAway": "Nichts zu exportieren. Das Kürzen um das Zuhause ließ zu wenig vom Track übrig.",
+    "privacyAskTitle": "Start und Ende weglassen?",
+    "privacyAskMessage": "Geteilte Dateien zeigen, wo du startest und ankommst, oft vor deiner Haustür. Lass die ersten und letzten 250 m jeder Aktivität weg oder teile die ganze Strecke. Du wirst nur einmal gefragt; unter Einstellungen, Sicherung, Zuhause auslassen änderst du es.",
+    "privacyAskLeaveOut": "Start und Ende weglassen",
+    "privacyAskWhole": "Ganze Strecke teilen",
     "failedTitle": "Export fehlgeschlagen",
     "share": "Teilen",
     "saveToDevice": "Auf dem Gerät speichern",
@@ -2226,7 +2238,7 @@
     "avg": "Ø",
     "best": "Beste",
     "deleteSection": "Abschnitt löschen",
-    "deleteSectionConfirm": "“{{name}}” löschen? Das kann nicht rückgängig gemacht werden.",
+    "deleteSectionConfirm": "“{{name}}” löschen?",
     "disabled": "Deaktiviert",
     "removeSection": "Abschnitt entfernen",
     "removedCount_one": "{{count}} entfernter Abschnitt",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "Bis 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min bis 1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 bis 2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Über 2,5 h",
-    "dayTotal": "insgesamt {{duration}}"
+    "dailyTimeOverTwoAndAHalfHours": "Über 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP-Trend",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "Tippe auf einen Punkt der Heatmap, um die Fahrten, Routen und Abschnitte zu sehen, die dort entlangführen.",
       "pointSheetTip": "Tippe irgendwo entlang einer viel befahrenen Straße.",
       "courseTitle": "Eine Route als FIT-Kurs teilen",
-      "courseBody": "Sende eine Route als FIT-Kurs mit Start- und Zielpunkt an einen Fahrradcomputer."
+      "courseBody": "Sende eine Route als FIT-Kurs mit Start- und Zielpunkt an einen Fahrradcomputer.",
+      "backupKeyTitle": "Deine Sicherungen sind jetzt verschlüsselt",
+      "backupKeyBody": "Speichere deinen Wiederherstellungsschlüssel einmal, dann laufen die täglichen Sicherungen weiter.",
+      "backupKeyTip": "Öffne Wiederherstellungsschlüssel, um ihn zu speichern."
     },
     "tutorial": {
       "firstLoadLine": "Das erste Laden läuft. Dein Feed füllt sich, sobald Aktivitäten eintreffen.",
@@ -3202,7 +3216,9 @@
       "backupWhere": "Der versiegelte Datensatz wird täglich in dein iPhone-Backup gesichert, sobald du den Wiederherstellungsschlüssel gespeichert hast. Füge in den Einstellungen WebDAV, einen Ordner oder einen Cloud-Speicher hinzu.",
       "backupWhereAndroid": "Sichert täglich an die Orte, die du in den Einstellungen einrichtest: WebDAV, einen Ordner oder Google Drive.",
       "backupOn": "Die automatische Sicherung ist an. Du kannst sie in den Einstellungen ändern.",
-      "backupLater": "Du kannst die automatische Sicherung jederzeit in den Einstellungen einschalten."
+      "backupLater": "Du kannst die automatische Sicherung jederzeit in den Einstellungen einschalten.",
+      "backupAwaitingKey": "Sicherungen beginnen, sobald dein Wiederherstellungsschlüssel gespeichert ist.",
+      "saveKey": "Schlüssel speichern"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "Verlauf für {{exercise}} öffnen",
     "history": "Übungsverlauf",
     "changeExercise": "Übung ändern",
+    "editSet": {
+      "edit": "Satz bearbeiten",
+      "add": "Danach einen Satz hinzufügen",
+      "remove": "Satz entfernen",
+      "actions": "Aktionen für Satz {{n}}",
+      "invalidReps": "Gib eine ganze Zahl an Wiederholungen über null ein.",
+      "invalidWeight": "Gib ein Gewicht von null oder mehr ein."
+    },
     "changeSets_one": "{{count}} Satz ändern",
     "changeSets_other": "{{count}} Sätze ändern",
     "exerciseCount_one": "{{count}} Übung",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} Sätze",
       "endSet": "Satz beenden",
       "startSet": "Satz starten"
+    },
+    "pairWithWatch": "Mit einer Uhraufzeichnung koppeln",
+    "pairedWithWatch": "Mit einer Aufzeichnung dieses Trainings aus einer anderen Quelle gekoppelt",
+    "unpair": "Entkoppeln",
+    "pairFailed": "Die Aufzeichnungen konnten nicht gekoppelt werden",
+    "unpairFailed": "Das Training konnte nicht entkoppelt werden",
+    "watch": {
+      "connected": "Uhr verbunden",
+      "waiting": "Warte auf die Uhr",
+      "notAnswering": "Uhr antwortet nicht",
+      "undo": "Letzten Druck auf der Uhr rückgängig machen",
+      "lockedTitle": "Uhr verbunden halten",
+      "lockedMessage": "Erlaube Geräte in der Nähe, damit deine Uhr Veloq auch bei gesperrtem Handy erreicht. Ohne diese Berechtigung folgt die Uhr, solange Veloq auf dem Bildschirm ist.",
+      "lockedAllow": "Erlauben",
+      "lockedNotNow": "Nicht jetzt"
     }
   },
   "support": {
@@ -3755,7 +3794,6 @@
     "headerPaused": "Synchronisierung pausiert bis {{time}}",
     "headerRefreshing": "Wird aktualisiert",
     "now": "Jetzt",
-    "history": "Verlauf",
     "offlineDetail": "Synchronisierung und Uploads werden fortgesetzt, sobald du wieder online bist",
     "lastRunNoChange": "Keine Änderungen",
     "lastRunStopped": "Gestoppt",
@@ -3877,6 +3915,35 @@
       "waitPoolNoTime": "Nachladen pausiert, damit die Synchronisierung aller weiterläuft",
       "waitJob": "Wartet auf {{job}}",
       "waitAthlete": "Wartet auf dich"
+    },
+    "run": {
+      "title": "Durchlauf",
+      "gone": "Dieser Durchlauf ist nicht mehr im Verlauf.",
+      "why": "Warum er endete",
+      "when": "Wann",
+      "started": "Gestartet",
+      "finished": "Beendet",
+      "duration": "Dauer",
+      "counts": "Was er getan hat",
+      "handled": "Übernommen",
+      "added": "Hinzugefügt",
+      "changed": "Geändert",
+      "retired": "Entfernt",
+      "failed": "Fehlgeschlagen",
+      "left_one": "{{count}} bleibt für einen späteren Durchlauf",
+      "left_other": "{{count}} bleiben für einen späteren Durchlauf",
+      "leftNone": "Nichts bleibt für einen späteren Durchlauf",
+      "end": {
+        "finished": "Er hat alles erledigt, was er sich vorgenommen hatte",
+        "dayShareSpent": "Der Tagesanteil an Anfragen war aufgebraucht",
+        "serverWait": "Der Server bat ihn zu warten",
+        "offline": "Die Verbindung brach ab",
+        "stopped": "Er wurde angehalten",
+        "appClosed": "Die App wurde während des Durchlaufs geschlossen",
+        "outOfReach": "Einige Einträge sind nicht erreichbar",
+        "error": "Fehlgeschlagen: {{reason}}",
+        "unknown": "Für diesen Durchlauf nicht erfasst"
+      }
     },
     "controls": {
       "title": "Steuerung",
@@ -4192,6 +4259,11 @@
     "intro": "Ein verknüpftes Gerät kann diese Bibliothek durchsuchen. Deine Daten gehen direkt vom Telefon zu diesem Gerät. Es kann das Telefon bitten, Änderungen für einige Sekunden zu senden, auch wenn Veloq nicht geöffnet ist. Der Bildschirm bleibt an, solange die Verbindung besteht.",
     "directTitle": "Auf diesem Netzwerk direkt verbinden",
     "directDescription": "Ein verknüpftes Gerät im selben Netzwerk erreicht dieses Telefon ohne den Hilfsserver von Veloq, solange Veloq geöffnet ist.",
+    "onlyDirect": "Nur im selben Netzwerk zu verbinden. Der Hilfsserver von Veloq wird dafür nicht genutzt.",
+    "onlyDirectClear": "Hilfsserver wieder nutzen",
+    "helperServerTitle": "Hilfsserver von Veloq nutzen",
+    "helperServerDescription": "Lässt ein verknüpftes Gerät dieses Telefon unterwegs finden und aufwecken.",
+    "helperServerOffDescription": "Veloq muss im selben Netzwerk wie ein verknüpftes Gerät geöffnet sein. Das Aufwecken entfällt. Die Verknüpfungen bleiben erhalten.",
     "directAddressHint": "Gib dies einmal in den Verknüpfungseinstellungen des Geräts ein.",
     "directAddressCopy": "Adresse kopieren",
     "relayLabel": "Relay-Adresse",

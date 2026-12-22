@@ -11,7 +11,11 @@
 // The deploy replaces docs/ with the releases' own builds (scripts/lib/docsVersions.ts), each run
 // from its tag with --docs-only.
 //
-// Usage: node site/build.mjs [--out DIR] [--docs-only]   DIR defaults to site/dist.
+// The deploy builds the connect page in a job of its own and the rest here with `--no-connect`: the
+// two share an origin, so the job that publishes joins them after checking neither crossed the other
+// (scripts/join-site.mjs).
+//
+// Usage: node site/build.mjs [--out DIR] [--docs-only | --no-connect]   DIR defaults to site/dist.
 // Run `npm ci --prefix site` once first: the docs have their own package and lockfile.
 
 import { spawnSync } from 'node:child_process';
@@ -76,6 +80,6 @@ rmSync(out, { recursive: true, force: true });
 await buildDocs(out);
 if (!process.argv.includes('--docs-only')) {
   copyStatic(out);
-  buildConnect(out);
+  if (!process.argv.includes('--no-connect')) buildConnect(out);
 }
 console.log(`site: built into ${out}`);

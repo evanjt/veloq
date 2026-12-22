@@ -8,8 +8,7 @@
  */
 
 import { i18n, initialiseI18n } from '@/i18n';
-import { elevationStat, sectionGradeStats } from '@/features/routes/lib/heroStats';
-import { sectionElevation } from '@/features/routes/lib/sectionElevation';
+import { elevationStat, engineElevation, sectionGradeStats } from '@/features/routes/lib/heroStats';
 import type { HeroStat } from '@/shared/ui/DetailHero';
 
 const t = i18n.t.bind(i18n);
@@ -21,21 +20,25 @@ beforeAll(async () => {
 
 describe("a section's climbing", () => {
   const climb = {
-    elevationGainM: 120,
-    elevationLossM: 2,
+    elevationM: 120,
+    elevationIsLoss: false,
     avgGradePercent: 6.7,
     maxGradePercent: 11.2,
     klass: 'climb',
   } as const;
 
   it('gives a descent its loss, signed', () => {
-    const descent = sectionElevation({ elevationGainM: 3, elevationLossM: 80, klass: 'descent' });
+    const descent = engineElevation({ elevationM: 80, elevationIsLoss: true });
 
     expect(elevationStat(descent!, t)).toEqual({ text: '-80 m', label: 'Elevation: -80 m' });
   });
 
   it('states the climbing in feet for an imperial athlete', () => {
-    expect(elevationStat(sectionElevation(climb)!, t, false).text).toBe('394 ft');
+    expect(elevationStat(engineElevation(climb)!, t, false).text).toBe('394 ft');
+  });
+
+  it('states the average grade beside the steepest when the engine shows a vertical', () => {
+    expect(texts(sectionGradeStats(climb, t))).toEqual(['6.7%', 'Steepest 11.2%']);
   });
 
   it('leaves a level average grade off', () => {
@@ -44,12 +47,7 @@ describe("a section's climbing", () => {
     ]);
   });
 
-  it('states no grade for flat ground', () => {
-    expect(
-      sectionGradeStats(
-        { elevationGainM: 0, elevationLossM: 0, avgGradePercent: 3, klass: 'flat' },
-        t
-      )
-    ).toEqual([]);
+  it('states no grade when the engine shows no vertical', () => {
+    expect(texts(sectionGradeStats({ avgGradePercent: 3, klass: 'flat' }, t))).toEqual([]);
   });
 });

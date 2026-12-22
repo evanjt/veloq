@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::net::sync::{FfiCallKind, FfiCallOutcome};
-use crate::net::upload_recording::{Verdict, classify};
+use crate::net::upload_recording::{Verdict, classify, may_have_landed};
 use crate::observer::{Announcement, notify};
 use crate::persistence::origin::{garmin_import_id_or_linked, is_garmin_import_source};
 
@@ -564,6 +564,16 @@ fn failed(detail: impl Into<String>) -> FfiSwapResult {
     FfiSwapResult::with(FfiSwapOutcome::Failed, detail.into())
 }
 
+/// What a post left on intervals.icu, as far as the phone can tell.
+struct Posted {
+    result: FfiSwapResult,
+    /// The answer leaves the write in doubt, so it may have reached
+    /// intervals.icu. See `may_have_landed`.
+    in_doubt: bool,
+    /// The file intervals.icu held after the post, when the read-back read one.
+    held: Option<Vec<u8>>,
+}
+
 /// Replace intervals.icu's file with `bytes` and read it back. `landed` is the
 /// outcome to report when the read-back matches. The temp file the post
 /// streams from is removed whatever happens.
@@ -573,7 +583,7 @@ fn post_and_verify(
     bytes: &[u8],
     keep_intervals: bool,
     landed: FfiSwapOutcome,
-) -> FfiSwapResult {
+) -> Posted {
     post(link, id, bytes, keep_intervals, landed, true)
 }
 
@@ -586,48 +596,67 @@ fn post(
     keep_intervals: bool,
     landed: FfiSwapOutcome,
     read_back: bool,
-) -> FfiSwapResult {
+) -> Posted {
+    let settled = |result| Posted {
+        result,
+        in_doubt: false,
+        held: None,
+    };
     let Some(dir) = link.swap_dir() else {
-        return failed("the documents directory is not known yet");
+        return settled(failed("the documents directory is not known yet"));
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        return failed(format!("could not make room for the file: {e}"));
+        return settled(failed(format!("could not make room for the file: {e}")));
     }
     let outgoing = dir.join(format!("{id}.outgoing.fit"));
     if let Err(e) = crate::atomic_file::write_atomically(&outgoing, bytes) {
-        return failed(format!("could not stage the file: {e}"));
+        return settled(failed(format!("could not stage the file: {e}")));
     }
     let answer = link.replace(id, &outgoing, &format!("{id}.fit"), keep_intervals);
     let _ = std::fs::remove_file(&outgoing);
+    let in_doubt = may_have_landed(&answer);
+    let posted = |result| Posted {
+        result,
+        in_doubt,
+        held: None,
+    };
     match classify(&answer) {
-        Verdict::Landed(Some(_)) if !read_back => FfiSwapResult::bare(landed),
-        Verdict::Landed(Some(_)) => confirm(link, id, bytes, FfiSwapResult::bare(landed)),
+        Verdict::Landed(Some(_)) if !read_back => posted(FfiSwapResult::bare(landed)),
+        Verdict::Landed(Some(_)) => posted(confirm(link, id, bytes, FfiSwapResult::bare(landed))),
         // The request may have reached intervals.icu before it failed.
         verdict @ (Verdict::Network(_) | Verdict::Retriable(_)) if read_back => {
-            reconcile(link, id, bytes, landed, outcome_of(verdict))
+            reconcile(link, id, bytes, landed, outcome_of(verdict), in_doubt)
         }
         // The same refusal a recording upload reads, so the store parks every
         // write surface together.
         Verdict::PermissionBlocked => {
             notify(Announcement::UploadPermissionRefused);
-            outcome_of(Verdict::PermissionBlocked)
+            posted(outcome_of(Verdict::PermissionBlocked))
         }
-        other => outcome_of(other),
+        other => posted(outcome_of(other)),
     }
 }
 
 /// A request that may have reached intervals.icu: if its file is already the
-/// one sent, the swap landed.
+/// one sent, the swap landed. Otherwise the file read back is kept, so the
+/// caller can tell whether intervals.icu still holds the file it held before.
 fn reconcile(
     link: &dyn SwapLink,
     id: &str,
     sent: &[u8],
     landed: FfiSwapOutcome,
     otherwise: FfiSwapResult,
-) -> FfiSwapResult {
-    match link.activity_file(id) {
-        Ok(held) if held == sent => FfiSwapResult::bare(landed),
+    in_doubt: bool,
+) -> Posted {
+    let held = link.activity_file(id).ok();
+    let result = match &held {
+        Some(file) if file == sent => FfiSwapResult::bare(landed),
         _ => otherwise,
+    };
+    Posted {
+        result,
+        in_doubt,
+        held,
     }
 }
 
@@ -671,7 +700,8 @@ fn replace_stub(link: &dyn SwapLink, id: &str, json: &str, import: &Import) -> F
         import.intervals_edited,
         FfiSwapOutcome::Replaced,
         false,
-    );
+    )
+    .result;
     if result.outcome != FfiSwapOutcome::Replaced {
         return result;
     }
@@ -751,27 +781,31 @@ fn swap(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     if let Err(e) = crate::atomic_file::write_durably(&kept, &current) {
         return failed(format!("could not keep the earlier file: {e}"));
     }
-    let result = post_and_verify(
+    let posted = post_and_verify(
         link,
         id,
         &original,
         import.intervals_edited,
         FfiSwapOutcome::Replaced,
     );
-    // Only a swap that changed the file leaves an earlier one to restore, and
-    // what it restores is what the match describes.
+    // A swap that changed the file, or may have, leaves an earlier one to
+    // restore, and what it restores is what the match describes. The earlier
+    // file goes only when intervals.icu is known to still hold it: the
+    // read-back shows it, or the answer shows the write never reached it.
     let changed = matches!(
-        result.outcome,
+        posted.result.outcome,
         FfiSwapOutcome::Replaced | FfiSwapOutcome::Mismatch
     );
+    let still_held = posted.held.as_deref() == Some(current.as_slice());
+    let keep_earlier = changed || (posted.in_doubt && !still_held);
     match compare_files(import.garmin_id, &original, &current) {
-        Ok(found) if changed => remember_comparison(link, id, &import, &found),
+        Ok(found) if keep_earlier => remember_comparison(link, id, &import, &found),
         _ => forget_comparison(link, id),
     }
-    if !changed {
+    if !keep_earlier {
         let _ = std::fs::remove_file(&kept);
     }
-    result
+    posted.result
 }
 
 /// Whether the athlete has edited the activity's intervals, read from the
@@ -815,7 +849,7 @@ pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
             return failed(format!("the undo was not sent: {reason}"));
         }
     };
-    let result = post_and_verify(link, id, &earlier, edited, FfiSwapOutcome::Restored);
+    let result = post_and_verify(link, id, &earlier, edited, FfiSwapOutcome::Restored).result;
     forget_comparison(link, id);
     if result.outcome == FfiSwapOutcome::Restored {
         let _ = std::fs::remove_file(&kept);

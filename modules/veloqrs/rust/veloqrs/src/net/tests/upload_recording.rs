@@ -48,6 +48,10 @@ struct Fake {
     read_back: Mutex<HashMap<String, FfiCallOutcome>>,
     read: Mutex<Vec<String>>,
     during_read_back: Option<Box<dyn Fn() + Send + Sync>>,
+    /// What replacing a file answers.
+    replace_answer: FfiCallKind,
+    /// Each replacement asked for: the activity and the bytes of the file.
+    replaced: Mutex<Vec<(String, Vec<u8>)>>,
 }
 
 impl Fake {
@@ -90,6 +94,8 @@ impl Fake {
             read_back: Mutex::new(HashMap::new()),
             read: Mutex::new(Vec::new()),
             during_read_back: None,
+            replace_answer: FfiCallKind::Ok,
+            replaced: Mutex::new(Vec::new()),
         }
     }
 
@@ -215,6 +221,14 @@ impl Uplink for Fake {
             .unwrap()
             .push((intervals_id.to_string(), rpe));
         answer(self.rpe_answer, None, None)
+    }
+
+    fn replace_file(&self, upstream_ref: &str, path: &Path, _filename: &str) -> FfiCallOutcome {
+        self.replaced.lock().unwrap().push((
+            upstream_ref.to_string(),
+            std::fs::read(path).unwrap_or_default(),
+        ));
+        answer(self.replace_answer, Some(upstream_ref), None)
     }
 
     fn read_back(&self, _athlete: Option<&str>, intervals_id: &str) -> FfiCallOutcome {
@@ -1628,6 +1642,99 @@ fn a_recorded_strength_session_keeps_its_own_sets_when_the_upload_lands() {
         assert_eq!(has_sets, 1, "the session's verdict, not the file's");
     })
     .unwrap();
+}
+
+/// Scenario: a lift recorded on the phone landed as `i-lift`, and the athlete
+/// then corrected its only set from 10 reps to 8. The first sweep's
+/// replacement is refused, the second lands.
+/// Expected behaviour: each sweep sends the corrected file in place of the one
+/// intervals.icu holds, under the activity's own id; the refused one stays owed
+/// and the landed one owes nothing more, so a third sweep sends nothing.
+#[test]
+fn a_corrected_lift_s_file_replaces_the_landed_one_until_it_lands() {
+    use crate::persistence::strength_sessions::{
+        RecordedSetEdit, SessionExercise, SessionKind, SessionSet, StrengthSession,
+    };
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_strength_replace.db");
+    moved_container(&dir);
+    with_persistent_engine(|e| {
+        e.save_strength_session(&StrengthSession {
+            id: "lift-session".into(),
+            kind: SessionKind::Finished,
+            name: None,
+            activity_key: Some("i-lift".into()),
+            intervals_id: Some("i-lift".into()),
+            started_at: Some(900),
+            ended_at: Some(1_900),
+            last_used_at: None,
+            created_at: 900,
+            exercises: vec![SessionExercise {
+                exercise_category: 0,
+                exercise_name: Some(1),
+                group_no: None,
+                rest_secs: None,
+                sets: vec![SessionSet {
+                    reps: Some(10),
+                    weight_kg: Some(60.0),
+                    done: true,
+                    done_at: Some(1_000),
+                    ..SessionSet::default()
+                }],
+            }],
+            groups: Vec::new(),
+            rests: Vec::new(),
+            current_exercise: None,
+            current_set: None,
+            rest_started_at: None,
+            rest_target_secs: None,
+            heart_rate: Vec::new(),
+            notes: Vec::new(),
+        })
+        .unwrap();
+        e.edit_recorded_strength_set(
+            "i-lift",
+            &RecordedSetEdit::Values {
+                set_order: 0,
+                reps: Some(8),
+                weight_kg: Some(60.0),
+                side: None,
+            },
+            dir.path(),
+        )
+        .unwrap();
+    })
+    .unwrap();
+    let reps_sent = |fake: &Fake| -> Vec<(String, Option<u16>)> {
+        fake.replaced
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, bytes)| {
+                let sets = crate::fit::parse::parse_fit_strength_sets(bytes).unwrap();
+                (id.clone(), sets[0].repetitions)
+            })
+            .collect()
+    };
+    let refused = Fake {
+        replace_answer: FfiCallKind::Network,
+        ..Fake::answering(Vec::new())
+    };
+    let landing = Fake::answering(Vec::new());
+
+    assert!(sweep(&refused, &now), "a refused replacement is owed");
+    assert!(!sweep(&landing, &now));
+    let after = Fake::answering(Vec::new());
+    sweep(&after, &now);
+    set_files_root("");
+
+    assert_eq!(reps_sent(&refused), vec![("i-lift".to_string(), Some(8))]);
+    assert_eq!(reps_sent(&landing), vec![("i-lift".to_string(), Some(8))]);
+    assert!(reps_sent(&after).is_empty());
+    let staged = std::fs::read_dir(dir.path().join("docs").join("recordings"))
+        .unwrap()
+        .count();
+    assert_eq!(staged, 0, "the staged file is removed after each request");
 }
 
 /// Scenario: a ride stored by its name under the documents directory, and one

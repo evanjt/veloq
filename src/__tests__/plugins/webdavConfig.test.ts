@@ -5,7 +5,6 @@ import {
   setWebdavConfig,
   webdavUrlProblem,
   initWebdavConfig,
-  webdavConfigProblem,
 } from '@/features/settings/lib/autobackup/webdavConfig';
 import { testWebdavConnection } from '@/features/settings/lib/autobackup/backends/webdavBackend';
 import { execFileSync } from 'node:child_process';
@@ -373,16 +372,105 @@ describe('plainHttpTransport', () => {
       });
     });
 
+    describe('a keychain read that fails', () => {
+      type ConfigModule = typeof import('@/features/settings/lib/autobackup/webdavConfig');
+      const keys = ['veloq-webdav-url', 'veloq-webdav-username', 'veloq-webdav-password'];
+
+      /** A fresh copy of the module, so its cache starts unread. */
+      function freshModule(): { config: ConfigModule; store: typeof SecureStore } {
+        let loaded: { config: ConfigModule; store: typeof SecureStore } | undefined;
+        jest.isolateModules(() => {
+          loaded = {
+            config: require('@/features/settings/lib/autobackup/webdavConfig'),
+            store: require('expo-secure-store'),
+          };
+        });
+        return loaded!;
+      }
+
+      it('leaves the config unread rather than absent, and reads again once it can', async () => {
+        const { config, store } = freshModule();
+        await store.setItemAsync(keys[0], 'https://cloud.example.com/dav');
+        await store.setItemAsync(keys[1], 'athlete');
+        await store.setItemAsync(keys[2], 'pw');
+        (store.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('locked'));
+
+        await config.initWebdavConfig();
+
+        expect(config.isWebdavConfigUnread()).toBe(true);
+        expect(config.getWebdavConfig()).toBeNull();
+
+        await config.ensureWebdavConfigRead();
+
+        expect(config.isWebdavConfigUnread()).toBe(false);
+        expect(config.getWebdavConfig()?.username).toBe('athlete');
+      });
+
+      it('stays unread while every read throws', async () => {
+        const { config, store } = freshModule();
+        const read = store.getItemAsync as jest.Mock;
+        for (let i = 0; i < 6; i += 1) read.mockRejectedValueOnce(new Error('locked'));
+
+        await config.ensureWebdavConfigRead();
+        await config.ensureWebdavConfigRead();
+
+        expect(config.isWebdavConfigUnread()).toBe(true);
+      });
+
+      it('settles as absent when the keychain answers with nothing, and reads no more', async () => {
+        const { config, store } = freshModule();
+        await Promise.all(keys.map((key) => store.deleteItemAsync(key)));
+        const read = store.getItemAsync as jest.Mock;
+        read.mockClear();
+
+        await config.ensureWebdavConfigRead();
+        await config.ensureWebdavConfigRead();
+
+        expect(config.isWebdavConfigUnread()).toBe(false);
+        expect(config.getWebdavConfig()).toBeNull();
+        expect(read).toHaveBeenCalledTimes(3);
+      });
+
+      it('shares one read in flight', async () => {
+        const { config, store } = freshModule();
+        const read = store.getItemAsync as jest.Mock;
+        read.mockClear();
+
+        await Promise.all([config.ensureWebdavConfigRead(), config.ensureWebdavConfigRead()]);
+
+        expect(read).toHaveBeenCalledTimes(3);
+      });
+
+      it('lets a save settle the state', async () => {
+        const { config, store } = freshModule();
+        const read = store.getItemAsync as jest.Mock;
+        for (let i = 0; i < 3; i += 1) read.mockRejectedValueOnce(new Error('locked'));
+        await config.ensureWebdavConfigRead();
+        expect(config.isWebdavConfigUnread()).toBe(true);
+
+        await config.setWebdavConfig('https://cloud.example.com/dav', 'athlete', 'pw');
+
+        expect(config.isWebdavConfigUnread()).toBe(false);
+      });
+    });
+
     describe('a config stored before 0.4.0', () => {
       it('keeps a plain-http LAN address usable with no opt-in key stored', async () => {
-        await SecureStore.setItemAsync('veloq-webdav-url', `http://${ipv4(192, 168, 1, 20)}/dav`);
-        await SecureStore.setItemAsync('veloq-webdav-username', 'athlete');
-        await SecureStore.setItemAsync('veloq-webdav-password', 'secret');
+        // A relaunch: a fresh module reads what the keychain holds.
+        let relaunched!: typeof import('@/features/settings/lib/autobackup/webdavConfig');
+        let store!: typeof SecureStore;
+        jest.isolateModules(() => {
+          relaunched = require('@/features/settings/lib/autobackup/webdavConfig');
+          store = require('expo-secure-store');
+        });
+        await store.setItemAsync('veloq-webdav-url', `http://${ipv4(192, 168, 1, 20)}/dav`);
+        await store.setItemAsync('veloq-webdav-username', 'athlete');
+        await store.setItemAsync('veloq-webdav-password', 'secret');
 
-        await initWebdavConfig();
+        await relaunched.initWebdavConfig();
 
-        expect(webdavConfigProblem()).toBeNull();
-        expect(getWebdavConfig()?.url).toBe(`http://${ipv4(192, 168, 1, 20)}/dav`);
+        expect(relaunched.webdavConfigProblem()).toBeNull();
+        expect(relaunched.getWebdavConfig()?.url).toBe(`http://${ipv4(192, 168, 1, 20)}/dav`);
       });
     });
 

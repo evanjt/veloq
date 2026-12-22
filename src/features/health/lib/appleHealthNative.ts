@@ -4,15 +4,19 @@ import { veloqHealth } from '@/shared/native/modules';
 import type { VeloqHealthModule } from '@/shared/native/modules';
 
 import type { AppleNativePlatform } from './appleHealthSync';
-import type { HealthEngine } from './healthConnectSync';
+import type { HealthConnectEngine } from './healthConnectSync';
 
 /** The port over the native module, so the read logic holds no native import. */
 function createAppleHealthPlatform(native: VeloqHealthModule): AppleNativePlatform {
-  return { readPage: ({ anchor, limit }) => native.readPage(anchor, limit) };
+  return {
+    readPage: ({ anchor, limit }) => native.readPage(anchor, limit),
+    readWorkouts: (uuids) => native.readWorkouts(uuids),
+  };
 }
 
-/** The engine's session store and removal. */
-export const appleHealthEngine: HealthEngine = {
+/** The engine's session store, removal and recent-session list. */
+export const appleHealthEngine: HealthConnectEngine = {
+  recentHealthSessions: async (source, now) => activities.recentHealthSessions(source, now),
   storeHealthSession: async (source, json) => activities.storeHealthSession(source, json),
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
 };

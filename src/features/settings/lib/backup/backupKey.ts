@@ -18,14 +18,22 @@ import * as SecureStore from 'expo-secure-store';
 import { engine, type FfiBackupKey, type FfiSeal } from 'veloqrs';
 
 import { platformKey } from '@/features/settings/lib/platformKey';
-import { SEAL_WITHHELD, setBackupSealSource } from '@/features/settings/lib/backup/backupSeal';
+import {
+  SEAL_WITHHELD,
+  setBackupSealSource,
+  setHeldBackupKeyIdSource,
+} from '@/features/settings/lib/backup/backupSeal';
 import { deviceAuthenticator } from '@/features/settings/lib/deviceAuthentication';
+import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
+import { backupCarriers } from '@/features/settings/lib/autobackup/backends/carriers';
+import { retireBackupKey } from '@/features/settings/lib/autobackup/ridePacks';
 import { askRecoveryKey } from '@/features/settings/lib/backup/recoveryKeySheet';
 import {
   isWrongSecretError,
   RestoreRefusedError,
 } from '@/features/settings/lib/backup/restoreRefusal';
 import { CREDENTIAL_KEYCHAIN_OPTIONS } from '@/shared/app/credentialKeychain';
+import { readLibraryId } from '@/shared/native/libraryId';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { fromHex, toHex } from '@/shared/format/hex';
 
@@ -36,9 +44,9 @@ const GROUP = 4;
 
 export interface BackupKeyEngine {
   makeBackupKey(platformKey: ArrayBuffer | undefined): FfiBackupKey;
-  makeRecoveryKey(): string;
+  /** A new data key and key id wrapped under a recovery key the athlete already holds. */
+  makeBackupKeyFor(recoveryKey: string, platformKey: ArrayBuffer | undefined): FfiSeal;
   wrapBackupKey(seal: FfiSeal, platformKey: ArrayBuffer): FfiSeal;
-  rewrapBackupKey(seal: FfiSeal, recoveryKey: string): FfiSeal;
 }
 
 /** Where the entry is kept: the keychain, with the credentials. */
@@ -54,6 +62,13 @@ interface PlatformKeys {
   ): Promise<{ status: 'stored'; key: Uint8Array } | { status: 'recovery-required' }>;
 }
 
+/**
+ * What a restore did about this phone's recovery key: `adopted` kept the one the athlete typed,
+ * `older` made a new one because the record opened was not the newest, `platform` made a new one
+ * because the platform key opened the restore, `unchanged` left a saved key alone.
+ */
+export type AdoptOutcome = 'adopted' | 'older' | 'platform' | 'unchanged';
+
 /** How the athlete marked the recovery key saved: typed back, or declared. */
 export type SavedBy = 'typed' | 'declared';
 
@@ -67,7 +82,17 @@ interface Entry {
    * when every save was typed back.
    */
   savedBy?: SavedBy | undefined;
+  /**
+   * The engine's own id of the library this key seals for. A library under
+   * another id gets a key id of its own, so an emptier library never seals
+   * its months under the names that hold a fuller one. Absent on an entry
+   * written before it was kept, which adopts the open library's.
+   */
+  setId?: string | undefined;
 }
+
+/** The open library's id as read, or unread when the read throws or no reader is given. */
+type LibraryRead = { read: true; id: string | null } | { read: false };
 
 interface SerialSeal {
   dek: string;
@@ -106,6 +131,16 @@ export interface ConfirmGroup {
   /** Zero-based position of the group of four in the key. */
   index: number;
   text: string;
+}
+
+/**
+ * The recovery key as the screen shows it: the groups, and the key id the owner
+ * checks a save against. A key that is changed gets a new id, so a save of the
+ * old one is refused.
+ */
+export interface ShownRecoveryKey {
+  keyId: string;
+  groups: string[];
 }
 
 function serialise(seal: FfiSeal): SerialSeal {
@@ -168,8 +203,35 @@ export function createBackupKeyOwner(deps: {
    * written open.
    */
   holdForLinkExport?: ((seal: FfiSeal | null) => void) | undefined;
+  /**
+   * Told the key id a change retires, before the new entry is written: the
+   * place that records it for removal at each destination and drops what is
+   * owed under it.
+   */
+  retireKey?: ((keyId: string) => Promise<void>) | undefined;
+  /** Runs a write once the engine's backup slot is free. Absent, it runs at once. */
+  inSlot?: (<T>(write: () => Promise<T>) => Promise<T>) | undefined;
+  /**
+   * The open library's own id, which a rebuild, a clear and a fresh install
+   * each mint anew, or null when it holds none. Throws when it cannot be read.
+   * Absent, the entry names no library and no key is changed for one.
+   */
+  libraryId?: (() => string | null) | undefined;
 }) {
-  const { engine, vault, platform, authenticate, askRecoveryKey, now, holdForLinkExport } = deps;
+  const {
+    engine,
+    vault,
+    platform,
+    authenticate,
+    askRecoveryKey,
+    now,
+    holdForLinkExport,
+    retireKey,
+    inSlot,
+    libraryId,
+  } = deps;
+  /** The key id of the entry last read or written, hex, or null while none is held. */
+  let currentKeyId: string | null = null;
   /** Recovery keys that opened a backup in this session, by key id, never written anywhere. */
   const opened = new Map<string, string>();
 
@@ -179,9 +241,14 @@ export function createBackupKeyOwner(deps: {
    */
   async function readEntry(): Promise<Entry | null> {
     const text = await vault.read();
-    if (!text) return null;
+    if (!text) {
+      currentKeyId = null;
+      return null;
+    }
     try {
-      return JSON.parse(text) as Entry;
+      const entry = JSON.parse(text) as Entry;
+      currentKeyId = entry.seal.keyId;
+      return entry;
     } catch {
       throw new Error('The backup key entry in the keychain could not be read');
     }
@@ -191,6 +258,7 @@ export function createBackupKeyOwner(deps: {
 
   async function writeEntry(entry: Entry): Promise<void> {
     await vault.write(JSON.stringify(entry));
+    currentKeyId = entry.seal.keyId;
     holdForLinkExport?.(entry.savedOn === null ? null : deserialise(entry.seal));
     for (const listener of listeners) listener();
   }
@@ -230,20 +298,56 @@ export function createBackupKeyOwner(deps: {
 
   async function ensureBackupKeyOnce(): Promise<BackupKeyState> {
     const held = await readEntry();
-    if (held) return stateOf(held);
-    const made = engine.makeBackupKey(undefined);
-    let seal = made.seal;
-    const ensured = await platform.ensurePlatformKey(toHex(seal.keyId));
-    if (ensured.status === 'stored') {
-      seal = engine.wrapBackupKey(seal, ensured.key.buffer.slice(0) as ArrayBuffer);
-    }
+    const library = readLibrary();
+    if (held) return stateOf(await keyForLibrary(held, library));
+    const made = await makeSealedKey();
     const entry: Entry = {
-      seal: serialise(seal),
+      seal: serialise(made.seal),
       recoveryKey: made.recoveryKey,
       savedOn: null,
+      setId: setIdOf(library),
     };
     await writeEntry(entry);
     return stateOf(entry);
+  }
+
+  function readLibrary(): LibraryRead {
+    if (!libraryId) return { read: false };
+    try {
+      return { read: true, id: libraryId() };
+    } catch {
+      return { read: false };
+    }
+  }
+
+  function setIdOf(library: LibraryRead): string | undefined {
+    return library.read ? (library.id ?? undefined) : undefined;
+  }
+
+  /**
+   * The held entry, settled against the open library. An entry that names no
+   * library adopts the open one's id and keeps its key. One that names another
+   * library, or a library that holds no id, belongs to a set this library did
+   * not seal: it gets a new data key and key id under the same recovery key,
+   * saved as before, and the old key id is not retired, so the old set stays
+   * whole to be offered for restore. An unread library changes nothing.
+   */
+  async function keyForLibrary(held: Entry, library: LibraryRead): Promise<Entry> {
+    if (!library.read) return held;
+    if (held.setId === undefined) {
+      if (library.id === null) return held;
+      const named: Entry = { ...held, setId: library.id };
+      await writeEntry(named);
+      return named;
+    }
+    if (held.setId === library.id) return held;
+    const own: Entry = {
+      ...held,
+      seal: serialise(await sealUnder(held.recoveryKey)),
+      setId: library.id ?? undefined,
+    };
+    await writeEntry(own);
+    return own;
   }
 
   /**
@@ -271,22 +375,33 @@ export function createBackupKeyOwner(deps: {
     return held?.savedOn ? { saved: true, savedOn: held.savedOn } : { saved: false };
   }
 
+  /**
+   * Whether the held key was saved by typing groups back, which is the only
+   * proof the athlete holds a copy. A key saved on their word, or not saved
+   * since it was changed, is false. An entry from before `savedBy` was written
+   * was typed back by definition.
+   */
+  async function recoveryTypedBack(): Promise<boolean> {
+    const held = await readEntry();
+    return held?.savedOn != null && (held.savedBy ?? 'typed') === 'typed';
+  }
+
   /** Whether turning backup on shows the recovery key screen: until the key is saved. */
   async function recoverySetupDue(): Promise<boolean> {
     return !(await recoveryStatus()).saved;
   }
 
   /**
-   * The recovery key in groups of four, once the device's authentication
+   * The recovery key as the screen shows it, once the device's authentication
    * agrees. A library with no key yet gets one here, as its first run would
    * make it, so the key can be saved before that run. Null when the
    * authentication refuses.
    */
-  async function showRecoveryKey(): Promise<string | null> {
+  async function showRecoveryKey(): Promise<ShownRecoveryKey | null> {
     if (!(await authenticate())) return null;
     if (!(await readEntry())) await ensureBackupKey();
     const held = await readEntry();
-    return held ? groupsOf(held.recoveryKey).join(' ') : null;
+    return held ? { keyId: held.seal.keyId, groups: groupsOf(held.recoveryKey) } : null;
   }
 
   /** Record the key saved, on the given evidence, and return the day it was saved. */
@@ -296,10 +411,14 @@ export function createBackupKeyOwner(deps: {
     return savedOn;
   }
 
-  /** Mark the key saved when every group typed back matches. */
-  async function confirmRecoverySaved(typed: ConfirmGroup[]): Promise<boolean> {
+  /**
+   * Mark the key saved when every group typed back matches. The key id is the
+   * one the screen shows: a key other than the one held is refused, so typed
+   * groups are never checked against a key the athlete was not shown.
+   */
+  async function confirmRecoverySaved(typed: ConfirmGroup[], keyId: string): Promise<boolean> {
     const held = await readEntry();
-    if (!held || typed.length === 0) return false;
+    if (!held || held.seal.keyId !== keyId || typed.length === 0) return false;
     const groups = groupsOf(held.recoveryKey);
     const matches = typed.every(
       (g) => groups[g.index] !== undefined && normalise(g.text) === groups[g.index]
@@ -312,38 +431,115 @@ export function createBackupKeyOwner(deps: {
   /**
    * Mark the key saved on the athlete's word, without typing it back. A key
    * already saved keeps its first record, so a typed-back confirmation is not
-   * relabelled as declared. Resolves the saved state after the call.
+   * relabelled as declared. The key id is the one the screen shows: when it is
+   * not the held key, nothing is marked and null is resolved. Otherwise
+   * resolves the saved state after the call.
    */
-  async function markRecoverySaved(): Promise<RecoveryStatus> {
+  async function markRecoverySaved(keyId: string): Promise<RecoveryStatus | null> {
     const held = await readEntry();
-    if (!held) return { saved: false };
+    if (!held || held.seal.keyId !== keyId) return null;
     if (held.savedOn) return { saved: true, savedOn: held.savedOn };
     return { saved: true, savedOn: await writeSaved(held, 'declared') };
   }
 
   /**
-   * A new recovery key over the same data key. The next backup and every later
-   * export carry the new wrap, and an archive sealed before still opens with
-   * the old key and the platform key. The new key is not saved yet.
+   * A whole new key: data key, key id, derivation salt and recovery key, made
+   * together, so the old recovery key opens nothing sealed from now on. It is
+   * asked behind the device's authentication and changes nothing on a refusal.
+   * The old key id is retired before the entry is replaced, and the new entry
+   * is not saved yet, so runs and exports wait until its recovery key is.
+   * Returns the new key as it is shown, so the screen can show it without a
+   * second authentication, or null when there was no key or the device refused.
    */
-  async function changeRecoveryKey(): Promise<FfiSeal | null> {
-    const held = await readEntry();
-    if (!held) return null;
-    const recoveryKey = engine.makeRecoveryKey();
-    const seal = engine.rewrapBackupKey(deserialise(held.seal), recoveryKey);
-    await writeEntry({
-      ...held,
-      seal: serialise(seal),
-      recoveryKey,
-      savedOn: null,
-      savedBy: undefined,
+  async function changeRecoveryKey(): Promise<ShownRecoveryKey | null> {
+    if (!(await authenticate())) return null;
+    const run = inSlot ?? (<T>(write: () => Promise<T>) => write());
+    return run(async () => {
+      const held = await readEntry();
+      if (!held) return null;
+      const seal = await makeSealedKey();
+      if (retireKey) await retireKey(held.seal.keyId);
+      await writeEntry({
+        seal: serialise(seal.seal),
+        recoveryKey: seal.recoveryKey,
+        savedOn: null,
+        setId: held.setId,
+      });
+      return { keyId: toHex(seal.seal.keyId), groups: groupsOf(seal.recoveryKey) };
     });
-    return seal;
+  }
+
+  /** A new key with the platform wrap where the device keeps one. */
+  async function makeSealedKey(): Promise<{ seal: FfiSeal; recoveryKey: string }> {
+    const made = engine.makeBackupKey(undefined);
+    return { seal: await withPlatformWrap(made.seal), recoveryKey: made.recoveryKey };
+  }
+
+  /** A new data key and key id under `recoveryKey`, with the platform wrap where the device keeps one. */
+  async function sealUnder(recoveryKey: string): Promise<FfiSeal> {
+    return withPlatformWrap(engine.makeBackupKeyFor(recoveryKey, undefined));
+  }
+
+  async function withPlatformWrap(seal: FfiSeal): Promise<FfiSeal> {
+    const ensured = await platform.ensurePlatformKey(toHex(seal.keyId));
+    return ensured.status === 'stored'
+      ? engine.wrapBackupKey(seal, ensured.key.buffer.slice(0) as ArrayBuffer)
+      : seal;
+  }
+
+  /**
+   * After a restore that a typed recovery key opened, keep that recovery key for
+   * this phone: a new data key and key id wrapped under it, saved today and typed
+   * back, because the athlete has just proved they hold it. The old data key is
+   * never adopted, so two phones never write the same key id's months.
+   *
+   * The key is kept only when the record it opened is the newest at its
+   * destination (`newest`): a key typed from an older restore point may belong to
+   * a retired or leaked record, and making it this phone's key would carry it
+   * forward. Then, and when no key was typed (a restore the platform key opened),
+   * this phone makes a new key at its first run, which the athlete saves. A held
+   * key that is not saved sealed nothing and is replaced when one is adopted.
+   * Nothing changes when the held key is already saved or the keychain cannot be
+   * read.
+   */
+  async function adoptTypedRecoveryKey(keyId: string, newest: boolean): Promise<AdoptOutcome> {
+    const typed = opened.get(keyId);
+    const run = inSlot ?? (<T>(write: () => Promise<T>) => write());
+    return run(async () => {
+      let held: Entry | null;
+      try {
+        held = await readEntry();
+      } catch {
+        return 'unchanged';
+      }
+      if (held?.savedOn) return 'unchanged';
+      if (typed === undefined) return 'platform';
+      if (!newest) return 'older';
+      const recoveryKey = normalise(typed);
+      await writeEntry({
+        seal: serialise(await sealUnder(recoveryKey)),
+        recoveryKey,
+        savedOn: formatLocalDate(now()),
+        savedBy: 'typed',
+        setId: setIdOf(readLibrary()),
+      });
+      return 'adopted';
+    });
+  }
+
+  /**
+   * The key id of the entry as last read or written, hex, or null. A run reads
+   * it again before each upload and stops when it differs from the one it
+   * started under.
+   */
+  function heldKeyId(): string | null {
+    return currentKeyId;
   }
 
   /** Remove the entry, as sign-out and a wipe do. Archives keep their wraps. */
   async function removeBackupKey(): Promise<void> {
     opened.clear();
+    currentKeyId = null;
     await vault.remove();
     holdForLinkExport?.(null);
     for (const listener of listeners) listener();
@@ -397,12 +593,15 @@ export function createBackupKeyOwner(deps: {
     sealForRun,
     upgradeExistingBackup,
     recoveryStatus,
+    recoveryTypedBack,
     recoverySetupDue,
     onRecoveryStatusChanged,
     showRecoveryKey,
     confirmRecoverySaved,
     markRecoverySaved,
     changeRecoveryKey,
+    adoptTypedRecoveryKey,
+    heldKeyId,
     removeBackupKey,
     openWithRecoveryKey,
   };
@@ -429,6 +628,9 @@ export const backupKey = createBackupKeyOwner({
   platform: platformKey,
   authenticate: () => authenticator(),
   askRecoveryKey,
+  inSlot: inBackupSlot,
+  retireKey: (keyId) => retireBackupKey(keyId, backupCarriers),
+  libraryId: readLibraryId,
   now: () => new Date(),
   holdForLinkExport: (seal) => engine.holdLinkExportSeal(seal),
 });
@@ -448,6 +650,7 @@ export function installBackupKey(): void {
     .then((seal) => engine.holdLinkExportSeal(seal ?? null))
     // empty-on-error: a failed read holds no key, which refuses the sealed export.
     .catch(() => undefined);
+  setHeldBackupKeyIdSource(() => backupKey.heldKeyId());
   setBackupSealSource(async () => {
     await backupKey.upgradeExistingBackup({ carrierOn: true });
     return (await backupKey.sealForRun()) ?? SEAL_WITHHELD;

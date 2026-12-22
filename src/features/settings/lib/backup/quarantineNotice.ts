@@ -22,7 +22,8 @@ export type QuarantineNoticeKey =
   | 'pins'
   | 'intents'
   | 'recordings'
-  | 'routeNames';
+  | 'routeNames'
+  | 'settings';
 
 interface QuarantineNoticePart {
   key: QuarantineNoticeKey;
@@ -34,7 +35,8 @@ interface QuarantineNoticePart {
  * that live only on this phone, then the athlete's own sections, because those
  * are what they would miss. The rest follow in the order they mean something
  * to someone reading: what happened to those sections, then the geometry
- * behind them, then the pins on it, then the corridors they removed.
+ * behind them, then the pins on it, then the corridors they removed, and the
+ * export and backup choices last.
  */
 const ORDER: QuarantineNoticeKey[] = [
   'ridesCarried',
@@ -45,6 +47,7 @@ const ORDER: QuarantineNoticeKey[] = [
   'geometry',
   'pins',
   'intents',
+  'settings',
 ];
 
 /**
@@ -74,4 +77,14 @@ function counted(count: number | undefined): number {
  */
 export function quarantineRidesLost(report: FfiQuarantineReport | null): number {
   return counted(report?.ridesLost);
+}
+
+/**
+ * Whether the old file's settings table could not be read, so the export home
+ * radius and the backup switches may need setting again. Read on its own, not
+ * as a count: the choices that were carried are already named in the kept
+ * list, and an unread table is the case where the athlete has to act.
+ */
+export function quarantineSettingsUnread(report: FfiQuarantineReport | null): boolean {
+  return report?.settingsUnread === true;
 }

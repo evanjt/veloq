@@ -79,6 +79,9 @@ jobs:
     name: iOS ${{ inputs.variant }}
     runs-on: macos-26
     timeout-minutes: 120
+    # The signing secrets live in these environments: `release` for a build a
+    # tag starts, `signing-check` for a manual profile check.
+    environment: ${{ inputs.release && 'release' || inputs.check-signing && 'signing-check' || '' }}
     env:
       # Expo configuration is read again by the Xcode bundling phase and by
       # fastlane, so the identity holds for every step rather than for prebuild.
@@ -334,6 +337,15 @@ jobs:
           ccache --show-stats --verbose
           du -sh "$CCACHE_DIR"
 
+      - name: Refuse private AES-GCM symbols in the app binary
+        if: steps.app-cache.outputs.cache-hit != 'true'
+        run: |
+          APP_PATH="ios/build/Build/Products/Release-iphonesimulator/$SCHEME.app"
+          if nm -u "$APP_PATH/$SCHEME" | grep -E '_CCCryptorGCM'; then
+            echo "ERROR: the app binary links CommonCrypto's private GCM calls; use CryptoKit"
+            exit 1
+          fi
+
       - name: Verify and package simulator app
         if: steps.app-cache.outputs.cache-hit != 'true'
         run: |
@@ -437,6 +449,10 @@ jobs:
             echo "iOS signing credentials found"
           else
             echo "has_signing=false" >> $GITHUB_OUTPUT
+            if [ "$RELEASE_BUILD" = true ]; then
+              echo "::error::iOS signing credentials are missing. A release build will not skip the IPA"
+              exit 1
+            fi
             echo "::notice::iOS signing not configured, skipping signing check and IPA build"
           fi
 

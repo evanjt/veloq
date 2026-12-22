@@ -16,6 +16,7 @@
 //! the migration runs without one, since refusing to open the library is worse
 //! than opening it unprotected.
 
+use crate::persistence::backup_exclusion::keep_library_out_of_backup;
 use crate::persistence::init::FfiStorageShortfall;
 use crate::persistence::schema_info;
 use rusqlite::{Connection, OpenFlags, Result as SqlResult};
@@ -104,8 +105,13 @@ fn write_copy(conn: &Connection, dest_path: &str) -> Result<(), String> {
     use rusqlite::backup::{Backup, StepResult};
 
     let mut dest = Connection::open(dest_path).map_err(|e| e.to_string())?;
+    // A kill mid-write leaves this name behind, so it is marked as soon as it
+    // exists. The mark follows the rename.
+    keep_library_out_of_backup(dest_path);
     let copy = Backup::new(conn, &mut dest).map_err(|e| e.to_string())?;
-    match copy.step(-1).map_err(|e| e.to_string())? {
+    let stepped = copy.step(-1).map_err(|e| e.to_string())?;
+    keep_library_out_of_backup(dest_path);
+    match stepped {
         StepResult::Done => Ok(()),
         other => Err(format!("stopped before the end: {other:?}")),
     }
@@ -393,6 +399,25 @@ mod tests {
 
         assert_eq!(taken, None);
         assert!(!Path::new(&copy_path(&path, 12)).exists());
+    }
+
+    /// Scenario: an upgrade runs in the push extension, which has no
+    /// JavaScript to mark the copy afterwards.
+    /// Expected behaviour: the copy is marked under the name it ends with.
+    #[test]
+    fn the_copy_is_marked_out_of_backup() {
+        let dir = TempDir::new().unwrap();
+        let (path, conn) = library_beside(&dir);
+        crate::persistence::backup_exclusion::MARKED.with(|m| m.borrow_mut().clear());
+
+        let taken = take_on(&conn, 12, |_| Some(u64::MAX)).expect("a copy");
+
+        let marked = crate::persistence::backup_exclusion::marked_files();
+        assert_eq!(taken, copy_path(&path, 12));
+        assert!(
+            marked.contains(&partial_path(&taken)),
+            "the name it is written under is unmarked: {marked:?}"
+        );
     }
 
     #[test]

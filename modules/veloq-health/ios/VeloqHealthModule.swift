@@ -35,6 +35,15 @@ public final class VeloqHealthModule: Module {
       }
     }
 
+    AsyncFunction("readWorkouts") { (uuids: [String], promise: Promise) in
+      self.reader.readWorkouts(uuids: uuids) { result in
+        switch result {
+        case let .success(texts): promise.resolve(texts)
+        case let .failure(error): promise.reject("E_HEALTH_READ", error.localizedDescription)
+        }
+      }
+    }
+
     AsyncFunction("requestWellnessAuthorization") { (promise: Promise) in
       self.wellness.requestAuthorization { result in
         switch result {

@@ -66,7 +66,8 @@ jest.mock('@/features/recording', () =>
         adoptOwnerlessRecordingBackup: jest.fn(async () => undefined),
         settleOwnerlessAdoptions: jest.fn(async () => undefined),
         RecordingTitle: () => null,
-        resumeHeldRecordingForAthlete: (athleteId: string) => mockResumeHeldRide(athleteId),
+        recordingOwnerId: () => 'lib-9',
+        resumeHeldRecordingForAthlete: (ownerId: string) => mockResumeHeldRide(ownerId),
         startUploadQueue: jest.fn(async () => undefined),
       }),
     () =>
@@ -468,8 +469,17 @@ describe('_layout', () => {
       await open({ initialUrl: '/' });
       await settle();
 
-      expect(mockResumeHeldRide).toHaveBeenCalledWith('i1');
+      expect(mockResumeHeldRide).toHaveBeenCalledWith('lib-9');
       expect(routeNames()).toEqual(['(tabs)', 'recording/review']);
+    });
+
+    it('a held ride of a files library resumes with no account signed in', async () => {
+      mockResumeHeldRide.mockResolvedValue('/recording/review');
+      useAuthStore.setState({ athleteId: null, authMethod: 'files' });
+      await open({ initialUrl: '/' });
+      await settle();
+
+      expect(mockResumeHeldRide).toHaveBeenCalledWith('lib-9');
     });
 
     it('a held ride resumed over a cold link takes its place over the tab group', async () => {

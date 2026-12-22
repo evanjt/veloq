@@ -491,7 +491,7 @@ describe('ActivityHeatmap', () => {
             { wrapper }
           );
 
-          await waitFor(() => expect(view.getByTestId('activity-heatmap-days')).toBeTruthy());
+          await waitFor(() => expect(view.getByTestId('activity-heatmap-day-panel')).toBeTruthy());
           expect(view.queryByTestId('activity-heatmap-partial')).toBeNull();
         });
 
@@ -512,15 +512,12 @@ describe('ActivityHeatmap', () => {
     });
 
     /**
-     * Scenario: the activity calendar is a drawn grid. Its colour stands for the
-     * day's total moving time, and each day it draws holds activities a reader
-     * may want to look at.
+     * Scenario: the day grid sits in the pinned period bar, and the card under
+     * it drew a grid of its own.
      *
-     * Expected behaviour: the legend names that measure and its four bins, every
-     * day with activities is a cell a finger can press, and pressing it selects
-     * that day and opens nothing. A screen reader meets none of those cells:
-     * it gets one adjustable element that steps through the active days, reads
-     * each with its date, count and total time, and selects the day it holds.
+     * Expected behaviour: the card draws no grid. Its panel states the day the
+     * bar selected, or the window's last day when none is, and its legend and
+     * Show data stay.
      */
 
     describe('calendar days', () => {
@@ -593,13 +590,7 @@ describe('ActivityHeatmap', () => {
 
       const pushedRoutes = () => mockPush.mock.calls.map(([target]) => target);
 
-      /** A day's cell, which a finger reaches and a screen reader does not. */
-      const dayCell = (view: Awaited<ReturnType<typeof render>>, date: string) =>
-        view.getByTestId(`activity-heatmap-day-${date}`, { includeHiddenElements: true });
-
-      async function renderHeatmap(
-        props: { drawn?: boolean; onDaySelect?: (date: string | null) => void } = {}
-      ) {
+      async function renderHeatmap(props: { drawn?: boolean; selectedDate?: string | null } = {}) {
         const view = await render(
           <WithScreenRead>
             {(training) => <ActivityHeatmap training={training} {...props} />}
@@ -621,58 +612,34 @@ describe('ActivityHeatmap', () => {
       });
 
       describe('ActivityHeatmap days', () => {
-        it('selects the pressed day, marks it, and opens nothing', async () => {
-          const onDaySelect = jest.fn();
-          const view = await renderHeatmap({ onDaySelect });
+        it('names the selected day in its panel and draws no grid of its own', async () => {
+          const view = await renderHeatmap({ selectedDate: TWO_RUNS });
 
-          await fireEvent.press(dayCell(view, TWO_RUNS));
-          await act(async () => {});
-
-          expect(onDaySelect).toHaveBeenLastCalledWith(TWO_RUNS);
-          expect(pushedRoutes()).toEqual([]);
-          expect(
-            view.getByTestId('activity-heatmap-highlight', { includeHiddenElements: true })
-          ).toBeTruthy();
+          expect(view.getByTestId('activity-heatmap-day-line').props.children).toBe(
+            'Jun 15, 2026 · 2 activities · 1 h 50 min'
+          );
+          expect(view.queryByTestId('activity-heatmap-scroll')).toBeNull();
+          expect(view.queryByTestId('activity-heatmap-gutter')).toBeNull();
+          expect(view.queryByTestId(`activity-heatmap-day-${TWO_RUNS}`)).toBeNull();
+          expect(view.getByTestId('activity-heatmap-legend')).toBeTruthy();
+          expect(view.getByTestId('activity-heatmap-plot-show-data')).toBeTruthy();
         });
 
-        it('clears the selection when the selected day is pressed again', async () => {
-          const onDaySelect = jest.fn();
-          const view = await renderHeatmap({ onDaySelect });
-
-          await fireEvent.press(dayCell(view, ONE_RIDE));
-          await fireEvent.press(dayCell(view, ONE_RIDE));
-
-          expect(onDaySelect).toHaveBeenLastCalledWith(null);
-          expect(
-            view.queryByTestId('activity-heatmap-highlight', { includeHiddenElements: true })
-          ).toBeNull();
-        });
-      });
-
-      describe('ActivityHeatmap days for a screen reader', () => {
-        it('holds the latest active day and reads its date, count and total time', async () => {
+        it('names the last day of the window in its panel when no day is selected and none is stored', async () => {
           const view = await renderHeatmap();
 
-          const calendar = view.getByRole('adjustable');
-          expect(calendar.props.accessibilityLabel).toBe('Activity calendar');
-          expect(calendar.props.accessibilityValue).toEqual({
-            text: 'Jun 16, 2026, 1 activity, 1 h 5 min in total',
-          });
+          expect(view.getByTestId('activity-heatmap-day-line').props.children).toBe(
+            'Jun 17, 2026 · 0 activities · --'
+          );
         });
       });
 
       describe('ActivityHeatmap read without seeing it', () => {
-        it('speaks the days trained and the peak daily time, and lists each day with its total', async () => {
+        it('lists each day with its total on Show data', async () => {
           const view = await renderHeatmap();
 
-          const plot = view.getByTestId('activity-heatmap-plot');
-          expect(plot.props.accessibilityRole).toBe('image');
-          expect(plot.props.accessibilityLabel).toMatch(
-            /^Activity calendar, .+ to Jun 17, 2026: active on 2 of \d+ days\. Peak 1 h 50 min on Jun 15, 2026$/
-          );
-
           await act(async () => {
-            plot.props.onAccessibilityAction({ nativeEvent: { actionName: 'showData' } });
+            fireEvent.press(view.getByTestId('activity-heatmap-plot-show-data'));
           });
           const sheet = pushedRoutes().at(-1);
           expect(sheet.pathname).toBe('sheets/chart-data');

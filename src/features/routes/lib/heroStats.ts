@@ -3,8 +3,30 @@ import { formatElevation } from '@/shared/format/format';
 import type { HeroStat } from '@/shared/ui/DetailHero';
 import { PERIOD_LABEL_KEYS, type Period } from '@/shared/app/period';
 import type { FrequentSection } from '@/types';
-import { sectionElevation, type SectionElevation } from './sectionElevation';
 import { formatPercent } from '@/shared/format';
+
+/** Which side of a section's elevation profile is shown, and how many metres it is. */
+export interface SectionElevation {
+  /** Metres of vertical on the chosen side, always positive */
+  metres: number;
+  /** Which side the figure came from */
+  direction: 'gain' | 'loss';
+}
+
+/**
+ * The vertical a section's header and row print, as the engine chose it
+ * (`sections::shown_elevation`). Absent when the engine shows none, under 10 m or unknown.
+ */
+export function engineElevation(section: {
+  elevationM?: number | undefined;
+  elevationIsLoss?: boolean | undefined;
+}): SectionElevation | undefined {
+  if (section.elevationM == null) return undefined;
+  return {
+    metres: section.elevationM,
+    direction: section.elevationIsLoss ? 'loss' : 'gain',
+  };
+}
 
 /** The attempts the chart under the hero plots, and what they are narrowed to. */
 export interface HeroScope {
@@ -58,13 +80,13 @@ export function elevationStat(
 export function sectionGradeStats(
   section: Pick<
     FrequentSection,
-    'elevationGainM' | 'elevationLossM' | 'avgGradePercent' | 'maxGradePercent' | 'klass'
+    'elevationM' | 'elevationIsLoss' | 'avgGradePercent' | 'maxGradePercent' | 'klass'
   >,
   t: TFunction
 ): HeroStat[] {
   const stats: HeroStat[] = [];
   if (
-    sectionElevation(section) &&
+    engineElevation(section) &&
     section.avgGradePercent != null &&
     Math.abs(section.avgGradePercent) >= MIN_AVG_GRADE_PERCENT
   ) {

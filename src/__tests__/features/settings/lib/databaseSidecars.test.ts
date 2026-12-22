@@ -181,6 +181,21 @@ describe('databaseSidecars.duplicateCopiesLeaveTheDeviceBackup', () => {
       ]);
     });
 
+    it('marks the rollback copy a killed clear leaves, and its pair', async () => {
+      fs.readDirectoryAsync.mockResolvedValue([
+        'routes.db',
+        'routes.db.clear-bak',
+        'routes.db.clear-bak-wal',
+      ]);
+
+      await excludeSetAsideCopies('/group/routes.db');
+
+      expect(markedFiles().sort()).toEqual([
+        'file:///group/routes.db.clear-bak',
+        'file:///group/routes.db.clear-bak-wal',
+      ]);
+    });
+
     it('marks nothing when no quarantine has happened', async () => {
       fs.readDirectoryAsync.mockResolvedValue(['routes.db', 'routes.db-wal']);
 

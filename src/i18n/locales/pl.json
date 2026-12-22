@@ -376,6 +376,7 @@
     "clearFailedTitle": "Nie wyczyszczono pamięci podręcznej",
     "disconnectFailedTitle": "Nie odłączono konta",
     "disconnectAndClearBackUpFirst": "Najpierw kopia",
+    "disconnectAndClearShowKey": "Pokaż klucz odzyskiwania",
     "wipeList": {
       "returns": "Wróci po ponownym zalogowaniu:",
       "deleted": "Usunięte na zawsze:",
@@ -393,6 +394,7 @@
       "detectedSections": "Odcinki i trasy znalezione w Twoich aktywnościach",
       "localBackups": "Kopie zapasowe zapisane na tym telefonie",
       "backupSetup": "Ustawienia kopii: logowanie WebDAV, konto Google Drive i folder kopii",
+      "backupKey": "Klucz odzyskiwania kopii zapasowych. Kopie zapisane w innym miejscu otworzysz ponownie tylko z zapisaną kopią klucza, chyba że chmura telefonu zachowała klucz.",
       "names": "Nazwy i numery nadane odcinkom i trasom",
       "sectionEdits": "Odcinki utworzone, przycięte, przypięte lub przypisane ręcznie przez Ciebie",
       "activityEdits": "Zmiany, które wprowadzono w aktywnościach, i dane wpisane do nich",
@@ -477,6 +479,7 @@
     "catchUpFaster": "Uzupełnij szybciej",
     "exportSaveKeyFirst": "Najpierw zapisz klucz odzyskiwania",
     "statusBackedUp": "Kopia z {{date}} w {{destinations}}",
+    "statusBehind": "{{destination}} ostatnio odpowiedział {{date}}",
     "statusEncrypted": "zaszyfrowana",
     "statusRides_one": "{{count}} przejazd",
     "statusRides_few": "{{count}} przejazdy",
@@ -635,7 +638,7 @@
     "recoveryKeyChange": "Zmień",
     "recoveryKeyNotShownMessage": "Klucz pojawi się, gdy to urządzenie potwierdzi, że to Ty.",
     "recoveryKeyChangeTitle": "Zmienić klucz odzyskiwania?",
-    "recoveryKeyChangeMessage": "Nowy klucz zastępuje stary w kolejnych kopiach zapasowych i eksportach. Kopie już wykonane nadal otwierają się starym kluczem, więc zachowaj go, dopóki istnieją.",
+    "recoveryKeyChangeMessage": "Powstaje nowy klucz, wszystko jest szyfrowane ponownie z jego użyciem i wysyłane ponownie do każdego miejsca docelowego. Stare kopie zapasowe w tych miejscach są usuwane po potwierdzeniu nowych, a stary klucz nie otwiera niczego, co powstanie od teraz. Plik, który już wyeksportowano lub skopiowano gdzie indziej, nadal otwiera się starym kluczem. Najpierw pojawi się prośba o blokadę urządzenia.",
     "restoreInfo": "Przywrócenie zastępuje twoje ustawienia i nazwy sekcji tymi z kopii. Na nowym telefonie najpierw skonfiguruj to samo miejsce, a potem stuknij Szukaj kopii.",
     "notSavedTitle": "Nie zapisano kopii zapasowej",
     "notRestoredTitle": "Nie przywrócono kopii zapasowej",
@@ -684,7 +687,10 @@
     "scopeMetadataCaptionLostNone_many": "Zawsze kopiowane. {{count}} przejazdów, których nie zwraca żadne połączone źródło, jest pominiętych, dopóki dane aktywności są wyłączone.",
     "scopeMetadataCaptionLostNone_other": "Zawsze kopiowane. {{count}} przejazdu, którego nie zwraca żadne połączone źródło, jest pominięte, dopóki dane aktywności są wyłączone.",
     "recordRestoredNoRides": "Dane przywrócone.",
-    "restoreSiblingsHint": "Przejazdy i dane o samopoczuciu są w osobnych plikach obok tej kopii. Aby je odzyskać, przywróć z folderu lub serwera w historii na ekranie kopii zapasowych."
+    "restoreSiblingsHint": "Przejazdy i dane o samopoczuciu są w osobnych plikach obok tej kopii. Aby je odzyskać, przywróć z folderu lub serwera w historii na ekranie kopii zapasowych.",
+    "recoveryKeyStays": "Twój klucz odzyskiwania pozostaje taki sam.",
+    "recoveryKeyNew": "Ten telefon ma nowy klucz odzyskiwania, jeszcze niezapisany. Zapisz go na ekranie kopii zapasowej.",
+    "recoveryKeyNewOlder": "Ten telefon ma nowy klucz odzyskiwania, jeszcze niezapisany, ponieważ przywrócona kopia nie jest najnowsza w swoim miejscu docelowym. Zapisz go na ekranie kopii zapasowej."
   },
   "backupDestinations": {
     "device": "to urządzenie",
@@ -903,6 +909,7 @@
       "ridesLost_few": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
       "ridesLost_many": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
       "ridesLost_other": "Nie udało się zachować {{count}} aktywności odczytanych z plików. Zaimportuj pliki ponownie, aby je odzyskać.",
+      "settingsUnread": "Nie udało się odczytać ustawień eksportu i kopii zapasowej. Sprawdź w Ustawieniach opcje Pomiń dom i Automatyczna kopia zapasowa.",
       "kept": {
         "lead": "Część danych była nieczytelna, więc biblioteka została odbudowana. Zachowano: {{kept}}.",
         "ridesCarried_one": "{{count}} aktywność z pliku lub z tego telefonu",
@@ -936,7 +943,8 @@
         "routeNames_one": "{{count}} nazwana trasa",
         "routeNames_few": "{{count}} nazwane trasy",
         "routeNames_many": "{{count}} nazwanych tras",
-        "routeNames_other": "{{count}} nazwanej trasy"
+        "routeNames_other": "{{count}} nazwanej trasy",
+        "settings": "ustawienia eksportu i kopii zapasowej"
       }
     }
   },
@@ -1054,6 +1062,10 @@
     "noTrack": "Ta aktywność nie ma śladu GPS.",
     "noSamples": "Ta aktywność nie ma zapisanych próbek.",
     "gpxTrimmedAway": "Brak danych do eksportu. Przycięcie w pobliżu domu zostawiło zbyt mało śladu.",
+    "privacyAskTitle": "Pominąć początek i koniec?",
+    "privacyAskMessage": "Udostępniane pliki pokazują, gdzie zaczynasz i kończysz, często pod twoimi drzwiami. Pomiń pierwsze i ostatnie 250 m każdej aktywności albo udostępnij całą trasę. Pytamy tylko raz; zmienisz to w Ustawienia, Kopia zapasowa, Pomijaj dom.",
+    "privacyAskLeaveOut": "Pomiń początek i koniec",
+    "privacyAskWhole": "Udostępnij całą trasę",
     "failedTitle": "Eksport nie powiódł się",
     "share": "Udostępnij",
     "saveToDevice": "Zapisz na urządzeniu",
@@ -2386,7 +2398,7 @@
     "avg": "Śr",
     "best": "Najlepsza",
     "deleteSection": "Usuń sekcję",
-    "deleteSectionConfirm": "Usunąć „{{name}}”? Tej operacji nie można cofnąć.",
+    "deleteSectionConfirm": "Usunąć „{{name}}”?",
     "disabled": "Wyłączona",
     "removeSection": "Usuń sekcję",
     "removedCount_one": "{{count}} usunięta sekcja",
@@ -3163,8 +3175,7 @@
     "dailyTimeUpTo45Minutes": "Do 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min–1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5–2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Ponad 2,5 h",
-    "dayTotal": "łącznie {{duration}}"
+    "dailyTimeOverTwoAndAHalfHours": "Ponad 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "Trend eFTP",
@@ -3484,7 +3495,10 @@
       "pointSheetBody": "Dotknij punktu na mapie cieplnej, aby zobaczyć przejazdy, trasy i odcinki, które przez niego przechodzą.",
       "pointSheetTip": "Dotknij dowolnego miejsca przy ruchliwej drodze.",
       "courseTitle": "Udostępnij trasę jako kurs FIT",
-      "courseBody": "Wyślij trasę do licznika rowerowego jako kurs FIT z punktem startu i mety."
+      "courseBody": "Wyślij trasę do licznika rowerowego jako kurs FIT z punktem startu i mety.",
+      "backupKeyTitle": "Twoje kopie zapasowe są teraz szyfrowane",
+      "backupKeyBody": "Zapisz klucz odzyskiwania raz, a codzienne kopie zapasowe będą dalej działać.",
+      "backupKeyTip": "Otwórz Klucz odzyskiwania, aby go zapisać."
     },
     "tutorial": {
       "firstLoadLine": "Trwa pierwsze wczytywanie. Kanał zapełnia się w miarę napływania aktywności.",
@@ -3504,7 +3518,9 @@
       "backupWhere": "Zaszyfrowany zapis jest codziennie kopiowany do własnej kopii zapasowej iPhone'a, gdy tylko zapiszesz klucz odzyskiwania. W Ustawieniach dodaj WebDAV, folder lub dysk w chmurze.",
       "backupWhereAndroid": "Codziennie zapisuje w miejscach, które ustawisz w Ustawieniach: WebDAV, katalog lub Dysk Google.",
       "backupOn": "Automatyczna kopia zapasowa jest włączona. Możesz to zmienić w Ustawieniach.",
-      "backupLater": "Automatyczną kopię zapasową możesz włączyć w każdej chwili w Ustawieniach."
+      "backupLater": "Automatyczną kopię zapasową możesz włączyć w każdej chwili w Ustawieniach.",
+      "backupAwaitingKey": "Kopie zapasowe ruszą, gdy zapiszesz klucz odzyskiwania.",
+      "saveKey": "Zapisz klucz"
     }
   },
   "strength": {
@@ -3552,6 +3568,14 @@
     "openExerciseHistory": "Otwórz historię {{exercise}}",
     "history": "Historia ćwiczenia",
     "changeExercise": "Zmień ćwiczenie",
+    "editSet": {
+      "edit": "Edytuj serię",
+      "add": "Dodaj serię po niej",
+      "remove": "Usuń serię",
+      "actions": "Działania dla serii {{n}}",
+      "invalidReps": "Wpisz całkowitą liczbę powtórzeń większą od zera.",
+      "invalidWeight": "Wpisz wagę równą zero lub większą."
+    },
     "changeSets_one": "Zmień {{count}} serię",
     "changeSets_few": "Zmień {{count}} serie",
     "changeSets_many": "Zmień {{count}} serii",
@@ -3847,6 +3871,21 @@
       "sets_other": "{{count}} serii",
       "endSet": "Zakończ serię",
       "startSet": "Rozpocznij serię"
+    },
+    "pairWithWatch": "Sparuj z nagraniem z zegarka",
+    "pairedWithWatch": "Sparowano z nagraniem tego treningu z innego źródła",
+    "unpair": "Rozłącz parę",
+    "pairFailed": "Nie udało się sparować nagrań",
+    "unpairFailed": "Nie udało się rozłączyć tego treningu",
+    "watch": {
+      "connected": "Zegarek połączony",
+      "waiting": "Czekam na zegarek",
+      "notAnswering": "Zegarek nie odpowiada",
+      "undo": "Cofnij ostatnie naciśnięcie na zegarku",
+      "lockedTitle": "Utrzymaj połączenie z zegarkiem",
+      "lockedMessage": "Zezwól na urządzenia w pobliżu, aby zegarek docierał do Veloq przy zablokowanym telefonie. Bez tego zegarek działa, dopóki Veloq jest na ekranie.",
+      "lockedAllow": "Zezwól",
+      "lockedNotNow": "Nie teraz"
     }
   },
   "support": {
@@ -4103,7 +4142,6 @@
     "headerPaused": "Synchronizacja wstrzymana do {{time}}",
     "headerRefreshing": "Aktualizacja",
     "now": "Teraz",
-    "history": "Historia",
     "offlineDetail": "Synchronizacja i wysyłanie wznowią się, gdy znowu będziesz online",
     "lastRunNoChange": "Bez zmian",
     "lastRunStopped": "Zatrzymane",
@@ -4245,6 +4283,37 @@
       "waitPoolNoTime": "Pobieranie zaległości wstrzymane, aby synchronizacja wszystkich trwała dalej",
       "waitJob": "Czeka na: {{job}}",
       "waitAthlete": "Czeka na Ciebie"
+    },
+    "run": {
+      "title": "Przebieg",
+      "gone": "Tego przebiegu nie ma już w historii.",
+      "why": "Dlaczego się zakończył",
+      "when": "Kiedy",
+      "started": "Rozpoczęto",
+      "finished": "Zakończono",
+      "duration": "Czas trwania",
+      "counts": "Co zrobił",
+      "handled": "Podjęte",
+      "added": "Dodane",
+      "changed": "Zmienione",
+      "retired": "Wycofane",
+      "failed": "Nieudane",
+      "left_one": "Pozostał {{count}} element na późniejszy przebieg",
+      "left_few": "Pozostały {{count}} elementy na późniejszy przebieg",
+      "left_many": "Pozostało {{count}} elementów na późniejszy przebieg",
+      "left_other": "Pozostało {{count}} elementu na późniejszy przebieg",
+      "leftNone": "Nic nie pozostało na późniejszy przebieg",
+      "end": {
+        "finished": "Zrobił wszystko, co miał zrobić",
+        "dayShareSpent": "Dzienny przydział żądań został wykorzystany",
+        "serverWait": "Serwer poprosił o czekanie",
+        "offline": "Połączenie zostało utracone",
+        "stopped": "Został zatrzymany",
+        "appClosed": "Aplikacja została zamknięta w trakcie",
+        "outOfReach": "Niektóre elementy są poza zasięgiem",
+        "error": "Nie powiódł się: {{reason}}",
+        "unknown": "Nie zapisano dla tego przebiegu"
+      }
     },
     "controls": {
       "title": "Sterowanie",
@@ -4568,6 +4637,11 @@
     "intro": "Połączone urządzenie może przeglądać tę bibliotekę. Twoje dane trafiają prosto z telefonu do tego urządzenia. Może poprosić telefon o wysłanie zmian przez kilka sekund, nawet gdy Veloq nie jest otwarty. Ekran pozostaje włączony, dopóki trwa połączenie.",
     "directTitle": "Połącz bezpośrednio w tej sieci",
     "directDescription": "Połączone urządzenie w tej samej sieci łączy się z tym telefonem bez serwera pomocniczego Veloq, gdy Veloq jest otwarty.",
+    "onlyDirect": "Ustawione na łączenie tylko w tej samej sieci. Serwer pomocniczy Veloq nie jest do tego używany.",
+    "onlyDirectClear": "Użyj ponownie serwera pomocniczego",
+    "helperServerTitle": "Używaj serwera pomocniczego Veloq",
+    "helperServerDescription": "Pozwala połączonemu urządzeniu znaleźć ten telefon poza domem i go wybudzić.",
+    "helperServerOffDescription": "Veloq musi być otwarte w tej samej sieci co połączone urządzenie. Wybudzanie przestaje działać. Połączenia są zachowane.",
     "directAddressHint": "Wpisz to raz w ustawieniach połączenia urządzenia.",
     "directAddressCopy": "Kopiuj adres",
     "relayLabel": "Adres przekaźnika",

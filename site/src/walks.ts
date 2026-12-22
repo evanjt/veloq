@@ -17,9 +17,10 @@
  * opened by its address, `{ "link": "activity/demo-test-0" }`, the path after `veloq://`, for a
  * screen no tap on a tab reaches the same way. A walk may start instead on a screen that is not a
  * tab, the sign-in screen, drawn before demo mode is entered:
- * `{ "start": TESTID, "label": KEY, "open": TESTID }` names the testID of the screen, the label it
- * shows, and optionally a control pressed that leaves the screen where it is, as a section that
- * unfolds. A link, and a tap on a row that shows data and no label of its own, take no label unless
+ * `{ "start": TESTID, "label": KEY, "open": TESTID }` names the testID of the screen and optionally
+ * a control pressed that leaves the screen where it is, as a section that unfolds. The label is the
+ * control's when one is pressed, since the control may sit below the fold, and the screen's when
+ * not. A link, and a tap on a row that shows data and no label of its own, take no label unless
  * they name one, and a step with none adds nothing to the caption. A tap step may carry `shows`,
  * text the app draws from data, such as an athlete's name, which the screen is read for in place of
  * the label. A group step is a

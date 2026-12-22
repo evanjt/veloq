@@ -25,6 +25,7 @@ import type {
   FfiSourceKind,
   FfiStubVerdict,
   FfiActivityEdits,
+  FfiLiftPairing,
   FfiTerrainPose,
   Section as NativeSection,
   SectionEncounter,
@@ -43,6 +44,8 @@ export interface ActivityDetailBundle {
   exerciseGroups: FfiExerciseGroup[];
   /** The volume record a strength session set, in the words of its push; null when it set none */
   strengthRecord: string | null;
+  /** Whether this lift the phone recorded is paired with a recording from elsewhere; null for any other activity */
+  liftPairing: FfiLiftPairing | null;
   /** Activities held by the engine, for the cached-days calculation */
   activityCount: number;
   /** Whether the engine holds this activity's track, which the map then draws by URL */
@@ -178,6 +181,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
     data: {
       exerciseGroups: result.exerciseGroups,
       strengthRecord: result.strengthRecord ?? null,
+      liftPairing: result.liftPairing ?? null,
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
       imagerySharp: result.imagerySharp,

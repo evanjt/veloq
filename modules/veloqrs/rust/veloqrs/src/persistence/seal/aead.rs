@@ -1,8 +1,8 @@
 //! AES-256-GCM for the sealed container: the data-key wraps and the payload.
 //!
 //! This module is the one owner of the cipher. Apple targets take it from
-//! CommonCrypto, which libSystem carries, so an Apple build holds no cipher
-//! crate of its own. Other targets take it from the `aes-gcm` crate. The two
+//! CryptoKit through a Swift bridge in `veloq-link`, so an Apple build holds
+//! no cipher crate of its own. Other targets take it from the `aes-gcm` crate. The two
 //! implementations are held to the same known-answer tests in `aead_tests.rs`.
 //!
 //! The nonce is 12 bytes and the tag is 16, appended to the ciphertext.

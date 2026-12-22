@@ -18,7 +18,7 @@ export {
 } from './stores/summaryCardPreferences';
 export { presentActivityNotification } from './lib/notifications/notificationService';
 export { refreshPushTokenRegistration } from './lib/notifications/pushTokenRegistration';
-export { shareCopyAs, shareText, type ShareAnchor } from '@/shared/native/shareFile';
+export { shareText, type ShareAnchor } from '@/shared/native/shareFile';
 export {
   getNotificationPreferences,
   parseNotificationPreferences,

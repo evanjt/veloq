@@ -31,7 +31,7 @@ pub(crate) mod editing;
 pub(crate) mod geometry;
 pub(crate) mod grade_adjusted;
 pub(crate) mod history;
-mod identity;
+pub(crate) mod identity;
 mod interest;
 pub(crate) mod lap_climb;
 pub(crate) mod lap_curves;

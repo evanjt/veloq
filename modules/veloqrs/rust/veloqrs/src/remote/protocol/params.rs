@@ -239,6 +239,11 @@ pub struct FfiLinkHello {
     /// What the client says it is, when it says.
     #[serde(default)]
     pub client: Option<FfiLinkClient>,
+    /// Whether the client is set to connect only directly. The phone then
+    /// never waits for it in a relay room. Absent from an older page, which
+    /// leaves the link as it was.
+    #[serde(default)]
+    pub only_direct: Option<bool>,
 }
 
 /// What a client says it is in `link.hello`: a browser sends its user agent,

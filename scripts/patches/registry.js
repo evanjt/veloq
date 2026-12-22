@@ -30,7 +30,7 @@ const ENTRIES = [
     id: 'expo-sharing',
     package: 'expo-sharing',
     consequence:
-      'A build here would let any app on an Android phone overwrite the library by sharing a file named with a path.',
+      'A build here would let any app on an Android phone overwrite the library by sharing a file named with a path, and would give every app that answers the share chooser a lasting read grant on each file Veloq shares, the recovery key file included.',
     checked: true,
     linkedTree: true,
   },

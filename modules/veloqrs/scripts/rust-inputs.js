@@ -142,19 +142,32 @@ function embeddedFiles(file, rustDir) {
   return found;
 }
 
+/** Every file under `dir`, at any depth. */
+function listFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    return entry.isDirectory() ? listFiles(full) : [full];
+  });
+}
+
 /** Every file the library is compiled from, sorted. */
 function rustInputFiles(dir) {
   const rustDir = path.resolve(dir);
   const sources = [];
   const manifests = [];
   walk(rustDir, sources, manifests);
-  const buildScript = sources.find((file) => path.basename(file) === 'build.rs');
-  if (buildScript) {
-    throw new Error(
-      `${path.relative(rustDir, buildScript)} is a build script, and the files it reads cannot be named from its source`
-    );
-  }
+  // A build script reads files its source cannot name, except the Swift sources
+  // beside it: those are named by their directory, so they are inputs too.
   const inputs = new Set([...sources, ...manifests]);
+  for (const buildScript of sources.filter((file) => path.basename(file) === 'build.rs')) {
+    const swiftDir = path.join(path.dirname(buildScript), 'swift');
+    if (!fs.existsSync(swiftDir)) {
+      throw new Error(
+        `${path.relative(rustDir, buildScript)} is a build script, and the files it reads cannot be named from its source`
+      );
+    }
+    for (const file of listFiles(swiftDir)) inputs.add(file);
+  }
   for (const file of sources) {
     for (const embedded of embeddedFiles(file, rustDir)) inputs.add(embedded);
   }

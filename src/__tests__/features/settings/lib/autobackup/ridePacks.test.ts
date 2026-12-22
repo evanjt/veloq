@@ -8,7 +8,13 @@
  * the owed entry.
  */
 
-import { carryOwedObjects, carryStagedPacks } from '@/features/settings/lib/autobackup/ridePacks';
+import {
+  carryOwedObjects,
+  carryStagedPacks,
+  dropOwedUnderKey,
+  readRetiredKeys,
+  retireBackupKey,
+} from '@/features/settings/lib/autobackup/ridePacks';
 import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
 
 const PACK = 'veloq-pack-k-2026-11.sealed';
@@ -103,6 +109,23 @@ describe('carrying staged packs', () => {
     expect(owed.whole).toBeUndefined();
   });
 
+  it('sends a month only to the carriers the run names as lacking it', async () => {
+    const holds = carrier('holds', { fraction: 1 });
+    const repointed = carrier('repointed', { fraction: 1 });
+    const putHolds = jest.fn();
+    holds.putObject = putHolds;
+    const restage = async () => ({
+      staged: [{ name: PACK, onlyFor: ['repointed'] }, { name: MANIFEST }],
+    });
+    await carryStagedPacks(restage, {} as never, [holds, repointed], ['away'], () => true);
+
+    expect(putHolds).not.toHaveBeenCalledWith(PACK, expect.anything());
+    expect(putHolds).toHaveBeenCalledWith(MANIFEST, expect.anything());
+    expect(mockMarkPackCarried).toHaveBeenCalledWith(PACK, ['repointed'], []);
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed.away?.packs ?? []).toEqual([]);
+  });
+
   it('marks the carrier and clears the owed entry once the bytes are whole', async () => {
     const keep = { fraction: 0.5 };
     const flaky = carrier('flaky', keep);
@@ -176,5 +199,71 @@ describe('carrying staged packs', () => {
 
     const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
     expect(owed.stuck).toEqual({ packs: [PACK], manifest: MANIFEST });
+  });
+});
+
+describe('dropping what a retired key sealed', () => {
+  const OLD_PACK = 'veloq-pack-aebagbafaydqq-2026-11.sealed';
+  const OLD_MANIFEST = 'veloq-packs-aebagbafaydqq.manifest.sealed';
+  const NEW_PACK = 'veloq-pack-zzzzzzzzzzzzz-2026-11.sealed';
+
+  it('leaves no object named for the old key owed or staged, and keeps the rest', async () => {
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({
+        dav: { packs: [OLD_PACK, NEW_PACK], manifest: OLD_MANIFEST },
+        folder: { packs: [OLD_PACK], manifest: null },
+      })
+    );
+    for (const name of [OLD_PACK, OLD_MANIFEST, NEW_PACK]) mockFiles.set(`${DIR}${name}`, 'x');
+
+    await dropOwedUnderKey('0102030405060708');
+
+    const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
+    expect(owed).toEqual({ dav: { packs: [NEW_PACK], manifest: null } });
+    expect(mockFiles.has(`${DIR}${OLD_PACK}`)).toBe(false);
+    expect(mockFiles.has(`${DIR}${OLD_MANIFEST}`)).toBe(false);
+    expect(mockFiles.has(`${DIR}${NEW_PACK}`)).toBe(true);
+  });
+
+  it('changes nothing when nothing is owed under the key', async () => {
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({ dav: { packs: [NEW_PACK], manifest: null } })
+    );
+    await dropOwedUnderKey('0102030405060708');
+    expect(JSON.parse(mockSettings.get('__backup_owed_objects')!)).toEqual({
+      dav: { packs: [NEW_PACK], manifest: null },
+    });
+  });
+});
+
+describe('retired keys', () => {
+  const available = (id: string, up = true) =>
+    ({ ...carrier(id, { fraction: 1 }), isAvailable: async () => up }) as BackupBackend;
+
+  it('records the old key id with every destination set up, and drops what it owed', async () => {
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({
+        dav: { packs: ['veloq-pack-aebagbafaydqq-2026-11.sealed'], manifest: null },
+      })
+    );
+    await retireBackupKey('0102030405060708', [available('dav'), available('folder', false)]);
+    expect(readRetiredKeys(null)).toEqual({ '0102030405060708': ['dav'] });
+    expect(mockSettings.get('__backup_owed_objects')).toBe('');
+  });
+
+  it('keeps both ids when a second change comes before the first is settled', async () => {
+    await retireBackupKey('aa', [available('dav')]);
+    await retireBackupKey('bb', [available('dav')]);
+    expect(Object.keys(readRetiredKeys('cc')).sort()).toEqual(['aa', 'bb']);
+  });
+
+  it('drops an id equal to the held key id, which a kill between the writes left', async () => {
+    await retireBackupKey('aa', [available('dav')]);
+    await retireBackupKey('bb', [available('dav')]);
+    expect(readRetiredKeys('bb')).toEqual({ aa: ['dav'] });
+    expect(readRetiredKeys(null)).toEqual({ aa: ['dav'] });
   });
 });

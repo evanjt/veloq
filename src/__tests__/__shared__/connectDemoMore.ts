@@ -152,6 +152,7 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
         durationSecs: timed ? 45 + n * 10 : null,
         startTime: seconds(a.start) + order * 150,
         recordedDisplayName: null,
+        side: null,
       };
     });
     sets.push(...mine);
@@ -320,6 +321,8 @@ function sectionObject(index: number): NonNullable<Result<'section.detail'>['sec
     disabled: false,
     supersededBy: null,
     elevationLossM: row?.elevationLossM ?? null,
+    elevationM: row?.elevationM ?? null,
+    elevationIsLoss: row?.elevationIsLoss ?? false,
     maxGradePercent: row?.maxGradePercent ?? null,
     klass: null,
     isLift: false,
@@ -389,6 +392,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
   return {
     exerciseGroups: sets,
     strengthRecord: null,
+    liftPairing: null,
     fitnessImpact: day
       ? {
           fitness: day.fitness,

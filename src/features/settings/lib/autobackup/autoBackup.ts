@@ -27,15 +27,25 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import { platformRecordUri } from '@/shared/storage/platformRecord';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
-import { readBackupSeal, SEAL_WITHHELD } from '@/features/settings/lib/backup/backupSeal';
+import {
+  readBackupSeal,
+  readHeldBackupKeyId,
+  SEAL_WITHHELD,
+} from '@/features/settings/lib/backup/backupSeal';
+import { platformKey } from '@/features/settings/lib/platformKey';
 import { debug } from '@/shared/debug/debug';
 import type { BackupCarrier, BackupEntry } from './backends/types';
 import { backupCarriers } from './backends/carriers';
 import { removePlainBackups } from './backends/plainBackups';
+import { ensureWebdavConfigRead } from './webdavConfig';
 import { resumeConsentedOwedPacks } from './owedPackTrigger';
-import { forgetOwedPackOffer } from '@/features/settings/lib/backup/owedPackLedger';
+import {
+  deviceOwedLedger,
+  forgetOwedPackOffer,
+} from '@/features/settings/lib/backup/owedPackLedger';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { forgetBackupFolder } from './backends/folderBackend';
+import { removeRetiredKeySets } from './keyRetirement';
 import { forgetGoogleDrive } from './backends/googleDriveBackend';
 import {
   addressFailure,
@@ -56,6 +66,7 @@ import {
 import { repairFromCarrierPacks } from './packRepair';
 import { forgetBackupScopes, readBackupScopes, type BackupScopes } from './backupScopes';
 import { zipFingerprint, type ZipFingerprint } from './zipFingerprint';
+import { toHex } from '@/shared/format/hex';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import { TIME } from '@/shared/app/time';
 import { errorMessage } from '@/shared/format/errorMessage';
@@ -74,6 +85,7 @@ import {
   SETTING_WAITING_ON_KEY,
   anythingOwedDue,
   clearBackupFailure,
+  objectFailureId,
   getLastBackupTimestamp,
   getOwedCarriers,
   isAutoBackupEnabled,
@@ -81,7 +93,9 @@ import {
   owedCarriersDue,
   recordBackupFailure,
   recordDeviceFailure,
+  destinationRetargeted,
   forgetUploadedNames,
+  type BackupDestination,
   recordUploadedName,
   stampDestination,
   uploadedPlainNames,
@@ -92,6 +106,7 @@ import { writeSettingNow } from '@/shared/storage/settingsStorage';
 
 export {
   getBackupFailures,
+  getRecordedFailures,
   getDestinationLastBackup,
   getLastBackupFailure,
   getLastBackupTimestamp,
@@ -213,7 +228,7 @@ async function carriersToRun(force: boolean): Promise<'all' | Set<string> | null
 /** What one carrier did in a run. */
 export type CarrierOutcome =
   | { status: 'written' }
-  | { status: 'skipped'; reason: 'unavailable' | 'no-radio' }
+  | { status: 'skipped'; reason: 'unavailable' | 'no-radio' | 'unread' }
   | { status: 'failed'; kind: BackupFailureKind | 'unknown' };
 
 /** What a run did: whether the platform zip was written, and each carrier by id. */
@@ -289,7 +304,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   // on, so it counts as moved and nothing more is written or uploaded.
   const libraryMoved = (): boolean => {
     try {
-      return settings.engineInstall() !== install;
+      return settings.engineInstall() !== install || readHeldBackupKeyId() !== startedUnder;
     } catch {
       return true;
     }
@@ -299,7 +314,18 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   // athlete cannot recover, so the run writes and sends nothing until then. A
   // plain record an earlier version left stays on the phone, out of the device
   // backup, until a sealed run replaces it.
-  const read = await readBackupSeal();
+  let read: Awaited<ReturnType<typeof readBackupSeal>>;
+  try {
+    read = await readBackupSeal();
+  } catch (error) {
+    // The keychain can be unreadable before the first unlock after a restart,
+    // so only a run the athlete started raises it.
+    if (force) recordDeviceFailure();
+    throw error;
+  }
+  // The key the run starts under: a change of the recovery key makes a new one,
+  // and nothing more is written or sent under the old.
+  const startedUnder = readHeldBackupKeyId();
   if (read === SEAL_WITHHELD) {
     const plain = platformRecordUri();
     if (plain) excludeExistingFromBackup(plain);
@@ -311,7 +337,10 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   const scopes = readBackupScopes();
   const targets = await carriersToRun(force);
   if (!targets) {
-    if (!libraryMoved()) await sendOwedObjects(libraryMoved, scopes);
+    if (!libraryMoved()) {
+      await sendOwedObjects(libraryMoved, scopes);
+      await removeRetiredSets(seal, scopes, libraryMoved);
+    }
     return NOTHING_WRITTEN;
   }
   if (libraryMoved()) return NOTHING_WRITTEN;
@@ -397,6 +426,14 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
           anyFailed = true;
           continue;
         }
+        if (carrier.unread?.()) {
+          // Its setup could not be read, which is not the same as none: the copy is owed.
+          log.log(`${carrier.id} setup could not be read, keeping the copy owed`);
+          carriers[carrier.id] = { status: 'skipped', reason: 'unread' };
+          owed.push(carrier.id);
+          anyOwedPassing = true;
+          continue;
+        }
         log.log(`${carrier.id} not set up, skipping`);
         carriers[carrier.id] = { status: 'skipped', reason: 'unavailable' };
         continue;
@@ -448,6 +485,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
     await carryRidePacks(engine, seal, carriers, libraryMoved, scopes);
+    await removeRetiredSets(seal, scopes, libraryMoved);
     return { wroteZip: true, carriers };
   } catch (error) {
     const msg = errorMessage(error);
@@ -476,6 +514,7 @@ async function carryRidePacks(
   scopes: BackupScopes
 ): Promise<void> {
   if (seal === undefined || !ridePackStagingUri() || libraryMoved()) return;
+  if (packRestoreOwed()) return;
   // Objects owed for a scope the athlete has since turned off are not sent.
   await forgetOwedObjectsOutside(scopes, backupCarriers);
   const recipients = backupCarriers.filter((c) => outcomes[c.id]?.status === 'written');
@@ -494,45 +533,114 @@ async function carryRidePacks(
     }
     if (libraryMoved()) return;
     try {
-      await carryStagedPacks(
-        (dir, sealed) => engine.runPackBackup(plainPath(dir), sealed),
-        seal,
-        recipients,
-        absent,
-        () => !libraryMoved()
+      settleObjectFailures(
+        await carryStagedPacks(
+          (dir, sealed) => engine.runPackBackup(plainPath(dir), sealed),
+          seal,
+          recipients,
+          absent,
+          () => !libraryMoved()
+        ),
+        recipients
       );
     } catch (error) {
       log.warn('Carrying the ride packs failed:', errorMessage(error));
+      recordObjectsDeviceFailure(error);
     }
   }
   if (libraryMoved() || !scopes.wellness) return;
   try {
-    await carryStagedWellness(
-      (dir, sealed) => engine.runWellnessBackup(plainPath(dir), sealed, true),
-      seal,
-      recipients,
-      absent,
-      () => !libraryMoved()
+    settleObjectFailures(
+      await carryStagedWellness(
+        (dir, sealed) => engine.runWellnessBackup(plainPath(dir), sealed, true),
+        seal,
+        recipients,
+        absent,
+        () => !libraryMoved()
+      ),
+      recipients
     );
   } catch (error) {
     log.warn('Carrying the wellness object failed:', errorMessage(error));
+    recordObjectsDeviceFailure(error);
+  }
+}
+
+/**
+ * Whether a restore still owes the athlete's ride packs. Until it has brought them back, the
+ * packs and manifest a destination holds are the only copy, and a pack or manifest written from
+ * this library would replace them with a thinner set.
+ */
+function packRestoreOwed(): boolean {
+  return deviceOwedLedger.read() !== null;
+}
+
+/**
+ * Keep what stopped each carrier's objects in its own slot, apart from the
+ * carrier's record failure, which the next record clears. A failure that passes
+ * on its own is kept out, as it is for the record. A carrier that owes nothing
+ * is clear.
+ */
+function settleObjectFailures(
+  failures: Record<string, unknown>,
+  carriers: readonly BackupCarrier[]
+): void {
+  const owedNow = new Set(carriersOwedObjects());
+  for (const carrier of carriers) {
+    const slot = objectFailureId(carrier.id);
+    if (carrier.id in failures) recordBackupFailure(slot, failures[carrier.id]);
+    else if (!owedNow.has(carrier.id)) clearBackupFailure(slot);
+  }
+}
+
+/** A staging failure, a full phone included, is the phone's own failure. */
+function recordObjectsDeviceFailure(error: unknown): void {
+  if (engineErrorTag(error) !== 'Cancelled') recordDeviceFailure();
+}
+
+/**
+ * Remove a retired key's records and objects from the destinations whose new
+ * set is confirmed. A failure is logged and never fails the run.
+ */
+async function removeRetiredSets(
+  seal: FfiSeal | undefined,
+  scopes: BackupScopes,
+  libraryMoved: () => boolean
+): Promise<void> {
+  const engine = getEngine();
+  if (!engine || libraryMoved()) return;
+  try {
+    await removeRetiredKeySets({
+      heldKeyId: readHeldBackupKeyId(),
+      heldSeal: seal,
+      carriers: backupCarriers,
+      engine,
+      readPlatformKey: (keyId) => platformKey.readPlatformKey(keyId),
+      removePlatformKey: (keyId) => platformKey.removePlatformKey(keyId),
+      retargeted: (id) => destinationRetargeted(id as BackupDestination),
+      scopes,
+    });
+  } catch (error) {
+    log.warn('Removing the retired key failed:', errorMessage(error));
   }
 }
 
 /** A trigger with no record owed sends the objects carriers are still owed. */
 async function sendOwedObjects(libraryMoved: () => boolean, scopes: BackupScopes): Promise<void> {
+  if (packRestoreOwed()) return;
   await forgetOwedObjectsOutside(scopes, backupCarriers);
   const owedIds = new Set(carriersOwedObjects());
   const ready: BackupCarrier[] = [];
   for (const carrier of backupCarriers) {
     if (!owedIds.has(carrier.id)) continue;
+    await carrier.settle?.();
     if (!(await carrier.isAvailable())) continue;
     if (carrier.isRemote && !(await isRadioUp())) continue;
     ready.push(carrier);
   }
   if (ready.length === 0 || libraryMoved()) return;
   try {
-    await carryOwedObjects(ready, () => !libraryMoved());
+    settleObjectFailures(await carryOwedObjects(ready, () => !libraryMoved()), ready);
   } catch (error) {
     log.warn('Carrying the owed ride packs failed:', errorMessage(error));
   }
@@ -548,6 +656,22 @@ export async function sendHeldObjects(): Promise<void> {
   await performBackup().catch(() => undefined);
 }
 
+/** The key id in a record's header, from a copy fetched and deleted again; null when unreadable. */
+async function sealedRecordKeyId(carrier: BackupCarrier, backupId: string): Promise<string | null> {
+  const engine = getEngine();
+  if (!engine) return null;
+  const copy = await readBackCopyUri(`prune-${carrier.id}-${backupId}`);
+  try {
+    await carrier.download(backupId, copy);
+    const bytes = await engine.sealedKeyId(copy);
+    return bytes ? toHex(bytes) : null;
+  } catch {
+    return null;
+  } finally {
+    await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
+  }
+}
+
 /**
  * Delete the zips a carrier the athlete cannot browse no longer keeps. A failure
  * here is logged and nothing more: the run's own copy is already confirmed, and
@@ -556,7 +680,7 @@ export async function sendHeldObjects(): Promise<void> {
 async function pruneCarrier(carrier: BackupCarrier, writtenId: string): Promise<void> {
   if (!carrier.prune) return;
   try {
-    await carrier.prune(writtenId);
+    await carrier.prune(writtenId, (backupId) => sealedRecordKeyId(carrier, backupId));
   } catch (error) {
     log.warn(`Pruning old backups on ${carrier.id} failed:`, errorMessage(error));
   }
@@ -603,7 +727,9 @@ async function verifyCarrierCopy(
  */
 export async function onBackupCarrierSignedIn(carrierId: string): Promise<BackupRunResult> {
   clearBackupFailure(carrierId);
-  if (!getOwedCarriers().includes(carrierId)) return NOTHING_WRITTEN;
+  if (!getOwedCarriers().includes(carrierId) && !carriersOwedObjects().includes(carrierId)) {
+    return NOTHING_WRITTEN;
+  }
   return performBackup();
 }
 
@@ -646,14 +772,17 @@ export function onAppBackground(): Promise<void> {
  * Backs up if the last backup is > 7 days old, or sends a copy still owed.
  */
 export function onAppForeground(): void {
-  if (!anythingOwedDue()) {
-    if (!isAutoBackupEnabled()) return;
+  // A server config the launch could not read is read again before deciding.
+  ensureWebdavConfigRead().then(() => {
+    if (!anythingOwedDue()) {
+      if (!isAutoBackupEnabled()) return;
 
-    const lastBackup = getLastBackupTimestamp();
-    if (lastBackup && Date.now() - lastBackup < STALE_INTERVAL_MS) return;
-  }
+      const lastBackup = getLastBackupTimestamp();
+      if (lastBackup && Date.now() - lastBackup < STALE_INTERVAL_MS) return;
+    }
 
-  performBackup().catch(() => {});
+    performBackup().catch(() => {});
+  });
 }
 
 /**

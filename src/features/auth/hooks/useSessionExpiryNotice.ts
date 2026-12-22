@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { useAuthStore, type SessionExpiredReason } from '@/shared/app/AuthStore';
 import { readLibraryOnDevice } from '@/features/auth/lib/storedActivityCount';
-import { heldRideStart } from '@/features/recording';
+import { heldRideStart, ownLibraryId } from '@/features/recording';
 
 export interface SessionExpiryNotice {
   reason: Exclude<SessionExpiredReason, null>;
@@ -51,7 +51,9 @@ export function useSessionExpiryNotice(): [SessionExpiryNotice | null, () => voi
       // lookup the notice is waiting on.
       void libraryKept().then(async (kept) => {
         const athleteId = kept ? expiredAthleteId : null;
-        const heldRide = athleteId ? await heldRideStart(athleteId) : null;
+        // The session is gone by now, but the library it ended in still owns the held ride.
+        const owner = athleteId ? ownLibraryId() : null;
+        const heldRide = owner ? await heldRideStart(owner) : null;
         if (cancelled) return;
         setNotice({ reason, athleteId, heldRideStart: heldRide });
         clearSessionExpired();

@@ -18,3 +18,4 @@ export const LinkedBrowserPicture = picture(
 );
 export const PointSheetPicture = picture('whatsNew.v050.pointSheetTitle', 'gesture-tap');
 export const CoursePicture = picture('whatsNew.v050.courseTitle', 'map-marker-path');
+export const BackupKeyPicture = picture('whatsNew.v050.backupKeyTitle', 'key-variant');

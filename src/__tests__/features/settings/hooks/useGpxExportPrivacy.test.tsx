@@ -49,6 +49,82 @@ async function run() {
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  jest.mocked(settings.getSetting).mockReturnValue('0');
+});
+
+/** Press the dialog button the athlete would, by its label. */
+function press(label: string) {
+  const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2] ?? [];
+  const button = buttons.find((b) => b.text === label);
+  return act(async () => {
+    await button?.onPress?.();
+  });
+}
+
+describe('before the athlete has said whether to leave the start and end out', () => {
+  beforeEach(() => {
+    jest.mocked(settings.getSetting).mockReturnValue(undefined);
+    jest
+      .mocked(settings.buildActivityGpxFile)
+      .mockReturnValue({ filename: 'Morning_ride.gpx', content: '<gpx/>' });
+  });
+
+  it('asks before building anything, and shares nothing when it is dismissed', async () => {
+    await run();
+
+    expect(Alert.alert).toHaveBeenCalledWith(
+      'export.privacyAskTitle',
+      'export.privacyAskMessage',
+      expect.any(Array),
+      expect.anything()
+    );
+    expect(settings.buildActivityGpxFile).not.toHaveBeenCalled();
+    expect(mockShare).not.toHaveBeenCalled();
+    expect(settings.setSettings).not.toHaveBeenCalled();
+  });
+
+  it('stores a no-home trim and shares when the athlete leaves the ends out', async () => {
+    await run();
+    await press('export.privacyAskLeaveOut');
+
+    expect(settings.setSettings).toHaveBeenCalledWith([
+      { key: '__export_privacy_radius_m', value: '250' },
+      { key: '__export_home_chosen', value: '1' },
+    ]);
+    expect(mockShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a zero radius and shares when the athlete chooses the whole track', async () => {
+    await run();
+    await press('export.privacyAskWhole');
+
+    expect(settings.setSettings).toHaveBeenCalledWith([
+      { key: '__export_privacy_radius_m', value: '0' },
+    ]);
+    expect(mockShare).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask a route or section export', async () => {
+    jest.mocked(settings.buildSectionGpxFile).mockReturnValue({ filename: 's.gpx', content: '' });
+    const { result } = await renderHook(() => useGpxExport());
+    await act(async () => {
+      await result.current.exportSectionGpx('s1', {});
+    });
+
+    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(mockShare).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('does not ask once an answer is stored', async () => {
+  jest
+    .mocked(settings.buildActivityGpxFile)
+    .mockReturnValueOnce({ filename: 'a.gpx', content: '<gpx/>' });
+
+  await run();
+
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(mockShare).toHaveBeenCalledTimes(1);
 });
 
 it('shares the file the engine built for the activity id, named as the engine named it', async () => {

@@ -112,7 +112,7 @@ export interface PushReleaseRequest {
 export const lifecycle = {
   /** Sign-out and sign-in: the work each feature owes when a session changes. */
   session: {
-    holdOutgoing: new StepPhase<[athleteId: string | null]>('session.holdOutgoing'),
+    holdOutgoing: new StepPhase('session.holdOutgoing'),
     holdIncoming: new StepPhase<[athleteId: string]>('session.holdIncoming'),
     clearPendingSignIn: new StepPhase('session.clearPendingSignIn'),
     resetUploadPermission: new StepPhase('session.resetUploadPermission'),

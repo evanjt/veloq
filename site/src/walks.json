@@ -811,5 +811,23 @@
     ],
     "route": "(feed)",
     "crop": "home-filter-panel"
+  },
+  "background-job-page": {
+    "steps": [
+      {
+        "link": "background-jobs/detection",
+        "label": "backgroundJobs.title"
+      }
+    ],
+    "route": "background-jobs/[job]"
+  },
+  "background-job-run": {
+    "steps": [
+      {
+        "link": "background-jobs/detection/runs/1",
+        "label": "backgroundJobs.run.title"
+      }
+    ],
+    "route": "background-jobs/[job]/runs/[id]"
   }
 }

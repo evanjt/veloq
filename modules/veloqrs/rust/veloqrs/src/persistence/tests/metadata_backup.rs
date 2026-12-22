@@ -403,6 +403,20 @@ fn handset(engine: &PersistentEngine) {
     super::linked_devices::store_identity_if_absent(&engine.db, b"CERTIFICATE").unwrap();
     super::linked_devices::spend_secret(&engine.db, b"spent-secret", now + DAY, now).unwrap();
     super::link_wakes::sending(&engine.db, "link-1", &[7; 32], now + DAY).unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO strength_watch_link (session_id, last_seq, place_no) VALUES ('lift', 3, 1)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO lift_pairs (recording_id, parted_at) VALUES ('lift', 1)",
+            [],
+        )
+        .unwrap();
 }
 
 /// A library synced from intervals.icu, with what the athlete made on top of
@@ -613,6 +627,9 @@ const SIGNED_IN_HERE: &str = "how the athlete signs in is a fact of this device'
     overwrite it";
 const RAN_HERE: &str = "a past run is this device's own and no backup carries it: the sync and \
     the detection after the restore write their own runs, and no reader dates the library by them";
+const IMPORTED_HERE: &str = "the files import ran on this device and records its last run here; \
+    the restore brings the imported activities back without running it, so the restored library \
+    holds no run of it";
 const REFILLED_BY_SYNC: &str = "the means a lap averaged before an earlier build pruned its series: \
     the library keeps every series now, so the sync after the restore fetches it and the \
     lap means are worked out from it again";
@@ -650,12 +667,15 @@ const ALLOWED: &[Allowed] = &[
     ("evidence_clusters", ROWS, DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),
     ("job_runs", "handled", DETECTED_HERE),
+    ("job_runs", ROWS, IMPORTED_HERE),
     ("job_run_log", ROWS, RAN_HERE),
     ("job_run_log", "added", RAN_HERE),
     ("job_run_log", "finished_at", RAN_HERE),
     ("job_run_log", "started_at", RAN_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
+    ("strength_watch_link", ROWS, HANDSET),
+    ("lift_pairs", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
 ];
 

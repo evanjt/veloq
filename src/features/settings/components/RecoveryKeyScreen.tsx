@@ -15,17 +15,22 @@ import {
   backupKey,
   pickConfirmGroups,
   type RecoveryStatus,
+  type ShownRecoveryKey,
 } from '@/features/settings/lib/backup/backupKey';
 import { RECOVERY_KEY_USERNAME, savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareFile, shareText } from '@/shared/native/shareFile';
 import { isAutoBackupEnabled, performBackup } from '@/features/settings/lib/autobackup';
 import { useConfirmChangeRecoveryKey } from './RecoveryKeyRow';
 
+/**
+ * The key on screen travels with its id, so Confirm and Skip save only the key
+ * shown: the owner refuses a save of any other.
+ */
 type Phase =
   | { kind: 'unlocking' }
   | { kind: 'locked' }
-  | { kind: 'showing'; groups: string[] }
-  | { kind: 'confirming'; groups: string[]; asked: number[] };
+  | { kind: 'showing'; key: ShownRecoveryKey }
+  | { kind: 'confirming'; key: ShownRecoveryKey; asked: number[] };
 
 /** The groups a line of the key holds past the dense text cap, where four no longer fit. */
 const LARGE_TEXT_GROUPS_PER_LINE = 3;
@@ -73,7 +78,14 @@ export function RecoveryKeyScreen() {
   const [copied, setCopied] = useState(false);
   const saveAnchor = useRef<ViewInstance>(null);
   const fileAnchor = useRef<ViewInstance>(null);
-  const confirmChange = useConfirmChangeRecoveryKey();
+  // The device has just agreed to the change, so the new key is shown without another unlock.
+  const confirmChange = useConfirmChangeRecoveryKey((key) => {
+    setTyped([]);
+    setWrong(false);
+    setCopied(false);
+    setStatus({ saved: false });
+    setPhase({ kind: 'showing', key });
+  });
 
   // Each unlock asks the device lock again: a refusal leaves Unlock to retry.
   const [attempt, setAttempt] = useState(0);
@@ -84,7 +96,7 @@ export function RecoveryKeyScreen() {
       const next = await backupKey.recoveryStatus().catch(() => null);
       if (!active) return;
       setStatus(next);
-      setPhase(key === null ? { kind: 'locked' } : { kind: 'showing', groups: key.split(' ') });
+      setPhase(key === null ? { kind: 'locked' } : { kind: 'showing', key });
     };
     void read();
     return () => {
@@ -141,13 +153,16 @@ export function RecoveryKeyScreen() {
     );
   }
 
-  const keyText = phase.groups.join(' ');
+  const keyText = phase.key.groups.join(' ');
 
   if (phase.kind === 'confirming') {
-    const { asked } = phase;
+    const { asked, key } = phase;
     const confirm = async () => {
       const ok = await backupKey
-        .confirmRecoverySaved(asked.map((index, at) => ({ index, text: typed[at] ?? '' })))
+        .confirmRecoverySaved(
+          asked.map((index, at) => ({ index, text: typed[at] ?? '' })),
+          key.keyId
+        )
         .catch(() => false);
       if (ok) {
         releaseWaitingBackup();
@@ -157,12 +172,16 @@ export function RecoveryKeyScreen() {
       setWrong(true);
     };
     const skip = async () => {
-      const next = await backupKey.markRecoverySaved().catch(() => null);
-      if (!next) return;
+      const next = await backupKey.markRecoverySaved(key.keyId).catch(() => null);
+      // The key on screen is not the one held, so nothing was marked: the held key is read again.
+      if (!next) {
+        unlock();
+        return;
+      }
       releaseWaitingBackup();
       setStatus(next);
       setWrong(false);
-      setPhase({ kind: 'showing', groups: phase.groups });
+      setPhase({ kind: 'showing', key });
     };
     const complete = asked.every((_, at) => (typed[at] ?? '').trim() !== '');
     return (
@@ -214,7 +233,7 @@ export function RecoveryKeyScreen() {
             variant="ghost"
             onPress={() => {
               setWrong(false);
-              setPhase({ kind: 'showing', groups: phase.groups });
+              setPhase({ kind: 'showing', key });
             }}
           />
         </View>
@@ -262,10 +281,10 @@ export function RecoveryKeyScreen() {
         <Text
           testID="recovery-key-groups"
           selectable
-          accessibilityLabel={phase.groups.join(', ')}
+          accessibilityLabel={phase.key.groups.join(', ')}
           style={[styles.key, { color: primary }]}
         >
-          {keyLines(phase.groups, largeText ? LARGE_TEXT_GROUPS_PER_LINE : undefined)
+          {keyLines(phase.key.groups, largeText ? LARGE_TEXT_GROUPS_PER_LINE : undefined)
             .map((line) => line.join(' '))
             .join('\n')}
         </Text>
@@ -317,8 +336,8 @@ export function RecoveryKeyScreen() {
             setWrong(false);
             setPhase({
               kind: 'confirming',
-              groups: phase.groups,
-              asked: pickConfirmGroups(phase.groups.length, Math.random),
+              key: phase.key,
+              asked: pickConfirmGroups(phase.key.groups.length, Math.random),
             });
           }}
         />

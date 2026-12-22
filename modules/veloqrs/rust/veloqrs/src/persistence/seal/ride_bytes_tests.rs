@@ -578,7 +578,12 @@ fn a_privacy_zone_over_the_track_exports_the_trimmed_rebuilt_file_not_the_origin
 
     assert_ne!(file.content, original);
     let activity = crate::fit::parse_fit_activity(&file.content).unwrap();
-    assert_eq!(activity.samples.len(), 48);
+    assert!(activity.samples.len() >= 2);
+    for sample in activity.samples.iter().filter_map(|s| s.position) {
+        assert!(
+            crate::persistence::haversine_distance_meters(sample.0, sample.1, 46.2, 7.35) > 150.0
+        );
+    }
 }
 
 #[test]

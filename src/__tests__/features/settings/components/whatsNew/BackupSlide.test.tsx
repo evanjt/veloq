@@ -16,6 +16,11 @@ import { isAutoBackupEnabled } from '@/features/settings/lib/autobackup';
 import { NO_TOUR_OFFER } from '@/features/settings/lib/tour/tourOffer';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 
+let mockKeyUnsaved: boolean | null = true;
+jest.mock('@/features/settings/hooks/useBackupKeyUnsaved', () => ({
+  useBackupKeyUnsaved: () => mockKeyUnsaved,
+}));
+
 const mockSettings = new Map<string, string>();
 const mockRunRecordBackup = jest.fn(async (_path: string) => {});
 
@@ -74,6 +79,7 @@ async function untilBackupWritten(): Promise<void> {
 }
 
 beforeEach(() => {
+  mockKeyUnsaved = true;
   mockSettings.clear();
   mockRunRecordBackup.mockClear();
   useWhatsNewStore.setState({ tourOffer: NO_TOUR_OFFER });
@@ -89,7 +95,24 @@ describe('Turn on', () => {
     expect(mockRunRecordBackup).toHaveBeenCalledTimes(1);
     expect(answer()).toBe('on');
     expect(screen.queryByTestId('tour-backup-turn-on')).toBeNull();
+    expect(screen.queryByText('whatsNew.tutorial.backupOn')).toBeNull();
+  });
+
+  it('says backups start once the key is saved, with a Save key button, while unsaved', async () => {
+    await render(<BackupSlide />);
+    await press('tour-backup-turn-on');
+
+    expect(screen.getByText('whatsNew.tutorial.backupAwaitingKey')).toBeTruthy();
+    expect(screen.getByTestId('tour-backup-save-key')).toBeTruthy();
+  });
+
+  it('says automatic backup is on, with no button, once the key is saved', async () => {
+    mockKeyUnsaved = false;
+    await render(<BackupSlide />);
+    await press('tour-backup-turn-on');
+
     expect(screen.getByText('whatsNew.tutorial.backupOn')).toBeTruthy();
+    expect(screen.queryByTestId('tour-backup-save-key')).toBeNull();
   });
 });
 

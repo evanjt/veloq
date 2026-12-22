@@ -107,6 +107,7 @@ fn planned_set(set: SessionSet) -> SessionSet {
         planned_duration_secs: set.duration_secs,
         done: false,
         done_at: None,
+        from_watch_file: false,
     }
 }
 

@@ -19,6 +19,7 @@ on:
       - "package-lock.json"
       - "scripts/build-connect-page.mjs"
       - "scripts/build-site-versions.ts"
+      - "scripts/join-site.mjs"
       - "scripts/check-connect-page-local.mjs"
       - "scripts/lib/**"
       - "src/**"
@@ -29,24 +30,59 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment-retry.outputs.page_url || steps.deployment.outputs.page_url }}
+  # The connect page keeps the athlete's link keys in the browser's storage for veloq.fit, and the
+  # docs and the pages share that origin. So the page is built here, apart from them, and its files
+  # and their hashes are handed on. This job never installs site/.
+  connect:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # Older pages named in web/connect/kept.json are built from their commits,
-      # and the release tags say which version of a versioned page is current.
-      # A tag push builds main: the tag changes which version is served, not the tree.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+
+      - name: Install dependencies
+        uses: ./.github/actions/npm-ci
+
+      - name: Build the connect page
+        run: node scripts/build-connect-page.mjs
+
+      - name: Check the connect page loads only its own files
+        run: npm run check:connect-page-local
+
+      - name: Write the hash of each connect file
+        run: node scripts/join-site.mjs manifest site/dist/connect connect-manifest.json
+
+      - name: Hand over the connect files
+        uses: actions/upload-artifact@v6
+        with:
+          name: connect-page
+          path: site/dist/connect
+          retention-days: 1
+
+      - name: Hand over the connect hashes
+        uses: actions/upload-artifact@v6
+        with:
+          name: connect-manifest
+          path: connect-manifest.json
+          retention-days: 1
+
+  # The docs and the hand-written pages, built without the connect page.
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Older docs named in site/versions.mjs are built from their commits, and the release
+      # tags say which version of a versioned page is current. A tag push builds main: the tag
+      # changes which version is served, not the tree.
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -60,13 +96,9 @@ jobs:
       - name: Install the site's dependencies
         run: npm ci --prefix site
 
-      # site/dist/ is the whole site and is not tracked: the docs at /docs/, the pages in
-      # site/static/ at their own addresses, and the connect page built from web/connect/.
-      - name: Build the site
-        run: npm run build:site
-
-      - name: Check the connect page loads only its own files
-        run: npm run check:connect-page-local
+      # site/dist/ holds the docs at /docs/ and the pages in site/static/ at their own addresses.
+      - name: Build the docs and pages
+        run: node site/build.mjs --no-connect
 
       # The docs main describes are not released. They are kept with the run for review, and the
       # next step replaces them with the released ones.
@@ -83,13 +115,67 @@ jobs:
       - name: Point versioned pages at their released version
         run: npm run build:site-versions
 
+      - name: Hand over the docs and pages
+        uses: actions/upload-artifact@v6
+        with:
+          name: docs-site
+          path: site/dist
+          retention-days: 1
+
+  # The only job that publishes. It installs no package: it checks the two outputs against the
+  # line between them, joins them and deploys.
+  publish:
+    needs: [connect, docs]
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment-retry.outputs.page_url || steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout the join script only
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.ref }}
+          sparse-checkout: |
+            scripts/join-site.mjs
+            scripts/lib/sitePublish.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Take the connect files
+        uses: actions/download-artifact@v8
+        with:
+          name: connect-page
+          path: handed/connect-page
+
+      - name: Take the connect hashes
+        uses: actions/download-artifact@v8
+        with:
+          name: connect-manifest
+          path: handed/connect-manifest
+
+      - name: Take the docs and pages
+        uses: actions/download-artifact@v8
+        with:
+          name: docs-site
+          path: handed/docs-site
+
+      - name: Refuse a pair that crosses the line, and join it
+        run: >
+          node scripts/join-site.mjs join
+          handed/docs-site handed/connect-page
+          handed/connect-manifest/connect-manifest.json site-out
+
       - name: Setup Pages
         uses: actions/configure-pages@v6
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "site/dist"
+          path: "site-out"
 
       # The artifact list can lag the upload that wrote it, so the first
       # deploy may find no artifact. One retry after a pause covers that

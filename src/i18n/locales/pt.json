@@ -371,6 +371,7 @@
     "clearFailedTitle": "Cache não limpa",
     "disconnectFailedTitle": "Conta não desligada",
     "disconnectAndClearBackUpFirst": "Fazer cópia primeiro",
+    "disconnectAndClearShowKey": "Mostrar chave de recuperação",
     "wipeList": {
       "returns": "Volta quando iniciar sessão de novo:",
       "deleted": "Eliminado para sempre:",
@@ -384,6 +385,7 @@
       "detectedSections": "Troços e percursos encontrados nas suas atividades",
       "localBackups": "Cópias de segurança guardadas neste telemóvel",
       "backupSetup": "Configuração das cópias: início de sessão WebDAV, conta do Google Drive e pasta de cópias",
+      "backupKey": "Chave de recuperação das cópias de segurança. As cópias guardadas noutro lugar só voltam a abrir com uma cópia que tenha guardado, a menos que a nuvem do telemóvel guarde a chave.",
       "names": "Nomes e números que deu a troços e percursos",
       "sectionEdits": "Troços que criou, recortou, fixou ou associou manualmente",
       "activityEdits": "Alterações que fez em atividades e dados que introduziu para elas",
@@ -459,6 +461,7 @@
     "catchUpFaster": "Recuperar mais depressa",
     "exportSaveKeyFirst": "Guarda primeiro a chave de recuperação",
     "statusBackedUp": "Cópia feita a {{date}} para {{destinations}}",
+    "statusBehind": "{{destination}} respondeu pela última vez em {{date}}",
     "statusEncrypted": "encriptada",
     "statusRides_one": "{{count}} saída",
     "statusRides_other": "{{count}} saídas",
@@ -608,7 +611,7 @@
     "recoveryKeyChange": "Alterar",
     "recoveryKeyNotShownMessage": "A chave é mostrada depois de este dispositivo confirmar que é você.",
     "recoveryKeyChangeTitle": "Alterar a chave de recuperação?",
-    "recoveryKeyChangeMessage": "Uma chave nova substitui a antiga nas cópias de segurança e exportações seguintes. As cópias já feitas continuam a abrir com a chave antiga, por isso guarda-a enquanto existirem.",
+    "recoveryKeyChangeMessage": "É criada uma chave nova, e tudo é cifrado de novo com ela e enviado outra vez para cada destino. As cópias de segurança antigas desses destinos são removidas quando as novas forem confirmadas, e a chave antiga não abre nada do que for feito a partir de agora. Um ficheiro que já exportaste ou copiaste para outro sítio continua a abrir com a chave antiga. Primeiro é pedido o bloqueio do teu dispositivo.",
     "restoreInfo": "Restaurar substitui as suas definições e os nomes das secções pelos da cópia. Num telemóvel novo, configure primeiro o mesmo destino e depois toque em Procurar cópias.",
     "notSavedTitle": "Cópia de segurança não guardada",
     "notRestoredTitle": "Cópia de segurança não restaurada",
@@ -651,7 +654,10 @@
     "scopeMetadataCaptionLostNone_one": "Sempre guardados. {{count}} saída que nenhuma fonte ligada devolve fica de fora enquanto os dados de atividade estiverem desativados.",
     "scopeMetadataCaptionLostNone_other": "Sempre guardados. {{count}} saídas que nenhuma fonte ligada devolve ficam de fora enquanto os dados de atividade estiverem desativados.",
     "recordRestoredNoRides": "Dados restaurados.",
-    "restoreSiblingsHint": "As atividades e os dados de bem-estar ficam em ficheiros separados junto a esta cópia. Para os recuperar, restaure a partir da pasta ou do servidor no histórico do ecrã de cópias de segurança."
+    "restoreSiblingsHint": "As atividades e os dados de bem-estar ficam em ficheiros separados junto a esta cópia. Para os recuperar, restaure a partir da pasta ou do servidor no histórico do ecrã de cópias de segurança.",
+    "recoveryKeyStays": "A sua chave de recuperação continua a mesma.",
+    "recoveryKeyNew": "Este telemóvel tem uma nova chave de recuperação, ainda por guardar. Guarde-a no ecrã da cópia de segurança.",
+    "recoveryKeyNewOlder": "Este telemóvel tem uma nova chave de recuperação, ainda por guardar, porque a cópia restaurada não é a mais recente do seu destino. Guarde-a no ecrã da cópia de segurança."
   },
   "backupDestinations": {
     "device": "este dispositivo",
@@ -859,6 +865,7 @@
       "ridesLost_one": "Não foi possível manter {{count}} atividade lida de um ficheiro. Importe o ficheiro novamente para a recuperar.",
       "ridesLost_many": "Não foi possível manter {{count}} de atividades lidas de ficheiros. Importe os ficheiros novamente para as recuperar.",
       "ridesLost_other": "Não foi possível manter {{count}} atividades lidas de ficheiros. Importe os ficheiros novamente para as recuperar.",
+      "settingsUnread": "Não foi possível ler as suas opções de exportação e cópia de segurança. Verifique Deixar a casa de fora e Cópia de segurança automática em Definições.",
       "kept": {
         "lead": "Alguns dados não puderam ser lidos, por isso a biblioteca foi reconstruída. Mantido: {{kept}}.",
         "ridesCarried_one": "{{count}} atividade de um ficheiro ou deste telemóvel",
@@ -884,7 +891,8 @@
         "recordings_other": "{{count}} gravações neste dispositivo",
         "routeNames_one": "{{count}} rota nomeada",
         "routeNames_many": "{{count}} de rotas nomeadas",
-        "routeNames_other": "{{count}} rotas nomeadas"
+        "routeNames_other": "{{count}} rotas nomeadas",
+        "settings": "as suas opções de exportação e cópia de segurança"
       }
     }
   },
@@ -999,6 +1007,10 @@
     "noTrack": "Esta atividade não tem trilho GPS.",
     "noSamples": "Esta atividade não tem amostras registadas.",
     "gpxTrimmedAway": "Nada para exportar. O corte perto de casa deixou muito pouco do trajeto.",
+    "privacyAskTitle": "Omitir o início e o fim?",
+    "privacyAskMessage": "Os ficheiros partilhados mostram onde começa e termina, muitas vezes à porta de casa. Omita os primeiros e últimos 250 m de cada atividade ou partilhe o percurso completo. A pergunta surge uma só vez; Definições, Cópia de segurança, Omitir casa altera-a.",
+    "privacyAskLeaveOut": "Omitir início e fim",
+    "privacyAskWhole": "Partilhar o percurso completo",
     "failedTitle": "Falha na exportação",
     "share": "Partilhar",
     "saveToDevice": "Guardar no dispositivo",
@@ -2270,7 +2282,7 @@
     "avg": "Méd",
     "best": "Melhor",
     "deleteSection": "Eliminar troço",
-    "deleteSectionConfirm": "Eliminar “{{name}}”? Esta ação não pode ser anulada.",
+    "deleteSectionConfirm": "Eliminar “{{name}}”?",
     "disabled": "Desativada",
     "removeSection": "Remover secção",
     "removedCount_one": "{{count}} secção removida",
@@ -2980,8 +2992,7 @@
     "dailyTimeUpTo45Minutes": "Até 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min a 1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 a 2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Mais de 2,5 h",
-    "dayTotal": "{{duration}} no total"
+    "dailyTimeOverTwoAndAHalfHours": "Mais de 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "Tendência eFTP",
@@ -3261,7 +3272,10 @@
       "pointSheetBody": "Toca num ponto do mapa de calor para ver as saídas, rotas e secções que passam por ele.",
       "pointSheetTip": "Toca em qualquer ponto de uma estrada movimentada.",
       "courseTitle": "Partilhar uma rota como percurso FIT",
-      "courseBody": "Envia uma rota para um ciclocomputador como percurso FIT, com os pontos de início e de chegada."
+      "courseBody": "Envia uma rota para um ciclocomputador como percurso FIT, com os pontos de início e de chegada.",
+      "backupKeyTitle": "As suas cópias de segurança estão agora encriptadas",
+      "backupKeyBody": "Guarde a chave de recuperação uma vez e as cópias diárias continuam.",
+      "backupKeyTip": "Abra Chave de recuperação para a guardar."
     },
     "tutorial": {
       "firstLoadLine": "O primeiro carregamento está em curso. O teu feed preenche-se à medida que as atividades chegam.",
@@ -3281,7 +3295,9 @@
       "backupWhere": "O registo selado é guardado diariamente na cópia de segurança do próprio iPhone, depois de guardares a chave de recuperação. Adiciona WebDAV, uma pasta ou um disco na nuvem nas Definições.",
       "backupWhereAndroid": "Faz a cópia todos os dias para os locais que configurar nas Definições: WebDAV, uma pasta ou Google Drive.",
       "backupOn": "A cópia de segurança automática está ativada. Pode alterá-la nas Definições.",
-      "backupLater": "Pode ativar a cópia de segurança automática a qualquer momento nas Definições."
+      "backupLater": "Pode ativar a cópia de segurança automática a qualquer momento nas Definições.",
+      "backupAwaitingKey": "As cópias de segurança começam quando a chave de recuperação estiver guardada.",
+      "saveKey": "Guardar chave"
     }
   },
   "strength": {
@@ -3329,6 +3345,14 @@
     "openExerciseHistory": "Abrir histórico de {{exercise}}",
     "history": "Histórico do exercício",
     "changeExercise": "Alterar exercício",
+    "editSet": {
+      "edit": "Editar série",
+      "add": "Adicionar uma série a seguir",
+      "remove": "Remover série",
+      "actions": "Ações da série {{n}}",
+      "invalidReps": "Introduza um número inteiro de repetições acima de zero.",
+      "invalidWeight": "Introduza um peso de zero ou mais."
+    },
     "changeSets_one": "Alterar {{count}} série",
     "changeSets_many": "Alterar {{count}} séries",
     "changeSets_other": "Alterar {{count}} séries",
@@ -3602,6 +3626,21 @@
       "sets_other": "{{count}} séries",
       "endSet": "Terminar série",
       "startSet": "Iniciar série"
+    },
+    "pairWithWatch": "Emparelhar com uma gravação do relógio",
+    "pairedWithWatch": "Emparelhado com uma gravação deste treino de outra origem",
+    "unpair": "Desemparelhar",
+    "pairFailed": "Não foi possível emparelhar estas gravações",
+    "unpairFailed": "Não foi possível desemparelhar este treino",
+    "watch": {
+      "connected": "Relógio ligado",
+      "waiting": "À espera do relógio",
+      "notAnswering": "O relógio não responde",
+      "undo": "Anular o último toque no relógio",
+      "lockedTitle": "Manter o relógio ligado",
+      "lockedMessage": "Permita dispositivos próximos para que o relógio chegue à Veloq com o telemóvel bloqueado. Sem isso, o relógio continua a acompanhar enquanto a Veloq estiver no ecrã.",
+      "lockedAllow": "Permitir",
+      "lockedNotNow": "Agora não"
     }
   },
   "support": {
@@ -3849,7 +3888,6 @@
     "headerPaused": "Sincronização em pausa até {{time}}",
     "headerRefreshing": "A atualizar",
     "now": "Agora",
-    "history": "Histórico",
     "offlineDetail": "A sincronização e os envios retomam quando voltar a ter ligação",
     "lastRunNoChange": "Sem alterações",
     "lastRunStopped": "Interrompida",
@@ -3981,6 +4019,36 @@
       "waitPoolNoTime": "Recuperação em pausa para a sincronização de todos continuar",
       "waitJob": "À espera de {{job}}",
       "waitAthlete": "À espera de si"
+    },
+    "run": {
+      "title": "Execução",
+      "gone": "Esta execução já não está no histórico.",
+      "why": "Porque terminou",
+      "when": "Quando",
+      "started": "Início",
+      "finished": "Fim",
+      "duration": "Duração",
+      "counts": "O que fez",
+      "handled": "Assumidos",
+      "added": "Adicionados",
+      "changed": "Alterados",
+      "retired": "Retirados",
+      "failed": "Falhados",
+      "left_one": "Resta {{count}} para uma execução posterior",
+      "left_many": "Restam {{count}} para uma execução posterior",
+      "left_other": "Restam {{count}} para uma execução posterior",
+      "leftNone": "Não resta nada para uma execução posterior",
+      "end": {
+        "finished": "Terminou tudo o que tinha de fazer",
+        "dayShareSpent": "A quota diária de pedidos esgotou-se",
+        "serverWait": "O servidor pediu para esperar",
+        "offline": "A ligação perdeu-se",
+        "stopped": "Foi parada",
+        "appClosed": "A app fechou durante a execução",
+        "outOfReach": "Alguns itens não estão ao alcance",
+        "error": "Falhou: {{reason}}",
+        "unknown": "Não registado para esta execução"
+      }
     },
     "controls": {
       "title": "Controlos",
@@ -4300,6 +4368,11 @@
     "intro": "Um dispositivo associado pode explorar esta biblioteca. Os seus dados vão diretamente do telemóvel para esse dispositivo. Pode pedir ao telemóvel que envie as alterações durante alguns segundos, mesmo quando o Veloq não estiver aberto. O ecrã permanece ligado enquanto estiver ligado.",
     "directTitle": "Ligar diretamente nesta rede",
     "directDescription": "Um dispositivo associado na mesma rede chega a este telemóvel sem o servidor auxiliar do Veloq, enquanto o Veloq estiver aberto.",
+    "onlyDirect": "Definido para ligar apenas na mesma rede. O servidor auxiliar do Veloq não é usado para ele.",
+    "onlyDirectClear": "Voltar a usar o servidor auxiliar",
+    "helperServerTitle": "Usar o servidor auxiliar do Veloq",
+    "helperServerDescription": "Permite que um dispositivo associado encontre este telemóvel fora de casa e o ative.",
+    "helperServerOffDescription": "O Veloq tem de estar aberto na mesma rede que um dispositivo associado. As ativações param. As associações são mantidas.",
     "directAddressHint": "Escreva isto uma vez nas definições de associação do dispositivo.",
     "directAddressCopy": "Copiar endereço",
     "relayLabel": "Endereço do relay",

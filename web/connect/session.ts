@@ -1181,6 +1181,9 @@ export function createSession(env: Environment): Session {
     try {
       // Whether this browser keeps a copy of the library: true while the sealed copy is open.
       const keepsCopy = (await copy) !== null;
+      // Whether the athlete set this page to connect only directly, so the phone
+      // never waits for it in a relay room.
+      const onlyDirect = (await env.keys.read<boolean>(DIRECT_ONLY)) === true;
       const answer = await client?.ask('link.hello', {
         protocol: PAGE_PROTOCOL,
         minProtocol: PAGE_MIN_PROTOCOL,
@@ -1193,6 +1196,7 @@ export function createSession(env: Environment): Session {
           toolVersion: null,
           keepsCopy,
         },
+        onlyDirect,
       });
       if (answer && mine === generation) {
         // The address is kept on every connection, so the next start can try it first.

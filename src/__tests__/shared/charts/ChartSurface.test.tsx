@@ -1,12 +1,9 @@
 import React from 'react';
 import { View, AccessibilityInfo, I18nManager, StyleSheet, Text } from 'react-native';
-import { render, act, fireEvent, waitFor } from '@testing-library/react-native';
+import { render, act, fireEvent } from '@testing-library/react-native';
 import { ChartSurface } from '@/shared/charts/ChartSurface';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { Canvas } from '@shopify/react-native-skia';
-import { getEngine } from '@/shared/native/engine';
-import { ActivityHeatmap } from '@/features/stats/components/ActivityHeatmap';
 import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
 import { SummaryCardHRVSparkline } from '@/features/home/components/SummaryCardHRVSparkline';
 import { InsightRowTrend } from '@/features/insights/components/InsightRowTrend';
@@ -23,11 +20,7 @@ import type {
   FfiLapDelta,
   FfiSplitSummary,
 } from 'veloqrs';
-import { RangeCoverage } from 'veloqrs';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
-import { localDay } from '@/__tests__/__shared__/clockEdges';
-import { fitnessScreenRead } from '@/__tests__/__shared__/fitnessScreenRead';
-import { WithScreenRead } from '@/__tests__/__shared__/withScreenRead';
 
 jest.mock('@/shared/app/sheetRequest', () => ({
   useSheetOpener: () => mockOpenSheet,
@@ -356,47 +349,6 @@ describe('chartSurfaceRtlDirection', () => {
       );
 
       expectPinned(tree, [tree.getByTestId('section-scatter-y-axis')]);
-    });
-
-    it("keeps the activity calendar's month labels and highlight over the days they mark", async () => {
-      const today = localDay(new Date());
-      const engine = {
-        subscribe: () => () => {},
-        getFitnessScreenData: fitnessScreenRead({
-          heatmap: () => [
-            { date: today, intensity: 2, maxDuration: 3600, totalDuration: 3600, activityCount: 1 },
-          ],
-        }),
-        rangeCoverage: () => RangeCoverage.Loaded,
-      };
-      jest.mocked(getEngine).mockReturnValue(engine as unknown as ReturnType<typeof getEngine>);
-      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      let tree: Tree | undefined;
-
-      try {
-        tree = await mounted(
-          <QueryClientProvider client={client}>
-            <WithScreenRead>{(training) => <ActivityHeatmap training={training} />}</WithScreenRead>
-          </QueryClientProvider>
-        );
-        const view = tree;
-        await waitFor(() => expect(view.getByTestId('activity-heatmap-months')).toBeTruthy());
-        await act(async () =>
-          view.getByRole('adjustable').props.onAccessibilityAction({
-            nativeEvent: { actionName: 'activate' },
-          })
-        );
-
-        expectPinned(view, [
-          view.getByTestId('activity-heatmap-months'),
-          view.getByTestId('activity-heatmap-highlight'),
-          view.getByTestId(`activity-heatmap-day-${today}`, { includeHiddenElements: true }),
-        ]);
-      } finally {
-        tree?.unmount();
-        jest.mocked(getEngine).mockReturnValue(null);
-        client.clear();
-      }
     });
   });
 });

@@ -73,6 +73,8 @@ const HEADER_SHARE = 0.12;
 const TOUCH_SLOP = 80;
 /** How long a screen may take to settle after a tap, in milliseconds. */
 const SETTLE_MS = 5000;
+/** How long a launched app may take to draw the screen a walk starts on, in milliseconds. */
+const START_MS = 60000;
 
 const DUMP_PATH = '/sdcard/docs-walk.xml';
 
@@ -184,8 +186,11 @@ function backToTabs(): void {
 }
 
 /** Waits for a screen that satisfies `done`, returning it. */
-function waitFor(done: (nodes: ScreenNode[]) => boolean): ScreenNode[] | undefined {
-  const until = Date.now() + SETTLE_MS;
+function waitFor(
+  done: (nodes: ScreenNode[]) => boolean,
+  within: number = SETTLE_MS
+): ScreenNode[] | undefined {
+  const until = Date.now() + within;
   for (;;) {
     const nodes = readScreen();
     if (done(nodes)) return nodes;
@@ -363,6 +368,8 @@ function perform(
       openLink(step.link, where);
       continue;
     }
+    // A launched app takes longer than a settle to draw its first screen, so a start waits for it.
+    if ('start' in step) waitFor((nodes) => findNode(nodes, step.start) !== undefined, START_MS);
     const node = reach(step, where, { ...context, group });
 
     if ('start' in step) {

@@ -73,6 +73,8 @@ const screensScroll = require('../../../scripts/patches/screens-sheet-scroll');
 
 const screensSlide = require('../../../scripts/patches/screens-sheet-slide');
 
+const sharing = require('../../../scripts/patches/expo-sharing');
+
 const script = path.join(projectRoot, 'scripts/check-native-tree.mjs');
 
 function checkout(parent: string, name: string): string {
@@ -455,5 +457,99 @@ module.exports = [{
 
       expect(check(root).status).toBe(0);
     });
+  });
+});
+
+describe('the expo-sharing patch', () => {
+  /**
+   * Scenario: expo-sharing opens the share sheet and, before anyone is picked, hands every app
+   * that answers the chooser a read grant on the shared file. The grant lasts until the phone
+   * restarts, so an app the athlete never chose can read a recovery key file or an export later.
+   *
+   * Expected behaviour: the patch removes that grant from `SharingModule.kt`, keeps the read flag
+   * on the send intent so the picked app still reads the file, and a second pass changes nothing.
+   * The check refuses an installation whose module is still unpatched.
+   */
+
+  const PARSER =
+    'android/src/main/java/expo/modules/sharing/dataParsers/ResolvingShareIntentDataParser.kt';
+  const MODULE = 'android/src/main/java/expo/modules/sharing/SharingModule.kt';
+  const installed = path.join(projectRoot, 'node_modules', 'expo-sharing');
+
+  const roots: string[] = [];
+
+  afterAll(() => {
+    for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function fresh(): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'veloq-sharing-'));
+    roots.push(root);
+    return root;
+  }
+
+  const read = (root: string, file: string) =>
+    fs.readFileSync(path.join(root, 'node_modules', 'expo-sharing', file), 'utf8');
+
+  function moduleEdits() {
+    const entry = sharing.FILES.find((f: { file: string }) => f.file === MODULE);
+    if (!entry) throw new Error(`the sharing patch has no edits for ${MODULE}`);
+    return entry as { patchSource(source: string): string; unpatchSource(source: string): string };
+  }
+
+  /** The module as the package ships it, whether the installed copy is patched or not. */
+  function shippedModule(): string {
+    const edits = moduleEdits();
+    return edits.unpatchSource(
+      edits.patchSource(fs.readFileSync(path.join(installed, MODULE), 'utf8'))
+    );
+  }
+
+  /** An installation at the patched parser, and the module as it ships or patched. */
+  function installSharing(root: string, moduleIsPatched: boolean): void {
+    write(
+      path.join(root, 'node_modules', 'expo-sharing', 'package.json'),
+      JSON.stringify({ version: sharing.VERSION })
+    );
+    const parser = sharing.unpatchSource(fs.readFileSync(path.join(installed, PARSER), 'utf8'));
+    write(path.join(root, 'node_modules', 'expo-sharing', PARSER), sharing.patchSource(parser));
+    const shipped = shippedModule();
+    write(
+      path.join(root, 'node_modules', 'expo-sharing', MODULE),
+      moduleIsPatched ? moduleEdits().patchSource(shipped) : shipped
+    );
+  }
+
+  it('removes the grant loop and the chooser query from the module, keeping the read flag on the send intent', () => {
+    const shipped = shippedModule();
+
+    const patched = moduleEdits().patchSource(shipped);
+
+    expect(patched).not.toContain('grantUriPermission');
+    expect(patched).not.toContain('queryIntentActivities');
+    expect(patched).not.toContain('PackageManager');
+    expect(patched).toContain('addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)');
+    expect(patched).toContain('pendingPromise = promise');
+    expect(moduleEdits().patchSource(patched)).toBe(patched);
+  });
+
+  it('refuses an installation whose sharing module still grants read ahead of the pick', () => {
+    const root = fresh();
+    installSharing(root, false);
+
+    expect(() => sharing.applyPatch(root, true)).toThrow(/Sharing patch is missing/);
+  });
+
+  it('patches the installed module, and a second pass changes nothing', () => {
+    const root = fresh();
+    installSharing(root, false);
+
+    sharing.applyPatch(root);
+    const once = read(root, MODULE);
+    sharing.applyPatch(root);
+
+    expect(once).not.toContain('grantUriPermission');
+    expect(() => sharing.applyPatch(root, true)).not.toThrow();
+    expect(read(root, MODULE)).toBe(once);
   });
 });

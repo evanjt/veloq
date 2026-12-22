@@ -63,6 +63,54 @@ pub(super) fn run_tile_pass_retry() {
     }
 }
 
+/// What one tile pass did, as its run record keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TileRun {
+    /// Tiles the pass planned to draw.
+    pub(crate) planned: u32,
+    /// Tiles it drew.
+    pub(crate) drawn: u32,
+    /// Activities whose track did not read, whose tiles the next pass redraws.
+    pub(crate) unreadable: u32,
+    /// Whether it was stopped before its plan ended.
+    pub(crate) cancelled: bool,
+}
+
+/// Record a tile pass's run: the tiles it drew, the activities it could not
+/// read and, for a stopped pass, the tiles it left undrawn.
+pub(crate) fn record_tile_run(conn: &Connection, started_at: i64, run: TileRun) {
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let (outcome, ended_because, left) = if run.cancelled {
+        (
+            RunOutcome::Stopped,
+            FfiRunEnd::Stopped,
+            run.planned.saturating_sub(run.drawn),
+        )
+    } else if run.unreadable > 0 {
+        (RunOutcome::Partial, FfiRunEnd::OutOfReach, 0)
+    } else {
+        (RunOutcome::Complete, FfiRunEnd::Finished, 0)
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::HeatmapTiles,
+            finished_at: crate::WholeNumber(now_ms()),
+            outcome,
+            handled: run.planned.max(run.drawn),
+            added: run.drawn,
+            changed: 0,
+            retired: 0,
+            failed: run.unreadable,
+            ended_because: Some(ended_because),
+            left: Some(left),
+        },
+        Some(started_at),
+    );
+}
+
 /// How long a wipe waits for a running pass to end. The pass checks its stop
 /// between tiles and a tile is tens of milliseconds, but the track load before
 /// the first check cannot be left, and on a large library it is seconds.

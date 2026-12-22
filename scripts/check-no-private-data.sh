@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuse to stage personal activity data.
+# Refuse to stage personal activity data or credentials.
 #
 # A real routes.db was committed here once. gitignore did not stop it, because
 # gitignore does not apply to files git already tracks and does nothing against
@@ -55,18 +55,39 @@ range_paths() {
   git log -z --name-only --format= --diff-filter=ACMR --diff-merges=first-parent "$@" | lines | sort -u
 }
 
+# A private key's PEM header in the content of a file, whatever the file is
+# named. The staged and range modes read the added lines of their diff, and the
+# whole-tree mode reads the index. The stdin mode is given paths and no content.
+PEM_HEADER='-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----'
+
+# Reads a diff on stdin and prints each file whose added lines carry the header.
+pem_in_diff() {
+  awk -v re="$PEM_HEADER" '
+    /^\+\+\+ b\// { file = substr($0, 7); next }
+    /^\+\+\+ /    { next }
+    /^\+/ && $0 ~ re { print file }
+  ' | sort -u
+}
+
+range_pem() {
+  git log -p --no-color --format= --diff-filter=ACMR --diff-merges=first-parent "$@" | pem_in_diff
+}
+
 case "${1:-}" in
   "")
     staged="$(git diff --cached -z --name-only --diff-filter=ACMR | lines)"
+    pem="$(git diff --cached --no-color -p --diff-filter=ACMR | pem_in_diff)"
     hint="Unstage with: git restore --staged <path>"
     ;;
   --all)
     staged="$(git ls-files -z | lines)"
+    pem="$(git grep --cached -z -l -E -e "$PEM_HEADER" 2>/dev/null | lines || true)"
     hint="Stop tracking with: git rm --cached <path>, and check whether it was pushed"
     ;;
   --range)
     shift
     staged="$(range_paths "$@")"
+    pem="$(range_pem "$@")"
     hint="These commits carry it, so rewrite them before this range goes anywhere"
     ;;
   --merge)
@@ -74,8 +95,10 @@ case "${1:-}" in
     # file and deleted it again would put the blob into main's history unseen.
     if [ -n "${VELOQ_MERGE_BASE:-}" ]; then
       staged="$(range_paths "$VELOQ_MERGE_BASE..HEAD")"
+      pem="$(range_pem "$VELOQ_MERGE_BASE..HEAD")"
     elif git rev-parse -q --verify MERGE_HEAD >/dev/null; then
       staged="$(range_paths HEAD..MERGE_HEAD)"
+      pem="$(range_pem HEAD..MERGE_HEAD)"
     else
       exit 0
     fi
@@ -83,6 +106,7 @@ case "${1:-}" in
     ;;
   --stdin)
     staged="$(cat)"
+    pem=""
     hint="Keep these paths out of the repository"
     ;;
   *)
@@ -126,10 +150,24 @@ $(echo "$staged" | grep -iE '^screenshots/|^[^/]+\.png$' || true)"
 blocked="$blocked
 $(echo "$staged" | grep -E '(UDSFile_|summarizedActivities|DI_CONNECT|(^|/)activities\.csv$)|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9]+\.zip$' || true)"
 
+# Credential files by name, in any directory: a service account key, an Apple
+# key or certificate, a keystore, a provisioning profile, a Google services file
+# and an OAuth client secret. An env file is a credential too, except an example,
+# which is the template a real one is copied from.
+blocked="$blocked
+$(echo "$staged" | grep -iE '(^|/)[^/]*-firebase-adminsdk-[^/]*\.json$|\.(p8|p12|jks|keystore|mobileprovision)$|(^|/)client_secret[^/]*\.json$|(^|/)google-services\.json$' || true)"
+
+blocked="$blocked
+$(echo "$staged" | grep -iE '(^|/)\.env(\.[^/]*)?$' | grep -viE '(^|/)\.env\.(example|sample|template)$' || true)"
+
+# The content rule, for the modes that have a diff or an index to read.
+blocked="$blocked
+$pem"
+
 blocked="$(echo "$blocked" | grep -v '^$' | sort -u || true)"
 
 if [ -n "$blocked" ]; then
-  echo "Refusing to commit personal activity data or captures:" >&2
+  echo "Refusing to commit personal activity data, captures or credentials:" >&2
   echo "$blocked" | sed 's/^/  /' >&2
   echo >&2
   echo "This data cannot be taken back once pushed. A committed blob stays" >&2

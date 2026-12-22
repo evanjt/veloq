@@ -8,7 +8,7 @@
 //! on the next open.
 
 use crate::persistence::PersistentEngine;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::schema_info;
 use crate::poison::Recover;
 use rusqlite::params;
@@ -266,7 +266,7 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
     let (report, summary_db) = match opened {
         Ok(mut engine) => {
             let report = engine.recount_every_section(install);
-            record_pass_recount(&engine, &report, started_at);
+            record_pass_recount(&engine.db, &report, started_at);
             (report, Some(engine))
         }
         Err(e) => {
@@ -295,10 +295,29 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
     report
 }
 
-fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport, started_at: i64) {
+/// Record the recount's run. A recount that did not finish recounts every
+/// section on the next open, so all of them are left; one that finished
+/// leaves none, and names the members whose track did not read as out of
+/// reach.
+pub(crate) fn record_pass_recount(
+    conn: &rusqlite::Connection,
+    report: &PassRecountReport,
+    started_at: i64,
+) {
     let handled = u32::try_from(report.sections).unwrap_or(u32::MAX);
+    let ended_because = if !report.complete {
+        if crate::persistence::suspension::is_suspended() {
+            FfiRunEnd::AppClosed
+        } else {
+            FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+        }
+    } else if report.unreadable > 0 {
+        FfiRunEnd::OutOfReach
+    } else {
+        FfiRunEnd::Finished
+    };
     record_job_run(
-        &engine.db,
+        conn,
         &JobRun {
             job: BackgroundJob::PassRecount,
             finished_at: crate::persistence::attempts::now_ms().into(),
@@ -312,6 +331,8 @@ fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport, st
             changed: handled,
             retired: 0,
             failed: u32::try_from(report.unreadable).unwrap_or(u32::MAX),
+            ended_because: Some(ended_because),
+            left: Some(if report.complete { 0 } else { handled }),
         },
         Some(started_at),
     );

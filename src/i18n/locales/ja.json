@@ -370,6 +370,7 @@
     "clearFailedTitle": "キャッシュをクリアできませんでした",
     "disconnectFailedTitle": "アカウントを切断できませんでした",
     "disconnectAndClearBackUpFirst": "先にバックアップ",
+    "disconnectAndClearShowKey": "復旧キーを表示",
     "wipeList": {
       "returns": "次回サインイン時に戻るもの：",
       "deleted": "完全に削除されるもの：",
@@ -383,6 +384,7 @@
       "detectedSections": "アクティビティから見つかったセクションとルート",
       "localBackups": "このスマートフォンに保存されたバックアップ",
       "backupSetup": "バックアップ設定：WebDAVログイン、Google ドライブのアカウント、バックアップフォルダ",
+      "backupKey": "バックアップの復旧キー。ほかの場所に保存したバックアップは、保存したキーのコピーがあるときにだけ再び開けます。ただし、スマートフォンのクラウドにキーが残っている場合を除きます。",
       "names": "セクションとルートに付けた名前と番号",
       "sectionEdits": "作成、トリム、ピン留め、手動で割り当てたセクション",
       "activityEdits": "アクティビティに加えた変更と、そのために入力した情報",
@@ -457,6 +459,7 @@
     "catchUpFaster": "もっと速く追いつく",
     "exportSaveKeyFirst": "先に復旧キーを保存",
     "statusBackedUp": "{{date}}に{{destinations}}へバックアップ済み",
+    "statusBehind": "{{destination}}は{{date}}に最後に応答しました",
     "statusEncrypted": "暗号化済み",
     "statusRides_one": "{{count}}件のライド",
     "statusRides_other": "{{count}}件のライド",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "変更",
     "recoveryKeyNotShownMessage": "このデバイスが本人確認をした後にキーが表示されます。",
     "recoveryKeyChangeTitle": "復旧キーを変更しますか？",
-    "recoveryKeyChangeMessage": "新しいキーは、以降のバックアップとエクスポートで古いキーに代わります。作成済みのバックアップは古いキーで開けるため、それらがなくなるまで保管してください。",
+    "recoveryKeyChangeMessage": "新しいキーが作られ、すべてがそのキーで暗号化し直されて、各保存先に送り直されます。保存先の古いバックアップは、新しいものが確認されると削除され、古いキーでは今後作られるものは何も開けません。すでにエクスポートした、または別の場所にコピーしたファイルは、古いキーで開けます。最初に端末のロック解除を求められます。",
     "restoreInfo": "復元すると、設定とセクション名がバックアップの内容に置き換わります。新しいスマートフォンでは、先に同じ保存先を設定してから「バックアップを探す」をタップしてください。",
     "notSavedTitle": "バックアップを保存できませんでした",
     "notRestoredTitle": "バックアップを復元できませんでした",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "常にバックアップされます。アクティビティデータがオフの間、接続中のどのソースからも戻らないライド{{count}}件は含まれません。",
     "scopeMetadataCaptionLostNone_other": "常にバックアップされます。アクティビティデータがオフの間、接続中のどのソースからも戻らないライド{{count}}件は含まれません。",
     "recordRestoredNoRides": "記録を復元しました。",
-    "restoreSiblingsHint": "ライドとウェルネスのデータは、このバックアップの隣の別ファイルに保存されています。取り戻すには、バックアップ画面の履歴からバックアップフォルダまたはサーバーを使って復元してください。"
+    "restoreSiblingsHint": "ライドとウェルネスのデータは、このバックアップの隣の別ファイルに保存されています。取り戻すには、バックアップ画面の履歴からバックアップフォルダまたはサーバーを使って復元してください。",
+    "recoveryKeyStays": "復旧キーは変わりません。",
+    "recoveryKeyNew": "この電話には新しい復旧キーがあり、まだ保存されていません。バックアップ画面で保存してください。",
+    "recoveryKeyNewOlder": "復元したバックアップが保存先で最新ではないため、この電話には新しい復旧キーがあり、まだ保存されていません。バックアップ画面で保存してください。"
   },
   "backupDestinations": {
     "device": "この端末",
@@ -849,6 +855,7 @@
       "keptNothing": "一部のデータを読み取れなかったため、ライブラリを再構築しました。保持できたデータはありません。",
       "ridesLost_one": "ファイルから読み込んだアクティビティ {{count}} 件を保持できませんでした。ファイルを再度インポートすると元に戻せます。",
       "ridesLost_other": "ファイルから読み込んだアクティビティ {{count}} 件を保持できませんでした。ファイルを再度インポートすると元に戻せます。",
+      "settingsUnread": "エクスポートとバックアップの設定を読み取れませんでした。設定の「自宅を除く」と「自動バックアップ」を確認してください。",
       "kept": {
         "lead": "一部のデータを読み取れなかったため、ライブラリを再構築しました。保持: {{kept}}。",
         "ridesCarried_one": "ファイルまたはこの端末のアクティビティ {{count}} 件",
@@ -866,7 +873,8 @@
         "recordings_one": "この端末の記録 {{count}} 件",
         "recordings_other": "この端末の記録 {{count}} 件",
         "routeNames_one": "名前付きルート {{count}} 件",
-        "routeNames_other": "名前付きルート {{count}} 件"
+        "routeNames_other": "名前付きルート {{count}} 件",
+        "settings": "エクスポートとバックアップの設定"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "このアクティビティにはGPSトラックがありません。",
     "noSamples": "このアクティビティには記録されたサンプルがありません。",
     "gpxTrimmedAway": "エクスポートするものがありません。自宅付近のトリミングで、トラックがほとんど残りませんでした。",
+    "privacyAskTitle": "開始と終了地点を除きますか?",
+    "privacyAskMessage": "共有したファイルには、出発点と到着点(多くは自宅の玄関)が含まれます。各アクティビティの最初と最後の250 mを除くか、トラック全体を共有できます。確認は一度だけで、設定、バックアップ、自宅を除外で変更できます。",
+    "privacyAskLeaveOut": "開始と終了を除く",
+    "privacyAskWhole": "トラック全体を共有",
     "failedTitle": "エクスポートに失敗しました",
     "share": "共有",
     "saveToDevice": "端末に保存",
@@ -2226,7 +2238,7 @@
     "avg": "平均",
     "best": "ベスト",
     "deleteSection": "セクションを削除",
-    "deleteSectionConfirm": "「{{name}}」を削除しますか？この操作は元に戻せません。",
+    "deleteSectionConfirm": "「{{name}}」を削除しますか？",
     "disabled": "無効",
     "removeSection": "セクションを削除",
     "removedCount_one": "{{count}}削除済みセクション",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "45分以下",
     "dailyTime45MinutesToOneAndAHalfHours": "45分〜1.5時間",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1.5〜2.5時間",
-    "dailyTimeOverTwoAndAHalfHours": "2.5時間超",
-    "dayTotal": "合計 {{duration}}"
+    "dailyTimeOverTwoAndAHalfHours": "2.5時間超"
   },
   "statsScreen": {
     "eFTPTrend": "eFTPトレンド",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "ヒートマップの地点をタップすると、そこを通るライド、ルート、セクションが表示されます。",
       "pointSheetTip": "交通量の多い道のどこかをタップします。",
       "courseTitle": "ルートをFITコースとして共有",
-      "courseBody": "ルートをFITコースとして、スタートとゴールの地点付きでサイクルコンピューターに送れます。"
+      "courseBody": "ルートをFITコースとして、スタートとゴールの地点付きでサイクルコンピューターに送れます。",
+      "backupKeyTitle": "バックアップは暗号化されるようになりました",
+      "backupKeyBody": "復元キーを一度保存すれば、毎日のバックアップは続けられます。",
+      "backupKeyTip": "復元キーを開いて保存します。"
     },
     "tutorial": {
       "firstLoadLine": "初回の読み込みを実行中です。アクティビティが届くにつれてフィードに表示されます。",
@@ -3202,7 +3216,9 @@
       "backupWhere": "暗号化された記録は、リカバリーキーを保存すると、iPhone自身のバックアップに毎日保存されます。設定でWebDAV、フォルダ、クラウドドライブを追加できます。",
       "backupWhereAndroid": "毎日、設定で用意した保存先に保存します：WebDAV、フォルダ、またはGoogle ドライブ。",
       "backupOn": "自動バックアップはオンです。設定で変更できます。",
-      "backupLater": "自動バックアップはいつでも設定でオンにできます。"
+      "backupLater": "自動バックアップはいつでも設定でオンにできます。",
+      "backupAwaitingKey": "復元キーを保存すると、バックアップが始まります。",
+      "saveKey": "キーを保存"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "{{exercise}}の履歴を開く",
     "history": "種目の履歴",
     "changeExercise": "種目を変更",
+    "editSet": {
+      "edit": "セットを編集",
+      "add": "後ろにセットを追加",
+      "remove": "セットを削除",
+      "actions": "セット{{n}}の操作",
+      "invalidReps": "0より大きい整数の回数を入力してください。",
+      "invalidWeight": "0以上の重量を入力してください。"
+    },
     "changeSets_one": "{{count}}セットを変更",
     "changeSets_other": "{{count}}セットを変更",
     "exerciseCount_one": "{{count}}種目",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} セット",
       "endSet": "セット終了",
       "startSet": "セット開始"
+    },
+    "pairWithWatch": "ウォッチの記録とペアにする",
+    "pairedWithWatch": "別のソースのこのワークアウトの記録とペア済み",
+    "unpair": "ペアを解除",
+    "pairFailed": "記録をペアにできませんでした",
+    "unpairFailed": "ペアを解除できませんでした",
+    "watch": {
+      "connected": "ウォッチ接続中",
+      "waiting": "ウォッチを待機中",
+      "notAnswering": "ウォッチが応答しません",
+      "undo": "ウォッチの最後の操作を取り消す",
+      "lockedTitle": "ウォッチの接続を保つ",
+      "lockedMessage": "付近のデバイスを許可すると、スマートフォンがロック中でもウォッチが Veloq に届きます。許可しない場合も、Veloq を画面に表示している間はウォッチが連動します。",
+      "lockedAllow": "許可",
+      "lockedNotNow": "後で"
     }
   },
   "support": {
@@ -3755,7 +3794,6 @@
     "headerPaused": "同期は{{time}}まで一時停止中",
     "headerRefreshing": "更新中",
     "now": "実行中",
-    "history": "履歴",
     "offlineDetail": "オンラインに戻ると、同期とアップロードが再開されます",
     "lastRunNoChange": "変更なし",
     "lastRunStopped": "停止",
@@ -3877,6 +3915,35 @@
       "waitPoolNoTime": "全員の同期を続けるため、追加のダウンロードを一時停止しています",
       "waitJob": "{{job}}を待っています",
       "waitAthlete": "操作をお待ちしています"
+    },
+    "run": {
+      "title": "実行",
+      "gone": "この実行は履歴にありません。",
+      "why": "終了した理由",
+      "when": "日時",
+      "started": "開始",
+      "finished": "終了",
+      "duration": "所要時間",
+      "counts": "実行内容",
+      "handled": "対象",
+      "added": "追加",
+      "changed": "変更",
+      "retired": "除外",
+      "failed": "失敗",
+      "left_one": "後の実行に{{count}}件残っています",
+      "left_other": "後の実行に{{count}}件残っています",
+      "leftNone": "後の実行に残っているものはありません",
+      "end": {
+        "finished": "予定していた処理をすべて終えました",
+        "dayShareSpent": "1日のリクエスト割り当てを使い切りました",
+        "serverWait": "サーバーから待機を求められました",
+        "offline": "接続が切れました",
+        "stopped": "停止されました",
+        "appClosed": "実行中にアプリが閉じられました",
+        "outOfReach": "一部の項目に到達できません",
+        "error": "失敗しました: {{reason}}",
+        "unknown": "この実行では記録されていません"
+      }
     },
     "controls": {
       "title": "操作",
@@ -4192,6 +4259,11 @@
     "intro": "リンクしたデバイスは、このスマートフォンのライブラリを閲覧できます。データはスマートフォンからそのデバイスへ直接送られます。Veloqが開いていなくても、数秒間だけ変更内容の送信をこのスマートフォンに求めることができます。接続中は画面がオンのままになります。",
     "directTitle": "このネットワークで直接接続する",
     "directDescription": "同じネットワーク上のリンク済みデバイスは、Veloqを開いている間、Veloqの補助サーバーを通さずにこのスマートフォンへ接続できます。",
+    "onlyDirect": "同じネットワーク上でのみ接続するように設定されています。このリンクにはVeloqのヘルパーサーバーを使いません。",
+    "onlyDirectClear": "ヘルパーサーバーをもう一度使う",
+    "helperServerTitle": "Veloqのヘルパーサーバーを使う",
+    "helperServerDescription": "リンクしたデバイスが外出先でもこの電話を見つけて起動できるようにします。",
+    "helperServerOffDescription": "Veloqをリンクしたデバイスと同じネットワークで開いておく必要があります。起動は行われなくなります。リンクは保持されます。",
     "directAddressHint": "デバイスのリンク設定に一度だけ入力してください。",
     "directAddressCopy": "アドレスをコピー",
     "relayLabel": "リレーのアドレス",

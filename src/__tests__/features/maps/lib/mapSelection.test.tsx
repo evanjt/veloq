@@ -624,6 +624,8 @@ const mockEngine = {
       klass: 'climb',
       elevationGainM: 640,
       elevationLossM: 20,
+      elevationM: 640,
+      elevationIsLoss: false,
       avgGradePercent: 5.2,
       maxGradePercent: 9.8,
       // Flagged and removed, so the section-only banners and badge are drawn.

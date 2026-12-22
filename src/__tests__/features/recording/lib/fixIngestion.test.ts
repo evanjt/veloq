@@ -29,6 +29,7 @@ describe('ingestFix', () => {
   });
 
   it('records a kept fix while recording', () => {
+    jest.spyOn(Date, 'now').mockReturnValue(1000);
     useRecordingStore.setState({ status: 'recording', startTime: 1 });
     expect(ingestFix(coords(8), 1000)).toBe(true);
     expect(useRecordingStore.getState().streams.time).toHaveLength(1);

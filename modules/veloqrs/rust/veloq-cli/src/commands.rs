@@ -5,12 +5,13 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufWriter, Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use veloq_link::client::Error;
 use veloq_link::driver::{Connector, Driven, Driver};
+use veloq_link_client::atomic::write_atomic;
 
 use crate::methods;
 use crate::report::{Event, Report};
@@ -289,39 +290,29 @@ pub fn export<C: Connector>(
     report: &mut dyn Report,
 ) -> Result<ExportSummary, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let partial = dir.join(format!(".veloq-export-{stamp}.part"));
-    let exported = {
-        let mut out = BufWriter::new(File::create(&partial).map_err(|e| e.to_string())?);
-        let exported = driver
-            .export(&ask.options(), &mut out, |progress| {
-                report.event(Event::Transfer(progress));
-            })
-            .map_err(|e| e.to_string());
-        out.flush().map_err(|e| e.to_string())?;
-        exported
+    let target = match ask.form {
+        Form::Fit | Form::Gpx => dir.join(format!(".veloq-export-{stamp}.part")),
+        Form::Table => dir.join(format!("veloq-activities-{stamp}.csv")),
+        Form::Decrypted => dir.join(format!("veloq-export-{stamp}.zip")),
     };
-    let exported = match exported {
-        Ok(exported) => exported,
-        Err(error) => {
-            let _ = std::fs::remove_file(&partial);
-            return Err(error);
-        }
-    };
+    let exported = write_atomic(
+        &target,
+        |out| {
+            driver
+                .export(&ask.options(), out, |progress| {
+                    report.event(Event::Transfer(progress));
+                })
+                .map_err(|e| e.to_string())
+        },
+        |e| e.to_string(),
+    )?;
     let files = match ask.form {
         Form::Fit | Form::Gpx => {
-            let files = unpack(&partial, dir);
-            let _ = std::fs::remove_file(&partial);
+            let files = unpack(&target, dir);
+            let _ = std::fs::remove_file(&target);
             files?
         }
-        Form::Table | Form::Decrypted => {
-            let name = match ask.form {
-                Form::Table => format!("veloq-activities-{stamp}.csv"),
-                _ => format!("veloq-export-{stamp}.zip"),
-            };
-            let path = dir.join(name);
-            std::fs::rename(&partial, &path).map_err(|e| e.to_string())?;
-            vec![path]
-        }
+        Form::Table | Form::Decrypted => vec![target],
     };
     let summary = ExportSummary {
         files,

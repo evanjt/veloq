@@ -1,6 +1,6 @@
 # Background jobs list and a job's page
 # Opens the list from Settings, checks it holds one row shape and none of the
-# earlier per-job rows, opens the first job's page and a history line.
+# earlier per-job rows, opens the first job's page and one of its runs.
 
 appId: ${APP_ID}
 tags:
@@ -38,10 +38,6 @@ tags:
 - extendedWaitUntil:
     visible: { id: "background-jobs-screen" }
     timeout: 10000
-- scrollUntilVisible:
-    element: { id: "background-jobs-history" }
-    direction: DOWN
-    timeout: 20000
 # A debug build raises warning toasts over the foot of the screen, one above the other, and each
 # is cleared at the lower one's place.
 - runFlow:
@@ -54,9 +50,17 @@ tags:
       visible: "Open debugger to view warnings."
     commands:
       - tapOn: { point: "92%,92%" }
-# A history row is named by its job and its run line, which no list row's name carries.
-- tapOn: { text: "Finding sections, .*activities.*" }
+# A job's page lists its own runs, and a run row opens that run.
+- tapOn: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
 - extendedWaitUntil:
     visible: { id: "background-job-screen" }
     timeout: 10000
-- takeScreenshot: "screenshots/background-job-page-from-history"
+- scrollUntilVisible:
+    element: { id: "background-job-runs" }
+    direction: DOWN
+    timeout: 20000
+- tapOn: { id: "background-job-run-.*" }
+- extendedWaitUntil:
+    visible: { id: "job-run-screen" }
+    timeout: 10000
+- takeScreenshot: "screenshots/background-job-run-from-page"

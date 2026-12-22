@@ -278,7 +278,7 @@ export type HrvTrend = FfiHrvTrend;
 /** One activity that moved the athlete's accepted eFTP. */
 export type EftpChange = FfiEftpChange;
 // Strength training types
-export type { LiveStrengthEdit, StrengthStart } from './delegates/strength';
+export type { LiveStrengthEdit, RecordedSetEdit, StrengthStart } from './delegates/strength';
 // Pool swim types
 
 export const engine = EngineClient.getInstance();

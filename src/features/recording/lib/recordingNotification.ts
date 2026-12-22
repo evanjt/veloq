@@ -393,6 +393,9 @@ export function updateRecordingNotification(now = Date.now()): void {
   }
 }
 
+// The strength notification last posted, so a service that starts later can be given it.
+let lastStrengthPayload: string | null = null;
+
 /** Post the strength session's notification, or take it down when the session has none. */
 export function updateStrengthNotification(
   focus: FfiFocusState | null | undefined,
@@ -409,16 +412,29 @@ export function updateStrengthNotification(
       nowMs,
     });
     if (!payload) {
+      lastStrengthPayload = null;
       VeloqRecordingNotification.clear();
       return;
     }
-    VeloqRecordingNotification.update(JSON.stringify(payload));
+    lastStrengthPayload = JSON.stringify(payload);
+    VeloqRecordingNotification.update(lastStrengthPayload);
   } catch (e) {
     log.warn('updateStrengthNotification failed:', e);
   }
 }
 
+/** Post the strength notification again, onto a foreground service's that has started since. */
+export function repostStrengthNotification(): void {
+  if (!VeloqRecordingNotification || !lastStrengthPayload) return;
+  try {
+    VeloqRecordingNotification.update(lastStrengthPayload);
+  } catch (e) {
+    log.warn('repostStrengthNotification failed:', e);
+  }
+}
+
 export function clearRecordingNotification(): void {
+  lastStrengthPayload = null;
   if (!VeloqRecordingNotification) return;
   try {
     VeloqRecordingNotification.clear();

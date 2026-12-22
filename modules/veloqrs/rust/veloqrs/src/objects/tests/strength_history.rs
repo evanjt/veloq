@@ -13,6 +13,7 @@ fn set(order: u32, weight: f64, reps: u16, start: Option<f64>) -> FfiExerciseSet
         duration_secs: Some(30.0),
         start_time: start,
         recorded_display_name: None,
+        side: None,
     }
 }
 
@@ -407,4 +408,64 @@ fn test_exercise_index_carries_the_last_eight_one_rep_estimates_oldest_first() {
         dates,
         (2..10).map(|i| 10_000.0 + f64::from(i)).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn test_exercise_detail_keeps_sessions_done_without_weight() {
+    let engine = seeded_exercise(&[
+        (
+            "bodyweight-zero",
+            1000,
+            vec![stored_set(0, 0, Some(12), Some(0.0), None)],
+        ),
+        (
+            "bodyweight-reps",
+            2000,
+            vec![
+                stored_set(0, 0, Some(10), None, None),
+                stored_set(1, 0, Some(15), None, None),
+                stored_set(2, 0, Some(12), None, None),
+            ],
+        ),
+        (
+            "timed-holds",
+            3000,
+            vec![
+                stored_set(0, 0, None, None, Some(30.0)),
+                stored_set(1, 0, None, None, Some(55.0)),
+                stored_set(2, 0, None, None, Some(40.0)),
+            ],
+        ),
+    ]);
+
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    let ids: Vec<&str> = detail
+        .sessions
+        .iter()
+        .map(|session| session.activity_id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        vec!["bodyweight-zero", "bodyweight-reps", "timed-holds"]
+    );
+    assert_eq!(detail.sessions[1].best_set.repetitions, Some(15));
+    assert_eq!(detail.sessions[1].estimated_one_rep_max_kg, None);
+    assert_eq!(detail.sessions[2].best_set.duration_secs, Some(55.0));
+    assert!(detail.records.one_rep_max.is_none());
+}
+
+#[test]
+fn test_exercise_detail_weighted_set_outranks_unweighted_ones_in_a_session() {
+    let engine = seeded_exercise(&[(
+        "mixed",
+        1000,
+        vec![
+            stored_set(0, 0, Some(30), None, None),
+            stored_set(1, 0, Some(5), Some(20.0), None),
+            stored_set(2, 0, Some(40), None, None),
+        ],
+    )]);
+    let detail = crate::persistence::screens::exercise_detail_data(&engine.db, 25).unwrap();
+    assert_eq!(detail.sessions.len(), 1);
+    assert_eq!(detail.sessions[0].best_set.weight_kg, Some(20.0));
 }

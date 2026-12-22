@@ -478,6 +478,50 @@ impl StrengthManager {
         })?
     }
 
+    /// Correct a lift recorded on the phone: a set's reps, weight or side, the
+    /// exercise of some sets, a set removed or a set added. The session, its
+    /// library rows and its file under `files_root` take the change together, and
+    /// a lift whose upload landed owes intervals.icu the new file. Returns the
+    /// session as `get_exercise_sets` reads it. A refusal changes nothing.
+    fn edit_recorded_strength_set(
+        &self,
+        activity_id: String,
+        edit: crate::FfiRecordedSetEdit,
+        files_root: String,
+    ) -> Result<FfiExerciseSession, VeloqError> {
+        use crate::persistence::strength_sessions::RecordedEditError as E;
+        crate::net::upload_recording::set_files_root(&files_root);
+        let files_root = crate::net::transport::strip_file_scheme(&files_root).to_string();
+        let answer = with_engine(|engine| {
+            engine
+                .edit_recorded_strength_set(
+                    &activity_id,
+                    &edit.into(),
+                    std::path::Path::new(&files_root),
+                )
+                .map(|owes| (owes, exercise_session_from(&engine.db, &activity_id)))
+        })?;
+        match answer {
+            Ok((owes, session)) => {
+                let session = session?;
+                observer::notify(Announcement::ActivitiesStored);
+                if owes {
+                    crate::net::upload_schedule::ask_for_sweep();
+                }
+                Ok(session)
+            }
+            Err(error @ E::NotRecorded) => Err(VeloqError::NotFound {
+                msg: error.to_string(),
+            }),
+            Err(error @ (E::UnknownSet(_) | E::InvalidValue | E::LastSet)) => {
+                Err(VeloqError::Refused {
+                    msg: error.to_string(),
+                })
+            }
+            Err(error) => Err(VeloqError::database(error.to_string())),
+        }
+    }
+
     /// Put the given sets back to the exercise the watch wrote, and return the
     /// session as `get_exercise_sets` reads it.
     fn revert_exercise_corrections(
@@ -667,8 +711,17 @@ pub(crate) fn exercise_session_from(
     activity_id: &str,
 ) -> rusqlite::Result<FfiExerciseSession> {
     let sets = pooled::exercise_sets(conn, activity_id)?;
-    let mut session = summarise_session(sets_to_ffi(activity_id, &sets));
-    session.phone_recorded = crate::persistence::strength_sessions::claims(conn, activity_id)?;
+    let mut sets = sets_to_ffi(activity_id, &sets);
+    let recorded =
+        crate::persistence::strength_sessions::finished_session_claiming(conn, activity_id)?;
+    if let Some(recorded) = &recorded {
+        let sides = crate::persistence::strength_sessions::working_sides(recorded);
+        for set in &mut sets {
+            set.side = sides.get(set.set_order as usize).cloned().flatten();
+        }
+    }
+    let mut session = summarise_session(sets);
+    session.phone_recorded = recorded.is_some();
     Ok(session)
 }
 
@@ -689,6 +742,7 @@ pub(crate) fn sets_to_ffi(activity_id: &str, sets: &[fit::FitExerciseSet]) -> Ve
             recorded_display_name: s
                 .corrected_from
                 .map(|(category, name)| muscles::exercise_display_name(category, name)),
+            side: None,
         })
         .collect()
 }

@@ -10,6 +10,7 @@ import {
   FfiJobGroup,
   FfiJobState,
   FfiJobWait,
+  FfiRunEnd,
   settings,
   type FfiJobDetail,
   type FfiFailedActivity,
@@ -20,6 +21,7 @@ import {
 } from 'veloqrs';
 import { BackgroundJobPage } from '@/features/settings/components/BackgroundJobPage';
 import { JobErrorActivities } from '@/features/settings/components/JobErrorActivities';
+import { JobRunDetail } from '@/features/settings/components/JobRunDetail';
 import {
   BackgroundJobsActivityBar,
   JOB_PRESENTATION,
@@ -196,14 +198,8 @@ function mockRows(rows: FfiJobRow[]) {
   mockUseJobsList.mockReturnValue(listData(rows));
 }
 
-function listData(
-  rows: FfiJobRow[],
-  dailyLimit?: FfiJobsListData['dailyLimit'],
-  entries: FfiJobsListData['history'] = []
-): FfiJobsListData {
-  return dailyLimit === undefined
-    ? { rows, history: entries }
-    : { rows, dailyLimit, history: entries };
+function listData(rows: FfiJobRow[], dailyLimit?: FfiJobsListData['dailyLimit']): FfiJobsListData {
+  return dailyLimit === undefined ? { rows } : { rows, dailyLimit };
 }
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
@@ -489,24 +485,6 @@ describe('BackgroundJobsActivityBar', () => {
         expect(tree.queryByTestId('background-job-backup-errors')).toBeNull();
       });
 
-      it('draws the dated history under the list, and a history line opens its job', async () => {
-        mockUseJobsList.mockReturnValue(
-          listData([jobRow('detection', { state: FfiJobState.Done })], undefined, [
-            entry(7, 'detection', { handled: 77, added: 3 }),
-          ])
-        );
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-history-7-line').props.children).toContain(
-          '77 activities'
-        );
-        await fireEvent.press(tree.getByTestId('background-history-7'));
-        expect(mockNavigateTo).toHaveBeenCalledWith({
-          pathname: '/background-jobs/[job]',
-          params: { job: 'detection' },
-        });
-      });
-
       it('draws the offline row above the jobs', async () => {
         mockUseNetwork.mockReturnValue({ isOnline: false, offlineIndicator: 'badge' });
         mockUseJobsList.mockReturnValue(listData([jobRow('detection')]));
@@ -557,7 +535,7 @@ describe('BackgroundJobsActivityBar', () => {
         useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
       });
 
-      it('draws two runs of one job as two rows, newest first', async () => {
+      it('draws the rows and no history section, whatever runs the read still carries', async () => {
         history = [
           entry(7, 'detection', {
             handled: 77,
@@ -569,14 +547,9 @@ describe('BackgroundJobsActivityBar', () => {
         ];
         const tree = await render(<BackgroundJobsActivityBar />);
 
-        const rows = tree.getAllByTestId(/^background-history-\d+$/).map((row) => row.props.testID);
-        expect(rows).toEqual(['background-history-7', 'background-history-6']);
-        const line = tree.getByTestId('background-history-7-line').props.children as string;
-        expect(line).toContain('77 activities');
-        expect(line).toContain('3 new, 1 changed');
-        expect(tree.getByTestId('background-history-6-line').props.children).toContain(
-          '4 activities'
-        );
+        expect(tree.getByTestId('background-jobs-empty')).toBeTruthy();
+        expect(tree.queryByTestId('background-jobs-history')).toBeNull();
+        expect(tree.queryAllByTestId(/^background-history-/)).toHaveLength(0);
       });
 
       it('draws the offline row with what resumes when the phone is back online', async () => {
@@ -601,11 +574,10 @@ describe('BackgroundJobsActivityBar', () => {
         expect(tree.getByTestId('background-jobs-paused')).toHaveTextContent(/^Sync paused until/);
       });
 
-      it('draws the empty state and no history group for an empty read', async () => {
+      it('draws the empty state for an empty read', async () => {
         const tree = await render(<BackgroundJobsActivityBar />);
 
         expect(tree.getByTestId('background-jobs-empty')).toBeTruthy();
-        expect(tree.queryByTestId('background-jobs-history')).toBeNull();
       });
     });
   });
@@ -993,6 +965,102 @@ describe('BackgroundJobPage', () => {
     expect(tree.getByTestId('background-job-run-1')).toBeTruthy();
   });
 
+  it('says on each run why it ended and what it left, and opens the run when pressed', async () => {
+    const run = (id: number, over: object) => ({
+      run: {
+        id,
+        job: 'streamBackfill',
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_100_000,
+        outcome: 'complete' as never,
+        handled: 60,
+        added: 0,
+        changed: 20,
+        retired: 0,
+        failed: 0,
+        ...over,
+      },
+      durationMs: 100_000,
+    });
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'streamBackfill' },
+        runs: [
+          run(3, { endedBecause: new FfiRunEnd.DayShareSpent(), left: 40 }),
+          run(2, {
+            endedBecause: new FfiRunEnd.Error({ reason: FfiJobFailureReason.UnreadableFile }),
+            left: 0,
+          }),
+          run(1, {}),
+        ],
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="streamBackfill" />);
+
+    expect(tree.getByTestId('background-job-run-3-end')).toHaveTextContent(
+      "The day's share of requests was used up · 40 left for a later run"
+    );
+    expect(tree.getByTestId('background-job-run-2-end')).toHaveTextContent(
+      "It failed: The file couldn't be read · Nothing left for a later run"
+    );
+    expect(tree.getByTestId('background-job-run-1-end')).toHaveTextContent(
+      'Not recorded for this run'
+    );
+
+    await fireEvent.press(tree.getByTestId('background-job-run-3'));
+    expect(mockNavigateTo).toHaveBeenCalledWith({
+      pathname: '/background-jobs/[job]/runs/[id]',
+      params: { job: 'streamBackfill', id: '3' },
+    });
+  });
+
+  describe('a run opened to its detail', () => {
+    const getJobRunData = jest.mocked(settings.getJobRunData);
+
+    beforeEach(() => getJobRunData.mockReset());
+
+    it('shows why it ended, what it left, its times, its counts and its errors', async () => {
+      getJobRunData.mockReturnValue({
+        run: {
+          id: 7,
+          job: 'streamBackfill',
+          startedAt: 1_700_000_000_000,
+          finishedAt: 1_700_000_090_000,
+          outcome: 'partial' as never,
+          handled: 60,
+          added: 0,
+          changed: 18,
+          retired: 0,
+          failed: 2,
+          endedBecause: new FfiRunEnd.DayShareSpent(),
+          left: 40,
+        },
+        durationMs: 90_000,
+        failures: [{ reason: FfiJobFailureReason.Offline, activities: 2 }],
+      });
+      const tree = await render(<JobRunDetail job="streamBackfill" id="7" />);
+
+      expect(getJobRunData).toHaveBeenCalledWith(7);
+      expect(tree.getByTestId('job-run-end')).toHaveTextContent(
+        "The day's share of requests was used up"
+      );
+      expect(tree.getByTestId('job-run-left')).toHaveTextContent('40 left for a later run');
+      expect(tree.getByTestId('job-run-started')).toBeTruthy();
+      expect(tree.getByTestId('job-run-duration')).toHaveTextContent(/1:30/);
+      expect(tree.getByTestId('job-run-changed')).toHaveTextContent(/18/);
+      expect(tree.getByTestId('job-run-failed')).toHaveTextContent(/2/);
+      expect(tree.getByTestId('background-job-error-offline')).toHaveTextContent(/2/);
+    });
+
+    it('says the run is gone when the history no longer holds it', async () => {
+      getJobRunData.mockReturnValue(undefined);
+      const tree = await render(<JobRunDetail job="streamBackfill" id="7" />);
+
+      expect(tree.getByTestId('job-run-gone')).toBeTruthy();
+      expect(tree.queryByTestId('job-run-end')).toBeNull();
+    });
+  });
+
   describe('page copy and layout', () => {
     const cutoverRun = (durationMs?: number) => ({
       run: {
@@ -1359,7 +1427,7 @@ describe('BackgroundJobPage', () => {
 describe('engine job presentation', () => {
   /**
    * Scenario: a job the engine runs has no title, glyph or purpose in the app, so its
-   * row, its history line and its page read as a generic job.
+   * row and its page read as a generic job.
    *
    * Expected behaviour: every token the engine declares has an entry, and each key
    * the entry names resolves to a string in every locale the app ships.

@@ -27,37 +27,13 @@ import { spawnSync } from 'node:child_process';
 import { join, relative } from 'node:path';
 
 import { gitFreeEnv } from './lib/indexedSources.mjs';
-import { CEILINGS, readCeilings } from './lib/suiteCeilings.mjs';
+import { holdCeilings } from './lib/suiteCeilings.mjs';
 import { ENGINE_CANDIDATE_ERE, reachesEngine } from './lib/engineReach.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
-
-function flag(name, fallback) {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? fallback : process.argv[i + 1];
-}
 
 const ROOT = guardRoot(import.meta.url);
 const LIST_CALL_SITES = process.argv.includes('--list-call-sites');
 const SRC = join(ROOT, 'src');
-
-/**
- * The store ceiling: `--store-ceiling` when given, else the `storeCeiling` that
- * `config/suite-ceilings.json` holds. A tree with no integer there is refused,
- * since a missing ceiling read as zero would refuse every store the tree has.
- */
-function storeCeiling() {
-  if (process.argv.includes('--store-ceiling')) return Number(flag('--store-ceiling', '0'));
-  const ceilings = readCeilings(ROOT);
-  if (!Number.isInteger(ceilings?.storeCeiling)) {
-    console.error(
-      `${CEILINGS} is missing or has no integer storeCeiling, so the stores have no ceiling.`
-    );
-    process.exit(1);
-  }
-  return ceilings.storeCeiling;
-}
-
-const STORE_CEILING = storeCeiling();
 
 // What counts as reaching the engine is `lib/engineReach.mjs`, which the
 // render-read lint reads too. `git grep`, which reads a line at a time, only
@@ -176,30 +152,19 @@ const callSites = indexed
   : counted.filter((file) => reachesEngine(readFileSync(file, 'utf8'), file));
 const stores = counted.filter((file) => file.endsWith('Store.ts'));
 
-let failed = false;
-
-function check(label, files, ceiling, what) {
-  const count = files.length;
-  if (count > ceiling) {
-    failed = true;
-    console.error(`${label}: ${count} ${what}, ceiling ${ceiling}.`);
-    console.error('This count may only fall. The files, so the new one is visible:');
-    for (const file of files.sort()) console.error(`  ${relative(ROOT, file)}`);
-    console.error('');
-    return;
-  }
-  if (count < ceiling) {
-    failed = true;
-    console.error(`${label}: ${count} ${what}, ceiling ${ceiling}.`);
-    console.error(`Lower storeCeiling to ${count} in ${CEILINGS},`);
-    console.error('or the next commit gives the ground back.');
-    console.error('');
-  }
+// The store count is held in both directions in a landing too: a store one build removed is not
+// given back by another build's count, so the landing never lowers this ceiling.
+const storeFailures = holdCeilings(
+  ROOT,
+  { storeCeiling: stores.length },
+  { storeCeiling: [...stores].map((file) => relative(ROOT, file)).sort() },
+  { lower: false }
+);
+if (storeFailures.length > 0) {
+  console.error(storeFailures.join('\n'));
+  console.error('');
+  process.exit(1);
 }
-
-check('Stores', stores, STORE_CEILING, 'stores');
-
-if (failed) process.exit(1);
 console.log(
   `Engine surface: ${callSites.length} call sites, ${stores.length} stores on the ceiling.`
 );

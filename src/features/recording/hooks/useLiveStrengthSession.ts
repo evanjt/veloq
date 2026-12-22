@@ -4,6 +4,7 @@ import {
   strength,
   type FfiFocusState,
   type LiveStrengthEdit,
+  type FfiLiveStrengthOutcome,
   type FfiLiveStrengthSession,
   type StrengthStart,
 } from 'veloqrs';
@@ -12,6 +13,7 @@ import {
   discardStrengthSession,
   endStrengthSurfaces,
 } from '@/features/recording/lib/strengthSurfaces';
+import { strengthWatchChanged } from '@/features/recording/lib/strengthWatch';
 
 const nowSeconds = () => Date.now() / 1000;
 
@@ -30,6 +32,8 @@ export interface LiveStrengthSessionHandle {
   startFromPlan: (lines: string[]) => FfiLiveStrengthSession | null | false;
   /** Make one change. Answers the session after it, or false when the engine refused. */
   edit: (change: LiveStrengthEdit) => FfiLiveStrengthSession | null | false;
+  /** Draw a change the engine made from elsewhere, such as a press on the watch. */
+  take: (outcome: FfiLiveStrengthOutcome) => void;
   discard: () => void;
   /** Read the session from the engine again, after another screen changed it. */
   refresh: () => void;
@@ -83,23 +87,31 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     [begin]
   );
 
+  const take = useCallback(
+    (outcome: FfiLiveStrengthOutcome) => {
+      setRefused(false);
+      setPrefilledDaysAgo(outcome.prefilledDaysAgo ?? null);
+      answer(outcome.session, outcome.focus);
+      // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again.
+      if (outcome.session.endedAt != null) endStrengthSurfaces();
+    },
+    [answer]
+  );
+
   const edit = useCallback(
     (change: LiveStrengthEdit) => {
       try {
         const outcome = strength.editLiveStrengthSession(change, nowSeconds());
         if (!outcome) return null;
-        setRefused(false);
-        setPrefilledDaysAgo(outcome.prefilledDaysAgo ?? null);
-        answer(outcome.session, outcome.focus);
-        // A stopped workout neither counts nor alerts. Carrying on draws the surfaces again.
-        if (outcome.session.endedAt != null) endStrengthSurfaces();
+        take(outcome);
+        strengthWatchChanged();
         return outcome.session;
       } catch {
         setRefused(true);
         return false;
       }
     },
-    [answer]
+    [take]
   );
 
   const discard = useCallback(() => {
@@ -119,6 +131,7 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     start,
     startFromPlan,
     edit,
+    take,
     discard,
     refresh,
   };

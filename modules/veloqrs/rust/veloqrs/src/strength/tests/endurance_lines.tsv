@@ -1,0 +1,247 @@
+# line	run	bike	swim
+# A reading is steps: W work, R rest, then 8min, 90s, 1h, 400m, 2km, 1mi, or ? for a step the athlete ends.
+# n*(...) repeats; a rest after | comes between repeats only. = repeats the run column.
+# text is a line that should stay text; text? is a structured shape whose meaning needs context.
+# Shapes are coaching shorthand.
+4x8min	4*(W8min|R?)	=	=
+4 x 8 min hard	4*(W8min|R?)	=	=
+4x8min hard, 2min easy	4*(W8min R2min)	=	=
+4x8' r2'	4*(W8min R2min)	=	=
+4x8min/2min	4*(W8min R2min)	=	=
+4x(8min hard, 2min easy)	4*(W8min R2min)	=	=
+4 x 8min w/ 2min rec	4*(W8min R2min)	=	=
+4x8min with 2 min recovery	4*(W8min R2min)	=	=
+4x8min, 2min between	4*(W8min|R2min)	=	=
+5x3min hard / 3min jog	5*(W3min R3min)	=	=
+6x800m	6*(W800m|R?)	text?	=
+6x800m (400m jog)	6*(W800m R400m)	text?	=
+6x800m, 90s rest	6*(W800m R90s)	text?	=
+5x1km off 90s	5*(W1km R90s)	=	text?
+3x2km threshold	3*(W2km|R?)	=	=
+River 3x2km threshold	3*(W2km|R?)	=	=
+Threshold 3 x 4 min	3*(W4min|R?)	=	=
+River 4x4min threshold	4*(W4min|R?)	=	=
+River 3x1km tempo	3*(W1km|R?)	=	=
+Threshold river 4x4	text?	4*(W4min|R?)	text?
+4x8 hard, 2 easy	text?	4*(W8min R2min)	text?
+4x8	text?	4*(W8min|R?)	text?
+2x20	text?	2*(W20min|R?)	text?
+5x5	text?	5*(W5min|R?)	text?
+4x400	4*(W400m|R?)	text?	=
+10x100	10*(W100m|R?)	text?	=
+8x50	text?	text?	8*(W50m|R?)
+6x1	text?	text?	text?
+30x30	text?	text?	text?
+10x30/30	text?	text?	text?
+10x30s/30s	10*(W30s R30s)	=	=
+10x(30s hard, 30s easy)	10*(W30s R30s)	=	=
+6x20s strides	6*(W20s|R?)	=	=
+6x20s strides, 60s jog	6*(W20s R60s)	=	=
+8x10s hill sprints, walk back	8*(W10s|R?)	=	=
+8x30" r30"	8*(W30s R30s)	=	=
+3x10' r3'	3*(W10min R3min)	=	=
+5x1'30" r1'	5*(W90s R1min)	=	=
+4x1mile, 2min jog	4*(W1mi R2min)	=	=
+4 x 1 mi @ 10k pace	4*(W1mi|R?)	=	=
+4x1km @ 5k pace, 90s jog	4*(W1km R90s)	=	=
+6x400m at 5k effort with 200m jog	6*(W400m R200m)	text?	=
+5x1000m @ 4:10/km, 2min rest	5*(W1000m R2min)	text?	=
+3x15min @ 90% FTP, 5min easy	3*(W15min R5min)	=	=
+2x20min Z4 / 5min Z1	2*(W20min R5min)	=	=
+4x4min @ 105-110% FTP r4min	4*(W4min R4min)	=	=
+4x4min 94-100% LTHR, 3min 70-87% LTHR	text?	text?	text?
+5x(1km tempo + 1km steady)	5*(W1km W1km)	=	=
+2x(4x400m, 200m jog), 5min between sets	2*(4*(W400m|R200m)|R5min)	text?	=
+3x(3x3min, 1min rec) 5min rec	3*(3*(W3min|R1min) R5min)	=	=
+2x4x400m	text?	text?	text?
+3-4x8min	text?	text?	text?
+4x8-10min	text?	text?	text?
+1-2-3-2-1 min	text?	text?	text?
+400/800/1200/800/400	text?	text?	text?
+8x100 on 1:45	text?	text?	text?
+10x100m on 2min	text?	text?	text?
+3 sets of 4x400m	text?	text?	text?
+6 reps of 800m	text?	text?	text?
+Easy 40 min	W40min	=	=
+Easy 40 min, morning	W40min	=	=
+Long easy 65 min	W65min	=	=
+Easy 7km	W7km	=	=
+Easy 7km, flush the quads	W7km	=	=
+Long easy 10.5km, talk test	W10.5km	=	=
+River progression 12.6km	W12.6km	=	=
+Loop easy 7km	W7km	=	=
+Long ride 3h	W3h	=	=
+2h Z2	W2h	=	=
+1h30 easy	W90min	=	=
+1.5h endurance	W90min	=	=
+90' Z2	W90min	=	=
+10k easy	W10km	=	=
+Long run 16 miles	W16mi	=	=
+10,5 km locker	W10.5km	=	=
+Parkrun 5k	W5km	=	=
+Easy 45-60 min	text?	text?	text?
+Ride 2:30	text?	text?	text?
+Easy 10	text?	text?	text?
+50m easy	text?	W50min	W50m
+120m Z2	text?	W120min	text?
+10m warm up	W10min	W10min	text?
+400m easy	W400m	text?	W400m
+Long run	text	text	text
+Easy run + strides	text	text	text
+Long run, fast finish	text	text	text
+Rest day	text	text	text
+Threshold loop, short hill loop	text	text	text
+Race 5 May 2021, 10km loop	text	text	text
+Hill reps	text	text	text
+Easy run, HR under 150	text	text	text
+Recovery spin	text	text	text
+Tempo Tuesday 2	text	text	text
+Brick: 40km bike + 5km run	text	text	text
+10min warm up, 4x8min hard 2min easy, 10min cool down	W10min 4*(W8min R2min) W10min	=	=
+WU 15min, 5x3min hard / 3min easy, CD 10min	W15min 5*(W3min R3min) W10min	=	=
+2km warm up, 6x800m w/ 400m jog, 2km cool down	W2km 6*(W800m R400m) W2km	text?	=
+warm up, 4x8min, cool down	W? 4*(W8min|R?) W?	=	=
+15min easy + 6x20s strides	W15min 6*(W20s|R?)	=	=
+20min easy then 20min tempo then 10min easy	W20min W20min W10min	=	=
+10min easy, 20min tempo, 10min easy	W10min W20min W10min	=	=
+55min easy, 12min hard, 3min easy	W55min W12min W3min	=	=
+4x8min hard, 20min tempo	text?	text?	text?
+4x8min, 10min easy	text?	text?	text?
+4x8min, 10min cool down	4*(W8min|R?) W10min	=	=
+4x8min hard, 2min easy, 10min cool down	4*(W8min R2min) W10min	=	=
+400 warm up, 8x50 hard 20s rest, 200 easy	text?	text?	W400m 8*(W50m R20s) W200m
+8x50m, 20s rest	text?	text?	8*(W50m R20s)
+4x10m	4*(W10min|R?)	4*(W10min|R?)	text?
+3x4m hard, 90s easy	3*(W4min R90s)	3*(W4min R90s)	text?
+3x10min, 3 easy	3*(W10min R3min)	=	=
+4x4min, 90 easy	text?	text?	text?
+6x800m, 2 jog	text?	text?	text?
+2x20min @ 250W, 5min easy	2*(W20min R5min)	=	=
+3x12min 85-90%, 4min easy	3*(W12min R4min)	=	=
+5x5min Z4, r3min	5*(W5min R3min)	=	=
+4x5min RPE 8, 3min easy	4*(W5min R3min)	=	=
+5x1km (5:10-5:20/km), 90s jog	5*(W1km R90s)	=	=
+10x1min on / 1min off	10*(W1min R1min)	=	text?
+4x8min schnell, 2min Trabpause	4*(W8min R2min)	=	=
+15min Einlaufen, 5x1000m, 10min Auslaufen	W15min 5*(W1000m|R?) W10min	text?	=
+2x15 Min. Schwelle, 5 Min. Pause	2*(W15min R5min)	=	=
+60 min Dauerlauf	W60min	=	=
+Rest 20min locker	W20min	=	=
+5x1000m récup 2'	5*(W1000m R2min)	text?	=
+20' échauffement + 10x400m r1'	W20min 10*(W400m R1min)	text?	=
+45min footing	W45min	=	=
+1h souple	W1h	=	=
+6x3min fuerte, 2min suave	6*(W3min R2min)	=	=
+4x8min forte, 2min recupero	4*(W8min R2min)	=	=
+5x4min hard, 2min rust	5*(W4min R2min)	=	=
+4x6min hårdt, 2min pause	4*(W6min R2min)	=	=
+6x400m, przerwa 200m trucht	6*(W400m R200m)	text?	=
+5x3min forte, 2min leve	5*(W3min R2min)	=	=
+1000m×5本	5*(W1000m|R?)	text?	=
+400m×10 レスト60秒	10*(W400m R60s)	text?	=
+4×8分 休息2分	4*(W8min R2min)	=	=
+8分钟×4组，休息2分钟	4*(W8min R2min)	=	=
+30分ジョグ	W30min	=	=
+# Lines the first reader was not built against. It read two of them wrongly: the part inside another part and the step after a bracketed set.
+3x20min sweet spot w/ 5min easy between	3*(W20min|R5min)	=	=
+12x400m w/ 1min standing rest	12*(W400m R1min)	text?	=
+8x200m fast, 200m float	8*(W200m R200m)	text?	=
+Fartlek 8x1min fast / 1min easy	8*(W1min R1min)	=	=
+45min easy with 6x100m strides	text?	text?	text?
+Long run 2h, last 20min steady	text?	text?	text?
+24km with last 5km at MP	text?	text?	text?
+5x2000m, 3min jog	5*(W2000m R3min)	text?	=
+2x8km @ MP w/ 1km float	2*(W8km R1km)	=	=
+10x1min hard 1min easy	10*(W1min R1min)	=	=
+Over-unders 3x12min (2min over, 1min under)	text?	text?	text?
+3x(8min @ 95%, 2min @ 105%), 5min easy	3*(W8min W2min R5min)	=	=
+Sprints 6x10s, 5min easy between	6*(W10s|R5min)	=	=
+tempo 2x15min, r5min	2*(W15min R5min)	=	=
+5km tempo	W5km	=	=
+Hills 10x45s, jog down	10*(W45s|R?)	=	=
+Easy 5 miles	W5mi	=	=
+8 miles w/ 4 at tempo	text?	text?	text?
+3x1.5km at 10km pace, r400m	3*(W1.5km R400m)	text?	=
+20min warm up, 20min at threshold, 10min cool down	W20min W20min W10min	=	=
+2 hrs endurance	W2h	=	=
+1 hr 10 min easy	W70min	=	=
+1hr15 easy	W75min	=	=
+60min incl. 3x10min tempo	text?	text?	text?
+5 min easy, 5x(3 min hard, 2 min easy), 5 min easy	W5min 5*(W3min R2min) W5min	=	=
+4km easy + 4km steady + 2km hard	W4km W4km W2km	=	=
+Ladder 1-2-3-4-3-2-1min, equal rest	text?	text?	text?
+400m, 800m, 1200m, 800m, 400m with 400m jog	text?	text?	text?
+8x25 sprint, 30s rest	text?	text?	8*(W25m R30s)
+200 kick, 4x100 pull, 200 easy	text?	text?	text?
+Main set 10x100 @ 1:50	10*(W100m|R?)	text?	text?
+1500m time trial	W1500m	text?	=
+4x15s all out, 4:45 easy	text?	text?	text?
+Zone 2, 90 minutes	W90min	=	=
+Z2 90	text?	text?	text?
+2x10min @ 4:30, 3min jog	2*(W10min R3min)	=	text?
+5x800 @ 3:10, 400 jog	5*(W800m R400m)	text?	text?
+Run 30, walk 5	text?	text?	text?
+10 x (1' vite / 1' lent)	10*(W1min R1min)	=	=
+6x3' R1'30	6*(W3min R90s)	=	=
+2 x 5 km allure marathon, récup 1 km	2*(W5km R1km)	=	=
+3×2000m つなぎ400mジョグ	3*(W2000m R400m)	text?	=
+6 km Dauerlauf, danach 5x100 m Steigerungen	W6km 5*(W100m|R?)	text?	=
+Wed: 4x8min	4*(W8min|R?)	=	=
+5k race	W5km	=	=
+Half marathon	text	text	text
+21.1km race	W21.1km	=	=
+20 x 400	20*(W400m|R?)	text?	=
+4 by 8 minutes	4*(W8min|R?)	=	=
+5×3分	5*(W3min|R?)	=	=
+# A second set the reader was not built against. It read one wrongly: a closing rest that belongs between the steps before it.
+Tempo 30min	W30min	=	=
+30min tempo run, 10min jog	W30min W10min	=	=
+Intervals: 6 x 3min @ 5k pace (2min jog)	6*(W3min R2min)	=	=
+8x400 w/ 200 jog	8*(W400m R200m)	text?	=
+3x3km at threshold with 3min rest	3*(W3km R3min)	=	=
+2x(10x30s on/30s off), 5min between	2*(10*(W30s|R30s)|R5min)	=	text?
+Pyramid 1,2,3,2,1 min	text?	text?	text?
+60/60 x 10	text?	text?	text?
+10x 60s hard 60s easy	10*(W60s R60s)	=	=
+Long ride 100km	W100km	=	=
+4hr Z2 ride	W4h	=	=
+Sweet spot 2x20	text?	2*(W20min|R?)	text?
+Sweet spot 2x20 w/ 5 rest	text?	2*(W20min R5min)	text?
+VO2 5x4 (4 rest)	text?	5*(W4min R4min)	text?
+Tabata 8x20s/10s	8*(W20s R10s)	=	=
+3x8min @ FTP, 4min RI	3*(W8min R4min)	=	=
+Openers: 3x1min hard	3*(W1min|R?)	=	=
+2h with 3x10min tempo in the middle	text?	text?	text?
+5x5min at 110% w/ 5min recoveries	5*(W5min R5min)	=	=
+90min Z2 + 4x30s sprints	W90min 4*(W30s|R?)	=	=
+30 min easy / 30 min steady	W30min W30min	=	=
+Steady 12km, HR 140-150	W12km	=	=
+12km @ 5:30/km	W12km	=	=
+6:00/km easy 8km	W8km	=	=
+8km in 48min	text?	text?	text?
+10km under 50min	text?	text?	text?
+WU 2km, 5x1km @ 4:00 r90s, CD 2km	W2km 5*(W1km R90s) W2km	=	text?
+16x200m alternating fast/easy	text?	text?	text?
+2km + 1km + 500m, 2min rest	text?	text?	text?
+3x(2km + 1km), 3min/2min rest	text?	text?	text?
+1 hour easy	W1h	=	=
+An hour easy	text?	text?	text?
+Half hour jog	text?	text?	text?
+45 minutes	W45min	=	=
+45	text?	text?	text?
+35min easy, then 6 strides	text?	text?	text?
+Swim 2km	W2km	=	=
+2000m as 4x500	text?	text?	text?
+10x100 on 2:00, 15s rest	text?	text?	text?
+40x25	text?	text?	40*(W25m|R?)
+4x200 IM, 30s	text?	text?	text?
+5x200m pull, 20" rest	5*(W200m R20s)	text?	=
+20min EZ, 3x10min SS / 5min EZ, 10min EZ	W20min 3*(W10min R5min) W10min	=	=
+1h Z2, 2x15min Z3 5min Z1, 15min Z1	text?	text?	text?
+3x12' Z4 r4'	3*(W12min R4min)	=	=
+5x1km r1'30	5*(W1km R90s)	=	=
+2x20' @ 88-93% w/ 5' between	2*(W20min|R5min)	=	=
+5x3min R3min	5*(W3min R3min)	=	=
+8x1km @ T, 1' rest	8*(W1km R1min)	=	=
+4x5' (2'30)	4*(W5min R150s)	=	=
+10 mins easy, 5 mins hard, 10 mins easy	W10min W5min W10min	=	=

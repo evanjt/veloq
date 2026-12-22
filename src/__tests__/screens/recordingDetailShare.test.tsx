@@ -14,7 +14,7 @@ import {
 import type { RecordingLibraryEntry } from '@/types';
 import { useRecordingLibrary } from '@/features/recording/hooks/useRecordingLibrary';
 import { goBack } from '@/shared/app/navigation';
-import { recordings } from 'veloqrs';
+import { recordings, settings } from 'veloqrs';
 
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
@@ -189,7 +189,12 @@ it.each(['pending', 'uploaded'] as const)('shares a retained %s FIT', async (upl
   (getRecording as jest.Mock).mockResolvedValue({
     ...ENTRY,
     uploadStatus,
+    engineActivityId: 'a-r1',
   });
+  const trimmed = new Uint8Array([0x0e, 0x10, 0x01, 0x02]).buffer;
+  jest
+    .mocked(settings.buildActivityFitFile)
+    .mockReturnValueOnce({ filename: 'Morning_ride.fit', content: trimmed });
   await render(<RecordingDetailScreen />);
   await pressFromOverflow('Share FIT file');
   await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
@@ -199,8 +204,69 @@ it.each(['pending', 'uploaded'] as const)('shares a retained %s FIT', async (upl
   expect(options).toEqual(
     expect.objectContaining({ mimeType: 'application/vnd.ant.fit', dialogTitle: name })
   );
-  expect(FileSystem.copyAsync).toHaveBeenCalledWith({ from: ENTRY.fitPath, to: uri });
-  expect(FileSystem.deleteAsync).toHaveBeenCalledWith(uri, { idempotent: true });
+  expect(settings.buildActivityFitFile).toHaveBeenCalledWith('a-r1');
+  expect(FileSystem.copyAsync).not.toHaveBeenCalled();
+  expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+    uri,
+    Buffer.from(new Uint8Array(trimmed)).toString('base64'),
+    { encoding: FileSystem.EncodingType.Base64 }
+  );
+});
+
+describe('a share the engine will not trim', () => {
+  async function pressShare() {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    return alert;
+  }
+
+  it('says why nothing is shared when the trim leaves too little of the track', async () => {
+    (getRecording as jest.Mock).mockResolvedValue({ ...ENTRY, engineActivityId: 'a-r1' });
+    jest.mocked(settings.buildActivityFitFile).mockReturnValueOnce(null);
+
+    const alert = await pressShare();
+
+    expect(alert).toHaveBeenCalledWith(
+      'export.shareFailedTitle',
+      'export.gpxTrimmedAway',
+      undefined,
+      expect.anything()
+    );
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('shares nothing from the raw FIT when the recording has no engine row', async () => {
+    const alert = await pressShare();
+
+    expect(alert).toHaveBeenCalledWith(
+      'export.shareFailedTitle',
+      'export.shareFailed',
+      undefined,
+      expect.anything()
+    );
+    expect(settings.buildActivityFitFile).not.toHaveBeenCalled();
+    expect(FileSystem.copyAsync).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('shares nothing when the engine cannot answer', async () => {
+    (getRecording as jest.Mock).mockResolvedValue({ ...ENTRY, engineActivityId: 'a-r1' });
+    jest.mocked(settings.buildActivityFitFile).mockImplementationOnce(() => {
+      throw new Error('Engine not ready');
+    });
+
+    const alert = await pressShare();
+
+    expect(alert).toHaveBeenCalledWith(
+      'export.shareFailedTitle',
+      'export.shareFailed',
+      undefined,
+      expect.anything()
+    );
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
 });
 
 it("offers nothing on another athlete's ride, which reads as not found", async () => {

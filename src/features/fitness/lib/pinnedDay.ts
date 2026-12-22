@@ -29,9 +29,10 @@ interface HeaderDayArgs {
 }
 
 /**
- * The day a chart header names: the scrubbed or pinned day, else the newest
- * stored row. A sync that has not run today leaves that row in the past, so it
- * is named by its date and reads as today only when it is.
+ * The day a chart header names: the scrubbed or pinned row's day, else the
+ * newest stored row. A held day with no row here names the newest row, as its
+ * readout does. A sync that has not run today leaves that row in the past, so
+ * it is named by its date and reads as today only when it is.
  */
 export function headerDay({
   selectedDate,
@@ -40,7 +41,6 @@ export function headerDay({
   newestDate,
   today,
 }: HeaderDayArgs): { date: string; isToday: boolean } {
-  const pinned = (isActive && selectedRowDate) || selectedDate;
-  const date = pinned ? selectedRowDate || selectedDate || newestDate : newestDate;
-  return { date, isToday: !pinned && date === today };
+  const row = (isActive || selectedDate) && selectedRowDate;
+  return { date: row || newestDate, isToday: !row && newestDate === today };
 }

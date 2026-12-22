@@ -65,6 +65,17 @@ pub struct FitExerciseSet {
     pub corrected_from: Option<(u16, Option<u16>)>,
 }
 
+/// What a watch's strength file says about the Veloq session its data field
+/// followed.
+#[derive(Debug, Clone)]
+pub struct FitWatchLift {
+    /// The session the field named.
+    pub session_id: String,
+    /// The active sets, in the order the file holds them. Their reps and
+    /// weight are the watch's guesses unless the athlete edited them there.
+    pub active_sets: Vec<FitExerciseSet>,
+}
+
 /// A set handed over the FFI, as demo mode and the sample library carry them.
 impl From<&crate::FfiExerciseSet> for FitExerciseSet {
     fn from(set: &crate::FfiExerciseSet) -> Self {

@@ -48,6 +48,7 @@ export function veloqAccessibility(): VeloqAccessibilityModule | null {
 export interface VeloqHealthModule {
   requestAuthorization(): Promise<boolean>;
   readPage(anchor: string | null, limit: number): Promise<AppleNativePage>;
+  readWorkouts(uuids: string[]): Promise<string[]>;
   requestWellnessAuthorization(): Promise<boolean>;
   wellnessGranted(): Promise<boolean>;
   readWellness(sinceDate: string | null): Promise<AppleWellnessRead>;
@@ -181,4 +182,23 @@ interface VeloqSaveDocumentModule {
 
 export function veloqSaveDocument(): VeloqSaveDocumentModule | null {
   return requireOptionalNativeModule<VeloqSaveDocumentModule>('VeloqSaveDocument');
+}
+
+/**
+ * The `VeloqWatch` module, Android only: the link to a Garmin watch through Garmin Connect. The
+ * strings are the ones `src/shared/native/garminWatch.ts` reads, which narrows them.
+ */
+export interface VeloqWatchModule {
+  state(): string;
+  start(appId: string, notificationTitle: string): { state: string; heldLocked: boolean };
+  stop(): void;
+  send(message: Record<string, unknown>): Promise<string>;
+  addListener(
+    name: 'onMessage' | 'onState',
+    listener: (event: { message?: Record<string, unknown>; state?: string }) => void
+  ): { remove(): void };
+}
+
+export function veloqWatch(): VeloqWatchModule | null {
+  return requireOptionalNativeModule<VeloqWatchModule>('VeloqWatch');
 }

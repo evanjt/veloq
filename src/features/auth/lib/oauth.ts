@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import { OAUTH } from '@/features/auth/constants';
+import { PENDING_FLOW_KEY } from '@/shared/app/credentialKeychain';
 import { toHex } from '@/shared/format/hex';
 import { NET_DEADLINE_MS, fetchWithDeadline, isFetchTimeout } from '@/shared/net/fetchWithDeadline';
 
@@ -85,7 +86,6 @@ interface PendingFlow {
   startedAt: number;
 }
 
-const PENDING_FLOW_KEY = 'oauth_pending_flow';
 
 /** Read by this app alone, never by an extension, so it needs no shared group. */
 const PENDING_FLOW_KEYCHAIN_OPTIONS: SecureStore.SecureStoreOptions = {

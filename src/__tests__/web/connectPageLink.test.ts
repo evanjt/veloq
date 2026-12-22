@@ -1124,6 +1124,25 @@ describe('connectPageLink', () => {
       expect(session.get().state.name).toBe('connected');
     });
 
+    describe.each([
+      { directOnly: true, said: true },
+      { directOnly: false, said: false },
+    ])('the hello of a page with direct only $directOnly', ({ directOnly, said }) => {
+      it(`tells the phone onlyDirect is ${said}`, async () => {
+        const { session, peers } = directSession({ directOnly });
+        await session.start();
+        await settle(() => peers.length === 1 && peers[0].remoteDescription !== null);
+        peers[0].channel.onopen?.();
+        await settle(() => peers[0].channel.sent.length === 1);
+        const hello = JSON.parse(peers[0].channel.sent[0]) as {
+          method: string;
+          params: { onlyDirect?: boolean };
+        };
+        expect(hello.method).toBe('link.hello');
+        expect(hello.params.onlyDirect).toBe(said);
+      });
+    });
+
     const SECOND = { address: '198.51.100.7', port: 29171 };
 
     async function descriptionFor(address: { address: string; port: number }) {

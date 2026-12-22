@@ -1,0 +1,69 @@
+
+== device
+sdk 29, release 10, Android/sdk_phone_x86_64/generic_x86_64:10/QSR1.210820.001/7663313:userdebug/test-keys
+installed sender
+installed bystander
+installed target
+
+== share with the explicit grants, nothing picked yet
+send query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Read
+send query: com.example.shareprobe.target/com.example.shareprobe.reader.Read
+chooser query: android/com.android.internal.app.ChooserActivity granted
+chooser query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Pick granted
+chooser query returned 2
+  mCurrentFocus=Window{80eef5f u0 android/com.android.internal.app.ResolverActivity}
+
+== grant table
+ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)
+  Granted Uri Permissions:
+  * UID 1000 holds:
+    UriPermission{33beb1 content://com.example.shareprobe.sender.files/exports/probe-key.txt [user 0]}
+      targetUserId=0 sourcePkg=com.example.shareprobe.sender targetPkg=android
+      mode=0x1 owned=0x0 global=0x1 persistable=0x0 persisted=0x0
+  * UID 10120 holds:
+    UriPermission{8084f96 content://com.example.shareprobe.sender.files/exports/probe-key.txt [user 0]}
+      targetUserId=0 sourcePkg=com.example.shareprobe.sender targetPkg=com.example.shareprobe.bystander
+      mode=0x1 owned=0x0 global=0x1 persistable=0x0 persisted=0x0
+
+== bystander and target open the address, neither picked
+read OK by com.example.shareprobe.bystander (asked): first
+read DENIED to com.example.shareprobe.target (asked): SecurityException
+
+== pick the target in the chooser
+labels on screen: text="" text="ALWAYS" text="Android System" text="Complete action using" text="JUST ONCE" text="Probebystander" 
+target not on screen
+read OK by com.example.shareprobe.bystander (asked): first
+read DENIED to com.example.shareprobe.target (asked): SecurityException
+
+== kill the sender's process, bystander opens the address
+read OK by com.example.shareprobe.bystander (asked): first
+
+== sender rewrites the file under the same name and shares nothing, bystander opens it
+  mCurrentFocus=Window{20b347b u0 com.android.launcher3/com.android.launcher3.Launcher}
+== rewrite under the same name
+sender wrote second and shared nothing
+read OK by com.example.shareprobe.bystander (asked): second
+== force-stop the sender
+read OK by com.example.shareprobe.bystander (asked): second
+read DENIED to com.example.shareprobe.bystander (asked): SecurityException
+0
+== control without the explicit grants
+send query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Read
+send query: com.example.shareprobe.target/com.example.shareprobe.reader.Read
+chooser query: android/com.android.internal.app.ChooserActivity not granted
+chooser query: com.example.shareprobe.bystander/com.example.shareprobe.reader.Pick not granted
+chooser query returned 2
+  mCurrentFocus=Window{c8c3840 u0 android/com.android.internal.app.ResolverActivity}
+(no grant)
+read DENIED to com.example.shareprobe.bystander (asked): SecurityException
+== pick Android System, just once, then the target
+Complete action using "[0,372][229,428]"
+Android System "[90,443][218,468]"
+Probebystander "[90,517][218,542]"
+JUST ONCE "[133,584][231,632]"
+ALWAYS "[231,584][308,632]"
+  mCurrentFocus=Window{a743e80 u0 android/com.android.internal.app.ChooserActivity}
+target at: 120 601
+read OK by com.example.shareprobe.target (chosen): third
+(no grant in the table)
+removed

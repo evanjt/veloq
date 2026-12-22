@@ -12,7 +12,7 @@ Any other path answers `404`. Outside the `/link/` routes, `OPTIONS` answers `40
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/health` | GET | Health check |
+| `/health` | GET | Health check: `OK <build>`, the build the deploy named (a bare `OK` when no deploy bound one) |
 | `/geocoder` | GET | Geocoder endpoint for builds that use named places: answers `{"endpoint": null}`, so none is used |
 | `/oauth/state` | POST | Register OAuth state for CSRF protection (app calls before OAuth flow) |
 | `/oauth/callback` | GET | Receives OAuth code, validates state, redirects to app: with a one-time code when the client registered a PKCE challenge, otherwise with the token |
@@ -34,8 +34,12 @@ npx wrangler login
 npx wrangler secret put INTERVALS_CLIENT_ID       # OAuth client ID
 npx wrangler secret put INTERVALS_CLIENT_SECRET   # OAuth client secret
 npx wrangler secret put WEBHOOK_SECRET            # shared secret from the intervals.icu webhook config
-npx wrangler deploy
+npm run deploy
 ```
+
+`npm run deploy` runs `scripts/auth-worker-build.js deploy`, the only deploy path. It hashes the worker's sources, `package-lock.json` and `wrangler.toml`, and deploys with that hash as the plain variable `WORKER_BUILD`. `/health` answers `OK <build>` with it, so the build that is live can be read. Nothing else computes the hash.
+
+**A worker item closes on the deployed build, not on its merge.** `node scripts/auth-worker-build.js check` reads `/health` and passes only when the live build is the tagged tree's build. The release run refuses to send the build to the stores when they differ, and the store drift check goes red. Every worker deploy must keep the app versions already installed working, because a release may ship before its worker is deployed.
 
 A new account needs its own KV namespaces: create them with `npx wrangler kv namespace create OAUTH_STATES` and `npx wrangler kv namespace create DEVICE_TOKENS`, then put the ids they print into `wrangler.toml`.
 
@@ -152,7 +156,7 @@ a receipt request that fails leaves the pushes for the next run.
 Test the health endpoint:
 ```bash
 curl https://auth.veloq.fit/health
-# Should return: OK
+# Should return: OK <build>, the build of the deployed sources
 ```
 
 Test state registration:

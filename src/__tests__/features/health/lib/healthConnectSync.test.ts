@@ -21,6 +21,7 @@ import {
   HEALTH_CONNECT_SOURCE,
   syncHealthConnect,
   syncHealthConnectWellness,
+  SessionGoneError,
   type HealthPlatform,
   type HealthSyncState,
   type PlatformSession,
@@ -82,6 +83,7 @@ function fixture(overrides: Partial<HealthPlatform> = {}) {
     removeHealthSession: jest.fn(async (source: FfiSourceKind, id: string) => {
       removed.push({ source, id });
     }),
+    recentHealthSessions: jest.fn(async (_source: FfiSourceKind, _now: number) => [] as string[]),
   };
   let memory: HealthSyncState = { token: null, lastSessionStart: null };
   const state = {
@@ -486,6 +488,92 @@ describe('syncHealthConnect', () => {
     expect(readSessions).toHaveBeenCalledTimes(1);
     expect(f.platform.readChanges).toHaveBeenCalledWith('token-1', true);
   });
+
+  describe('sessions stored in the last two days', () => {
+    const readings = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ startMs: 1_000_000 + i * 1000, value: 120 + i }));
+
+    it('are handed over again when the engine names them, with the series now written', async () => {
+      const f = fixture({
+        readSession: jest.fn(async (id: string) => session(id, 1000, { heartRate: readings(6) })),
+      });
+      f.engine.recentHealthSessions.mockResolvedValue(['a']);
+      await f.state.save({ token: 'token-1', lastSessionStart: 1000 });
+
+      await syncHealthConnect(f.platform, f.engine, f.state);
+
+      expect(f.engine.recentHealthSessions).toHaveBeenCalledWith(
+        HEALTH_CONNECT_SOURCE,
+        expect.any(Number)
+      );
+      expect(f.stored.map((s) => [s.json.recordId, s.json.heartRate.length])).toEqual([['a', 6]]);
+      expect(f.memory().token).toBe('token-2');
+    });
+
+    it('are not read again when the same read already handed them over as changes', async () => {
+      const f = fixture({
+        readChanges: jest.fn(async () => ({
+          upserted: [session('a', 1000)],
+          deletedIds: [],
+          nextToken: 'token-2',
+          expired: false,
+        })),
+      });
+      f.engine.recentHealthSessions.mockResolvedValue(['a', 'b']);
+      await f.state.save({ token: 'token-1', lastSessionStart: 1000 });
+
+      await syncHealthConnect(f.platform, f.engine, f.state);
+
+      expect(f.platform.readSession).not.toHaveBeenCalledWith('a');
+      expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b']);
+    });
+
+    it('are passed over when the platform no longer holds the session', async () => {
+      const f = fixture({
+        readSession: jest.fn(async (id: string) => {
+          if (id === 'gone') throw new SessionGoneError(id);
+          return session(id, 1000);
+        }),
+      });
+      f.engine.recentHealthSessions.mockResolvedValue(['gone', 'b']);
+      await f.state.save({ token: 'token-1', lastSessionStart: 1000 });
+
+      await syncHealthConnect(f.platform, f.engine, f.state);
+
+      expect(f.stored.map((s) => s.json.recordId)).toEqual(['b']);
+      expect(f.memory().token).toBe('token-2');
+    });
+
+    it('reject the read with the token unmoved when a session cannot be read for another reason', async () => {
+      const f = fixture({
+        readSession: jest.fn(async () => {
+          throw new Error('the series read failed');
+        }),
+      });
+      f.engine.recentHealthSessions.mockResolvedValue(['a']);
+      await f.state.save({ token: 'token-1', lastSessionStart: 1000 });
+
+      await expect(syncHealthConnect(f.platform, f.engine, f.state)).rejects.toThrow(
+        'the series read failed'
+      );
+      expect(f.memory().token).toBe('token-1');
+    });
+
+    it('are read again after a first read too, before the token is saved', async () => {
+      const f = fixture({
+        readSessions: jest.fn(async () => ({
+          sessions: [session('a', 1000)],
+          nextPageToken: undefined,
+        })),
+        readSession: jest.fn(async (id: string) => session(id, 1000, { heartRate: readings(6) })),
+      });
+      f.engine.recentHealthSessions.mockResolvedValue(['b']);
+
+      await syncHealthConnect(f.platform, f.engine, f.state);
+
+      expect(f.stored.map((s) => s.json.recordId)).toEqual(['a', 'b']);
+    });
+  });
 });
 
 const UTC = { id: 'Z', totalSeconds: 0 };
@@ -533,10 +621,15 @@ function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = 
     }),
   };
   let cursor = since;
+  let kinds: string[] | null = null;
   const store = {
     load: async () => cursor,
     save: async (day: string) => {
       cursor = day;
+    },
+    loadKinds: async () => kinds,
+    saveKinds: async (held: string[]) => {
+      kinds = held;
     },
   };
   const api = {
@@ -545,7 +638,18 @@ function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = 
     ),
     readRecords: jest.fn(async (type: string) => ({ records: RECORDS[type] ?? [] })),
   } as unknown as HealthConnectApi;
-  return { api, engine, store, written, cursor: () => cursor };
+  return {
+    api,
+    engine,
+    store,
+    written,
+    cursor: () => cursor,
+    setGranted: (types: string[]) => {
+      (api.getGrantedPermissions as jest.Mock).mockResolvedValue(
+        types.map((recordType) => ({ accessType: 'read', recordType }))
+      );
+    },
+  };
 }
 
 describe('syncHealthConnectWellness', () => {
@@ -579,6 +683,27 @@ describe('syncHealthConnectWellness', () => {
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
     expect(f.api.readRecords).not.toHaveBeenCalled();
     expect(f.written).toEqual([]);
+  });
+
+  it('reads the whole history of a type granted after the cursor moved', async () => {
+    const f = wellnessFixture(['Weight']);
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.cursor()).toBe('2026-03-11');
+
+    f.setGranted(['Weight', 'SleepSession']);
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.written[1]).toContainEqual({ date: '2026-03-10', weight: 70.5, sleepSecs: 7 * 3600 });
+    const sleepReads = (f.api.readRecords as jest.Mock).mock.calls.filter(
+      ([type]) => type === 'SleepSession'
+    );
+    expect(sleepReads[0][1].timeRangeFilter.startTime).toBe('1970-01-01T00:00:00.000Z');
+
+    // Held now, so the next read is the trailing window again.
+    await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    const later = (f.api.readRecords as jest.Mock).mock.calls.filter(
+      ([type]) => type === 'SleepSession'
+    );
+    expect(later[1][1].timeRangeFilter.startTime).not.toBe('1970-01-01T00:00:00.000Z');
   });
 
   it('keeps the cursor when the engine refuses the days', async () => {

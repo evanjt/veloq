@@ -210,6 +210,10 @@ export const localBackend: BackupBackend = {
     throw new Error('The old backup directory is read-only');
   },
 
+  async deleteObject(): Promise<void> {
+    throw new Error('The old backup directory is read-only');
+  },
+
   async listObjects(): Promise<[]> {
     return [];
   },

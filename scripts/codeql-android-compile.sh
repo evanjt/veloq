@@ -36,6 +36,7 @@ PROJECTS=(
   :veloq-accessibility
   :veloq-locale
   :veloq-discovery
+  :veloq-watch
 )
 
 # The shipped variant's source set is the one analysed.

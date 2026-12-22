@@ -12,6 +12,8 @@
 
 #[cfg(feature = "sockets")]
 pub mod addresses;
+#[cfg(target_vendor = "apple")]
+pub mod aes_gcm;
 pub mod digest;
 pub mod discovery;
 pub mod endpoints;

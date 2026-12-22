@@ -12,6 +12,8 @@ paths-ignore:
   - modules/*/android/src/debug
   # Device measurement scratch, its own Gradle project that no build of the app contains.
   - measure/block-store-probe/app/src/main/java
+  - measure/share-grant-probe/reader/src
+  - measure/share-grant-probe/sender/src
   # iOS headers, included only by Swift and Objective-C, which no analysis
   # here compiles.
   - '**/ios/**/*.h'

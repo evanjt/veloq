@@ -370,6 +370,7 @@
     "clearFailedTitle": "缓存未清除",
     "disconnectFailedTitle": "账户未断开连接",
     "disconnectAndClearBackUpFirst": "先备份",
+    "disconnectAndClearShowKey": "显示恢复密钥",
     "wipeList": {
       "returns": "重新登录后恢复：",
       "deleted": "永久删除：",
@@ -383,6 +384,7 @@
       "detectedSections": "从你的活动中找到的路段和路线",
       "localBackups": "存储在此手机上的备份",
       "backupSetup": "备份设置：WebDAV 登录、Google 云端硬盘账号和备份文件夹",
+      "backupKey": "备份的恢复密钥。保存在其他位置的备份，只有在你保存过一份密钥副本时才能再次打开，除非手机的云端保存了该密钥。",
       "names": "你为路段和路线取的名称和编号",
       "sectionEdits": "你创建、裁剪、置顶或手动关联的路段",
       "activityEdits": "你对活动做的修改，以及为其填写的资料",
@@ -457,6 +459,7 @@
     "catchUpFaster": "更快补全",
     "exportSaveKeyFirst": "请先保存恢复密钥",
     "statusBackedUp": "已于{{date}}备份到{{destinations}}",
+    "statusBehind": "{{destination}}最后一次响应于{{date}}",
     "statusEncrypted": "已加密",
     "statusRides_one": "{{count}}次骑行",
     "statusRides_other": "{{count}}次骑行",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "更换",
     "recoveryKeyNotShownMessage": "此设备确认是你本人后才会显示密钥。",
     "recoveryKeyChangeTitle": "更换恢复密钥？",
-    "recoveryKeyChangeMessage": "新密钥将用于之后的备份和导出，取代旧密钥。已有的备份仍可用旧密钥打开，请在它们被删除前保留旧密钥。",
+    "recoveryKeyChangeMessage": "系统会生成新密钥，所有内容用它重新加密，并重新发送到每个保存位置。新备份确认后，那里的旧备份会被删除，旧密钥无法打开此后生成的任何内容。已经导出或复制到别处的文件仍可用旧密钥打开。首先会要求验证设备锁。",
     "restoreInfo": "恢复会用备份中的内容替换你的设置和路段名称。在新手机上，请先设置相同的位置，然后点按“查找备份”。",
     "notSavedTitle": "备份未保存",
     "notRestoredTitle": "备份未恢复",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "始终备份。活动数据关闭期间，没有任何已连接来源会返回的 {{count}} 条骑行记录不在备份内。",
     "scopeMetadataCaptionLostNone_other": "始终备份。活动数据关闭期间，没有任何已连接来源会返回的 {{count}} 条骑行记录不在备份内。",
     "recordRestoredNoRides": "记录已恢复。",
-    "restoreSiblingsHint": "骑行和健康数据保存在此备份旁的单独文件中。要找回它们，请在备份页面的历史记录中从备份文件夹或服务器恢复。"
+    "restoreSiblingsHint": "骑行和健康数据保存在此备份旁的单独文件中。要找回它们，请在备份页面的历史记录中从备份文件夹或服务器恢复。",
+    "recoveryKeyStays": "你的恢复密钥保持不变。",
+    "recoveryKeyNew": "这部手机有一个新的恢复密钥，尚未保存。请在备份界面保存。",
+    "recoveryKeyNewOlder": "由于所恢复的备份不是其存放位置上最新的一份，这部手机有一个新的恢复密钥，尚未保存。请在备份界面保存。"
   },
   "backupDestinations": {
     "device": "此设备",
@@ -849,6 +855,7 @@
       "keptNothing": "部分数据无法读取，因此活动库已重建。未能保留任何数据。",
       "ridesLost_one": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
       "ridesLost_other": "从文件读取的 {{count}} 项活动未能保留。重新导入这些文件即可恢复。",
+      "settingsUnread": "无法读取你的导出与备份选项。请在设置中检查“不含住所”和“自动备份”。",
       "kept": {
         "lead": "部分数据无法读取，因此活动库已重建。已保留：{{kept}}。",
         "ridesCarried_one": "来自文件或此手机的 {{count}} 项活动",
@@ -866,7 +873,8 @@
         "recordings_one": "此设备上的 {{count}} 条骑行记录",
         "recordings_other": "此设备上的 {{count}} 条骑行记录",
         "routeNames_one": "{{count}} 条已命名路线",
-        "routeNames_other": "{{count}} 条已命名路线"
+        "routeNames_other": "{{count}} 条已命名路线",
+        "settings": "导出与备份选项"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "此活动没有 GPS 轨迹。",
     "noSamples": "此活动没有记录的采样数据。",
     "gpxTrimmedAway": "没有可导出的内容。裁剪住所附近后，轨迹所剩无几。",
+    "privacyAskTitle": "省略起点和终点?",
+    "privacyAskMessage": "分享的文件会显示你的起点和终点,通常就是家门口。可以省略每次活动最前和最后的250米,也可以分享完整轨迹。只会询问一次,可在设置、备份、隐藏住所中更改。",
+    "privacyAskLeaveOut": "省略起点和终点",
+    "privacyAskWhole": "分享完整轨迹",
     "failedTitle": "导出失败",
     "share": "分享",
     "saveToDevice": "保存到设备",
@@ -2226,7 +2238,7 @@
     "avg": "平均",
     "best": "最佳",
     "deleteSection": "删除路段",
-    "deleteSectionConfirm": "删除“{{name}}”？此操作无法撤销。",
+    "deleteSectionConfirm": "删除“{{name}}”？",
     "disabled": "已禁用",
     "removeSection": "移除路段",
     "removedCount_one": "{{count}}个已移除路段",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "45 分钟以内",
     "dailyTime45MinutesToOneAndAHalfHours": "45 分钟至 1.5 小时",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1.5 至 2.5 小时",
-    "dailyTimeOverTwoAndAHalfHours": "超过 2.5 小时",
-    "dayTotal": "共 {{duration}}"
+    "dailyTimeOverTwoAndAHalfHours": "超过 2.5 小时"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP趋势",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "点按热力图上的一个点，查看经过该点的骑行、路线和路段。",
       "pointSheetTip": "点按繁忙道路上的任意位置。",
       "courseTitle": "把路线分享为 FIT 路书",
-      "courseBody": "把路线以 FIT 路书的形式发送到码表，包含起点和终点。"
+      "courseBody": "把路线以 FIT 路书的形式发送到码表，包含起点和终点。",
+      "backupKeyTitle": "你的备份现在已加密",
+      "backupKeyBody": "保存一次恢复密钥，每日备份即可继续。",
+      "backupKeyTip": "打开“恢复密钥”进行保存。"
     },
     "tutorial": {
       "firstLoadLine": "首次加载正在进行。活动到达后，动态会逐步填充。",
@@ -3202,7 +3216,9 @@
       "backupWhere": "加密记录会在你保存恢复密钥后，每天备份到 iPhone 自身的备份中。可在设置中添加 WebDAV、文件夹或云盘。",
       "backupWhereAndroid": "每天备份到你在设置中设置的位置：WebDAV、文件夹或 Google 云端硬盘。",
       "backupOn": "自动备份已开启。你可以在设置中更改。",
-      "backupLater": "你可以随时在设置中开启自动备份。"
+      "backupLater": "你可以随时在设置中开启自动备份。",
+      "backupAwaitingKey": "保存恢复密钥后，备份才会开始。",
+      "saveKey": "保存密钥"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "打开{{exercise}}的历史记录",
     "history": "动作历史",
     "changeExercise": "更改动作",
+    "editSet": {
+      "edit": "编辑组",
+      "add": "在其后添加一组",
+      "remove": "删除组",
+      "actions": "第 {{n}} 组的操作",
+      "invalidReps": "请输入大于零的整数次数。",
+      "invalidWeight": "请输入零或以上的重量。"
+    },
     "changeSets_one": "更改 {{count}} 组",
     "changeSets_other": "更改 {{count}} 组",
     "exerciseCount_one": "{{count}} 个动作",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} 组",
       "endSet": "结束该组",
       "startSet": "开始该组"
+    },
+    "pairWithWatch": "与手表记录配对",
+    "pairedWithWatch": "已与来自其他来源的本次训练记录配对",
+    "unpair": "取消配对",
+    "pairFailed": "无法配对这些记录",
+    "unpairFailed": "无法取消配对此训练",
+    "watch": {
+      "connected": "手表已连接",
+      "waiting": "正在等待手表",
+      "notAnswering": "手表无响应",
+      "undo": "撤销手表上的上一次按键",
+      "lockedTitle": "保持手表连接",
+      "lockedMessage": "允许附近的设备，手机锁屏时手表也能连到 Veloq。不允许的话，Veloq 在屏幕上时手表仍会同步。",
+      "lockedAllow": "允许",
+      "lockedNotNow": "以后再说"
     }
   },
   "support": {
@@ -3755,7 +3794,6 @@
     "headerPaused": "同步已暂停至{{time}}",
     "headerRefreshing": "正在更新",
     "now": "现在",
-    "history": "历史",
     "offlineDetail": "恢复联网后，同步和上传会继续",
     "lastRunNoChange": "无变化",
     "lastRunStopped": "已停止",
@@ -3877,6 +3915,35 @@
       "waitPoolNoTime": "补充下载已暂停，以便所有人的同步继续进行",
       "waitJob": "等待{{job}}",
       "waitAthlete": "等待你操作"
+    },
+    "run": {
+      "title": "运行",
+      "gone": "此次运行已不在历史记录中。",
+      "why": "结束原因",
+      "when": "时间",
+      "started": "开始",
+      "finished": "结束",
+      "duration": "用时",
+      "counts": "完成情况",
+      "handled": "处理",
+      "added": "新增",
+      "changed": "更改",
+      "retired": "移除",
+      "failed": "失败",
+      "left_one": "还有 {{count}} 项留待之后运行",
+      "left_other": "还有 {{count}} 项留待之后运行",
+      "leftNone": "没有留待之后运行的项",
+      "end": {
+        "finished": "已完成全部计划工作",
+        "dayShareSpent": "当天的请求配额已用完",
+        "serverWait": "服务器要求等待",
+        "offline": "连接已断开",
+        "stopped": "已被停止",
+        "appClosed": "运行期间应用已关闭",
+        "outOfReach": "部分项目无法获取",
+        "error": "失败：{{reason}}",
+        "unknown": "此次运行未记录"
+      }
     },
     "controls": {
       "title": "控制",
@@ -4192,6 +4259,11 @@
     "intro": "已关联的设备可以浏览此资料库。你的数据直接从手机发送到该设备。即使 Veloq 未打开，它也可以请求这部手机在几秒内发送变更。连接期间屏幕会保持常亮。",
     "directTitle": "在此网络上直接连接",
     "directDescription": "同一网络中已关联的设备可在 Veloq 打开期间，不经过 Veloq 的辅助服务器直接连接此手机。",
+    "onlyDirect": "已设为仅在同一网络上连接。此链接不使用 Veloq 的辅助服务器。",
+    "onlyDirectClear": "重新使用辅助服务器",
+    "helperServerTitle": "使用 Veloq 的辅助服务器",
+    "helperServerDescription": "让已链接的设备在外出时也能找到并唤醒这部手机。",
+    "helperServerOffDescription": "Veloq 必须与已链接的设备在同一网络上保持打开。唤醒将停止。链接会保留。",
     "directAddressHint": "请在设备的关联设置中输入一次。",
     "directAddressCopy": "复制地址",
     "relayLabel": "中继地址",

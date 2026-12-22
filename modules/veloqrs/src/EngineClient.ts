@@ -24,6 +24,7 @@ import type {
   FfiArchiveImport,
   FfiPackImport,
   FfiPackOffer,
+  FfiRideHolds,
   FfiPackRun,
   FfiWellnessRun,
   FfiBackupKey,
@@ -685,6 +686,15 @@ class EngineClient implements DelegateHost {
     return this.timed('makeBackupKey', () => generated.makeBackupKey(platformKey));
   }
 
+  /**
+   * A new data key and key id with a recovery wrap under `recoveryKey`, as typed
+   * or as shown, for a phone that keeps the recovery key its athlete just gave.
+   * Needs no open library.
+   */
+  makeBackupKeyFor(recoveryKey: string, platformKey?: ArrayBuffer): FfiSeal {
+    return this.timed('makeBackupKeyFor', () => generated.makeBackupKeyFor(recoveryKey, platformKey));
+  }
+
   /** Kilograms in the athlete's weight unit, unrounded. Needs no open library. */
   weightInDisplayUnit(kg: number, isMetric: boolean): number {
     return this.timed('weightInDisplayUnit', () => generated.weightInDisplayUnit(kg, isMetric));
@@ -703,11 +713,6 @@ class EngineClient implements DelegateHost {
   /** The symbol beside a weight in the athlete's unit. */
   weightUnitSymbol(isMetric: boolean): string {
     return this.timed('weightUnitSymbol', () => generated.weightUnitSymbol(isMetric));
-  }
-
-  /** A new recovery key, 26 base32 characters, that opens nothing until wrapped. */
-  makeRecoveryKey(): string {
-    return this.timed('makeRecoveryKey', () => generated.makeRecoveryKey());
   }
 
   /** The same data key with a platform wrap under `platformKey`. */
@@ -731,11 +736,6 @@ class EngineClient implements DelegateHost {
   /** The name of the wellness object a library sealed under `seal` keeps at a carrier. */
   wellnessObjectName(seal: FfiSeal): string {
     return this.timed('wellnessObjectName', () => generated.wellnessObjectName(seal));
-  }
-
-  /** The same data key under a new recovery key, every other wrap kept. */
-  rewrapBackupKey(seal: FfiSeal, recoveryKey: string): FfiSeal {
-    return this.timed('rewrapBackupKey', () => generated.rewrapBackupKey(seal, recoveryKey));
   }
 
   /**
@@ -888,6 +888,22 @@ class EngineClient implements DelegateHost {
   async readPackOffer(path: string, seal: FfiSeal): Promise<FfiPackOffer> {
     if (!this.ready) throw new Error('Engine not initialised');
     return this.engine.readPackOffer(path, seal);
+  }
+
+  /** The ride keys the sealed manifest at `path` lists, each once. Rejects when `seal` does not open it. */
+  async readManifestRides(path: string, seal: FfiSeal): Promise<string[]> {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.readManifestRides(path, seal);
+  }
+
+  /**
+   * Where each of `keys` stands in the library: gone from it, or held back
+   * because a part is owed a repair or its original is lost. A key in neither
+   * list is held whole.
+   */
+  rideHolds(keys: string[]): FfiRideHolds {
+    if (!this.ready) throw new Error('Engine not initialised');
+    return this.engine.rideHolds(keys);
   }
 
   /**

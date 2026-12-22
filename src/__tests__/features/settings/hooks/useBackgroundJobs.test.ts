@@ -43,7 +43,7 @@ function engine() {
     getSyncStatus: () => ({ state: SyncState.Idle, inFlight: 0, completed: 0, total: 0 }),
     getJobsListData: () => {
       listReads += 1;
-      return { rows: jobRows, history: [], dailyLimit, stagedHistory };
+      return { rows: jobRows, dailyLimit, stagedHistory };
     },
     subscribe: (event: string, callback: () => void) => {
       const forEvent = listeners.get(event) ?? new Set<() => void>();

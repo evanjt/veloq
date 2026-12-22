@@ -248,14 +248,97 @@ uniffi::custom_type!(SyncCause, String, {
     },
 });
 
+/// Why a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRunEnd {
+    /// It did everything it set out to do.
+    Finished,
+    /// The day's share of requests was spent, and the rest waits for it to reset.
+    DayShareSpent,
+    /// intervals.icu or another server asked it to wait.
+    ServerWait,
+    /// The device lost its connection.
+    Offline,
+    /// The athlete stopped or paused it.
+    Stopped,
+    /// The app left the foreground or closed while it ran.
+    AppClosed,
+    /// What is left cannot be reached: no file, no track, no stored source.
+    OutOfReach,
+    /// It failed, for the reason the failure reads as.
+    Error {
+        reason: super::job_failures::FfiJobFailureReason,
+    },
+}
+
+impl FfiRunEnd {
+    /// The stored token. An error is `error:` followed by its reason's token.
+    pub fn token(self) -> String {
+        match self {
+            Self::Finished => "finished".to_string(),
+            Self::DayShareSpent => "dayShareSpent".to_string(),
+            Self::ServerWait => "serverWait".to_string(),
+            Self::Offline => "offline".to_string(),
+            Self::Stopped => "stopped".to_string(),
+            Self::AppClosed => "appClosed".to_string(),
+            Self::OutOfReach => "outOfReach".to_string(),
+            Self::Error { reason } => format!("error:{}", reason.token()),
+        }
+    }
+
+    /// The end a stored token names, `None` for one this build does not know.
+    pub fn from_token(token: &str) -> Option<Self> {
+        if let Some(reason) = token.strip_prefix("error:") {
+            return super::job_failures::FfiJobFailureReason::from_token(reason)
+                .map(|reason| Self::Error { reason });
+        }
+        Some(match token {
+            "finished" => Self::Finished,
+            "dayShareSpent" => Self::DayShareSpent,
+            "serverWait" => Self::ServerWait,
+            "offline" => Self::Offline,
+            "stopped" => Self::Stopped,
+            "appClosed" => Self::AppClosed,
+            "outOfReach" => Self::OutOfReach,
+            _ => return None,
+        })
+    }
+
+    /// The end of a run that failed for the reason `error` reads as.
+    pub(crate) fn error(reason: super::job_failures::FfiJobFailureReason) -> Self {
+        Self::Error { reason }
+    }
+
+    /// The end the text of a failed call reads as: an offline error is the
+    /// connection, a refusal or a rate limit is the server's wait, anything
+    /// else an error with its reason.
+    pub(crate) fn from_error_text(text: &str) -> Self {
+        use super::job_failures::{FfiJobFailureReason as R, reason_of};
+        match reason_of(None, Some(text)) {
+            R::Offline => Self::Offline,
+            R::ServerRefused => Self::ServerWait,
+            reason => Self::Error { reason },
+        }
+    }
+}
+
+/// The end a stored column holds: `None` for a row written before the engine
+/// kept it, and for a token a newer build wrote.
+fn run_end_of(token: Option<String>) -> Option<FfiRunEnd> {
+    let token = token?;
+    let end = FfiRunEnd::from_token(&token);
+    if end.is_none() {
+        log::warn!("veloqrs: [job_runs] A run ended by {token}, which this build does not know");
+    }
+    end
+}
+
 /// The most runs the history keeps.
 pub const HISTORY_ROWS: i64 = 200;
 
 /// The oldest run the history keeps, in days before the newest one written.
 pub const HISTORY_DAYS: i64 = 90;
-
-/// The runs the screen read lists, newest first.
-pub const HISTORY_SHOWN: u32 = 50;
 
 /// The runs one job's page lists, newest first.
 pub const DETAIL_RUNS: u32 = 20;
@@ -287,6 +370,11 @@ pub struct JobRun {
     pub retired: u32,
     /// Unit: count.
     pub failed: u32,
+    /// Why the run ended. `None` for a run written before the engine kept it.
+    pub ended_because: Option<FfiRunEnd>,
+    /// Items the run left owed for a later one. `None` when not known.
+    /// Unit: count.
+    pub left: Option<u32>,
 }
 
 /// One past run, as the history lists it.
@@ -315,6 +403,11 @@ pub struct JobRunEntry {
     pub failed: u32,
     /// What started a sync. `None` for every other job.
     pub cause: Option<SyncCause>,
+    /// Why the run ended. `None` for a run written before the engine kept it.
+    pub ended_because: Option<FfiRunEnd>,
+    /// Items the run left owed for a later one. `None` when not known.
+    /// Unit: count.
+    pub left: Option<u32>,
 }
 
 /// Store `run` as its job's last run, replacing the one before, and add it to
@@ -368,8 +461,9 @@ fn write_run(
 ) -> SqlResult<()> {
     conn.prepare_cached(
         "INSERT OR REPLACE INTO job_runs
-             (job, finished_at, outcome, handled, added, changed, retired, failed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+             (job, finished_at, outcome, handled, added, changed, retired, failed,
+              ended_because, items_left)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )?
     .execute(params![
         run.job.token(),
@@ -380,6 +474,8 @@ fn write_run(
         run.changed,
         run.retired,
         run.failed,
+        run.ended_because.map(FfiRunEnd::token),
+        run.left,
     ])?;
     if !worth_a_row(run) {
         return Ok(());
@@ -387,8 +483,8 @@ fn write_run(
     conn.prepare_cached(
         "INSERT INTO job_run_log
              (job, started_at, finished_at, outcome, handled, added, changed, retired, failed,
-              cause)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              cause, ended_because, items_left)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )?
     .execute(params![
         run.job.token(),
@@ -401,6 +497,8 @@ fn write_run(
         run.retired,
         run.failed,
         cause.map(SyncCause::token),
+        run.ended_because.map(FfiRunEnd::token),
+        run.left,
     ])?;
     let oldest_kept = run.finished_at.0 - HISTORY_DAYS * 86_400_000;
     conn.prepare_cached(
@@ -435,42 +533,59 @@ fn history_of(
     job: Option<BackgroundJob>,
     limit: u32,
 ) -> SqlResult<Vec<JobRunEntry>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT id, job, started_at, finished_at, outcome, handled, added, changed, retired,
-                failed, cause
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {ENTRY_COLUMNS}
          FROM job_run_log WHERE ?1 IS NULL OR job = ?1
-         ORDER BY finished_at DESC, id DESC LIMIT ?2",
-    )?;
-    let rows = stmt.query_map(params![job.map(BackgroundJob::token), limit], |row| {
-        let job: String = row.get(1)?;
-        let outcome: String = row.get(4)?;
-        let cause: Option<String> = row.get(10)?;
-        let known_cause = cause.as_deref().map(SyncCause::from_token);
-        let (Some(job), Some(outcome), None | Some(Some(_))) = (
-            BackgroundJob::from_token(&job),
-            RunOutcome::from_token(&outcome),
-            known_cause,
-        ) else {
-            log::warn!(
-                "veloqrs: [job_runs] Skipping a logged {job} run ending {outcome} ({cause:?})"
-            );
-            return Ok(None);
-        };
-        Ok(Some(JobRunEntry {
-            id: row.get(0)?,
-            job,
-            started_at: row.get(2)?,
-            finished_at: row.get(3)?,
-            outcome,
-            handled: row.get(5)?,
-            added: row.get(6)?,
-            changed: row.get(7)?,
-            retired: row.get(8)?,
-            failed: row.get(9)?,
-            cause: known_cause.flatten(),
-        }))
-    })?;
+         ORDER BY finished_at DESC, id DESC LIMIT ?2"
+    ))?;
+    let rows = stmt.query_map(params![job.map(BackgroundJob::token), limit], entry_of)?;
     rows.filter_map(Result::transpose).collect()
+}
+
+/// One run of the history by its id, `None` when the history no longer holds
+/// it or this build does not know its job or outcome.
+pub fn job_run_entry(conn: &Connection, id: i64) -> SqlResult<Option<JobRunEntry>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {ENTRY_COLUMNS} FROM job_run_log WHERE id = ?1"
+    ))?;
+    let mut rows = stmt.query_map([id], entry_of)?;
+    Ok(rows.next().transpose()?.flatten())
+}
+
+/// The columns [`entry_of`] reads, in its order.
+const ENTRY_COLUMNS: &str = "id, job, started_at, finished_at, outcome, handled, added, changed, \
+                             retired, failed, cause, ended_because, items_left";
+
+/// A history row, `None` when this build does not know its job, outcome or
+/// cause, written by a newer one.
+fn entry_of(row: &rusqlite::Row<'_>) -> SqlResult<Option<JobRunEntry>> {
+    let job: String = row.get(1)?;
+    let outcome: String = row.get(4)?;
+    let cause: Option<String> = row.get(10)?;
+    let known_cause = cause.as_deref().map(SyncCause::from_token);
+    let (Some(job), Some(outcome), None | Some(Some(_))) = (
+        BackgroundJob::from_token(&job),
+        RunOutcome::from_token(&outcome),
+        known_cause,
+    ) else {
+        log::warn!("veloqrs: [job_runs] Skipping a logged {job} run ending {outcome} ({cause:?})");
+        return Ok(None);
+    };
+    Ok(Some(JobRunEntry {
+        id: row.get(0)?,
+        job,
+        started_at: row.get(2)?,
+        finished_at: row.get(3)?,
+        outcome,
+        handled: row.get(5)?,
+        added: row.get(6)?,
+        changed: row.get(7)?,
+        retired: row.get(8)?,
+        failed: row.get(9)?,
+        cause: known_cause.flatten(),
+        ended_because: run_end_of(row.get(11)?),
+        left: row.get(12)?,
+    }))
 }
 
 /// Every job's last run, in job order. A job that has never run on this
@@ -478,7 +593,8 @@ fn history_of(
 /// written by a newer one, is logged and left out.
 pub fn job_runs(conn: &Connection) -> SqlResult<Vec<JobRun>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT job, finished_at, outcome, handled, added, changed, retired, failed
+        "SELECT job, finished_at, outcome, handled, added, changed, retired, failed,
+                ended_because, items_left
          FROM job_runs ORDER BY job",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -500,6 +616,8 @@ pub fn job_runs(conn: &Connection) -> SqlResult<Vec<JobRun>> {
             changed: row.get(5)?,
             retired: row.get(6)?,
             failed: row.get(7)?,
+            ended_because: run_end_of(row.get(8)?),
+            left: row.get(9)?,
         }))
     })?;
     rows.filter_map(Result::transpose).collect()

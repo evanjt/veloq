@@ -118,6 +118,7 @@ pub(crate) use memory::release_connection_memory;
 pub mod derivation;
 pub mod health_notice;
 pub(crate) mod health_session;
+pub(crate) mod lift_pairing;
 pub(crate) mod line_simplify;
 #[cfg(feature = "lock-trace")]
 pub(crate) mod lock_trace;
@@ -146,6 +147,7 @@ pub(crate) mod under_point;
 pub use recordings::FfiRecordingEntry;
 #[doc(hidden)]
 pub use records::complete_traversal_clause;
+mod backup_exclusion;
 mod pre_upgrade_copy;
 #[doc(hidden)]
 pub mod regroup;
@@ -1000,6 +1002,9 @@ impl PersistentEngine {
         // that follows the upgrade.
         db.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
         apply_write_pragmas(&db)?;
+        // Whichever process opens the library first makes its files, and the
+        // app may not run before the phone's next backup.
+        backup_exclusion::keep_library_out_of_backup(db_path);
         // A path that named no file yet is filled after the pragmas, so the
         // schema lands in the log as a first open leaves it.
         #[cfg(any(test, feature = "synthetic"))]
@@ -1007,7 +1012,10 @@ impl PersistentEngine {
             schema::template::load_into(&mut db);
         }
         Self::init_schema(&mut db)?;
+        // The log may not exist until the first write, and the pass writes.
+        backup_exclusion::keep_library_out_of_backup(db_path);
         settings::mint_library_id(&db)?;
+        settings::ensure_zone_seed(&db)?;
 
         let mut engine = Self {
             db,

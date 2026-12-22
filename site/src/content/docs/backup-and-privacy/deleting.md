@@ -27,10 +27,10 @@ Signs you out and keeps the library. Your rides, sections and settings stay on t
 Signs you out and deletes the library on this phone. It cannot be undone. Before it does anything, it shows a list in three parts:
 
 - what comes back when you sign in again, such as rides from intervals.icu and the sections found in them;
-- what is deleted for good, such as your changes to activities, labels, thresholds and zones, section names and edits, backup set-up, paired sensors, strength sessions and linked browsers;
+- what is deleted for good, such as your changes to activities, labels, thresholds and zones, section names and edits, backup set-up, the recovery key for backups, paired sensors, strength sessions and linked browsers;
 - what stays on the phone, which is activities you recorded on it.
 
-Read the middle part. It is the one that matters. If you want a copy first, the confirm offers a backup first, and then asks you again. To see what a backup holds and where it goes, look at **{{label backup.title}}**.
+Read the middle part. It is the one that matters. If you want a copy first, the confirm offers a backup first, and then asks you again. If a backup already sits at a folder, a server or Google Drive, and you have not typed your recovery key back to check it, the confirm offers **{{label alerts.disconnectAndClearShowKey}}** first instead. Save the key before you delete, because the phone forgets it and a backup kept elsewhere opens only with a copy you saved. To see what a backup holds and where it goes, look at **{{label backup.title}}**.
 
 {{walk settings-backup}}
 

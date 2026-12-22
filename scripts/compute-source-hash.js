@@ -24,7 +24,8 @@ const buildDirectories = new Set([
 
 // Tracked directories no build reads: hooks, end-to-end flows, the website, the
 // measurement scripts and the OAuth proxy, which deploys on its own, the connect page's source, which
-// the website deploy builds, and the Python link client, which is published on its own. `check-build-inputs.mjs` refuses a
+// the website deploy builds, the Python link client, which is published on its own, and the watch
+// data field, which its own script builds for the watch store. `check-build-inputs.mjs` refuses a
 // tracked top-level directory in neither list.
 const excludedDirectories = new Set([
   '.husky',
@@ -33,6 +34,7 @@ const excludedDirectories = new Set([
   'oauth-proxy',
   'python',
   'site',
+  'watch',
   'web',
 ]);
 

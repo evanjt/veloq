@@ -9,9 +9,12 @@
  * is the day's last reading, body mass the day's last weighing, and steps
  * are the day's counts summed.
  *
- * The watermark keeps a settled day from being read again: it moves to the day
- * after the last one handed over, and never past today, which can still gain
- * readings.
+ * The watermark moves to the day after the last one handed over, and never
+ * past today, which can still gain readings. A read starts a trailing window
+ * before it, because a store takes in the readings of a day late (a watch
+ * app syncing after the phone), and a day handed over again replaces the
+ * platform's earlier write of it. A type granted since the last read has
+ * history the watermark has passed, so that read starts from the beginning.
  */
 import { epochDayKeyUtc } from '@/shared/format/format';
 import type { AppleReading, AppleSleepInterval } from '@/shared/native/appleHealthTypes';
@@ -52,14 +55,20 @@ export interface PlatformWellnessEngine {
 export interface PlatformWellnessStore {
   load(): Promise<string | null>;
   save(day: string): Promise<unknown>;
+  /** The vital types the last read covered; null before any was recorded. */
+  loadKinds?(): Promise<string[] | null>;
+  saveKinds?(kinds: string[]): Promise<unknown>;
 }
+
+/** Days before the watermark that every read covers again. */
+export const TRAILING_WINDOW_DAYS = 14;
 
 function localDate(unix: number, utcOffsetSecs: number): string {
   return epochDayKeyUtc(unix + utcOffsetSecs);
 }
 
-function nextDate(date: string): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10);
+function shiftDate(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 }
 
 function dayOf(days: Map<string, PlatformWellnessDay>, date: string): PlatformWellnessDay {
@@ -149,20 +158,33 @@ function wellnessDays(
 
 /**
  * Hand the days of one read to the engine. The watermark moves only after the
- * engine took them, so a failed write is read again.
+ * engine took them, so a failed write is read again. `kinds` names the vital
+ * types the read covers; one the store has not recorded as read reads the
+ * whole history.
  */
 export async function syncPlatformWellness(
   read: (sinceDate: string | null) => Promise<WellnessReadings>,
   hrvMethod: string,
   engine: PlatformWellnessEngine,
   store: PlatformWellnessStore,
-  today: string
+  today: string,
+  kinds?: readonly string[]
 ): Promise<void> {
-  const sinceDate = await store.load();
+  const watermark = await store.load();
+  const held = kinds && store.loadKinds ? await store.loadKinds() : null;
+  const newKind = kinds !== undefined && !!store.loadKinds && kinds.some((k) => !held?.includes(k));
+  const sinceDate =
+    watermark === null || newKind ? null : shiftDate(watermark, -TRAILING_WINDOW_DAYS);
   const days = wellnessDays(await read(sinceDate), hrvMethod, sinceDate);
   const last = days[days.length - 1];
-  if (!last) return;
-  engine.upsertHealthPlatformWellness(days);
-  const after = nextDate(last.date);
-  await store.save(after < today ? after : today);
+  if (last) {
+    engine.upsertHealthPlatformWellness(days);
+    const after = shiftDate(last.date, 1);
+    const next = after < today ? after : today;
+    // The window never moves the watermark back.
+    if (watermark === null || next > watermark) await store.save(next);
+  }
+  if (kinds && store.saveKinds && (newKind || held?.length !== kinds.length)) {
+    await store.saveKinds([...kinds]);
+  }
 }

@@ -52,6 +52,7 @@ import {
   getAllSlides,
   getSlidesSince,
   getTutorialSlidesFor,
+  slideHolds,
   type WhatsNewSlideDefinition,
 } from './slides';
 import { WhatsNewSlide } from './WhatsNewSlide';
@@ -60,6 +61,7 @@ import { useSurfaceShown } from '../../lib/experimental';
 import { TourSyncLine } from './TourSyncLine';
 import { Button, Stack, SwipeableTabs, type SwipeableTab } from '@/shared/ui';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
+import { useBackupKeyUnsaved } from '../../hooks/useBackupKeyUnsaved';
 
 // The modal's own fade, which the resume slide waits out so the slide across is seen.
 const ENTER_FADE_MS = duration.slow;
@@ -112,6 +114,8 @@ export function WhatsNewModal() {
   const hasActivities = useActivityCount() > 0;
   const usesGarmin = useUsesGarmin();
   const shown = useSurfaceShown();
+  // Null while the key is read, so the slide that depends on it waits and the seen mark waits too.
+  const backupKeyUnsaved = useBackupKeyUnsaved();
   const library = useMemo<TourLibrary>(
     () => ({
       hasActivities,
@@ -127,7 +131,9 @@ export function WhatsNewModal() {
   // A slide of an experimental feature shows only while it is on. The Garmin slide is for an
   // athlete whose intervals.icu uses Garmin, and is no news to anyone else.
   const forAthlete = (slide: WhatsNewSlideDefinition) =>
-    shown(slide) && (slide.setup !== 'garmin' || usesGarmin);
+    shown(slide) &&
+    (slide.setup !== 'garmin' || usesGarmin) &&
+    slideHolds(slide, { backupKeyUnsaved });
   const missedSlides = lastSeenVersion ? getSlidesSince(lastSeenVersion).filter(forAthlete) : [];
 
   // The tour never opens on its own: a first load opens onto the feed, where a card offers it.
@@ -135,6 +141,7 @@ export function WhatsNewModal() {
   const markedSeen = useRef(false);
   useEffect(() => {
     if (!isLoaded || !isAuthenticated || isDemoMode || markedSeen.current || tourState) return;
+    if (backupKeyUnsaved === null) return;
     if (
       lastSeenVersion !== null &&
       lastSeenVersion !== currentVersion &&
@@ -150,6 +157,7 @@ export function WhatsNewModal() {
     lastSeenVersion,
     currentVersion,
     missedSlides.length,
+    backupKeyUnsaved,
     tourState,
     markSeen,
   ]);

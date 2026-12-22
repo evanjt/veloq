@@ -501,8 +501,8 @@ fn run_pass(install: u64) {
 }
 
 /// Record a stored measurement of `handled` activities as the job's last run.
-fn record_run(conn: &Connection, started_at: i64, handled: usize) {
-    use super::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+pub(crate) fn record_run(conn: &Connection, started_at: i64, handled: usize) {
+    use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
     let handled = u32::try_from(handled).unwrap_or(u32::MAX);
     record_job_run(
         conn,
@@ -515,6 +515,8 @@ fn record_run(conn: &Connection, started_at: i64, handled: usize) {
             changed: handled,
             retired: 0,
             failed: 0,
+            ended_because: Some(FfiRunEnd::Finished),
+            left: Some(0),
         },
         Some(started_at),
     );

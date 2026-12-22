@@ -349,6 +349,7 @@
     "clearFailedTitle": "Cache nöd glöscht, Gopferteckel",
     "disconnectFailedTitle": "Konto nöd trennt, Heiterefahne",
     "disconnectAndClearBackUpFirst": "Zerscht sichere",
+    "disconnectAndClearShowKey": "Wiederherstellungsschlüssel zeigen",
     "wipeList": {
       "returns": "Chunnt bi der nächschte Aamäldig zrugg:",
       "deleted": "Für immer glöscht:",
@@ -362,6 +363,7 @@
       "detectedSections": "Abschnitt und Route us dine Aktivitäte",
       "localBackups": "Sicherige uf dem Telefon",
       "backupSetup": "Sicherigs-Iirichtig: WebDAV-Aamäldig, Google-Drive-Konto und Sicherigsordner",
+      "backupKey": "Wiederherstellungsschlüssel für Backups. Backups an anderen Orten lassen sich nur mit einer gespeicherten Kopie öffnen, ausser die Cloud des Telefons behält den Schlüssel.",
       "names": "Näme und Nummere, wo du Abschnitt und Route gä häsch",
       "sectionEdits": "Abschnitt, wo du erstellt, kürzt, aagheftet oder vo Hand zuegordnet häsch",
       "activityEdits": "Änderige, wo du a Aktivitäte gmacht häsch, und Aagaabe, wo du derzue ygschribe häsch",
@@ -436,6 +438,7 @@
     "catchUpFaster": "Schneller ufhole",
     "exportSaveKeyFirst": "Zuerst Wiederherstellungsschlüssel speichern",
     "statusBackedUp": "Gsicheret am {{date}} uf {{destinations}}",
+    "statusBehind": "{{destination}} het zletscht am {{date}} gantwortet",
     "statusEncrypted": "verschlüsslet",
     "statusRides_one": "{{count}} Fahrt",
     "statusRides_other": "{{count}} Fahrte",
@@ -582,7 +585,7 @@
     "recoveryKeyChange": "Ändern",
     "recoveryKeyNotShownMessage": "De Schlüssel chunnt, sobald das Gerät bestätiget hät, dass du das bisch.",
     "recoveryKeyChangeTitle": "Wiederherstellungsschlüssel ändern?",
-    "recoveryKeyChangeMessage": "Ein neuer Schlüssel ersetzt den alten für spätere Sicherungen und Exporte. Bereits erstellte Sicherungen lassen sich weiter mit dem alten Schlüssel öffnen, bewahre ihn also auf, bis sie gelöscht sind.",
+    "recoveryKeyChangeMessage": "Es wird ein neuer Schlüssel erstellt, alles wird damit neu verschlüsselt und erneut an jedes Ziel gesendet. Die alten Sicherungen dort werden entfernt, sobald die neuen bestätigt sind, und der alte Schlüssel öffnet nichts, was ab jetzt entsteht. Eine Datei, die du schon exportiert oder anderswohin kopiert hast, lässt sich weiter mit dem alten Schlüssel öffnen. Zuerst wird deine Gerätesperre abgefragt.",
     "restoreInfo": "Bim Wiederherstelle ersetzt d Sicherig dini Istellige und d Namen vo dine Abschnitt. Uf eme neue Telefon zerst de gliche Speicherort iirichte, dänn uf „Sicherige sueche“ tippe.",
     "notSavedTitle": "Sicherig nöd gspeicheret, Gopferteckel",
     "notRestoredTitle": "Sicherig nöd zruggholt",
@@ -625,7 +628,10 @@
     "scopeMetadataCaptionLostNone_one": "Wird immer gsicheret. {{count}} Fahrt, wo kei verbundeni Quelle zrugglieferet, blibt usse, solang d Aktivitätsdate us sind.",
     "scopeMetadataCaptionLostNone_other": "Wird immer gsicheret. {{count}} Fahrte, wo kei verbundeni Quelle zrugglieferet, blibed usse, solang d Aktivitätsdate us sind.",
     "recordRestoredNoRides": "Datensicherung wiederhergestellt.",
-    "restoreSiblingsHint": "Fahrte und Gsundheitsdate sind i eigene Dateie näbe dere Sicherig. Zum sie zrugghole, stell uf de Sicherigssiite under „Verlauf“ us em Sicherigsordner oder vom Server wieder här."
+    "restoreSiblingsHint": "Fahrte und Gsundheitsdate sind i eigene Dateie näbe dere Sicherig. Zum sie zrugghole, stell uf de Sicherigssiite under „Verlauf“ us em Sicherigsordner oder vom Server wieder här.",
+    "recoveryKeyStays": "Din Wiederherstelligsschlüssel blibt dä gliich.",
+    "recoveryKeyNew": "Das Telefon het en neue Wiederherstelligsschlüssel, wo no nöd gsicheret isch. Sicher ihn uf de Sicherigssiite.",
+    "recoveryKeyNewOlder": "Das Telefon het en neue Wiederherstelligsschlüssel, wo no nöd gsicheret isch, will d Sicherig, wo wiederhärgstellt worde isch, nöd die neuischti am Ziel isch. Sicher ihn uf de Sicherigssiite."
   },
   "backupDestinations": {
     "device": "das Gerät",
@@ -822,6 +828,7 @@
       "keptNothing": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Nichts davon konnte behalten werden.",
       "ridesLost_one": "{{count}} aus einer Datei gelesene Aktivität konnte nicht behalten werden. Importiere die Datei erneut, um sie zurückzuholen.",
       "ridesLost_other": "{{count}} aus Dateien gelesene Aktivitäten konnten nicht behalten werden. Importiere die Dateien erneut, um sie zurückzuholen.",
+      "settingsUnread": "Deine Export- und Sicherungseinstellungen konnten nicht gelesen werden. Prüfe unter Einstellungen Zuhause auslassen und Automatische Sicherung.",
       "kept": {
         "lead": "Einige Daten waren nicht lesbar, daher wurde die Bibliothek neu aufgebaut. Behalten: {{kept}}.",
         "ridesCarried_one": "{{count}} Aktivität aus einer Datei oder von diesem Telefon",
@@ -839,7 +846,8 @@
         "recordings_one": "{{count}} Aufzeichnung auf diesem Gerät",
         "recordings_other": "{{count}} Aufzeichnungen auf diesem Gerät",
         "routeNames_one": "{{count}} benannte Route",
-        "routeNames_other": "{{count}} benannte Routen"
+        "routeNames_other": "{{count}} benannte Routen",
+        "settings": "deine Export- und Sicherungseinstellungen"
       }
     }
   },
@@ -940,6 +948,10 @@
     "noTrack": "Diese Aktivität hat keinen GPS-Track.",
     "noSamples": "Diese Aktivität hat keine aufgezeichneten Messwerte.",
     "gpxTrimmedAway": "Nüt zum Exportiere. Das Kürze ums Dehei het z wenig vom Track übrig glah.",
+    "privacyAskTitle": "Start und Ändi usla?",
+    "privacyAskMessage": "Teilti Dateie zeige, wo du startisch und ufhörsch, oft vor dinere Hustür. Lah die erste und letschte 250 m vo jeder Aktivität wäg oder teil de ganz Track. Du wirsch nume einisch gfrögt; under Istellige, Sicherig, Dehei usla chasch es ändere.",
+    "privacyAskLeaveOut": "Start und Ändi usla",
+    "privacyAskWhole": "Ganze Track teile",
     "failedTitle": "Export hät nöd klappet",
     "share": "Teilen",
     "saveToDevice": "Auf dem Gerät speichern",
@@ -2102,7 +2114,7 @@
     "avg": "Ø",
     "best": "Bescht",
     "deleteSection": "Abschnitt lösche",
-    "deleteSectionConfirm": "“{{name}}” lösche? Das chasch nöd rückgängig mache.",
+    "deleteSectionConfirm": "“{{name}}” lösche?",
     "disabled": "Deaktiviert",
     "removeSection": "Abschnitt entferne",
     "removedCount_one": "{{count}} entfernte Abschnitt",
@@ -2643,8 +2655,7 @@
     "dailyTimeUpTo45Minutes": "Bis 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min bis 1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 bis 2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Über 2,5 h",
-    "dayTotal": "insgesamt {{duration}}"
+    "dailyTimeOverTwoAndAHalfHours": "Über 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP-Trend",
@@ -2949,6 +2960,16 @@
       "quadsHamstrings": "Quadrizeps vs. Beinbeuger",
       "chestBack": "Brust vs. Oberer Rücken",
       "bicepsTriceps": "Bizeps vs. Trizeps"
+    },
+    "watch": {
+      "connected": "Uhr verbunde",
+      "waiting": "Wartet uf d Uhr",
+      "notAnswering": "D Uhr git kei Antwort",
+      "undo": "Letschte Druck uf de Uhr rückgängig mache",
+      "lockedTitle": "Uhr verbunde bhalte",
+      "lockedMessage": "Erlaub Gerät i de Nöchi, dänn erreicht dini Uhr Veloq au mit gsperrtem Handy. Ohni das lauft d Uhr nur mit, solang Veloq offe isch.",
+      "lockedAllow": "Erlaube",
+      "lockedNotNow": "Jetzt nöd"
     }
   },
   "support": {
@@ -3443,6 +3464,11 @@
     "intro": "Es verchnüpfts Grät cha die Bibliothek aaluege. Dini Date gönd diräkt vom Handy zum Grät. Es cha s Handy bitte, Änderige für es paar Sekunde z schicke, au wenn Veloq nöd offe isch.",
     "directTitle": "Uf dem Netzwerk direkt verbinde",
     "directDescription": "Es verchnüpfts Gerät im gliiche Netzwerk erreicht das Telefon ohni de Hilfsserver vo Veloq, solangs Veloq offe isch.",
+    "onlyDirect": "Nur im selben Netzwerk zu verbinden. Der Hilfsserver von Veloq wird dafür nicht genutzt.",
+    "onlyDirectClear": "Hilfsserver wieder nutzen",
+    "helperServerTitle": "Hilfsserver von Veloq nutzen",
+    "helperServerDescription": "Lässt ein verknüpftes Gerät dieses Telefon unterwegs finden und aufwecken.",
+    "helperServerOffDescription": "Veloq muss im selben Netzwerk wie ein verknüpftes Gerät geöffnet sein. Das Aufwecken entfällt. Die Verknüpfungen bleiben erhalten.",
     "directAddressHint": "Gib das einisch i de Verchnüpfigsiistellige vom Gerät ii.",
     "directAddressCopy": "Adrässe kopiere",
     "relayLabel": "Relay-Adresse",

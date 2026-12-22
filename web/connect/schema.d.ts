@@ -237,6 +237,12 @@ export type FfiActivityDetailDataItem = {
    */
   strengthRecord: string | null;
   /**
+   * Whether this lift the phone recorded is paired with a recording of it
+   * from elsewhere, and the recordings of its day it could be paired with.
+   * None for an activity the phone did not record and for any other sport.
+   */
+  liftPairing: FfiLiftPairing | null;
+  /**
    * This activity's addition to the daily fitness, fatigue and form loads.
    */
   fitnessImpact: FfiActivityFitnessImpact | null;
@@ -1328,6 +1334,12 @@ export type FfiBackupDestination = {
    * Unit: count.
    */
   ridesBackedUp: number;
+  /**
+   * Whether this destination's last backup is more than
+   * `BEHIND_AFTER_DAYS` older than the newest any destination took. The
+   * engine decides it, and a lone destination is never behind.
+   */
+  behind: boolean;
 };
 
 /**
@@ -2775,6 +2787,11 @@ export type FfiExerciseSet = {
    * The label the watch wrote, when the athlete changed this set's exercise.
    */
   recordedDisplayName: string | null;
+  /**
+   * Which side of a one-sided exercise, `left` or `right`. Kept only by a
+   * lift recorded on the phone: the file has no field for it.
+   */
+  side: string | null;
 };
 
 /**
@@ -4979,6 +4996,22 @@ export type FfiJobControlState = {
 };
 
 /**
+ * Why work failed, in terms the athlete can act on or understand.
+ *
+ * The declared order breaks a tie between two reasons of one count.
+ */
+export type FfiJobFailureReason =
+  | 'offline'
+  | 'serverRefused'
+  | 'signInExpired'
+  | 'notFound'
+  | 'noTrack'
+  | 'tooShort'
+  | 'unreadableFile'
+  | 'storageFull'
+  | 'other';
+
+/**
  * The heading a job is listed under.
  */
 export type FfiJobGroup =
@@ -5082,6 +5115,15 @@ export type FfiJobRun = {
    * Unit: count.
    */
   failed: number;
+  /**
+   * Why the run ended. `None` for a run written before the engine kept it.
+   */
+  endedBecause: FfiRunEnd | null;
+  /**
+   * Items the run left owed for a later one. `None` when not known.
+   * Unit: count.
+   */
+  left: number | null;
 };
 
 /**
@@ -5127,6 +5169,15 @@ export type FfiJobRunEntry = {
    * What started a sync. `None` for every other job.
    */
   cause: SyncCause | null;
+  /**
+   * Why the run ended. `None` for a run written before the engine kept it.
+   */
+  endedBecause: FfiRunEnd | null;
+  /**
+   * Items the run left owed for a later one. `None` when not known.
+   * Unit: count.
+   */
+  left: number | null;
 };
 
 /**
@@ -5567,6 +5618,43 @@ export type FfiLibraryStatus = {
    * What the connected sources say together.
    */
   state: FfiLibraryState;
+};
+
+/**
+ * Whether a lift is paired with a recording from elsewhere, and what the
+ * athlete can do about it on its page.
+ */
+export type FfiLiftPairing = {
+  /**
+   * The phone's recording and one from elsewhere are this one activity.
+   */
+  paired: boolean;
+  /**
+   * The pair can be parted: the side that joined still has its own file.
+   */
+  canPart: boolean;
+  /**
+   * The recordings of the day this lift can be paired with, empty when it
+   * is paired.
+   */
+  partners: FfiLiftPartner[];
+};
+
+/**
+ * A recording of the day the athlete can pair a phone lift with.
+ */
+export type FfiLiftPartner = {
+  activityId: string;
+  name: string;
+  sport: string;
+  /**
+   * The start on the athlete's wall clock, in seconds.
+   */
+  startLocal: number;
+  /**
+   * Seconds, none when the source gave no length.
+   */
+  elapsedSecs: number | null;
 };
 
 /**
@@ -7389,6 +7477,12 @@ export type FfiLinkHello = {
    * What the client says it is, when it says.
    */
   client: FfiLinkClient | null;
+  /**
+   * Whether the client is set to connect only directly. The phone then
+   * never waits for it in a relay room. Absent from an older page, which
+   * leaves the link as it was.
+   */
+  onlyDirect: boolean | null;
 };
 
 /**
@@ -9603,6 +9697,11 @@ export type FfiLinkedDevice = {
    * `delete`.
    */
   scope: string[];
+  /**
+   * Whether the client asked to be reached only at the phone's address, so
+   * the phone leaves its relay room out. False for a watch.
+   */
+  onlyDirect: boolean;
 };
 
 /**
@@ -12379,6 +12478,19 @@ export type FfiRoutesScreenQuery = {
 };
 
 /**
+ * Why a run ended.
+ */
+export type FfiRunEnd =
+  | 'finished'
+  | 'dayShareSpent'
+  | 'serverWait'
+  | 'offline'
+  | 'stopped'
+  | 'appClosed'
+  | 'outOfReach'
+  | { error: { reason: FfiJobFailureReason } };
+
+/**
  * A page the athlete named and kept.
  */
 export type FfiSavedView = {
@@ -13287,6 +13399,16 @@ export type FfiSectionItem = {
    * Unit: metre.
    */
   elevationLossM: number | null;
+  /**
+   * The vertical the section's header and row print, chosen once by
+   * `sections::shown_elevation`, the same figure the list row carries.
+   * Unit: metre.
+   */
+  elevationM: number | null;
+  /**
+   * Whether `elevation_m` is the loss rather than the gain.
+   */
+  elevationIsLoss: boolean;
   /**
    * Unit: percent.
    */

@@ -425,6 +425,47 @@ export const FfiJobWait = {
   },
 };
 
+/** `FfiRunEnd_Tags` as generated, why a job's run ended. */
+export enum FfiRunEnd_Tags {
+  Finished = 'Finished',
+  DayShareSpent = 'DayShareSpent',
+  ServerWait = 'ServerWait',
+  Offline = 'Offline',
+  Stopped = 'Stopped',
+  AppClosed = 'AppClosed',
+  OutOfReach = 'OutOfReach',
+  Error = 'Error',
+}
+
+/** `FfiRunEnd` as generated: one class a tag, the failure reason in `inner`. */
+export const FfiRunEnd = {
+  Finished: class {
+    readonly tag = FfiRunEnd_Tags.Finished;
+  },
+  DayShareSpent: class {
+    readonly tag = FfiRunEnd_Tags.DayShareSpent;
+  },
+  ServerWait: class {
+    readonly tag = FfiRunEnd_Tags.ServerWait;
+  },
+  Offline: class {
+    readonly tag = FfiRunEnd_Tags.Offline;
+  },
+  Stopped: class {
+    readonly tag = FfiRunEnd_Tags.Stopped;
+  },
+  AppClosed: class {
+    readonly tag = FfiRunEnd_Tags.AppClosed;
+  },
+  OutOfReach: class {
+    readonly tag = FfiRunEnd_Tags.OutOfReach;
+  },
+  Error: class {
+    readonly tag = FfiRunEnd_Tags.Error;
+    constructor(readonly inner: { reason: FfiJobFailureReason }) {}
+  },
+};
+
 /** `FfiJobControl` as generated, one thing the athlete can ask of a job. */
 export enum FfiJobControl {
   Pause,
@@ -1095,6 +1136,7 @@ export const settings = {
   getJobsListData: jest.fn(),
   jobCommand: jest.fn(),
   getJobDetailData: jest.fn(),
+  getJobRunData: jest.fn(),
   getJobFailureActivities: jest.fn(() => []),
   exportPrivacyPreview: jest.fn(),
   engineInstall: jest.fn(),
@@ -1240,6 +1282,7 @@ export const strength = {
   sessionJson: jest.fn(),
   sessionCsv: jest.fn(),
   correctExerciseSets: jest.fn(),
+  editRecordedStrengthSet: jest.fn(),
   revertExerciseCorrections: jest.fn(),
   getExerciseDetailData: jest.fn(),
   getExercisePickerData: jest.fn(),
@@ -1254,6 +1297,11 @@ export const strength = {
   editLiveStrengthSession: jest.fn(),
   discardLiveStrengthSession: jest.fn(),
   recordLiveHeartRate: jest.fn(),
+  watchJoin: jest.fn(),
+  watchOwed: jest.fn(),
+  watchMessage: jest.fn(),
+  watchCanUndo: jest.fn(() => false),
+  watchUndo: jest.fn(),
   setExerciseLabels: jest.fn(),
   isFitProcessed: jest.fn(),
   fetchAndParseExerciseSets: jest.fn(),
@@ -1391,10 +1439,13 @@ export const remote = {
     refusedToday: 0,
     relay: undefined,
     stun: undefined,
+    helperServer: true,
   })),
   linkedRooms: jest.fn(() => []),
   relayForRoom: jest.fn(() => 'wss://auth.veloq.fit/link/'),
   setLinkEndpoints: jest.fn((relay?: string, stun?: string) => ({ relay, stun })),
+  setLinkOnlyDirect: jest.fn(() => true),
+  setLinkHelperServer: jest.fn(),
   probeRelay: jest.fn(async () => true),
   wakeRoom: jest.fn(() => undefined),
   wakeName: jest.fn(() => undefined),
@@ -1627,6 +1678,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiControlReason,
     FfiJobCommandOutcome,
     FfiJobWait_Tags,
+    FfiRunEnd,
+    FfiRunEnd_Tags,
     FfiControlReason_Tags,
     FfiJobCommandOutcome_Tags,
     FfiFollowDirection,

@@ -3761,6 +3761,17 @@
           ],
           "description": "The volume record a strength session set, in the words of the push\nit sends. None for any other sport, for a session that set none, and\nbefore the app has stored its notification templates."
         },
+        "liftPairing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLiftPairing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether this lift the phone recorded is paired with a recording of it\nfrom elsewhere, and the recordings of its day it could be paired with.\nNone for an activity the phone did not record and for any other sport."
+        },
         "fitnessImpact": {
           "anyOf": [
             {
@@ -4114,6 +4125,7 @@
       "required": [
         "exerciseGroups",
         "strengthRecord",
+        "liftPairing",
         "fitnessImpact",
         "fitnessStep",
         "notificationClaim",
@@ -5880,12 +5892,17 @@
           "type": "number",
           "description": "Rides in the month packs this destination holds, sealed under the\nlibrary's key at the target it writes to now. A destination that took\nno pack holds none.",
           "unit": "count"
+        },
+        "behind": {
+          "type": "boolean",
+          "description": "Whether this destination's last backup is more than\n`BEHIND_AFTER_DAYS` older than the newest any destination took. The\nengine decides it, and a lone destination is never behind."
         }
       },
       "required": [
         "id",
         "lastAt",
-        "ridesBackedUp"
+        "ridesBackedUp",
+        "behind"
       ],
       "additionalProperties": false,
       "description": "When one backup destination last took a backup, and how much of the library\nit holds."
@@ -8510,6 +8527,17 @@
             }
           ],
           "description": "The label the watch wrote, when the athlete changed this set's exercise."
+        },
+        "side": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which side of a one-sided exercise, `left` or `right`. Kept only by a\nlift recorded on the phone: the file has no field for it."
         }
       },
       "required": [
@@ -8523,7 +8551,8 @@
         "weightKg",
         "durationSecs",
         "startTime",
-        "recordedDisplayName"
+        "recordedDisplayName",
+        "side"
       ],
       "additionalProperties": false,
       "description": "A single exercise set from a FIT file, exposed to TypeScript."
@@ -12344,6 +12373,21 @@
       "additionalProperties": false,
       "description": "A control a job offers, and whether it can be taken now."
     },
+    "FfiJobFailureReason": {
+      "type": "string",
+      "enum": [
+        "offline",
+        "serverRefused",
+        "signInExpired",
+        "notFound",
+        "noTrack",
+        "tooShort",
+        "unreadableFile",
+        "storageFull",
+        "other"
+      ],
+      "description": "Why work failed, in terms the athlete can act on or understand.\n\nThe declared order breaks a tie between two reasons of one count."
+    },
     "FfiJobGroup": {
       "type": "string",
       "enum": [
@@ -12478,6 +12522,29 @@
         "failed": {
           "type": "number",
           "unit": "count"
+        },
+        "endedBecause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRunEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the run ended. `None` for a run written before the engine kept it."
+        },
+        "left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Items the run left owed for a later one. `None` when not known.",
+          "unit": "count"
         }
       },
       "required": [
@@ -12488,7 +12555,9 @@
         "added",
         "changed",
         "retired",
-        "failed"
+        "failed",
+        "endedBecause",
+        "left"
       ],
       "additionalProperties": false,
       "description": "One job's last run. A job leaves at zero the counts it has no measure of."
@@ -12551,6 +12620,29 @@
             }
           ],
           "description": "What started a sync. `None` for every other job."
+        },
+        "endedBecause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRunEnd"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the run ended. `None` for a run written before the engine kept it."
+        },
+        "left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Items the run left owed for a later one. `None` when not known.",
+          "unit": "count"
         }
       },
       "required": [
@@ -12564,7 +12656,9 @@
         "changed",
         "retired",
         "failed",
-        "cause"
+        "cause",
+        "endedBecause",
+        "left"
       ],
       "additionalProperties": false,
       "description": "One past run, as the history lists it."
@@ -13357,6 +13451,71 @@
       ],
       "additionalProperties": false,
       "description": "The library by year and by source, with every total the page shows."
+    },
+    "FfiLiftPairing": {
+      "type": "object",
+      "properties": {
+        "paired": {
+          "type": "boolean",
+          "description": "The phone's recording and one from elsewhere are this one activity."
+        },
+        "canPart": {
+          "type": "boolean",
+          "description": "The pair can be parted: the side that joined still has its own file."
+        },
+        "partners": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiLiftPartner"
+          },
+          "description": "The recordings of the day this lift can be paired with, empty when it\nis paired."
+        }
+      },
+      "required": [
+        "paired",
+        "canPart",
+        "partners"
+      ],
+      "additionalProperties": false,
+      "description": "Whether a lift is paired with a recording from elsewhere, and what the\nathlete can do about it on its page."
+    },
+    "FfiLiftPartner": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sport": {
+          "type": "string"
+        },
+        "startLocal": {
+          "type": "number",
+          "description": "The start on the athlete's wall clock, in seconds."
+        },
+        "elapsedSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds, none when the source gave no length."
+        }
+      },
+      "required": [
+        "activityId",
+        "name",
+        "sport",
+        "startLocal",
+        "elapsedSecs"
+      ],
+      "additionalProperties": false,
+      "description": "A recording of the day the athlete can pair a phone lift with."
     },
     "FfiLineProfile": {
       "type": "object",
@@ -16990,13 +17149,25 @@
             }
           ],
           "description": "What the client says it is, when it says."
+        },
+        "onlyDirect": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the client is set to connect only directly. The phone then\nnever waits for it in a relay room. Absent from an older page, which\nleaves the link as it was."
         }
       },
       "required": [
         "protocol",
         "minProtocol",
         "page",
-        "client"
+        "client",
+        "onlyDirect"
       ],
       "additionalProperties": false,
       "description": "What `link.hello` is asked: the newest protocol the page speaks, the\noldest when it speaks more than one, and a name for the page. A page that\nnames no oldest speaks `protocol` alone."
@@ -21733,6 +21904,10 @@
             "type": "string"
           },
           "description": "What the athlete let it do: `read`, and any of `edit`, `import` and\n`delete`."
+        },
+        "onlyDirect": {
+          "type": "boolean",
+          "description": "Whether the client asked to be reached only at the phone's address, so\nthe phone leaves its relay room out. False for a watch."
         }
       },
       "required": [
@@ -21743,7 +21918,8 @@
         "expiresAt",
         "connectedSince",
         "kind",
-        "scope"
+        "scope",
+        "onlyDirect"
       ],
       "additionalProperties": false,
       "description": "A browser linked to this phone."
@@ -26967,6 +27143,53 @@
       "additionalProperties": false,
       "description": "Everything the Routes screen asks for in one call. The order, the search and\nthe filters are arguments because they have to be applied before the page is\ntaken: a sort over the page returns the longest route of the first fifty,\nnot of the library."
     },
+    "FfiRunEnd": {
+      "anyOf": [
+        {
+          "const": "finished"
+        },
+        {
+          "const": "dayShareSpent"
+        },
+        {
+          "const": "serverWait"
+        },
+        {
+          "const": "offline"
+        },
+        {
+          "const": "stopped"
+        },
+        {
+          "const": "appClosed"
+        },
+        {
+          "const": "outOfReach"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "$ref": "#/$defs/FfiJobFailureReason"
+                }
+              },
+              "required": [
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "Why a run ended."
+    },
     "FfiSavedView": {
       "type": "object",
       "properties": {
@@ -28723,6 +28946,22 @@
           ],
           "unit": "metre"
         },
+        "elevationM": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The vertical the section's header and row print, chosen once by\n`sections::shown_elevation`, the same figure the list row carries.",
+          "unit": "metre"
+        },
+        "elevationIsLoss": {
+          "type": "boolean",
+          "description": "Whether `elevation_m` is the loss rather than the gain."
+        },
         "maxGradePercent": {
           "anyOf": [
             {
@@ -28779,6 +29018,8 @@
         "disabled",
         "supersededBy",
         "elevationLossM",
+        "elevationM",
+        "elevationIsLoss",
         "maxGradePercent",
         "klass",
         "isLift"
@@ -34011,6 +34252,8 @@
     "FfiLibraryRow.withStreams",
     "FfiLibraryRow.withTrack",
     "FfiLibraryRow.year",
+    "FfiLiftPartner.elapsedSecs",
+    "FfiLiftPartner.startLocal",
     "FfiLinkCurveCheckpointWindow.change",
     "FfiLinkLeanRow.cadence",
     "FfiLinkLeanRow.effort",

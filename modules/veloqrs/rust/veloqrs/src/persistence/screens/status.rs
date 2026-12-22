@@ -153,6 +153,25 @@ pub(crate) fn catch_up_data_under(
     }))
 }
 
+/// Days a destination may trail the newest copy before the screen names it, so
+/// a night offline says nothing.
+pub const BEHIND_AFTER_DAYS: f64 = 3.0;
+
+/// Mark each destination whose last backup trails the newest by more than
+/// `BEHIND_AFTER_DAYS`.
+fn mark_behind(
+    mut destinations: Vec<crate::FfiBackupDestination>,
+) -> Vec<crate::FfiBackupDestination> {
+    let newest = destinations
+        .iter()
+        .map(|destination| destination.last_at)
+        .fold(f64::NEG_INFINITY, f64::max);
+    for destination in &mut destinations {
+        destination.behind = newest - destination.last_at > BEHIND_AFTER_DAYS * 86_400_000.0;
+    }
+    destinations
+}
+
 pub(super) struct BackupStatus {
     last_backup_at: Option<f64>,
     destinations: Vec<crate::FfiBackupDestination>,
@@ -188,10 +207,12 @@ pub(super) fn backup_status(
                         id,
                         last_at,
                         rides_backed_up,
+                        behind: false,
                     })
                 })
                 .collect()
         })
+        .map(mark_behind)
         .unwrap_or_default();
     let count = |sql: &str| -> Result<u32, crate::error::VeloqError> {
         conn.query_row(sql, [], |row| row.get::<_, i64>(0))
@@ -200,14 +221,47 @@ pub(super) fn backup_status(
     };
     let rides_total = count("SELECT COUNT(*) FROM activity_bodies")?;
     let sealed = count("SELECT COUNT(*) FROM pack_state")? > 0;
-    let rides_backed_up =
-        count("SELECT COALESCE(SUM(rides), 0) FROM pack_state WHERE carried = 1")?;
-    let months_pending = count(
-        "SELECT COUNT(*) FROM (
-             SELECT DISTINCT strftime('%Y-%m', date, 'unixepoch') AS month FROM activity_bodies
-         ) m
-         WHERE m.month NOT IN (SELECT month FROM pack_state WHERE carried = 1)",
-    )?;
+    let held_by_all = crate::persistence::seal::pack_run::months_held_by_every_destination(conn)
+        .map_err(database)?;
+    let (rides_backed_up, months_pending) = if let Some(held_by_all) = held_by_all {
+        let mut statement = conn
+            .prepare("SELECT month, rides FROM pack_state")
+            .map_err(database)?;
+        let sealed_rides: Vec<(String, i64)> = statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(database)?
+            .collect::<Result<_, _>>()
+            .map_err(database)?;
+        let rides = sealed_rides
+            .iter()
+            .filter(|(month, _)| held_by_all.contains(month))
+            .map(|(_, rides)| u32::try_from(*rides).unwrap_or(0))
+            .fold(0u32, u32::saturating_add);
+        let mut statement = conn
+            .prepare("SELECT DISTINCT strftime('%Y-%m', date, 'unixepoch') FROM activity_bodies")
+            .map_err(database)?;
+        let months: Vec<String> = statement
+            .query_map([], |row| row.get(0))
+            .map_err(database)?
+            .collect::<Result<_, _>>()
+            .map_err(database)?;
+        let pending = months
+            .iter()
+            .filter(|month| !held_by_all.contains(*month))
+            .count();
+        (rides, u32::try_from(pending).unwrap_or(u32::MAX))
+    } else {
+        (
+            count("SELECT COALESCE(SUM(rides), 0) FROM pack_state WHERE carried = 1")?,
+            count(
+                "SELECT COUNT(*) FROM (
+                     SELECT DISTINCT strftime('%Y-%m', date, 'unixepoch') AS month
+                     FROM activity_bodies
+                 ) m
+                 WHERE m.month NOT IN (SELECT month FROM pack_state WHERE carried = 1)",
+            )?,
+        )
+    };
     Ok(BackupStatus {
         last_backup_at,
         destinations,
@@ -584,7 +638,7 @@ pub(crate) fn jobs_list_data_under(
     live: &crate::persistence::job_registry::LiveJobs,
 ) -> Result<crate::FfiJobsListData, crate::error::VeloqError> {
     use crate::persistence::job_registry::{OwedWork, job_rows};
-    use crate::persistence::job_runs::{HISTORY_SHOWN, job_run_history, job_runs};
+    use crate::persistence::job_runs::job_runs;
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let owed = OwedWork::read(conn, live).map_err(database)?;
     let runs = job_runs(conn).map_err(database)?;
@@ -594,7 +648,6 @@ pub(crate) fn jobs_list_data_under(
     Ok(crate::FfiJobsListData {
         rows: job_rows(live, &owed, &runs),
         daily_limit: live.daily_limit,
-        history: job_run_history(conn, HISTORY_SHOWN).map_err(database)?,
         staged_history: staged_history_read(conn, allowance, left_today),
     })
 }
@@ -631,6 +684,17 @@ pub fn job_detail_data(
         job,
         &crate::persistence::job_registry::LiveJobs::now(conn),
     )
+}
+
+/// One run of a job's history, opened from its page: start, finish, counts,
+/// why it ended, what it left and the errors it left standing. `None` when the
+/// history no longer holds the run.
+pub fn job_run_data(
+    conn: &rusqlite::Connection,
+    id: crate::WholeNumber,
+) -> Result<Option<crate::FfiJobRunDetail>, crate::error::VeloqError> {
+    crate::persistence::job_detail::job_run_detail(conn, id.0)
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
 }
 
 /// The job's page with the jobs' process state as `live` holds it. Counts and

@@ -1,0 +1,129 @@
+import React, { useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Stack as RouterStack } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { Text } from 'react-native-paper';
+import { settings } from 'veloqrs';
+
+import { useTheme } from '@/shared/app';
+import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import {
+  Card,
+  EmptyState,
+  Row,
+  RowGroup,
+  ScreenSafeAreaView,
+  ScreenScrollView,
+  SectionTitle,
+} from '@/shared/ui';
+import { formatClockOrDate, formatDuration } from '@/shared/format/format';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { runEndLine, runLeftLine } from '../lib/runEnd';
+import { BackgroundJobErrors } from './BackgroundJobPage';
+import { jobTitle, runGlyph } from './BackgroundJobsActivityBar';
+
+/** One past run of a job, opened from its page: when, how long, what it did, why it ended. */
+export function JobRunDetail({ job, id }: { job: string; id: string }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  const runId = Number(id);
+  // The run itself never changes, but the errors it left clear as their
+  // activities are retried, and a reopened library holds other runs.
+  const readEngine = useEngineRead(['activities'], [runId]);
+  const detail = useMemo(
+    () => readEngine(() => (Number.isFinite(runId) ? settings.getJobRunData(runId) : undefined)),
+    [runId, readEngine]
+  );
+  const title = jobTitle(t, job);
+
+  if (detail === undefined) {
+    return (
+      <ScreenSafeAreaView testID="job-run-screen">
+        <RouterStack.Screen options={{ title }} />
+        <EmptyState variant="inline" testID="job-run-gone" title={t('backgroundJobs.run.gone')} />
+      </ScreenSafeAreaView>
+    );
+  }
+
+  const { run, durationMs, failures } = detail;
+  const glyph = runGlyph(run.outcome);
+  const left = runLeftLine(t, run.left);
+  const counts: [key: string, label: string, value: number][] = [
+    ['handled', t('backgroundJobs.run.handled'), run.handled],
+    ['added', t('backgroundJobs.run.added'), run.added],
+    ['changed', t('backgroundJobs.run.changed'), run.changed],
+    ['retired', t('backgroundJobs.run.retired'), run.retired],
+    ['failed', t('backgroundJobs.run.failed'), run.failed],
+  ];
+
+  return (
+    <ScreenSafeAreaView testID="job-run-screen">
+      <RouterStack.Screen options={{ title }} />
+      <ScreenScrollView
+        contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
+      >
+        <View style={styles.section}>
+          <SectionTitle level="section">{t('backgroundJobs.run.why')}</SectionTitle>
+          <Card variant="flat" padding="md">
+            <Text style={styles.value} testID="job-run-end">
+              {runEndLine(t, run.endedBecause)}
+            </Text>
+            {left !== null ? (
+              <Text style={[styles.detail, secondary]} testID="job-run-left">
+                {left}
+              </Text>
+            ) : null}
+          </Card>
+        </View>
+        <View style={styles.section}>
+          <SectionTitle level="section">{t('backgroundJobs.run.when')}</SectionTitle>
+          <RowGroup inset="edge">
+            {run.startedAt !== undefined ? (
+              <Row testID="job-run-started" value={formatClockOrDate(run.startedAt)}>
+                <Text style={styles.value}>{t('backgroundJobs.run.started')}</Text>
+              </Row>
+            ) : null}
+            <Row
+              testID="job-run-finished"
+              icon={glyph.icon}
+              iconTone={glyph.iconTone}
+              value={formatClockOrDate(run.finishedAt)}
+            >
+              <Text style={styles.value}>{t('backgroundJobs.run.finished')}</Text>
+            </Row>
+            {durationMs !== undefined ? (
+              <Row
+                testID="job-run-duration"
+                value={
+                  durationMs < 1000
+                    ? t('backgroundJobs.page.runUnderSecond')
+                    : formatDuration(durationMs / 1000)
+                }
+              >
+                <Text style={styles.value}>{t('backgroundJobs.run.duration')}</Text>
+              </Row>
+            ) : null}
+          </RowGroup>
+        </View>
+        <View style={styles.section}>
+          <SectionTitle level="section">{t('backgroundJobs.run.counts')}</SectionTitle>
+          <RowGroup inset="edge">
+            {counts.map(([key, label, value]) => (
+              <Row key={key} testID={`job-run-${key}`} value={String(value)}>
+                <Text style={styles.value}>{label}</Text>
+              </Row>
+            ))}
+          </RowGroup>
+        </View>
+        {failures.length > 0 ? <BackgroundJobErrors job={job} failures={failures} /> : null}
+      </ScreenScrollView>
+    </ScreenSafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginHorizontal: layout.screenPadding, marginTop: spacing.md },
+  value: { ...typography.body },
+  detail: { ...typography.caption },
+});

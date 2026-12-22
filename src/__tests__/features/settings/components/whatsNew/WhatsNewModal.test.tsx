@@ -18,6 +18,11 @@ jest.mock('@/features/settings/hooks/useGarminOffer', () =>
   )
 );
 
+let mockKeyUnsaved: boolean | null = false;
+jest.mock('@/features/settings/hooks/useBackupKeyUnsaved', () => ({
+  useBackupKeyUnsaved: () => mockKeyUnsaved,
+}));
+
 jest.mock('@/shared/storage', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/storage', [
     () => ({
@@ -137,6 +142,7 @@ jest.mock('@/features/settings/components/whatsNew/slides', () =>
           getAllSlides: () => slides,
           getTutorialSlidesFor: () => slides,
           getSlidesSince: () => [],
+          slideHolds: () => true,
         };
       },
     ]
@@ -310,6 +316,37 @@ describe('WhatsNewModal', () => {
         expect(row).not.toBeNull();
         expect(flexOf(screen.getByTestId('swipeable-tabs'))).toBe(0);
         expect(flexOf(row!)).toBe(0);
+      });
+    });
+
+    describe('the recovery key slide in the update tour', () => {
+      beforeEach(() => {
+        useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
+        useWhatsNewStore.setState({ isLoaded: true, lastSeenVersion: '0.4.0', tourState: null });
+      });
+
+      /**
+       * Scenario: an athlete on 0.4.0 updates to 0.5.0 with automatic backup on. The update tour
+       * opens on the 0.5.0 slides, and the recovery key slide is among them only while the key is
+       * unsaved.
+       *
+       * Expected behaviour: with the key unsaved the tour leads with the recovery key slide; once it
+       * is saved the slide is left out, and the other 0.5.0 slides still show.
+       */
+
+      it('leads the update tour with the recovery key slide while the key is unsaved', () => {
+        mockKeyUnsaved = true;
+        useWhatsNewStore.getState().startTour('whatsNew');
+        render(tourTree());
+        expect(screen.getAllByText('whatsNew.v050.backupKeyTitle').length).toBeGreaterThan(0);
+      });
+
+      it('leaves the recovery key slide out of the update tour once the key is saved', () => {
+        mockKeyUnsaved = false;
+        useWhatsNewStore.getState().startTour('whatsNew');
+        render(tourTree());
+        expect(screen.queryByText('whatsNew.v050.backupKeyTitle')).toBeNull();
+        expect(screen.getAllByText('whatsNew.v050.garminSignInTitle').length).toBeGreaterThan(0);
       });
     });
   });

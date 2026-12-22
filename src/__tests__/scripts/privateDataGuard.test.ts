@@ -57,10 +57,27 @@ function run(cmd: string, args: string[], root: string, input = ''): number {
 const guard = (root: string, args: string[] = [], input = '') =>
   run('bash', [GUARD, ...args], root, input);
 
+// Credential files by name. A real one is copied from its example, so the
+// example env file stays committable and is not in this list.
+const CREDENTIALS = [
+  'demo-firebase-adminsdk-7k2.json',
+  'nested/AuthKey_EXAMPLE.p8',
+  'signing/release.keystore',
+  'signing/upload.jks',
+  'certs/cert.p12',
+  'profiles/app.mobileprovision',
+  '.env',
+  '.env.production',
+  'app/.env.local',
+  'client_secret_example.json',
+  'android/app/google-services.json',
+];
+
 // Git quotes a path holding a non-ASCII byte unless told not to, and the quote
 // hid the extension and the directory from every rule. The real corpus names
 // its files after the activity, `Savièse Hiking.gpx` among them.
 const PRIVATE = [
+  ...CREDENTIALS,
   'modules/veloqrs/rust/veloqrs/tests/fixtures/private/notes.sql',
   'routes.db',
   'data/ride.gpx',
@@ -151,6 +168,59 @@ describe('the stdin mode', () => {
     expect(guard(root, ['--stdin'], 'src/a.ts\nsrc/b.ts\n')).toBe(0);
     expect(guard(root, ['--stdin'], 'src/a.ts\ndata/ride.gpx\n')).toBe(1);
     expect(guard(root, ['--stdin'], '')).toBe(0);
+  });
+
+  it.each(CREDENTIALS)('refuses the credential file %s', (path) => {
+    expect(guard(repo(), ['--stdin'], `${path}\n`)).toBe(1);
+  });
+
+  it.each(['.env.example', 'config/settings.json', 'src/app.json'])(
+    'passes %s, an example env file or an ordinary JSON file',
+    (path) => {
+      expect(guard(repo(), ['--stdin'], `${path}\n`)).toBe(0);
+    }
+  );
+});
+
+// The header is assembled rather than written out, so this file carries none
+// when the guard runs over the tracked tree.
+const PEM_HEADERS = ['RSA', 'OPENSSH', 'EC', ''].map((kind) =>
+  ['-----BEGIN', kind, 'PRIVATE KEY-----'].filter(Boolean).join(' ')
+);
+
+describe('a private key header in the content', () => {
+  it.each(PEM_HEADERS)('refuses a staged file holding %s, whatever it is named', (header) => {
+    const root = repo();
+    write(root, 'src/config.txt', `${header}\nMIIEvQIBADANBg\n`);
+    runGit(['add', '-A'], root);
+    expect(guard(root)).toBe(1);
+  });
+
+  it('refuses a tracked file holding the header in the whole-tree mode', () => {
+    const root = repo(['src/app.ts', 'notes/keys.txt']);
+    write(root, 'notes/keys.txt', `${PEM_HEADERS[0]}\nMIIEvQIBADANBg\n`);
+    runGit(['add', '-A'], root);
+    runGit(['commit', '-q', '--no-verify', '-m', 'keys'], root);
+    expect(guard(root, ['--all'])).toBe(1);
+  });
+
+  it('refuses a range whose commit adds the header and a later commit deletes the file', () => {
+    const root = repo();
+    const base = runGit(['rev-parse', 'HEAD'], root).trim();
+    write(root, 'notes/keys.txt', `${PEM_HEADERS[0]}\nMIIEvQIBADANBg\n`);
+    runGit(['add', '-A'], root);
+    runGit(['commit', '-q', '--no-verify', '-m', 'add'], root);
+    runGit(['rm', '-q', 'notes/keys.txt'], root);
+    runGit(['commit', '-q', '--no-verify', '-m', 'remove'], root);
+    expect(guard(root, ['--all'])).toBe(0);
+    expect(guard(root, ['--range', `${base}..HEAD`])).toBe(1);
+  });
+
+  it('passes a staged source file that names the header in prose without the key', () => {
+    const root = repo();
+    write(root, 'src/docs.ts', '// The guard refuses a PEM private key header.\n');
+    runGit(['add', '-A'], root);
+    expect(guard(root)).toBe(0);
   });
 });
 

@@ -16,12 +16,16 @@ import { sessionReturnRoute } from './sessionReturnRoute';
 
 const heldInMemory = new Map<string, RecordingBackup>();
 
-/** Stop and hold a ride for the athlete who recorded it. */
-export async function holdRecordingOnSignOut(athleteId: string | null): Promise<void> {
+/**
+ * Stop and hold the live ride of the library that owns it, when a session that
+ * named that library ends. The owner is the library's own id, which a sign-out
+ * leaves in place, so a ride is held whichever account was in.
+ */
+export async function holdRecordingOnSignOut(ownerId: string | null): Promise<void> {
   // A strength workout stays in the engine, but its lock screen must not show signed out.
   endStrengthSurfaces();
   const store = useRecordingStore.getState();
-  if (!athleteId || store.athleteId !== athleteId || store.status === 'idle') return;
+  if (!ownerId || store.athleteId !== ownerId || store.status === 'idle') return;
   if (store.mode === 'manual' || store.savedToLibrary) {
     store.reset();
     return;
@@ -35,14 +39,14 @@ export async function holdRecordingOnSignOut(athleteId: string | null): Promise<
   }
 }
 
-/** Reopen a held ride only for its athlete, after authentication. */
-export async function resumeHeldRecordingForAthlete(athleteId: string): Promise<RoutePath | null> {
+/** Reopen a held ride for its library's owner, once a session is signed in to that library. */
+export async function resumeHeldRecordingForAthlete(ownerId: string): Promise<RoutePath | null> {
   const state = useRecordingStore.getState();
   if (state.status !== 'idle' && state.savedToLibrary) {
     // The library holds it, so there is nothing to reopen for anyone.
     state.reset();
   } else if (state.status !== 'idle') {
-    if (state.athleteId === athleteId) {
+    if (state.athleteId === ownerId) {
       return state.status === 'stopped' ? sessionReturnRoute(state) : null;
     }
     const backup = buildRecordingBackup(state);
@@ -55,29 +59,29 @@ export async function resumeHeldRecordingForAthlete(athleteId: string): Promise<
     if (current.athleteId !== state.athleteId || current.streams !== state.streams) return null;
     useRecordingStore.getState().reset();
   }
-  const inMemory = heldInMemory.get(athleteId);
+  const inMemory = heldInMemory.get(ownerId);
   if (inMemory) {
-    heldInMemory.delete(athleteId);
+    heldInMemory.delete(ownerId);
     // Its save can finish after the hold took it, and the library then has it.
     if (!libraryHoldsRide(inMemory)) return restoreRecordingBackup(inMemory);
   }
-  const backup = await loadRecordingBackup();
-  if (!backup || backup.status !== 'stopped' || backup.athleteId !== athleteId) return null;
+  const backup = await loadRecordingBackup(ownerId);
+  if (!backup || backup.status !== 'stopped' || backup.athleteId !== ownerId) return null;
   return resumeRecordingBackup();
 }
 
 /**
- * When the ride held for an athlete started, or null when none is: one the
+ * When the ride held for a library's owner started, or null when none is: one the
  * store still holds stopped, one kept in memory after its write failed, or
  * their stopped backup. A ride the library holds is saved, not held.
  */
-export async function heldRideStart(athleteId: string): Promise<number | null> {
+export async function heldRideStart(ownerId: string): Promise<number | null> {
   const state = useRecordingStore.getState();
   const inStore =
-    state.status === 'stopped' && state.athleteId === athleteId && !state.savedToLibrary
+    state.status === 'stopped' && state.athleteId === ownerId && !state.savedToLibrary
       ? buildRecordingBackup(state)
       : null;
-  const held = inStore ?? heldInMemory.get(athleteId) ?? (await loadRecordingBackup(athleteId));
-  if (!held || held.status !== 'stopped' || held.athleteId !== athleteId) return null;
+  const held = inStore ?? heldInMemory.get(ownerId) ?? (await loadRecordingBackup(ownerId));
+  if (!held || held.status !== 'stopped' || held.athleteId !== ownerId) return null;
   return libraryHoldsRide(held) ? null : held.startTime;
 }

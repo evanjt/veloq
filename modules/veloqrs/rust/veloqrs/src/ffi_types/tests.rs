@@ -99,6 +99,10 @@ fn whole_numbers_and_job_tokens_cross_as_the_app_reads_them() {
         changed: 1,
         retired: 0,
         failed: 1,
+        ended_because: Some(crate::persistence::job_runs::FfiRunEnd::Error {
+            reason: crate::persistence::job_failures::FfiJobFailureReason::Offline,
+        }),
+        left: Some(7),
     };
     assert_eq!(lowered_and_lifted(run.clone()), run);
 
@@ -358,6 +362,48 @@ fn a_catalogue_section_reaches_ffi_as_the_one_section_record() {
     assert_eq!(decoded.len(), 2);
     assert!((decoded[0].latitude - 40.0).abs() < 1e-5);
     assert!((decoded[1].longitude + 73.9).abs() < 1e-5);
+}
+
+/// The detail screen's record carries the vertical the engine chose for the
+/// list row, so the header never re-derives it from the two sides.
+#[test]
+fn a_section_record_carries_the_shown_elevation_of_its_climb() {
+    let ffi = FfiSection::from(section_fixture(crate::sections::SectionType::Auto));
+    assert_eq!(ffi.elevation_m, Some(120.5));
+    assert!(!ffi.elevation_is_loss);
+}
+
+#[test]
+fn a_section_record_shows_the_loss_of_a_descent() {
+    let descent = crate::sections::Section {
+        klass: Some("descent".to_string()),
+        elevation_gain_m: Some(3.0),
+        elevation_loss_m: Some(640.0),
+        ..section_fixture(crate::sections::SectionType::Auto)
+    };
+    let ffi = FfiSection::from(descent);
+    assert_eq!(ffi.elevation_m, Some(640.0));
+    assert!(ffi.elevation_is_loss);
+}
+
+#[test]
+fn a_section_record_shows_no_elevation_under_the_floor() {
+    let flat = crate::sections::Section {
+        klass: Some("flat".to_string()),
+        elevation_gain_m: Some(4.0),
+        elevation_loss_m: Some(6.0),
+        ..section_fixture(crate::sections::SectionType::Auto)
+    };
+    let ffi = FfiSection::from(flat);
+    assert_eq!(ffi.elevation_m, None);
+    assert!(!ffi.elevation_is_loss);
+}
+
+#[test]
+fn a_catalogue_section_record_carries_the_shown_elevation() {
+    let ffi = FfiSection::from(&frequent_section_fixture());
+    assert_eq!(ffi.elevation_m, Some(30.0));
+    assert!(!ffi.elevation_is_loss);
 }
 
 #[test]

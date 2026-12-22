@@ -1,9 +1,7 @@
 import { FfiSourceKind, type FfiLibrarySourceEntry, settings } from 'veloqrs';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { isEngineReady } from '@/shared/native/engine';
-
-/** The engine setting holding the library's own id, minted at its first open. */
-const LIBRARY_ID_SETTING = '__library_id';
+import { readLibraryId } from '@/shared/native/libraryId';
 
 interface OwnerInputs {
   authMethod: string | null;
@@ -25,9 +23,8 @@ function recordingOwnerFor({ authMethod, athleteId }: OwnerInputs): string | nul
  * library is not open.
  */
 export function ownLibraryId(): string | null {
-  if (!isEngineReady()) return null;
   try {
-    return settings.getSetting(LIBRARY_ID_SETTING) || null;
+    return readLibraryId();
   } catch {
     // empty-on-error: an unreadable library names nobody, and nothing records into it.
     return null;

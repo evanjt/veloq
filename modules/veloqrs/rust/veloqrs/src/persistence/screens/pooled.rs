@@ -1306,6 +1306,11 @@ pub(crate) fn activity_detail_data_with_key(
             })
             .unwrap_or_default(),
         strength_record: crate::notifications::strength_record_sentence_pooled(conn, activity_id),
+        lift_pairing: crate::persistence::lift_pairing::lift_pairing_of(conn, activity_id)
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [lifts] the pairing of {activity_id} was not read: {e}");
+                None
+            }),
         fitness_impact: activities::metrics_of(conn, activity_id).and_then(|metrics| {
             // The date is local wall-clock in epoch seconds.
             let days = chrono::DateTime::from_timestamp(metrics.date, 0)

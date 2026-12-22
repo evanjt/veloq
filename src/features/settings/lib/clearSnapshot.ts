@@ -16,10 +16,7 @@ import { withAwakeDeadline } from '@/shared/async/awakeDeadline';
 import { openLibrary } from '@/shared/storage/routeDbLocation';
 
 import { inBackupSlot } from './backup/backupSlot';
-import { clearDatabaseSidecars } from './backup/databaseSidecars';
-
-/** The rollback copy's suffix, written beside the database it guards. */
-const SNAPSHOT_SUFFIX = '.clear-bak';
+import { CLEAR_SNAPSHOT_SUFFIX, clearDatabaseSidecars } from './backup/databaseSidecars';
 
 /**
  * Delete the rollback copy beside `dbPath`, and its pair. A clear killed part
@@ -27,7 +24,7 @@ const SNAPSHOT_SUFFIX = '.clear-bak';
  * copy of the library, so the wipe takes it once its own clear has committed.
  */
 export async function deleteClearSnapshot(dbPath: string): Promise<void> {
-  const snapshotPath = `${dbPath}${SNAPSHOT_SUFFIX}`;
+  const snapshotPath = `${dbPath}${CLEAR_SNAPSHOT_SUFFIX}`;
   await FileSystem.deleteAsync(`file://${snapshotPath}`, { idempotent: true });
   await clearDatabaseSidecars(snapshotPath);
 }
@@ -73,7 +70,7 @@ export async function withDatabaseSnapshot<T>(
   dbPath: string,
   work: () => Promise<T>
 ): Promise<T> {
-  const snapshotPath = `${dbPath}${SNAPSHOT_SUFFIX}`;
+  const snapshotPath = `${dbPath}${CLEAR_SNAPSHOT_SUFFIX}`;
   await writeClearSnapshot(engine, snapshotPath);
 
   let result: T;

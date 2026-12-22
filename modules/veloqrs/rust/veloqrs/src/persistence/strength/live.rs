@@ -6,7 +6,9 @@ use rusqlite::{Connection, Result as SqlResult};
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::climb_bests::in_connection_write_txn;
-use crate::persistence::exercise_usage::last_time;
+use std::collections::HashMap;
+
+use crate::persistence::exercise_usage::{LastTime, last_time};
 use crate::persistence::settings::{setting_from, settings_keys};
 use crate::persistence::strength_sessions::{
     HEART_RATE_RANGE, SessionExercise, SessionKind, StrengthSession, read_session,
@@ -16,14 +18,15 @@ pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, StartFrom
 pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
 use crate::strength::plan_line::{PlanLineReading, read_line};
 
-/// The last removal from the live session, held in memory only, so a restart
-/// drops it.
+/// The last removal and the last watch press, in memory only, so a restart drops them.
 #[derive(Debug, Default)]
 pub(crate) struct LiveUndo {
-    /// The edits made to the live session by this engine.
-    edits: u64,
+    /// The edits made to the live session by this engine, watch presses included.
+    pub(crate) edits: u64,
     /// The removal and the edit count it left, which it can be undone at.
     last: Option<(u64, Removal)>,
+    /// The session before the last watch press that changed it, undoable at that edit count.
+    pub(crate) watch: Option<(u64, StrengthSession)>,
 }
 
 impl From<rusqlite::Error> for LiveError {
@@ -70,6 +73,53 @@ pub(crate) fn read_live(conn: &Connection) -> SqlResult<Option<StrengthSession>>
         Some(id) => read_session(conn, &id),
         None => Ok(None),
     }
+}
+
+/// Keep one heart rate reading taken at `now` on a live session, by the rule
+/// of [`PersistentEngine::record_live_heart_rate`]. Whatever the reading comes
+/// from, a strap or a watch, it is kept the same way.
+pub(crate) fn keep_heart_rate(
+    conn: &Connection,
+    session: &StrengthSession,
+    bpm: u32,
+    now: i64,
+) -> SqlResult<bool> {
+    if !HEART_RATE_RANGE.contains(&bpm)
+        || session.started_at.is_none()
+        || session.ended_at.is_some()
+    {
+        return Ok(false);
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO strength_session_heart_rate (session_id, at, bpm)
+         VALUES (?1, ?2, ?3)",
+        rusqlite::params![session.id, now, bpm],
+    )?;
+    Ok(true)
+}
+
+/// The latest session that did each exercise of `session`, by exercise index,
+/// asked once per distinct exercise. `now` is the workout's start, else its
+/// creation, so a read repeated later gives the same days.
+pub(crate) fn last_times(
+    conn: &Connection,
+    session: &StrengthSession,
+) -> SqlResult<Vec<Option<LastTime>>> {
+    let now = session.started_at.unwrap_or(session.created_at);
+    let mut seen: HashMap<(u16, Option<u16>), Option<LastTime>> = HashMap::new();
+    session
+        .exercises
+        .iter()
+        .map(|exercise| {
+            let key = (exercise.exercise_category, exercise.exercise_name);
+            if let Some(found) = seen.get(&key) {
+                return Ok(found.clone());
+            }
+            let found = last_time(conn, key.0, key.1, now)?;
+            seen.insert(key, found.clone());
+            Ok(found)
+        })
+        .collect()
 }
 
 impl PersistentEngine {
@@ -307,6 +357,7 @@ impl PersistentEngine {
                 session.settle_position();
             }
             self.save_strength_session(&session)?;
+            crate::persistence::strength::watch_link::note_phone_change(&self.db, &session)?;
             Ok(Ok(LiveOutcome {
                 session,
                 prefilled_days_ago,
@@ -320,7 +371,7 @@ impl PersistentEngine {
         Ok(outcome)
     }
 
-    fn live_undo(&self) -> std::sync::MutexGuard<'_, LiveUndo> {
+    pub(crate) fn live_undo(&self) -> std::sync::MutexGuard<'_, LiveUndo> {
         // Both fields are replaced whole, so a poisoned lock holds no half state.
         self.live_undo
             .lock()
@@ -337,22 +388,9 @@ impl PersistentEngine {
     /// a second reading in the same second replaces the first. Nothing is
     /// filled in for a pause. Returns whether the reading was kept.
     pub fn record_live_heart_rate(&self, bpm: u32, now: i64) -> SqlResult<bool> {
-        if !HEART_RATE_RANGE.contains(&bpm) {
-            return Ok(false);
-        }
-        in_connection_write_txn(&self.db, |_| {
-            let Some(session) = self.live_strength_session()? else {
-                return Ok(false);
-            };
-            if session.started_at.is_none() || session.ended_at.is_some() {
-                return Ok(false);
-            }
-            self.db.execute(
-                "INSERT OR REPLACE INTO strength_session_heart_rate (session_id, at, bpm)
-                 VALUES (?1, ?2, ?3)",
-                rusqlite::params![session.id, now, bpm],
-            )?;
-            Ok(true)
+        in_connection_write_txn(&self.db, |_| match self.live_strength_session()? {
+            Some(session) => keep_heart_rate(&self.db, &session, bpm, now),
+            None => Ok(false),
         })
     }
 
@@ -370,6 +408,7 @@ impl PersistentEngine {
                 self.db
                     .execute("DELETE FROM strength_sessions WHERE id = ?1", [&session.id])?;
             }
+            crate::persistence::strength::watch_link::forget_other_links(&self.db, None)?;
             self.forget_live_removal();
             Ok(())
         })
@@ -1018,7 +1057,7 @@ mod tests {
             .unwrap();
         let outcome = add(&engine, BENCH, NOW);
 
-        assert_eq!(outcome.prefilled_days_ago, Some(1));
+        assert_eq!(outcome.prefilled_days_ago, Some(2));
         assert_eq!(outcome.session.exercises[0].sets.len(), 1);
         assert_eq!(outcome.session.exercises[0].sets[0].reps, Some(6));
     }

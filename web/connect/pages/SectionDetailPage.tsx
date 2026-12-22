@@ -1462,7 +1462,13 @@ function MergeCandidates({
                 {
                   label: t('connectPage.sections.undo'),
                   run: () => {
-                    void undo().catch(() => undefined);
+                    void undo().catch((error: unknown) =>
+                      toast(
+                        error instanceof Error
+                          ? refusalText(error, t)
+                          : t('connectPage.routes.editFailed')
+                      )
+                    );
                   },
                 }
               );

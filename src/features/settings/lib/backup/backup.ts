@@ -16,8 +16,9 @@ import {
   RecoveryKeyNotSavedError,
   SEAL_WITHHELD,
 } from '@/features/settings/lib/backup/backupSeal';
+import { toHex } from '@/shared/format/hex';
 import { openSealedRecord, platformKey } from '@/features/settings/lib/platformKey';
-import { backupKey } from '@/features/settings/lib/backup/backupKey';
+import { backupKey, type AdoptOutcome } from '@/features/settings/lib/backup/backupKey';
 import type { UnreadableOriginal } from '@/features/settings/lib/unreadableOriginals';
 import { libraryExportFileName } from '@/features/settings/lib/autobackup/backends/backupName';
 import { initialiseSportPreference } from '@/features/fitness';
@@ -229,6 +230,11 @@ export async function resumePendingRecordExport(
 
 let restoreCopySequence = 0;
 
+/** Whether the record restored is the newest at the destination it came from. */
+export interface RestoreAge {
+  newest?: boolean;
+}
+
 interface RecordRestoreOutcome extends RestoreReport {
   placed: number;
   unplaced: number;
@@ -352,6 +358,24 @@ export async function checkLegacyBackup(json: string): Promise<RestoreCheck> {
 }
 
 /**
+ * Once a restore has landed, keep the recovery key the athlete typed to open it, so this phone
+ * does not ask them to save a second one. A failure here is not the restore's.
+ */
+async function keepTypedRecoveryKey(
+  engine: RecordEngine,
+  path: string,
+  newest: boolean
+): Promise<AdoptOutcome | undefined> {
+  try {
+    const keyId = await engine.sealedKeyId(path);
+    return keyId ? await backupKey.adoptTypedRecoveryKey(toHex(keyId), newest) : undefined;
+  } catch (error) {
+    log.warn('could not keep the typed recovery key:', error);
+    return undefined;
+  }
+}
+
+/**
  * Reload what a restored record changed: the activities it names, preferences, the detection
  * switch a restored route setting carries, and every store.
  */
@@ -377,7 +401,11 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
     withPlatformKey: (key) => engine.importArchiveWithPlatformKey(path, key),
     withSecret: (secret) => engine.importArchive(path, secret),
   });
-  if (imported.record) await settleRestoredRecord(imported.record);
+  if (imported.record) {
+    await settleRestoredRecord(imported.record);
+    // A picked file names no destination, so nothing shows its record is the newest.
+    await keepTypedRecoveryKey(engine, path, false);
+  }
   return imported;
 }
 
@@ -385,7 +413,10 @@ export async function importPickedArchive(fileUri: string): Promise<FfiArchiveIm
  * Import a picked backup through the engine's archive import: a record restores through the
  * versioned restore path, and an exported library brings its rides back with it.
  */
-export async function restoreRecordBackup(fileUri: string): Promise<RecordRestoreOutcome> {
+export async function restoreRecordBackup(
+  fileUri: string,
+  { newest = false }: RestoreAge = {}
+): Promise<RecordRestoreOutcome> {
   const engine = openEngineForImport();
   const info = await FileSystem.getInfoAsync(fileUri);
   if (!info.exists || info.size === 0) throw new RestoreRefusedError('missing');
@@ -403,7 +434,7 @@ export async function restoreRecordBackup(fileUri: string): Promise<RecordRestor
     if (!imported.record) throw new RestoreRefusedError('failed');
     const result = imported.record;
     await settleRestoredRecord(result);
-    return result;
+    return { ...result, recoveryKey: await keepTypedRecoveryKey(engine, path, newest) };
   } finally {
     await FileSystem.deleteAsync(copyUri, { idempotent: true }).catch(() => {});
   }

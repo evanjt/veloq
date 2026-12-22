@@ -70,13 +70,16 @@ jest.mock('@/features/health/lib/appleHealthNative', () => {
   return {
     mockNativeState,
     get nativeAppleHealth() {
-      return mockNativeState.present ? { readPage: (...a: unknown[]) => mockRead(...a) } : null;
+      return mockNativeState.present
+        ? { readPage: (...a: unknown[]) => mockRead(...a), readWorkouts: async () => [] }
+        : null;
     },
     get appleHealthEngine() {
       return mockNativeState.present
         ? {
             storeHealthSession: (...a: unknown[]) => mockStoreSession(...a),
             removeHealthSession: jest.fn(),
+            recentHealthSessions: async () => [],
           }
         : {};
     },
@@ -104,6 +107,7 @@ const platform = {
     anchor: 'a1',
     more: false,
   })),
+  readWorkouts: jest.fn(async () => [] as string[]),
 };
 const wellnessPlatform = {
   wellnessGranted: jest.fn(async () => true),
@@ -115,7 +119,11 @@ const wellnessPlatform = {
   })),
 };
 const wellnessEngine = { upsertHealthPlatformWellness: jest.fn() };
-const engine = { storeHealthSession: jest.fn(), removeHealthSession: jest.fn() };
+const engine = {
+  storeHealthSession: jest.fn(),
+  removeHealthSession: jest.fn(),
+  recentHealthSessions: jest.fn(async () => [] as string[]),
+};
 
 beforeEach(() => {
   jest.clearAllMocks();

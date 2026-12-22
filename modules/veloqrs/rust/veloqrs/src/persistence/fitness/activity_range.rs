@@ -11,9 +11,6 @@ use super::ride_metrics::{Judged, Samples, compute, time_axis};
 use crate::GpsPoint;
 use crate::net::types::StreamDto;
 
-/// The slowest speed, in metres per second, that counts as moving.
-const MOVING_SPEED: f64 = 0.5;
-
 /// The longest gap between two samples that counts as time passing in a part.
 /// A longer one is a stop of the recorder.
 const MAX_GAP_SECONDS: f64 = 10.0;
@@ -133,6 +130,18 @@ pub(crate) fn activity_range(
     let covered_by = |series: &[Option<f64>]| series.iter().any(Option::is_some);
     let elapsed = time[time.len() - 1] - time[0];
 
+    let sport: Option<String> = conn
+        .query_row(
+            "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let moving_speed = veloq_import::fit::moving_speed_floor(
+        sport.as_deref().map(|sport| crate::sport::to_fit(sport).0),
+    );
     let moving = covered_by(&speed).then(|| {
         time.windows(2)
             .enumerate()
@@ -140,7 +149,7 @@ pub(crate) fn activity_range(
                 let gap = pair[1] - pair[0];
                 gap > 0.0
                     && gap <= MAX_GAP_SECONDS
-                    && reading(&speed, *i).is_some_and(|v| v >= MOVING_SPEED)
+                    && reading(&speed, *i).is_some_and(|v| v >= moving_speed)
             })
             .map(|(_, pair)| pair[1] - pair[0])
             .sum::<f64>()
@@ -175,15 +184,8 @@ pub(crate) fn activity_range(
         .filter(|(_, seconds)| *seconds > 0.0)
         .map(|(metres, seconds)| metres / seconds);
     let pace = average_speed.and_then(|speed| {
-        let sport: String = conn
-            .query_row(
-                "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
-                params![id],
-                |row| row.get(0),
-            )
-            .optional()
-            .ok()??;
-        crate::units::sport_pace_text(speed, &sport)
+        let sport = sport.as_deref()?;
+        crate::units::sport_pace_text(speed, sport)
             .map(|(metric, imperial)| FfiRangePace { metric, imperial })
     });
     let normalised_power = covered_by(&watts)

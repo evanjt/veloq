@@ -16,13 +16,12 @@ import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';
 import { SectionNameEditor } from './SectionNameEditor';
 import { type MaterialIconName } from '@/shared/activity/activityUtils';
-import { sectionElevation } from '@/features/routes/lib/sectionElevation';
 import {
   detailDateLine,
   detailPeekStats,
   sectionStatusWords,
 } from '@/features/routes/lib/detailPeek';
-import { sectionGradeStats } from '@/features/routes/lib/heroStats';
+import { engineElevation, sectionGradeStats } from '@/features/routes/lib/heroStats';
 import type { SectionActionChips } from '@/features/routes/lib/sectionActionChips';
 import type { NameSaveOutcome } from '@/features/routes/lib/sectionRenameFailure';
 import { iconSize, slopToMinTapTarget, themePalette, typography } from '@/theme';
@@ -93,7 +92,7 @@ export function SectionHeader({
   const peek = {
     kind: 'section' as const,
     distanceMeters: section.distanceMeters,
-    elevation: sectionElevation(section),
+    elevation: engineElevation(section),
     scope: {
       count: activityCount,
       sport: scopeSport,

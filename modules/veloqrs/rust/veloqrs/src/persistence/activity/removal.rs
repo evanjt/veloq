@@ -1002,6 +1002,7 @@ impl PersistentEngine {
             super::super::record_restore::RIDES_ASKED_KEY,
             super::super::settings_keys::EXPORT_HOME_LAT,
             super::super::settings_keys::EXPORT_HOME_LNG,
+            super::super::settings_keys::EXPORT_ZONE_SEED,
             super::super::settings_keys::EXPORT_PRIVACY_RADIUS_M,
             super::super::settings_keys::GARMIN_CONNECTOR_ENABLED,
             super::super::settings_keys::FILE_THRESHOLDS,

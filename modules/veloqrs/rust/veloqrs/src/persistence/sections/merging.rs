@@ -6,6 +6,15 @@ use super::super::PersistentEngine;
 use super::haversine_distance;
 use super::is_section_handle;
 
+/// What a merge writes besides the two ids.
+struct MergeInputs<'a> {
+    adoptions: &'a [(&'a str, super::named::CorridorAdoption)],
+    portions: &'a [tracematch::SectionPortion],
+    line: &'a [tracematch::GpsPoint],
+    decisions: &'a super::mutations::UserDecisions,
+    kept_before: &'a serde_json::Value,
+}
+
 impl PersistentEngine {
     /// Find merge candidates for a section.
     /// Returns sections with >30% polyline overlap or close centers with similar distances.
@@ -91,6 +100,31 @@ impl PersistentEngine {
         // ride: they survive the rebuild from whichever section carried them.
         let mut decisions = self.capture_user_decisions(primary_id);
         let donor_decisions = self.capture_user_decisions(secondary_id);
+        // What the kept section holds before the merge, for the undo.
+        let kept_before = {
+            let (name, is_user_defined): (Option<String>, bool) = self.db.query_row(
+                "SELECT name, is_user_defined FROM sections WHERE id = ?",
+                rusqlite::params![primary_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let taken_forced: Vec<&String> = donor_decisions
+                .forced
+                .iter()
+                .filter(|id| !decisions.forced.contains(id))
+                .collect();
+            let taken_excluded: Vec<&String> = donor_decisions
+                .full
+                .iter()
+                .filter(|id| !decisions.full.contains(id))
+                .collect();
+            serde_json::json!({
+                "name": name,
+                "is_user_defined": is_user_defined,
+                "pin": self.pinned_section_version(primary_id),
+                "forced_activity_ids": taken_forced,
+                "excluded_activity_ids": taken_excluded,
+            })
+        };
         decisions.full.extend(donor_decisions.full);
         decisions.partial.extend(donor_decisions.partial);
         decisions.forced.extend(donor_decisions.forced);
@@ -104,13 +138,82 @@ impl PersistentEngine {
             .filter_map(|id| self.resolved_corridor_adoption(id).map(|a| (id, a)))
             .collect();
 
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        for (id, adoption) in &adoptions {
+        crate::persistence::begin_write_txn(&self.db)?;
+        let written = self.merge_rows(
+            primary_id,
+            secondary_id,
+            &MergeInputs {
+                adoptions: &adoptions,
+                portions: &portions,
+                line: &line,
+                decisions: &decisions,
+                kept_before: &kept_before,
+            },
+        );
+        let (departed, freed, merged_outings) = match written {
+            Ok(done) => {
+                crate::persistence::commit_write_txn(&self.db)?;
+                done
+            }
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(error);
+            }
+        };
+
+        self.finish_retirement(secondary_id, &freed);
+
+        // Recompute bounds from existing polyline
+        self.recompute_section_bounds(primary_id);
+
+        // Reload sections into memory
+        self.section_cache.clear();
+        self.invalidate_perf_cache();
+        self.load_sections()?;
+
+        // Identity ownership of both grounds now belongs to the durable primary
+        // row: relinquish them from the registry so the next detect neither
+        // carries nor debounce-dissolves a ground the DB row now owns.
+        self.section_identity_relinquish(primary_id);
+
+        // The donor's chips go with it, the kept section's are earned again
+        // over the rides of both, and a section the donor hid shows its own.
+        self.refresh_section_badges(&[primary_id]);
+
+        log::info!(
+            "veloqrs: [merge] Merged section {} into {} ({} activities)",
+            secondary_id,
+            primary_id,
+            merged_outings
+        );
+
+        Ok((primary_id.to_string(), departed))
+    }
+
+    /// The merge's writes, inside the transaction the caller holds: the
+    /// donor is retired to the ledger, the kept section is rebuilt over the
+    /// rides of both. Returns the forced rides that left, the sections the
+    /// donor had hidden and the kept section's outing count.
+    fn merge_rows(
+        &mut self,
+        primary_id: &str,
+        secondary_id: &str,
+        inputs: &MergeInputs,
+    ) -> SqlResult<(Vec<String>, Vec<String>, u32)> {
+        let MergeInputs {
+            adoptions,
+            portions,
+            line,
+            decisions,
+            kept_before,
+        } = *inputs;
+        for (id, adoption) in adoptions {
             self.write_corridor_adoption(id, adoption)?;
         }
 
         // Inherit name from secondary if primary has no user-set name
-        let primary_name: Option<String> = tx
+        let primary_name: Option<String> = self
+            .db
             .query_row(
                 "SELECT name FROM sections WHERE id = ?",
                 rusqlite::params![primary_id],
@@ -119,14 +222,14 @@ impl PersistentEngine {
             .ok();
 
         if primary_name.as_deref().is_none_or(is_section_handle)
-            && let Ok(Some(sec_name)) = tx.query_row(
+            && let Ok(Some(sec_name)) = self.db.query_row(
                 "SELECT name FROM sections WHERE id = ?",
                 rusqlite::params![secondary_id],
                 |row| row.get::<_, Option<String>>(0),
             )
             && !is_section_handle(&sec_name)
         {
-            tx.execute(
+            self.db.execute(
                 "UPDATE sections SET name = ? WHERE id = ?",
                 rusqlite::params![&sec_name, primary_id],
             )?;
@@ -135,17 +238,35 @@ impl PersistentEngine {
         // A merge is durable user intent: mark the primary user-defined so the
         // detection wipe spares it and suppression keeps auto detection from
         // re-emitting (and colliding on) its ground on the next resync.
-        tx.execute(
+        self.db.execute(
             "UPDATE sections SET is_user_defined = 1 WHERE id = ?",
             rusqlite::params![primary_id],
         )?;
 
-        tx.execute(
+        // The donor leaves through the one retirement, which archives its
+        // state first, so the page's Undo restores it as it was merged.
+        let freed = self
+            .retire_section_to_ledger(secondary_id, "merged", Some(primary_id))
+            .map_err(rusqlite::Error::InvalidParameterName)?;
+        // What the kept section held before the merge rides on the donor's
+        // departure row, for the undo to put back.
+        self.db.execute(
+            "UPDATE section_history SET details = json_set(details, '$.kept', json(?2))
+             WHERE id = (SELECT MAX(id) FROM section_history
+                         WHERE section_id = ?1 AND kind = 'merged')",
+            rusqlite::params![secondary_id, kept_before.to_string()],
+        )?;
+        self.db.execute(
+            "DELETE FROM section_pins WHERE section_id = ?",
+            rusqlite::params![primary_id],
+        )?;
+
+        self.db.execute(
             "DELETE FROM section_activities WHERE section_id IN (?1, ?2)",
             rusqlite::params![primary_id, secondary_id],
         )?;
-        for portion in &portions {
-            tx.execute(
+        for portion in portions {
+            self.db.execute(
                 "INSERT OR IGNORE INTO section_activities
                  (section_id, activity_id, direction, start_index, end_index, distance_meters)
                  VALUES (?, ?, ?, ?, ?, ?)",
@@ -160,23 +281,12 @@ impl PersistentEngine {
             )?;
         }
         let departed = self
-            .restore_user_decisions(primary_id, &line, &decisions)
+            .restore_user_decisions(primary_id, line, decisions)
             .map_err(rusqlite::Error::InvalidParameterName)?;
-
-        // Clear superseded_by on any sections pointing to secondary, which
-        // shows them again.
-        let freed: Vec<String> = tx
-            .prepare("SELECT id FROM sections WHERE superseded_by = ?")?
-            .query_map(rusqlite::params![secondary_id], |row| row.get(0))?
-            .collect::<SqlResult<_>>()?;
-        tx.execute(
-            "UPDATE sections SET superseded_by = NULL WHERE superseded_by = ?",
-            rusqlite::params![secondary_id],
-        )?;
 
         // Outings, for the log line only. The stored sections.visit_count is
         // the junction triggers' business, including the move above.
-        let merged_outings: u32 = tx
+        let merged_outings: u32 = self.db
             .query_row(
                 "SELECT COUNT(DISTINCT activity_id) FROM section_activities WHERE section_id = ? AND excluded = 0",
                 rusqlite::params![primary_id],
@@ -184,65 +294,17 @@ impl PersistentEngine {
             )
             .unwrap_or(0);
 
-        let mut retirement = serde_json::Map::new();
-        retirement.insert("into".into(), serde_json::json!(primary_id));
-        super::history::pooled::retirement_snapshot_on(&tx, secondary_id, &mut retirement);
-
-        // Delete secondary section; its number stays with its id
-        tx.execute(
-            "DELETE FROM sections WHERE id = ?",
-            rusqlite::params![secondary_id],
-        )?;
-        tx.execute(
-            "DELETE FROM section_pins WHERE section_id IN (?1, ?2)",
-            rusqlite::params![primary_id, secondary_id],
-        )?;
-        tx.execute(
-            "DELETE FROM section_forced_matches WHERE section_id = ?",
-            rusqlite::params![secondary_id],
-        )?;
-
         let absorbed = serde_json::json!({ "absorbed": [secondary_id] }).to_string();
         super::history::append_history_on(
-            &tx,
+            &self.db,
             primary_id,
             super::history::KIND_ABSORBED,
             Some(&absorbed),
             None,
             None,
         )?;
-        let into = serde_json::Value::Object(retirement).to_string();
-        super::history::append_history_on(&tx, secondary_id, "merged", Some(&into), None, None)?;
 
-        tx.commit()?;
-
-        // Recompute bounds from existing polyline
-        self.recompute_section_bounds(primary_id);
-
-        // Reload sections into memory
-        self.section_cache.clear();
-        self.invalidate_perf_cache();
-        self.load_sections()?;
-
-        // Identity ownership of both grounds now belongs to the durable primary
-        // row: relinquish them from the registry so the next detect neither
-        // carries nor debounce-dissolves a ground the DB row now owns.
-        self.section_identity_relinquish(primary_id);
-        self.section_identity_relinquish(secondary_id);
-
-        // The donor's chips go with it, the kept section's are earned again
-        // over the rides of both, and a section the donor hid shows its own.
-        self.refresh_section_badges(&[primary_id, secondary_id]);
-        self.refresh_section_badges(&freed);
-
-        log::info!(
-            "veloqrs: [merge] Merged section {} into {} ({} activities)",
-            secondary_id,
-            primary_id,
-            merged_outings
-        );
-
-        Ok((primary_id.to_string(), departed))
+        Ok((departed, freed, merged_outings))
     }
 
     /// Recompute a section's bounds and distance from its current polyline.

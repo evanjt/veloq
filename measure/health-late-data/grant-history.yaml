@@ -1,0 +1,4 @@
+appId: test.hklate
+---
+- tapOn: "All Recorded Data and Future Data"
+- tapOn: "Allow"

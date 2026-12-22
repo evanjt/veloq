@@ -70,6 +70,9 @@ pub struct LinkedDevice {
     /// What the athlete let it do: `read`, and any of `edit`, `import` and
     /// `delete`.
     pub scope: Vec<String>,
+    /// Whether the client asked to be reached only at the phone's address, so
+    /// the phone leaves its relay room out. False for a watch.
+    pub only_direct: bool,
 }
 
 /// Link a browser holding every right a linked browser had before scopes, or
@@ -301,6 +304,37 @@ pub fn room_keys(conn: &Connection, now: i64) -> SqlResult<Vec<(String, Option<V
     .collect()
 }
 
+/// The links the phone waits for in a relay room: [`room_keys`] without the
+/// links set to connect only directly. Those are reached at the phone's
+/// address or not at all, so the phone never tells the relay it is open for
+/// them. Their direct key and their wake record are untouched. Empty while
+/// the phone's helper server switch is off, which touches no wake record
+/// either: the relay answers a removed record by erasing the page's link, so
+/// the records are left to expire.
+pub fn relay_room_keys(conn: &Connection, now: i64) -> SqlResult<Vec<(String, Option<Vec<u8>>)>> {
+    if !crate::persistence::link_endpoints::helper_server(conn)? {
+        return Ok(Vec::new());
+    }
+    conn.prepare_cached(concat!(
+        "SELECT fingerprint, room_secret FROM linked_devices WHERE ",
+        live!(),
+        " AND only_direct = 0 ORDER BY id"
+    ))?
+    .query_map(named_params! { ":cutoff": lapse_cutoff(now) }, |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?
+    .collect()
+}
+
+/// Keep whether the link at `fingerprint` is to be reached only directly, as
+/// its client last said. False when no such link exists.
+pub fn set_only_direct(conn: &Connection, fingerprint: &str, only_direct: bool) -> SqlResult<bool> {
+    Ok(conn
+        .prepare_cached("UPDATE linked_devices SET only_direct = ?2 WHERE fingerprint = ?1")?
+        .execute(params![fingerprint, only_direct])?
+        > 0)
+}
+
 /// Every pinned fingerprint that has not lapsed at `now` with its room secret
 /// and the Unix seconds it was last renewed, none for a browser linked before
 /// secrets were kept, then the name the athlete knows it by.
@@ -341,7 +375,7 @@ pub fn list(
     let mut devices = conn
         .prepare_cached(concat!(
             "SELECT id, fingerprint, name, created_at, last_seen_at, kind, scope,
-                    COALESCE(renewed_at, created_at) FROM linked_devices WHERE ",
+                    COALESCE(renewed_at, created_at), only_direct FROM linked_devices WHERE ",
             live!(),
             " ORDER BY created_at DESC, id DESC"
         ))?
@@ -356,6 +390,7 @@ pub fn list(
                 expires_at: Some((row.get::<_, i64>(7)? + LINK_TTL_SECS) as f64),
                 kind: row.get(5)?,
                 scope: scopes_of_column(&row.get::<_, String>(6)?).words_owned(),
+                only_direct: row.get(8)?,
             })
         })?
         .collect::<SqlResult<Vec<_>>>()?;
@@ -372,6 +407,7 @@ pub fn list(
                 connected_since: None,
                 kind: WATCH_KIND.to_owned(),
                 scope: Scopes::READ_ONLY.words_owned(),
+                only_direct: false,
             })
         })?
         .collect::<SqlResult<Vec<_>>>()?;
@@ -910,6 +946,9 @@ pub struct LinkedDevicesScreen {
     /// The STUN server the phone's links use in place of Veloq's own, none
     /// while it follows the default.
     pub stun: Option<String>,
+    /// Whether the phone waits in relay rooms at all. Off, every room is left
+    /// out and a linked browser reaches the phone only on the same network.
+    pub helper_server: bool,
 }
 
 /// The linked-devices screen: each browser with its recent changes,
@@ -949,6 +988,7 @@ pub fn screen(
         refused_today: u32::try_from(refusals_on(conn, now)?).unwrap_or(0),
         relay: endpoints.relay,
         stun: endpoints.stun,
+        helper_server: crate::persistence::link_endpoints::helper_server(conn)?,
     })
 }
 
@@ -992,14 +1032,65 @@ pub fn secret_spent(conn: &Connection, key: &[u8]) -> SqlResult<bool> {
 mod tests {
     use super::{
         add, count_refusal, fingerprint_of, list, open_connection, open_connection_in,
-        recent_connections, record_watch, record_write, remove, rename, room_keys, screen,
+        recent_connections, record_watch, record_write, relay_room_keys, remove, rename, room_keys,
+        screen, set_only_direct,
     };
     use crate::persistence::PersistentEngine;
+    use crate::persistence::link_endpoints;
     use crate::remote::Route;
     use std::net::IpAddr;
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_link_set_to_connect_only_directly_has_no_relay_room_but_keeps_its_direct_key() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "sha-256 AA:AA", Some(b"s1"), 1).unwrap();
+        add(&engine.db, "Tablet", "sha-256 BB:BB", Some(b"s2"), 1).unwrap();
+        assert_eq!(relay_room_keys(&engine.db, 100).unwrap().len(), 2);
+
+        assert!(set_only_direct(&engine.db, "sha-256 AA:AA", true).unwrap());
+        let waiting = relay_room_keys(&engine.db, 100).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].0, "sha-256 BB:BB");
+        assert_eq!(room_keys(&engine.db, 100).unwrap().len(), 2);
+
+        assert!(set_only_direct(&engine.db, "sha-256 AA:AA", false).unwrap());
+        assert_eq!(relay_room_keys(&engine.db, 100).unwrap().len(), 2);
+        assert!(!set_only_direct(&engine.db, "sha-256 CC:CC", true).unwrap());
+    }
+
+    #[test]
+    fn the_helper_server_switch_off_empties_the_rooms_and_keeps_every_link() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "sha-256 AA:AA", Some(b"s1"), 1).unwrap();
+        add(&engine.db, "Tablet", "sha-256 BB:BB", Some(b"s2"), 1).unwrap();
+        assert!(screen(&engine.db, &[], 100, 5, 5).unwrap().helper_server);
+
+        link_endpoints::set_helper_server(&engine.db, false).unwrap();
+        assert!(relay_room_keys(&engine.db, 100).unwrap().is_empty());
+        assert_eq!(room_keys(&engine.db, 100).unwrap().len(), 2);
+        assert!(!screen(&engine.db, &[], 100, 5, 5).unwrap().helper_server);
+
+        link_endpoints::set_helper_server(&engine.db, true).unwrap();
+        assert_eq!(relay_room_keys(&engine.db, 100).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_screen_lists_each_links_only_direct_flag_and_a_cleared_flag_restores_its_room() {
+        let engine = PersistentEngine::in_memory().expect("engine");
+        add(&engine.db, "Laptop", "sha-256 AA:AA", Some(b"s1"), 1).unwrap();
+        set_only_direct(&engine.db, "sha-256 AA:AA", true).unwrap();
+        let shown = screen(&engine.db, &[], 100, 5, 5).unwrap();
+        assert!(shown.browsers[0].device.only_direct);
+        assert!(relay_room_keys(&engine.db, 100).unwrap().is_empty());
+
+        set_only_direct(&engine.db, "sha-256 AA:AA", false).unwrap();
+        let shown = screen(&engine.db, &[], 100, 5, 5).unwrap();
+        assert!(!shown.browsers[0].device.only_direct);
+        assert_eq!(relay_room_keys(&engine.db, 100).unwrap().len(), 1);
     }
 
     #[test]

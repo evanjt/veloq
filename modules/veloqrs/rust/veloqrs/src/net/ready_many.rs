@@ -13,7 +13,7 @@
 use crate::net::source::Source;
 use crate::net::sync::{park_auth_expired, ready_owed_activity};
 use crate::net::transport::NetError;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::poison::Recover;
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
@@ -122,34 +122,14 @@ impl ReadyMany {
 
     /// Release the slot and record the run: stopped when activities were
     /// left, partial when any still owe something, complete otherwise.
-    fn end(&self, install: u64) {
+    fn end(&self, install: u64, ended_because: FfiRunEnd) {
         let (progress, started_ms) = {
             let mut inner = self.inner.lock_recover();
             inner.progress.running = false;
             (inner.progress, inner.started_ms)
         };
-        let outcome = if progress.left > 0 {
-            RunOutcome::Stopped
-        } else if progress.failed > 0 {
-            RunOutcome::Partial
-        } else {
-            RunOutcome::Complete
-        };
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_job_run(
-                &engine.db,
-                &JobRun {
-                    job: BackgroundJob::ActivityRefetch,
-                    finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-                    outcome,
-                    handled: progress.done + progress.failed,
-                    added: 0,
-                    changed: progress.done,
-                    retired: 0,
-                    failed: progress.failed,
-                },
-                Some(started_ms),
-            );
+            record_end(&engine.db, progress, started_ms, ended_because);
         });
     }
 
@@ -165,14 +145,19 @@ impl ReadyMany {
         ids: &[String],
         settled: &(dyn Fn() + Sync),
     ) {
+        let mut ended_because = FfiRunEnd::Finished;
         for id in ids {
             if self.stop_requested() {
+                ended_because = FfiRunEnd::Stopped;
                 break;
             }
             match ready_owed_activity(install, source, id).await {
                 Ok(ready) => self.settle(ready),
                 Err(NetError::Unauthorized) => {
                     park_auth_expired(source).await;
+                    ended_because = FfiRunEnd::error(
+                        crate::persistence::job_failures::FfiJobFailureReason::SignInExpired,
+                    );
                     break;
                 }
                 Err(e) => {
@@ -182,9 +167,42 @@ impl ReadyMany {
             }
             settled();
         }
-        self.end(install);
+        self.end(install, ended_because);
         settled();
     }
+}
+
+/// Record the run `progress` describes: stopped when activities were left,
+/// partial when any still owe something, complete otherwise.
+pub(crate) fn record_end(
+    conn: &rusqlite::Connection,
+    progress: FfiReadyManyProgress,
+    started_ms: i64,
+    ended_because: FfiRunEnd,
+) {
+    let outcome = if progress.left > 0 {
+        RunOutcome::Stopped
+    } else if progress.failed > 0 {
+        RunOutcome::Partial
+    } else {
+        RunOutcome::Complete
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::ActivityRefetch,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome,
+            handled: progress.done + progress.failed,
+            added: 0,
+            changed: progress.done,
+            retired: 0,
+            failed: progress.failed,
+            ended_because: Some(ended_because),
+            left: Some(progress.left + progress.failed),
+        },
+        Some(started_ms),
+    );
 }
 
 /// Start the job for `ids` on the held credential. Answers at once.

@@ -51,6 +51,10 @@ pub struct StagedObject {
     pub name: String,
     /// Its length in bytes.
     pub bytes: f64,
+    /// The destinations this object is for when it was sealed again only because
+    /// they lack it, so the others hold it as it is. Empty means every
+    /// destination.
+    pub only_for: Vec<String>,
 }
 
 /// What a run staged: the objects to carry, and the ones an earlier run
@@ -445,7 +449,9 @@ fn holds_whole_copy_of_owing_ride(
 /// month names another target or another key than the month is sealed under,
 /// or none at all. Such a month is sealed again even when nothing in it moved,
 /// since the run's staged objects are what a destination is sent.
-fn months_a_destination_lacks(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+fn months_a_destination_lacks(
+    conn: &Connection,
+) -> rusqlite::Result<BTreeMap<String, BTreeSet<String>>> {
     let targets = destination_targets(conn)?;
     let mut held: BTreeMap<String, BTreeSet<(String, String, Vec<u8>)>> = BTreeMap::new();
     let mut statement =
@@ -468,14 +474,17 @@ fn months_a_destination_lacks(conn: &Connection) -> rusqlite::Result<BTreeSet<St
     let months: Vec<(String, Vec<u8>)> = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    let mut lacked = BTreeSet::new();
+    let mut lacked: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (destination, rows) in &held {
         let Some(target) = targets.get(destination) else {
             continue;
         };
         for (month, key_id) in &months {
             if !rows.contains(&(month.clone(), target.clone(), key_id.clone())) {
-                lacked.insert(month.clone());
+                lacked
+                    .entry(month.clone())
+                    .or_default()
+                    .insert(destination.clone());
             }
         }
     }
@@ -505,18 +514,19 @@ fn pack_months(
         }
         let stamp =
             held_read(|| month_stamp(conn, rides, PACK_FORMAT_VERSION, ROWS_FORMAT_VERSION))?;
-        let lacking = lacked.contains(&month.to_string());
+        let lacking_for = lacked.get(&month.to_string());
+        let lacking = lacking_for.is_some();
         // A month no reached destination took and no carrier owes was staged
         // by a run the app did not live to carry, so it is sealed again.
         let lost = previous
             .get(month)
             .is_some_and(|row| !row.carried && !owed.contains(&pack_name(&sealing.key_id, *month)));
-        let held = previous
+        let held_base = previous
             .get(month)
-            .filter(|_| !lacking)
             .filter(|_| !lost)
             .filter(|row| row.key_id == sealing.key_id)
             .filter(|row| row.stamp.as_deref() == Some(stamp.as_slice()));
+        let held = held_base.filter(|_| !lacking);
         if let Some(row) = held {
             // Nothing the pack is made from has moved since it was sealed.
             sealed.push(Month1 {
@@ -534,9 +544,8 @@ fn pack_months(
             continue;
         }
         unreadable.extend(gathered.unreadable.iter().map(|ride| ride.key.clone()));
-        let unchanged = previous
+        let unchanged_base = previous
             .get(month)
-            .filter(|_| !lacking)
             .filter(|row| row.key_id == sealing.key_id)
             .filter(|row| {
                 (row.digest == gathered.digest && !lost)
@@ -544,6 +553,15 @@ fn pack_months(
                         // A read that fails leaves the month as it is.
                         .unwrap_or(true)
             });
+        let unchanged = unchanged_base.filter(|_| !lacking);
+        // A month nothing moved in, sealed again only for the destinations that
+        // lack it, is for those and no other.
+        let only_for: Vec<String> = match lacking_for {
+            Some(lacking) if held_base.is_some() || unchanged_base.is_some() => {
+                lacking.iter().cloned().collect()
+            }
+            _ => Vec::new(),
+        };
         if let Some(row) = unchanged {
             sealed.push(Month1 {
                 month: *month,
@@ -571,6 +589,7 @@ fn pack_months(
         staged.push(StagedObject {
             name,
             bytes: object.len() as f64,
+            only_for,
         });
         sealed.push(Month1 {
             month: *month,
@@ -599,6 +618,7 @@ fn pack_months(
     staged.push(StagedObject {
         name,
         bytes: manifest.len() as f64,
+        only_for: Vec::new(),
     });
 
     let mut removed: Vec<String> = previous
@@ -739,6 +759,92 @@ pub(crate) fn destination_targets(conn: &Connection) -> rusqlite::Result<BTreeMa
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// The destinations that have taken a pack, by id, with the target each last
+/// wrote to. A destination never set up, or one that writes no packs, is left
+/// out, since nothing it holds can be measured against the library.
+pub(crate) fn destinations_with_packs(
+    conn: &Connection,
+) -> rusqlite::Result<BTreeMap<String, String>> {
+    let targets = destination_targets(conn)?;
+    let mut statement = conn.prepare("SELECT DISTINCT destination FROM pack_carried")?;
+    let ids: Vec<String> = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| targets.get(&id).map(|target| (id, target.clone())))
+        .collect())
+}
+
+/// Whether some destination that has taken packs lacks an object the library
+/// seals once, because `taken` does not name the target it writes to now.
+/// `taken` maps destination ids to the target each took the object at.
+pub(super) fn some_destination_lacks(
+    conn: &Connection,
+    taken: &BTreeMap<String, String>,
+) -> Result<bool, String> {
+    let reached = destinations_with_packs(conn).map_err(sql)?;
+    Ok(reached
+        .iter()
+        .any(|(destination, target)| taken.get(destination) != Some(target)))
+}
+
+/// Note the target each destination in `took` writes to now, as the one it
+/// took an object at. A destination with no target is left out.
+pub(super) fn note_taken(
+    conn: &Connection,
+    took: &[String],
+    taken: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    let targets = destination_targets(conn).map_err(sql)?;
+    for destination in took {
+        if let Some(target) = targets.get(destination) {
+            taken.insert(destination.clone(), target.clone());
+        }
+    }
+    Ok(())
+}
+
+/// The months every destination that has taken packs holds sealed under the key
+/// the library seals them under now, at the target it writes to now, or `None`
+/// while no destination has taken a pack.
+pub(crate) fn months_held_by_every_destination(
+    conn: &Connection,
+) -> rusqlite::Result<Option<BTreeSet<String>>> {
+    let reached = destinations_with_packs(conn)?;
+    if reached.is_empty() {
+        return Ok(None);
+    }
+    let mut statement = conn.prepare(
+        "SELECT c.destination, c.month, c.target
+         FROM pack_carried c
+         JOIN pack_state s ON s.month = c.month AND s.key_id = c.key_id",
+    )?;
+    let rows: Vec<(String, String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut held: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (destination, month, target) in &rows {
+        if reached.get(destination) == Some(target) {
+            held.entry(destination).or_default().insert(month);
+        }
+    }
+    let mut every: Option<BTreeSet<String>> = None;
+    for destination in reached.keys() {
+        let months: BTreeSet<String> = held
+            .get(destination.as_str())
+            .into_iter()
+            .flatten()
+            .map(|month| (*month).to_string())
+            .collect();
+        every = Some(match every {
+            Some(common) => common.intersection(&months).cloned().collect(),
+            None => months,
+        });
+    }
+    Ok(every)
 }
 
 /// The rides each destination holds sealed, by id: the rides of each month

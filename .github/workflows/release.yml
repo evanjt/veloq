@@ -29,6 +29,25 @@ jobs:
         run: node scripts/check-main-gates.mjs "${{ github.sha }}"
 
   # ============================================
+  # Check the deployed auth worker
+  # ============================================
+  # The worker is deployed by hand, so a release can name a build the live
+  # worker does not run. This compares the live build with the tagged tree. It
+  # gates only the uploads that send the build to athletes, so the GitHub release
+  # still publishes while the worker is behind.
+  auth-worker:
+    name: Check the Deployed Auth Worker
+    needs: main-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout (the tagged tree)
+        uses: actions/checkout@v7
+
+      - name: Compare the live worker build with the tag
+        run: node scripts/auth-worker-build.js check
+
+  # ============================================
   # Find and wait for the tag's build
   # ============================================
   find-and-wait:
@@ -206,11 +225,39 @@ jobs:
           path: modules/veloqrs/rust/dist-unseal/*
 
   # ============================================
+  # Build the self-host Connect page
+  # ============================================
+  # Installs packages with read access only, so the job that holds contents: write runs none.
+  connect-zip:
+    name: Build the Connect Page Zip
+    needs: main-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install dependencies for the Connect page
+        uses: ./.github/actions/npm-ci
+
+      - name: Build the self-host zip
+        env:
+          TAG: ${{ github.ref_name }}
+        run: node scripts/package-connect-page.mjs --out "connect-zip/veloq-connect-${TAG}.zip"
+
+      - name: Hand over the zip
+        uses: actions/upload-artifact@v6
+        with:
+          name: connect-zip
+          path: connect-zip
+          retention-days: 1
+
+  # ============================================
   # Create Release
   # ============================================
   release:
     name: Create Release
-    needs: [find-and-wait, cli]
+    needs: [find-and-wait, cli, connect-zip]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -320,12 +367,13 @@ jobs:
           merge-multiple: true
           path: release
 
-      # The Connect page as a zip to serve from any HTTPS host or localhost.
-      - name: Install dependencies for the Connect page
-        uses: ./.github/actions/npm-ci
-
-      - name: Build the self-host zip
-        run: node scripts/package-connect-page.mjs --out "release/veloq-connect-${{ steps.version.outputs.version }}.zip"
+      # The Connect page as a zip to serve from any HTTPS host or localhost, built by the
+      # connect-zip job, which holds no write access.
+      - name: Download the self-host zip
+        uses: actions/download-artifact@v8
+        with:
+          name: connect-zip
+          path: release
 
       - name: Read changelog
         id: changelog
@@ -387,9 +435,10 @@ jobs:
   # ============================================
   deploy-play-store:
     name: Deploy to Play Store
-    needs: release
+    needs: [release, auth-worker]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    environment: release
     # Fails when GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is missing, so a green run means Play has the build
     steps:
       - name: Check for Play Store credentials
@@ -474,9 +523,10 @@ jobs:
   # ============================================
   deploy-testflight:
     name: Deploy to TestFlight
-    needs: release
+    needs: [release, auth-worker]
     runs-on: macos-26
     timeout-minutes: 45
+    environment: release
     # Fails when an ASC credential is missing, so a green run means TestFlight has the build
     steps:
       - name: Check for TestFlight credentials

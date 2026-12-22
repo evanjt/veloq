@@ -67,6 +67,19 @@ describe('HomeRadiusMap', () => {
     }
   });
 
+  it('draws the zone the export cuts, not the circle around home, when it is given', async () => {
+    const zone = { centre: [7.3604, 46.2337] as LngLat, radiusM: 140 };
+    await render(<HomeRadiusMap home={HOME} radiusM={100} zone={zone} onMove={jest.fn()} />);
+
+    const ring = (geojson(last(), 'home-radius').features[0].geometry as GeoJSON.Polygon)
+      .coordinates[0];
+    for (const [lng, lat] of ring) {
+      expect(haversineDistance(zone.centre[1], zone.centre[0], lat, lng)).toBeCloseTo(140, -1);
+    }
+    const point = geojson(last(), 'home-point').features[0].geometry as GeoJSON.Point;
+    expect(point.coordinates).toEqual(HOME);
+  });
+
   it('fits the camera to the circle and refuses to zoom past street level', async () => {
     await render(<HomeRadiusMap home={HOME} radiusM={100} onMove={jest.fn()} />);
 

@@ -516,7 +516,7 @@ function useMergePair(phone: QueryClient, onDone: () => void) {
             {
               label: t('connectPage.sections.undo'),
               run: () => {
-                void undo().catch(() => undefined);
+                void undo().catch((error: unknown) => toast(failed(error)));
               },
             }
           );

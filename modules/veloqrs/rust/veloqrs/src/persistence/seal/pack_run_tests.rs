@@ -473,6 +473,74 @@ fn a_new_data_key_restages_every_month_and_names_what_it_leaves_behind() {
     );
 }
 
+fn library_id(engine: &PersistentEngine) -> String {
+    engine
+        .get_setting(crate::persistence::settings::settings_keys::LIBRARY_ID)
+        .unwrap()
+        .expect("every open library carries an id")
+}
+
+/// Scenario: a keychain entry outlives the library it sealed, and a fresh
+/// library holding one of the month's two rides runs under the key the entry
+/// makes for a library it did not seal: a new data key and key id under the
+/// same recovery key.
+///
+/// Expected behaviour: the fresh library is another library, and its run
+/// neither stages nor removes any object of the first set, so the fuller pack
+/// and manifest stay as they were.
+#[test]
+fn a_fresh_library_under_its_own_key_leaves_the_fuller_set_untouched() {
+    let sealed_library = PersistentEngine::in_memory().expect("in-memory engine");
+    seed_ride(&sealed_library.db, "a", NOVEMBER_EARLY);
+    seed_ride(&sealed_library.db, "b", NOVEMBER_LATE);
+    let recovery = crate::persistence::seal::make_recovery_key(&mut Counter(1)).unwrap();
+    let make_key = |seed: u8| {
+        crate::persistence::seal::make_backup_key_with(
+            super::super::tests::cheap_kdf(),
+            &recovery,
+            None,
+            &mut Counter(seed),
+        )
+        .unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let first_key = make_key(10);
+    let first = run(&sealed_library, dir.path(), &first_key);
+    let first_names: Vec<String> = names(&first).into_iter().map(str::to_string).collect();
+    assert_eq!(
+        first_names,
+        [
+            pack_name(&first_key.key_id, month("2023-11")),
+            manifest_name(&first_key.key_id),
+        ]
+    );
+    let held: Vec<Vec<u8>> = first_names
+        .iter()
+        .map(|name| std::fs::read(dir.path().join(name)).unwrap())
+        .collect();
+
+    let rebuilt = PersistentEngine::in_memory().expect("in-memory engine");
+    seed_ride(&rebuilt.db, "a", NOVEMBER_EARLY);
+    assert_ne!(library_id(&rebuilt), library_id(&sealed_library));
+    let own_key = make_key(90);
+    assert_ne!(own_key.key_id, first_key.key_id);
+    let second = run(&rebuilt, dir.path(), &own_key);
+
+    for name in &first_names {
+        assert!(
+            !names(&second).contains(&name.as_str()),
+            "{name} staged again"
+        );
+        assert!(!second.removed.contains(name), "{name} named removed");
+    }
+    let after: Vec<Vec<u8>> = first_names
+        .iter()
+        .map(|name| std::fs::read(dir.path().join(name)).unwrap())
+        .collect();
+    assert_eq!(after, held);
+    assert_eq!((second.months, second.rides), (1, 1));
+}
+
 #[test]
 fn a_month_that_empties_leaves_the_manifest_and_is_named_removed() {
     let engine = seeded();
@@ -784,6 +852,59 @@ fn the_backup_screen_read_gives_the_status_line() {
     );
 }
 
+fn behind_flags(engine: &PersistentEngine, stamps: &str) -> Vec<(String, bool)> {
+    crate::persistence::settings::set_settings_on(
+        &engine.db,
+        &[(
+            "__last_backup_by_destination".to_string(),
+            stamps.to_string(),
+        )],
+    )
+    .unwrap();
+    crate::persistence::screens::backup_screen_data(&engine.db)
+        .unwrap()
+        .destinations
+        .iter()
+        .map(|d| (d.id.clone(), d.behind))
+        .collect()
+}
+
+/// Scenario: the folder took today's backup and the server took its last one
+/// sixty days earlier.
+///
+/// Expected behaviour: the engine marks the server behind and the folder not,
+/// and a destination one night older than the newest is not marked.
+#[test]
+fn a_destination_far_older_than_the_newest_copy_is_marked_behind() {
+    const DAY_MS: i64 = 86_400_000;
+    let engine = seeded();
+    let today = 1_700_000_000_000_i64;
+
+    let stale = format!(
+        r#"{{"folder":{{"at":{today},"to":"x"}},"webdav":{{"at":{},"to":"y"}}}}"#,
+        today - 60 * DAY_MS
+    );
+    assert_eq!(
+        behind_flags(&engine, &stale),
+        [("folder".to_string(), false), ("webdav".to_string(), true)]
+    );
+
+    let overnight = format!(
+        r#"{{"folder":{{"at":{today},"to":"x"}},"webdav":{{"at":{},"to":"y"}}}}"#,
+        today - DAY_MS
+    );
+    assert_eq!(
+        behind_flags(&engine, &overnight),
+        [("folder".to_string(), false), ("webdav".to_string(), false)]
+    );
+
+    let alone = format!(r#"{{"webdav":{{"at":{},"to":"y"}}}}"#, today - 60 * DAY_MS);
+    assert_eq!(
+        behind_flags(&engine, &alone),
+        [("webdav".to_string(), false)]
+    );
+}
+
 /// Scenario: a library of three rides in two months is sealed, and the
 /// destination takes November's pack and nothing else.
 ///
@@ -891,6 +1012,13 @@ fn a_destination_pointed_elsewhere_is_owed_every_month_again() {
         names(&moved),
         [november.as_str(), december.as_str(), manifest.as_str()]
     );
+    let only_for: Vec<&[String]> = moved
+        .staged
+        .iter()
+        .map(|object| object.only_for.as_slice())
+        .collect();
+    let folder = ["folder".to_string()];
+    assert_eq!(only_for, [&folder[..], &folder[..], &[][..]]);
 
     for text in ["2023-11", "2023-12"] {
         carry_to(&engine, &sealing, text, &["folder"]);
@@ -899,6 +1027,87 @@ fn a_destination_pointed_elsewhere_is_owed_every_month_again() {
         names(&run(&engine, dir.path(), &sealing)),
         [manifest.as_str()]
     );
+}
+
+fn seeded_with_activity() -> PersistentEngine {
+    let engine = seeded();
+    engine
+        .db
+        .execute(
+            "INSERT INTO curve_bodies (kind, sport, days, gap, raw, updated_at)
+             VALUES ('power', 'Ride', 42, 0, '{}', 1700000456.75)",
+            [],
+        )
+        .unwrap();
+    engine
+}
+
+/// Scenario: a folder and a server have taken both months and the activity
+/// object. The folder is then pointed at another place, and the library has
+/// not changed.
+///
+/// Expected behaviour: the next run stages the activity object again, because
+/// the new place holds none of it, and a run after the new place took it
+/// stages the manifest alone. The backup screen counts the rides the new place
+/// holds, none, until it takes the months.
+#[test]
+fn a_destination_pointed_elsewhere_is_owed_the_activity_object_again() {
+    let engine = seeded_with_activity();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    run(&engine, dir.path(), &sealing);
+    let activity = activity_name(&sealing.key_id);
+    let both = ["folder".to_string(), "webdav".to_string()];
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder", "webdav"]);
+    }
+    mark_activity_carried(&engine.db, &activity, &both, &[]).unwrap();
+    let manifest = manifest_name(&sealing.key_id);
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
+
+    stamp_targets(&engine, "folder-b", "https://dav.example");
+    assert!(names(&run(&engine, dir.path(), &sealing)).contains(&activity.as_str()));
+
+    mark_activity_carried(&engine.db, &activity, &["folder".to_string()], &[]).unwrap();
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder"]);
+    }
+    assert_eq!(
+        names(&run(&engine, dir.path(), &sealing)),
+        [manifest.as_str()]
+    );
+}
+
+/// Scenario: a folder and a server have taken both months, then the folder is
+/// pointed at another place that holds nothing.
+///
+/// Expected behaviour: the library-wide figure counts what every current
+/// destination holds, so it falls to none and both months are pending until the
+/// new place takes them.
+#[test]
+fn the_backup_figure_counts_what_every_current_destination_holds() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    run(&engine, dir.path(), &sealing);
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder", "webdav"]);
+    }
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((screen.rides_backed_up, screen.months_pending), (3, 0));
+
+    stamp_targets(&engine, "folder-b", "https://dav.example");
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((screen.rides_backed_up, screen.months_pending), (0, 2));
+
+    carry_to(&engine, &sealing, "2023-11", &["folder"]);
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!((screen.rides_backed_up, screen.months_pending), (2, 1));
 }
 
 /// Scenario: a folder and a server both take the first backup of November and

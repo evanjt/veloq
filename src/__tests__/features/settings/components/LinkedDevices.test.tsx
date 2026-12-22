@@ -104,6 +104,8 @@ jest.mock('veloqrs', () =>
         remote: {
           linkedDevicesScreen: jest.fn(),
           setLinkEndpoints: jest.fn(),
+          setLinkOnlyDirect: jest.fn(),
+          setLinkHelperServer: jest.fn(),
           probeRelay: jest.fn(),
           removeLinkedDevice: jest.fn(),
           disconnectLinkedDevice: jest.fn(),
@@ -226,6 +228,7 @@ const LAPTOP = {
   lastSeenAt: null,
   kind: 'browser',
   scope: ['read', 'edit', 'import', 'delete'],
+  onlyDirect: false,
 };
 
 const TABLET = {
@@ -235,6 +238,7 @@ const TABLET = {
   lastSeenAt: null,
   kind: 'browser',
   scope: ['read'],
+  onlyDirect: false,
 };
 
 const ASK = { name: 'Chrome on Windows', kind: 'browser', scope: ['read', 'edit', 'import'] };
@@ -263,6 +267,7 @@ const held: {
   refusedToday: number;
   relay: string | undefined;
   stun: string | undefined;
+  helperServer: boolean;
 } = {
   devices: [],
   writes: () => [],
@@ -271,6 +276,7 @@ const held: {
   refusedToday: 0,
   relay: undefined,
   stun: undefined,
+  helperServer: true,
 };
 
 const ROOM = 'room-0123456789abcdefghij';
@@ -393,6 +399,7 @@ describe('LinkedDevices', () => {
     held.refusedToday = 0;
     held.relay = undefined;
     held.stun = undefined;
+    held.helperServer = true;
     mockRemote.linkedDevicesScreen.mockImplementation(() => ({
       browsers: (held.devices as { id: string }[]).map((device) => ({
         device,
@@ -403,6 +410,7 @@ describe('LinkedDevices', () => {
       refusedToday: held.refusedToday,
       relay: held.relay,
       stun: held.stun,
+      helperServer: held.helperServer,
     }));
     mockRemote.setLinkEndpoints.mockImplementation((relay?: string, stun?: string) => ({
       relay,
@@ -534,6 +542,31 @@ describe('LinkedDevices', () => {
       expect(within(rows[1]!).getByText(/remoteLink\.internet/)).toBeTruthy();
       expect(within(rows[1]!).getByText(/203\.0\.113\.9/)).toBeTruthy();
       expect(within(rows[1]!).getByText(/remoteLink\.endReason\.backgrounded/)).toBeTruthy();
+    });
+
+    it("lists a link's only-direct flag and clears it through the engine", async () => {
+      held.devices = [{ ...LAPTOP, onlyDirect: true }, TABLET];
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByTestId('linked-device-only-direct-7')).toBeTruthy();
+      expect(tree.queryByTestId('linked-device-only-direct-8')).toBeNull();
+
+      held.devices = [{ ...LAPTOP, onlyDirect: false }, TABLET];
+      await act(async () => fireEvent.press(tree.getByTestId('linked-device-only-direct-clear-7')));
+      expect(mockRemote.setLinkOnlyDirect).toHaveBeenCalledWith('7', false);
+      expect(tree.queryByTestId('linked-device-only-direct-7')).toBeNull();
+    });
+
+    it("switches the phone's helper server through the engine", async () => {
+      const tree = await render(<LinkedDevices />);
+      await openAdvanced(tree);
+      const checked = () =>
+        tree.getByTestId('remote-link-helper-server').props.accessibilityState.checked;
+      expect(checked()).toBe(true);
+
+      held.helperServer = false;
+      await act(async () => fireEvent.press(tree.getByTestId('remote-link-helper-server')));
+      expect(mockRemote.setLinkHelperServer).toHaveBeenCalledWith(false);
+      expect(checked()).toBe(false);
     });
 
     it('keeps the direct switch and the relay and STUN fields under a collapsed Advanced', async () => {

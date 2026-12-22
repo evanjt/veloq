@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { FfiExerciseSession } from 'veloqrs';
+import type { FfiExerciseSession, RecordedSetEdit } from 'veloqrs';
 import { strength } from 'veloqrs';
 
+import { DOCUMENTS_ROOT } from '@/features/recording/light';
 import { queryKeys } from '@/shared/query/queryKeys';
 
 interface CorrectInput {
@@ -16,10 +17,11 @@ interface RevertInput {
 
 /**
  * Change the exercise of some sets of a watch session, or put them back to the
- * one the watch wrote. The engine returns the session as the sets read gives
- * it, which replaces the cached read, and every other read of the sets is
- * invalidated so the detail card, the strength tab, the exercise history and
- * the picker's last-done follow after one write.
+ * one the watch wrote, or correct a lift recorded on the phone through its own
+ * session. The engine returns the session as the sets read gives it, which
+ * replaces the cached read, and every other read of the sets is invalidated so
+ * the detail card, the strength tab, the exercise history and the picker's
+ * last-done follow after one write.
  */
 export function useCorrectExercise(activityId: string) {
   const queryClient = useQueryClient();
@@ -47,5 +49,12 @@ export function useCorrectExercise(activityId: string) {
     onSuccess: settle,
   });
 
-  return { correct, revert };
+  // The lift's file is rewritten under the documents directory its recording was finished into.
+  const edit = useMutation({
+    mutationFn: async (change: RecordedSetEdit) =>
+      strength.editRecordedStrengthSet(activityId, change, DOCUMENTS_ROOT),
+    onSuccess: settle,
+  });
+
+  return { correct, revert, edit };
 }

@@ -491,6 +491,16 @@ impl SettingsManager {
         with_reader(|conn| crate::persistence::screens::job_detail_data(conn, job))?
     }
 
+    /// One past run of a job, by the id its page lists it under: start,
+    /// finish, counts, why it ended, what it left and the errors it left
+    /// standing. `None` when the history no longer holds it.
+    fn job_run_data(
+        &self,
+        id: crate::WholeNumber,
+    ) -> Result<Option<crate::FfiJobRunDetail>, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::job_run_data(conn, id))?
+    }
+
     /// One page of the activities a job failed on for one reason, newest
     /// first. `after` is the last row of the page before, `None` for the
     /// first. A page holds at most 50.

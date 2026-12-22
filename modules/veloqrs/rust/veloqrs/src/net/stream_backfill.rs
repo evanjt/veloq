@@ -62,7 +62,7 @@ use crate::net::types::{
 };
 use crate::net::{LiveSource, live_source};
 use crate::observer::Announcement;
-use crate::persistence::job_runs::{BackgroundJob, RunOutcome};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -783,7 +783,7 @@ pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBac
 fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBackfillRun {
     let started_at = crate::persistence::attempts::now_ms();
     let run = run_pass(install, session);
-    record_run(install, &run, started_at);
+    let _ = with_persistent_engine_for(install, |engine| record_run(&engine.db, &run, started_at));
     drop(_slot);
     crate::net::original_backfill::autostart_original_backfill();
     run
@@ -791,10 +791,10 @@ fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBac
 
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
-fn record_run(install: u64, run: &StreamBackfillRun, started_at: i64) {
+pub(crate) fn record_run(conn: &rusqlite::Connection, run: &StreamBackfillRun, started_at: i64) {
     let ended = match run {
         StreamBackfillRun::Refused => Ended::Refused,
-        StreamBackfillRun::Failed(_) => Ended::Failed,
+        StreamBackfillRun::Failed(message) => Ended::Failed(FfiRunEnd::from_error_text(message)),
         StreamBackfillRun::Finished(outcome) => Ended::Finished(Ran {
             handled: outcome.queued,
             added: 0,
@@ -804,7 +804,7 @@ fn record_run(install: u64, run: &StreamBackfillRun, started_at: i64) {
         }),
     };
     backfill_pass::record_run(
-        install,
+        conn,
         BackgroundJob::StreamBackfill,
         started_at,
         &ended,

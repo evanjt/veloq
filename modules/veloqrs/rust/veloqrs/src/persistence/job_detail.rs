@@ -14,6 +14,7 @@ use super::job_runs::{BackgroundJob, DETAIL_RUNS, job_run_history_of, job_runs};
 use crate::net::governor::{Allowance, days_to_draw};
 use crate::{
     FfiCurrentActivity, FfiHoldCause, FfiJobDetail, FfiJobDetailRun, FfiJobLimits, FfiJobProgress,
+    FfiJobRunDetail,
 };
 
 /// Items a run has to finish before the engine states a rate or a time left.
@@ -90,6 +91,29 @@ pub(crate) fn job_detail(
         garmin_pull,
         route_matching_off,
     })
+}
+
+/// One run of the history, by its id, with the errors it left standing.
+/// `None` when the history no longer holds it.
+pub(crate) fn job_run_detail(
+    conn: &Connection,
+    id: i64,
+) -> rusqlite::Result<Option<FfiJobRunDetail>> {
+    let Some(run) = super::job_runs::job_run_entry(conn, id)? else {
+        return Ok(None);
+    };
+    let window = super::job_failures::RunWindow {
+        from_ms: run.started_at.unwrap_or(run.finished_at).0,
+        to_ms: run.finished_at.0,
+    };
+    let failures = super::job_failures::job_failures_in(conn, run.job, window)?;
+    Ok(Some(FfiJobRunDetail {
+        duration_ms: run
+            .started_at
+            .map(|started| crate::WholeNumber(run.finished_at.0 - started.0)),
+        run,
+        failures,
+    }))
 }
 
 fn progress_of(

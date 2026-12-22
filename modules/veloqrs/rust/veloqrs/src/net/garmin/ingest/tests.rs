@@ -495,3 +495,280 @@ fn a_garmin_original_of_a_synced_ride_is_still_stored() {
 
     assert_eq!(ingested, Ingested::Stored { tracked: true });
 }
+
+mod watch_lift {
+    use super::*;
+    use crate::fit::strength::{SetKind, StrengthSession as WatchFile, WrittenSet};
+    use crate::persistence::strength_live::{LiveEdit, StartFrom};
+    use crate::persistence::strength_sessions::StrengthSession;
+    use crate::strength::recording::{FinishRecording, StrengthFinish};
+    use crate::strength::weight::WeightUnit;
+
+    const START: i64 = 1_800_000_000;
+    const WATCH_ID: i64 = 9_001;
+    const ROW: &str = "local-recording-r1";
+    /// The watch's activity began this long after the phone's lift.
+    const LATER: i64 = 600;
+
+    /// Begin a lift of three sets of goblet squats, 10 at 16 kg, and tick the
+    /// first on the phone at `tick`.
+    fn lift_with_first_set_heard(engine: &PersistentEngine, tick: i64) -> String {
+        engine
+            .start_live_strength_session(
+                &StartFrom::Plan(vec!["Goblet squat 16kg 3x10".to_string()]),
+                START,
+            )
+            .unwrap();
+        engine
+            .edit_live_strength_session(&LiveEdit::Begin, START)
+            .unwrap();
+        engine
+            .edit_live_strength_session(
+                &LiveEdit::CompleteSet {
+                    exercise: 0,
+                    set: 0,
+                    done: None,
+                },
+                tick,
+            )
+            .unwrap();
+        engine.live_strength_session().unwrap().unwrap().id
+    }
+
+    /// Finish the live lift as the recording `r1` and store the row its save
+    /// writes.
+    fn finish_on_phone(engine: &mut PersistentEngine, dir: &TempDir, now: i64) {
+        let finished = engine
+            .finish_strength_recording(&FinishRecording {
+                recording_id: "r1",
+                name: "Strength",
+                athlete_id: None,
+                now,
+                rpe: None,
+                keep_on_device: true,
+                files_root: dir.path(),
+                save_as_workout: false,
+            })
+            .unwrap();
+        assert!(matches!(finished, StrengthFinish::Finished(_)));
+        let body = FfiActivityBody {
+            activity_id: ROW.to_string(),
+            date: START as f64,
+            raw: json!({"id": ROW, "name": "Strength", "type": "WeightTraining",
+                        "start_date_local": "2027-01-15T08:00:00"})
+            .to_string(),
+        };
+        engine
+            .try_save_provisional_activity(ROW, &[], &body)
+            .unwrap();
+    }
+
+    /// The watch's file: `active` sets of 40 s with a minute's rest between,
+    /// from `LATER` seconds after the phone's start, each with the reps and
+    /// weight Garmin guessed rather than the plan's.
+    fn watch_file(active: u32, session_id: &str) -> Vec<u8> {
+        let mut sets = Vec::new();
+        for i in 0..active {
+            sets.push(WrittenSet {
+                kind: SetKind::Active,
+                category: Some(28),
+                name: Some(1),
+                repetitions: Some(12),
+                weight_kg: Some(20.0),
+                start_offset_secs: 100 * i,
+                duration_secs: 40.0,
+            });
+            if i + 1 < active {
+                sets.push(WrittenSet {
+                    kind: SetKind::Rest,
+                    category: None,
+                    name: None,
+                    repetitions: None,
+                    weight_kg: None,
+                    start_offset_secs: 100 * i + 40,
+                    duration_secs: 60.0,
+                });
+            }
+        }
+        WatchFile {
+            start_unix: START + LATER,
+            sets,
+            heart_rate: Vec::new(),
+            weight_unit: WeightUnit::Kilogram,
+        }
+        .to_fit_naming(session_id)
+    }
+
+    fn strength_listed() -> ListedActivity {
+        let gmt = chrono::DateTime::from_timestamp(START + LATER, 0)
+            .unwrap()
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        serde_json::from_value(json!({
+            "activityId": WATCH_ID,
+            "activityName": "Strength",
+            "startTimeLocal": gmt,
+            "startTimeGMT": gmt,
+            "activityType": {"typeKey": "strength_training"},
+        }))
+        .unwrap()
+    }
+
+    /// A set as done, ended at, reps, weight and whether the watch's file
+    /// gave it.
+    type SetRead = (bool, Option<i64>, Option<u32>, Option<f64>, bool);
+
+    fn sets_of(session: &StrengthSession) -> Vec<SetRead> {
+        session.exercises[0]
+            .sets
+            .iter()
+            .map(|set| {
+                (
+                    set.done,
+                    set.done_at,
+                    set.reps,
+                    set.weight_kg,
+                    set.from_watch_file,
+                )
+            })
+            .collect()
+    }
+
+    fn library_sets(engine: &PersistentEngine, key: &str) -> i64 {
+        engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM exercise_sets WHERE activity_id = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    /// Scenario: a lift is followed on the phone and on a watch whose data
+    /// field names the session. The watch's activity began ten minutes after
+    /// the phone's lift. The phone heard the first press and missed the other
+    /// two, then saved the lift, and the watch's file arrives from Garmin
+    /// afterwards.
+    ///
+    /// Expected behaviour: the file joins the phone's row rather than being
+    /// stored as a ride of its own. The set the phone heard keeps its time.
+    /// The two it missed are done at the file's set ends with the plan's reps
+    /// and weight, not Garmin's, marked as the watch file's, and the library
+    /// holds all three.
+    #[test]
+    fn a_watch_file_naming_the_session_joins_it_and_fills_the_sets_the_phone_missed() {
+        let (dir, mut engine) = engine();
+        let heard_at = START + LATER + 41;
+        let session_id = lift_with_first_set_heard(&engine, heard_at);
+        finish_on_phone(&mut engine, &dir, START + LATER + 400);
+
+        let ingested = ingest_into(
+            &mut engine,
+            false,
+            &strength_listed(),
+            &watch_file(3, &session_id),
+        )
+        .expect("linked");
+
+        assert_eq!(
+            ingested,
+            Ingested::Linked {
+                to: ROW.to_string()
+            }
+        );
+        assert!(!engine.has_stored_activity(&garmin_source_key(WATCH_ID)));
+        let session = engine.get_strength_session(&session_id).unwrap().unwrap();
+        assert_eq!(
+            sets_of(&session),
+            vec![
+                (true, Some(heard_at), Some(10), Some(16.0), false),
+                (true, Some(START + LATER + 140), Some(10), Some(16.0), true),
+                (true, Some(START + LATER + 240), Some(10), Some(16.0), true),
+            ]
+        );
+        assert_eq!(session.exercises[0].sets[1].duration_secs, Some(40.0));
+        assert_eq!(library_sets(&engine, ROW), 3);
+    }
+
+    /// Scenario: the watch saved one set fewer than the plan holds, because
+    /// the athlete stopped early, and the phone heard only the first.
+    ///
+    /// Expected behaviour: the second set is filled and the third stays
+    /// undone.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_watch_file_with_fewer_sets_than_the_plan_fills_only_as_far_as_it_goes() {
+        let (dir, mut engine) = engine();
+        let heard_at = START + LATER + 41;
+        let session_id = lift_with_first_set_heard(&engine, heard_at);
+        finish_on_phone(&mut engine, &dir, START + LATER + 400);
+
+        ingest_into(
+            &mut engine,
+            false,
+            &strength_listed(),
+            &watch_file(2, &session_id),
+        )
+        .expect("linked");
+
+        let session = engine.get_strength_session(&session_id).unwrap().unwrap();
+        assert_eq!(
+            sets_of(&session),
+            vec![
+                (true, Some(heard_at), Some(10), Some(16.0), false),
+                (true, Some(START + LATER + 140), Some(10), Some(16.0), true),
+                (false, None, Some(10), Some(16.0), false),
+            ]
+        );
+        assert_eq!(library_sets(&engine, ROW), 2);
+    }
+
+    /// Scenario: the same watch file arrives a second time, from the next
+    /// pull.
+    ///
+    /// Expected behaviour: it is already stored, and the sets stay as the
+    /// first arrival left them.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_watch_file_arriving_again_changes_nothing() {
+        let (dir, mut engine) = engine();
+        let session_id = lift_with_first_set_heard(&engine, START + LATER + 41);
+        finish_on_phone(&mut engine, &dir, START + LATER + 400);
+        let fit = watch_file(3, &session_id);
+        ingest_into(&mut engine, false, &strength_listed(), &fit).expect("linked");
+        let first = engine.get_strength_session(&session_id).unwrap().unwrap();
+
+        let again = ingest_into(&mut engine, false, &strength_listed(), &fit).expect("held");
+
+        assert_eq!(again, Ingested::AlreadyStored);
+        assert_eq!(
+            engine.get_strength_session(&session_id).unwrap().unwrap(),
+            first
+        );
+    }
+
+    /// Scenario: a watch file names a session this library never held, such
+    /// as one followed on another phone.
+    ///
+    /// Expected behaviour: it is stored as a ride of its own, as a file naming
+    /// no session is.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_watch_file_naming_an_unknown_session_is_stored_as_its_own_ride() {
+        let (dir, mut engine) = engine();
+        lift_with_first_set_heard(&engine, START + LATER + 41);
+        finish_on_phone(&mut engine, &dir, START + LATER + 400);
+
+        let ingested = ingest_into(
+            &mut engine,
+            false,
+            &strength_listed(),
+            &watch_file(3, "elsewhere"),
+        )
+        .expect("stored");
+
+        assert_eq!(ingested, Ingested::Stored { tracked: false });
+        assert!(engine.has_stored_activity(&garmin_source_key(WATCH_ID)));
+    }
+}

@@ -557,24 +557,12 @@ fn settle_on_worker(
                 err
             );
         }
-        let unreadable = progress.pool().1;
-        super::super::job_runs::record_job_run(
+        record_applied_run(
             &e.db,
-            &super::super::job_runs::JobRun {
-                job: super::super::job_runs::BackgroundJob::Detection,
-                finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
-                outcome: if unreadable > 0 {
-                    super::super::job_runs::RunOutcome::Partial
-                } else {
-                    super::super::job_runs::RunOutcome::Complete
-                },
-                handled: activity_ids.len().try_into().unwrap_or(u32::MAX),
-                added: counts.added,
-                changed: counts.changed,
-                retired: counts.retired,
-                failed: unreadable,
-            },
-            Some(progress.started_at),
+            activity_ids.len().try_into().unwrap_or(u32::MAX),
+            &counts,
+            progress.pool().1,
+            progress.started_at,
         );
         true
     });
@@ -681,21 +669,72 @@ fn replay_off_lock(
 /// zero for a run that returned before loading one.
 pub(crate) fn record_failed_run(install: u64, started_at: Option<i64>, handled: u32, failed: u32) {
     super::super::with_persistent_engine_for(install, |e| {
-        super::super::job_runs::record_job_run(
-            &e.db,
-            &super::super::job_runs::JobRun {
-                job: super::super::job_runs::BackgroundJob::Detection,
-                finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
-                outcome: super::super::job_runs::RunOutcome::Failed,
-                handled,
-                added: 0,
-                changed: 0,
-                retired: 0,
-                failed,
-            },
-            started_at,
-        );
+        record_failed_run_in(&e.db, started_at, handled, failed);
     });
+}
+
+/// [`record_failed_run`] on `conn`.
+pub(crate) fn record_failed_run_in(
+    conn: &Connection,
+    started_at: Option<i64>,
+    handled: u32,
+    failed: u32,
+) {
+    use super::super::job_failures::FfiJobFailureReason;
+    use super::super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::Detection,
+            finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
+            outcome: RunOutcome::Failed,
+            handled,
+            added: 0,
+            changed: 0,
+            retired: 0,
+            failed,
+            ended_because: Some(FfiRunEnd::error(FfiJobFailureReason::Other)),
+            left: None,
+        },
+        started_at,
+    );
+}
+
+/// Record the run that applied its sections: `handled` activities, the
+/// section changes it made and the activities whose tracks did not read,
+/// which a later run tries again.
+pub(crate) fn record_applied_run(
+    conn: &Connection,
+    handled: u32,
+    counts: &super::identity::SectionChangeCounts,
+    unreadable: u32,
+    started_at: i64,
+) {
+    use super::super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::Detection,
+            finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
+            outcome: if unreadable > 0 {
+                RunOutcome::Partial
+            } else {
+                RunOutcome::Complete
+            },
+            handled,
+            added: counts.added,
+            changed: counts.changed,
+            retired: counts.retired,
+            failed: unreadable,
+            ended_because: Some(if unreadable > 0 {
+                FfiRunEnd::OutOfReach
+            } else {
+                FfiRunEnd::Finished
+            }),
+            left: Some(unreadable),
+        },
+        Some(started_at),
+    );
 }
 
 /// The start time of each activity dated from 2000 on: of `ids` alone when

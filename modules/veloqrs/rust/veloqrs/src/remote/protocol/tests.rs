@@ -3103,6 +3103,110 @@ fn a_merge_keeps_the_primary_and_a_preview_writes_nothing() {
     assert!(got.get("error").is_some(), "{got}");
 }
 
+/// Scenario: the page merges two drawn sections and the athlete taps Undo,
+/// which restores the section that was merged away.
+///
+/// Expected behaviour: the merge leaves a restorable state, so the restore
+/// answers ok and the section is back with the line it had at the merge.
+#[test]
+fn a_merged_away_section_is_restored_with_the_line_it_had() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let primary = create_a_section(&mut engine, 0, 40);
+    let secondary = create_a_section(&mut engine, 5, 20);
+    let line_at_merge = polyline_of(&engine, &secondary);
+    let ask = format!(r#"{{"primaryId":"{primary}","secondaryId":"{secondary}"}}"#);
+    written(
+        &mut engine,
+        &format!(r#"{{"id":1,"method":"section.merge","params":{ask}}}"#),
+    );
+    assert!(!exists(&engine, &secondary));
+
+    let got = written(
+        &mut engine,
+        &format!(r#"{{"id":2,"method":"section.restore","params":{{"id":"{secondary}"}}}}"#),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+    assert!(exists(&engine, &secondary));
+    assert_eq!(polyline_of(&engine, &secondary), line_at_merge);
+}
+
+fn pin_of(engine: &PersistentEngine, id: &str) -> Option<i64> {
+    engine
+        .db
+        .query_row(
+            "SELECT version FROM section_pins WHERE section_id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e),
+        })
+        .expect("pin")
+}
+
+fn excluded_rows(engine: &PersistentEngine, id: &str) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities WHERE section_id = ?1 AND excluded = 1",
+            [id],
+            |row| row.get(0),
+        )
+        .expect("count")
+}
+
+/// Scenario: a merge renames the kept section from the donor, drops its pin
+/// and carries the donor's exclusions onto it; the athlete then restores the
+/// donor.
+///
+/// Expected behaviour: the donor comes back, and the kept section is as it was
+/// before the merge: its own name, its pin, and none of the donor's exclusions.
+#[test]
+fn restoring_a_merged_donor_puts_the_kept_section_back_as_it_was() {
+    let mut engine = engine_with_a_route_and_a_section();
+    let primary = create_a_section(&mut engine, 0, 40);
+    let secondary = create_a_section(&mut engine, 5, 20);
+    let got = written(
+        &mut engine,
+        &format!(
+            r#"{{"id":1,"method":"section.rename","params":{{"id":"{secondary}","name":"Donor"}}}}"#
+        ),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+    engine
+        .pin_at_current_geometry(&primary)
+        .expect("pin the kept section");
+    let pinned = pin_of(&engine, &primary).expect("a pin");
+    engine
+        .set_section_exclusion(&secondary, "r1", None, true)
+        .expect("exclude on the donor");
+    let name_before = name_of(&engine, &primary);
+    assert_eq!(excluded_rows(&engine, &primary), 0);
+
+    let got = written(
+        &mut engine,
+        &format!(
+            r#"{{"id":2,"method":"section.merge","params":{{"primaryId":"{primary}","secondaryId":"{secondary}"}}}}"#
+        ),
+    );
+    assert_eq!(got["result"]["sectionId"], primary.as_str(), "{got}");
+    assert_eq!(name_of(&engine, &primary).as_deref(), Some("Donor"));
+    assert_eq!(pin_of(&engine, &primary), None);
+    assert!(excluded_rows(&engine, &primary) > 0);
+
+    let got = written(
+        &mut engine,
+        &format!(r#"{{"id":3,"method":"section.restore","params":{{"id":"{secondary}"}}}}"#),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+    assert!(exists(&engine, &secondary));
+    assert_eq!(name_of(&engine, &primary), name_before);
+    assert_eq!(pin_of(&engine, &primary), Some(pinned));
+    assert_eq!(excluded_rows(&engine, &primary), 0);
+}
+
 /// Scenario: a custom section the athlete gave up sits on the retired list;
 /// the page restores it.
 #[test]
@@ -3174,9 +3278,17 @@ fn a_made_section_is_deleted_as_the_phone_does_and_a_detected_one_is_refused() {
     assert_eq!(got["result"]["ok"], true, "{got}");
     assert!(!exists(&engine, &drawn));
     assert!(
-        !retirement_row_exists(&engine, &drawn),
-        "nothing was archived to restore"
+        retirement_row_exists(&engine, &drawn),
+        "a drawn section goes to the retired list"
     );
+    let got = written(
+        &mut engine,
+        &format!(r#"{{"id":4,"method":"section.restore","params":{{"id":"{drawn}"}}}}"#),
+    );
+    assert_eq!(got["result"]["ok"], true, "{got}");
+    assert!(exists(&engine, &drawn));
+    let got = delete(&mut engine, &drawn);
+    assert_eq!(got["result"]["ok"], true, "{got}");
 
     let kept = retire_a_section(&mut engine);
     let got = written(

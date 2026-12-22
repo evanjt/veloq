@@ -182,6 +182,89 @@ fn narrowed(held: &[&Candidate], elapsed: Option<i64>) -> Vec<String> {
     }
 }
 
+/// Whether a ride of `sport` is a lift: a strength session, or a workout of
+/// the strength family with no track, as a watch names a cardio workout.
+fn lifts(sport: &str, tracked: bool) -> bool {
+    crate::sport::is_strength(sport)
+        || (!tracked && crate::sport::sport_family(sport) == "Strength")
+}
+
+/// How long `a` and `b`, each a start and a length in seconds, run at once.
+fn overlap((a_start, a_len): (i64, i64), (b_start, b_len): (i64, i64)) -> i64 {
+    ((a_start + a_len).min(b_start + b_len) - a_start.max(b_start)).max(0)
+}
+
+/// Whether two lifts are one workout: they run at once for at least half of
+/// the shorter.
+fn one_workout(a: (i64, i64), b: (i64, i64)) -> bool {
+    let shorter = a.1.min(b.1);
+    shorter > 0 && overlap(a, b) * 2 >= shorter
+}
+
+/// The stored lift that `identity` is the same workout as, by time rather than
+/// start, when one side is a session this phone recorded: `from_phone` says
+/// the arrival is, and a stored row is when the phone holds it.
+///
+/// A watch and the phone following one lift are started apart by however long
+/// the athlete took to start the second, often more than
+/// [`START_TOLERANCE_SECS`], and the two run for most of one another. So two
+/// lifts are one when they run at once for at least half of the shorter. Only
+/// a lift is paired so: an endurance ride keeps the start rule, since two of
+/// those can overlap without being one. More than one candidate links nothing,
+/// as with the start.
+pub fn overlapping_lift_for(
+    conn: &Connection,
+    identity: &RideIdentity,
+    from_phone: bool,
+) -> SqlResult<Existing> {
+    let Some(length) = identity.elapsed_secs.filter(|&secs| secs > 0) else {
+        return Ok(Existing::Nothing);
+    };
+    // A track is not known for an arrival, so its sport decides.
+    if !lifts(&identity.sport, false) {
+        return Ok(Existing::Nothing);
+    }
+    // Any row that could overlap starts within a day of the arrival, read on
+    // the wall clock, which is indexed; the overlap is then read per row.
+    let mut statement = conn.prepare_cached(
+        "SELECT i.activity_id, i.sport, i.start_local, i.start_utc, i.elapsed_secs,
+                EXISTS (SELECT 1 FROM ride_sources s
+                        WHERE s.activity_id = i.activity_id AND s.kind = 'phone'),
+                EXISTS (SELECT 1 FROM gps_tracks g WHERE g.activity_id = i.activity_id)
+         FROM ride_identity i
+         JOIN activity_bodies b ON b.activity_id = i.activity_id
+         WHERE i.start_local BETWEEN ?1 - 86400 AND ?1 + 86400 AND i.elapsed_secs > 0",
+    )?;
+    let rows = statement
+        .query_map(params![identity.start_local], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                row.get::<_, i64>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, bool>(5)?,
+                row.get::<_, bool>(6)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let keys = rows
+        .into_iter()
+        .filter(|(_, sport, _, _, _, phone, tracked)| {
+            (from_phone || *phone) && lifts(sport, *tracked)
+        })
+        .filter(|(_, _, local, utc, elapsed, _, _)| {
+            let (theirs, ours) = match (utc, identity.start_utc) {
+                (Some(theirs), Some(ours)) => (*theirs, ours),
+                _ => (*local, identity.start_local),
+            };
+            one_workout((theirs, *elapsed), (ours, length))
+        })
+        .map(|(key, ..)| key)
+        .collect();
+    Ok(Existing::of(keys))
+}
+
 /// Note the device figures of the file the row `key` was made from. The start
 /// and the sport are the body's, kept by the table's triggers, so a row with no
 /// body yet is given them here.

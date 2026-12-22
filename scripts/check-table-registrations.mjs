@@ -5,7 +5,7 @@
 //   clear     a `DELETE FROM` in persistence/activity/removal.rs, unless the table is Meta or Device
 //   backup    a seeded row or a stated difference in persistence/tests/full_backup.rs
 //   checksum  every migration file listed in tests/fixtures/migration_checksums.txt
-// A new table is one the current fresh-install golden holds and the previous one does not. Every
+// A new table is one the fresh-install golden holds and its last committed copy does not. Every
 // missing piece is listed in one message.
 //
 // It reads the working tree on purpose: it opens the few named files of the schema and its goldens
@@ -13,6 +13,7 @@
 //
 // Usage: node scripts/check-table-registrations.mjs [--root DIR]
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -26,28 +27,24 @@ const fail = (message) => {
   process.exit(1);
 };
 
-const version = /pub const SUPPORTED_SCHEMA_VERSION:\s*i32\s*=\s*(\d+)\s*;/.exec(
-  read('src/persistence/schema.rs')
-);
-if (version === null) fail('no SUPPORTED_SCHEMA_VERSION found in src/persistence/schema.rs');
-const current = Number(version[1]);
-
-const goldenDir = join(root, CRATE, 'tests/fixtures/schema');
-const goldenTables = (n) => {
-  const file = join(goldenDir, `v${String(n).padStart(2, '0')}_fresh.txt`);
-  if (!existsSync(file)) return null;
-  return [...readFileSync(file, 'utf8').matchAll(/^table (\S+)/gm)].map((m) => m[1]);
-};
-
-const now = goldenTables(current);
-if (now === null) fail(`tests/fixtures/schema has no golden for schema version ${current}`);
-const previousVersions = readdirSync(goldenDir)
-  .map((f) => /^v(\d+)_fresh\.txt$/.exec(f))
-  .filter((m) => m !== null && Number(m[1]) < current)
-  .map((m) => Number(m[1]));
-const before =
-  previousVersions.length === 0 ? now : (goldenTables(Math.max(...previousVersions)) ?? now);
-const added = now.filter((t) => !before.includes(t));
+const golden = join(root, CRATE, 'tests/fixtures/schema/fresh.txt');
+if (!existsSync(golden)) fail('tests/fixtures/schema/fresh.txt is missing');
+const tableNames = (text) => [...text.matchAll(/^table (\S+)/gm)].map((m) => m[1]);
+const tables = tableNames(readFileSync(golden, 'utf8'));
+// The committed copy is the previous golden. A root with no repository or no committed copy has no
+// previous one, so it reports no new table.
+let before = tables;
+try {
+  before = tableNames(
+    execFileSync('git', ['-C', root, 'show', `HEAD:${CRATE}/tests/fixtures/schema/fresh.txt`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+  );
+} catch {
+  // no previous golden
+}
+const added = tables.filter((t) => !before.includes(t));
 
 const owners = read('src/persistence/tables.rs');
 const removal = read('src/persistence/activity/removal.rs');

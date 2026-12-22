@@ -62,6 +62,23 @@ fn altitude_jitter_on_a_steady_climb_is_not_summed_step_by_step() {
     assert!((ascent - 10.0).abs() <= 1.0, "{ascent}");
 }
 
+#[test]
+fn a_distance_every_ten_seconds_beside_a_heart_rate_every_second_measures_the_whole_walk() {
+    let mut walk = session("sparse-distance", START);
+    walk.kind = "walking".into();
+    walk.samples = (0..=600)
+        .map(|i| HealthSample {
+            unix: START + i,
+            heart_rate: Some(110.0),
+            distance: (i % 10 == 0).then_some(i as f64 * 1.1),
+            ..HealthSample::default()
+        })
+        .collect();
+    walk.end_unix = Some(START + 600);
+    let moving = activity_of(&walk).totals.moving_secs.expect("measured");
+    assert!((moving - 600.0).abs() <= 1.0, "{moving}");
+}
+
 fn bare(record_id: &str, start_unix: i64) -> HealthSession {
     HealthSession {
         samples: Vec::new(),
@@ -526,4 +543,248 @@ fn a_session_read_again_without_its_route_leaves_the_tracked_row() {
     );
     assert_eq!(stream_kinds(&engine, &key), before);
     assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+}
+
+/// A session read with one location a second for `points` seconds and heart
+/// rate, rising by one beat a second, for its first `beats` seconds.
+fn routed_session(record_id: &str, points: i64, beats: i64) -> HealthSession {
+    let at = |i: i64| (START + i) * 1_000;
+    HealthSession {
+        record_id: record_id.into(),
+        kind: "BIKING".into(),
+        start_unix: START,
+        end_unix: Some(START + points),
+        utc_offset_secs: Some(7_200),
+        route: (0..points)
+            .map(|i| HealthRoutePoint {
+                time_ms: at(i),
+                lat: 46.5 + i as f64 * 0.0001,
+                lon: 7.25 + i as f64 * 0.00005,
+                altitude: Some(500.0),
+                ..HealthRoutePoint::default()
+            })
+            .collect(),
+        heart_rate: (0..beats)
+            .map(|i| HealthReading {
+                start_ms: at(i),
+                end_ms: None,
+                value: 130.0 + i as f64,
+            })
+            .collect(),
+        ..HealthSession::default()
+    }
+}
+
+fn heart_rate_readings(engine: &PersistentEngine, key: &str) -> usize {
+    engine
+        .load_activity_streams(key)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.kind == "heartrate")
+        .map_or(0, |s| s.data.iter().flatten().count())
+}
+
+fn body_raw(engine: &PersistentEngine, key: &str) -> String {
+    engine
+        .db
+        .query_row(
+            "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: a session stored while the store held heart rate for the first
+/// half of it is read again once the rest has been written.
+///
+/// Expected behaviour: the ride's heart rate covers the whole ride and its
+/// average is the full series'.
+#[test]
+fn a_session_read_again_with_more_heart_rate_refills_the_held_series() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 30, 15)).unwrap();
+    assert_eq!(heart_rate_readings(&engine, &key), 15);
+    assert_eq!(average_heart_rate(&engine, &key), Some(137.0));
+
+    let again = store_session(&mut engine, SOURCE, &routed_session("rec-1", 30, 30)).unwrap();
+
+    assert_eq!(
+        again,
+        Stored::Row {
+            key: key.clone(),
+            tracked: true,
+            ambiguous: false,
+        }
+    );
+    assert_eq!(heart_rate_readings(&engine, &key), 30);
+    assert_eq!(average_heart_rate(&engine, &key), Some(144.5));
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+    assert_eq!(rows(&engine), 1);
+}
+
+/// Scenario: a session stored while its route was still being written is read
+/// again with the whole route.
+///
+/// Expected behaviour: the ride's track is the longer route, and the track it
+/// replaced owes its routes and sections again.
+#[test]
+fn a_session_read_again_with_a_longer_route_replaces_the_track() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 300, 300)).unwrap();
+    engine.moved_tracks.clear();
+
+    let again = store_session(&mut engine, SOURCE, &routed_session("rec-1", 600, 600)).unwrap();
+
+    assert!(
+        matches!(again, Stored::Row { tracked: true, .. }),
+        "{again:?}"
+    );
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(600));
+    assert_eq!(heart_rate_readings(&engine, &key), 600);
+    let elapsed = serde_json::from_str::<serde_json::Value>(&body_raw(&engine, &key)).unwrap()
+        ["elapsed_time"]
+        .as_i64();
+    assert_eq!(elapsed, Some(600));
+    assert!(engine.moved_tracks.contains_key(&key));
+}
+
+/// Scenario: a session stored with nothing but its type and times is read
+/// again with heart rate.
+///
+/// Expected behaviour: the ride gains the stream and its average.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_stored_with_no_series_read_again_with_heart_rate_gains_it() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &bare("rec-1", START)).unwrap();
+    let with_heart_rate = HealthSession {
+        heart_rate: (0..30)
+            .map(|i| HealthReading {
+                start_ms: (START + i) * 1_000,
+                end_ms: None,
+                value: 140.0,
+            })
+            .collect(),
+        ..bare("rec-1", START)
+    };
+
+    let again = store_session(&mut engine, SOURCE, &with_heart_rate).unwrap();
+
+    assert!(
+        matches!(again, Stored::Row { tracked: false, .. }),
+        "{again:?}"
+    );
+    assert_eq!(heart_rate_readings(&engine, &key), 30);
+    assert_eq!(average_heart_rate(&engine, &key), Some(140.0));
+}
+
+/// Scenario: an indoor read of a session, with no route, is read again once
+/// the route is written.
+///
+/// Expected behaviour: the ride takes the track and keeps its heart rate.
+#[test]
+fn a_session_read_again_with_its_route_takes_the_track() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &read_session("rec-1", false, true)).unwrap();
+
+    let again = store_session(&mut engine, SOURCE, &read_session("rec-1", true, true)).unwrap();
+
+    assert!(
+        matches!(again, Stored::Row { tracked: true, .. }),
+        "{again:?}"
+    );
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(30));
+    assert!(stream_kinds(&engine, &key).contains("heartrate"));
+    assert_eq!(average_heart_rate(&engine, &key), Some(140.0));
+}
+
+/// Scenario: a session is read again exactly as it was stored, and again with
+/// a shorter route and less heart rate.
+///
+/// Expected behaviour: neither read writes the ride.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_read_again_the_same_or_poorer_rewrites_nothing() {
+    let mut engine = engine();
+    let key = key_of(SOURCE, "rec-1");
+    store_session(&mut engine, SOURCE, &routed_session("rec-1", 60, 60)).unwrap();
+    let before = body_raw(&engine, &key);
+
+    for read in [
+        routed_session("rec-1", 60, 60),
+        routed_session("rec-1", 40, 60),
+        routed_session("rec-1", 60, 30),
+        routed_session("rec-1", 90, 30),
+    ] {
+        assert_eq!(
+            store_session(&mut engine, SOURCE, &read).unwrap(),
+            Stored::AlreadyHeld
+        );
+    }
+    assert_eq!(body_raw(&engine, &key), before);
+    assert_eq!(heart_rate_readings(&engine, &key), 60);
+    assert_eq!(engine.get_gps_track(&key).map(|t| t.len()), Some(60));
+}
+
+fn set_first_seen(engine: &PersistentEngine, record_id: &str, first_seen: i64) {
+    engine
+        .db
+        .execute(
+            "UPDATE ride_sources SET first_seen = ?2 WHERE upstream_ref = ?1",
+            rusqlite::params![record_id, first_seen],
+        )
+        .unwrap();
+}
+
+/// Scenario: a read asks which sessions were stored recently enough that their
+/// series may have been written after the session was read.
+///
+/// Expected behaviour: a session stored now is listed, one first stored more
+/// than two days ago is not, one that linked to another source's ride is not,
+/// and one stamped gone is not.
+#[test]
+fn recent_sessions_name_only_the_rows_stored_within_two_days() {
+    let mut engine = engine();
+    let now = chrono::Utc::now().timestamp();
+    store_session(&mut engine, SOURCE, &session("fresh", START + 86_400)).unwrap();
+    store_session(&mut engine, SOURCE, &session("old", START + 90_000)).unwrap();
+    store_session(&mut engine, SOURCE, &session("removed", START + 180_000)).unwrap();
+    set_first_seen(&engine, "old", now - 49 * 3_600);
+    ride_sources::depart(&engine.db, SOURCE, "", "removed", now).unwrap();
+
+    import_file(&mut engine, &outdoor_ride().to_fit());
+    let linked = session("linked", START + 10);
+    assert!(matches!(
+        store_session(&mut engine, SOURCE, &linked).unwrap(),
+        Stored::Linked { .. }
+    ));
+
+    assert_eq!(
+        recent_sessions(&engine.db, SOURCE, now).unwrap(),
+        vec!["fresh".to_string()]
+    );
+}
+
+/// Scenario: thirty sessions were stored within two days.
+///
+/// Expected behaviour: the twenty-five stored last come back, newest first.
+#[test]
+fn recent_sessions_are_one_page_newest_first() {
+    let mut engine = engine();
+    let now = chrono::Utc::now().timestamp();
+    for i in 0..30 {
+        let id = format!("rec-{i:02}");
+        store_session(&mut engine, SOURCE, &session(&id, START + i * 3_600)).unwrap();
+        set_first_seen(&engine, &id, now - 1_000 + i);
+    }
+
+    let listed = recent_sessions(&engine.db, SOURCE, now).unwrap();
+
+    let expected: Vec<String> = (5..30).rev().map(|i| format!("rec-{i:02}")).collect();
+    assert_eq!(listed, expected);
 }

@@ -9,9 +9,10 @@
 use super::strength::StrengthManager;
 use crate::error::{VeloqError, with_engine, with_engine_try, with_reader, with_reader_try};
 use crate::persistence::PersistentEngine;
-use crate::persistence::exercise_usage::{LastTime, last_time};
 use crate::persistence::strength_equipment;
-use crate::persistence::strength_live::{LiveEdit, LiveError, LiveOutcome, StartFrom, read_live};
+use crate::persistence::strength_live::{
+    LiveEdit, LiveError, LiveOutcome, StartFrom, last_times, read_live,
+};
 use crate::persistence::strength_saved::{
     SavedError, SavedWorkout, removed_workouts, saved_workouts,
 };
@@ -26,10 +27,9 @@ use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveStrengthExercise, FfiLiveStrengthGroup,
     FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet, FfiStrengthSavedWorkout,
-    FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
+    FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind, FfiWatchAnswer,
 };
 use rusqlite::Connection;
-use std::collections::HashMap;
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -54,9 +54,11 @@ impl From<LiveError> for VeloqError {
                     msg: error.to_string(),
                 }
             }
-            LiveError::InvalidValue | LiveError::NothingToRecord => VeloqError::ParseError {
-                msg: error.to_string(),
-            },
+            LiveError::InvalidValue | LiveError::NothingToRecord | LiveError::WatchMessage(_) => {
+                VeloqError::ParseError {
+                    msg: error.to_string(),
+                }
+            }
             LiveError::Sql(msg) => VeloqError::database(msg),
         }
     }
@@ -104,28 +106,19 @@ fn count<'a>(
     sets.count() as u32
 }
 
-/// The live session as a screen reads it. Each distinct exercise asks `last_time` once, with
-/// `now` the workout's start, else its creation, so a read repeated later gives the same days.
+/// The live session as a screen reads it, with what each set did last time by `last_times`.
 pub(crate) fn session_to_ffi(
     session: &StrengthSession,
     unit: WeightUnit,
     conn: &Connection,
 ) -> rusqlite::Result<FfiLiveStrengthSession> {
-    let now = session.started_at.unwrap_or(session.created_at);
-    let mut seen: HashMap<(u16, Option<u16>), Option<LastTime>> = HashMap::new();
-    for exercise in &session.exercises {
-        let key = (exercise.exercise_category, exercise.exercise_name);
-        if let std::collections::hash_map::Entry::Vacant(slot) = seen.entry(key) {
-            slot.insert(last_time(conn, key.0, key.1, now)?);
-        }
-    }
+    let lasts = last_times(conn, session)?;
     let exercises = session
         .exercises
         .iter()
         .enumerate()
         .map(|(index, exercise)| {
-            let key = (exercise.exercise_category, exercise.exercise_name);
-            let last = seen.get(&key).and_then(Option::as_ref);
+            let last = lasts[index].as_ref();
             let entry = exercise
                 .exercise_name
                 .and_then(|name| catalogue::lookup(exercise.exercise_category, name));
@@ -620,6 +613,76 @@ impl StrengthManager {
     fn discard_live_strength_session(&self) -> Result<(), VeloqError> {
         with_engine_try(|engine| engine.discard_live_strength_session())
     }
+
+    /// A watch joins the live session, or joins it again: the JSON messages
+    /// to send it, the plan in its parts and then the place. With no session
+    /// live, the one message of the start list the watch chooses from. `now`
+    /// is epoch seconds.
+    fn watch_join(&self, now: f64) -> Result<Vec<String>, VeloqError> {
+        with_engine(|engine| {
+            Ok(texts(
+                engine.watch_join(crate::ffi_types::int_from_wire(now))?,
+            ))
+        })?
+    }
+
+    /// The JSON messages the phone owes the watch after a change to the live
+    /// session, in order, then no longer owed. Empty when no watch follows it.
+    fn watch_owed(&self, now: f64) -> Result<Vec<String>, VeloqError> {
+        with_engine(|engine| {
+            Ok(texts(
+                engine.watch_owed(crate::ffi_types::int_from_wire(now))?,
+            ))
+        })?
+    }
+
+    /// Apply one JSON message from the watch, as it came, and answer the
+    /// message to send back with the session after it.
+    fn watch_message(&self, message: String) -> Result<FfiWatchAnswer, VeloqError> {
+        with_engine(|engine| {
+            let answer = engine.watch_message(&message)?;
+            let unit = engine.athlete_weight_unit().map_err(database)?;
+            let outcome = answer
+                .session
+                .map(|session| {
+                    let outcome = LiveOutcome {
+                        session,
+                        prefilled_days_ago: None,
+                        carried_to: Vec::new(),
+                    };
+                    outcome_to_ffi(outcome, unit, &engine.db).map_err(database)
+                })
+                .transpose()?;
+            Ok(FfiWatchAnswer {
+                reply: answer.reply.map(|reply| reply.to_string()),
+                outcome,
+                changed: answer.changed,
+            })
+        })?
+    }
+
+    /// Whether the last watch press changed the lift and nothing has changed it since.
+    fn watch_can_undo(&self) -> Result<bool, VeloqError> {
+        with_engine(|engine| Ok(engine.watch_can_undo()))?
+    }
+
+    /// Undo the last watch press and answer the session after it. Refused with none to undo.
+    fn watch_undo(&self) -> Result<FfiLiveStrengthOutcome, VeloqError> {
+        with_engine(|engine| {
+            let session = engine.watch_undo()?;
+            let unit = engine.athlete_weight_unit().map_err(database)?;
+            let outcome = LiveOutcome {
+                session,
+                prefilled_days_ago: None,
+                carried_to: Vec::new(),
+            };
+            outcome_to_ffi(outcome, unit, &engine.db).map_err(database)
+        })?
+    }
+}
+
+fn texts(messages: Vec<serde_json::Value>) -> Vec<String> {
+    messages.iter().map(serde_json::Value::to_string).collect()
 }
 
 #[cfg(test)]

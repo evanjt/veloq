@@ -7,6 +7,7 @@
 
 import {
   FfiLiveEditKind,
+  FfiRecordedSetEdit,
   FfiStartOutcome,
   FfiStrengthDocumentImport_Tags,
   FfiStrengthDocumentRead_Tags,
@@ -32,6 +33,7 @@ import type {
   FfiStrengthScreenData,
   FfiStrengthStartData,
   FfiStrengthSummary,
+  FfiWatchAnswer,
   StrengthFile,
   StrengthFitFile,
 } from '../generated/veloqrs';
@@ -76,7 +78,8 @@ export function sessionCsv(host: DelegateHost, activityId: string): StrengthFile
 /**
  * Set the exercise of the given sets of a watch session and return the session
  * as `getExerciseSets` reads it. The engine refuses a session recorded on the
- * phone or a set the session lacks, and the refusal throws.
+ * phone, which `editRecordedStrengthSet` corrects, or a set the session lacks,
+ * and the refusal throws.
  */
 export function correctExerciseSets(
   host: DelegateHost,
@@ -88,6 +91,66 @@ export function correctExerciseSets(
   if (!host.ready) return null;
   return host.timed('correctExerciseSets', () =>
     host.engine.strength().correctExerciseSets(activityId, setOrders, category, name)
+  );
+}
+
+/**
+ * One correction to a lift recorded on the phone, its sets named by their `setOrder`: a set's
+ * reps, weight in kilograms and side, the exercise of some sets, a set removed, or a copy of a set
+ * added below it.
+ */
+export type RecordedSetEdit =
+  | {
+      kind: 'Values';
+      setOrder: number;
+      reps?: number | undefined;
+      weightKg?: number | undefined;
+      side?: string | undefined;
+    }
+  | { kind: 'Exercise'; setOrders: number[]; category: number; name?: number | undefined }
+  | { kind: 'Remove'; setOrder: number }
+  | { kind: 'Add'; after: number };
+
+/** A field the record takes only when it holds a value: an absent one is left out, not undefined. */
+function present<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in K]?: V });
+}
+
+function recordedSetEdit(edit: RecordedSetEdit): FfiRecordedSetEdit {
+  switch (edit.kind) {
+    case 'Values':
+      return new FfiRecordedSetEdit.Values({
+        setOrder: edit.setOrder,
+        ...present('reps', edit.reps),
+        ...present('weightKg', edit.weightKg),
+        ...present('side', edit.side),
+      });
+    case 'Exercise':
+      return new FfiRecordedSetEdit.Exercise({
+        setOrders: edit.setOrders,
+        category: edit.category,
+        ...present('name', edit.name),
+      });
+    case 'Remove':
+      return new FfiRecordedSetEdit.Remove({ setOrder: edit.setOrder });
+  }
+  return new FfiRecordedSetEdit.Add({ after: edit.after });
+}
+
+/**
+ * Correct a lift recorded on the phone and return the session as `getExerciseSets` reads it. The
+ * session, its sets and its file under `filesRoot` take the change together, and a lift whose
+ * upload landed owes intervals.icu the new file. A refusal throws and changes nothing.
+ */
+export function editRecordedStrengthSet(
+  host: DelegateHost,
+  activityId: string,
+  edit: RecordedSetEdit,
+  filesRoot: string
+): FfiExerciseSession | null {
+  if (!host.ready) return null;
+  return host.timed('editRecordedStrengthSet', () =>
+    host.engine.strength().editRecordedStrengthSet(activityId, recordedSetEdit(edit), filesRoot)
   );
 }
 
@@ -375,6 +438,46 @@ export function recordLiveHeartRate(host: DelegateHost, bpm: number, now: number
   return host.timed('recordLiveHeartRate', () =>
     host.engine.strength().recordLiveHeartRate(bpm, now)
   );
+}
+
+/**
+ * A watch joins the live session, or joins it again: the JSON messages to send it, the plan in
+ * its parts and then the place. With no session live, the one start list message. Empty while the
+ * engine is closed.
+ */
+export function watchJoin(host: DelegateHost, now: number): string[] {
+  if (!host.ready) return [];
+  return host.timed('watchJoin', () => host.engine.strength().watchJoin(now));
+}
+
+/**
+ * The JSON messages the phone owes the watch after a change to the live session, in order. Empty
+ * when no watch follows it or the engine is closed.
+ */
+export function watchOwed(host: DelegateHost, now: number): string[] {
+  if (!host.ready) return [];
+  return host.timed('watchOwed', () => host.engine.strength().watchOwed(now));
+}
+
+/**
+ * Apply one JSON message from the watch, as it came, and answer the message to send back with
+ * the session after it. Null while the engine is closed, so the watch sends it again.
+ */
+export function watchMessage(host: DelegateHost, message: string): FfiWatchAnswer | null {
+  if (!host.ready) return null;
+  return host.timed('watchMessage', () => host.engine.strength().watchMessage(message));
+}
+
+/** Whether the last press from the watch can be undone. False while the engine is closed. */
+export function watchCanUndo(host: DelegateHost): boolean {
+  if (!host.ready) return false;
+  return host.timed('watchCanUndo', () => host.engine.strength().watchCanUndo());
+}
+
+/** Undo the last watch press and answer the session after it. Null while closed, throws with none. */
+export function watchUndo(host: DelegateHost): FfiLiveStrengthOutcome | null {
+  if (!host.ready) return null;
+  return host.timed('watchUndo', () => host.engine.strength().watchUndo());
 }
 
 /** What a strength session or workout file holds, or why it cannot be read. */

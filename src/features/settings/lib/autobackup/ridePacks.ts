@@ -20,6 +20,7 @@ import { File } from 'expo-file-system';
 import { settings, type FfiSeal, type FfiSourceKind } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
+import { fromHex } from '@/shared/format/hex';
 import { getEngine } from '@/shared/native/engine';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
@@ -30,6 +31,9 @@ const log = debug.create('RidePacks');
 
 /** The objects each carrier is owed, as JSON keyed by carrier id. */
 const SETTING_OWED_OBJECTS = '__backup_owed_objects';
+
+/** The retired key ids, as JSON: each id in hex with the destination ids set up then. */
+const SETTING_RETIRED_KEYS = '__backup_retired_keys';
 
 const STAGING_DIRECTORY = 'veloq-ride-packs';
 
@@ -106,9 +110,15 @@ export function carriersOwedObjects(): string[] {
   return Object.keys(readOwed());
 }
 
-/** Forget every owed object, as the wipe forgets the carriers. */
+/** Whether a carrier is still owed any object. */
+export function carrierOwesObjects(id: string): boolean {
+  return id in readOwed();
+}
+
+/** Forget every owed object and retired key id, as the wipe forgets the carriers. */
 export function forgetOwedObjects(): void {
   settings.deleteSetting(SETTING_OWED_OBJECTS);
+  settings.deleteSetting(SETTING_RETIRED_KEYS);
 }
 
 /** The prefix of the wellness object's name, which the engine names by key. */
@@ -151,6 +161,131 @@ export async function forgetOwedObjectsOutside(
   if (dir) await deleteUnowed(dir, dropped, next);
 }
 
+const BASE32_LOWER = 'abcdefghijklmnopqrstuvwxyz234567';
+
+/** Lowercase RFC 4648 base32 with no padding, the form an object name carries a key id in. */
+export function base32Lower(bytes: Uint8Array): string {
+  let out = '';
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out += BASE32_LOWER[(buffer >> bits) & 31];
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += BASE32_LOWER[(buffer << (5 - bits)) & 31];
+  return out;
+}
+
+/**
+ * Forget every object owed whose name carries `keyIdHex`, and delete the staged
+ * files nothing else is owed. A key that is retired sends nothing more, so what
+ * was sealed under it is not carried after the change.
+ */
+export async function dropOwedUnderKey(keyIdHex: string): Promise<void> {
+  const token = `-${base32Lower(fromHex(keyIdHex))}`;
+  const named = (name: string) => name.includes(token);
+  const owed = readOwed();
+  const next: OwedByCarrier = {};
+  const dropped: string[] = [];
+  for (const [id, entry] of Object.entries(owed)) {
+    const packs = entry.packs.filter((name) => {
+      if (named(name)) dropped.push(name);
+      return !named(name);
+    });
+    const manifest = entry.manifest && named(entry.manifest) ? null : entry.manifest;
+    if (entry.manifest && !manifest) dropped.push(entry.manifest);
+    if (packs.length > 0 || manifest) next[id] = { packs, manifest };
+  }
+  if (dropped.length === 0) return;
+  writeOwed(next);
+  const dir = ridePackStagingUri();
+  if (dir) await deleteUnowed(dir, dropped, next);
+}
+
+type Retired = Record<string, string[]>;
+
+function parseRetired(raw: string | null | undefined): Retired {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const retired: Retired = {};
+    for (const [keyId, ids] of Object.entries(parsed ?? {})) {
+      if (Array.isArray(ids)) {
+        retired[keyId] = ids.filter((id): id is string => typeof id === 'string');
+      }
+    }
+    return retired;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The retired key ids with their destinations. An id equal to `heldKeyId` was
+ * recorded by a change that never wrote its entry, so it is not retired and
+ * is dropped here.
+ */
+export function readRetiredKeys(heldKeyId: string | null): Retired {
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  if (heldKeyId !== null && heldKeyId in retired) {
+    delete retired[heldKeyId];
+    writeSettingNow(
+      SETTING_RETIRED_KEYS,
+      Object.keys(retired).length === 0 ? '' : JSON.stringify(retired)
+    );
+  }
+  return retired;
+}
+
+/**
+ * Retire the key a change replaces: on record with every destination in
+ * `carriers` that holds objects and is set up now, and nothing sealed under it
+ * left owed or staged.
+ */
+export async function retireBackupKey(
+  keyIdHex: string,
+  carriers: readonly BackupCarrier[]
+): Promise<void> {
+  const destinations: string[] = [];
+  for (const carrier of carriers) {
+    if (!holdsObjects(carrier)) continue;
+    // empty-on-error: a carrier that cannot say it is set up is left off the record.
+    if (await carrier.isAvailable().catch(() => false)) destinations.push(carrier.id);
+  }
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  retired[keyIdHex] = [...new Set([...(retired[keyIdHex] ?? []), ...destinations])];
+  writeSettingNow(SETTING_RETIRED_KEYS, JSON.stringify(retired));
+  await dropOwedUnderKey(keyIdHex);
+}
+
+function writeRetired(retired: Retired): void {
+  writeSettingNow(
+    SETTING_RETIRED_KEYS,
+    Object.keys(retired).length === 0 ? '' : JSON.stringify(retired)
+  );
+}
+
+/** Take a destination off a retired key's record: nothing of that key is left there. */
+export function strikeRetiredDestination(keyIdHex: string, destination: string): void {
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  if (!(keyIdHex in retired)) return;
+  retired[keyIdHex] = retired[keyIdHex].filter((id) => id !== destination);
+  writeRetired(retired);
+}
+
+/** Take a retired key id off the record, once no destination is left under it. */
+export function dropRetiredKey(keyIdHex: string): void {
+  const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
+  if (!(keyIdHex in retired)) return;
+  delete retired[keyIdHex];
+  writeRetired(retired);
+}
+
 /** Delete the staged packs and the manifest, as the wipe takes the library. */
 export async function deleteStagedRidePacks(): Promise<void> {
   const dir = ridePackStagingUri();
@@ -176,7 +311,7 @@ function setProgress(next: RidePackProgress | null): void {
 
 /** What the engine staged, by the one call the run makes. */
 interface Staging {
-  staged: { name: string }[];
+  staged: { name: string; onlyFor?: string[] }[];
 }
 
 /** The engine call that stages the packs, or the wellness object, off the JS thread. */
@@ -184,7 +319,8 @@ type StagePacks = (stagingDir: string, seal: FfiSeal) => Promise<Staging>;
 
 /**
  * Stage into the staging directory, kept out of the device backup. Null when
- * there is no directory or the engine failed, which is logged.
+ * there is no directory. An engine failure, a full phone included, is logged
+ * and thrown, so the run records it as a failure on the device.
  */
 async function stageObjects(
   stage: StagePacks,
@@ -202,9 +338,12 @@ async function stageObjects(
     return { dir, run: await stage(dir, seal) };
   } catch (error) {
     log.warn(`Staging ${what} failed:`, errorMessage(error));
-    return null;
+    throw error;
   }
 }
+
+/** The error that last stopped each carrier's objects in a run, by carrier id. */
+export type ObjectFailures = Record<string, unknown>;
 
 function mergeOwed(owed: OwedObjects | undefined, packs: string[], manifest: string | null) {
   const merged = [...(owed?.packs ?? [])];
@@ -225,13 +364,26 @@ export async function carryStagedPacks(
   recipients: BackupCarrier[],
   absent: string[],
   stillCurrent: () => boolean
-): Promise<void> {
+): Promise<ObjectFailures> {
   const staging = await stageObjects(stage, seal, 'the ride packs');
-  if (!staging || !stillCurrent()) return;
+  if (!staging || !stillCurrent()) return {};
   // The engine stages the months in order and the manifest last.
   const names = staging.run.staged.map((object) => object.name);
   const manifest = names.at(-1) ?? null;
-  await carry(staging.dir, recipients, absent, names.slice(0, -1), manifest, stillCurrent);
+  // A month staged again only for destinations that lack it is owed to those.
+  const onlyFor = new Map<string, string[]>();
+  for (const object of staging.run.staged) {
+    if (object.onlyFor && object.onlyFor.length > 0) onlyFor.set(object.name, object.onlyFor);
+  }
+  return carry(
+    staging.dir,
+    recipients,
+    absent,
+    names.slice(0, -1),
+    manifest,
+    stillCurrent,
+    onlyFor
+  );
 }
 
 /**
@@ -246,12 +398,12 @@ export async function carryStagedWellness(
   recipients: BackupCarrier[],
   absent: string[],
   stillCurrent: () => boolean
-): Promise<void> {
+): Promise<ObjectFailures> {
   const staging = await stageObjects(stage, seal, 'the wellness object');
-  if (!staging || !stillCurrent()) return;
+  if (!staging || !stillCurrent()) return {};
   const names = staging.run.staged.map((object) => object.name);
-  if (names.length === 0) return;
-  await carry(staging.dir, recipients, absent, names, null, stillCurrent);
+  if (names.length === 0) return {};
+  return carry(staging.dir, recipients, absent, names, null, stillCurrent);
 }
 
 /**
@@ -261,10 +413,10 @@ export async function carryStagedWellness(
 export async function carryOwedObjects(
   recipients: BackupCarrier[],
   stillCurrent: () => boolean
-): Promise<void> {
+): Promise<ObjectFailures> {
   const dir = ridePackStagingUri();
-  if (!dir) return;
-  await carry(dir, recipients, [], [], null, stillCurrent);
+  if (!dir) return {};
+  return carry(dir, recipients, [], [], null, stillCurrent);
 }
 
 /** A file's SHA-256 as lowercase hex, computed natively so a pack is never read into JavaScript. */
@@ -310,9 +462,12 @@ async function carry(
   absentIds: string[],
   newPacks: string[],
   newManifest: string | null,
-  stillCurrent: () => boolean
-): Promise<void> {
+  stillCurrent: () => boolean,
+  onlyFor: Map<string, string[]> = new Map()
+): Promise<ObjectFailures> {
+  const failures: ObjectFailures = {};
   let absent = absentIds;
+  const newFor = (id: string) => newPacks.filter((name) => onlyFor.get(name)?.includes(id) ?? true);
   const holding = allRecipients.filter(holdsObjects);
   // While a health platform's notice is owed, no outside carrier takes an
   // object: every one of them is owed it, and no ride is left out of a pack.
@@ -324,16 +479,16 @@ async function carry(
   // every carrier a run staged it for, so an absent one is sent it later.
   const plans = new Map<string, OwedObjects>();
   for (const carrier of recipients) {
-    plans.set(carrier.id, mergeOwed(owed[carrier.id], newPacks, newManifest));
+    plans.set(carrier.id, mergeOwed(owed[carrier.id], newFor(carrier.id), newManifest));
   }
   const allPacks: string[] = [];
   for (const plan of plans.values()) {
     for (const name of plan.packs) if (!allPacks.includes(name)) allPacks.push(name);
   }
   for (const id of absent) {
-    if (!plans.has(id)) plans.set(id, mergeOwed(owed[id], newPacks, newManifest));
+    if (!plans.has(id)) plans.set(id, mergeOwed(owed[id], newFor(id), newManifest));
   }
-  if (plans.size === 0) return;
+  if (plans.size === 0) return failures;
 
   const remaining = new Map<string, OwedObjects>();
   for (const [id, plan] of plans) {
@@ -349,13 +504,14 @@ async function carry(
       for (const carrier of recipients) {
         const left = remaining.get(carrier.id);
         if (!left || !left.packs.includes(name) || dead.has(carrier.id)) continue;
-        if (!stillCurrent()) return;
+        if (!stillCurrent()) return failures;
         try {
           await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
           writeOwed(ledgerAfter(owed, remaining));
         } catch (error) {
           log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
+          failures[carrier.id] = error;
           dead.add(carrier.id);
         }
       }
@@ -374,6 +530,7 @@ async function carry(
         writeOwed(ledgerAfter(owed, remaining));
       } catch (error) {
         log.warn(`Carrying ${manifest} to ${carrier.id} failed:`, errorMessage(error));
+        failures[carrier.id] = error;
       }
     }
   } finally {
@@ -383,6 +540,7 @@ async function carry(
   const next = ledgerAfter(owed, remaining);
   writeOwed(next);
   await deleteUnowed(dir, [...allPacks, ...[...plans.values()].map((p) => p.manifest)], next);
+  return failures;
 }
 
 /** The ledger with this run's carriers set to what each is still owed, and the others as they were. */

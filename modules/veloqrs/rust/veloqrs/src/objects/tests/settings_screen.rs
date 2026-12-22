@@ -175,16 +175,18 @@ fn detection_run(finished_at: i64, added: u32) -> crate::persistence::job_runs::
         changed: 0,
         retired: 0,
         failed: 0,
+        ended_because: None,
+        left: None,
     }
 }
 
 /// Scenario: section detection runs twice, a minute apart.
 ///
-/// Expected behaviour: the history lists both runs, the second first, while
+/// Expected behaviour: the job's page lists both runs, the second first, while
 /// the last-run row holds only the second.
 #[test]
-fn test_jobs_list_data_lists_each_run_newest_first() {
-    use crate::persistence::job_runs::record_job_run;
+fn test_job_detail_lists_each_run_newest_first() {
+    use crate::persistence::job_runs::{BackgroundJob, record_job_run};
 
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
@@ -196,11 +198,17 @@ fn test_jobs_list_data_lists_each_run_newest_first() {
     })
     .unwrap();
 
-    let list = settings.jobs_list_data().unwrap();
-    let history: Vec<_> = list
-        .history
+    let page = settings.job_detail_data(BackgroundJob::Detection).unwrap();
+    let history: Vec<_> = page
+        .runs
         .iter()
-        .map(|entry| (entry.job.token(), entry.finished_at.0, entry.added))
+        .map(|entry| {
+            (
+                entry.run.job.token(),
+                entry.run.finished_at.0,
+                entry.run.added,
+            )
+        })
         .collect();
     assert_eq!(
         history,
@@ -209,10 +217,12 @@ fn test_jobs_list_data_lists_each_run_newest_first() {
             ("detection", 1_791_000_000_000, 3),
         ]
     );
-    let detection = list
+    let detection = settings
+        .jobs_list_data()
+        .unwrap()
         .rows
         .iter()
-        .find(|row| row.job == crate::persistence::job_runs::BackgroundJob::Detection)
+        .find(|row| row.job == BackgroundJob::Detection)
         .and_then(|row| row.last_run.clone());
     assert_eq!(detection, Some(detection_run(1_791_000_060_000, 1)));
 }
@@ -263,11 +273,11 @@ fn test_jobs_list_data_carries_the_sync_running_and_its_failure() {
         "the slot is free"
     );
     let history: Vec<_> = settings
-        .jobs_list_data()
+        .job_detail_data(BackgroundJob::Sync)
         .unwrap()
-        .history
+        .runs
         .iter()
-        .map(|entry| (entry.job, entry.outcome, entry.cause))
+        .map(|entry| (entry.run.job, entry.run.outcome, entry.run.cause))
         .collect();
     assert_eq!(
         history,
@@ -285,7 +295,11 @@ fn test_jobs_list_data_carries_the_sync_running_and_its_failure() {
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
     let quiet = settings.jobs_list_data().unwrap();
     assert_eq!(
-        settings.jobs_list_data().unwrap().history.len(),
+        settings
+            .job_detail_data(BackgroundJob::Sync)
+            .unwrap()
+            .runs
+            .len(),
         1,
         "a sync that stored nothing adds no row"
     );
@@ -350,11 +364,11 @@ fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
     store_page_during_sync("i500", "Morning ride, renamed");
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
     let rows: Vec<_> = settings
-        .jobs_list_data()
+        .job_detail_data(BackgroundJob::Sync)
         .unwrap()
-        .history
+        .runs
         .iter()
-        .map(|entry| (entry.job, entry.added, entry.changed))
+        .map(|entry| (entry.run.job, entry.run.added, entry.run.changed))
         .collect();
     assert_eq!(rows, vec![(BackgroundJob::Sync, 0, 1)]);
 
@@ -363,7 +377,11 @@ fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
     store_page_during_sync("i500", "Morning ride, renamed");
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
     assert_eq!(
-        settings.jobs_list_data().unwrap().history.len(),
+        settings
+            .job_detail_data(BackgroundJob::Sync)
+            .unwrap()
+            .runs
+            .len(),
         1,
         "an unchanged rewrite adds no row"
     );

@@ -116,6 +116,10 @@ pub struct FfiBackupDestination {
     /// no pack holds none.
     /// Unit: count.
     pub rides_backed_up: u32,
+    /// Whether this destination's last backup is more than
+    /// `BEHIND_AFTER_DAYS` older than the newest any destination took. The
+    /// engine decides it, and a lone destination is never behind.
+    pub behind: bool,
 }
 
 /// What the record screen offers before a recording starts.

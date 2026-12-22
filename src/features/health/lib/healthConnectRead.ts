@@ -14,7 +14,7 @@ import type { PlatformWellnessEngine } from './platformWellness';
 import {
   syncHealthConnect,
   syncHealthConnectWellness,
-  type HealthEngine,
+  type HealthConnectEngine,
 } from './healthConnectSync';
 
 // The library is required when a read or a permission request asks for it, never
@@ -51,9 +51,10 @@ async function allRoutesShared(): Promise<boolean> {
   }
 }
 
-const engine: HealthEngine = {
+const engine: HealthConnectEngine = {
   storeHealthSession: async (source, json) => activities.storeHealthSession(source, json),
   removeHealthSession: async (source, id) => activities.removeHealthSession(source, id),
+  recentHealthSessions: async (source, now) => activities.recentHealthSessions(source, now),
 };
 
 const wellnessEngine: PlatformWellnessEngine = {

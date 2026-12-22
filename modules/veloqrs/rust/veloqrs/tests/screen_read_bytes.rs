@@ -33,7 +33,9 @@ use std::sync::{Mutex, MutexGuard};
 use tracematch::GpsPoint;
 use veloqrs::fit::FitExerciseSet;
 use veloqrs::persistence::PersistentEngineStats;
-use veloqrs::persistence::job_runs::BackgroundJob;
+use veloqrs::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+};
 use veloqrs::persistence::source_kind::SourceKind;
 use veloqrs::persistence::wellness::WellnessRow;
 use veloqrs::sections::CreateSectionParams;
@@ -42,11 +44,11 @@ use veloqrs::{
     FfiBackupScreenData, FfiBestEffortsData, FfiCacheScreenData, FfiCalendarGrain,
     FfiCalendarScreen, FfiCalendarScreenAsk, FfiExerciseDetailData, FfiExercisePickerData,
     FfiFeedCardsPage, FfiFeedFilterBounds, FfiFitnessScreenData, FfiFitnessScreenWindows,
-    FfiInsightsData, FfiInsightsParams, FfiJobDetail, FfiJobsListData, FfiMapScreenData,
-    FfiRecordScreenData, FfiRetiredMapData, FfiRouteDetailData, FfiRoutesScreenData,
-    FfiRoutesScreenQuery, FfiSectionDetailData, FfiSectionPerformanceData, FfiSportFamily,
-    FfiStartupData, FfiThresholdsScreenData, FfiTimestampRange, FfiWidgetSnapshotData,
-    PersistentEngine, UniFfiTag,
+    FfiInsightsData, FfiInsightsParams, FfiJobDetail, FfiJobRunDetail, FfiJobsListData,
+    FfiMapScreenData, FfiRecordScreenData, FfiRetiredMapData, FfiRouteDetailData,
+    FfiRoutesScreenData, FfiRoutesScreenQuery, FfiSectionDetailData, FfiSectionPerformanceData,
+    FfiSportFamily, FfiStartupData, FfiThresholdsScreenData, FfiTimestampRange,
+    FfiWidgetSnapshotData, PersistentEngine, UniFfiTag,
 };
 
 // ------------------------------------------------------------ allocator
@@ -231,6 +233,7 @@ fn seeded(activities: usize) -> PersistentEngine {
     seed_clocks(&mut engine, activities);
     seed_strength(&mut engine, activities);
     seed_wellness(&mut engine);
+    seed_run(&engine);
     assert!(
         !engine.get_groups().is_empty(),
         "the seed has no route groups"
@@ -289,6 +292,27 @@ fn seed_strength(engine: &mut PersistentEngine, activities: usize) {
             .store_exercise_sets(&id, &[set(0, 8), set(1, 5)])
             .expect("strength sets");
     }
+}
+
+/// One finished run of the stream download, which the run detail read opens.
+fn seed_run(engine: &PersistentEngine) {
+    let finished_at = NOW * 1_000;
+    record_job_run(
+        engine.raw_connection(),
+        &JobRun {
+            job: BackgroundJob::StreamBackfill,
+            finished_at: veloqrs::WholeNumber(finished_at),
+            outcome: RunOutcome::Partial,
+            handled: 60,
+            added: 0,
+            changed: 20,
+            retired: 0,
+            failed: 0,
+            ended_because: Some(FfiRunEnd::DayShareSpent),
+            left: Some(40),
+        },
+        Some(finished_at - 90_000),
+    );
 }
 
 /// A year of wellness days ending today, the same for both libraries. The
@@ -371,6 +395,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         blocks => |v: &FfiActivityDetailData| v.blocks.len(),
         exercise_groups => |v: &FfiActivityDetailData| v.exercise_groups.len(),
         strength_record,
+        lift_pairing,
         fitness_impact,
         fitness_step,
         notification_claim,
@@ -676,7 +701,6 @@ fn jobs_list(v: FfiJobsListData) -> Lowered {
     lower!(FfiJobsListData, v;
         rows => |v: &FfiJobsListData| v.rows.len(),
         daily_limit,
-        history => |v: &FfiJobsListData| v.history.len(),
         staged_history,
     )
 }
@@ -786,6 +810,14 @@ fn launch(v: PersistentEngineStats) -> Lowered {
         activity_window_oldest,
         sqlite_heap_bytes,
         satellite_cache_bytes,
+    )
+}
+
+fn job_run(v: FfiJobRunDetail) -> Lowered {
+    lower!(FfiJobRunDetail, v;
+        run,
+        duration_ms,
+        failures => |v: &FfiJobRunDetail| v.failures.len(),
     )
 }
 
@@ -1159,6 +1191,20 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                         .expect("job detail")
                 },
                 job_detail,
+            )
+        }),
+        ("job_run_data", Shape::Fold, |e, _| {
+            let id: i64 = e
+                .raw_connection()
+                .query_row("SELECT MAX(id) FROM job_run_log", [], |r| r.get(0))
+                .expect("the seeded run");
+            measure(
+                || {
+                    e.job_run_data(veloqrs::WholeNumber(id))
+                        .expect("run detail")
+                        .expect("the seeded run")
+                },
+                job_run,
             )
         }),
         ("exercise_detail_data", Shape::Listing, |e, _| {

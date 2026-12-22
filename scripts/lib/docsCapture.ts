@@ -280,6 +280,9 @@ export function judgeStep(
   if (id === undefined) return { problem: `tab ${'tab' in step ? step.tab : ''} has no button` };
   const node = findNode(nodes, id);
   if (!node) return {};
+  // A start step that opens a control names its label for that control. The control may sit below
+  // the fold, so the run scrolls to it and judges the label there, not on the screen's subtree.
+  if ('start' in step && step.open !== undefined) return { node };
   if ('row' in step || 'sheet' in step || 'field' in step) return { node };
   const shown = 'shows' in step ? step.shows : undefined;
   if (shown !== undefined || step.label !== undefined) {

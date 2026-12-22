@@ -7,9 +7,12 @@ import { colors, darkColors, iconSize } from '@/theme';
 import { signOutSources, useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor, type AuthMethod } from '@/shared/app/source';
 import { wipeConfirmMessage } from '@/shared/storage';
+import { hasOffPhoneBackup } from '@/features/settings/lib/autobackup/backupLedger';
+import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
+import { router } from 'expo-router';
 import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
 import { Txt } from '@/shared/ui/Txt';
@@ -86,7 +89,21 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
   const ridesAtWipe = () =>
     settings.getLibraryState()?.rides ?? { returning: 0, forGood: 0, imported: 0 };
 
-  const handleLogoutAndClearData = () => {
+  // A sealed copy the athlete never proved they hold is the one case where the
+  // wipe can leave them with nothing to open it: the phone forgets the key, and
+  // the backup elsewhere needs it. Then the confirm leads with the key, in place
+  // of the backup, which would only seal another copy under that same key. An
+  // unreadable entry counts as not typed back, so the key is offered.
+  const handleLogoutAndClearData = async (afterExport = false) => {
+    const typedBack = await backupKey.recoveryTypedBack().catch(() => false);
+    const keyFirst = !typedBack && (afterExport || hasOffPhoneBackup());
+    const deleteAction = {
+      label: t('alerts.disconnectAndClearConfirm'),
+      destructive: true,
+      onPress: () => {
+        finishLogout(true);
+      },
+    };
     chooseAction({
       title: t('alerts.disconnectAndClearTitle'),
       message: offlineConfirmMessage(
@@ -95,21 +112,25 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
         isOnline
       ),
       cancelLabel: t('common.cancel'),
-      actions: [
-        {
-          label: t('alerts.disconnectAndClearBackUpFirst'),
-          onPress: () => {
-            void backUpFirst();
-          },
-        },
-        {
-          label: t('alerts.disconnectAndClearConfirm'),
-          destructive: true,
-          onPress: () => {
-            finishLogout(true);
-          },
-        },
-      ],
+      actions: keyFirst
+        ? [
+            {
+              label: t('alerts.disconnectAndClearShowKey'),
+              onPress: () => {
+                router.push('/recovery-key');
+              },
+            },
+            deleteAction,
+          ]
+        : [
+            {
+              label: t('alerts.disconnectAndClearBackUpFirst'),
+              onPress: () => {
+                void backUpFirst();
+              },
+            },
+            deleteAction,
+          ],
     });
   };
 
@@ -117,7 +138,7 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
   // offered. A failed export reports itself and leaves the choice there; one
   // still writing offers its file when it ends.
   const backUpFirst = async () => {
-    if ((await exportRecordBackup('encrypted')) === 'complete') handleLogoutAndClearData();
+    if ((await exportRecordBackup('encrypted')) === 'complete') void handleLogoutAndClearData(true);
   };
 
   const sourcesLine = (accountData?.providers ?? [])
@@ -153,7 +174,7 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
       <Row
         testID="settings-logout-clear-button"
         behaviour="act"
-        onPress={handleLogoutAndClearData}
+        onPress={() => void handleLogoutAndClearData()}
         accessibilityLabel={clearLabel}
       >
         <ChromeIcon name="delete" size={iconSize.lg} color={colors.errorText} />

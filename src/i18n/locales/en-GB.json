@@ -370,6 +370,7 @@
     "clearFailedTitle": "Cache not cleared",
     "disconnectFailedTitle": "Account not disconnected",
     "disconnectAndClearBackUpFirst": "Back up first",
+    "disconnectAndClearShowKey": "Show recovery key",
     "wipeList": {
       "returns": "Comes back when you sign in again:",
       "deleted": "Deleted for good:",
@@ -383,6 +384,7 @@
       "detectedSections": "Sections and routes found in your activities",
       "localBackups": "Backups stored on this phone",
       "backupSetup": "Backup set-up: WebDAV login, Google Drive account and backup folder",
+      "backupKey": "Recovery key for backups. Backups kept elsewhere open again only with a copy you saved, unless your phone's cloud keeps the key.",
       "names": "Names and numbers you gave sections and routes",
       "sectionEdits": "Sections you created, trimmed, pinned or matched by hand",
       "activityEdits": "Changes you made to activities, and details you typed for them",
@@ -457,6 +459,7 @@
     "catchUpFaster": "Catch up faster",
     "exportSaveKeyFirst": "Save recovery key first",
     "statusBackedUp": "Backed up {{date}} to {{destinations}}",
+    "statusBehind": "{{destination}} last answered on {{date}}",
     "statusEncrypted": "encrypted",
     "statusRides_one": "{{count}} activity",
     "statusRides_other": "{{count}} activities",
@@ -605,7 +608,7 @@
     "recoveryKeyChange": "Change",
     "recoveryKeyNotShownMessage": "The key is shown after this device confirms it is you.",
     "recoveryKeyChangeTitle": "Change the recovery key?",
-    "recoveryKeyChangeMessage": "A new key replaces the old one for later backups and exports. Backups already made still open with the old key, so keep it until they are gone.",
+    "recoveryKeyChangeMessage": "A new key is made, and everything is encrypted again under it and sent again to each destination. The old backups there are removed once the new ones are confirmed, and the old key opens nothing made from now on. A file you already exported or copied elsewhere still opens with the old key. Your device lock is asked first.",
     "restoreInfo": "Restoring replaces your settings and section names with the backup's. On a new phone, set up the same place first, then tap Find backups.",
     "notSavedTitle": "Backup not saved",
     "notRestoredTitle": "Backup not restored",
@@ -648,7 +651,10 @@
     "scopeMetadataCaptionLostNone_one": "Always backed up. {{count}} activity that no connected source returns is left out while activity data is off.",
     "scopeMetadataCaptionLostNone_other": "Always backed up. {{count}} activities that no connected source returns are left out while activity data is off.",
     "recordRestoredNoRides": "Your names, sections and routes are restored.",
-    "restoreSiblingsHint": "Activities and wellness are kept in separate files beside this backup. To get them back, restore from the backup folder or server under History on the backup screen."
+    "restoreSiblingsHint": "Activities and wellness are kept in separate files beside this backup. To get them back, restore from the backup folder or server under History on the backup screen.",
+    "recoveryKeyStays": "Your recovery key stays the same.",
+    "recoveryKeyNew": "This phone has a new recovery key, not yet saved. Save it on the backup screen.",
+    "recoveryKeyNewOlder": "This phone has a new recovery key, not yet saved, because the backup you restored is not the newest at its destination. Save it on the backup screen."
   },
   "backupDestinations": {
     "device": "this device",
@@ -849,6 +855,7 @@
       "keptNothing": "Some data could not be read, so the library was rebuilt. None of it could be kept.",
       "ridesLost_one": "{{count}} activity read from a file could not be kept. Import its file again to bring it back.",
       "ridesLost_other": "{{count}} activities read from files could not be kept. Import their files again to bring them back.",
+      "settingsUnread": "Your export and backup choices could not be read. Check Leave home out and Automatic backup in Settings.",
       "kept": {
         "lead": "Some data could not be read, so the library was rebuilt. Kept: {{kept}}.",
         "ridesCarried_one": "{{count}} activity from a file or this phone",
@@ -866,7 +873,8 @@
         "recordings_one": "{{count}} recording on this device",
         "recordings_other": "{{count}} recordings on this device",
         "routeNames_one": "{{count}} named route",
-        "routeNames_other": "{{count}} named routes"
+        "routeNames_other": "{{count}} named routes",
+        "settings": "your export and backup choices"
       }
     }
   },
@@ -978,6 +986,10 @@
     "noTrack": "This activity has no GPS track.",
     "noSamples": "This activity has no recorded samples.",
     "gpxTrimmedAway": "Nothing to export. Trimming near home left too little of the track.",
+    "privacyAskTitle": "Leave your start and end out?",
+    "privacyAskMessage": "Files you share show where you start and finish, which is often your front door. Leave out the first and last 250 m of each activity, or share the whole track. You are asked once, and Settings, Backup, Leave home out changes it.",
+    "privacyAskLeaveOut": "Leave start and end out",
+    "privacyAskWhole": "Share the whole track",
     "failedTitle": "Export failed",
     "share": "Share",
     "saveToDevice": "Save to device",
@@ -2226,7 +2238,7 @@
     "avg": "Avg",
     "best": "Best",
     "deleteSection": "Delete section",
-    "deleteSectionConfirm": "Delete “{{name}}”? This cannot be undone.",
+    "deleteSectionConfirm": "Delete “{{name}}”?",
     "disabled": "Disabled",
     "removeSection": "Remove section",
     "removedCount_one": "{{count}} removed section",
@@ -2909,8 +2921,7 @@
     "dailyTimeUpTo45Minutes": "Up to 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min to 1.5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1.5 to 2.5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Over 2.5 h",
-    "dayTotal": "{{duration}} in total"
+    "dailyTimeOverTwoAndAHalfHours": "Over 2.5 h"
   },
   "statsScreen": {
     "eFTPTrend": "eFTP trend",
@@ -3182,7 +3193,10 @@
       "pointSheetBody": "Tap a point on the heatmap to see the activities, routes and sections that pass under it.",
       "pointSheetTip": "Tap anywhere along a busy road.",
       "courseTitle": "Share a route as a FIT course",
-      "courseBody": "Send a route to a bike computer as a FIT course, with its start and finish points."
+      "courseBody": "Send a route to a bike computer as a FIT course, with its start and finish points.",
+      "backupKeyTitle": "Your backups are now encrypted",
+      "backupKeyBody": "Save your recovery key once and daily backups carry on.",
+      "backupKeyTip": "Open Recovery key to save it."
     },
     "tutorial": {
       "firstLoadLine": "The first load is running. Your feed fills in as activities arrive.",
@@ -3202,7 +3216,9 @@
       "backupWhere": "The sealed record backs up daily to your iPhone's own backup, once you have saved the recovery key. Add WebDAV, a folder or a cloud drive in Settings.",
       "backupWhereAndroid": "Backs up daily to the places you set up in Settings: WebDAV, a folder or Google Drive.",
       "backupOn": "Automatic backup is on. You can change it in Settings.",
-      "backupLater": "You can turn on automatic backup any time in Settings."
+      "backupLater": "You can turn on automatic backup any time in Settings.",
+      "backupAwaitingKey": "Backups start once your recovery key is saved.",
+      "saveKey": "Save key"
     }
   },
   "strength": {
@@ -3250,6 +3266,14 @@
     "openExerciseHistory": "Open history for {{exercise}}",
     "history": "Exercise history",
     "changeExercise": "Change exercise",
+    "editSet": {
+      "edit": "Edit set",
+      "add": "Add a set after it",
+      "remove": "Remove set",
+      "actions": "Actions for set {{n}}",
+      "invalidReps": "Enter a whole number of reps above zero.",
+      "invalidWeight": "Enter a weight of zero or more."
+    },
     "changeSets_one": "Change {{count}} set",
     "changeSets_other": "Change {{count}} sets",
     "exerciseCount_one": "{{count}} exercise",
@@ -3515,6 +3539,21 @@
       "sets_other": "{{count}} sets",
       "endSet": "End set",
       "startSet": "Start set"
+    },
+    "pairWithWatch": "Pair with a watch recording",
+    "pairedWithWatch": "Paired with a recording of this workout from elsewhere",
+    "unpair": "Unpair",
+    "pairFailed": "Couldn't pair these recordings",
+    "unpairFailed": "Couldn't unpair this workout",
+    "watch": {
+      "connected": "Watch connected",
+      "waiting": "Waiting for the watch",
+      "notAnswering": "Watch not answering",
+      "undo": "Undo last watch press",
+      "lockedTitle": "Keep the watch linked",
+      "lockedMessage": "Allow nearby devices so your watch reaches Veloq with the phone locked. Without it, the watch still follows while Veloq is on screen.",
+      "lockedAllow": "Allow",
+      "lockedNotNow": "Not now"
     }
   },
   "support": {
@@ -3762,7 +3801,6 @@
       "maps": "Maps",
       "backupsAndExports": "Backups and exports"
     },
-    "history": "History",
     "jobTitle": {
       "detection": "Finding sections",
       "elevationBackfill": "Downloading elevation",
@@ -3876,6 +3914,35 @@
         "unreadableFile": "The file couldn't be read",
         "storageFull": "Not enough storage",
         "other": "Something else went wrong"
+      }
+    },
+    "run": {
+      "title": "Run",
+      "gone": "This run is no longer in the history.",
+      "why": "Why it ended",
+      "when": "When",
+      "started": "Started",
+      "finished": "Finished",
+      "duration": "Took",
+      "counts": "What it did",
+      "handled": "Taken on",
+      "added": "Added",
+      "changed": "Changed",
+      "retired": "Retired",
+      "failed": "Failed",
+      "left_one": "{{count}} left for a later run",
+      "left_other": "{{count}} left for a later run",
+      "leftNone": "Nothing left for a later run",
+      "end": {
+        "finished": "It finished what it set out to do",
+        "dayShareSpent": "The day's share of requests was used up",
+        "serverWait": "The server asked it to wait",
+        "offline": "The connection was lost",
+        "stopped": "It was stopped",
+        "appClosed": "The app closed while it ran",
+        "outOfReach": "Some items can't be reached",
+        "error": "It failed: {{reason}}",
+        "unknown": "Not recorded for this run"
       }
     },
     "controls": {
@@ -4192,6 +4259,11 @@
     "intro": "A linked device can browse this library. Your data goes straight from the phone to that device. It can ask this phone to send what changed, for a few seconds, even when Veloq is not open. The screen stays on while it is connected.",
     "directTitle": "Connect directly on this network",
     "directDescription": "A linked device on the same network reaches this phone without Veloq's helper server, while Veloq is open.",
+    "onlyDirect": "Set to connect only on the same network. Veloq's helper server is not used for it.",
+    "onlyDirectClear": "Use the helper server again",
+    "helperServerTitle": "Use Veloq's helper server",
+    "helperServerDescription": "Lets a linked device find this phone away from home and wake it.",
+    "helperServerOffDescription": "Veloq must be open on the same network as a linked device. Wakes stop. Links are kept.",
     "directAddressHint": "Type this into the device's link settings once.",
     "directAddressCopy": "Copy address",
     "relayLabel": "Relay address",

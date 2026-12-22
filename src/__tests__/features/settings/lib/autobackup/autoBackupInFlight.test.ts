@@ -32,6 +32,11 @@ import {
   signInToGoogleDrive,
 } from '@/features/settings/lib/autobackup/backends/googleDriveBackend';
 
+const mockStagesNothing = {
+  runPackBackup: async () => ({ staged: [] }),
+  runWellnessBackup: async () => ({ staged: [] }),
+};
+
 jest.mock('@/features/settings/lib/autobackup/backupScopes', () => ({
   readBackupScopes: () => ({ activity: true, wellness: false }),
   forgetBackupScopes: () => {},
@@ -64,6 +69,7 @@ jest.mock('@/shared/native/engine', () =>
     () => ({
       isEngineReady: () => true,
       getEngine: () => ({
+        ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -92,6 +98,7 @@ jest.mock('@/shared/native/engine', () =>
     () => ({
       isEngineReady: () => true,
       getEngine: () => ({
+        ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
@@ -109,12 +116,14 @@ jest.mock('@/shared/native/engine', () =>
     () => ({
       isEngineReady: () => true,
       getEngine: () => ({
+        ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
           pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
+        sealedKeyId: async () => new Uint8Array([1, 2, 3, 4]).buffer,
         runRecordBackup: async (path: string) => {
           mockFiles.set(
             `file://${path.replace(/\.zip$/, '.sealed')}`,

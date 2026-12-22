@@ -35,28 +35,27 @@ pub(crate) fn wall_clock(ts: i64) -> Option<String> {
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What an export says about itself: what wrote it, when, from which source,
-/// in which units and under which privacy radius. A file that leaves the
+/// in which units and whether the privacy trim shortened it. A file that leaves the
 /// device carries its own provenance, since nothing else travels with it.
 struct ExportStamp {
     /// UTC, unlike the ride times, because this one is an instant.
     exported_at: String,
-    privacy_radius_m: Option<f64>,
 }
 
 impl ExportStamp {
-    fn now(trim: Option<&PrivacyTrim>) -> Self {
+    fn now() -> Self {
         ExportStamp {
             exported_at: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
-            privacy_radius_m: trim.map(|t| t.radius_m),
         }
     }
 
-    /// What one GPX file says of itself: the export time, and the radius when
-    /// the trim shortened this track.
+    /// What one GPX file says of itself: the export time, and that the trim
+    /// shortened this track. The radius is not written: it is the one figure a
+    /// reader needs to place the zone from the cut ends.
     fn for_track(&self, shortened: bool) -> GpxStamp<'_> {
         GpxStamp {
             exported_at: &self.exported_at,
-            trimmed_by_m: self.privacy_radius_m.filter(|_| shortened),
+            shortened,
         }
     }
 }
@@ -64,8 +63,8 @@ impl ExportStamp {
 /// The provenance one GPX file carries.
 struct GpxStamp<'a> {
     exported_at: &'a str,
-    /// The privacy radius, present only when it shortened this track.
-    trimmed_by_m: Option<f64>,
+    /// Whether the privacy trim shortened this track.
+    shortened: bool,
 }
 
 /// The track an export writes and whether the trim shortened it, or `None`
@@ -85,9 +84,62 @@ fn trim_for_export(
     })
 }
 
+/// The runs of points an export writes and whether the trim shortened them,
+/// or `None` when the trim leaves too little to be a track. Every point inside
+/// the zone is removed, so a ride that passes the door carries more than one run.
+fn segments_for_export(
+    trim: Option<&PrivacyTrim>,
+    points: Vec<GpsPoint>,
+) -> Option<(Vec<Vec<GpsPoint>>, bool)> {
+    let Some(trim) = trim else {
+        return Some((vec![points], false));
+    };
+    let finite = points.iter().filter(|p| is_finite_point(p)).count();
+    trim.apply_segments(&points).map(|kept| {
+        let shortened = kept.iter().map(Vec::len).sum::<usize>() < finite;
+        (kept, shortened)
+    })
+}
+
 /// What a run the athlete stopped answers with. A stop is not a failure, so
 /// the bindings carry it as its own variant rather than this text.
 pub const JOB_CANCELLED: &str = "Cancelled before it finished";
+
+/// Record the run of a job that writes an archive, a backup or the library
+/// export, once it has ended: the items it wrote when it finished, or the
+/// text it ended with. A stop the athlete asked for is a stopped run, a
+/// library wiped under it ended with the app's library, and any other text
+/// reads as the failure it names.
+pub(crate) fn record_archive_run(
+    conn: &rusqlite::Connection,
+    job: super::job_runs::BackgroundJob,
+    started_at: i64,
+    ended: Result<u32, &str>,
+) {
+    use super::job_runs::{FfiRunEnd, JobRun, RunOutcome, record_job_run};
+    let (outcome, ended_because, written) = match ended {
+        Ok(written) => (RunOutcome::Complete, FfiRunEnd::Finished, written),
+        Err(JOB_CANCELLED) => (RunOutcome::Stopped, FfiRunEnd::Stopped, 0),
+        Err(text) if text.contains("was wiped") => (RunOutcome::Stopped, FfiRunEnd::AppClosed, 0),
+        Err(text) => (RunOutcome::Failed, FfiRunEnd::from_error_text(text), 0),
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job,
+            finished_at: crate::WholeNumber(super::attempts::now_ms()),
+            outcome,
+            handled: written,
+            added: 0,
+            changed: written,
+            retired: 0,
+            failed: u32::from(outcome == RunOutcome::Failed),
+            ended_because: Some(ended_because),
+            left: Some(0),
+        },
+        Some(started_at),
+    );
+}
 
 /// How far a running export has got, and whether it was asked to stop. The
 /// export thread writes the counts and reads the latch, the polling thread
@@ -184,16 +236,16 @@ fn gpx_file_stem(name: &str) -> String {
 
 /// The one GPX file a single share writes, from points already trimmed for
 /// privacy.
-fn gpx_file_from_points(
+fn gpx_file_from_segments(
     name: &str,
     sport: Option<&str>,
     time: Option<&str>,
-    points: &[GpsPoint],
+    segments: &[Vec<GpsPoint>],
     stamp: &GpxStamp,
 ) -> GpxFile {
     GpxFile {
         filename: format!("{}.gpx", gpx_file_stem(name)),
-        content: generate_gpx(name, sport, time, points, stamp),
+        content: generate_gpx(name, sport, time, segments, stamp),
     }
 }
 
@@ -216,11 +268,23 @@ pub(crate) fn single_gpx_file_from(
         return Ok(None);
     }
     let trim = PrivacyTrim::from_connection(conn)?;
-    let stamp = ExportStamp::now(trim.as_ref());
-    let Some((kept, shortened)) = trim_for_export(trim.as_ref(), finite) else {
+    single_gpx_file_trimmed(trim, name, sport, time, finite)
+}
+
+/// The GPX file for one shared track cut by `trim`, which is the stored answer
+/// for a line and the stored answer or the unanswered default for an activity.
+fn single_gpx_file_trimmed(
+    trim: Option<PrivacyTrim>,
+    name: &str,
+    sport: Option<&str>,
+    time: Option<&str>,
+    finite: Vec<GpsPoint>,
+) -> Result<Option<GpxFile>, String> {
+    let stamp = ExportStamp::now();
+    let Some((kept, shortened)) = segments_for_export(trim.as_ref(), finite) else {
         return Ok(None);
     };
-    Ok(Some(gpx_file_from_points(
+    Ok(Some(gpx_file_from_segments(
         name,
         sport,
         time,
@@ -326,7 +390,17 @@ pub(crate) fn activity_gpx_file_from(
     let name = name.unwrap_or_else(|| activity_id.to_string());
     let time = date.and_then(wall_clock);
     Ok(
-        match single_gpx_file_from(conn, &name, sport.as_deref(), time.as_deref(), &points)? {
+        match single_gpx_file_trimmed(
+            PrivacyTrim::for_activity(conn)?,
+            &name,
+            sport.as_deref(),
+            time.as_deref(),
+            points
+                .iter()
+                .filter(|p| is_finite_point(p))
+                .cloned()
+                .collect(),
+        )? {
             Some(file) => ActivityGpx::Ready(file),
             None => ActivityGpx::TrimmedAway,
         },
@@ -421,13 +495,15 @@ fn has_fix(recording: &FfiRecordingFit) -> bool {
         .any(|(&lat, &lng)| sample_has_fix(lat, lng))
 }
 
-/// The recording shortened at both ends by the privacy trim, or `None` when too
-/// little of its track is left. The cut is by sample, the first and the last
-/// that lie outside the radius, so the file keeps every sensor reading of the
-/// samples it keeps. Time and distance restart at the first kept sample and
-/// the start moves with it. Laps are dropped from a shortened recording,
-/// because their summaries cover the samples that were cut. A recording with
-/// no positions has no start to hide and is returned as it is.
+/// The recording with every sample inside the zone removed, or `None` when too
+/// little of its track is left. The cut is by sample, wherever the sample lies,
+/// so a ride that passes the door mid-way does not carry it, and the file keeps
+/// every sensor reading of the samples it keeps. Time and distance restart at
+/// the first kept sample and the start moves with it. Distance is also taken
+/// up across each removed stretch, so the path length from the zone's edge to
+/// the door is not left in the totals. Laps are dropped from a shortened
+/// recording, because their summaries cover the samples that were cut. A
+/// recording with no positions has no start to hide and is returned as it is.
 fn trim_recording(
     trim: &PrivacyTrim,
     mut recording: crate::fit::recording::FfiRecordingFit,
@@ -440,44 +516,69 @@ fn trim_recording(
         return Some((recording, false));
     }
     let at = |i: usize| (streams.latitude[i], streams.longitude[i]);
-    let (start, end) = trim.centres(at(fixes[0]), at(fixes[fixes.len() - 1]));
-    let outside = |i: usize, (lat, lng): (f64, f64)| {
-        let (here_lat, here_lng) = at(i);
-        super::haversine_distance_meters(here_lat, here_lng, lat, lng) > trim.radius_m
+    let (start, end) = trim.zones(at(fixes[0]), at(fixes[fixes.len() - 1]));
+    let hidden = |i: usize| {
+        let (lat, lng) = at(i);
+        start.contains_at(lat, lng) || end.contains_at(lat, lng)
     };
-    let first = fixes.iter().copied().find(|&i| outside(i, start))?;
-    let last = fixes.iter().copied().rfind(|&i| outside(i, end))?;
-    let kept_fixes = fixes
-        .iter()
-        .filter(|&&i| (first..=last).contains(&i))
-        .count();
-    if kept_fixes < MIN_EXPORTABLE_POINTS {
+    let shown: Vec<usize> = fixes.iter().copied().filter(|&i| !hidden(i)).collect();
+    if shown.len() < MIN_EXPORTABLE_POINTS {
         return None;
     }
+    let (first, last) = (shown[0], shown[shown.len() - 1]);
+    // A sample with no position between the first and last shown one stays.
+    let keep: Vec<usize> = (first..=last)
+        .filter(|&i| !sample_has_fix(streams.latitude[i], streams.longitude[i]) || !hidden(i))
+        .collect();
     let total = streams.time.len();
-    if first == 0 && last + 1 >= total {
+    if keep.len() == total {
         return Some((recording, false));
     }
 
     // A column a ride has no reading for is stored empty, and stays empty.
-    fn cut<T: Clone>(column: &mut Vec<T>, first: usize, last: usize) {
-        *column = column
-            .get(first..=last.min(column.len().saturating_sub(1)))
-            .map(<[T]>::to_vec)
-            .unwrap_or_default();
+    fn pick<T: Clone>(column: &mut Vec<T>, keep: &[usize]) {
+        *column = if column.is_empty() {
+            Vec::new()
+        } else {
+            keep.iter()
+                .filter_map(|&i| column.get(i).cloned())
+                .collect()
+        };
     }
     let streams = &mut recording.streams;
     let origin_time = streams.time[first];
-    let origin_distance = streams.distance.get(first).copied().unwrap_or(0.0);
-    cut(&mut streams.time, first, last);
-    cut(&mut streams.latitude, first, last);
-    cut(&mut streams.longitude, first, last);
-    cut(&mut streams.altitude, first, last);
-    cut(&mut streams.heartrate, first, last);
-    cut(&mut streams.cadence, first, last);
-    cut(&mut streams.speed, first, last);
-    cut(&mut streams.distance, first, last);
-    cut(&mut streams.power, first, last);
+    // The distance that stands before each kept sample, with every removed
+    // stretch closed up.
+    let distances: Vec<f64> = {
+        let mut closed = 0.0;
+        let mut previous: Option<usize> = None;
+        keep.iter()
+            .map(|&i| {
+                let here = streams.distance.get(i).copied().unwrap_or(0.0);
+                if let Some(before) = previous.filter(|&before| i > before + 1) {
+                    let there = streams.distance.get(before).copied().unwrap_or(0.0);
+                    if here.is_finite() && there.is_finite() {
+                        closed += here - there;
+                    }
+                }
+                previous = Some(i);
+                here - closed
+            })
+            .collect()
+    };
+    let origin_distance = distances.first().copied().unwrap_or(0.0);
+    let has_distance = !streams.distance.is_empty();
+    pick(&mut streams.time, &keep);
+    pick(&mut streams.latitude, &keep);
+    pick(&mut streams.longitude, &keep);
+    pick(&mut streams.altitude, &keep);
+    pick(&mut streams.heartrate, &keep);
+    pick(&mut streams.cadence, &keep);
+    pick(&mut streams.speed, &keep);
+    pick(&mut streams.power, &keep);
+    if has_distance {
+        streams.distance = distances;
+    }
     if origin_time.is_finite() {
         streams.time.iter_mut().for_each(|t| *t -= origin_time);
         recording.start_unix_millis += origin_time * 1000.0;
@@ -496,7 +597,7 @@ fn trim_recording(
 /// none. A finished phone session that claims the activity is the source, so its rests are
 /// written; otherwise the stored sets are, with the athlete's corrected exercise. A stored set
 /// with no start time follows the one before it, by duration.
-fn activity_strength(
+pub(crate) fn activity_strength(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Result<Option<StrengthSession>, String> {
@@ -610,7 +711,7 @@ pub(crate) fn activity_fit_file_from(
     let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
         .map_err(|e| format!("Query failed: {}", e))?;
     let strength = activity_strength(conn, activity_id)?;
-    let (recording, cut) = match (recording, PrivacyTrim::from_connection(conn)?) {
+    let (recording, cut) = match (recording, PrivacyTrim::for_activity(conn)?) {
         (None, _) if strength.is_none() => return Ok(ActivityFit::NoRows),
         (None, _) => (None, false),
         (Some(recording), None) => (Some(recording), false),
@@ -717,13 +818,13 @@ fn generate_gpx(
     name: &str,
     sport: Option<&str>,
     time: Option<&str>,
-    points: &[GpsPoint],
+    segments: &[Vec<GpsPoint>],
     stamp: &GpxStamp,
 ) -> String {
     let escaped_name = escape_xml(name);
     let escaped_sport = escape_xml(sport.unwrap_or(UNKNOWN_SPORT));
 
-    let mut gpx = String::with_capacity(points.len() * 80 + 500);
+    let mut gpx = String::with_capacity(segments.iter().map(Vec::len).sum::<usize>() * 80 + 500);
     gpx.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     gpx.push_str(&format!(
         "<gpx version=\"1.1\" creator=\"Veloq {}\"\n",
@@ -744,29 +845,27 @@ fn generate_gpx(
     gpx.push_str("  </metadata>\n");
     gpx.push_str("  <trk>\n");
     gpx.push_str(&format!("    <name>{}</name>\n", escaped_name));
-    if let Some(radius) = stamp.trimmed_by_m {
-        gpx.push_str(&format!(
-            "    <desc>Shortened at the ends by the {} m export privacy radius.</desc>\n",
-            radius
-        ));
+    if stamp.shortened {
+        gpx.push_str("    <desc>Shortened by the export privacy setting.</desc>\n");
     }
     gpx.push_str(&format!("    <type>{}</type>\n", escaped_sport));
-    gpx.push_str("    <trkseg>\n");
 
-    for p in points {
-        if p.latitude.is_finite() && p.longitude.is_finite() {
-            gpx.push_str(&format!(
-                "      <trkpt lat=\"{:.6}\" lon=\"{:.6}\">\n",
-                p.latitude, p.longitude
-            ));
-            if let Some(ele) = p.elevation.filter(|e| e.is_finite()) {
-                gpx.push_str(&format!("        <ele>{}</ele>\n", ele));
+    for points in segments {
+        gpx.push_str("    <trkseg>\n");
+        for p in points {
+            if p.latitude.is_finite() && p.longitude.is_finite() {
+                gpx.push_str(&format!(
+                    "      <trkpt lat=\"{:.6}\" lon=\"{:.6}\">\n",
+                    p.latitude, p.longitude
+                ));
+                if let Some(ele) = p.elevation.filter(|e| e.is_finite()) {
+                    gpx.push_str(&format!("        <ele>{}</ele>\n", ele));
+                }
+                gpx.push_str("      </trkpt>\n");
             }
-            gpx.push_str("      </trkpt>\n");
         }
+        gpx.push_str("    </trkseg>\n");
     }
-
-    gpx.push_str("    </trkseg>\n");
     gpx.push_str("  </trk>\n");
     gpx.push_str("</gpx>");
 
@@ -826,7 +925,10 @@ fn copy_database_snapshot(db_path: &str, dest_path: &str) -> Result<(), String> 
         .map_err(|e| format!("Failed to set backup busy timeout: {}", e))?;
     let mut dest = rusqlite::Connection::open(dest_path)
         .map_err(|e| format!("Failed to open backup destination: {}", e))?;
-    copy_in_one_step(&source, &mut dest)
+    super::backup_exclusion::keep_library_out_of_backup(dest_path);
+    let copied = copy_in_one_step(&source, &mut dest);
+    super::backup_exclusion::keep_library_out_of_backup(dest_path);
+    copied
 }
 
 #[cfg(test)]
@@ -1088,17 +1190,97 @@ pub struct PrivacyTrim {
     pub home: Option<(f64, f64)>,
     /// Metres. Zero is off, which is exactly the behaviour before this existed.
     pub radius_m: f64,
+    /// The library's secret for placing the hidden zone, drawn again whenever
+    /// the home changes. It never leaves the device in a record or an export.
+    pub seed: u64,
+}
+
+/// The circle an export cuts out. It is not centred on the home: every cut
+/// end of every file would then lie on one circle around the front door, and
+/// a few files fix it. The centre is displaced from the anchor by between 30%
+/// and 60% of the chosen radius, and the radius grows by the same distance, so
+/// the chosen distance around the anchor is always inside it.
+#[derive(Debug, Clone, Copy)]
+struct Zone {
+    centre: (f64, f64),
+    radius_m: f64,
+}
+
+impl Zone {
+    fn contains(&self, p: &GpsPoint) -> bool {
+        super::haversine_distance_meters(p.latitude, p.longitude, self.centre.0, self.centre.1)
+            <= self.radius_m
+    }
+
+    fn contains_at(&self, lat: f64, lng: f64) -> bool {
+        super::haversine_distance_meters(lat, lng, self.centre.0, self.centre.1) <= self.radius_m
+    }
+}
+
+/// One step of a 64-bit mixing function, so a seed and a cell give offsets
+/// that do not depend on the toolchain's hasher.
+fn mix(value: u64) -> u64 {
+    let mut z = value.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// A value in `[0, 1)` from the top bits of `bits`.
+fn unit(bits: u64) -> f64 {
+    (bits >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// Fewer points than this is not a track, so the activity is named in the skip
 /// ledger rather than exported as a degenerate one.
 const MIN_EXPORTABLE_POINTS: usize = 2;
 
+/// The displacement of the zone, as a share of the chosen radius.
+const ZONE_OFFSET_MIN: f64 = 0.3;
+const ZONE_OFFSET_SPAN: f64 = 0.3;
+
+/// A grid cell about a kilometre wide, so that tracks starting at one place
+/// share one displacement when no home is held.
+fn cell_key((lat, lng): (f64, f64)) -> u64 {
+    let cell = |degrees: f64| (degrees * 100.0).floor() as i64 as u64;
+    mix(cell(lat)) ^ cell(lng).rotate_left(32)
+}
+
+/// Metres cut from each end of an activity's track while the athlete has not
+/// said whether to leave the start and end out.
+pub const UNANSWERED_RADIUS_M: f64 = 250.0;
+
 impl PrivacyTrim {
     /// The same trim, read through a connection, for a single export that
     /// takes no engine lock.
     pub fn from_connection(conn: &rusqlite::Connection) -> Result<Option<Self>, String> {
         Self::from_reader(|key| super::settings::setting_from(conn, key))
+    }
+
+    /// The trim for an activity's track. An athlete who has not yet answered
+    /// whether to leave the start and end out has no radius row, and that
+    /// state shares the least: each end is cut around where the track itself
+    /// starts and stops, at [`UNANSWERED_RADIUS_M`]. A stored radius, zero
+    /// included, is an answer and is read as stored. A route or section line
+    /// reads [`Self::from_connection`], which answers no trim until asked.
+    pub fn for_activity(conn: &rusqlite::Connection) -> Result<Option<Self>, String> {
+        Self::activity_from_reader(|key| super::settings::setting_from(conn, key))
+    }
+
+    fn activity_from_reader(
+        read: impl Fn(&str) -> SqlResult<Option<String>>,
+    ) -> Result<Option<Self>, String> {
+        if let Some(trim) = Self::from_reader(&read)? {
+            return Ok(Some(trim));
+        }
+        let answered = read(super::settings_keys::EXPORT_PRIVACY_RADIUS_M)
+            .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
+            .is_some();
+        Ok((!answered).then_some(Self {
+            home: None,
+            radius_m: UNANSWERED_RADIUS_M,
+            seed: 0,
+        }))
     }
 
     /// Reads the radius, then the home when the radius asks for a trim. A row
@@ -1145,52 +1327,115 @@ impl PrivacyTrim {
                 None
             }
         };
-        Ok(Some(Self { home, radius_m }))
+        let seed = match read(super::settings_keys::EXPORT_ZONE_SEED)
+            .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
+        {
+            Some(raw) => raw.parse::<u64>().map_err(|_| {
+                "The export privacy settings hold a value that is not a number".to_string()
+            })?,
+            None => 0,
+        };
+        Ok(Some(Self {
+            home,
+            radius_m,
+            seed,
+        }))
     }
 
-    /// The point each end is cut around: the home for both, or with no home
-    /// the track's own first and last fix.
-    fn centres(&self, first: (f64, f64), last: (f64, f64)) -> ((f64, f64), (f64, f64)) {
-        match self.home {
-            Some(home) => (home, home),
-            None => (first, last),
+    /// The zone around `anchor`: the home itself, or with no home the track's
+    /// own end.
+    fn zone(&self, anchor: (f64, f64)) -> Zone {
+        let key = match self.home {
+            Some(_) => 0,
+            None => cell_key(anchor),
+        };
+        let drawn = mix(self.seed ^ key);
+        let share = ZONE_OFFSET_MIN + ZONE_OFFSET_SPAN * unit(drawn);
+        let angle = std::f64::consts::TAU * unit(mix(drawn));
+        let offset_m = share * self.radius_m;
+        let lat = anchor.0 + offset_m * angle.cos() / METRES_PER_DEGREE;
+        let lng = anchor.1
+            + offset_m * angle.sin()
+                / (METRES_PER_DEGREE * anchor.0.to_radians().cos().abs().max(1e-6));
+        Zone {
+            centre: (lat, lng),
+            radius_m: self.radius_m * (1.0 + share),
         }
     }
 
-    /// The track as it should be exported, or `None` when trimming leaves too
-    /// little to be a track.
-    ///
-    /// Only the ends are trimmed. A loop that passes the door mid-ride keeps
-    /// those points, because removing them would cut the track in two and the
-    /// thing being protected is where the ride starts and stops.
+    /// The zones the start and the end of a track are cut by: the one zone of
+    /// the home for both, or with no home one around each end.
+    fn zones(&self, first: (f64, f64), last: (f64, f64)) -> (Zone, Zone) {
+        match self.home {
+            Some(home) => {
+                let zone = self.zone(home);
+                (zone, zone)
+            }
+            None => (self.zone(first), self.zone(last)),
+        }
+    }
+
+    /// The track with its two ends cut and no hole in it, for a line that is
+    /// one navigable path, or `None` when too little is left.
     pub fn apply(&self, points: &[GpsPoint]) -> Option<Vec<GpsPoint>> {
         if self.radius_m <= 0.0 || points.is_empty() {
             return Some(points.to_vec());
         }
-
-        // A fix with no position is neither inside nor outside the radius, and
-        // would stop the trim at the door, so the writers drop it first.
-        let finite: Vec<GpsPoint> = points
-            .iter()
-            .filter(|p| p.latitude.is_finite() && p.longitude.is_finite())
-            .cloned()
-            .collect();
-        let points = finite.as_slice();
-
+        let points = finite_points(points);
+        let points = points.as_slice();
         let (head, tail) = (points.first()?, points.last()?);
-        let (start, end) = self.centres(
+        let (start, end) = self.zones(
             (head.latitude, head.longitude),
             (tail.latitude, tail.longitude),
         );
-        let outside = |p: &GpsPoint, (lat, lng): (f64, f64)| {
-            super::haversine_distance_meters(p.latitude, p.longitude, lat, lng) > self.radius_m
-        };
-
-        let first = points.iter().position(|p| outside(p, start))?;
-        let last = points.iter().rposition(|p| outside(p, end))?;
+        let first = points.iter().position(|p| !start.contains(p))?;
+        let last = points.iter().rposition(|p| !end.contains(p))?;
         let kept = &points[first..=last];
         (kept.len() >= MIN_EXPORTABLE_POINTS).then(|| kept.to_vec())
     }
+
+    /// The track as separate runs of points, with every point inside the zone
+    /// removed wherever it lies, so a ride that passes the door mid-way does
+    /// not carry it. `None` when too little is left to be a track.
+    pub fn apply_segments(&self, points: &[GpsPoint]) -> Option<Vec<Vec<GpsPoint>>> {
+        if self.radius_m <= 0.0 || points.is_empty() {
+            return Some(vec![points.to_vec()]);
+        }
+        let points = finite_points(points);
+        let (head, tail) = (points.first()?, points.last()?);
+        let (start, end) = self.zones(
+            (head.latitude, head.longitude),
+            (tail.latitude, tail.longitude),
+        );
+        let mut segments: Vec<Vec<GpsPoint>> = Vec::new();
+        let mut open = false;
+        for point in &points {
+            if start.contains(point) || end.contains(point) {
+                open = false;
+                continue;
+            }
+            if !open {
+                segments.push(Vec::new());
+                open = true;
+            }
+            if let Some(run) = segments.last_mut() {
+                run.push(*point);
+            }
+        }
+        let kept: usize = segments.iter().map(Vec::len).sum();
+        (kept >= MIN_EXPORTABLE_POINTS).then_some(segments)
+    }
+}
+
+/// The fixes that have a position. One with none is neither inside nor
+/// outside a zone, and would stop a cut at the door, so the writers drop it
+/// first.
+fn finite_points(points: &[GpsPoint]) -> Vec<GpsPoint> {
+    points
+        .iter()
+        .filter(|p| p.latitude.is_finite() && p.longitude.is_finite())
+        .cloned()
+        .collect()
 }
 
 /// What the trim would do to the library as it stands.
@@ -1208,6 +1453,12 @@ pub struct ExportPrivacyPreview {
     pub touched: u32,
     /// Activities the export would leave out and name in the skip ledger.
     pub dropped: u32,
+    /// The cut zone's centre, so the map draws the circle the export cuts and
+    /// not the one around the home. The home itself when the radius is zero.
+    pub zone_lat: f64,
+    pub zone_lng: f64,
+    /// The cut zone's radius in metres; zero when there is no trim.
+    pub zone_radius_m: f64,
 }
 
 /// Longitude degrees spanning `radius_m` at this latitude, bounded so a
@@ -1219,14 +1470,11 @@ fn lng_span_degrees(lat: f64, radius_m: f64) -> f64 {
 
 /// What a trim at this home and radius would do to the current library.
 ///
-/// Reads stored endpoints and bounding boxes only, so the count costs one
-/// query over two small tables rather than a decode of every track.
-///
-/// `dropped` is deliberately conservative. A bounding box lying wholly
-/// inside the circle guarantees every point is trimmed, but a box that
-/// pokes out only guarantees one surviving point where the export needs
-/// two, so a ride can still be dropped without being counted here. The
-/// skip ledger the export writes stays the authoritative list.
+/// Counts by the zone an export cuts, built from the library's stored seed, so
+/// the number matches the files: the displaced circle, and every point of a
+/// track, so a ride that passes the door mid-way is touched. Stored bounding
+/// boxes choose the candidates, and only a track whose box meets the zone is
+/// decoded. `dropped` is the rides the cut leaves too short to export.
 pub(crate) fn export_privacy_preview_from(
     conn: &rusqlite::Connection,
     home_lat: f64,
@@ -1235,72 +1483,68 @@ pub(crate) fn export_privacy_preview_from(
 ) -> SqlResult<ExportPrivacyPreview> {
     let with_track: u32 =
         conn.query_row("SELECT COUNT(*) FROM gps_tracks", [], |row| row.get(0))?;
+    let none = ExportPrivacyPreview {
+        with_track,
+        touched: 0,
+        dropped: 0,
+        zone_lat: home_lat,
+        zone_lng: home_lng,
+        zone_radius_m: 0.0,
+    };
 
     if radius_m.is_nan() || radius_m <= 0.0 || !home_lat.is_finite() || !home_lng.is_finite() {
-        return Ok(ExportPrivacyPreview {
-            with_track,
-            touched: 0,
-            dropped: 0,
-        });
+        return Ok(none);
     }
 
-    let lat_span = radius_m / METRES_PER_DEGREE;
-    let lng_span = lng_span_degrees(home_lat, radius_m);
-    let (lat_lo, lat_hi) = (home_lat - lat_span, home_lat + lat_span);
-    let (lng_lo, lng_hi) = (home_lng - lng_span, home_lng + lng_span);
-
-    // The box is a prefilter: an endpoint outside it cannot be inside the
-    // circle, and every candidate is measured again below.
-    let mut stmt = conn.prepare(
-        "SELECT s.start_point_lat, s.start_point_lng, s.end_point_lat, s.end_point_lng,
-                a.min_lat, a.max_lat, a.min_lng, a.max_lng
-         FROM signatures s
-         JOIN gps_tracks g ON g.activity_id = s.activity_id
-         JOIN activities a ON a.id = s.activity_id
-         WHERE (s.start_point_lat BETWEEN ?1 AND ?2 AND s.start_point_lng BETWEEN ?3 AND ?4)
-            OR (s.end_point_lat BETWEEN ?1 AND ?2 AND s.end_point_lng BETWEEN ?3 AND ?4)",
-    )?;
-
-    let rows = stmt.query_map([lat_lo, lat_hi, lng_lo, lng_hi], |row| {
-        Ok((
-            row.get::<_, f64>(0)?,
-            row.get::<_, f64>(1)?,
-            row.get::<_, f64>(2)?,
-            row.get::<_, f64>(3)?,
-            row.get::<_, f64>(4)?,
-            row.get::<_, f64>(5)?,
-            row.get::<_, f64>(6)?,
-            row.get::<_, f64>(7)?,
-        ))
-    })?;
-
-    let inside = |lat: f64, lng: f64| {
-        super::haversine_distance_meters(lat, lng, home_lat, home_lng) <= radius_m
+    let seed = super::settings::setting_from(conn, super::settings_keys::EXPORT_ZONE_SEED)?
+        .and_then(|raw| raw.parse::<u64>().ok())
+        .unwrap_or(0);
+    let trim = PrivacyTrim {
+        home: Some((home_lat, home_lng)),
+        radius_m,
+        seed,
     };
+    let zone = trim.zone((home_lat, home_lng));
+
+    let lat_span = zone.radius_m / METRES_PER_DEGREE;
+    let lng_span = lng_span_degrees(zone.centre.0, zone.radius_m);
+    let (lat_lo, lat_hi) = (zone.centre.0 - lat_span, zone.centre.0 + lat_span);
+    let (lng_lo, lng_hi) = (zone.centre.1 - lng_span, zone.centre.1 + lng_span);
+
+    let mut stmt = conn.prepare(
+        "SELECT a.id
+         FROM activities a
+         JOIN gps_tracks g ON g.activity_id = a.id
+         WHERE a.max_lat >= ?1 AND a.min_lat <= ?2 AND a.max_lng >= ?3 AND a.min_lng <= ?4",
+    )?;
+    let ids = stmt
+        .query_map([lat_lo, lat_hi, lng_lo, lng_hi], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
 
     let mut touched: u32 = 0;
     let mut dropped: u32 = 0;
-    for row in rows {
-        let (start_lat, start_lng, end_lat, end_lng, min_lat, max_lat, min_lng, max_lng) = row?;
-        if !inside(start_lat, start_lng) && !inside(end_lat, end_lng) {
+    for id in ids {
+        let super::codec::TrackRead::Present(points) = super::codec::read_track(conn, &id) else {
+            continue;
+        };
+        if !points.iter().any(|p| zone.contains(p)) {
             continue;
         }
         touched += 1;
-        let corners = [
-            (min_lat, min_lng),
-            (min_lat, max_lng),
-            (max_lat, min_lng),
-            (max_lat, max_lng),
-        ];
-        if corners.iter().all(|(lat, lng)| inside(*lat, *lng)) {
+        if trim.apply_segments(&points).is_none() {
             dropped += 1;
         }
     }
 
     Ok(ExportPrivacyPreview {
-        with_track,
         touched,
         dropped,
+        zone_lat: zone.centre.0,
+        zone_lng: zone.centre.1,
+        zone_radius_m: zone.radius_m,
+        ..none
     })
 }
 
@@ -1337,7 +1581,190 @@ mod privacy_trim_tests {
         PrivacyTrim {
             home: Some((HOME_LAT, HOME_LNG)),
             radius_m,
+            seed: 7,
         }
+    }
+
+    /// A point `metres` from home along `bearing` radians (0 is north).
+    fn at_bearing(lat: f64, lng: f64, bearing: f64, metres: f64) -> GpsPoint {
+        GpsPoint {
+            latitude: lat + metres * bearing.cos() / 111_320.0,
+            longitude: lng + metres * bearing.sin() / (111_320.0 * lat.to_radians().cos()),
+            elevation: None,
+        }
+    }
+
+    fn metres_between(a: (f64, f64), b: (f64, f64)) -> f64 {
+        super::super::haversine_distance_meters(a.0, a.1, b.0, b.1)
+    }
+
+    /// The centre of the circle of `radius` that the cut ends lie nearest to,
+    /// found the way a stranger holding the shared files and the stated radius
+    /// would: a search over candidate centres.
+    fn fitted_centre(ends: &[(f64, f64)], radius: f64, around: (f64, f64)) -> (f64, f64) {
+        let cost = |c: (f64, f64)| -> f64 {
+            ends.iter()
+                .map(|e| (metres_between(c, *e) - radius).powi(2))
+                .sum()
+        };
+        let mut best = around;
+        let mut step = radius * 2.0;
+        while step > 0.5 {
+            let mut improved = true;
+            while improved {
+                improved = false;
+                for (dn, de) in [(1.0f64, 0.0f64), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                    let probe = at_bearing(best.0, best.1, de.atan2(dn), step);
+                    if cost((probe.latitude, probe.longitude)) < cost(best) {
+                        best = (probe.latitude, probe.longitude);
+                        improved = true;
+                    }
+                }
+            }
+            step /= 2.0;
+        }
+        best
+    }
+
+    /// Scenario: twenty rides leave one home in different directions and are
+    /// shared. Expected behaviour: the circle their cut ends lie on is not
+    /// centred on the door, whatever the seed.
+    #[test]
+    fn the_cut_ends_of_many_files_do_not_fix_the_home() {
+        const RADIUS: f64 = 250.0;
+        let mut near = 0;
+        for seed in 1..=20u64 {
+            let home = (HOME_LAT + seed as f64 * 0.01, HOME_LNG);
+            let trim = PrivacyTrim {
+                home: Some(home),
+                radius_m: RADIUS,
+                seed,
+            };
+            let ends: Vec<(f64, f64)> = (0..20)
+                .map(|k| {
+                    let bearing = std::f64::consts::TAU * (k as f64 + 0.37) / 20.0;
+                    let track: Vec<GpsPoint> = (0..200)
+                        .map(|step| at_bearing(home.0, home.1, bearing, step as f64 * 10.0))
+                        .collect();
+                    let cut = trim.apply(&track).expect("the ride survives");
+                    (cut[0].latitude, cut[0].longitude)
+                })
+                .collect();
+            let centre = fitted_centre(&ends, RADIUS, home);
+            if metres_between(centre, home) < RADIUS / 4.0 {
+                near += 1;
+            }
+        }
+        assert!(near <= 1, "{near} of 20 homes were located");
+    }
+
+    #[test]
+    fn a_ride_that_returns_to_the_door_carries_no_point_near_it() {
+        let trim = trim(200.0);
+        let out_and_back: Vec<GpsPoint> = [
+            10.0, 300.0, 900.0, 300.0, 20.0, 5.0, 300.0, 900.0, 300.0, 10.0,
+        ]
+        .iter()
+        .map(|m| north(*m))
+        .collect();
+
+        let segments = trim
+            .apply_segments(&out_and_back)
+            .expect("the ride survives");
+
+        assert_eq!(segments.len(), 2);
+        for point in segments.iter().flatten() {
+            assert!(
+                metres_between((point.latitude, point.longitude), (HOME_LAT, HOME_LNG)) > 200.0
+            );
+        }
+    }
+
+    #[test]
+    fn the_gpx_names_no_radius_and_starts_a_segment_after_each_cut() {
+        let trim = trim(200.0);
+        let ride: Vec<GpsPoint> = [10.0, 300.0, 900.0, 20.0, 600.0, 900.0, 10.0]
+            .iter()
+            .map(|m| north(*m))
+            .collect();
+        let (segments, shortened) =
+            segments_for_export(Some(&trim), ride).expect("the ride survives");
+        let stamp = GpxStamp {
+            exported_at: "2026-01-01T00:00:00Z",
+            shortened,
+        };
+
+        let gpx = generate_gpx("Loop", Some("Ride"), None, &segments, &stamp);
+
+        assert_eq!(gpx.matches("<trkseg>").count(), 2);
+        assert!(gpx.contains("Shortened"));
+        assert!(!gpx.contains("radius") && !gpx.contains("200 m"), "{gpx}");
+    }
+
+    #[test]
+    fn a_recording_loses_the_samples_inside_the_zone_and_the_distance_across_them() {
+        let trim = trim(200.0);
+        let metres = [10.0, 600.0, 1500.0, 20.0, 1200.0, 1500.0, 10.0];
+        let points: Vec<GpsPoint> = metres.iter().map(|m| north(*m)).collect();
+        let streams = crate::fit::recording::FfiRecordingStreams {
+            time: (0..7).map(|i| i as f64).collect(),
+            latitude: points.iter().map(|p| p.latitude).collect(),
+            longitude: points.iter().map(|p| p.longitude).collect(),
+            altitude: Vec::new(),
+            heartrate: Vec::new(),
+            power: Vec::new(),
+            cadence: Vec::new(),
+            speed: Vec::new(),
+            distance: vec![0.0, 590.0, 1490.0, 2470.0, 3650.0, 4550.0, 5540.0],
+        };
+        let recording = crate::fit::recording::FfiRecordingFit {
+            activity_type: "Ride".to_string(),
+            start_unix_millis: 0.0,
+            streams,
+            laps: Vec::new(),
+            paused_seconds: 0.0,
+        };
+
+        let (cut, shortened) = trim_recording(&trim, recording).expect("the ride survives");
+
+        assert!(shortened);
+        assert_eq!(cut.streams.latitude.len(), 4);
+        // The 2160 m between the fixes either side of the door is closed up.
+        assert_eq!(cut.streams.distance, vec![0.0, 900.0, 900.0, 1800.0]);
+    }
+
+    #[test]
+    fn a_new_home_draws_a_new_seed_and_the_same_home_keeps_it() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER);",
+        )
+        .unwrap();
+        let write = |pairs: &[(&str, &str)]| {
+            let pairs: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            super::super::settings::set_settings_on(&conn, &pairs).unwrap();
+        };
+        let seed = || {
+            super::super::settings::setting_from(
+                &conn,
+                super::super::settings_keys::EXPORT_ZONE_SEED,
+            )
+            .unwrap()
+        };
+        let home = [(HOME_LAT_KEY, "46.2333"), (HOME_LNG_KEY, "7.36")];
+
+        write(&[(RADIUS_KEY, "200")]);
+        let first = seed().expect("a radius draws the first seed");
+        write(&home);
+        let second = seed().expect("a home draws a seed");
+        write(&home);
+        assert_eq!(seed().as_deref(), Some(second.as_str()));
+        write(&[(HOME_LAT_KEY, "46.5")]);
+        assert_ne!(seed().as_deref(), Some(second.as_str()));
+        assert_ne!(first, second);
     }
 
     /// Distance from home in metres, to the nearest ten, since the helper that

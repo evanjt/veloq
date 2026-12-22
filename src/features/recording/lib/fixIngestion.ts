@@ -15,12 +15,15 @@ import { evaluateAutoPause } from './manualPause';
  * auto-pause to judge the fix before the point is recorded, as a fix may itself pause or
  * resume the ride.
  *
+ * `batch` is a fix from a background batch, which arrives late: the batch's clock is read once by
+ * its caller, so the fix is placed by the standing offset and not read again.
+ *
  * Returns whether the fix was kept.
  */
 export function ingestFix(
   coords: Location.LocationObjectCoords,
   timestamp: number,
-  { drivesAutoPause = false }: { drivesAutoPause?: boolean } = {}
+  { drivesAutoPause = false, batch = false }: { drivesAutoPause?: boolean; batch?: boolean } = {}
 ): boolean {
   if (!gpsFixKept(coords.accuracy, getAccuracyRejectThreshold())) return false;
 
@@ -37,6 +40,6 @@ export function ingestFix(
   store.setRawLocationFix(point);
   if (drivesAutoPause) evaluateAutoPause();
   // Read again: this fix may itself have resumed the ride.
-  if (useRecordingStore.getState().status === 'recording') store.addGpsPoint(point);
+  if (useRecordingStore.getState().status === 'recording') store.addGpsPoint(point, { batch });
   return true;
 }

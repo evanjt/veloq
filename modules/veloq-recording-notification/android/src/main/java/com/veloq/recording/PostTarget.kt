@@ -12,3 +12,7 @@ internal data class PostTarget(val id: Int, val channelId: String)
  */
 internal fun postTarget(service: PostTarget?, ownChannelId: String?): PostTarget? =
   service ?: ownChannelId?.let { PostTarget(STRENGTH_NOTIFICATION_ID, it) }
+
+/** The workout's own notification a post onto a service's leaves behind, to take down. */
+internal fun replacedOwnId(target: PostTarget): Int? =
+  if (target.id == STRENGTH_NOTIFICATION_ID) null else STRENGTH_NOTIFICATION_ID

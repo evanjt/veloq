@@ -5,13 +5,20 @@ import { router } from 'expo-router';
 import { NavRow } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
 import { formatFullDate } from '@/shared/format/format';
-import { backupKey, type RecoveryStatus } from '@/features/settings/lib/backup/backupKey';
+import {
+  backupKey,
+  type RecoveryStatus,
+  type ShownRecoveryKey,
+} from '@/features/settings/lib/backup/backupKey';
 
 /**
- * The destructive confirm behind Change, shared by the row and the recovery
- * key screen, so both ask the same question and make the same new key.
+ * The destructive confirm behind Change, used by the recovery key screen. Once
+ * the device agrees and the new key is made, `onChanged` receives it, so the
+ * screen shows the key the phone now holds.
  */
-export function useConfirmChangeRecoveryKey(): () => void {
+export function useConfirmChangeRecoveryKey(
+  onChanged: (key: ShownRecoveryKey) => void
+): () => void {
   const { t } = useTranslation();
   return useCallback(() => {
     confirmAction({
@@ -20,10 +27,11 @@ export function useConfirmChangeRecoveryKey(): () => void {
       confirmLabel: t('backup.recoveryKeyChange'),
       cancelLabel: t('common.cancel'),
       onConfirm: async () => {
-        await backupKey.changeRecoveryKey();
+        const key = await backupKey.changeRecoveryKey();
+        if (key) onChanged(key);
       },
     });
-  }, [t]);
+  }, [t, onChanged]);
 }
 
 /**

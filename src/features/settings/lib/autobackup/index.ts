@@ -17,6 +17,7 @@ export {
   isPlatformRecordAnswered,
   getLastBackupFailure,
   getBackupFailures,
+  getRecordedFailures,
   cleanUpRetiredBackupSettings,
   forgetBackupCarrier,
   onBackupCarrierSignedIn,

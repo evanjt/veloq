@@ -14,9 +14,10 @@
 //! is stored. A session that arrives first is kept, and a file that arrives
 //! later is linked into its row by the import path. More than one candidate
 //! links nothing: the session is stored as a row of its own and counted.
-//! A session read again gives its own row what it now holds and the row
-//! lacks, the route or a measured series such as a heart rate whose read
-//! failed, and a read that holds less takes nothing away.
+//! A session read again rewrites its own row when it is fuller than the read
+//! the row was made from, a longer route or more of a series, such as heart
+//! rate the store had not yet written or whose read failed, and a read that
+//! holds less takes nothing away.
 //!
 //! The source, Health Connect or Apple Health, is a parameter, since more than
 //! one platform hands sessions over. A row is keyed `src-<store>-<record id>`
@@ -25,6 +26,7 @@
 
 use crate::fit::{FitActivity, FitLap, FitSample, FitTotals};
 use crate::net::garmin::ingest::{self, IngestError, Kept};
+use crate::net::types::StreamDto;
 use crate::persistence::activity::FileSeries;
 use crate::persistence::origin::SOURCE_KEY_PREFIX;
 use crate::persistence::ride_door::{self, Placed};
@@ -182,7 +184,7 @@ pub struct HealthLap {
 /// What storing a session did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stored {
-    /// A new row, or the session's own row given what it lacked. `ambiguous`
+    /// A new row, or the session's own row rewritten from a fuller read. `ambiguous`
     /// is set when more than one row could have been its ride, so none was
     /// chosen.
     Row {
@@ -223,6 +225,47 @@ pub fn key_of(store: SourceKind, record_id: &str) -> String {
         other => other.as_str(),
     };
     format!("{SOURCE_KEY_PREFIX}{word}-{record_id}")
+}
+
+/// How long after a session is first stored a read hands it over again, in
+/// seconds: a series record written after the session was read is no change to
+/// the session, so the read asks for it again for this long.
+const REREAD_WINDOW_SECS: i64 = 2 * 86_400;
+
+/// The most sessions one answer of [`recent_sessions`] names.
+const REREAD_PAGE: i64 = 25;
+
+/// The record ids of the sessions of `source` to read again at `now`: those
+/// whose row the session itself made (not a ride another source holds), not
+/// stamped gone, first stored within the last two days, newest first, at most
+/// one page.
+pub fn recent_sessions(
+    conn: &rusqlite::Connection,
+    source: SourceKind,
+    now: i64,
+) -> Result<Vec<String>, IngestError> {
+    let source = health_store(source)?;
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let prefix = key_of(source, "");
+    let mut query = conn
+        .prepare_cached(
+            "SELECT upstream_ref FROM ride_sources
+             WHERE kind = ?1 AND account_ref = ''
+               AND gone_at IS NULL
+               AND first_seen >= ?2
+               AND activity_id = ?3 || upstream_ref
+             ORDER BY first_seen DESC, upstream_ref DESC
+             LIMIT ?4",
+        )
+        .map_err(storage)?;
+    query
+        .query_map(
+            rusqlite::params![source, now - REREAD_WINDOW_SECS, prefix, REREAD_PAGE],
+            |row| row.get(0),
+        )
+        .map_err(storage)?
+        .collect::<Result<_, _>>()
+        .map_err(storage)
 }
 
 /// Refuse a source that is not a phone's health store.
@@ -487,7 +530,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
     let totals = FitTotals {
-        moving_secs: veloq_import::fit::moving_seconds(&samples),
+        moving_secs: veloq_import::fit::moving_seconds(&samples, Some(sport)),
         elapsed_secs: Some(elapsed),
         distance: samples
             .iter()
@@ -546,11 +589,111 @@ fn offer_original(
     .map_err(|e| IngestError::Storage(e.to_string()))
 }
 
-/// Give the ride a session made what the session now holds and the row lacks:
-/// the track, when the ride was stored before its route could be read, or a
-/// measured series, when its read failed or was not yet granted. The text that
-/// holds them replaces the original, which is set aside. `Some` with whether
-/// the ride is tracked when the row was written.
+/// What a read holds of each series: the route's points, then the readings of
+/// heart rate, power, speed, cadence and distance.
+type Holdings = [usize; 6];
+
+/// The measured series a stored ride holds, in the order of [`Holdings`] after
+/// the route.
+const MEASURED_SERIES: [&str; 5] = [
+    "heartrate",
+    "watts",
+    "velocity_smooth",
+    "cadence",
+    "distance",
+];
+
+/// What `session` holds, counting what [`join`] would take: a finite reading,
+/// a location with a finite position, a distance that is not negative. A
+/// session that sends its samples joined is counted by the samples holding
+/// each value.
+fn holdings_of(session: &HealthSession) -> Holdings {
+    if !session.has_series() {
+        let holding =
+            |held: fn(&HealthSample) -> bool| session.samples.iter().filter(|s| held(s)).count();
+        return [
+            holding(|s| s.lat.is_some() && s.lon.is_some()),
+            holding(|s| s.heart_rate.is_some()),
+            holding(|s| s.power.is_some()),
+            holding(|s| s.speed.is_some()),
+            holding(|s| s.cadence.is_some()),
+            holding(|s| s.distance.is_some()),
+        ];
+    }
+    let rates =
+        |readings: &[HealthReading]| readings.iter().filter(|r| r.value.is_finite()).count();
+    [
+        session
+            .route
+            .iter()
+            .filter(|p| p.lat.is_finite() && p.lon.is_finite())
+            .count(),
+        rates(&session.heart_rate),
+        rates(&session.power),
+        rates(&session.speed),
+        session
+            .cadence
+            .iter()
+            .filter(|r| r.value.is_finite())
+            .count(),
+        session
+            .distance
+            .iter()
+            .filter(|d| d.metres.is_finite() && d.metres >= 0.0)
+            .count(),
+    ]
+}
+
+/// What a ride holds as stored, or would hold once written: its track's
+/// points, then the values of each measured series.
+fn holdings_of_streams(points: usize, streams: &[StreamDto]) -> Holdings {
+    let mut holdings = [points, 0, 0, 0, 0, 0];
+    for (slot, kind) in holdings[1..].iter_mut().zip(MEASURED_SERIES) {
+        *slot = streams
+            .iter()
+            .find(|s| s.kind == kind)
+            .map_or(0, |s| s.data.iter().flatten().count());
+    }
+    holdings
+}
+
+/// Whether a read holding `offered` is fuller than one holding `held`: no
+/// series shorter and at least one longer.
+fn fuller(offered: &Holdings, held: &Holdings) -> bool {
+    offered.iter().zip(held).all(|(o, h)| o >= h) && offered != held
+}
+
+/// Whether `session`, prepared as `prepared`, is fuller than the read the row
+/// `key` was made from: the kept original of format `health`, or for a row
+/// that keeps none, the track and series the row holds.
+fn fuller_than_held(
+    engine: &PersistentEngine,
+    key: &str,
+    session: &HealthSession,
+    prepared: &ingest::Prepared,
+) -> Result<bool, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let kept = crate::persistence::originals::original_with_format_of(&engine.db, key)
+        .map_err(storage)?
+        .filter(|(format, _)| format == "health")
+        .and_then(|(_, bytes)| serde_json::from_slice::<HealthSession>(&bytes).ok());
+    if let Some(kept) = kept {
+        return Ok(fuller(&holdings_of(session), &holdings_of(&kept)));
+    }
+    let points = engine.get_gps_track(key).map_or(0, |track| track.len());
+    let streams = engine.load_activity_streams(key).map_err(storage)?;
+    Ok(fuller(
+        &holdings_of_streams(prepared.coords.len(), &prepared.streams),
+        &holdings_of_streams(points, &streams),
+    ))
+}
+
+/// Rewrite the ride a session made from a fuller read of it: more heart rate
+/// once the store holds the rest, a series whose read failed or was not yet
+/// granted, or the route, or more of it, once it is written. A read that is
+/// not fuller writes nothing, so a withdrawn permission takes nothing away.
+/// The text read replaces the original, which is set aside. `Some` with
+/// whether the ride is tracked when the row was written.
 fn refresh_own_row(
     engine: &mut PersistentEngine,
     key: &str,
@@ -560,19 +703,19 @@ fn refresh_own_row(
 ) -> Result<Option<bool>, IngestError> {
     let prepared =
         ingest::prepare_activity(key.to_string(), &activity_of(session), None, "health")?;
+    if !fuller_than_held(engine, key, session, &prepared)? {
+        return Ok(None);
+    }
     let series = FileSeries {
         streams: &prepared.streams,
         clock: &prepared.clock,
         origin: Origin::from(source),
     };
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
-    let wrote = engine
-        .add_route_to_row(key, &prepared.coords, &prepared.body, &series)
+    if !engine
+        .refill_row(key, &prepared.coords, &prepared.body, &series)
         .map_err(storage)?
-        || engine
-            .fill_series_on_row(key, &prepared.coords, &prepared.body, &series)
-            .map_err(storage)?;
-    if !wrote {
+    {
         return Ok(None);
     }
     if let Some(text) = text {

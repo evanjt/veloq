@@ -42,6 +42,7 @@ mod migration_route_numbers;
 mod migration_exercise_usage;
 
 mod migration_link_endpoints;
+mod migration_link_only_direct;
 
 mod migration_linked_devices;
 
@@ -108,6 +109,8 @@ mod migration_strength_live_position;
 mod migration_strength_rest_target;
 
 mod migration_strength_sessions;
+mod migration_strength_watch_link;
+mod migration_watch_file_sets;
 
 mod migration_heatmap_hidden;
 
@@ -183,6 +186,8 @@ mod migration_intervals_link_holders;
 mod migration_library_sources;
 mod migration_measured_elevation_gain;
 mod migration_measured_moving_time;
+mod migration_remeasured_moving_time;
+mod migration_strength_file_replace_owed;
 
 mod migration_wellness_sources;
 

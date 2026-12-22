@@ -13,6 +13,7 @@ pub mod live;
 pub(crate) mod saved;
 pub mod sessions;
 pub(crate) mod signature;
+pub mod watch_link;
 
 /// A settled verdict on an activity's FIT file. Only these four reach
 /// `fit_file_status`; a retryable download failure records nothing at all, which

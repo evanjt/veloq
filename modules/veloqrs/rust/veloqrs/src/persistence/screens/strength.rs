@@ -66,15 +66,19 @@ pub(super) fn exercise_detail_from_rows(
         session.sets.push(listed);
         session.set_count += 1;
         session.volume_kg += set_volume;
-        let Some(weight) = weight else {
-            continue;
-        };
         let best_weight = session.best_set.weight_kg.filter(|w| w.is_finite());
         let best_reps = session.best_set.repetitions.unwrap_or(0);
-        let beats = match best_weight {
-            None => true,
-            Some(best) => {
+        let beats = match (weight, best_weight) {
+            (Some(weight), Some(best)) => {
                 weight > best || (weight == best && set.repetitions.unwrap_or(0) > best_reps)
+            }
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => {
+                let reps = set.repetitions.unwrap_or(0);
+                let hold = set.duration_secs.unwrap_or(0.0);
+                let best_hold = session.best_set.duration_secs.unwrap_or(0.0);
+                reps > best_reps || (reps == best_reps && hold > best_hold)
             }
         };
         if beats {
@@ -83,12 +87,6 @@ pub(super) fn exercise_detail_from_rows(
         }
     }
     seal_records(sessions.last_mut(), &mut held);
-    sessions.retain(|session| {
-        session
-            .best_set
-            .weight_kg
-            .is_some_and(|weight| weight.is_finite())
-    });
     for session in &sessions {
         volumes.push(crate::FfiExerciseRecord {
             activity_id: session.activity_id.clone(),
@@ -249,6 +247,7 @@ pub(super) fn exercise_records(
         |session: &&crate::FfiExerciseHistorySession| session.best_set.weight_kg.unwrap_or(0.0);
     let best_set = sessions
         .iter()
+        .filter(|session| session.best_set.weight_kg.is_some_and(f64::is_finite))
         .max_by(|a, b| weight(a).total_cmp(&weight(b)))
         .cloned();
     let highest = |records: Vec<crate::FfiExerciseRecord>| {

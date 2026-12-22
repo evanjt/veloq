@@ -59,6 +59,8 @@ const CLIMB: FrequentSection = {
   visitCount: 3,
   createdAt: '2026-01-01T00:00:00Z',
   elevationGainM: 90,
+  elevationM: 90,
+  elevationIsLoss: false,
   avgGradePercent: 7.5,
   maxGradePercent: 12,
   klass: 'climb',

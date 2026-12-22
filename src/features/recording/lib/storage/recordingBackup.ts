@@ -233,6 +233,7 @@ export function buildRecordingBackup(state: {
   activityType: string | null;
   mode: string | null;
   startTime: number | null;
+  fixClock?: { offset: number };
   stopTime: number | null;
   pausedDuration: number;
   pauseIntervals?: RecordingBackup['pauseIntervals'];
@@ -261,6 +262,9 @@ export function buildRecordingBackup(state: {
     mode: mode as RecordingBackup['mode'],
     status,
     startTime,
+    ...(state.fixClock && state.fixClock.offset !== 0
+      ? { fixClockOffset: state.fixClock.offset }
+      : {}),
     stopTime: state.stopTime,
     pausedDuration: state.pausedDuration + ongoingPause,
     pauseIntervals: pauseStart

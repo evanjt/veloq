@@ -87,6 +87,12 @@ export interface BackupBackend {
    */
   addressProblem?(): boolean;
 
+  /**
+   * Whether the carrier's stored setup could not be read after `settle`, so it
+   * may be set up and is not known to be absent. A run owes it the copy.
+   */
+  unread?(): boolean;
+
   /** List all existing backups, newest first. */
   listBackups(): Promise<BackupEntry[]>;
 
@@ -98,8 +104,9 @@ export interface BackupBackend {
   /**
    * Delete the record zips the retention rule no longer keeps, once `writtenId`
    * is confirmed written. Only a carrier the athlete cannot browse implements it.
+   * `keyIdOf` reads the key id of a sealed record, or null when it cannot be read.
    */
-  prune?(writtenId: string): Promise<void>;
+  prune?(writtenId: string, keyIdOf?: (backupId: string) => Promise<string | null>): Promise<void>;
 
   /**
    * Delete the record file `backupId` and anything kept only for it. Only the
@@ -119,6 +126,12 @@ export interface BackupBackend {
    * already there is replaced, not duplicated.
    */
   putObject(name: string, localPath: string): Promise<void>;
+
+  /**
+   * Delete the object `name`. An object already gone is a success, so a
+   * removal that was cut short is repeated safely.
+   */
+  deleteObject?(name: string): Promise<void>;
 
   /** The objects whose names start with `prefix`, in no particular order. */
   listObjects(prefix: string): Promise<BackupObject[]>;

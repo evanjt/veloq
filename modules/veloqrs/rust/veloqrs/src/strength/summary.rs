@@ -35,6 +35,27 @@ fn set_text(set: &SessionSet, unit: WeightUnit) -> String {
     }
 }
 
+fn unit_word(unit: WeightUnit) -> &'static str {
+    match unit {
+        WeightUnit::Kilogram => "kg",
+        WeightUnit::Pound => "lb",
+    }
+}
+
+/// One set on its own, with the unit when it shows a weight: `8 × 31 kg`.
+pub(crate) fn set_text_with_unit(set: &SessionSet, unit: WeightUnit) -> String {
+    let text = set_text(set, unit);
+    let shows_weight = match (set.reps, set.weight_kg, set.duration_secs) {
+        (Some(_), Some(_), _) | (None, Some(_), None) => true,
+        _ => false,
+    };
+    if shows_weight {
+        format!("{text} {}", unit_word(unit))
+    } else {
+        text
+    }
+}
+
 /// An exercise's line, `None` when it has no working set.
 fn exercise_line(exercise: &SessionExercise, unit: WeightUnit) -> Option<String> {
     let sets: Vec<&SessionSet> = exercise.sets.iter().filter(|s| is_working(s)).collect();
@@ -49,12 +70,9 @@ fn exercise_line(exercise: &SessionExercise, unit: WeightUnit) -> Option<String>
         .iter()
         .any(|s| s.weight_kg.is_some() && s.reps.is_some())
     {
-        match unit {
-            WeightUnit::Kilogram => " kg",
-            WeightUnit::Pound => " lb",
-        }
+        format!(" {}", unit_word(unit))
     } else {
-        ""
+        String::new()
     };
     let texts: Vec<String> = sets.into_iter().map(|s| set_text(s, unit)).collect();
     Some(format!("{name}: {}{suffix}", texts.join(", ")))

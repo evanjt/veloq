@@ -15,6 +15,7 @@
 import {
   quarantineNoticeParts,
   quarantineRidesLost,
+  quarantineSettingsUnread,
 } from '@/features/settings/lib/backup/quarantineNotice';
 
 const none = {
@@ -74,6 +75,19 @@ describe('quarantineNoticeParts', () => {
       { key: 'ridesCarried', count: 3 },
       { key: 'sections', count: 2 },
     ]);
+  });
+
+  it('names the export and backup choices among what was kept', () => {
+    expect(quarantineNoticeParts({ ...none, settings: 6 })).toEqual([
+      { key: 'settings', count: 6 },
+    ]);
+  });
+
+  it('says the choices could not be read only when the settings table could not be', () => {
+    expect(quarantineSettingsUnread({ ...none, settingsUnread: true })).toBe(true);
+    expect(quarantineSettingsUnread({ ...none, settings: 6 })).toBe(false);
+    expect(quarantineSettingsUnread(none)).toBe(false);
+    expect(quarantineSettingsUnread(null)).toBe(false);
   });
 
   it('counts the rides lost apart from what was kept', () => {

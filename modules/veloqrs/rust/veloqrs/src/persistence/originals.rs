@@ -308,25 +308,38 @@ pub fn extra_originals_of(conn: &Connection, key: &str) -> SqlResult<Vec<Vec<u8>
 /// and checked against its digest, in the order [`extra_originals_of`] gives
 /// them. A damaged body is left out.
 pub fn extra_files_of(conn: &Connection, key: &str) -> SqlResult<Vec<(String, Vec<u8>)>> {
+    Ok(extra_files_by_source_of(conn, key)?
+        .into_iter()
+        .map(|(_, format, bytes)| (format, bytes))
+        .collect())
+}
+
+/// [`extra_files_of`] with the source each file came from, the word as kept,
+/// first.
+pub(crate) fn extra_files_by_source_of(
+    conn: &Connection,
+    key: &str,
+) -> SqlResult<Vec<(String, String, Vec<u8>)>> {
     let mut statement = conn.prepare_cached(
-        "SELECT format, raw_len, sha256, body, body_codec FROM ride_original_extras
+        "SELECT source, format, raw_len, sha256, body, body_codec FROM ride_original_extras
          WHERE activity_id = ?1 ORDER BY kept_at, sha256",
     )?;
     let rows = statement
         .query_map(params![key], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Vec<u8>>(2)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
                 r.get::<_, Vec<u8>>(3)?,
-                r.get::<_, String>(4)?,
+                r.get::<_, Vec<u8>>(4)?,
+                r.get::<_, String>(5)?,
             ))
         })?
         .collect::<SqlResult<Vec<_>>>()?;
     Ok(rows
         .into_iter()
-        .filter_map(|(format, raw_len, digest, body, codec)| {
-            verified(key, raw_len, &digest, &body, &codec).map(|bytes| (format, bytes))
+        .filter_map(|(source, format, raw_len, digest, body, codec)| {
+            verified(key, raw_len, &digest, &body, &codec).map(|bytes| (source, format, bytes))
         })
         .collect())
 }

@@ -1,6 +1,7 @@
 import type { FfiSeal } from 'veloqrs';
 import { createBackupKeyOwner, pickConfirmGroups } from '@/features/settings/lib/backup/backupKey';
 import type { BackupKeyEngine, BackupKeyVault } from '@/features/settings/lib/backup/backupKey';
+import { toHex } from '@/shared/format/hex';
 
 const seal = (): FfiSeal => ({
   dek: new Uint8Array(32).fill(1).buffer as ArrayBuffer,
@@ -18,9 +19,8 @@ function owner() {
   const keys = {
     engine: {
       makeBackupKey: () => ({ seal: seal(), recoveryKey: 'ABCDEFGHJKLMNPQRSTUVWXYZ23' }),
-      makeRecoveryKey: () => 'ZZZZZZZZZZZZZZZZZZZZZZZZZZ',
+      makeBackupKeyFor: () => seal(),
       wrapBackupKey: (s: FfiSeal) => s,
-      rewrapBackupKey: (s: FfiSeal) => s,
     },
     vault: {
       read: async () => stored,
@@ -56,10 +56,13 @@ describe('the key a linked browser export seals under', () => {
 
     const groups = 'ABCDEFGHJKLMNPQRSTUVWXYZ23'.match(/.{1,4}/g) ?? [];
     expect(
-      await backup.confirmRecoverySaved([
-        { index: 0, text: groups[0]! },
-        { index: 1, text: groups[1]! },
-      ])
+      await backup.confirmRecoverySaved(
+        [
+          { index: 0, text: groups[0]! },
+          { index: 1, text: groups[1]! },
+        ],
+        backup.heldKeyId()!
+      )
     ).toBe(true);
     expect(held).toHaveLength(2);
     expect(held[1]).not.toBeNull();
@@ -71,7 +74,7 @@ describe('the key a linked browser export seals under', () => {
   it('is cleared when the recovery key is changed and not yet saved', async () => {
     const { backup, held } = owner();
     await backup.ensureBackupKey();
-    await backup.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+    await backup.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], backup.heldKeyId()!);
     await backup.changeRecoveryKey();
     expect(held[held.length - 1]).toBeNull();
   });
@@ -112,22 +115,28 @@ describe('backupKey', () => {
   }
 
   function fakeEngine(): BackupKeyEngine & { made: number } {
-    const engine = {
+    const engine: BackupKeyEngine & { made: number } = {
       made: 0,
-      makeBackupKey: jest.fn(() => {
+      makeBackupKey: jest.fn((): { seal: FfiSeal; recoveryKey: string } => {
         engine.made += 1;
-        return { seal: sealWith(['recovery']), recoveryKey: RECOVERY };
+        const seal = sealWith(['recovery']);
+        if (engine.made > 1) {
+          new Uint8Array(seal.dek).fill(10 + engine.made);
+          new Uint8Array(seal.keyId).fill(20 + engine.made);
+        }
+        return { seal, recoveryKey: engine.made > 1 ? 'MADEANEWKEYMADEANEWKEYAB' : RECOVERY };
       }),
-      makeRecoveryKey: jest.fn(() => 'ZYXWVUTSRQPONMLKJIHGFEDCBA'),
-      wrapBackupKey: jest.fn((seal: FfiSeal) =>
-        sealWith([...seal.wraps.map((w) => w.by), 'platform'])
-      ),
-      rewrapBackupKey: jest.fn((seal: FfiSeal, recovery: string) =>
-        sealWith(
-          seal.wraps.map((w) => w.by),
-          recovery
-        )
-      ),
+      makeBackupKeyFor: jest.fn((recoveryKey: string): FfiSeal => {
+        engine.made += 1;
+        const seal = sealWith(['recovery'], recoveryKey.replace(/[\s-]/g, '').toUpperCase());
+        new Uint8Array(seal.dek).fill(10 + engine.made);
+        new Uint8Array(seal.keyId).fill(20 + engine.made);
+        return seal;
+      }),
+      wrapBackupKey: jest.fn((seal: FfiSeal) => ({
+        ...seal,
+        wraps: sealWith([...seal.wraps.map((w) => w.by), 'platform']).wraps,
+      })),
     };
     return engine;
   }
@@ -165,6 +174,9 @@ describe('backupKey', () => {
       authenticated?: boolean;
       ask?: (attempt: (typed: string) => Promise<boolean>) => Promise<boolean>;
       now?: Date;
+      retireKey?: (keyId: string) => Promise<void>;
+      inSlot?: <T>(write: () => Promise<T>) => Promise<T>;
+      library?: () => string | null;
     } = {}
   ) {
     const engine = fakeEngine();
@@ -177,6 +189,9 @@ describe('backupKey', () => {
       authenticate: async () => opts.authenticated ?? true,
       askRecoveryKey: opts.ask,
       now: () => opts.now ?? NOW,
+      retireKey: opts.retireKey,
+      inSlot: opts.inSlot,
+      libraryId: opts.library,
     });
     return { instance, engine, vault, held, keys };
   }
@@ -246,7 +261,9 @@ describe('backupKey', () => {
       expect(made.recoveryRequired).toBe(true);
       expect(await instance.sealForRun()).toBeUndefined();
 
-      expect(await instance.confirmRecoverySaved([{ index: 0, text: 'abcd' }])).toBe(true);
+      expect(
+        await instance.confirmRecoverySaved([{ index: 0, text: 'abcd' }], instance.heldKeyId()!)
+      ).toBe(true);
       expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual(['recovery']);
       expect((await instance.ensureBackupKey()).recoveryRequired).toBe(false);
     });
@@ -289,10 +306,13 @@ describe('backupKey', () => {
       expect(await instance.recoveryStatus()).toEqual({ saved: false });
 
       expect(
-        await instance.confirmRecoverySaved([
-          { index: 1, text: 'efgh' },
-          { index: 3, text: 'MNOP' },
-        ])
+        await instance.confirmRecoverySaved(
+          [
+            { index: 1, text: 'efgh' },
+            { index: 3, text: 'MNOP' },
+          ],
+          instance.heldKeyId()!
+        )
       ).toBe(true);
       expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
     });
@@ -300,27 +320,44 @@ describe('backupKey', () => {
     it('stores the saved day as the local calendar day, not the UTC day, after local midnight', async () => {
       const { instance } = owner({ now: new Date(2026, 11, 3, 0, 30) });
       await instance.ensureBackupKey();
-      await instance.confirmRecoverySaved([
-        { index: 1, text: 'efgh' },
-        { index: 3, text: 'MNOP' },
-      ]);
+      await instance.confirmRecoverySaved(
+        [
+          { index: 1, text: 'efgh' },
+          { index: 3, text: 'MNOP' },
+        ],
+        instance.heldKeyId()!
+      );
       expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
     });
 
     it('stores the saved day as the local calendar day, not the UTC day, late in the evening', async () => {
       const { instance } = owner({ now: new Date(2026, 11, 2, 23, 30) });
       await instance.ensureBackupKey();
-      await instance.confirmRecoverySaved([
-        { index: 1, text: 'efgh' },
-        { index: 3, text: 'MNOP' },
-      ]);
+      await instance.confirmRecoverySaved(
+        [
+          { index: 1, text: 'efgh' },
+          { index: 3, text: 'MNOP' },
+        ],
+        instance.heldKeyId()!
+      );
       expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-02' });
     });
 
     it('does not mark it saved on a wrong group', async () => {
       const { instance } = owner();
       await instance.ensureBackupKey();
-      expect(await instance.confirmRecoverySaved([{ index: 1, text: 'zzzz' }])).toBe(false);
+      expect(
+        await instance.confirmRecoverySaved([{ index: 1, text: 'zzzz' }], instance.heldKeyId()!)
+      ).toBe(false);
+      expect(await instance.recoveryStatus()).toEqual({ saved: false });
+    });
+
+    it('does not mark it saved under a key id that is not the one held', async () => {
+      const { instance } = owner();
+      await instance.ensureBackupKey();
+      expect(
+        await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], 'ffffffffffffffff')
+      ).toBe(false);
       expect(await instance.recoveryStatus()).toEqual({ saved: false });
     });
 
@@ -331,14 +368,18 @@ describe('backupKey', () => {
 
       const allowed = owner();
       await allowed.instance.ensureBackupKey();
-      await expect(allowed.instance.showRecoveryKey()).resolves.toBe(
-        'ABCD EFGH IJKL MNOP QRST UVWX YZ'
-      );
+      await expect(allowed.instance.showRecoveryKey()).resolves.toEqual({
+        keyId: '0102030405060708',
+        groups: ['ABCD', 'EFGH', 'IJKL', 'MNOP', 'QRST', 'UVWX', 'YZ'],
+      });
     });
 
     it('makes the key on Show when no run has made one yet, so it can be saved first', async () => {
       const { instance, engine } = owner();
-      await expect(instance.showRecoveryKey()).resolves.toBe('ABCD EFGH IJKL MNOP QRST UVWX YZ');
+      await expect(instance.showRecoveryKey()).resolves.toEqual({
+        keyId: '0102030405060708',
+        groups: ['ABCD', 'EFGH', 'IJKL', 'MNOP', 'QRST', 'UVWX', 'YZ'],
+      });
       expect(engine.made).toBe(1);
     });
 
@@ -359,7 +400,7 @@ describe('backupKey', () => {
       expect(await instance.sealForRun()).toBeUndefined();
       expect(await instance.recoverySetupDue()).toBe(true);
 
-      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], instance.heldKeyId()!);
       expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual([
         'recovery',
         'platform',
@@ -382,7 +423,7 @@ describe('backupKey', () => {
       await instance.ensureBackupKey();
       expect(await instance.sealForRun()).toBeUndefined();
 
-      await expect(instance.markRecoverySaved()).resolves.toEqual({
+      await expect(instance.markRecoverySaved(instance.heldKeyId()!)).resolves.toEqual({
         saved: true,
         savedOn: '2026-12-03',
       });
@@ -399,17 +440,80 @@ describe('backupKey', () => {
     it('keeps the typed-back confirmation when the key is already saved', async () => {
       const { instance, held } = owner();
       await instance.ensureBackupKey();
-      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], instance.heldKeyId()!);
 
-      await instance.markRecoverySaved();
+      await instance.markRecoverySaved(instance.heldKeyId()!);
 
       expect(JSON.parse(held.get('entry')!).savedBy).toBe('typed');
     });
 
     it('does nothing without a key', async () => {
       const { instance, held } = owner();
-      await instance.markRecoverySaved();
+      await expect(instance.markRecoverySaved('0102030405060708')).resolves.toBeNull();
       expect(held.size).toBe(0);
+    });
+
+    it('refuses a key id that is not the one held, and marks nothing', async () => {
+      const { instance, held } = owner();
+      await instance.ensureBackupKey();
+      const entry = held.get('entry');
+
+      await expect(instance.markRecoverySaved('ffffffffffffffff')).resolves.toBeNull();
+
+      expect(held.get('entry')).toBe(entry);
+      expect(await instance.recoveryStatus()).toEqual({ saved: false });
+    });
+
+    it('refuses the key a change retired, so a screen still showing it marks nothing', async () => {
+      const { instance } = owner();
+      await instance.ensureBackupKey();
+      const retired = instance.heldKeyId()!;
+      await instance.changeRecoveryKey();
+
+      await expect(instance.markRecoverySaved(retired)).resolves.toBeNull();
+      expect(await instance.recoveryStatus()).toEqual({ saved: false });
+    });
+  });
+
+  describe('recoveryTypedBack', () => {
+    it("is false while the key is unsaved, and after it is marked saved on the athlete's word", async () => {
+      const { instance: backup } = owner();
+      await backup.ensureBackupKey();
+      expect(await backup.recoveryTypedBack()).toBe(false);
+
+      await backup.markRecoverySaved(backup.heldKeyId()!);
+      expect(await backup.recoveryTypedBack()).toBe(false);
+    });
+
+    it('is true once two groups are typed back', async () => {
+      const { instance: backup } = owner();
+      await backup.ensureBackupKey();
+      const groups = 'ABCDEFGHJKLMNPQRSTUVWXYZ23'.match(/.{1,4}/g) ?? [];
+
+      await backup.confirmRecoverySaved(
+        [
+          { index: 0, text: groups[0]! },
+          { index: 1, text: groups[1]! },
+        ],
+        backup.heldKeyId()!
+      );
+      expect(await backup.recoveryTypedBack()).toBe(true);
+    });
+
+    it('is false again once the key is changed and not yet saved', async () => {
+      const { instance: backup } = owner();
+      await backup.ensureBackupKey();
+      const groups = 'ABCDEFGHJKLMNPQRSTUVWXYZ23'.match(/.{1,4}/g) ?? [];
+      await backup.confirmRecoverySaved(
+        [
+          { index: 0, text: groups[0]! },
+          { index: 1, text: groups[1]! },
+        ],
+        backup.heldKeyId()!
+      );
+
+      await backup.changeRecoveryKey();
+      expect(await backup.recoveryTypedBack()).toBe(false);
     });
   });
 
@@ -425,25 +529,86 @@ describe('backupKey', () => {
   });
 
   describe('changeRecoveryKey', () => {
-    it('rewraps the same data key under a new recovery key that is not saved yet', async () => {
+    it('makes a new data key, key id and recovery key, unsaved, with no wrap from before', async () => {
       const { instance, engine } = owner();
       const before = await instance.ensureBackupKey();
-      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], instance.heldKeyId()!);
 
       const changed = await instance.changeRecoveryKey();
 
-      expect(engine.rewrapBackupKey).toHaveBeenCalledWith(
-        expect.anything(),
-        'ZYXWVUTSRQPONMLKJIHGFEDCBA'
-      );
-      expect(Array.from(new Uint8Array(changed!.dek))).toEqual(
+      expect(engine.made).toBe(2);
+      expect(changed).toEqual({
+        keyId: '1616161616161616',
+        groups: ['MADE', 'ANEW', 'KEYM', 'ADEA', 'NEWK', 'EYAB'],
+      });
+      expect(await instance.recoveryStatus()).toEqual({ saved: false });
+      expect(await instance.showRecoveryKey()).toEqual(changed);
+      expect(await instance.sealForRun()).toBeUndefined();
+
+      await instance.confirmRecoverySaved([{ index: 0, text: 'MADE' }], instance.heldKeyId()!);
+      const sealed = (await instance.sealForRun())!;
+      expect(Array.from(new Uint8Array(sealed.dek))).not.toEqual(
         Array.from(new Uint8Array(before.seal!.dek))
       );
-      expect(await instance.recoveryStatus()).toEqual({ saved: false });
-      expect(await instance.showRecoveryKey()).toBe('ZYXW VUTS RQPO NMLK JIHG FEDC BA');
-      expect(await instance.sealForRun()).toBeUndefined();
-      await instance.confirmRecoverySaved([{ index: 0, text: 'ZYXW' }]);
-      expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toContain('recovery');
+      expect(sealed.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
+      expect(instance.heldKeyId()).toBe(changed!.keyId);
+    });
+
+    it('changes nothing when the device authentication refuses', async () => {
+      const { instance, engine, held } = owner({ authenticated: false });
+      await instance.ensureBackupKey();
+      const entry = held.get('entry');
+
+      await expect(instance.changeRecoveryKey()).resolves.toBeNull();
+
+      expect(engine.made).toBe(1);
+      expect(held.get('entry')).toBe(entry);
+    });
+
+    it('retires the old key id before the new entry is written', async () => {
+      const order: string[] = [];
+      const retireKey = jest.fn(async (keyId: string) => {
+        order.push(`retire:${keyId}`);
+      });
+      const { instance, vault } = owner({ retireKey });
+      await instance.ensureBackupKey();
+      const write = vault.write as jest.Mock;
+      write.mockImplementation(async () => {
+        order.push('write');
+      });
+
+      await instance.changeRecoveryKey();
+
+      expect(order).toEqual(['retire:0102030405060708', 'write']);
+    });
+
+    it('takes the backup slot for the change', async () => {
+      const turns: string[] = [];
+      const inSlot = async <T>(write: () => Promise<T>): Promise<T> => {
+        turns.push('in');
+        const result = await write();
+        turns.push('out');
+        return result;
+      };
+      const { instance, vault } = owner({ inSlot });
+      await instance.ensureBackupKey();
+      (vault.write as jest.Mock).mockImplementation(async () => {
+        turns.push('write');
+      });
+
+      await instance.changeRecoveryKey();
+
+      expect(turns).toEqual(['in', 'write', 'out']);
+    });
+
+    it('names the held key id, which a run compares with the one it started under', async () => {
+      const { instance } = owner();
+      await instance.ensureBackupKey();
+      expect(instance.heldKeyId()).toBe('0102030405060708');
+      await instance.changeRecoveryKey();
+      expect(instance.heldKeyId()).toBe('1616161616161616');
+      await instance.removeBackupKey();
+      expect(instance.heldKeyId()).toBeNull();
     });
 
     it('does nothing without a key', async () => {
@@ -458,7 +623,7 @@ describe('backupKey', () => {
       await instance.upgradeExistingBackup({ carrierOn: true });
       expect(await instance.sealForRun()).toBeUndefined();
       await instance.upgradeExistingBackup({ carrierOn: true });
-      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }], instance.heldKeyId()!);
 
       expect(await instance.sealForRun()).toBeDefined();
       expect(engine.made).toBe(1);
@@ -546,6 +711,241 @@ describe('backupKey', () => {
       await expect(instance.openWithRecoveryKey(OTHER_KEY_ID, damaged)).rejects.toThrow('damaged');
       expect(answers).toEqual([true]);
       expect(damaged).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  /**
+   * Scenario: an athlete restores on a new phone with the recovery key they typed, then turns
+   * backup on.
+   * Expected behaviour: the phone makes its own data key and key id under the typed recovery
+   * key, already saved, so one recovery key opens both phones' backups. A key not typed, a
+   * saved key and a failed read are left as they are.
+   */
+  describe('adopting the recovery key typed for a restore', () => {
+    const TYPED = 'abcd efgh ijkl mnop qrst uvwx yz';
+
+    async function restoredWith(typed: string, ctx = owner({ ask: typing(typed).ask })) {
+      await ctx.instance.openWithRecoveryKey(KEY_ID_HEX, opener(RECOVERY));
+      return ctx;
+    }
+    const KEY_ID_HEX = '0102030405060708';
+
+    it('keeps the typed recovery key, saved, under a new key id', async () => {
+      const ctx = await restoredWith(TYPED);
+
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true)).toBe('adopted');
+
+      expect(ctx.engine.makeBackupKeyFor).toHaveBeenCalledWith(RECOVERY, undefined);
+      expect(ctx.engine.made).toBe(1);
+      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await ctx.instance.recoveryTypedBack()).toBe(true);
+      expect(ctx.instance.heldKeyId()).not.toBe(KEY_ID_HEX);
+      const state = await ctx.instance.ensureBackupKey();
+      expect(state.recoveryRequired).toBe(false);
+      expect(ctx.engine.makeBackupKey).not.toHaveBeenCalled();
+      expect(ctx.engine.wrapBackupKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('makes a new key, and keeps nothing typed, when the record opened is not the newest', async () => {
+      const ctx = await restoredWith(TYPED);
+
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, false)).toBe('older');
+
+      expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
+      expect(ctx.vault.write).not.toHaveBeenCalled();
+      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: false });
+      const state = await ctx.instance.ensureBackupKey();
+      expect(state.recoveryRequired).toBe(true);
+      expect(ctx.engine.makeBackupKey).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a saved key alone whatever the age of the record opened', async () => {
+      const ctx = owner({ ask: typing(TYPED).ask });
+      await ctx.instance.ensureBackupKey();
+      await ctx.instance.markRecoverySaved(ctx.instance.heldKeyId()!);
+      await ctx.instance.openWithRecoveryKey(KEY_ID_HEX, opener(RECOVERY));
+
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, false)).toBe('unchanged');
+    });
+
+    it('stores the key normalised, so the screen shows it in groups of four', async () => {
+      const ctx = await restoredWith(TYPED);
+      await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true);
+
+      const shown = await ctx.instance.showRecoveryKey();
+      expect(shown?.groups.join('')).toBe(RECOVERY);
+    });
+
+    it('makes nothing for a backup no key was typed for, and says the key is new', async () => {
+      const ctx = owner();
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true)).toBe('platform');
+      expect(ctx.vault.write).not.toHaveBeenCalled();
+    });
+
+    it('leaves a saved key alone', async () => {
+      const ctx = owner({ ask: typing(TYPED).ask });
+      await ctx.instance.ensureBackupKey();
+      await ctx.instance.markRecoverySaved(ctx.instance.heldKeyId()!);
+      const before = ctx.held.get('entry');
+      await ctx.instance.openWithRecoveryKey(KEY_ID_HEX, opener(RECOVERY));
+
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true)).toBe('unchanged');
+      expect(ctx.held.get('entry')).toBe(before);
+    });
+
+    it('replaces a key that is not saved, which sealed nothing', async () => {
+      const ctx = owner({ ask: typing(TYPED).ask });
+      await ctx.instance.ensureBackupKey();
+      await ctx.instance.openWithRecoveryKey('0a0b0c0d0e0f1011', opener(RECOVERY));
+
+      expect(await ctx.instance.adoptTypedRecoveryKey('0a0b0c0d0e0f1011', true)).toBe('adopted');
+      expect(await ctx.instance.recoveryTypedBack()).toBe(true);
+    });
+
+    it('changes nothing when the keychain cannot be read', async () => {
+      const ctx = await restoredWith(TYPED);
+      (ctx.vault.read as jest.Mock).mockRejectedValueOnce(new Error('locked'));
+
+      expect(await ctx.instance.adoptTypedRecoveryKey(KEY_ID_HEX, true)).toBe('unchanged');
+      expect(ctx.vault.write).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Scenario: the keychain entry outlives the library it was made for, as it does when a damaged
+   * library is rebuilt or the app is reinstalled over a kept keychain, and the emptier library
+   * would seal its months under the names that hold the fuller set.
+   * Expected behaviour: the entry names the library it seals for. A library other than the one
+   * named gets its own data key and key id under the same recovery key, so its objects take new
+   * names and the old set stays whole, to be offered for restore. An entry from before it named a
+   * library adopts the open one, and a library that cannot be read changes nothing.
+   */
+  describe('the library a key entry seals for', () => {
+    function setOf(held: Map<string, string>): string | undefined {
+      return (JSON.parse(held.get('entry')!) as { setId?: string }).setId;
+    }
+
+    function entryWithout(held: Map<string, string>, field: string): void {
+      const entry = JSON.parse(held.get('entry')!) as Record<string, unknown>;
+      delete entry[field];
+      held.set('entry', JSON.stringify(entry));
+    }
+
+    async function savedUnder(library: { id: string | null }) {
+      const retired: string[] = [];
+      const ctx = owner({
+        library: () => library.id,
+        retireKey: async (keyId) => {
+          retired.push(keyId);
+        },
+      });
+      await ctx.instance.ensureBackupKey();
+      await ctx.instance.markRecoverySaved(ctx.instance.heldKeyId()!);
+      return { ...ctx, retired };
+    }
+
+    it('names the open library when the key is made', async () => {
+      const ctx = await savedUnder({ id: 'library-north' });
+      expect(setOf(ctx.held)).toBe('library-north');
+    });
+
+    it('gives another library a new key id under the same recovery key, still saved', async () => {
+      const library = { id: 'library-north' as string | null };
+      const ctx = await savedUnder(library);
+      const before = ctx.instance.heldKeyId();
+
+      library.id = 'library-south';
+      const state = await ctx.instance.ensureBackupKey();
+
+      expect(ctx.engine.makeBackupKeyFor).toHaveBeenCalledWith(RECOVERY, undefined);
+      expect(ctx.instance.heldKeyId()).not.toBe(before);
+      expect(state.seal && toHex(state.seal.keyId)).toBe(ctx.instance.heldKeyId());
+      expect(state.seal?.wraps.map((w) => w.by)).toEqual(['recovery', 'platform']);
+      expect(setOf(ctx.held)).toBe('library-south');
+      expect(state.recoveryRequired).toBe(false);
+      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect((await ctx.instance.showRecoveryKey())?.groups.join('')).toBe(RECOVERY);
+      expect(ctx.retired).toEqual([]);
+    });
+
+    it('gives a library that holds no id a new key id too', async () => {
+      const library = { id: 'library-north' as string | null };
+      const ctx = await savedUnder(library);
+      const before = ctx.instance.heldKeyId();
+
+      library.id = null;
+      await ctx.instance.ensureBackupKey();
+
+      expect(ctx.instance.heldKeyId()).not.toBe(before);
+      expect(ctx.engine.makeBackupKeyFor).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the key on a second run in the same library', async () => {
+      const ctx = await savedUnder({ id: 'library-north' });
+      const before = ctx.instance.heldKeyId();
+      const writes = (ctx.vault.write as jest.Mock).mock.calls.length;
+
+      await ctx.instance.ensureBackupKey();
+      await ctx.instance.ensureBackupKey();
+
+      expect(ctx.instance.heldKeyId()).toBe(before);
+      expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
+      expect(ctx.vault.write).toHaveBeenCalledTimes(writes);
+    });
+
+    it('lets an entry that names no library adopt the open one and keep its key', async () => {
+      const library = { id: 'library-north' as string | null };
+      const ctx = await savedUnder(library);
+      entryWithout(ctx.held, 'setId');
+      const before = ctx.instance.heldKeyId();
+
+      library.id = 'library-east';
+      await ctx.instance.ensureBackupKey();
+
+      expect(ctx.instance.heldKeyId()).toBe(before);
+      expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
+      expect(setOf(ctx.held)).toBe('library-east');
+      expect(await ctx.instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+    });
+
+    it('changes nothing when the library cannot be read', async () => {
+      const library = { id: 'library-north' as string | null, fails: false };
+      const ctx = owner({
+        library: () => {
+          if (library.fails) throw new Error('library closed');
+          return library.id;
+        },
+      });
+      await ctx.instance.ensureBackupKey();
+      const entry = ctx.held.get('entry');
+      const writes = (ctx.vault.write as jest.Mock).mock.calls.length;
+
+      library.fails = true;
+      await ctx.instance.ensureBackupKey();
+      entryWithout(ctx.held, 'setId');
+      const unnamed = ctx.held.get('entry');
+      await ctx.instance.ensureBackupKey();
+
+      expect(ctx.engine.makeBackupKeyFor).not.toHaveBeenCalled();
+      expect(ctx.vault.write).toHaveBeenCalledTimes(writes);
+      expect(ctx.held.get('entry')).toBe(unnamed);
+      expect(unnamed).not.toBe(entry);
+    });
+
+    it('keeps the library a changed key seals for', async () => {
+      const ctx = await savedUnder({ id: 'library-north' });
+      await ctx.instance.changeRecoveryKey();
+      expect(setOf(ctx.held)).toBe('library-north');
+    });
+
+    it('names the library a restore adopted the typed key into', async () => {
+      const ctx = owner({ ask: typing(RECOVERY).ask, library: () => 'library-west' });
+      await ctx.instance.openWithRecoveryKey('0102030405060708', opener(RECOVERY));
+      await ctx.instance.adoptTypedRecoveryKey('0102030405060708');
+
+      expect(setOf(ctx.held)).toBe('library-west');
+      await ctx.instance.ensureBackupKey();
+      expect(ctx.engine.makeBackupKeyFor).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -9,3 +9,4 @@ modules/veloqrs/src/generated/veloqrs-ffi.ts
 modules/veloqrs/cpp/generated/veloqrs.cpp
 modules/veloqrs/cpp/generated/veloqrs.hpp
 site/src/facts.json
+modules/veloqrs/rust/veloqrs/tests/fixtures/schema/fresh.txt

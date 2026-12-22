@@ -10,8 +10,10 @@ claims:
     proof: src/features/settings/components/RecoveryKeyScreen.tsx#pickConfirmGroups
   - says: Skipping the check marks the key saved on your word, which releases the backups and exports that were waiting for it.
     proof: src/features/settings/lib/backup/backupKey.ts#markRecoverySaved
-  - says: A new key replaces the old one for later backups and exports, and earlier ones still open with the old key.
-    proof: src/i18n/locales/en-GB.json#recoveryKeyChangeMessage
+  - says: Changing the key makes a new key and encrypts everything again under it, the old key opens nothing made after the change, and a file already exported or copied elsewhere still opens with the old key.
+    proof: src/features/settings/lib/backup/backupKey.ts#changeRecoveryKey
+  - says: The device's own lock is asked before the key is changed.
+    proof: src/features/settings/lib/backup/backupKey.ts#changeRecoveryKey
   - says: A backup file asks for the key when it is restored.
     proof: src/i18n/locales/en-GB.json#recoveryKeyPromptBody
 ---
@@ -46,4 +48,4 @@ If you would rather not type them, tap **{{label backup.recoveryKeySkip}}**. Vel
 
 ## If you lose it
 
-A backup sealed with a key nobody holds cannot be opened. Make a new one with **{{label backup.recoveryKeyChange}}**. A new key seals later backups and exports. Backups you already made still open with the old key, so keep the old one until those are gone.
+A backup sealed with a key nobody holds cannot be opened. Make a new one with **{{label backup.recoveryKeyChange}}**, after your phone's own lock confirms it is you. A new key is made, everything is encrypted again under it and sent again to each destination, and the old backups there are removed once the new ones are confirmed. The old key opens nothing made from now on. A file you already exported or copied elsewhere still opens with the old key, so keep the old one until those are gone.

@@ -20,7 +20,7 @@ import {
 import { useNetwork } from '@/shared/app/NetworkContext';
 import { usePausedSync } from '@/shared/ui/StatusPills';
 import { Icon } from '@/shared/ui/Icon';
-import { formatClockOrDate, formatDayHeading } from '@/shared/format/format';
+import { formatClockOrDate } from '@/shared/format/format';
 import type { ParseKeys, TFunction } from 'i18next';
 import {
   FfiJobGroup,
@@ -28,7 +28,6 @@ import {
   FfiJobWait_Tags,
   type FfiDailyLimit,
   type FfiJobRow,
-  type FfiJobRunEntry,
   type FfiSourceKind,
 } from 'veloqrs';
 import { useJobsList } from '@/features/settings/hooks/useBackgroundJobs';
@@ -49,7 +48,7 @@ export interface JobPresentation {
 
 /**
  * Each job the engine runs, keyed on its token. One entry holds all three, so a job
- * shows the same title, glyph and purpose on its row, its history line and its page.
+ * shows the same title, glyph and purpose on its row and on its page.
  */
 export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
   detection: {
@@ -450,60 +449,6 @@ function NoticeRow({
   );
 }
 
-function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
-  const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
-  const stopped = endedEarly(entry.outcome);
-  const ink = stopped ? palette.errorText : palette.textSecondary;
-  const glyph = runGlyph(entry.outcome);
-  return (
-    <Row
-      testID={`background-history-${entry.id}`}
-      icon={glyph.icon}
-      iconTone={glyph.iconTone}
-      behaviour="navigate"
-      accessibilityLabel={`${jobTitle(t, entry.job)}, ${runLine(t, entry.job, entry)}`}
-      onPress={() => navigateTo(jobPath(entry.job))}
-    >
-      <View style={styles.rowText}>
-        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
-          {jobTitle(t, entry.job)}
-        </Text>
-        <Text
-          style={[styles.detail, { color: ink }]}
-          testID={`background-history-${entry.id}-line`}
-        >
-          {runLine(t, entry.job, entry)}
-        </Text>
-      </View>
-    </Row>
-  );
-}
-
-/** One day's rows, led by the first, which names the day. */
-interface JobDay {
-  first: FfiJobRunEntry;
-  entries: FfiJobRunEntry[];
-}
-
-/** The rows of one day under its heading, in the order given. */
-function groupByDay(history: readonly FfiJobRunEntry[]): JobDay[] {
-  const days: JobDay[] = [];
-  let heading: string | null = null;
-  for (const entry of history) {
-    const day = formatDayHeading(entry.finishedAt);
-    const last = days[days.length - 1];
-    if (day !== heading || last === undefined) {
-      days.push({ first: entry, entries: [entry] });
-      heading = day;
-    } else {
-      last.entries.push(entry);
-    }
-  }
-  return days;
-}
-
 /** A titled card of rows. */
 function JobsGroup({
   title,
@@ -528,17 +473,16 @@ function JobsGroup({
 
 /**
  * The jobs screen's body: every job the engine runs under its group heading,
- * in the order the engine gives them, then the dated history of past runs, newest first.
+ * in the order the engine gives them.
  */
 export function BackgroundJobsActivityBar() {
   const { offlineIndicator } = useNetwork();
   const paused = usePausedSync();
-  const { rows, dailyLimit, history } = useJobsList({ live: true });
+  const { rows, dailyLimit } = useJobsList({ live: true });
   return (
     <BackgroundJobsList
       rows={rows}
       dailyLimit={dailyLimit}
-      history={history}
       offline={offlineIndicator !== 'none'}
       paused={paused}
     />
@@ -549,13 +493,11 @@ export function BackgroundJobsActivityBar() {
 export function BackgroundJobsList({
   rows,
   dailyLimit,
-  history = [],
   offline = false,
   paused = null,
 }: {
   rows: readonly FfiJobRow[];
   dailyLimit?: FfiDailyLimit | undefined;
-  history?: readonly FfiJobRunEntry[];
   offline?: boolean;
   paused?: { until: number; source: FfiSourceKind | null } | null;
 }) {
@@ -605,29 +547,6 @@ export function BackgroundJobsList({
           testID="background-jobs-empty"
           title={t('backgroundJobs.headerIdle')}
         />
-      ) : null}
-      {history.length > 0 ? (
-        <View testID="background-jobs-history">
-          <SectionTitle level="section">{t('backgroundJobs.history')}</SectionTitle>
-          {groupByDay(history).map((day) => (
-            <View key={day.first.id} style={styles.card}>
-              <SectionTitle
-                level="group"
-                inset={false}
-                testID={`background-history-day-${day.first.id}`}
-              >
-                {formatDayHeading(day.first.finishedAt)}
-              </SectionTitle>
-              <Card variant="flat" padding="none">
-                <RowGroup inset="edge">
-                  {day.entries.map((entry) => (
-                    <HistoryRow key={entry.id} entry={entry} />
-                  ))}
-                </RowGroup>
-              </Card>
-            </View>
-          ))}
-        </View>
       ) : null}
     </View>
   );

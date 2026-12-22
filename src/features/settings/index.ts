@@ -88,6 +88,7 @@ export {
   BackgroundJobsActivityBar,
   BackgroundJobPage,
   JobErrorActivities,
+  JobRunDetail,
   BackgroundJobsHeaderItem,
   useBackgroundJobsMapMark,
   BackupHistoryScreen,

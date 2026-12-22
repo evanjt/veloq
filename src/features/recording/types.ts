@@ -120,6 +120,8 @@ export interface RecordingBackup {
   /** Session state at save time. A 'stopped' backup restores to the review screen. */
   status: 'recording' | 'paused' | 'stopped';
   startTime: number;
+  /** The receiver's clock minus the phone's, in ms. Older backups and correct clocks carry none. */
+  fixClockOffset?: number;
   stopTime: number | null;
   /** Includes any in-progress pause up to savedAt, so restore only credits savedAt→now. */
   pausedDuration: number;

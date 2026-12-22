@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags, Result as SqlResult};
 
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::schema_info;
 
 /// A check younger than this is not run again.
@@ -149,6 +149,14 @@ pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
             changed: 0,
             retired: 0,
             failed: u32::from(finding.is_some()),
+            ended_because: Some(if finding.is_some() {
+                FfiRunEnd::error(
+                    crate::persistence::job_failures::FfiJobFailureReason::UnreadableFile,
+                )
+            } else {
+                FfiRunEnd::Finished
+            }),
+            left: Some(0),
         },
         Some(started_at),
     );

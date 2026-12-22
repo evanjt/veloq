@@ -1398,7 +1398,9 @@ describe('BackupSection', () => {
         'veloq-2026-09-30.zip',
         expect.stringMatching(/^file:\/\/\/cache\/restores\/restore-selected-\d+\.zip$/)
       );
-      expect(restoreRecordBackup).toHaveBeenCalledWith(mockDownload.mock.calls[0][1]);
+      expect(restoreRecordBackup).toHaveBeenCalledWith(mockDownload.mock.calls[0][1], {
+        newest: true,
+      });
     });
 
     it('offers the rides the carrier holds beside a record restored from history', async () => {
@@ -2015,6 +2017,62 @@ describe('BackupSection', () => {
       });
     });
 
+    describe('the status line names each destination by its own date', () => {
+      const DAY = 24 * 60 * 60 * 1000;
+      const dayOf = (at: number) =>
+        new Intl.DateTimeFormat('en-GB', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }).format(new Date(at));
+
+      /** The text as a substring, since toHaveTextContent matches a string whole. */
+      const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
+      it('dates the line by the newest copy and gives a place behind its own date', async () => {
+        const now = Date.now();
+        const behindSince = now - 60 * DAY;
+        mockFolderName = 'Records';
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          lastBackupAt: now,
+          destinations: [
+            { id: 'folder', lastAt: now, ridesBackedUp: 0 },
+            { id: 'webdav', lastAt: behindSince, ridesBackedUp: 0 },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+
+        const line = screen.getByTestId('backup-last-run-text');
+        expect(line).toHaveTextContent(containing(`backup.statusBackedUp:{"date":"${dayOf(now)}"`));
+        expect(line).not.toHaveTextContent(containing(dayOf(behindSince)));
+        expect(screen.getByTestId('backup-last-run-text-behind-webdav')).toHaveTextContent(
+          containing(`backup.statusBehind:{"destination":`)
+        );
+        expect(screen.getByTestId('backup-last-run-text-behind-webdav')).toHaveTextContent(
+          containing(`"date":"${dayOf(behindSince)}"`)
+        );
+      });
+
+      it('says nothing about a place a night behind', async () => {
+        const now = Date.now();
+        mockFolderName = 'Records';
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          lastBackupAt: now,
+          destinations: [
+            { id: 'folder', lastAt: now, ridesBackedUp: 0 },
+            { id: 'webdav', lastAt: now - DAY, ridesBackedUp: 0 },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+
+        expect(screen.queryByTestId('backup-last-run-text-behind-webdav')).toBeNull();
+      });
+    });
+
     describe('what is backed up', () => {
       const withScopes = (scopes: FfiBackupScope[], extra: Record<string, unknown> = {}) =>
         mockScreen.mockImplementation(() => ({
@@ -2587,8 +2645,14 @@ describe('BackupSectionParts', () => {
     mockAutoBackupOn.mockReset().mockReturnValue(false);
     mockPausedForKey.mockReset().mockReturnValue(false);
     mockRecoveryStatus.mockReset().mockResolvedValue({ saved: false });
-    mockShowRecoveryKey.mockReset().mockResolvedValue('ABCD EFGH IJKL MNOP QRST UVWX YZ');
-    mockChangeRecoveryKey.mockReset().mockResolvedValue({});
+    mockShowRecoveryKey.mockReset().mockResolvedValue({
+      keyId: '0102030405060708',
+      groups: ['ABCD', 'EFGH', 'IJKL', 'MNOP', 'QRST', 'UVWX', 'YZ'],
+    });
+    mockChangeRecoveryKey.mockReset().mockResolvedValue({
+      keyId: '1616161616161616',
+      groups: ['MADE', 'ANEW', 'KEYM', 'ADEA', 'NEWK', 'EYAB'],
+    });
     (inform as jest.Mock).mockClear();
     (confirmAction as jest.Mock).mockReset();
   });

@@ -4,6 +4,7 @@
 //! [`flow::reconnect`] needs no QR. Either way the setup travels through a
 //! [`relay::Relay`], and the reads then go straight to the phone.
 
+pub mod atomic;
 #[cfg(feature = "relay")]
 pub mod cli;
 pub mod flow;

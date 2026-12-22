@@ -4,13 +4,42 @@
 //! written, so `fit::parse::parse_fit_strength_sets` reads the sets back.
 
 use crate::fit::write::{
-    BASE_ENUM, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX, FIT_SET_TYPE_ACTIVE,
-    FIT_SET_TYPE_REST, INVALID_UINT8, INVALID_UINT16, MESG_ACTIVITY, MESG_EVENT, MESG_LAP,
-    MESG_RECORD, MESG_SESSION, activity_identity, definition, scaled_u32, wrap,
+    BASE_ENUM, BASE_STRING, BASE_UINT8, BASE_UINT16, BASE_UINT32, FIT_EPOCH_UNIX,
+    FIT_SET_TYPE_ACTIVE, FIT_SET_TYPE_REST, INVALID_UINT8, INVALID_UINT16, MESG_ACTIVITY,
+    MESG_EVENT, MESG_LAP, MESG_RECORD, MESG_SESSION, activity_identity, definition, scaled_u32,
+    wrap,
 };
 use crate::strength::weight::WeightUnit;
 
 const MESG_SET: u16 = 225;
+const MESG_FIELD_DESCRIPTION: u16 = 206;
+const MESG_DEVELOPER_DATA_ID: u16 = 207;
+/// The bytes the data field gives the session id, its terminating zero included.
+const SESSION_FIELD_BYTES: u8 = 32;
+
+/// The developer data and the one field a watch's data field declares, on
+/// local message types 8 and 9: field 0, a string named as the parser reads it.
+fn declare_session_field(out: &mut Vec<u8>) {
+    definition(out, 8, MESG_DEVELOPER_DATA_ID, &[(3, 1, BASE_UINT8)]);
+    out.push(8);
+    out.push(0);
+    let name = crate::fit::parse::VELOQ_SESSION_FIELD;
+    definition(
+        out,
+        9,
+        MESG_FIELD_DESCRIPTION,
+        &[
+            (0, 1, BASE_UINT8),
+            (1, 1, BASE_UINT8),
+            (2, 1, BASE_UINT8),
+            (3, (name.len() + 1) as u8, BASE_STRING),
+        ],
+    );
+    out.push(9);
+    out.extend_from_slice(&[0, 0, BASE_STRING]);
+    out.extend_from_slice(name.as_bytes());
+    out.push(0);
+}
 
 /// What a `set` message records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,13 +104,25 @@ impl StrengthSession {
 
     /// The FIT file bytes.
     pub fn to_fit(&self) -> Vec<u8> {
+        self.fit_naming(None)
+    }
+
+    /// The file a watch's data field leaves when it follows the Veloq session
+    /// `session_id`: the session message carries the id as the developer field
+    /// [`crate::fit::parse::VELOQ_SESSION_FIELD`], 32 bytes as the field writes it.
+    #[cfg(test)]
+    pub(crate) fn to_fit_naming(&self, session_id: &str) -> Vec<u8> {
+        self.fit_naming(Some(session_id))
+    }
+
+    fn fit_naming(&self, session_id: Option<&str>) -> Vec<u8> {
         let mut data = Vec::new();
         self.write_identity(&mut data);
         self.write_event(&mut data, 0, 0);
         self.write_records(&mut data);
         self.write_sets(&mut data, 4);
         self.write_event(&mut data, self.elapsed_secs(), 4);
-        self.write_lap_and_session(&mut data);
+        self.write_lap_and_session(&mut data, session_id);
         self.write_activity(&mut data);
         wrap(data)
     }
@@ -184,8 +225,9 @@ impl StrengthSession {
     }
 
     /// One lap and one session over the whole recording. The timer runs the
-    /// whole time, rests included.
-    fn write_lap_and_session(&self, out: &mut Vec<u8>) {
+    /// whole time, rests included. A `session_id` is written on the session
+    /// as a developer string field, declared before the session.
+    fn write_lap_and_session(&self, out: &mut Vec<u8>, session_id: Option<&str>) {
         let elapsed = self.elapsed_secs();
         let (avg_hr, max_hr) = self.heart_rate_totals();
         let end = self.fit_time(elapsed).to_le_bytes();
@@ -211,6 +253,10 @@ impl StrengthSession {
         out.extend_from_slice(&millis);
         out.push(avg_hr.unwrap_or(INVALID_UINT8));
 
+        if session_id.is_some() {
+            declare_session_field(out);
+        }
+        let header = out.len();
         definition(
             out,
             6,
@@ -227,6 +273,12 @@ impl StrengthSession {
                 (26, 2, BASE_UINT16),
             ],
         );
+        if session_id.is_some() {
+            // A definition with developer fields sets bit 5 of its header and
+            // lists them after its own: number, size and developer data index.
+            out[header] |= 0x20;
+            out.extend_from_slice(&[1, 0, SESSION_FIELD_BYTES, 0]);
+        }
         out.push(6);
         out.extend_from_slice(&end);
         out.extend_from_slice(&start);
@@ -238,6 +290,12 @@ impl StrengthSession {
         out.push(avg_hr.unwrap_or(INVALID_UINT8));
         out.push(max_hr.unwrap_or(INVALID_UINT8));
         out.extend_from_slice(&1u16.to_le_bytes());
+        if let Some(id) = session_id {
+            let mut field = [0u8; SESSION_FIELD_BYTES as usize];
+            let bytes = &id.as_bytes()[..id.len().min(field.len() - 1)];
+            field[..bytes.len()].copy_from_slice(bytes);
+            out.extend_from_slice(&field);
+        }
     }
 
     fn write_activity(&self, out: &mut Vec<u8>) {

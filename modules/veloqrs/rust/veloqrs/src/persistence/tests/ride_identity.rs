@@ -6,7 +6,7 @@
 //! device match is the row that started within a minute with the same sport;
 //! a start 61 s away, another sport, or two candidates is no single row.
 
-use super::{Existing, RideIdentity, existing_ride_for, record};
+use super::{Existing, RideIdentity, existing_ride_for, overlapping_lift_for, record};
 use crate::persistence::PersistentEngine;
 
 fn engine() -> PersistentEngine {
@@ -431,4 +431,148 @@ fn a_row_keeps_the_elapsed_time_of_its_body() {
         )
         .unwrap();
     assert_eq!(elapsed("i1"), Some(99));
+}
+
+/// A lift this phone recorded: a body of `sport` lasting `elapsed` seconds,
+/// held by a phone recording.
+fn phone_lift(engine: &PersistentEngine, key: &str, start: i64, elapsed: i64) {
+    timed(engine, key, start, "WeightTraining", elapsed);
+    held_by_phone(engine, key, key);
+}
+
+fn held_by_phone(engine: &PersistentEngine, key: &str, recording: &str) {
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        key,
+        crate::persistence::SourceKind::Phone,
+        "",
+        recording,
+        0,
+    )
+    .unwrap();
+}
+
+/// 18:00 on the day the lift tests run.
+const SIX_PM: i64 = 1_773_511_200;
+
+const fn at(hours: i64, minutes: i64) -> i64 {
+    SIX_PM + (hours - 18) * 3_600 + minutes * 60
+}
+
+fn lift(from: i64, to: i64, sport: &str) -> RideIdentity {
+    lasting(ride(from, sport), to - from)
+}
+
+#[test]
+fn a_watch_lift_started_before_the_phone_is_the_phone_lift_it_overlaps() {
+    let engine = engine();
+    phone_lift(
+        &engine,
+        "local-recording-r1",
+        at(18, 3),
+        at(18, 50) - at(18, 3),
+    );
+    let watch = lift(at(18, 0), at(18, 51), "WeightTraining");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &watch).unwrap(),
+        Existing::Nothing,
+        "three minutes apart is outside the start rule"
+    );
+    assert_eq!(
+        overlapping_lift_for(&engine.db, &watch, false).unwrap(),
+        Existing::One("local-recording-r1".into())
+    );
+    assert_eq!(
+        overlapping_lift_for(&engine.db, &lift(at(18, 0), at(18, 51), "Workout"), false).unwrap(),
+        Existing::One("local-recording-r1".into()),
+        "a cardio workout the watch named is a lift too"
+    );
+}
+
+#[test]
+fn a_lift_that_overlaps_by_less_than_half_the_shorter_stays_apart() {
+    let engine = engine();
+    phone_lift(
+        &engine,
+        "local-recording-r1",
+        at(18, 3),
+        at(18, 50) - at(18, 3),
+    );
+
+    assert_eq!(
+        overlapping_lift_for(
+            &engine.db,
+            &lift(at(18, 49), at(19, 40), "WeightTraining"),
+            false
+        )
+        .unwrap(),
+        Existing::Nothing
+    );
+}
+
+#[test]
+fn two_lifts_that_overlap_link_nothing() {
+    let engine = engine();
+    phone_lift(
+        &engine,
+        "local-recording-r1",
+        at(18, 3),
+        at(18, 50) - at(18, 3),
+    );
+    phone_lift(
+        &engine,
+        "local-recording-r2",
+        at(18, 10),
+        at(18, 45) - at(18, 10),
+    );
+
+    assert_eq!(
+        overlapping_lift_for(
+            &engine.db,
+            &lift(at(18, 0), at(18, 51), "WeightTraining"),
+            false
+        )
+        .unwrap(),
+        Existing::Ambiguous(vec![
+            "local-recording-r1".into(),
+            "local-recording-r2".into()
+        ])
+    );
+}
+
+#[test]
+fn an_overlap_pairs_only_when_one_side_is_a_phone_lift() {
+    let engine = engine();
+    timed(
+        &engine,
+        "src-garmin-9",
+        at(18, 3),
+        "WeightTraining",
+        at(18, 50) - at(18, 3),
+    );
+    let watch = lift(at(18, 0), at(18, 51), "WeightTraining");
+
+    assert_eq!(
+        overlapping_lift_for(&engine.db, &watch, false).unwrap(),
+        Existing::Nothing,
+        "two rows from elsewhere keep the start rule"
+    );
+    assert_eq!(
+        overlapping_lift_for(&engine.db, &watch, true).unwrap(),
+        Existing::One("src-garmin-9".into()),
+        "a phone lift arriving pairs with the row it overlaps"
+    );
+}
+
+#[test]
+fn an_endurance_ride_keeps_the_start_rule() {
+    let engine = engine();
+    timed(&engine, "i1", at(18, 3), "Ride", at(18, 50) - at(18, 3));
+    held_by_phone(&engine, "i1", "r9");
+
+    assert_eq!(
+        overlapping_lift_for(&engine.db, &lift(at(18, 0), at(18, 51), "Ride"), true).unwrap(),
+        Existing::Nothing
+    );
 }

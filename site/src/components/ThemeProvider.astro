@@ -1,0 +1,12 @@
+---
+// The docs page is served under a sandbox policy that refuses it the browser's storage, so a
+// stand-in, read from site/ where the build runs, comes before the theme script and every other reader. Where storage works it does nothing.
+import { readFileSync } from 'node:fs';
+
+import Original from '@astrojs/starlight/components/ThemeProvider.astro';
+
+const standIn = readFileSync('storage-standin.js', 'utf8');
+---
+
+<script is:inline set:html={standIn} />
+<Original {...Astro.props}><slot /></Original>

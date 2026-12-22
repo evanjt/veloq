@@ -769,7 +769,7 @@ fn write_decrypted(
 
     stop_if_cancelled(progress)?;
     let trim_on =
-        held_read(|| crate::persistence::export::PrivacyTrim::from_connection(conn))?.is_some();
+        held_read(|| crate::persistence::export::PrivacyTrim::for_activity(conn))?.is_some();
     let record = held_read(|| collect_record_payload(conn))?;
     zip.start_file("record.json", deflated).map_err(io)?;
     serde_json::to_writer(&mut zip, &record).map_err(io)?;

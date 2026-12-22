@@ -1,6 +1,38 @@
 <!doctype html>
 <html lang="en" id="html-root">
   <head>
+<script>
+(function () {
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try {
+      window[name].getItem('veloq-probe');
+      return;
+    } catch (refused) {}
+    var held = {};
+    var standIn = {
+      getItem: function (key) {
+        return Object.prototype.hasOwnProperty.call(held, key) ? held[key] : null;
+      },
+      setItem: function (key, value) {
+        held[key] = String(value);
+      },
+      removeItem: function (key) {
+        delete held[key];
+      },
+      clear: function () {
+        held = {};
+      },
+      key: function (index) {
+        return Object.keys(held)[index] || null;
+      },
+      get length() {
+        return Object.keys(held).length;
+      },
+    };
+    Object.defineProperty(window, name, { value: standIn, configurable: true });
+  });
+})();
+</script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="veloq-release" content="0.5" />
@@ -542,7 +574,7 @@
         <h2 data-i18n="rights.title">Your Rights</h2>
         <ul>
           <li data-i18n="rights.item1"><strong>View your data:</strong> All data is visible within the app</li>
-          <li data-i18n="rights.item2"><strong>Delete your data:</strong> Uninstall the app or clear app data in device settings. A backup on a server, in a folder or in the device backup is deleted there. <a href="https://veloq.fit/delete-data">Steps and retention</a></li>
+          <li data-i18n="rights.item2"><strong>Delete your data:</strong> Uninstall the app or clear app data in device settings. On iPhone the next install clears the sign-in and connector secrets the old one left, and keeps only the key that opens device backups. A backup on a server, in a folder or in the device backup is deleted there. <a href="https://veloq.fit/delete-data">Steps and retention</a></li>
           <li data-i18n="rights.item3"><strong>Revoke access:</strong> Disconnect your account in app settings, or revoke the OAuth app in intervals.icu settings</li>
           <li data-i18n="rights.item4"><strong>Server data removal:</strong> If you uninstall the app with notifications enabled, your push token and athlete ID expire automatically after 30 days. A linked browser's wake record on our server ends when its link lapses, at most 30 days after its last connection. For immediate removal, contact <a href="mailto:developer@veloq.fit">developer@veloq.fit</a></li>
         </ul>
@@ -749,7 +781,7 @@
           "children.content": "Not intended for users under 13. Veloq's server keeps only what is listed above under Cloudflare Workers, Push Notifications and Linked browser, and the developer receives nothing else.",
           "rights.title": "Your Rights",
           "rights.item1": "<strong>View your data:</strong> All data is visible within the app",
-          "rights.item2": "<strong>Delete your data:</strong> Uninstall the app or clear app data in device settings. A backup on a server, in a folder or in the device backup is deleted there. <a href=\"https://veloq.fit/delete-data\">Steps and retention</a>",
+          "rights.item2": "<strong>Delete your data:</strong> Uninstall the app or clear app data in device settings. On iPhone the next install clears the sign-in and connector secrets the old one left, and keeps only the key that opens device backups. A backup on a server, in a folder or in the device backup is deleted there. <a href=\"https://veloq.fit/delete-data\">Steps and retention</a>",
           "rights.item3": "<strong>Revoke access:</strong> Disconnect your account in app settings, or revoke the OAuth app in intervals.icu settings",
           "rights.item4": "<strong>Server data removal:</strong> If you uninstall the app with notifications enabled, your push token and athlete ID expire automatically after 30 days. A linked browser's wake record on our server ends when its link lapses, at most 30 days after its last connection. For immediate removal, contact <a href=\"mailto:developer@veloq.fit\">developer@veloq.fit</a>",
           "changes.title": "Changes",

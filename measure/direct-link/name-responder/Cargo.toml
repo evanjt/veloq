@@ -1,0 +1,12 @@
+# A measurement, not a member of the engine's workspace: a stand-in for a
+# phone that answers one chosen `.local` name on the local network.
+[package]
+name = "name-responder"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+socket2 = { version = "0.6", features = ["all"] }

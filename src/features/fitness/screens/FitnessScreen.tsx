@@ -82,10 +82,9 @@ const WELLNESS_STAGE = 4;
 
 /**
  * The frames the calendar page mounts across after its first visit, one card
- * or canvas per frame: the week, the calendar's canvas, the year comparison.
+ * per frame: the week, the year comparison.
  */
 const WEEK_STAGE = 1;
-const CALENDAR_STAGE = 2;
 const YEAR_STAGE = 3;
 
 /** The performance and trends pages paint their controls first and their sections a frame later. */
@@ -159,10 +158,6 @@ function FitnessScreenContent() {
   }, []);
 
   const { primarySport, isLoaded: sportLoaded, adoptLibrarySport } = useSportPreference();
-
-  // Whether a drag over the calendar grid is running, which holds the page still as a chart scrub
-  // does.
-  const [calendarScrubbing, setCalendarScrubbing] = useState(false);
 
   // Sport mode state - defaults to primary sport, can be toggled
   const [sportMode, setSportMode] = useState<PrimarySport>(() => primarySport);
@@ -380,7 +375,7 @@ function FitnessScreenContent() {
         },
       ]}
       showsVerticalScrollIndicator={false}
-      scrollEnabled={!(scrubs && chartInteracting) && !(key === 'calendar' && calendarScrubbing)}
+      scrollEnabled={!(scrubs && chartInteracting)}
       stickyHeaderIndices={header ? PINNED_HEADER : undefined}
       refreshControl={<ScreenRefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
     >
@@ -504,8 +499,8 @@ function FitnessScreenContent() {
     </StagedPage>
   );
 
-  // The calendar-span cards paint their own periods, whatever the range, from
-  // the screen read, so this page carries no control.
+  // The week and the year comparison paint their own periods from the screen
+  // read. The pinned bar's grid is the calendar card's day selection.
   const calendarCards: Record<'week' | 'calendar' | 'season', (stage: number) => React.ReactNode> =
     {
       week: (stage) =>
@@ -520,18 +515,14 @@ function FitnessScreenContent() {
             </Card>
           </View>
         ) : null,
-      calendar: (stage) => (
+      calendar: () => (
         <View
           key="calendar"
           onLayout={(event) => reveals.calendar.onAnchorLayout('calendar', event)}
           style={styles.frame}
         >
           <Card variant="flat">
-            <ActivityHeatmap
-              training={training}
-              drawn={stage >= CALENDAR_STAGE}
-              onScrubbingChange={setCalendarScrubbing}
-            />
+            <ActivityHeatmap training={training} selectedDate={selectedDate} />
           </Card>
         </View>
       ),
@@ -546,8 +537,8 @@ function FitnessScreenContent() {
     };
   const calendarPage = page(
     'calendar',
-    false,
-    null,
+    true,
+    dayBar,
     <StagedPage last={YEAR_STAGE}>
       {(stage) => (
         <>

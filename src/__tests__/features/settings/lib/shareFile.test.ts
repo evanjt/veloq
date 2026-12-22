@@ -1,12 +1,7 @@
 import { Alert, Platform, Share } from 'react-native';
 import type { AlertButton } from 'react-native';
 import * as Sharing from 'expo-sharing';
-import {
-  shareExistingFile,
-  shareCopyAs,
-  shareFileBytes,
-  shareText,
-} from '@/shared/native/shareFile';
+import { shareExistingFile, shareFileBytes, shareText } from '@/shared/native/shareFile';
 import type { ShareAnchor } from '@/shared/native/shareFile';
 import { initialiseI18n } from '@/i18n';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -206,12 +201,14 @@ describe('shareFileKinds', () => {
     );
   });
 
-  it('deletes the copy when the share fails, and still rejects', async () => {
-    jest.mocked(Sharing.shareAsync).mockRejectedValueOnce(new Error('no sheet'));
-    await expect(shareCopyAs('file:///docs/r.fit', 'fit', 'Lake loop')).rejects.toThrow('no sheet');
-    expect(FileSystem.deleteAsync).toHaveBeenCalledWith('file:///cache/exports/Lake loop.fit', {
-      idempotent: true,
-    });
+  it('keeps a name with a slash as one file name, so it cannot leave the export folder', async () => {
+    await shareFileBytes({ bytes: new Uint8Array([1]).buffer, name: 'Ride 5/6', kind: 'fit' });
+    expect(FileSystem.writeAsStringAsync).toHaveBeenCalledWith(
+      'file:///cache/exports/Ride 5_6.fit',
+      expect.any(String),
+      { encoding: FileSystem.EncodingType.Base64 }
+    );
+    expect(sharedOptions().dialogTitle).toBe('Ride 5_6.fit');
   });
 
   it('rejects when there is no share sheet, so the caller can say so', async () => {

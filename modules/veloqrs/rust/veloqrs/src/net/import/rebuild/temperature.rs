@@ -11,7 +11,7 @@
 
 use crate::net::import::repair::parts_from_original;
 use crate::persistence::PersistentEngine;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// The series the pass adds.
@@ -243,23 +243,12 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
         }
         let handled = total.added.len() as u32 + total.unchanged + total.failed;
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_job_run(
+            record_run(
                 &engine.db,
-                &JobRun {
-                    job: BackgroundJob::TemperatureBackfill,
-                    finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-                    outcome: if total.failed == 0 {
-                        RunOutcome::Complete
-                    } else {
-                        RunOutcome::Partial
-                    },
-                    handled,
-                    added: 0,
-                    changed: total.added.len() as u32,
-                    retired: 0,
-                    failed: total.failed,
-                },
-                Some(started_at),
+                handled,
+                total.added.len() as u32,
+                total.failed,
+                started_at,
             );
         });
         if !total.added.is_empty() {
@@ -268,4 +257,39 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
         RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
+}
+
+/// Record a pass over `handled` activities that wrote temperature into `changed`
+/// and could not read the file of `failed`, which stay out of reach.
+pub(crate) fn record_run(
+    conn: &rusqlite::Connection,
+    handled: u32,
+    changed: u32,
+    failed: u32,
+    started_at: i64,
+) {
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::TemperatureBackfill,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome: if failed == 0 {
+                RunOutcome::Complete
+            } else {
+                RunOutcome::Partial
+            },
+            handled,
+            added: 0,
+            changed,
+            retired: 0,
+            failed,
+            ended_because: Some(if failed == 0 {
+                FfiRunEnd::Finished
+            } else {
+                FfiRunEnd::OutOfReach
+            }),
+            left: Some(0),
+        },
+        Some(started_at),
+    );
 }

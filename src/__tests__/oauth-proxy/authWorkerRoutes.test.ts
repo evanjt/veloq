@@ -14,6 +14,8 @@ const ADDRESS = '203.0.113.7';
 
 const PAGE = 'https://veloq.fit';
 
+const DEPLOYED_BUILD = '5b1e9c0f2a7d';
+
 function env() {
   const rooms: string[] = [];
   const wakes: string[] = [];
@@ -120,6 +122,15 @@ describe('authWorkerRoutes', () => {
         const response = await worker.fetch(request('/health'), env());
         expect(response.status).toBe(200);
         expect(await response.text()).toBe('OK');
+      });
+
+      it('answers the health check with the build the worker was deployed from', async () => {
+        const response = await worker.fetch(request('/health'), {
+          ...env(),
+          WORKER_BUILD: DEPLOYED_BUILD,
+        });
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe(`OK ${DEPLOYED_BUILD}`);
       });
 
       it('answers an unknown link path as not found without reaching a room', async () => {
@@ -1632,6 +1643,179 @@ describe('authWorkerRoutes', () => {
           expect(expoPushes()[0]).toEqual(expect.objectContaining({ title: 'Activity Recorded' }));
         });
       });
+    });
+  });
+});
+
+const {
+  BUILD_VARIABLE,
+  checkWorkerBuild,
+  compareWorkerBuild,
+  deployArguments,
+  isWorkerSource,
+  workerBuildHash,
+} = require('../../../oauth-proxy/build.js') as {
+  BUILD_VARIABLE: string;
+  checkWorkerBuild: (options: {
+    url: string;
+    expected: string;
+    fetch: (url: string) => Promise<{ status: number; text(): Promise<string> }>;
+    sleep?: (ms: number) => Promise<void>;
+    attempts?: number;
+  }) => Promise<{ ok: boolean; reason: string }>;
+  compareWorkerBuild: (body: string, expected: string) => { ok: boolean; reason: string };
+  deployArguments: (build: string) => string[];
+  isWorkerSource: (path: string) => boolean;
+  workerBuildHash: (files: Array<[string, string]>) => string;
+};
+
+const BUILD = '5b1e9c0f2a7d';
+const OTHER = 'c0ffee123456';
+const URL_HEALTH = 'https://auth.veloq.fit/health';
+
+const reply = (status: number, body: string) => ({ status, text: async () => body });
+
+describe('worker build', () => {
+  /**
+   * Scenario: the release run and the weekly store check read the deployed
+   * auth worker's build off /health, and the deploy names that build as the
+   * variable `WORKER_BUILD`.
+   *
+   * Expected behaviour: a health answer that names the tagged tree's build
+   * passes; a bare `OK`, a different build, or no answer at all does not.
+   * A refusal by the zone's bot protection is retried, and after the last try
+   * it is reported as unknown rather than as a match.
+   */
+
+  describe('which files the build covers', () => {
+    it('covers the worker sources, its lockfile and its wrangler config', () => {
+      expect(isWorkerSource('oauth-proxy/src/worker.ts')).toBe(true);
+      expect(isWorkerSource('oauth-proxy/src/link/worker.ts')).toBe(true);
+      expect(isWorkerSource('oauth-proxy/package-lock.json')).toBe(true);
+      expect(isWorkerSource('oauth-proxy/wrangler.toml')).toBe(true);
+    });
+
+    it('leaves out the readme and files outside the worker', () => {
+      expect(isWorkerSource('oauth-proxy/README.md')).toBe(false);
+      expect(isWorkerSource('oauth-proxy/package.json')).toBe(false);
+      expect(isWorkerSource('src/features/auth/constants.ts')).toBe(false);
+    });
+  });
+
+  describe('workerBuildHash', () => {
+    const sources: Array<[string, string]> = [
+      ['oauth-proxy/src/worker.ts', 'export default {};\n'],
+      ['oauth-proxy/wrangler.toml', 'name = "veloq-oauth-proxy"\n'],
+      ['oauth-proxy/package-lock.json', '{}\n'],
+    ];
+
+    it('is twelve lowercase hex digits', () => {
+      expect(workerBuildHash(sources)).toMatch(/^[0-9a-f]{12}$/);
+    });
+
+    it('does not depend on the order the files arrive in', () => {
+      expect(workerBuildHash([...sources].reverse())).toBe(workerBuildHash(sources));
+    });
+
+    it('changes when one source byte changes', () => {
+      const edited: Array<[string, string]> = [
+        ['oauth-proxy/src/worker.ts', 'export default { };\n'],
+        sources[1],
+        sources[2],
+      ];
+      expect(workerBuildHash(edited)).not.toBe(workerBuildHash(sources));
+    });
+
+    it('ignores a file the worker does not cover', () => {
+      expect(workerBuildHash([...sources, ['oauth-proxy/README.md', 'a deploy note\n']])).toBe(
+        workerBuildHash(sources)
+      );
+    });
+  });
+
+  describe('compareWorkerBuild', () => {
+    it('passes an answer that names the tagged build', () => {
+      expect(compareWorkerBuild(`OK ${BUILD}`, BUILD).ok).toBe(true);
+    });
+
+    it('refuses a bare OK, which names no build', () => {
+      const result = compareWorkerBuild('OK', BUILD);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('names no build');
+    });
+
+    it('refuses a different build and names both', () => {
+      const result = compareWorkerBuild(`OK ${OTHER}`, BUILD);
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain(OTHER);
+      expect(result.reason).toContain(BUILD);
+    });
+
+    it('refuses an answer that is not the health check', () => {
+      expect(compareWorkerBuild('Not Found', BUILD).ok).toBe(false);
+    });
+  });
+
+  describe('checkWorkerBuild', () => {
+    it('passes on the first answer that names the tagged build', async () => {
+      const fetch = jest.fn(async () => reply(200, `OK ${BUILD}`));
+      const result = await checkWorkerBuild({ url: URL_HEALTH, expected: BUILD, fetch });
+      expect(result.ok).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a refusal by the bot protection and passes once it answers', async () => {
+      const answers = [reply(403, 'Forbidden'), reply(403, 'Forbidden'), reply(200, `OK ${BUILD}`)];
+      const fetch = jest.fn(async () => answers.shift()!);
+      const sleep = jest.fn(async () => undefined);
+      const result = await checkWorkerBuild({ url: URL_HEALTH, expected: BUILD, fetch, sleep });
+      expect(result.ok).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(sleep).toHaveBeenCalledTimes(2);
+    });
+
+    it('reports a refusal on every try as unknown, never as a match', async () => {
+      const fetch = jest.fn(async () => reply(403, 'Forbidden'));
+      const sleep = jest.fn(async () => undefined);
+      const result = await checkWorkerBuild({
+        url: URL_HEALTH,
+        expected: BUILD,
+        fetch,
+        sleep,
+        attempts: 3,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('unknown');
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('retries a request that throws, then reports it as unknown', async () => {
+      const fetch = jest.fn(async () => {
+        throw new Error('getaddrinfo ENOTFOUND');
+      });
+      const result = await checkWorkerBuild({
+        url: URL_HEALTH,
+        expected: BUILD,
+        fetch,
+        sleep: async () => undefined,
+        attempts: 2,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('unknown');
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a bare OK, since it is a definite answer', async () => {
+      const fetch = jest.fn(async () => reply(200, 'OK'));
+      const result = await checkWorkerBuild({ url: URL_HEALTH, expected: BUILD, fetch });
+      expect(result.ok).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('deployArguments', () => {
+    it('passes the build as a plain variable of the deploy', () => {
+      expect(deployArguments(BUILD)).toEqual(['deploy', '--var', `${BUILD_VARIABLE}:${BUILD}`]);
     });
   });
 });

@@ -423,9 +423,21 @@ fn start_download(range: &PassRange) -> PassStart {
     let candidates = head_first(candidates, &range.head, |c| c.activity_id.as_str());
     let ids: Vec<String> = candidates.iter().map(|c| c.activity_id.clone()).collect();
     let total = ids.len() as u32;
-    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, |end| {
+    let started_at = crate::persistence::attempts::now_ms();
+    let install = crate::persistence::engine_install();
+    let run_id = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let named = Arc::clone(&run_id);
+    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, move |end| {
+        let run = named.load(std::sync::atomic::Ordering::SeqCst);
+        let (done, _, _) = crate::net::tracks::queue::run_download_progress(run);
+        let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+            record_download_run(&engine.db, started_at, total, done, end);
+        });
         GPS_PASSES.finish(end)
     });
+    if let Some(run) = run {
+        run_id.store(run, std::sync::atomic::Ordering::SeqCst);
+    }
     match run {
         Some(run) => PassStart {
             outcome: FfiStartOutcome::Started,
@@ -434,6 +446,49 @@ fn start_download(range: &PassRange) -> PassStart {
         },
         None => PassStart::refused(FfiStartOutcome::NotConfigured),
     }
+}
+
+/// Record a download of `total` tracks that landed `done` of them, ended as
+/// `end`. A settled pass refused or failed the rest for good, so they are out
+/// of reach; one the connection or the budget cut short leaves them owed.
+pub(crate) fn record_download_run(
+    conn: &rusqlite::Connection,
+    started_at: i64,
+    total: u32,
+    done: u32,
+    end: PassEnd,
+) {
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let rest = total.saturating_sub(done);
+    let (outcome, ended_because, failed, left) = match end {
+        PassEnd::Settled if rest == 0 => (RunOutcome::Complete, FfiRunEnd::Finished, 0, 0),
+        PassEnd::Settled => (RunOutcome::Partial, FfiRunEnd::OutOfReach, rest, 0),
+        PassEnd::NetworkLost => (RunOutcome::Deferred, FfiRunEnd::Offline, 0, rest),
+        PassEnd::HeldUntil(_) => (
+            RunOutcome::Deferred,
+            crate::net::backfill_pass::waiting_end(),
+            0,
+            rest,
+        ),
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::TrackDownload,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome,
+            handled: total,
+            added: done,
+            changed: 0,
+            retired: 0,
+            failed,
+            ended_because: Some(ended_because),
+            left: Some(left),
+        },
+        Some(started_at),
+    );
 }
 
 static GPS_PASSES: LazyLock<Arc<GpsPassService>> = LazyLock::new(|| {

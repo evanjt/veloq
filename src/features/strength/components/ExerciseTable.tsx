@@ -23,7 +23,7 @@ import { formatWeight } from '@/shared/format/weight';
 import { ABSENT, absentLabel } from '@/shared/format/absent';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { RowDivider } from '@/shared/ui/RowGroup';
-import type { FfiExerciseGroup } from 'veloqrs';
+import type { FfiExerciseGroup, FfiExerciseSet } from 'veloqrs';
 import {
   Button,
   Card,
@@ -68,9 +68,11 @@ export function ExerciseTable({
     activityType
   );
 
-  const { correct, revert } = useCorrectExercise(activityId);
+  const { correct, revert, edit } = useCorrectExercise(activityId);
   // Sets chosen by long-press, by set order. Empty means no selection is under way.
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  // The set of a phone-recorded lift whose actions are open, by set order.
+  const [actionsFor, setActionsFor] = useState<number | null>(null);
   const openSheet = useSheetOpener();
   const primary = themePalette(isDark).actionPrimary;
 
@@ -159,9 +161,9 @@ export function ExerciseTable({
 
   if (groups.length === 0) return null;
 
-  // A session recorded on the phone is edited through its own session, and the engine refuses a
-  // correction there, so the actions are drawn for watch sessions only.
-  const editable = !session.phoneRecorded;
+  // A watch session's exercise is corrected over its file. A lift recorded on the phone is edited
+  // through its own session: its sets' values too, and a set added or removed.
+  const phone = session.phoneRecorded;
   const selecting = selected.size > 0;
 
   const exerciseBefore = (groupIdx: number): JustDone | null => {
@@ -194,8 +196,53 @@ export function ExerciseTable({
       after,
     });
     if (result.kind !== 'selected') return;
-    correct.mutate({ setOrders: orders, category: result.value.category, name: result.value.name });
+    const { category, name } = result.value;
+    if (phone) edit.mutate({ kind: 'Exercise', setOrders: orders, category, name });
+    else correct.mutate({ setOrders: orders, category, name });
     setSelected(new Set());
+  };
+
+  const editValues = async (set: FfiExerciseSet, title: string) => {
+    const result = await openSheet('sheets/recorded-set', {
+      title,
+      reps: set.repetitions,
+      weightKg: set.weightKg,
+      side: set.side,
+      isMetric,
+    });
+    if (result.kind !== 'selected') return;
+    edit.mutate({ kind: 'Values', setOrder: set.setOrder, ...result.value });
+  };
+
+  const setActions = (set: FfiExerciseSet, title: string): MenuPopupAction[] => {
+    const actions: MenuPopupAction[] = [
+      {
+        key: 'edit',
+        testID: `exercise-set-edit-${set.setOrder}`,
+        label: t('strength.editSet.edit'),
+        icon: 'pencil',
+        onPress: () => void editValues(set, title),
+      },
+      {
+        key: 'add',
+        testID: `exercise-set-add-${set.setOrder}`,
+        label: t('strength.editSet.add'),
+        icon: 'plus',
+        onPress: () => edit.mutate({ kind: 'Add', after: set.setOrder }),
+      },
+    ];
+    // A lift keeps one set: the engine refuses the last one's removal, so it is not offered.
+    if (session.activeSetCount > 1) {
+      actions.push({
+        key: 'remove',
+        testID: `exercise-set-remove-${set.setOrder}`,
+        label: t('strength.editSet.remove'),
+        icon: 'delete-outline',
+        destructive: true,
+        onPress: () => edit.mutate({ kind: 'Remove', setOrder: set.setOrder }),
+      });
+    }
+    return actions;
   };
 
   const toggle = (setOrder: number) =>
@@ -229,15 +276,16 @@ export function ExerciseTable({
         </View>
       ) : null}
 
-      {correct.isError || revert.isError ? (
+      {correct.isError || revert.isError || edit.isError ? (
         <ErrorState
           variant="inline"
           testID="exercise-correction-error"
-          error={correct.error ?? revert.error}
+          error={correct.error ?? revert.error ?? edit.error}
           fallbackKey="engine.failure.database"
           onRetry={() => {
             correct.reset();
             revert.reset();
+            edit.reset();
           }}
         />
       ) : null}
@@ -252,9 +300,9 @@ export function ExerciseTable({
               name={group.name}
               isDark={isDark}
               onOpenHistory={() => navigateTo(`/exercise/${group.exerciseCategory}`)}
-              onChange={editable ? () => void openPicker(groupIdx) : undefined}
+              onChange={() => void openPicker(groupIdx)}
               onRevert={
-                editable && revertable.length > 0
+                revertable.length > 0
                   ? () => revert.mutate({ setOrders: revertable.map((s) => s.setOrder) })
                   : undefined
               }
@@ -297,61 +345,102 @@ export function ExerciseTable({
               const weight = set.weightKg != null ? formatWeight(set.weightKg, isMetric) : ABSENT;
               const time = set.durationSecs != null ? formatDuration(set.durationSecs) : ABSENT;
               const isSelected = selected.has(set.setOrder);
+              const setTitle = t('strength.recorder.setTitle', {
+                exercise: group.name,
+                n: setIdx + 1,
+              });
+              const onPress = selecting
+                ? () => toggle(set.setOrder)
+                : phone
+                  ? () => setActionsFor(set.setOrder)
+                  : undefined;
+              const row = (
+                <PressTarget
+                  testID={`exercise-set-${set.setOrder}`}
+                  accessibilityRole="button"
+                  onLongPress={() => toggle(set.setOrder)}
+                  onPress={onPress}
+                  accessibilityLabel={
+                    phone && !selecting
+                      ? t('strength.editSet.actions', { n: setIdx + 1 })
+                      : t('strength.selectSets')
+                  }
+                  accessibilityState={{ selected: isSelected }}
+                  hitSlop={SET_ROW_SLOP}
+                  style={[
+                    styles.setRow,
+                    setIdx > 0 && styles.setRowBorder,
+                    setIdx > 0 && isDark && styles.setRowBorderDark,
+                  ]}
+                >
+                  {isSelected ? <Icon name="check" size={iconSize.sm} color={primary} /> : null}
+                  <Txt role="tableValue" dense style={styles.colSet}>
+                    {setIdx + 1}
+                  </Txt>
+                  {group.hasReps ? (
+                    <Txt
+                      role="tableValue"
+                      dense
+                      style={styles.colReps}
+                      accessibilityLabel={absentLabel(reps, t)}
+                    >
+                      {reps}
+                    </Txt>
+                  ) : null}
+                  {group.hasWeight ? (
+                    <Txt
+                      role="tableValue"
+                      dense
+                      style={styles.colWeight}
+                      accessibilityLabel={absentLabel(weight, t)}
+                    >
+                      {weight}
+                    </Txt>
+                  ) : null}
+                  {group.hasWeight ? null : <View style={styles.colFill} />}
+                  {group.hasTime ? (
+                    <Txt
+                      role="tableValue"
+                      tone="secondary"
+                      dense
+                      style={styles.colTime}
+                      accessibilityLabel={absentLabel(time, t)}
+                    >
+                      {time}
+                    </Txt>
+                  ) : null}
+                </PressTarget>
+              );
               return (
                 <View key={set.setOrder}>
-                  {/* press-area: a table row that selects sets on a long press */}
-                  <PressTarget
-                    testID={`exercise-set-${set.setOrder}`}
-                    disabled={!editable}
-                    accessibilityRole={editable ? 'button' : undefined}
-                    onLongPress={editable ? () => toggle(set.setOrder) : undefined}
-                    onPress={editable && selecting ? () => toggle(set.setOrder) : undefined}
-                    accessibilityLabel={editable ? t('strength.selectSets') : undefined}
-                    accessibilityState={editable ? { selected: isSelected } : undefined}
-                    hitSlop={editable ? SET_ROW_SLOP : undefined}
-                    style={[
-                      styles.setRow,
-                      setIdx > 0 && styles.setRowBorder,
-                      setIdx > 0 && isDark && styles.setRowBorderDark,
-                    ]}
-                  >
-                    {isSelected ? <Icon name="check" size={iconSize.sm} color={primary} /> : null}
-                    <Txt role="tableValue" dense style={styles.colSet}>
-                      {setIdx + 1}
+                  {/* press-area: a table row that selects sets on a long press, and on a lift
+                      the phone recorded opens the set's edits on a tap */}
+                  {phone ? (
+                    <MenuPopup
+                      title={setTitle}
+                      entries={setActions(set, setTitle)}
+                      visible={actionsFor === set.setOrder}
+                      closeOnSelect
+                      onDismiss={() => setActionsFor(null)}
+                    >
+                      {row}
+                    </MenuPopup>
+                  ) : (
+                    row
+                  )}
+                  {set.side === 'left' || set.side === 'right' ? (
+                    <Txt
+                      role="caption"
+                      tone="secondary"
+                      testID={`exercise-set-side-${set.setOrder}`}
+                    >
+                      {t(
+                        set.side === 'left'
+                          ? 'strength.recorder.sideLeft'
+                          : 'strength.recorder.sideRight'
+                      )}
                     </Txt>
-                    {group.hasReps ? (
-                      <Txt
-                        role="tableValue"
-                        dense
-                        style={styles.colReps}
-                        accessibilityLabel={absentLabel(reps, t)}
-                      >
-                        {reps}
-                      </Txt>
-                    ) : null}
-                    {group.hasWeight ? (
-                      <Txt
-                        role="tableValue"
-                        dense
-                        style={styles.colWeight}
-                        accessibilityLabel={absentLabel(weight, t)}
-                      >
-                        {weight}
-                      </Txt>
-                    ) : null}
-                    {group.hasWeight ? null : <View style={styles.colFill} />}
-                    {group.hasTime ? (
-                      <Txt
-                        role="tableValue"
-                        tone="secondary"
-                        dense
-                        style={styles.colTime}
-                        accessibilityLabel={absentLabel(time, t)}
-                      >
-                        {time}
-                      </Txt>
-                    ) : null}
-                  </PressTarget>
+                  ) : null}
                   {set.recordedDisplayName != null ? (
                     <Txt role="caption" tone="secondary">
                       {t('strength.recordedAs', { name: set.recordedDisplayName })}
@@ -372,7 +461,6 @@ interface ExerciseHeadingProps {
   name: string;
   isDark: boolean;
   onOpenHistory: () => void;
-  /** Absent on a session recorded on the phone, which is edited through its own session. */
   onChange?: (() => void) | undefined;
   /** Absent when no set of the group carries a correction. */
   onRevert?: (() => void) | undefined;
@@ -445,7 +533,7 @@ function ExerciseHeading({
 }
 
 /** Column widths in ems of a set row's figures: a set number, a rep count, a time such as "1:30". */
-// The least height a set row is drawn at; an editable row reaches the tap minimum through slop.
+// The least height a set row is drawn at; a row reaches the tap minimum through slop.
 const SET_ROW_MIN_HEIGHT = 40;
 const SET_ROW_SLOP = slopToMinTapTarget(SET_ROW_MIN_HEIGHT);
 const SET_COLUMN_EMS = 2;

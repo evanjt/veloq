@@ -16,6 +16,7 @@ jobs:
     name: Play listing
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    environment: store-drift
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -54,6 +55,7 @@ jobs:
     name: App Store listing
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    environment: store-drift
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -74,3 +76,17 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
         run: bundle exec fastlane ios drift
+
+  # The auth worker is deployed by hand, so the build it runs can differ from the
+  # tree this checks out. Red here means the live worker is not the build of
+  # main, and a worker item is not live until it is.
+  auth-worker:
+    name: Auth worker build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Compare the live worker build with main
+        run: node scripts/auth-worker-build.js check

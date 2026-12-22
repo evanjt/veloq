@@ -14,6 +14,7 @@ import {
 } from '@/shared/app/storedSession';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { lifecycle } from '@/shared/app/lifecycleSteps';
+import { settleInstall } from '@/shared/app/freshInstall';
 import {
   forgetFilesSession,
   readFilesSession,
@@ -46,8 +47,12 @@ async function mirrorLibraryCount(): Promise<void> {
   }
 }
 
-async function holdOutgoingRecording(athleteId: string | null): Promise<void> {
-  await lifecycle.session.holdOutgoing.run(athleteId);
+/**
+ * Holds the ride the outgoing session leaves behind. Awaited before the session
+ * is cleared, so whoever reads the signed-in owner from the store still sees it.
+ */
+async function holdOutgoingRecording(): Promise<void> {
+  await lifecycle.session.holdOutgoing.run();
 }
 
 /** The upload permission belongs to the session, so a session that ends drops it. */
@@ -358,6 +363,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   initialise: async () => {
     try {
+      // A reinstall finds the last install's secrets in the keychain, so they
+      // go before anything reads them.
+      await settleInstall();
       // Read the three separately: a rejection on one is not an answer about
       // the other two, and it is worth one more try before it is taken as one.
       const { values, failedKeys, migratedKeys } = await readCredentialsWithMigration(
@@ -550,7 +558,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   clearCredentials: async () => {
     const endsGarminSession = get().authMethod === 'garmin';
-    await holdOutgoingRecording(get().athleteId);
+    await holdOutgoingRecording();
     await releasePushRegistration({ credentialEnds: true });
 
     await Promise.all([
@@ -605,7 +613,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   exitDemoMode: async () => {
-    await holdOutgoingRecording(get().athleteId);
+    await holdOutgoingRecording();
     set({
       athleteId: null,
       isAuthenticated: false,
@@ -631,6 +639,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   exitFilesMode: async () => {
+    await holdOutgoingRecording();
     await forgetFilesSession();
     await mirrorLibraryCount();
     set({
@@ -712,7 +721,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   signOut: async () => {
     const sources = readSessionSources(get().authMethod);
     if (sources && sources.others.length > 0) {
-      await holdOutgoingRecording(get().athleteId);
+      await holdOutgoingRecording();
       await get().removeSource(sources.own);
       return;
     }
@@ -731,7 +740,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (authMethod !== 'oauth' && authMethod !== 'apiKey') {
       return;
     }
-    await holdOutgoingRecording(currentAthleteId);
+    await holdOutgoingRecording();
     const reason: SessionExpiredReason = authMethod === 'apiKey' ? 'key_rejected' : 'signed_out';
 
     await releasePushRegistration({ credentialRejected: true });

@@ -84,6 +84,9 @@ const previewFor = (radius: number) => ({
   withTrack: 402,
   touched: radius === 0 ? 0 : Math.round(radius / 10),
   dropped: radius >= 500 ? 3 : 0,
+  zoneLat: 46.2337,
+  zoneLng: 7.3604,
+  zoneRadiusM: radius * 1.4,
 });
 
 function engineWith(over: Record<string, unknown> = {}) {
@@ -253,6 +256,21 @@ describe('the export privacy row', () => {
     expect(lastMap().home).toEqual([7.3612, 46.2341]);
     // The radius is untouched: moving the home is not turning the trim off.
     expect(settings.get('__export_privacy_radius_m')).toBe('100');
+  });
+
+  it('draws the zone the engine cuts, and the zone the switch would apply while off', async () => {
+    const { settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    settings.set('__export_privacy_radius_m', '100');
+    const tree = await render(<ExportPrivacyRow />);
+    await waitFor(() => expect(tree.getByTestId('export-privacy-map')).toBeTruthy());
+
+    expect(lastMap().zone).toEqual({ centre: [7.3604, 46.2337], radiusM: 140 });
+
+    await fireEvent.press(tree.getByTestId('export-privacy-switch'));
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('0'));
+    expect(lastMap().zone?.radiusM).toBeGreaterThan(0);
   });
 
   it('takes a moved pin as the confirmed home, so the switch can then turn on', async () => {

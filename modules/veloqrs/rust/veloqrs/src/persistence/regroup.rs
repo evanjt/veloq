@@ -18,7 +18,7 @@ use super::ActivityBoundsEntry;
 use super::PersistentEngine;
 use super::attempts::now_ms;
 use super::codec::TrackRead;
-use super::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use super::route_identity::{
     RouteIdentity, advance_group_generation, load_identity, note_group_commit_off_engine,
     read_group_generation,
@@ -1226,11 +1226,22 @@ impl RegroupSnapshot {
 /// last pass swapped, how that pass's save ended and the activities it placed.
 /// The added, changed, retired and failed counts stay zero, since a regroup
 /// has no measure of them.
-fn record_regroup_run(conn: &Connection, started_at: i64, computed: &RegroupComputed) {
-    let outcome = match computed.save {
+pub(crate) fn record_regroup_run(
+    conn: &Connection,
+    started_at: i64,
+    save: GroupSave,
+    handled: u32,
+) {
+    let outcome = match save {
         GroupSave::Committed => RunOutcome::Complete,
         GroupSave::Superseded => RunOutcome::Partial,
         GroupSave::Kept => RunOutcome::Failed,
+    };
+    // A superseded save gave way to a newer pass, which is stopping it.
+    let ended_because = match save {
+        GroupSave::Committed => FfiRunEnd::Finished,
+        GroupSave::Superseded => FfiRunEnd::Stopped,
+        GroupSave::Kept => FfiRunEnd::error(super::job_failures::FfiJobFailureReason::Other),
     };
     record_job_run(
         conn,
@@ -1238,11 +1249,13 @@ fn record_regroup_run(conn: &Connection, started_at: i64, computed: &RegroupComp
             job: BackgroundJob::RouteGrouping,
             finished_at: crate::WholeNumber(now_ms()),
             outcome,
-            handled: computed.handled,
+            handled,
             added: 0,
             changed: 0,
             retired: 0,
             failed: 0,
+            ended_because: Some(ended_because),
+            left: None,
         },
         Some(started_at),
     );
@@ -1281,7 +1294,7 @@ impl ScheduledRegroup {
                 let swap = engine.swap_regroup(&computed);
                 let next = (swap.owed && pass < MAX_PASSES).then(|| engine.regroup_snapshot());
                 if next.is_none() {
-                    record_regroup_run(&engine.db, started_at, &computed);
+                    record_regroup_run(&engine.db, started_at, computed.save, computed.handled);
                 }
                 next
             })

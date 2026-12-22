@@ -5,6 +5,7 @@ import { create } from 'zustand';
 
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
+import { readFixClock, unsetFixClock, type FixClock } from '@/features/recording/lib/fixClock';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
 import {
@@ -91,6 +92,8 @@ interface RecordingState {
   activityType: ActivityType | null;
   mode: RecordingMode | null;
   startTime: number | null;
+  /** The receiver's clock minus the phone's, in ms, so a fix is placed at `timestamp - fixClock.offset`. */
+  fixClock: FixClock;
   stopTime: number | null;
   pausedDuration: number;
   /** Each pause as elapsed seconds since startTime, so any stream window can subtract its own. */
@@ -162,7 +165,9 @@ interface RecordingState {
    */
   reopenStoppedRecording: () => void;
   changeActivityType: (type: ActivityType) => void;
-  addGpsPoint: (point: RecordingGpsPoint) => void;
+  addGpsPoint: (point: RecordingGpsPoint, options?: { batch?: boolean }) => void;
+  /** Reads a background batch's newest fix against the session's fix clock, ahead of its points. */
+  observeFixClock: (newestFixTime: number) => void;
   setRawLocationFix: (fix: RecordingGpsPoint) => void;
   setSensorSample: (kind: SensorStreamKind, value: number) => void;
   /** Indoor mode has no GPS points; a 1 Hz tick appends aligned sensor samples instead. */
@@ -216,6 +221,7 @@ function idleState() {
     activityType: null,
     mode: null,
     startTime: null,
+    fixClock: unsetFixClock,
     stopTime: null,
     pausedDuration: 0,
     pauseIntervals: [],
@@ -246,6 +252,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       activityType: type,
       mode,
       startTime: Date.now(),
+      fixClock: unsetFixClock,
       pairedEventId: pairedEventId ?? null,
     });
   },
@@ -342,16 +349,31 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     set({ activityType: type, mode });
   },
 
-  addGpsPoint: (point) => {
+  observeFixClock: (newestFixTime) => {
+    if (get().status === 'idle') return;
+    const reading = readFixClock(get().fixClock, newestFixTime, Date.now(), { batch: true });
+    set({ fixClock: reading.clock });
+  },
+
+  addGpsPoint: (point, options) => {
     const { status, startTime, streams, activityType, _anchorNextFix } = get();
     if (status !== 'recording' || !startTime) return;
+
+    // The fix is read on the phone's clock from here on: the rules below compare it with the
+    // start and the last sample, which are the phone's.
+    if (!options?.batch) {
+      const reading = readFixClock(get().fixClock, point.timestamp, Date.now());
+      set({ fixClock: reading.clock });
+      if (!reading.accept) return;
+    }
+    const fixTime = point.timestamp - get().fixClock.offset;
 
     // A fix timestamped before the ride began is a cached position from earlier
     // (or elsewhere); recording it would give a negative time and a jump to the
     // first real fix.
-    if (point.timestamp < startTime) return;
+    if (fixTime < startTime) return;
 
-    const elapsedSec = (point.timestamp - startTime) / 1000;
+    const elapsedSec = (fixTime - startTime) / 1000;
     // Drop duplicate / out-of-order points. Foreground watcher and background
     // task can both deliver around a bg->fg transition; only accept points
     // strictly newer than the last, so distance and pace stay monotonic.

@@ -1155,6 +1155,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/VeloqRecordingNotificationModule.kt',
       'modules/veloq-recording-notification/android/src/main/java/com/veloq/recording/IndoorRecordingService.kt',
+      'modules/veloq-watch/android/src/main/java/com/veloq/watch/WatchLinkService.kt',
       'modules/veloq-live-activity/ios/VeloqLiveActivityModule.swift',
     ],
     holds:
@@ -1518,7 +1519,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         'file:///docs/veloq-ride-packs/2026-03.pack',
         'file:///docs/veloq-ride-packs/manifest.bin',
       ],
-      engineSettings: ['__backup_owed_objects'],
+      engineSettings: ['__backup_owed_objects', '__backup_retired_keys'],
     },
   },
   {
@@ -1547,8 +1548,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
   // Settings that survive Rust's clear.
   {
     confirm: ['exportPrivacy'],
-    where: '__export_home_lat, __export_home_lng and __export_privacy_radius_m',
-    writers: ['src/features/settings/components/ExportPrivacyRow.tsx'],
+    where: '__export_home_lat, __export_home_lng, __export_home_chosen and __export_privacy_radius_m',
+    writers: [
+      'src/features/settings/components/ExportPrivacyRow.tsx',
+      'src/features/settings/hooks/useGpxExport.ts',
+    ],
     holds: "the athlete's home coordinates",
     wiped: { engine: 'clear_forgets_the_athletes_home_and_sync_history' },
   },

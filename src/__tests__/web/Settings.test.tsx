@@ -34,6 +34,7 @@ const device = (id: string, name: string, scope: string[], lastSeenAt: number | 
   connectedSince: null,
   kind: 'browser',
   scope,
+  onlyDirect: false,
 });
 
 const connection = (startedAt: number, endReason: string | null, thisNetwork: boolean) => ({

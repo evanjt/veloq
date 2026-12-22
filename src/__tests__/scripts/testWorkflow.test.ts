@@ -309,3 +309,139 @@ ${checkout}
     expect(status).toBe(0);
   });
 });
+
+describe('signing and store secrets sit behind an environment', () => {
+  const WITH = (job: string): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/ship.yml': `name: Ship
+on:
+  workflow_dispatch:
+jobs:
+${job}
+`,
+  });
+
+  const UPLOAD = (environment: string) => `  upload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+${environment}    steps:
+      - name: Upload
+        env:
+          STORE_KEY: \${{ secrets.ASC_API_KEY }}
+        run: echo "$STORE_KEY" | wc -c
+`;
+
+  it('refuses a step that reads a store key in a job with no environment', () => {
+    const output = refused(WITH(UPLOAD('')));
+    expect(output).toContain('.github/workflows/ship.yml (job upload)');
+    expect(output).toContain('ASC_API_KEY');
+  });
+
+  it('passes the same step in a job that names an environment', () => {
+    const { status } = runGuard(fixture(WITH(UPLOAD('    environment: release\n'))));
+    expect(status).toBe(0);
+  });
+
+  it('passes an environment chosen by an expression', () => {
+    const { status } = runGuard(
+      fixture(WITH(UPLOAD("    environment: ${{ inputs.release && 'release' || '' }}\n")))
+    );
+    expect(status).toBe(0);
+  });
+
+  it('passes a job that reads only the token and the build configuration', () => {
+    const { status } = runGuard(
+      fixture(
+        WITH(`  plain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Read
+        env:
+          TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          CONFIG: \${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: echo done
+`)
+      )
+    );
+    expect(status).toBe(0);
+  });
+
+  it('refuses secrets: inherit on a call to a reusable workflow', () => {
+    const output = refused({
+      ...WITH(`  call:
+    uses: ./.github/workflows/inner.yml
+    secrets: inherit
+`),
+      '.github/workflows/inner.yml': `name: Inner
+on:
+  workflow_call:
+jobs:
+  noop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: echo done
+`,
+    });
+    expect(output).toContain('.github/workflows/ship.yml (job call)');
+    expect(output).toContain('secrets: inherit');
+  });
+});
+
+describe('a job that publishes installs and builds nothing', () => {
+  const WITH = (job: string, top = 'permissions:\n  contents: read\n'): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/ship.yml': `name: Ship
+on:
+  workflow_dispatch:
+${top}jobs:
+${job}
+`,
+  });
+
+  const JOB = (permissions: string, step: string) => `  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+${permissions}    steps:
+      - ${step}
+`;
+
+  it('refuses the npm-ci action in a job holding id-token: write', () => {
+    const output = refused(
+      WITH(JOB('    permissions:\n      id-token: write\n', 'uses: ./.github/actions/npm-ci'))
+    );
+    expect(output).toContain('.github/workflows/ship.yml (job publish)');
+    expect(output).toContain('id-token: write');
+  });
+
+  it('refuses npm ci in a job holding contents: write', () => {
+    const output = refused(
+      WITH(JOB('    permissions:\n      contents: write\n', 'run: npm ci --prefix site'))
+    );
+    expect(output).toContain('contents: write');
+  });
+
+  it('refuses a job that inherits a write permission from the workflow', () => {
+    const output = refused(
+      WITH(JOB('', 'run: npm install'), 'permissions:\n  contents: read\n  id-token: write\n')
+    );
+    expect(output).toContain('id-token: write');
+  });
+
+  it('refuses cargo publish that runs the verify build in such a job', () => {
+    const output = refused(
+      WITH(JOB('    permissions:\n      id-token: write\n', 'run: cargo publish'))
+    );
+    expect(output).toContain('cargo publish');
+  });
+
+  it('passes cargo publish --no-verify and a read-only job that installs', () => {
+    const publish = WITH(
+      JOB('    permissions:\n      id-token: write\n', 'run: cargo publish --no-verify')
+    );
+    expect(runGuard(fixture(publish)).status).toBe(0);
+    const build = WITH(JOB('    permissions:\n      contents: read\n', 'run: npm ci'));
+    expect(runGuard(fixture(build)).status).toBe(0);
+  });
+});

@@ -1,0 +1,200 @@
+/**
+ * The one place that knows whether Veloq is locked.
+ *
+ * Whether the lock is on and how long to stay away before it asks live in a phone-local store a
+ * native module owns (app preferences on Android, the app's defaults on iPhone), not in the
+ * settings the library holds. This is the one exception to "settings live in the library", for
+ * three reasons: it is read synchronously before the library opens, and the library can fail to
+ * open on the very screen that has to ask; native code reads it when the activity starts, before
+ * JavaScript runs; and it describes this phone, so it does not travel in a Veloq backup. Sign-out
+ * and Delete library keep it, because it holds no athlete data. Removing the app clears it.
+ *
+ * The decision is `reduceLock`, a pure function over the events below. The store runs it and
+ * mirrors the result to the native module, which can answer "locked" without JavaScript.
+ * Time away is read from a monotonic clock that counts sleep, because a wall clock set back by
+ * less than the time away would pass for a short absence.
+ */
+import { requireOptionalNativeModule } from 'expo';
+import { AppState } from 'react-native';
+import { create } from 'zustand';
+
+import type { DeviceUnlockResult } from '@/features/settings/lib/deviceAuthentication';
+
+export interface AppLockSettings {
+  on: boolean;
+  /** How long Veloq may stay in the background before it asks again; 0 asks every time. */
+  askAfterMs: number;
+}
+
+export interface LockState extends AppLockSettings {
+  locked: boolean;
+  /** When the app went to the background, on the monotonic clock; null while it is in front. */
+  awayAt: number | null;
+  /** Prompts and system screens Veloq started that are still open; their pauses are not absences. */
+  holds: number;
+  /** Set when the lock turned itself off because the phone has no screen lock, until it is told. */
+  turnedOffNotice: boolean;
+}
+
+export type LockEvent =
+  | { type: 'background'; at: number }
+  | { type: 'active'; at: number }
+  | { type: 'promptOpened' }
+  | { type: 'promptClosed'; result: DeviceUnlockResult }
+  /** A permission dialog, file picker or other screen Veloq opens, which pauses the activity. */
+  | { type: 'externalOpened' }
+  | { type: 'externalClosed' }
+  | { type: 'screenLockRemoved' }
+  | { type: 'settings'; settings: AppLockSettings };
+
+/** A cold start with the lock on is locked. */
+export function initialLockState(settings: AppLockSettings): LockState {
+  return { ...settings, locked: settings.on, awayAt: null, holds: 0, turnedOffNotice: false };
+}
+
+function turnedOff(state: LockState): LockState {
+  return { ...state, on: false, locked: false, awayAt: null, turnedOffNotice: true };
+}
+
+export function reduceLock(state: LockState, event: LockEvent): LockState {
+  switch (event.type) {
+    case 'background':
+      // `inactive` is never an event: a call, the shade and the Face ID sheet all cause it.
+      return state.holds > 0 ? state : { ...state, awayAt: event.at };
+    case 'active': {
+      if (state.holds > 0 || state.awayAt === null) return state;
+      const away = event.at - state.awayAt;
+      const locks = state.on && (away < 0 || away >= state.askAfterMs);
+      return { ...state, awayAt: null, locked: state.locked || locks };
+    }
+    case 'promptOpened':
+    case 'externalOpened':
+      return { ...state, holds: state.holds + 1, awayAt: null };
+    case 'externalClosed':
+      return { ...state, holds: Math.max(0, state.holds - 1), awayAt: null };
+    case 'promptClosed': {
+      const next = { ...state, holds: Math.max(0, state.holds - 1), awayAt: null };
+      if (event.result === 'unlocked') return { ...next, locked: false };
+      if (event.result === 'noScreenLock') return turnedOff(next);
+      return next;
+    }
+    case 'screenLockRemoved':
+      return state.on ? turnedOff(state) : state;
+    case 'settings':
+    default:
+      // Turning it on in settings does not lock the screen the athlete is using.
+      return {
+        ...state,
+        ...event.settings,
+        locked: event.settings.on ? state.locked : false,
+        awayAt: null,
+      };
+  }
+}
+
+interface VeloqAppLockModule {
+  getSettings(): { on: boolean; askAfterMs: number };
+  setSettings(on: boolean, askAfterMs: number): void;
+  /** Milliseconds on a clock that keeps counting while the phone sleeps. */
+  monotonicMs(): number;
+  /** What native code decides from before JavaScript runs. */
+  setLocked(locked: boolean): void;
+}
+
+const native = requireOptionalNativeModule<VeloqAppLockModule>('VeloqAppLock');
+
+const OFF: AppLockSettings = { on: false, askAfterMs: 0 };
+
+function readSettings(): AppLockSettings {
+  try {
+    return native?.getSettings() ?? OFF;
+  } catch {
+    return OFF;
+  }
+}
+
+/** The monotonic clock, counting sleep; the wall clock only where there is no native module. */
+export function monotonicNow(): number {
+  try {
+    return native?.monotonicMs() ?? Date.now();
+  } catch {
+    return Date.now();
+  }
+}
+
+export const useAppLock = create<LockState>(() => initialLockState(readSettings()));
+
+function dispatch(event: LockEvent): void {
+  const before = useAppLock.getState();
+  const after = reduceLock(before, event);
+  if (after === before) return;
+  useAppLock.setState(after, true);
+  try {
+    if (after.on !== before.on || after.askAfterMs !== before.askAfterMs) {
+      native?.setSettings(after.on, after.askAfterMs);
+    }
+    if (after.locked !== before.locked) native?.setLocked(after.locked);
+  } catch {
+    // The decision above stands; the native copy catches up on the next change.
+  }
+}
+
+/** Feed the app's foreground and background changes to the decision. Returns the unsubscribe. */
+export function startAppLock(): () => void {
+  const sub = AppState.addEventListener('change', (next) => {
+    if (next === 'background') dispatch({ type: 'background', at: monotonicNow() });
+    else if (next === 'active') dispatch({ type: 'active', at: monotonicNow() });
+  });
+  return () => sub.remove();
+}
+
+export function setAppLockSettings(settings: AppLockSettings): void {
+  dispatch({ type: 'settings', settings });
+}
+
+/** The phone's screen lock was found removed. */
+export function noteScreenLockRemoved(): void {
+  dispatch({ type: 'screenLockRemoved' });
+}
+
+/** The athlete has been told the lock turned itself off. */
+export function acknowledgeTurnedOff(): void {
+  useAppLock.setState({ turnedOffNotice: false });
+}
+
+/** Run a system screen Veloq starts (a permission ask, a file picker) without it reading as an absence. */
+export async function withoutLocking<T>(run: () => Promise<T>): Promise<T> {
+  dispatch({ type: 'externalOpened' });
+  try {
+    return await run();
+  } finally {
+    dispatch({ type: 'externalClosed' });
+  }
+}
+
+/** Ask the phone's lock, holding the background events the prompt itself causes. */
+export async function requestUnlock(
+  unlock: () => Promise<DeviceUnlockResult>
+): Promise<DeviceUnlockResult> {
+  dispatch({ type: 'promptOpened' });
+  let result: DeviceUnlockResult = 'failed';
+  try {
+    result = await unlock();
+  } finally {
+    dispatch({ type: 'promptClosed', result });
+  }
+  return result;
+}
+
+/** Resolves at once when Veloq is not locked, and once it is unlocked otherwise. */
+export function whenUnlocked(): Promise<void> {
+  if (!useAppLock.getState().locked) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = useAppLock.subscribe((state) => {
+      if (!state.locked) {
+        stop();
+        resolve();
+      }
+    });
+  });
+}

@@ -497,3 +497,62 @@ fn a_pack_stopped_before_its_first_ride_stores_nothing() {
     assert_eq!(done, PackImport::default());
     assert_eq!(count(&target, "activities"), 0);
 }
+
+/// Scenario: a key is retired, and its manifest at a destination is compared
+/// with the new set before the old objects there are removed.
+///
+/// Expected behaviour: the manifest names every ride its packs hold, each
+/// once, and opens only under its own key.
+#[test]
+fn a_manifest_names_every_ride_it_packs_and_opens_only_under_its_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let manifest = std::fs::read(dir.path().join(manifest_name(&sealing.key_id))).unwrap();
+
+    let keys = read_manifest_rides(&manifest, &sealing.dek).unwrap();
+
+    assert_eq!(keys, ["i100", "i101", "src-file-aa"]);
+    let other = Dek::generate(&mut Counter(7)).unwrap();
+    assert!(read_manifest_rides(&manifest, &other).is_err());
+}
+
+/// Scenario: an old manifest names rides the library holds whole, a ride
+/// owing a repair, a ride whose original is lost, one deleted here and one
+/// it never held.
+///
+/// Expected behaviour: the owing ride and the one without its original are
+/// held back, the deleted and unknown rides are gone, the whole one is
+/// neither.
+#[test]
+fn a_ride_is_gone_held_back_or_held_by_what_the_library_keeps_of_it() {
+    let mut library = engine();
+    seed_synced_ride(&library, "i100", SYNC_A);
+    seed_synced_ride(&library, "i101", SYNC_B);
+    seed_synced_ride(&library, "i102", SYNC_B);
+    seed_imported_ride(&library, "src-file-aa");
+    library
+        .db
+        .execute(
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES ('i101', 'track', 1)",
+            [],
+        )
+        .unwrap();
+    library
+        .db
+        .execute(
+            "UPDATE ride_originals SET lost_at = 5 WHERE activity_id = 'src-file-aa'",
+            [],
+        )
+        .unwrap();
+    library.remove_activity("i102").unwrap();
+    let keys: Vec<String> = ["i100", "i101", "i102", "i999", "src-file-aa"]
+        .iter()
+        .map(|key| (*key).to_string())
+        .collect();
+
+    let holds = ride_holds(&library.db, &keys).unwrap();
+
+    assert_eq!(holds.gone, ["i102", "i999"]);
+    assert_eq!(holds.held_back, ["i101", "src-file-aa"]);
+    assert!(ride_holds(&library.db, &[]).unwrap().gone.is_empty());
+}

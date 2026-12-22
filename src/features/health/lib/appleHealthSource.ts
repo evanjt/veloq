@@ -26,7 +26,7 @@ import {
   requestAppleHealthAccess,
 } from './appleHealthNative';
 import { syncAppleHealth, type AppleNativePlatform } from './appleHealthSync';
-import type { HealthEngine } from './healthConnectSync';
+import type { HealthConnectEngine } from './healthConnectSync';
 import {
   HealthPermissionWithdrawn,
   reportHealthReadStarted,
@@ -36,7 +36,7 @@ import { formatLocalDate } from '@/shared/time/localDay';
 
 interface AppleHealthReader {
   platform: AppleNativePlatform;
-  engine: HealthEngine;
+  engine: HealthConnectEngine;
 }
 
 interface AppleWellnessReader {

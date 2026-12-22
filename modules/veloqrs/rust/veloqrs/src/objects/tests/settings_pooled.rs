@@ -36,6 +36,9 @@ fn a_shared_track_loses_the_points_inside_the_configured_radius() {
         .expect("engine");
         settings.build_activity_gpx_file(id.into()).unwrap()
     };
+    settings
+        .set_setting("__export_privacy_radius_m".into(), "0".into())
+        .unwrap();
     let untrimmed = build("whole", track.clone()).unwrap();
     assert_eq!(untrimmed.content.matches("<trkpt").count(), track.len());
     assert_eq!(untrimmed.filename, "whole.gpx");

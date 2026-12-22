@@ -22,6 +22,23 @@ import { plainPath } from '@/shared/native/plainPath';
 export type { RestoredPackOffer };
 
 /**
+ * Whether no backup the destination lists is later than `entry`. A listing that cannot be read,
+ * or an entry that records no time, proves nothing, so it is not the newest.
+ */
+async function isNewestAtDestination(backend: RestoreSource, entry: BackupEntry): Promise<boolean> {
+  const time = (e: BackupEntry) => Date.parse(e.timestamp);
+  const own = time(entry);
+  if (Number.isNaN(own)) return false;
+  try {
+    const listed = await backend.listBackups();
+    return listed.every((other) => !(time(other) > own));
+  } catch {
+    // empty-on-error: a listing that cannot be read cannot show this is the newest.
+    return false;
+  }
+}
+
+/**
  * Whether the backup is held for sign-in, what it gave up on once it went in,
  * or `declined` when the athlete said no. Rejects with the download's transfer
  * failure, or with a `RestoreRefusedError` naming why it did not go in.
@@ -46,7 +63,8 @@ export async function restoreBackendEntry(
       return 'declined';
     }
     // The copy's name carries the kind the entry's name gave it.
-    const outcome = await restoreCheckedFile(destPath, destPath, t);
+    const newest = await isNewestAtDestination(backend, entry);
+    const outcome = await restoreCheckedFile(destPath, destPath, t, { newest });
     if (outcome !== 'declined') {
       await offerBesideRestoredRecord({
         carrier: backend,

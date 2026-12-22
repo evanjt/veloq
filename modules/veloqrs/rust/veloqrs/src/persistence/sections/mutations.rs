@@ -1331,58 +1331,20 @@ impl PersistentEngine {
     /// Delete a section.
     pub fn delete_section(&mut self, section_id: &str) -> Result<(), String> {
         let restored = self.in_write_txn(|engine| {
-            // A section with an archived state is the athlete's to bring back,
-            // so it goes to the retired list rather than vanishing: into the
-            // auto section on its ground when one is live, else dissolved.
-            if crate::persistence::sections::history::pooled::restorable_version_of(
-                &engine.db, section_id,
-            )
-            .is_some()
-            {
-                let into = engine.auto_section_on_ground(section_id)?;
-                engine.record_deleted_intent(section_id, into.is_some());
-                return match into {
-                    Some(auto) => engine.retire_section_to_ledger(
-                        section_id,
-                        super::history::KIND_SUPERSEDED,
-                        Some(&auto),
-                    ),
-                    None => engine.retire_section_to_ledger(section_id, "dissolved", None),
-                };
+            // Every deleted section is the athlete's to bring back, so it goes
+            // to the retired list rather than vanishing, its live state
+            // archived first when none is held: into the auto section on its
+            // ground when one is live, else dissolved.
+            let into = engine.auto_section_on_ground(section_id)?;
+            engine.record_deleted_intent(section_id, into.is_some());
+            match into {
+                Some(auto) => engine.retire_section_to_ledger(
+                    section_id,
+                    super::history::KIND_SUPERSEDED,
+                    Some(&auto),
+                ),
+                None => engine.retire_section_to_ledger(section_id, "dissolved", None),
             }
-            engine.record_deleted_intent(section_id, false);
-            let rows = engine
-                .db
-                .execute("DELETE FROM sections WHERE id = ?", params![section_id])
-                .map_err(|e| format!("Failed to delete section: {}", e))?;
-            if rows == 0 {
-                return Err(format!("Section not found: {}", section_id));
-            }
-            engine
-                .db
-                .execute(
-                    "DELETE FROM section_forced_matches WHERE section_id = ?",
-                    params![section_id],
-                )
-                .map_err(|e| format!("Failed to drop the section's forced matches: {}", e))?;
-            let mut stmt = engine
-                .db
-                .prepare("SELECT id FROM sections WHERE superseded_by = ?")
-                .map_err(|e| format!("Failed to find superseded sections: {}", e))?;
-            let restored: Vec<String> = stmt
-                .query_map(params![section_id], |row| row.get(0))
-                .map_err(|e| format!("Failed to find superseded sections: {}", e))?
-                .collect::<Result<_, _>>()
-                .map_err(|e| format!("Failed to read superseded sections: {}", e))?;
-            drop(stmt);
-            engine
-                .db
-                .execute(
-                    "UPDATE sections SET superseded_by = NULL WHERE superseded_by = ?",
-                    params![section_id],
-                )
-                .map_err(|e| format!("Failed to restore superseded sections: {}", e))?;
-            Ok(restored)
         })?;
 
         // Invalidate cache
@@ -1588,7 +1550,9 @@ mod tests {
             assert!(engine.get_section_summaries().iter().any(|s| s.id == id));
             assert!(engine.get_visible_sections().iter().any(|s| s.id == id));
         }
-        assert!(engine.retired_sections().is_empty());
+        let retired = engine.retired_sections();
+        assert_eq!(retired.len(), 1);
+        assert_eq!(retired[0].section_id, custom);
     }
 
     #[test]

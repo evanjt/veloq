@@ -545,6 +545,8 @@ pub fn start_ground_preseed() {
 /// One ground pass: plan from the activity bounds, fetch, pin.
 fn run_ground_pass() {
     let Some(store) = super::store() else { return };
+    let started_at = crate::persistence::attempts::now_ms();
+    let install = crate::persistence::engine_install();
     let bounds = crate::persistence::read_pool::with_read_conn(|conn| {
         crate::persistence::activities::pooled::activity_bounds(conn)
     });
@@ -587,6 +589,10 @@ fn run_ground_pass() {
             ""
         }
     );
+    let planned = u32::try_from(plan.len()).unwrap_or(u32::MAX);
+    let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+        record_ground_run(&engine.db, started_at, planned, &outcome);
+    });
     // The pass pins as it goes, so the sidecars are already on disk. This
     // is for the read stamps the pins did not carry.
     let _ = store.flush();
@@ -595,6 +601,48 @@ fn run_ground_pass() {
     if let Err(e) = store.enforce_budget() {
         log::warn!("[basemap] pre-seed could not bring the store under its budget: {e}");
     }
+}
+
+/// Record a ground pass over `planned` tiles. Tiles past the byte budget are
+/// out of its reach; a tile the host would not answer is left for the next
+/// pass, which asks again.
+pub(crate) fn record_ground_run(
+    conn: &rusqlite::Connection,
+    started_at: i64,
+    planned: u32,
+    outcome: &SeedOutcome,
+) {
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+    };
+    let ended_because = if outcome.failed > 0 && crate::net::connectivity::is_offline() {
+        FfiRunEnd::Offline
+    } else if outcome.stopped_at_budget {
+        FfiRunEnd::OutOfReach
+    } else {
+        FfiRunEnd::Finished
+    };
+    let run_outcome = if outcome.failed == 0 && !outcome.stopped_at_budget {
+        RunOutcome::Complete
+    } else {
+        RunOutcome::Partial
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::OfflineMap,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome: run_outcome,
+            handled: planned,
+            added: outcome.fetched,
+            changed: outcome.kept,
+            retired: 0,
+            failed: outcome.failed,
+            ended_because: Some(ended_because),
+            left: Some(outcome.failed),
+        },
+        Some(started_at),
+    );
 }
 
 #[cfg(test)]

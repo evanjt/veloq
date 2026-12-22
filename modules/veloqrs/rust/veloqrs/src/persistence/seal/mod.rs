@@ -19,12 +19,13 @@
 //! ```
 //!
 //! A random data key (DEK) seals the payload. Each wrap holds the DEK under a
-//! key derived from one secret, so changing the secret rewraps the DEK and
-//! re-encrypts nothing. The `platform` wrap is the exception: its key is the
-//! 32-byte key the platform keeps, put through HKDF-SHA256 (`platform`), with no
-//! Argon2id. A role is wrapped at most once. A wrap is bound to the key id and its role as
-//! associated data, and the whole header is the payload's associated data, so
-//! an edit to any field fails authentication before a byte of payload is read.
+//! key derived from one secret. The `platform` wrap is the exception: its key
+//! is the 32-byte key the platform keeps, put through HKDF-SHA256 (`platform`),
+//! with no Argon2id, and it is the one wrap that is replaced over a kept DEK.
+//! Changing the recovery key makes a new DEK and key id, so the old recovery
+//! key opens nothing sealed after it. A role is wrapped at most once. A wrap is
+//! bound to the key id and its role as associated data, and the whole header is
+//! the payload's associated data, so an edit to any field fails authentication before a byte of payload is read.
 //! A pack, a manifest and a wellness object are sealed under the DEK alone and
 //! carry no wrap: the wraps live in the key file, and a record of the same key
 //! id holds them too.
@@ -80,7 +81,6 @@ use zeroize::Zeroizing;
 
 pub use backup_key::{
     make_backup_key_with, make_recovery_key, normalise_recovery_key, open_with_recovery_key,
-    rewrap_recovery_key,
 };
 pub use layout::ARGON2_VERSION;
 pub use layout::{Cipher, Encoding, Header, KdfAlg, KdfParams, Kind, PayloadParams, Wrap, WrapBy};
@@ -300,8 +300,9 @@ pub fn wrap_dek(
 }
 
 /// The same data key under a new secret for one role, which replaces that
-/// role's wrap and leaves the other. The next archive sealed from the result
-/// carries the new wrap, and no payload is re-encrypted.
+/// role's wrap and leaves the other. Only the platform role is replaced this
+/// way: a new recovery key is a new data key, never a rewrap of the kept one.
+/// No payload is re-encrypted.
 ///
 /// # Errors
 ///
@@ -434,7 +435,7 @@ pub struct Opened {
     pub kind: Kind,
     pub plaintext: Vec<u8>,
     /// The data key and the header's wraps, to seal the next archive under the
-    /// same key or to rewrap it.
+    /// same key or to replace its platform wrap.
     pub sealing: Sealing,
 }
 

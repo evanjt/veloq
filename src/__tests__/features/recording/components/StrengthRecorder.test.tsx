@@ -18,6 +18,7 @@ import {
 } from 'veloqrs';
 
 import { StrengthImportSheet } from '@/features/recording/components/StrengthImportSheet';
+import { stopStrengthWatch } from '@/features/recording/lib/strengthWatch';
 import { StrengthRecorder } from '@/features/recording/components/StrengthRecorder';
 import { colors } from '@/theme';
 import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
@@ -224,6 +225,34 @@ jest.mock('@tanstack/react-query', () => ({
 const mockReadPlannedWorkout = jest.fn();
 jest.mock('@/features/recording/lib/plannedWorkout', () => ({
   readPlannedWorkout: (id: number) => mockReadPlannedWorkout(id),
+}));
+
+// The link to a Garmin watch, as Garmin Connect would carry it: a test sends what the watch
+// sends, and reads what the phone sent it.
+const mockWatch: {
+  present: boolean;
+  results: string[];
+  sent: Record<string, unknown>[];
+  onMessage?: ((message: Record<string, unknown>) => void) | undefined;
+} = { present: true, results: [], sent: [] };
+jest.mock('@/shared/native/garminWatch', () => ({
+  startWatchLink: () =>
+    mockWatch.present
+      ? { state: 'connected', heldLocked: true }
+      : { state: 'unavailable', heldLocked: false },
+  stopWatchLink: () => {},
+  sendToWatch: (message: Record<string, unknown>) => {
+    if (!mockWatch.present) return Promise.resolve('unavailable');
+    mockWatch.sent.push(message);
+    return Promise.resolve(mockWatch.results.shift() ?? 'sent');
+  },
+  addWatchMessageListener: (listener: (message: Record<string, unknown>) => void) => {
+    mockWatch.onMessage = listener;
+    return () => {
+      mockWatch.onMessage = undefined;
+    };
+  },
+  addWatchStateListener: () => () => {},
 }));
 
 const { strength } = jest.requireMock('veloqrs') as {
@@ -1847,5 +1876,166 @@ describe('the import sheet', () => {
     render(<StrengthImportSheet />);
 
     expect(screen.getByText('strengthImport.leftOut:2')).toBeTruthy();
+  });
+});
+
+describe('the watch', () => {
+  const PRESS = { k: 'ev', v: 1, id: 'live-1', q: 1, p: 1, t: 1_700_000_040, e: 0, s: 0, m: 'end' };
+  const ACK = '{"k":"ack","v":1,"id":"live-1","q":1}';
+  const kinds = () => mockWatch.sent.map((message) => message.k);
+  const settle = () => act(async () => {});
+
+  beforeEach(() => {
+    mockWatch.present = true;
+    mockWatch.results = [];
+    mockWatch.sent = [];
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    strength.watchJoin.mockReturnValue(['{"k":"plan","rev":1}', '{"k":"place","p":1}']);
+    strength.watchOwed.mockReturnValue([]);
+    strength.watchCanUndo.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    act(() => stopStrengthWatch());
+  });
+
+  it('sends the plan and place at the start, and draws a press on the watch once', async () => {
+    renderRecorder();
+    await settle();
+    expect(kinds()).toEqual(['plan', 'place']);
+    expect(screen.getByTestId('strength-header-watch-connected')).toBeTruthy();
+    const ticked = { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] };
+    strength.watchMessage
+      .mockReturnValueOnce({ reply: ACK, outcome: ticked, changed: true })
+      .mockReturnValueOnce({ reply: ACK, outcome: ticked, changed: false });
+
+    act(() => mockWatch.onMessage!(PRESS));
+    await settle();
+
+    expect(strength.watchMessage).toHaveBeenCalledWith(JSON.stringify(PRESS));
+    expect(screen.getByTestId('strength-set-0-0-done').props.accessibilityState.checked).toBe(true);
+
+    act(() => mockWatch.onMessage!(PRESS));
+    await settle();
+
+    expect(screen.getByTestId('strength-set-0-0-done').props.accessibilityState.checked).toBe(true);
+    expect(screen.getByTestId('strength-header-sets').props.children).toBe(
+      'strength.recorder.setsOfTotal:1,4'
+    );
+    expect(kinds()).toEqual(['plan', 'place', 'ack', 'ack']);
+  });
+
+  it('sends the watch what a change on the phone owes it', async () => {
+    renderRecorder();
+    await settle();
+    answerNextEditWith(ONE_TICKED);
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 20 });
+    strength.watchOwed.mockReturnValueOnce(['{"k":"place","p":2}']);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
+    await settle();
+
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0, value: 20 }]);
+    expect(mockWatch.sent.at(-1)).toEqual({ k: 'place', p: 2 });
+  });
+
+  it('sends the plan again when the watch did not take it, until it does', async () => {
+    jest.useFakeTimers();
+    mockWatch.results = ['failed'];
+    renderRecorder();
+    await settle();
+
+    expect(screen.getByTestId('strength-header-watch-waiting')).toBeTruthy();
+    expect(kinds()).toEqual(['plan']);
+
+    await act(async () => {
+      jest.advanceTimersByTime(5_000);
+    });
+    await settle();
+
+    expect(kinds()).toEqual(['plan', 'plan', 'place']);
+    expect(screen.getByTestId('strength-header-watch-connected')).toBeTruthy();
+    jest.useRealTimers();
+  });
+
+  it('undoes the last press from the watch with one tap and moves the watch back', async () => {
+    renderRecorder();
+    await settle();
+    strength.watchCanUndo.mockReturnValue(true);
+    strength.watchMessage.mockReturnValueOnce({
+      reply: ACK,
+      outcome: { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] },
+      changed: true,
+    });
+    act(() => mockWatch.onMessage!(PRESS));
+    await settle();
+    strength.watchUndo.mockReturnValueOnce({
+      session: BENCH_AND_ROW,
+      focus: focusOf(BENCH_AND_ROW),
+      carriedTo: [],
+    });
+    strength.watchCanUndo.mockReturnValue(false);
+    strength.watchOwed.mockReturnValueOnce(['{"k":"place","p":2}']);
+
+    fireEvent.press(screen.getByTestId('strength-undo-watch'));
+    await settle();
+
+    expect(screen.getByTestId('strength-set-0-0-done').props.accessibilityState.checked).toBe(
+      false
+    );
+    expect(mockWatch.sent.at(-1)).toEqual({ k: 'place', p: 2 });
+    expect(screen.queryByTestId('strength-undo-watch')).toBeNull();
+  });
+
+  it('keeps the link up on the start screen, sends the start list and starts the lift a begin names', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(null);
+    strength.watchJoin.mockReturnValue(['{"k":"starts","entries":[{"i":0,"n":"Bench"}]}']);
+    renderRecorder();
+    await settle();
+    expect(kinds()).toEqual(['starts']);
+    expect(screen.getByTestId('strength-start')).toBeTruthy();
+
+    const begun = { session: ONE_TICKED, focus: focusOf(ONE_TICKED), carriedTo: [] };
+    strength.watchMessage.mockReturnValueOnce({ reply: ACK, outcome: begun, changed: true });
+    strength.watchOwed.mockReturnValueOnce(['{"k":"plan","rev":1}']);
+    const BEGIN = { k: 'begin', i: 0 };
+    act(() => mockWatch.onMessage!(BEGIN));
+    await settle();
+
+    expect(strength.watchMessage).toHaveBeenCalledWith(JSON.stringify(BEGIN));
+    expect(screen.getByTestId('strength-header-sets')).toBeTruthy();
+    expect(kinds()).toEqual(['starts', 'ack', 'plan']);
+  });
+
+  it('lets the link go when the start screen is left with no lift begun', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(null);
+    strength.watchJoin.mockReturnValue([]);
+    const view = renderRecorder();
+    await settle();
+    expect(mockWatch.onMessage).toBeDefined();
+
+    view.unmount();
+
+    expect(mockWatch.onMessage).toBeUndefined();
+  });
+
+  it('draws no watch and sends nothing with no watch link, as on iOS', async () => {
+    mockWatch.present = false;
+    renderRecorder();
+    await settle();
+    answerNextEditWith(ONE_TICKED);
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 20 });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-now-done'));
+    });
+
+    expect(screen.queryByTestId(/strength-header-watch/)).toBeNull();
+    expect(screen.queryByTestId('strength-undo-watch')).toBeNull();
+    expect(editsSent()).toHaveLength(1);
+    expect(strength.watchJoin).not.toHaveBeenCalled();
+    expect(strength.watchOwed).not.toHaveBeenCalled();
   });
 });

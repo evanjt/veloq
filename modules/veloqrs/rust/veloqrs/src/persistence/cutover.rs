@@ -15,7 +15,7 @@
 //! There is no other detector to go back to, so the config stays as it is.
 
 use crate::observer::Announcement;
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::sections::{KIND_ARCHIVED, geometry, history};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{
@@ -1011,9 +1011,10 @@ impl PersistentEngine {
         self.section_identity_release_final_cut();
         // The last-run line reads the same counts, so it is written here too.
         // Recorded at promotion, it would say nothing was retired.
-        record_job_run(
+        record_cutover_run(
             &self.db,
-            &cutover_job_run(RunOutcome::Complete, Some(&json)),
+            RunOutcome::Complete,
+            Some(&json),
             last_cutover_started_at(&self.db),
         );
         info!("veloqrs: [cutover] Counts written once elevation is decided");
@@ -1413,9 +1414,8 @@ fn run_cutover_claimed_with(
                 // Written before the settle is announced, so a reader woken by
                 // it finds this run.
                 let (outcome, diff) = self.ended.take().unwrap_or((RunOutcome::Failed, None));
-                let summary = cutover_job_run(outcome, diff.as_deref());
                 let _ = with_persistent_engine_for(self.install, |e| {
-                    record_job_run(&e.db, &summary, Some(self.started_at))
+                    record_cutover_run(&e.db, outcome, diff.as_deref(), Some(self.started_at));
                 });
                 // A store made while the run held the regroup slot found it
                 // taken and scheduled nothing, so the run asks for the regroup
@@ -1624,6 +1624,16 @@ fn last_cutover_started_at(conn: &rusqlite::Connection) -> Option<i64> {
 /// The last-run summary of a rebuild: the diff's counts, read from the same
 /// payload the change card shows. A rebuild is not a detection run, though it
 /// applies through the same save, so it records only here.
+/// Record a rebuild's run, ended as `outcome` with the diff it wrote.
+pub(crate) fn record_cutover_run(
+    conn: &rusqlite::Connection,
+    outcome: RunOutcome,
+    diff: Option<&str>,
+    started_at: Option<i64>,
+) {
+    record_job_run(conn, &cutover_job_run(outcome, diff), started_at);
+}
+
 fn cutover_job_run(outcome: RunOutcome, diff: Option<&str>) -> JobRun {
     let counts = diff
         .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
@@ -1639,6 +1649,16 @@ fn cutover_job_run(outcome: RunOutcome, diff: Option<&str>) -> JobRun {
         changed: count("changed"),
         retired: count("gone"),
         failed: 0,
+        ended_because: Some(match outcome {
+            RunOutcome::Complete => FfiRunEnd::Finished,
+            RunOutcome::Paused | RunOutcome::Stopped => FfiRunEnd::Stopped,
+            RunOutcome::Deferred => FfiRunEnd::ServerWait,
+            RunOutcome::Partial => FfiRunEnd::OutOfReach,
+            RunOutcome::Failed => {
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+            }
+        }),
+        left: None,
     }
 }
 

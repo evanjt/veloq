@@ -318,6 +318,66 @@ pub(crate) fn assign_carried_exclusions(carried: &LapCarry, rebuilt: &[u32]) -> 
 }
 
 #[cfg(test)]
+mod shown_elevation_tests {
+    use super::shown_elevation;
+
+    #[test]
+    fn says_nothing_when_the_section_carries_no_elevation() {
+        assert_eq!(shown_elevation(None, None, None), None);
+    }
+
+    #[test]
+    fn says_nothing_when_both_sides_sit_under_the_floor() {
+        assert_eq!(shown_elevation(Some(4.0), Some(6.0), Some("flat")), None);
+    }
+
+    #[test]
+    fn reports_the_gain_on_a_climb() {
+        assert_eq!(
+            shown_elevation(Some(420.0), Some(15.0), Some("climb")),
+            Some((420.0, false))
+        );
+    }
+
+    #[test]
+    fn reports_the_loss_on_a_descent() {
+        assert_eq!(
+            shown_elevation(Some(12.0), Some(640.0), Some("descent")),
+            Some((640.0, true))
+        );
+    }
+
+    #[test]
+    fn falls_back_to_the_gain_when_a_descent_has_no_loss() {
+        assert_eq!(
+            shown_elevation(Some(55.0), None, Some("descent")),
+            Some((55.0, false))
+        );
+    }
+
+    #[test]
+    fn takes_the_larger_side_when_nothing_classed_the_line() {
+        assert_eq!(
+            shown_elevation(Some(30.0), Some(210.0), None),
+            Some((210.0, true))
+        );
+    }
+
+    #[test]
+    fn holds_the_chosen_side_to_the_floor_rather_than_swapping_to_the_other() {
+        assert_eq!(shown_elevation(Some(3.0), Some(400.0), Some("climb")), None);
+    }
+
+    #[test]
+    fn gives_the_same_answer_on_a_second_call() {
+        assert_eq!(
+            shown_elevation(Some(12.0), Some(640.0), Some("descent")),
+            shown_elevation(Some(12.0), Some(640.0), Some("descent"))
+        );
+    }
+}
+
+#[cfg(test)]
 mod carry_tests {
     use super::{LapCarry, assign_carried_exclusions};
 

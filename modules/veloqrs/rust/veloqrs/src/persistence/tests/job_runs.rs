@@ -6,9 +6,14 @@
 //! its first rather than adding a row, and a write that cannot land is logged
 //! and leaves the caller running.
 
-use super::{BackgroundJob, JobRun, RunOutcome, job_run_history, job_runs, record_job_run};
+use super::{
+    BackgroundJob, FfiRunEnd, JobRun, RunOutcome, job_run_history, job_runs, record_job_run,
+};
 use crate::persistence::PersistentEngine;
-use crate::persistence::screens::{catch_up_data_under, jobs_list_data};
+use crate::persistence::attempts::{JobKey, Release};
+use crate::persistence::job_failures::{FfiJobFailureCount, FfiJobFailureReason};
+use crate::persistence::screens::{catch_up_data_under, job_run_data, jobs_list_data};
+use crate::persistence::start::FfiStartOutcome;
 
 fn detection_run(finished_at: i64, handled: u32, added: u32, changed: u32) -> JobRun {
     JobRun {
@@ -20,6 +25,8 @@ fn detection_run(finished_at: i64, handled: u32, added: u32, changed: u32) -> Jo
         changed,
         retired: 0,
         failed: 0,
+        ended_because: Some(FfiRunEnd::Finished),
+        left: Some(0),
     }
 }
 
@@ -33,6 +40,8 @@ fn elevation_run() -> JobRun {
         changed: 9,
         retired: 2,
         failed: 1,
+        ended_because: Some(FfiRunEnd::OutOfReach),
+        left: Some(1),
     }
 }
 
@@ -152,6 +161,157 @@ fn a_sign_out_takes_the_last_runs_with_the_library() {
     assert!(
         job_runs(&engine.db).unwrap().is_empty(),
         "the next athlete to sign in does not inherit the last runs of a library that is gone"
+    );
+}
+
+/// A stream series for `activity` that failed with `error` at `at_ms`.
+fn fail_series(engine: &PersistentEngine, activity: &str, error: &str, at_ms: i64) {
+    let key = JobKey::new("streams", &[activity, "watts"]);
+    engine.claim_job(&key, at_ms - 1).unwrap();
+    engine
+        .release_job(
+            &key,
+            Release::failed(FfiStartOutcome::Started, Some(error)),
+            at_ms,
+        )
+        .unwrap();
+}
+
+#[test]
+fn a_run_that_spent_the_day_share_reads_back_why_it_ended_what_it_left_and_its_errors() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let started = 1_791_000_000_000;
+    let finished = started + 90_000;
+    fail_series(
+        &engine,
+        "before",
+        "transport error: timed out",
+        started - 5_000,
+    );
+    fail_series(
+        &engine,
+        "in-1",
+        "transport error: timed out",
+        started + 10_000,
+    );
+    fail_series(
+        &engine,
+        "in-2",
+        "transport error: timed out",
+        started + 20_000,
+    );
+    fail_series(&engine, "in-3", "decode error at byte 4", started + 30_000);
+    fail_series(&engine, "after", "decode error at byte 4", finished + 5_000);
+    record_job_run(
+        &engine.db,
+        &JobRun {
+            job: BackgroundJob::StreamBackfill,
+            finished_at: crate::WholeNumber(finished),
+            outcome: RunOutcome::Deferred,
+            handled: 63,
+            added: 0,
+            changed: 60,
+            retired: 0,
+            failed: 3,
+            ended_because: Some(FfiRunEnd::DayShareSpent),
+            left: Some(40),
+        },
+        Some(started),
+    );
+    let id = job_run_history(&engine.db, 1).unwrap()[0].id;
+
+    let detail = job_run_data(&engine.db, id)
+        .expect("the run read answers")
+        .expect("the history holds the run");
+    assert_eq!(detail.run.job, BackgroundJob::StreamBackfill);
+    assert_eq!(detail.run.ended_because, Some(FfiRunEnd::DayShareSpent));
+    assert_eq!(detail.run.left, Some(40));
+    assert_eq!(detail.run.started_at, Some(crate::WholeNumber(started)));
+    assert_eq!(detail.run.finished_at, crate::WholeNumber(finished));
+    assert_eq!(detail.duration_ms, Some(crate::WholeNumber(90_000)));
+    assert_eq!(
+        (detail.run.handled, detail.run.changed, detail.run.failed),
+        (63, 60, 3)
+    );
+    assert_eq!(
+        detail.failures,
+        vec![
+            FfiJobFailureCount {
+                reason: FfiJobFailureReason::Offline,
+                activities: 2,
+            },
+            FfiJobFailureCount {
+                reason: FfiJobFailureReason::UnreadableFile,
+                activities: 1,
+            },
+        ],
+        "the errors of the run's own window, by reason, and none from before or after it"
+    );
+
+    assert_eq!(
+        job_run_data(&engine.db, crate::WholeNumber(id.0 + 1)).unwrap(),
+        None,
+        "an id the history does not hold reads as no run"
+    );
+}
+
+#[test]
+fn every_end_a_run_records_reads_back_the_same() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let ends = [
+        FfiRunEnd::Finished,
+        FfiRunEnd::DayShareSpent,
+        FfiRunEnd::ServerWait,
+        FfiRunEnd::Offline,
+        FfiRunEnd::Stopped,
+        FfiRunEnd::AppClosed,
+        FfiRunEnd::OutOfReach,
+    ]
+    .into_iter()
+    .chain(
+        FfiJobFailureReason::ALL
+            .into_iter()
+            .map(|reason| FfiRunEnd::Error { reason }),
+    );
+    for (i, end) in ends.enumerate() {
+        let finished_at = 1_791_000_000_000 + i as i64 * 1_000;
+        record_job_run(
+            &engine.db,
+            &JobRun {
+                ended_because: Some(end),
+                left: Some(i as u32),
+                ..detection_run(finished_at, 1, 0, 0)
+            },
+            Some(finished_at - 500),
+        );
+        let entry = job_run_history(&engine.db, 1).unwrap().remove(0);
+        assert_eq!(
+            (entry.ended_because, entry.left),
+            (Some(end), Some(i as u32))
+        );
+        let last = job_runs(&engine.db).unwrap().remove(0);
+        assert_eq!((last.ended_because, last.left), (Some(end), Some(i as u32)));
+    }
+}
+
+/// The link's schema writes why a run ended in the shape serde gives it: a
+/// plain end as its name, a failure as an object holding its reason.
+#[test]
+fn why_a_run_ended_reaches_the_link_in_the_shape_its_schema_declares() {
+    assert_eq!(
+        serde_json::to_value(FfiRunEnd::DayShareSpent).unwrap(),
+        serde_json::json!("dayShareSpent")
+    );
+    assert_eq!(
+        serde_json::to_value(FfiRunEnd::OutOfReach).unwrap(),
+        serde_json::json!("outOfReach")
+    );
+    assert_eq!(
+        serde_json::to_value(FfiRunEnd::Error {
+            reason: FfiJobFailureReason::UnreadableFile
+        })
+        .unwrap(),
+        serde_json::json!({ "error": { "reason": "unreadableFile" } })
     );
 }
 

@@ -69,14 +69,22 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
     }
 }
 
+/// The rest between two sets: the next set's start less the previous set's end.
+pub(crate) fn rest_between(
+    previous_start: f64,
+    previous_duration: Option<f64>,
+    next_start: f64,
+) -> Option<f64> {
+    let end = previous_start + previous_duration.unwrap_or(0.0);
+    (next_start >= end).then_some(next_start - end)
+}
+
 fn add_to_group(group: &mut FfiExerciseGroup, set: &FfiExerciseSet) {
     if let Some(previous) = group.sets.last()
         && let (Some(start), Some(next)) = (previous.start_time, set.start_time)
+        && let Some(rest) = rest_between(start, previous.duration_secs, next)
     {
-        let end = start + previous.duration_secs.unwrap_or(0.0);
-        if next >= end {
-            group.rest_seconds.push(next - end);
-        }
+        group.rest_seconds.push(rest);
     }
     if let Some(weight) = set.weight_kg.filter(|weight| weight.is_finite()) {
         let best = group.best_set.as_ref();
@@ -670,6 +678,7 @@ mod tests {
             duration_secs: Some(30.0),
             start_time: None,
             recorded_display_name: None,
+            side: None,
         }
     }
 

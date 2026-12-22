@@ -146,7 +146,10 @@ fn test_ready_many_starts_again_once_the_job_ended() {
     let _guard = serial_global_state();
     let job = ReadyMany::default();
     job.begin(1).expect("starts");
-    job.end(crate::persistence::engine_install());
+    job.end(
+        crate::persistence::engine_install(),
+        crate::persistence::job_runs::FfiRunEnd::Stopped,
+    );
     assert!(job.begin(1).is_ok());
 }
 

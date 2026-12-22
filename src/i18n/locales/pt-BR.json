@@ -362,6 +362,7 @@
     "clearFailedTitle": "Cache não limpo",
     "disconnectFailedTitle": "Conta não desconectada",
     "disconnectAndClearBackUpFirst": "Fazer backup antes",
+    "disconnectAndClearShowKey": "Mostrar chave de recuperação",
     "wipeList": {
       "returns": "Volta quando você fizer login de novo:",
       "deleted": "Excluído para sempre:",
@@ -375,6 +376,7 @@
       "detectedSections": "Trechos e rotas encontrados nas suas atividades",
       "localBackups": "Backups guardados neste celular",
       "backupSetup": "Configuração de backup: login WebDAV, conta do Google Drive e pasta de backup",
+      "backupKey": "Chave de recuperação dos backups. Backups guardados em outro lugar só voltam a abrir com uma cópia que você salvou, a menos que a nuvem do celular guarde a chave.",
       "names": "Nomes e números que você deu a trechos e rotas",
       "sectionEdits": "Trechos que você criou, recortou, fixou ou associou manualmente",
       "activityEdits": "Alterações que você fez em atividades e dados que informou para elas",
@@ -450,6 +452,7 @@
     "catchUpFaster": "Colocar em dia mais rápido",
     "exportSaveKeyFirst": "Salve primeiro a chave de recuperação",
     "statusBackedUp": "Backup feito em {{date}} para {{destinations}}",
+    "statusBehind": "{{destination}} respondeu pela última vez em {{date}}",
     "statusEncrypted": "criptografado",
     "statusRides_one": "{{count}} pedalada",
     "statusRides_other": "{{count}} pedaladas",
@@ -599,7 +602,7 @@
     "recoveryKeyChange": "Alterar",
     "recoveryKeyNotShownMessage": "A chave aparece depois que este dispositivo confirma que é você.",
     "recoveryKeyChangeTitle": "Alterar a chave de recuperação?",
-    "recoveryKeyChangeMessage": "Uma chave nova substitui a antiga nos backups e exportações seguintes. Os backups já feitos continuam abrindo com a chave antiga, então guarde-a enquanto existirem.",
+    "recoveryKeyChangeMessage": "Uma chave nova é criada, e tudo é criptografado de novo com ela e enviado outra vez a cada destino. Os backups antigos desses destinos são removidos quando os novos são confirmados, e a chave antiga não abre nada do que for feito a partir de agora. Um arquivo que você já exportou ou copiou para outro lugar continua abrindo com a chave antiga. Primeiro é pedido o bloqueio do seu dispositivo.",
     "restoreInfo": "Restaurar substitui suas configurações e os nomes das seções pelos do backup. Em um celular novo, configure primeiro o mesmo destino e depois toque em Buscar backups.",
     "notSavedTitle": "Backup não salvo",
     "notRestoredTitle": "Backup não restaurado",
@@ -642,7 +645,10 @@
     "scopeMetadataCaptionLostNone_one": "Sempre salvos. {{count}} pedalada que nenhuma fonte conectada devolve fica de fora enquanto os dados de atividade estiverem desativados.",
     "scopeMetadataCaptionLostNone_other": "Sempre salvos. {{count}} pedaladas que nenhuma fonte conectada devolve ficam de fora enquanto os dados de atividade estiverem desativados.",
     "recordRestoredNoRides": "Dados restaurados.",
-    "restoreSiblingsHint": "As atividades e os dados de bem-estar ficam em arquivos separados ao lado deste backup. Para recuperá-los, restaure da pasta ou do servidor no histórico da tela de backup."
+    "restoreSiblingsHint": "As atividades e os dados de bem-estar ficam em arquivos separados ao lado deste backup. Para recuperá-los, restaure da pasta ou do servidor no histórico da tela de backup.",
+    "recoveryKeyStays": "Sua chave de recuperação continua a mesma.",
+    "recoveryKeyNew": "Este celular tem uma nova chave de recuperação, ainda não salva. Salve-a na tela de backup.",
+    "recoveryKeyNewOlder": "Este celular tem uma nova chave de recuperação, ainda não salva, porque o backup restaurado não é o mais recente do destino. Salve-a na tela de backup."
   },
   "backupDestinations": {
     "device": "este dispositivo",
@@ -849,6 +855,7 @@
       "ridesLost_one": "Não foi possível manter {{count}} atividade lida de um arquivo. Importe o arquivo de novo para recuperá-la.",
       "ridesLost_many": "Não foi possível manter {{count}} de atividades lidas de arquivos. Importe os arquivos de novo para recuperá-las.",
       "ridesLost_other": "Não foi possível manter {{count}} atividades lidas de arquivos. Importe os arquivos de novo para recuperá-las.",
+      "settingsUnread": "Não foi possível ler suas opções de exportação e backup. Confira Deixar a casa de fora e Backup automático em Configurações.",
       "kept": {
         "lead": "Alguns dados não puderam ser lidos, por isso a biblioteca foi reconstruída. Mantido: {{kept}}.",
         "ridesCarried_one": "{{count}} atividade de um arquivo ou deste celular",
@@ -874,7 +881,8 @@
         "recordings_other": "{{count}} gravações neste dispositivo",
         "routeNames_one": "{{count}} rota nomeada",
         "routeNames_many": "{{count}} de rotas nomeadas",
-        "routeNames_other": "{{count}} rotas nomeadas"
+        "routeNames_other": "{{count}} rotas nomeadas",
+        "settings": "suas opções de exportação e backup"
       }
     }
   },
@@ -988,6 +996,10 @@
     "noTrack": "Esta atividade não tem trilha GPS.",
     "noSamples": "Esta atividade não tem amostras registradas.",
     "gpxTrimmedAway": "Nada para exportar. O corte perto de casa deixou muito pouco do trajeto.",
+    "privacyAskTitle": "Omitir o início e o fim?",
+    "privacyAskMessage": "Os arquivos compartilhados mostram onde você começa e termina, muitas vezes na porta de casa. Omita os primeiros e últimos 250 m de cada atividade ou compartilhe o trajeto completo. A pergunta aparece uma vez; Ajustes, Backup, Omitir casa altera isso.",
+    "privacyAskLeaveOut": "Omitir início e fim",
+    "privacyAskWhole": "Compartilhar o trajeto completo",
     "failedTitle": "Falha na exportação",
     "share": "Compartilhar",
     "saveToDevice": "Salvar no dispositivo",
@@ -2230,7 +2242,7 @@
     "avg": "Méd",
     "best": "Melhor",
     "deleteSection": "Excluir seção",
-    "deleteSectionConfirm": "Excluir “{{name}}”? Esta ação não pode ser desfeita.",
+    "deleteSectionConfirm": "Excluir “{{name}}”?",
     "disabled": "Desativada",
     "removeSection": "Remover seção",
     "removedCount_one": "{{count}} seção removida",
@@ -2905,8 +2917,7 @@
     "dailyTimeUpTo45Minutes": "Até 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "45 min a 1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "1,5 a 2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Mais de 2,5 h",
-    "dayTotal": "{{duration}} no total"
+    "dailyTimeOverTwoAndAHalfHours": "Mais de 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "Tendência eFTP",
@@ -3211,6 +3222,14 @@
     "openExerciseHistory": "Abrir histórico de {{exercise}}",
     "history": "Histórico do exercício",
     "changeExercise": "Alterar exercício",
+    "editSet": {
+      "edit": "Editar série",
+      "add": "Adicionar uma série depois",
+      "remove": "Remover série",
+      "actions": "Ações da série {{n}}",
+      "invalidReps": "Insira um número inteiro de repetições acima de zero.",
+      "invalidWeight": "Insira um peso de zero ou mais."
+    },
     "changeSets_one": "Alterar {{count}} série",
     "changeSets_many": "Alterar {{count}} séries",
     "changeSets_other": "Alterar {{count}} séries",
@@ -3484,6 +3503,13 @@
       "sets_other": "{{count}} séries",
       "endSet": "Encerrar série",
       "startSet": "Iniciar série"
+    },
+    "watch": {
+      "connected": "Relógio conectado",
+      "waiting": "Aguardando o relógio",
+      "undo": "Desfazer o último toque no relógio",
+      "lockedTitle": "Manter o relógio conectado",
+      "lockedMessage": "Permita dispositivos próximos para que o relógio alcance o Veloq com o celular bloqueado. Sem isso, o relógio continua acompanhando enquanto o Veloq estiver na tela."
     }
   },
   "support": {
@@ -4018,6 +4044,11 @@
     "intro": "Um dispositivo vinculado pode navegar por esta biblioteca. Seus dados vão direto do celular para esse dispositivo. Ele pode pedir ao celular que envie as mudanças por alguns segundos, mesmo quando o Veloq não estiver aberto. A tela permanece ligada enquanto estiver conectado.",
     "directTitle": "Conectar diretamente nesta rede",
     "directDescription": "Um dispositivo vinculado na mesma rede alcança este celular sem o servidor auxiliar do Veloq, enquanto o Veloq estiver aberto.",
+    "onlyDirect": "Definido para conectar apenas na mesma rede. O servidor auxiliar do Veloq não é usado para ele.",
+    "onlyDirectClear": "Voltar a usar o servidor auxiliar",
+    "helperServerTitle": "Usar o servidor auxiliar do Veloq",
+    "helperServerDescription": "Permite que um dispositivo vinculado encontre este celular fora de casa e o ative.",
+    "helperServerOffDescription": "O Veloq precisa estar aberto na mesma rede que um dispositivo vinculado. As ativações param. Os vínculos são mantidos.",
     "directAddressHint": "Digite isto uma vez nas configurações de vínculo do dispositivo.",
     "directAddressCopy": "Copiar endereço",
     "relayLabel": "Endereço do relay",

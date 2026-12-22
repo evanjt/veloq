@@ -995,6 +995,20 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
     super::linked_devices::store_identity_if_absent(&engine.db, b"CERTIFICATE").unwrap();
     super::linked_devices::spend_secret(&engine.db, b"spent-secret", now + DAY, now).unwrap();
     super::link_wakes::sending(&engine.db, "link-1", &[7; 32], now + DAY).unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO strength_watch_link (session_id, last_seq, place_no) VALUES ('lift', 3, 1)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO lift_pairs (recording_id, parted_at) VALUES ('lift', 1)",
+            [],
+        )
+        .unwrap();
 }
 
 /// The phone recording the library holds, still owed its upload. Its ride holds
@@ -1393,6 +1407,11 @@ pub(super) const LAPS_OWED_HERE: &str = "the rides whose laps this library's lap
 /// setting fails the round trip until it is carried or declared here.
 const SETTINGS_LEFT_OUT: &[(&str, &str)] = &[
     (
+        "__export_zone_seed",
+        "the secret that places the export privacy zone, which no backup carries with the home; \
+         the restored library draws its own when the radius is placed",
+    ),
+    (
         "__library_id",
         "this library's own identity, which a restore mints for itself",
     ),
@@ -1558,6 +1577,8 @@ const ALLOWED: &[Allowed] = &[
     ("evidence_cluster_members", ROWS, DETECTED_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
+    ("strength_watch_link", ROWS, HANDSET),
+    ("lift_pairs", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),
     (
         "recordings",

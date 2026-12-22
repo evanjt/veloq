@@ -57,6 +57,10 @@ jest.mock('@/features/settings/lib/cutoverShowMe', () => ({
   cutoverHasChangesToShow: () => true,
 }));
 jest.mock('@/shared/native/useActivityCount', () => ({ useActivityCount: () => 3 }));
+// The recovery key slide shows only while the key is unsaved; the cases step through every slide.
+jest.mock('@/features/settings/hooks/useBackupKeyUnsaved', () => ({
+  useBackupKeyUnsaved: () => true,
+}));
 jest.mock('@/shared/app/useAthlete', () => ({
   ...jest.requireActual('@/shared/app/useAthlete'),
   useAthlete: () => ({ data: { garminSyncsActivities: mockUsesGarmin } }),

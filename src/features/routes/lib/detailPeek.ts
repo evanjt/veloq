@@ -2,8 +2,7 @@ import type { TFunction } from 'i18next';
 
 import { formatDateSpan, formatDistance } from '@/shared/format/format';
 import type { HeroStat } from '@/shared/ui/DetailHero';
-import { elevationStat, scopeLabels, type HeroScope } from './heroStats';
-import type { SectionElevation } from './sectionElevation';
+import { elevationStat, scopeLabels, type HeroScope, type SectionElevation } from './heroStats';
 import type { SectionActionChips } from './sectionActionChips';
 
 /** What a route or section card's Peek row says under the name. */
@@ -12,7 +11,7 @@ export interface DetailPeekInput {
   kind: 'route' | 'section';
   /** The length of the line drawn: a route's representative, a section's own. */
   distanceMeters: number;
-  /** The vertical worth stating, as `sectionElevation` picks it; absent leaves it off. */
+  /** The vertical worth stating, as the engine picks it; absent leaves it off. */
   elevation?: SectionElevation | undefined;
   /** What the attempts are narrowed to, with their count, absent until they are read. */
   scope: HeroScope;

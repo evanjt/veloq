@@ -7,6 +7,10 @@
  * the Apple Health source; each deleted id is removed; the anchor is saved
  * only after its page is stored, and a page that fails to store leaves the
  * anchor at the last good page.
+ *
+ * A route or series written after its workout was read is no change to the
+ * workout, so the engine names the workouts stored in the last two days and
+ * each not delivered by this read's pages is read again by its id.
  */
 import { FfiSourceKind } from 'veloqrs';
 import {
@@ -30,6 +34,7 @@ function fixture(pages: AppleNativePage[], anchor: string | null = null) {
   const stored: { source: FfiSourceKind; text: string }[] = [];
   const removed: { source: FfiSourceKind; id: string }[] = [];
   const engine = {
+    recentHealthSessions: jest.fn(async (_source: FfiSourceKind, _now: number) => [] as string[]),
     storeHealthSession: jest.fn(async (source: FfiSourceKind, text: string) => {
       log.push('store');
       stored.push({ source, text });
@@ -48,9 +53,10 @@ function fixture(pages: AppleNativePage[], anchor: string | null = null) {
     }),
   };
   const queue = [...pages];
-  const platform: AppleNativePlatform = {
+  const platform = {
     readPage: jest.fn(async () => queue.shift() ?? page()),
-  };
+    readWorkouts: jest.fn(async (_uuids: string[]) => [] as string[]),
+  } satisfies AppleNativePlatform;
   return { log, stored, removed, engine, store, platform, anchor: () => memory };
 }
 
@@ -126,5 +132,52 @@ describe('syncAppleHealth', () => {
     await syncAppleHealth(f.platform, f.engine, f.store);
     expect(f.platform.readPage).toHaveBeenCalledTimes(1);
     expect(f.anchor()).toBe('a5');
+  });
+
+  describe('workouts stored in the last two days', () => {
+    it('reads each again by id after the last page and hands it over with its route', async () => {
+      const withRoute = JSON.stringify({ recordId: 'a', route: [{ timeMs: 1, lat: 1, lon: 2 }] });
+      const f = fixture([page({ anchor: 'a2' })], 'a1');
+      f.engine.recentHealthSessions.mockResolvedValue(['a']);
+      f.platform.readWorkouts.mockResolvedValue([withRoute]);
+      await syncAppleHealth(f.platform, f.engine, f.store);
+      expect(f.engine.recentHealthSessions).toHaveBeenCalledWith(
+        APPLE_HEALTH_SOURCE,
+        expect.any(Number)
+      );
+      expect(f.platform.readWorkouts).toHaveBeenCalledWith(['a']);
+      expect(f.stored.map((s) => s.text)).toEqual([withRoute]);
+      expect(f.anchor()).toBe('a2');
+    });
+
+    it('does not read a workout again that a page of this read delivered', async () => {
+      const f = fixture([page({ sessions: [session('a')], anchor: 'a2' })], 'a1');
+      f.engine.recentHealthSessions.mockResolvedValue(['a', 'b']);
+      await syncAppleHealth(f.platform, f.engine, f.store);
+      expect(f.platform.readWorkouts).toHaveBeenCalledWith(['b']);
+    });
+
+    it('asks for no workouts when every recent one was delivered', async () => {
+      const f = fixture([page({ sessions: [session('a')], anchor: 'a2' })], 'a1');
+      f.engine.recentHealthSessions.mockResolvedValue(['a']);
+      await syncAppleHealth(f.platform, f.engine, f.store);
+      expect(f.platform.readWorkouts).not.toHaveBeenCalled();
+    });
+
+    it('passes over a workout the store no longer holds', async () => {
+      const f = fixture([page({ anchor: 'a2' })], 'a1');
+      f.engine.recentHealthSessions.mockResolvedValue(['gone', 'b']);
+      f.platform.readWorkouts.mockResolvedValue([session('b')]);
+      await syncAppleHealth(f.platform, f.engine, f.store);
+      expect(f.stored.map((s) => JSON.parse(s.text).recordId)).toEqual(['b']);
+    });
+
+    it('saves the anchor before the read, and rejects when the read fails', async () => {
+      const f = fixture([page({ anchor: 'a2' })], 'a1');
+      f.engine.recentHealthSessions.mockResolvedValue(['a']);
+      f.platform.readWorkouts.mockRejectedValue(new Error('store locked'));
+      await expect(syncAppleHealth(f.platform, f.engine, f.store)).rejects.toThrow('store locked');
+      expect(f.anchor()).toBe('a2');
+    });
   });
 });

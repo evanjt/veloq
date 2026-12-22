@@ -303,3 +303,89 @@ fn a_wellness_object_no_destination_took_and_no_carrier_owes_is_staged_again() {
         );
     }
 }
+
+/// Scenario: a folder and a server have taken the wellness object, then the
+/// folder is pointed at another place and the rows have not changed.
+///
+/// Expected behaviour: the next run stages the object again, because the new
+/// place holds none of it, and once the new place took it a run stages nothing.
+#[test]
+fn a_wellness_object_is_staged_again_for_a_destination_pointed_elsewhere() {
+    let engine = PersistentEngine::in_memory().expect("in-memory engine");
+    write_intervals_days(
+        &engine.db,
+        &[WellnessRow {
+            date: day(0),
+            ctl: Some(40.0),
+            atl: None,
+            ramp_rate: None,
+            hrv: None,
+            resting_hr: Some(48.0),
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        }],
+    )
+    .unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    let stage = || {
+        run_wellness_backup(
+            &engine.db,
+            staging.path(),
+            &sealing,
+            true,
+            &mut Counter(7),
+            &never,
+        )
+        .unwrap()
+    };
+    let point = |folder_to: &str| {
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[(
+                crate::persistence::seal::pack_run::DESTINATION_STAMPS_KEY.to_string(),
+                format!(
+                    r#"{{"folder":{{"at":2,"to":"{folder_to}"}},"webdav":{{"at":3,"to":"https://dav.example"}}}}"#
+                ),
+            )],
+        )
+        .unwrap();
+    };
+    for (destination, target) in [("folder", "folder-a"), ("webdav", "https://dav.example")] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO pack_carried (destination, month, target, key_id, rides)
+                 VALUES (?1, '2025-01', ?2, ?3, 1)",
+                rusqlite::params![destination, target, sealing.key_id.as_slice()],
+            )
+            .unwrap();
+    }
+    point("folder-a");
+    let name = wellness_name(&sealing.key_id);
+    let both = vec!["folder".to_string(), "webdav".to_string()];
+    stage();
+    mark_wellness_carried(&engine.db, &name, &both, &[]).unwrap();
+    assert!(stage().staged.is_empty());
+
+    point("folder-b");
+    let moved = stage();
+    assert_eq!(
+        moved
+            .staged
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        [name.as_str()]
+    );
+
+    mark_wellness_carried(&engine.db, &name, &["folder".to_string()], &[]).unwrap();
+    assert!(stage().staged.is_empty());
+}

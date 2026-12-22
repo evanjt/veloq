@@ -143,7 +143,7 @@ describe('a picked file', () => {
     expect(asked.message).toContain('"value":4');
     expect(asked.message).toContain('backup.checkedAccount');
     expect(asked.message).toContain('backup.checkedWritten');
-    expect(restoreRecordBackup).toHaveBeenCalledWith('file:///cache/picked/veloq.zip');
+    expect(restoreRecordBackup).toHaveBeenCalledWith('file:///cache/picked/veloq.zip', {});
     expect(result).toMatchObject({ success: true });
   });
 
@@ -178,7 +178,7 @@ describe('a picked file', () => {
     expect(mockChecks.checkRecordBackup.mock.invocationCallOrder[0]).toBeLessThan(
       jest.mocked(confirmAction).mock.invocationCallOrder[0]
     );
-    expect(restoreRecordBackup).toHaveBeenCalledWith(recordUri);
+    expect(restoreRecordBackup).toHaveBeenCalledWith(recordUri, {});
   });
 
   it('an older database file the converter cannot read is refused before any question', async () => {
@@ -205,7 +205,8 @@ describe('a picked file', () => {
     );
     expect(convertLegacyDatabaseFile).not.toHaveBeenCalled();
     expect(restoreRecordBackup).toHaveBeenCalledWith(
-      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed'
+      'file:///cache/picked/veloq-backup-2026-03-14-073005.sealed',
+      {}
     );
   });
 

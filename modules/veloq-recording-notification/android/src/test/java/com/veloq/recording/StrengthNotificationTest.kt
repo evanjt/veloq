@@ -28,6 +28,16 @@ class StrengthNotificationTest {
     assertEquals(service, postTarget(service, channel))
   }
 
+  // A service that starts during a workout, such as the watch link's, takes the workout over, so
+  // the notification posted before it would otherwise stay beside it as a second one.
+  @Test
+  fun posting_onto_a_service_takes_down_the_workouts_own_notification() {
+    val service = PostTarget(42, "fit.example.rides:other")
+
+    assertEquals(STRENGTH_NOTIFICATION_ID, replacedOwnId(postTarget(service, channel)!!))
+    assertNull(replacedOwnId(postTarget(null, channel)!!))
+  }
+
   @Test
   fun a_ride_with_no_service_notification_yet_has_no_target() {
     assertNull(postTarget(null, null))

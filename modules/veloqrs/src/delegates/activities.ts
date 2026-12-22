@@ -226,6 +226,39 @@ export function setActivityEdit(
   }
 }
 
+/** A pairing or parting's answer: the key the activity is held under, or why it was refused. */
+export type LiftPairingWrite = { ok: true; key: string } | { ok: false; reason: string };
+
+/**
+ * Pair the lift this phone recorded with a recording of the same workout from elsewhere on its
+ * day. The pair is held under the partner's key, which the answer names.
+ */
+export function pairLift(host: DelegateHost, phoneId: string, partnerId: string): LiftPairingWrite {
+  if (!host.ready) return { ok: false, reason: 'engine not ready' };
+  try {
+    validateId(phoneId, 'phoneId');
+    validateId(partnerId, 'partnerId');
+    const key = host.timed('pairLift', () => host.engine.activities().pairLift(phoneId, partnerId));
+    host.notifyAll('activities');
+    return { ok: true, key };
+  } catch (e) {
+    return { ok: false, reason: refusalOf(e) };
+  }
+}
+
+/** Part a paired lift. The answer names the key the recording that left is stored under. */
+export function partLift(host: DelegateHost, activityId: string): LiftPairingWrite {
+  if (!host.ready) return { ok: false, reason: 'engine not ready' };
+  try {
+    validateId(activityId, 'activityId');
+    const key = host.timed('partLift', () => host.engine.activities().partLift(activityId));
+    host.notifyAll('activities');
+    return { ok: true, key };
+  } catch (e) {
+    return { ok: false, reason: refusalOf(e) };
+  }
+}
+
 /** A label write's answer, or the engine's sentence for why it refused. */
 export type LabelWrite<T> = { ok: true; value: T } | { ok: false; reason: string };
 
@@ -312,6 +345,22 @@ export function removeHealthSession(
   );
   if (removed) host.notifyAll('activities', 'groups', 'sections');
   return removed;
+}
+
+/**
+ * The record ids of the health store's sessions stored within the last two
+ * days, newest first, which a read hands over again. Throws while the engine is
+ * not open.
+ */
+export function recentHealthSessions(
+  host: DelegateHost,
+  source: FfiSourceKind,
+  nowUnix: number
+): string[] {
+  if (!host.ready) throw new Error('engine not ready');
+  return host.timed('recentHealthSessions', () =>
+    host.engine.activities().recentHealthSessions(source, nowUnix)
+  );
 }
 
 export function debugCloneActivity(host: DelegateHost, sourceId: string, count: number): number {

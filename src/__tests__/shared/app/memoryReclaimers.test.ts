@@ -199,7 +199,7 @@ describe('lifecycle steps', () => {
       store = require('@/shared/app/AuthStore');
     });
     const { session } = steps!.lifecycle;
-    session.holdOutgoing.register('probe', (athleteId) => calls.push(`holdOutgoing:${athleteId}`));
+    session.holdOutgoing.register('probe', () => calls.push('holdOutgoing'));
     session.releasePush.register('probe', () => calls.push('releasePush'));
     session.disconnectGarmin.register('probe', () => calls.push('disconnectGarmin'));
     session.clearPendingSignIn.register('probe', () => calls.push('clearPendingSignIn'));
@@ -209,6 +209,6 @@ describe('lifecycle steps', () => {
       authMethod: 'garmin',
     });
     await store!.useAuthStore.getState().clearCredentials();
-    expect(calls).toEqual(['holdOutgoing:g_probe', 'disconnectGarmin', 'clearPendingSignIn']);
+    expect(calls).toEqual(['holdOutgoing', 'disconnectGarmin', 'clearPendingSignIn']);
   });
 });

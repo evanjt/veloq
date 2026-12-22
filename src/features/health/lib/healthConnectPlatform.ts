@@ -16,18 +16,19 @@
  * whose read fails rejects the read, so the session is not stored without it
  * and the read is taken again.
  */
-import type {
-  CadenceReading,
-  DistanceInterval,
-  HealthPlatform,
-  PlatformDevice,
-  PlatformLap,
-  PlatformSession,
-  Reading,
-  RoutePoint,
-  SessionChanges,
-  SessionPage,
-  SessionQuery,
+import {
+  SessionGoneError,
+  type CadenceReading,
+  type DistanceInterval,
+  type HealthPlatform,
+  type PlatformDevice,
+  type PlatformLap,
+  type PlatformSession,
+  type Reading,
+  type RoutePoint,
+  type SessionChanges,
+  type SessionPage,
+  type SessionQuery,
 } from './healthConnectSync';
 
 const SESSION_PAGE_SIZE = 50;
@@ -250,6 +251,12 @@ function tokenExpired(error: unknown): boolean {
   return /token/i.test(text) && /(expired|invalid)/i.test(text);
 }
 
+/** The platform's answer for a record id it does not hold. */
+function recordMissing(error: unknown): boolean {
+  const text = error instanceof Error ? error.message : String(error);
+  return /not\s*found|no record|does not exist/i.test(text);
+}
+
 export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatform {
   const kindNames = new Map(Object.entries(api.ExerciseType).map(([name, n]) => [n, name]));
 
@@ -378,7 +385,13 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     },
 
     async readSession(recordId: string) {
-      const record = (await api.readRecord('ExerciseSession', recordId)) as LibrarySession;
+      let record: LibrarySession;
+      try {
+        record = (await api.readRecord('ExerciseSession', recordId)) as LibrarySession;
+      } catch (error) {
+        if (recordMissing(error)) throw new SessionGoneError(recordId);
+        throw error;
+      }
       return toSession({ ...record, recordType: 'ExerciseSession' }, true, await grantedTypes());
     },
 

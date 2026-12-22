@@ -144,8 +144,10 @@ export async function handleBackgroundLocations(
   if (status !== 'recording' && status !== 'paused') return;
   const drivesAutoPause = batchDrivesAutoPause();
 
+  const newestFixTime = locations.reduce((n, l) => Math.max(n, l.timestamp), 0);
+  store.getState().observeFixClock(newestFixTime);
   for (const location of locations) {
-    ingestFix(location.coords, location.timestamp, { drivesAutoPause });
+    ingestFix(location.coords, location.timestamp, { drivesAutoPause, batch: true });
   }
 
   // The newest fix reaches the live store, as the foreground watch's does, so what follows the
@@ -163,7 +165,7 @@ export async function handleBackgroundLocations(
   // persists itself or the next kill loses everything since the last one. A
   // live runtime out of the foreground has its timers paused, so its batches
   // persist once an interval of fixes has passed.
-  const newestFix = locations.reduce((newest, l) => Math.max(newest, l.timestamp), 0);
+  const newestFix = newestFixTime - store.getState().fixClock.offset;
   if (restoredRideHeld()) await writeRideBackup(newestFix);
   else if (AppState.currentState !== 'active') await writeRideBackupIfDue(newestFix);
 

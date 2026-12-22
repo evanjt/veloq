@@ -23,8 +23,7 @@ pub struct FfiYearCount {
     pub count: u32,
 }
 
-/// The jobs list: every engine job in one row shape, the day's request share
-/// and the newest past runs.
+/// The jobs list: every engine job in one row shape and the day's request share.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiJobsListData {
@@ -33,8 +32,6 @@ pub struct FfiJobsListData {
     /// What the backfill has drawn of today's allowance and when it resets.
     /// `None` where the governor only paces.
     pub daily_limit: Option<crate::net::governor::FfiDailyLimit>,
-    /// The newest past runs, newest first, sync included.
-    pub history: Vec<crate::persistence::job_runs::JobRunEntry>,
     /// How much of the library at the staged cut has its elevation decided,
     /// while older activities are still joining. `None` once the counts are
     /// written, and for a library that never staged.
@@ -157,6 +154,21 @@ pub struct FfiJobDetailRun {
     /// Finish less start, `None` when the start is not known.
     /// Unit: millisecond.
     pub duration_ms: Option<crate::WholeNumber>,
+}
+
+/// One past run, opened from its job's page: its record, how long it took and
+/// the errors it left standing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobRunDetail {
+    /// Start, finish, outcome, counts, why it ended and what it left.
+    pub run: crate::persistence::job_runs::JobRunEntry,
+    /// Finish less start, `None` when the start is not known.
+    /// Unit: millisecond.
+    pub duration_ms: Option<crate::WholeNumber>,
+    /// The errors the run wrote that still stand, each reason with its count
+    /// of activities, largest first. A failure a later run cleared is gone.
+    pub failures: Vec<crate::persistence::job_failures::FfiJobFailureCount>,
 }
 
 /// One job's page: its row, progress, limits and last runs.

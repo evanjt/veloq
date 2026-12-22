@@ -58,7 +58,15 @@ adb shell run-as "$app" rm -f files/ReactNativeDevBundle.js files/BridgelessReac
 adb shell run-as "$app" rm -f "shared_prefs/${app}_preferences.xml" </dev/null >/dev/null 2>&1 || true
 
 bar="$here/design-refs-status-bar.sh"
-trap '"$bar" release' EXIT
+# The screens a walk starts on are drawn before demo mode sets the app's theme, and until then the
+# app follows the device's night mode. So the run sets the night mode its theme names, and puts
+# back the mode it found.
+night_was=$(adb shell cmd uimode night </dev/null | tr -d '\r' | sed -n 's/^Night mode: //p')
+night_was=${night_was:-auto}
+night=no
+[ "$theme" != dark ] || night=yes
+trap 'adb shell cmd uimode night "$night_was" </dev/null >/dev/null 2>&1 || true; "$bar" release' EXIT
+adb shell cmd uimode night "$night" </dev/null >/dev/null
 "$bar" pin || [ $? -eq 3 ]
 
 # A shade left open over the app hides every element the setup looks for.

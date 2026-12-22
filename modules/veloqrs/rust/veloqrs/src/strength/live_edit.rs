@@ -62,6 +62,8 @@ pub enum LiveError {
     Stopped,
     /// No removal to take back, or another edit has been made since it.
     NothingToUndo,
+    /// A message from the watch that cannot be read.
+    WatchMessage(String),
     Sql(String),
 }
 
@@ -80,6 +82,7 @@ impl fmt::Display for LiveError {
             LiveError::NothingToRecord => write!(f, "the set has no reps or time to record"),
             LiveError::Stopped => write!(f, "the workout is stopped"),
             LiveError::NothingToUndo => write!(f, "there is nothing to undo"),
+            LiveError::WatchMessage(message) => write!(f, "unreadable watch message: {message}"),
             LiveError::Sql(message) => write!(f, "{message}"),
         }
     }
@@ -300,7 +303,7 @@ fn same_measure(a: &Option<f64>, b: &Option<f64>) -> bool {
 
 /// A group left with one member or none ends: its member is ungrouped and its
 /// rest entry dropped. The one rule a live edit and a saved draft share.
-fn dissolve_group_if_alone(
+pub(crate) fn dissolve_group_if_alone(
     exercises: &mut [SessionExercise],
     groups: &mut Vec<SessionGroup>,
     group: u32,
@@ -610,7 +613,7 @@ impl StrengthSession {
         (0..self.exercises.len()).find_map(|e| self.first_undone(e, 0))
     }
 
-    fn put_position(&mut self, position: Option<(u32, u32)>) {
+    pub(crate) fn put_position(&mut self, position: Option<(u32, u32)>) {
         self.current_exercise = position.map(|p| p.0);
         self.current_set = position.map(|p| p.1);
     }
@@ -848,6 +851,7 @@ impl StrengthSession {
         };
         added.done = false;
         added.done_at = None;
+        added.from_watch_file = false;
         self.exercises[exercise as usize].sets.insert(index, added);
         if self.current_exercise == Some(exercise)
             && let Some(current) = self.current_set
@@ -1172,7 +1176,7 @@ impl StrengthSession {
 
     /// Whether the set after a tick is in a later member of the same group, so
     /// the round is not over and no rest falls yet.
-    fn round_goes_on(&self, exercise: u32, next_exercise: u32) -> bool {
+    pub(crate) fn round_goes_on(&self, exercise: u32, next_exercise: u32) -> bool {
         let group = self.exercises[exercise as usize].group_no;
         group.is_some()
             && next_exercise > exercise
@@ -1190,6 +1194,7 @@ impl StrengthSession {
         let row = &mut self.exercises[exercise as usize].sets[set as usize];
         row.done = false;
         row.done_at = None;
+        row.from_watch_file = false;
         self.put_position(Some((exercise, set)));
         Ok(())
     }
@@ -1491,6 +1496,7 @@ pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> S
                         planned_duration_secs: duration,
                         done: false,
                         done_at: None,
+                        from_watch_file: false,
                     }
                 })
                 .collect(),

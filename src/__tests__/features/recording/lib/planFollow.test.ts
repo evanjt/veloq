@@ -62,6 +62,17 @@ const SEC = 1000;
 
 const store = () => useRecordingStore.getState();
 
+function addFix(seconds: number, metresNorth: number) {
+  const fix = fixAt(seconds, metresNorth);
+  const clock = Date.now;
+  Date.now = () => fix.timestamp;
+  try {
+    useRecordingStore.getState().addGpsPoint(fix);
+  } finally {
+    Date.now = clock;
+  }
+}
+
 function fixAt(seconds: number, metresNorth: number) {
   // One degree of latitude is about 111.2 km.
   return {
@@ -152,17 +163,17 @@ describe('liveWorkoutGuidance', () => {
 
   it('advances a distance step on the distance recorded since it began', () => {
     start('Run', 'gps', plan);
-    store().addGpsPoint(fixAt(0, 0));
+    addFix(0, 0);
     // The warm-up runs out at 120 s and the kilometre starts from 300 m.
-    store().addGpsPoint(fixAt(121, 300));
+    addFix(121, 300);
     expect(store().workout?.follow.index).toBe(1);
     expect(store().workout?.follow.lineStartDistance).toBeCloseTo(300, 0);
     // 300 s into the kilometre is its estimate, and 800 m is not a kilometre.
-    store().addGpsPoint(fixAt(420, 1100));
+    addFix(420, 1100);
     expect(store().workout?.follow.index).toBe(1);
     jest.setSystemTime(T0 + 420 * SEC);
     expect(workoutAt(store(), Date.now())?.remainingMetres).toBeCloseTo(200, 0);
-    store().addGpsPoint(fixAt(470, 1305));
+    addFix(470, 1305);
     expect(store().workout?.follow.index).toBe(2);
   });
 
@@ -196,8 +207,8 @@ describe('liveWorkoutGuidance', () => {
 
   it('restores the same plan, step and progress from the backup', async () => {
     start('Run', 'gps', plan);
-    store().addGpsPoint(fixAt(0, 0));
-    store().addGpsPoint(fixAt(121, 300));
+    addFix(0, 0);
+    addFix(121, 300);
     jest.setSystemTime(T0 + 150 * SEC);
     const backup = buildRecordingBackup(store());
     expect(backup).not.toBeNull();
@@ -219,7 +230,7 @@ describe('liveWorkoutGuidance', () => {
 
   it('restores an old backup with no guidance, and drops a malformed plan rather than the ride', async () => {
     start('Run', 'gps', plan);
-    store().addGpsPoint(fixAt(0, 0));
+    addFix(0, 0);
     const backup = buildRecordingBackup(store()) as RecordingBackup & { workout?: unknown };
     store().reset();
 

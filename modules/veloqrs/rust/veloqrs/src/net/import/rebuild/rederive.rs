@@ -37,7 +37,7 @@ use crate::net::types::StreamDto;
 use crate::persistence::codec;
 use crate::persistence::derivation;
 use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
-use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
 use crate::persistence::ride_parts::{self, Part, Stamped};
 use crate::persistence::{Origin, PersistentEngine};
 use rusqlite::{OptionalExtension, params};
@@ -623,25 +623,13 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
             total.server_series
         );
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_job_run(
+            record_run(
                 &engine.db,
-                &JobRun {
-                    job: BackgroundJob::PartRederive,
-                    finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-                    outcome: if paused {
-                        RunOutcome::Paused
-                    } else if total.failed == 0 {
-                        RunOutcome::Complete
-                    } else {
-                        RunOutcome::Partial
-                    },
-                    handled: changed + total.left + total.failed,
-                    added: 0,
-                    changed,
-                    retired: 0,
-                    failed: total.failed,
-                },
-                Some(started_at),
+                paused,
+                changed,
+                total.left,
+                total.failed,
+                started_at,
             );
         });
         if changed > 0 {
@@ -650,4 +638,48 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
         RUNNING.store(false, Ordering::SeqCst);
     });
     FfiStartOutcome::Started
+}
+
+/// Record a pass that wrote `changed` activities, left `left` for a file it could
+/// not use and failed on `failed`, or that the athlete paused.
+pub(crate) fn record_run(
+    conn: &rusqlite::Connection,
+    paused: bool,
+    changed: u32,
+    left: u32,
+    failed: u32,
+    started_at: i64,
+) {
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::PartRederive,
+            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+            outcome: if paused {
+                RunOutcome::Paused
+            } else if failed == 0 {
+                RunOutcome::Complete
+            } else {
+                RunOutcome::Partial
+            },
+            handled: changed + left + failed,
+            added: 0,
+            changed,
+            retired: 0,
+            failed,
+            ended_because: Some(if paused {
+                FfiRunEnd::Stopped
+            } else if failed > 0 {
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+            } else if left > 0 {
+                FfiRunEnd::OutOfReach
+            } else {
+                FfiRunEnd::Finished
+            }),
+            // An activity with nothing to write it from is out of reach, not owed;
+            // a storage error leaves it for the next pass.
+            left: Some(failed),
+        },
+        Some(started_at),
+    );
 }

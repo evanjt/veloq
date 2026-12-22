@@ -1,5 +1,9 @@
 import type { ExerciseSourceInfoInput } from '@/features/strength/components/ExerciseSourceInfo';
 import type { ExercisePickerSheetInput } from '@/features/strength/components/ExercisePicker';
+import type {
+  RecordedSetSheetInput,
+  RecordedSetValues,
+} from '@/features/strength/components/RecordedSetSheet';
 import type { FfiExercisePickerRow } from 'veloqrs';
 
 export { BodyPairWithLoupe } from './components/BodyPairWithLoupe';
@@ -43,5 +47,6 @@ declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
     'sheets/exercise-picker': { input: ExercisePickerSheetInput; result: FfiExercisePickerRow };
     'sheets/exercise-source-info': { input: ExerciseSourceInfoInput; result: never };
+    'sheets/recorded-set': { input: RecordedSetSheetInput; result: RecordedSetValues };
   }
 }

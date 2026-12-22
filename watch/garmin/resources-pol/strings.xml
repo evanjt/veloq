@@ -1,0 +1,23 @@
+<resources>
+    <strings>
+        <string id="AppName">Veloq lift</string>
+        <string id="Rest">Odpoczynek</string>
+        <string id="SetOf">Seria $1$ z $2$</string>
+        <string id="LastTime">Ostatnio $1$</string>
+        <string id="NextSet">Następna: $1$</string>
+        <string id="AllDone">Wszystkie serie zrobione</string>
+        <string id="Left">Lewa</string>
+        <string id="Right">Prawa</string>
+        <string id="EditReps">Edytuj powtórzenia</string>
+        <string id="Undo">Cofnij ostatnie naciśnięcie</string>
+        <string id="Skip">Przejdź dalej</string>
+        <string id="AllSets">Wszystkie serie</string>
+        <string id="Waiting">Czekam na plan</string>
+        <string id="WaitingHint">Zacznij trening w Veloq</string>
+        <string id="Sets">Serie</string>
+        <string id="AvgHr">Śr. tętno</string>
+        <string id="Now">Teraz</string>
+        <string id="Done">Gotowe</string>
+        <string id="NoLift">Brak trwającego treningu</string>
+    </strings>
+</resources>

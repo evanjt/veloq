@@ -6,7 +6,7 @@
  * Expected behaviour: sleep stages that sum to one night belong to the day the
  * night ends, even when it spans midnight, and a night two sources both
  * recorded counts once; SDNN is handed over with its method;
- * a denied grant hands nothing over; a repeat read hands a settled day once;
+ * a denied grant hands nothing over; a repeat read hands the trailing window over again;
  * what the read cannot give (sleep score, load) is never sent.
  */
 import {
@@ -175,16 +175,38 @@ describe('syncAppleWellness', () => {
     expect(f.engine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
   });
 
-  it('reads on from the last settled day and feeds a settled day once', async () => {
+  it('reads a trailing window before the watermark and hands a settled day over again', async () => {
     const f = fixture(read({ restingHr: [{ unix: MARCH_10, value: 50, utcOffsetSecs: 0 }] }));
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: null });
     expect(f.since()).toBe('2026-03-11');
 
-    // The second read finds the same day again: the watermark has passed it.
+    // The second read finds the same day again inside the trailing window and hands it over whole.
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
-    expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: '2026-03-11' });
-    expect(f.engine.upsertHealthPlatformWellness).toHaveBeenCalledTimes(1);
+    expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: '2026-02-25' });
+    expect(f.written[1]).toEqual(f.written[0]);
+  });
+
+  it('hands a day again that reached the store after a later day was read', async () => {
+    const f = fixture(
+      read({ bodyMass: [{ unix: MARCH_10 + 2 * DAY + 3600, value: 71, utcOffsetSecs: 0 }] })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.since()).toBe('2026-03-12');
+
+    // The watch app syncs two earlier nights after the weigh-in was read.
+    (f.platform.readWellness as jest.Mock).mockResolvedValueOnce(
+      read({
+        bodyMass: [{ unix: MARCH_10 + 2 * DAY + 3600, value: 71, utcOffsetSecs: 0 }],
+        sleep: [asleep(MARCH_10 - 3600, MARCH_10 + 7 * 3600)],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written[1]).toEqual([
+      { date: '2026-03-10', sleepSecs: 8 * 3600 },
+      { date: '2026-03-12', weight: 71 },
+    ]);
+    expect(f.platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: '2026-02-26' });
   });
 
   it('keeps today open so a day that fills later is read again', async () => {

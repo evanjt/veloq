@@ -110,7 +110,7 @@ jest.mock('@/features/settings/hooks/useBackgroundJobs', () =>
   require('../__shared__/moduleVariants').variants('@/features/settings/hooks/useBackgroundJobs', [
     () => jest.requireActual('@/features/settings/hooks/useBackgroundJobs'),
     () => ({
-      useJobsList: () => ({ rows: [], history: [] }),
+      useJobsList: () => ({ rows: [] }),
     }),
   ])
 );

@@ -48,7 +48,7 @@ function sameRecord(a: unknown, b: unknown): boolean {
   return keys.every((key) => key in right && sameRecord(left[key], right[key]));
 }
 
-const NO_LIST: FfiJobsListData = { rows: [], history: [] };
+const NO_LIST: FfiJobsListData = { rows: [] };
 
 const LIST_CHANNELS = [
   'activities',

@@ -17,6 +17,23 @@ interface SlideContent extends ExperimentalSurface {
   Component: ComponentType;
   /** What the slide asks the athlete to set up, which a tour closed without an answer returns to. */
   setup?: SetupSlide;
+  /** A fact the slide shows on. Omit to show on every athlete the other gates let through. */
+  when?: keyof SlideFacts;
+}
+
+/**
+ * The facts a slide's `when` is read from. Null while a fact is pending or could not be read, and
+ * a slide with a condition shows on no guess.
+ */
+export interface SlideFacts {
+  /** Automatic backup is on and the recovery key is not saved. */
+  backupKeyUnsaved: boolean | null;
+}
+
+/** Whether a slide's condition holds. A slide with no condition always holds. */
+export function slideHolds(slide: WhatsNewSlideDefinition, facts: SlideFacts): boolean {
+  if (slide.when === undefined) return true;
+  return facts[slide.when] === true;
 }
 
 /**
@@ -192,6 +209,18 @@ const GARMIN_SIGN_IN: WhatsNewSlideDefinition = {
   },
 };
 
+const BACKUP_KEY: WhatsNewSlideDefinition = {
+  titleKey: 'whatsNew.v050.backupKeyTitle',
+  bodyKey: 'whatsNew.v050.backupKeyBody',
+  icon: 'key-variant',
+  showMeRoute: '/recovery-key',
+  showMeTip: 'whatsNew.v050.backupKeyTip',
+  when: 'backupKeyUnsaved',
+  get Component() {
+    return require('./ReleasePictures').BackupKeyPicture;
+  },
+};
+
 const STRENGTH_RECORDING: WhatsNewSlideDefinition = {
   titleKey: 'whatsNew.v050.strengthTitle',
   bodyKey: 'whatsNew.v050.strengthBody',
@@ -295,6 +324,7 @@ export const WHATS_NEW_SLIDES: Record<string, WhatsNewSlideDefinition[]> = {
   ],
   '0.4.0': [NOTIFICATIONS, GARMIN, RECORDING, LOOK, MAPS_WIDGETS, SECTIONS_REBUILT, CHANGES],
   '0.5.0': [
+    BACKUP_KEY,
     GARMIN_SIGN_IN,
     STRENGTH_RECORDING,
     LIBRARY_FILES,

@@ -4,7 +4,8 @@ import Constants from 'expo-constants';
 import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useAuthStore } from '@/shared/app/AuthStore';
 
-import { getSlidesSince } from '../components/whatsNew/slides';
+import { getSlidesSince, slideHolds } from '../components/whatsNew/slides';
+import { useBackupKeyUnsaved } from './useBackupKeyUnsaved';
 import { useSurfaceShown } from '../lib/experimental';
 import { launchSurfaces, quietPeriod, type LaunchSurfaces } from '../lib/launchSurfaces';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
@@ -31,6 +32,7 @@ export function useLaunchSurfaces(): LaunchSurfaces {
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
   const libraryRebuilt = useEngineStatus((s) => s.quarantineReport !== null);
   const shown = useSurfaceShown();
+  const backupKeyUnsaved = useBackupKeyUnsaved();
   const currentVersion = Constants.expoConfig?.version ?? '';
 
   const surfaces = launchSurfaces({
@@ -40,7 +42,11 @@ export function useLaunchSurfaces(): LaunchSurfaces {
     tourEligible: isAuthenticated && !isDemoMode,
     lastSeenVersion,
     currentVersion,
-    missedSlideCount: lastSeenVersion ? getSlidesSince(lastSeenVersion).filter(shown).length : 0,
+    missedSlideCount: lastSeenVersion
+      ? getSlidesSince(lastSeenVersion).filter(
+          (slide) => shown(slide) && slideHolds(slide, { backupKeyUnsaved })
+        ).length
+      : 0,
     libraryRebuilt,
     restoreOffered,
     tourOpen,

@@ -371,6 +371,7 @@
     "clearFailedTitle": "Cache non cancellata",
     "disconnectFailedTitle": "Account non disconnesso",
     "disconnectAndClearBackUpFirst": "Prima fai un backup",
+    "disconnectAndClearShowKey": "Mostra la chiave di recupero",
     "wipeList": {
       "returns": "Torna al prossimo accesso:",
       "deleted": "Eliminato per sempre:",
@@ -384,6 +385,7 @@
       "detectedSections": "Sezioni e percorsi trovati nelle tue attività",
       "localBackups": "Backup salvati su questo telefono",
       "backupSetup": "Configurazione backup: accesso WebDAV, account Google Drive e cartella di backup",
+      "backupKey": "Chiave di recupero dei backup. I backup conservati altrove si riaprono solo con una copia che hai salvato, a meno che il cloud del telefono conservi la chiave.",
       "names": "Nomi e numeri dati a sezioni e percorsi",
       "sectionEdits": "Sezioni create, accorciate, fissate o associate a mano da te",
       "activityEdits": "Modifiche alle attività e dettagli che hai inserito per loro",
@@ -459,6 +461,7 @@
     "catchUpFaster": "Recupera più in fretta",
     "exportSaveKeyFirst": "Salva prima la chiave di recupero",
     "statusBackedUp": "Backup eseguito il {{date}} su {{destinations}}",
+    "statusBehind": "{{destination}} ha risposto l'ultima volta il {{date}}",
     "statusEncrypted": "cifrato",
     "statusRides_one": "{{count}} uscita",
     "statusRides_other": "{{count}} uscite",
@@ -608,7 +611,7 @@
     "recoveryKeyChange": "Cambia",
     "recoveryKeyNotShownMessage": "La chiave viene mostrata dopo che questo dispositivo ha confermato che sei tu.",
     "recoveryKeyChangeTitle": "Cambiare la chiave di ripristino?",
-    "recoveryKeyChangeMessage": "Una nuova chiave sostituisce la precedente per i backup e le esportazioni successivi. I backup già fatti si aprono ancora con la vecchia chiave, quindi conservala finché esistono.",
+    "recoveryKeyChangeMessage": "Viene creata una nuova chiave, tutto viene cifrato di nuovo con essa e inviato di nuovo a ogni destinazione. I vecchi backup presenti vengono rimossi quando i nuovi sono confermati, e la vecchia chiave non apre nulla di ciò che viene creato da ora. Un file già esportato o copiato altrove si apre ancora con la vecchia chiave. Prima viene chiesto lo sblocco del dispositivo.",
     "restoreInfo": "Il ripristino sostituisce le tue impostazioni e i nomi delle sezioni con quelli del backup. Su un nuovo telefono, configura prima la stessa destinazione, poi tocca Cerca backup.",
     "notSavedTitle": "Backup non salvato",
     "notRestoredTitle": "Backup non ripristinato",
@@ -651,7 +654,10 @@
     "scopeMetadataCaptionLostNone_one": "Sempre salvati. {{count}} uscita che nessuna fonte collegata restituisce resta esclusa finché i dati dell'attività sono disattivati.",
     "scopeMetadataCaptionLostNone_other": "Sempre salvati. {{count}} uscite che nessuna fonte collegata restituisce restano escluse finché i dati dell'attività sono disattivati.",
     "recordRestoredNoRides": "Dati ripristinati.",
-    "restoreSiblingsHint": "Le uscite e i dati sul benessere sono in file separati accanto a questo backup. Per recuperarli, ripristina dalla cartella o dal server nella cronologia della schermata di backup."
+    "restoreSiblingsHint": "Le uscite e i dati sul benessere sono in file separati accanto a questo backup. Per recuperarli, ripristina dalla cartella o dal server nella cronologia della schermata di backup.",
+    "recoveryKeyStays": "La tua chiave di recupero resta la stessa.",
+    "recoveryKeyNew": "Questo telefono ha una nuova chiave di recupero, non ancora salvata. Salvala nella schermata del backup.",
+    "recoveryKeyNewOlder": "Questo telefono ha una nuova chiave di recupero, non ancora salvata, perché il backup ripristinato non è il più recente della sua destinazione. Salvala nella schermata del backup."
   },
   "backupDestinations": {
     "device": "questo dispositivo",
@@ -859,6 +865,7 @@
       "ridesLost_one": "Non è stato possibile conservare {{count}} attività letta da un file. Importa di nuovo il file per recuperarla.",
       "ridesLost_many": "Non è stato possibile conservare {{count}} di attività lette da file. Importa di nuovo i file per recuperarle.",
       "ridesLost_other": "Non è stato possibile conservare {{count}} attività lette da file. Importa di nuovo i file per recuperarle.",
+      "settingsUnread": "Non è stato possibile leggere le tue scelte di esportazione e backup. Controlla Lascia fuori casa e Backup automatico in Impostazioni.",
       "kept": {
         "lead": "Alcuni dati non erano leggibili, quindi la libreria è stata ricostruita. Conservato: {{kept}}.",
         "ridesCarried_one": "{{count}} attività da un file o da questo telefono",
@@ -884,7 +891,8 @@
         "recordings_other": "{{count}} registrazioni su questo dispositivo",
         "routeNames_one": "{{count}} percorso con nome",
         "routeNames_many": "{{count}} di percorsi con nome",
-        "routeNames_other": "{{count}} percorsi con nome"
+        "routeNames_other": "{{count}} percorsi con nome",
+        "settings": "le tue scelte di esportazione e backup"
       }
     }
   },
@@ -999,6 +1007,10 @@
     "noTrack": "Questa attività non ha una traccia GPS.",
     "noSamples": "Questa attività non ha campioni registrati.",
     "gpxTrimmedAway": "Niente da esportare. Il taglio vicino a casa ha lasciato troppo poco del percorso.",
+    "privacyAskTitle": "Omettere partenza e arrivo?",
+    "privacyAskMessage": "I file condivisi mostrano dove parti e arrivi, spesso la porta di casa. Ometti i primi e gli ultimi 250 m di ogni attività oppure condividi il tracciato intero. Lo chiediamo una volta sola; Impostazioni, Backup, Escludi casa lo modifica.",
+    "privacyAskLeaveOut": "Ometti partenza e arrivo",
+    "privacyAskWhole": "Condividi tutto il tracciato",
     "failedTitle": "Esportazione non riuscita",
     "share": "Condividi",
     "saveToDevice": "Salva sul dispositivo",
@@ -2270,7 +2282,7 @@
     "avg": "Med",
     "best": "Migliore",
     "deleteSection": "Elimina sezione",
-    "deleteSectionConfirm": "Eliminare “{{name}}”? Questa azione non può essere annullata.",
+    "deleteSectionConfirm": "Eliminare “{{name}}”?",
     "disabled": "Disattivata",
     "removeSection": "Rimuovi sezione",
     "removedCount_one": "{{count}} sezione rimossa",
@@ -2981,8 +2993,7 @@
     "dailyTimeUpTo45Minutes": "Fino a 45 min",
     "dailyTime45MinutesToOneAndAHalfHours": "Da 45 min a 1,5 h",
     "dailyTimeOneAndAHalfToTwoAndAHalfHours": "Da 1,5 a 2,5 h",
-    "dailyTimeOverTwoAndAHalfHours": "Oltre 2,5 h",
-    "dayTotal": "{{duration}} in totale"
+    "dailyTimeOverTwoAndAHalfHours": "Oltre 2,5 h"
   },
   "statsScreen": {
     "eFTPTrend": "Tendenza eFTP",
@@ -3261,7 +3272,10 @@
       "pointSheetBody": "Tocca un punto della mappa di calore per vedere le uscite, i percorsi e le sezioni che ci passano sotto.",
       "pointSheetTip": "Tocca un punto qualsiasi lungo una strada trafficata.",
       "courseTitle": "Condividi un percorso come tracciato FIT",
-      "courseBody": "Invia un percorso a un ciclocomputer come tracciato FIT, con i punti di partenza e di arrivo."
+      "courseBody": "Invia un percorso a un ciclocomputer come tracciato FIT, con i punti di partenza e di arrivo.",
+      "backupKeyTitle": "I tuoi backup ora sono cifrati",
+      "backupKeyBody": "Salva una volta la chiave di recupero e i backup giornalieri proseguono.",
+      "backupKeyTip": "Apri Chiave di recupero per salvarla."
     },
     "tutorial": {
       "firstLoadLine": "Il primo caricamento è in corso. Il feed si riempie man mano che arrivano le attività.",
@@ -3281,7 +3295,9 @@
       "backupWhere": "Il registro sigillato viene salvato ogni giorno nel backup dell'iPhone, una volta salvata la chiave di recupero. Aggiungi WebDAV, una cartella o un drive cloud nelle Impostazioni.",
       "backupWhereAndroid": "Salva ogni giorno nei posti che imposti in Impostazioni: WebDAV, una cartella o Google Drive.",
       "backupOn": "Il backup automatico è attivo. Puoi cambiarlo in Impostazioni.",
-      "backupLater": "Puoi attivare il backup automatico in qualsiasi momento in Impostazioni."
+      "backupLater": "Puoi attivare il backup automatico in qualsiasi momento in Impostazioni.",
+      "backupAwaitingKey": "I backup partono quando la chiave di recupero sarà salvata.",
+      "saveKey": "Salva chiave"
     }
   },
   "strength": {
@@ -3329,6 +3345,14 @@
     "openExerciseHistory": "Apri la cronologia di {{exercise}}",
     "history": "Cronologia esercizio",
     "changeExercise": "Cambia esercizio",
+    "editSet": {
+      "edit": "Modifica serie",
+      "add": "Aggiungi una serie dopo",
+      "remove": "Rimuovi serie",
+      "actions": "Azioni per la serie {{n}}",
+      "invalidReps": "Inserisci un numero intero di ripetizioni maggiore di zero.",
+      "invalidWeight": "Inserisci un peso pari o superiore a zero."
+    },
     "changeSets_one": "Modifica {{count}} serie",
     "changeSets_many": "Modifica {{count}} serie",
     "changeSets_other": "Modifica {{count}} serie",
@@ -3602,6 +3626,21 @@
       "sets_other": "{{count}} serie",
       "endSet": "Termina serie",
       "startSet": "Inizia serie"
+    },
+    "pairWithWatch": "Abbina a una registrazione dell’orologio",
+    "pairedWithWatch": "Abbinato a una registrazione di questo allenamento da un’altra fonte",
+    "unpair": "Separa",
+    "pairFailed": "Impossibile abbinare queste registrazioni",
+    "unpairFailed": "Impossibile separare questo allenamento",
+    "watch": {
+      "connected": "Orologio connesso",
+      "waiting": "In attesa dell’orologio",
+      "notAnswering": "L’orologio non risponde",
+      "undo": "Annulla l’ultima pressione sull’orologio",
+      "lockedTitle": "Tieni collegato l’orologio",
+      "lockedMessage": "Consenti i dispositivi nelle vicinanze perché l’orologio raggiunga Veloq con il telefono bloccato. Senza, l’orologio segue comunque finché Veloq è sullo schermo.",
+      "lockedAllow": "Consenti",
+      "lockedNotNow": "Non ora"
     }
   },
   "support": {
@@ -3849,7 +3888,6 @@
     "headerPaused": "Sincronizzazione in pausa fino alle {{time}}",
     "headerRefreshing": "Aggiornamento in corso",
     "now": "Adesso",
-    "history": "Cronologia",
     "offlineDetail": "La sincronizzazione e i caricamenti riprendono quando torni online",
     "lastRunNoChange": "Nessuna modifica",
     "lastRunStopped": "Interrotta",
@@ -3981,6 +4019,36 @@
       "waitPoolNoTime": "Recupero in pausa perché la sincronizzazione di tutti prosegua",
       "waitJob": "In attesa di {{job}}",
       "waitAthlete": "In attesa di te"
+    },
+    "run": {
+      "title": "Esecuzione",
+      "gone": "Questa esecuzione non è più nella cronologia.",
+      "why": "Perché è terminata",
+      "when": "Quando",
+      "started": "Inizio",
+      "finished": "Fine",
+      "duration": "Durata",
+      "counts": "Cosa ha fatto",
+      "handled": "Presi in carico",
+      "added": "Aggiunti",
+      "changed": "Modificati",
+      "retired": "Ritirati",
+      "failed": "Non riusciti",
+      "left_one": "Ne resta {{count}} per un'esecuzione successiva",
+      "left_many": "Ne restano {{count}} per un'esecuzione successiva",
+      "left_other": "Ne restano {{count}} per un'esecuzione successiva",
+      "leftNone": "Non resta nulla per un'esecuzione successiva",
+      "end": {
+        "finished": "Ha completato tutto ciò che doveva fare",
+        "dayShareSpent": "La quota giornaliera di richieste era esaurita",
+        "serverWait": "Il server ha chiesto di attendere",
+        "offline": "La connessione è stata persa",
+        "stopped": "È stata interrotta",
+        "appClosed": "L'app si è chiusa durante l'esecuzione",
+        "outOfReach": "Alcuni elementi non sono raggiungibili",
+        "error": "Non riuscita: {{reason}}",
+        "unknown": "Non registrato per questa esecuzione"
+      }
     },
     "controls": {
       "title": "Controlli",
@@ -4300,6 +4368,11 @@
     "intro": "Un dispositivo collegato può sfogliare questa libreria. I tuoi dati vanno direttamente dal telefono a quel dispositivo. Può chiedere al telefono di inviare le modifiche per alcuni secondi, anche quando Veloq non è aperta. Lo schermo resta acceso finché è connesso.",
     "directTitle": "Connetti direttamente su questa rete",
     "directDescription": "Un dispositivo collegato sulla stessa rete raggiunge questo telefono senza il server di supporto di Veloq, finché Veloq è aperto.",
+    "onlyDirect": "Impostato per connettersi solo sulla stessa rete. Il server di supporto di Veloq non viene usato per questo.",
+    "onlyDirectClear": "Usa di nuovo il server di supporto",
+    "helperServerTitle": "Usa il server di supporto di Veloq",
+    "helperServerDescription": "Permette a un dispositivo collegato di trovare questo telefono fuori casa e di riattivarlo.",
+    "helperServerOffDescription": "Veloq deve essere aperto sulla stessa rete di un dispositivo collegato. Le riattivazioni si fermano. I collegamenti restano.",
     "directAddressHint": "Digita questo una volta nelle impostazioni di collegamento del dispositivo.",
     "directAddressCopy": "Copia indirizzo",
     "relayLabel": "Indirizzo del relay",

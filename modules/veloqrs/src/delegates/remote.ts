@@ -46,7 +46,7 @@ export function linkedDevicesScreen(
   writesLimit: number,
   connectionsLimit: number
 ): FfiLinkedDevicesScreen {
-  if (!host.ready) return { browsers: [], refusedToday: 0 };
+  if (!host.ready) return { browsers: [], refusedToday: 0, helperServer: true };
   return host.timed('linkedDevicesScreen', () =>
     host.engine.remote().linkedDevicesScreen(writesLimit, connectionsLimit)
   );
@@ -128,6 +128,27 @@ export function setLinkEndpoints(
 ): FfiLinkEndpoints {
   if (!host.ready) throw new Error('Engine not initialised');
   return host.timed('setLinkEndpoints', () => host.engine.remote().setLinkEndpoints(relay, stun));
+}
+
+/**
+ * Keep whether the link `id` is reached only at the phone's address. Off, the
+ * phone waits for it in its relay room again. False when no such link exists.
+ */
+export function setLinkOnlyDirect(host: DelegateHost, id: string, onlyDirect: boolean): boolean {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('setLinkOnlyDirect', () =>
+    host.engine.remote().setLinkOnlyDirect(id, onlyDirect)
+  );
+}
+
+/**
+ * Switch the phone's use of relay rooms on or off. Off, a linked browser
+ * reaches the phone only on the same network and wakes stop; no wake record
+ * is removed.
+ */
+export function setLinkHelperServer(host: DelegateHost, on: boolean): void {
+  if (!host.ready) throw new Error('Engine not initialised');
+  host.timed('setLinkHelperServer', () => host.engine.remote().setLinkHelperServer(on));
 }
 
 /** Whether the saved relay takes a WebSocket within a short limit. */

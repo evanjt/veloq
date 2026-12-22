@@ -2,6 +2,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { FfiLiftPairing } from 'veloqrs';
 
 import { Badge } from '@/shared/ui/Badge';
 import { PageScrollView } from '@/shared/ui/PageScrollView';
@@ -10,6 +11,7 @@ import { Txt } from '@/shared/ui/Txt';
 import { ExerciseTable } from '@/features/strength';
 import { spacing } from '@/theme';
 import { PoolLengthsTable } from './PoolLengthsTable';
+import { LiftPairingControl } from './LiftPairingControl';
 
 const BOTTOM_BAR_HEIGHT = 80;
 
@@ -21,8 +23,15 @@ type ExerciseTableProps = React.ComponentProps<typeof ExerciseTable>;
  */
 export function ActivityExercisesPage({
   strengthRecord,
+  liftPairing,
+  onPairingChanged,
   ...props
-}: ExerciseTableProps & { strengthRecord?: string | null | undefined }) {
+}: ExerciseTableProps & {
+  strengthRecord?: string | null | undefined;
+  /** The lift's pairing with a recording from elsewhere, for a lift this phone recorded. */
+  liftPairing?: FfiLiftPairing | null | undefined;
+  onPairingChanged?: ((key: string) => void) | undefined;
+}) {
   const { t } = useTranslation();
   return (
     <PageScrollView style={styles.page} contentContainerStyle={styles.content}>
@@ -35,6 +44,13 @@ export function ActivityExercisesPage({
         </Stack>
       ) : null}
       <ExerciseTable {...props} />
+      {liftPairing && onPairingChanged && props.activityId ? (
+        <LiftPairingControl
+          activityId={props.activityId}
+          pairing={liftPairing}
+          onChanged={onPairingChanged}
+        />
+      ) : null}
     </PageScrollView>
   );
 }

@@ -28,6 +28,9 @@ pub struct FfiExerciseSet {
     pub start_time: Option<f64>,
     /// The label the watch wrote, when the athlete changed this set's exercise.
     pub recorded_display_name: Option<String>,
+    /// Which side of a one-sided exercise, `left` or `right`. Kept only by a
+    /// lift recorded on the phone: the file has no field for it.
+    pub side: Option<String>,
 }
 
 /// Consecutive active sets of one exercise within a session.
@@ -366,6 +369,18 @@ pub struct FfiLiveStrengthOutcome {
     pub carried_to: Vec<u32>,
 }
 
+/// What a message from the watch did to the live session.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchAnswer {
+    /// The JSON message to send back to the watch, an acknowledgement, or none.
+    pub reply: Option<String>,
+    /// The live session after the message, none when no session is live.
+    pub outcome: Option<FfiLiveStrengthOutcome>,
+    /// Whether the message changed the session.
+    pub changed: bool,
+}
+
 /// What a change to the live session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -411,6 +426,62 @@ pub enum FfiLiveEditKind {
     AdjustRest,
     /// Put back what the last removal took out. Refused once another edit is made.
     Undo,
+}
+
+/// One correction to a lift recorded on the phone. A set is named by its
+/// `set_order`, as the library rows carry it.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum FfiRecordedSetEdit {
+    /// The reps, weight and side of one set. `weight_kg` is in kilograms and
+    /// `side` is `left`, `right` or empty.
+    Values {
+        set_order: u32,
+        reps: Option<u32>,
+        weight_kg: Option<f64>,
+        side: Option<String>,
+    },
+    /// The exercise of the given sets.
+    Exercise {
+        set_orders: Vec<u32>,
+        category: u16,
+        name: Option<u16>,
+    },
+    Remove {
+        set_order: u32,
+    },
+    /// A copy of the set `after`, placed below it.
+    Add {
+        after: u32,
+    },
+}
+
+impl From<FfiRecordedSetEdit> for crate::persistence::strength_sessions::RecordedSetEdit {
+    fn from(edit: FfiRecordedSetEdit) -> Self {
+        match edit {
+            FfiRecordedSetEdit::Values {
+                set_order,
+                reps,
+                weight_kg,
+                side,
+            } => Self::Values {
+                set_order,
+                reps,
+                weight_kg,
+                side,
+            },
+            FfiRecordedSetEdit::Exercise {
+                set_orders,
+                category,
+                name,
+            } => Self::Exercise {
+                set_orders,
+                category,
+                name,
+            },
+            FfiRecordedSetEdit::Remove { set_order } => Self::Remove { set_order },
+            FfiRecordedSetEdit::Add { after } => Self::Add { after },
+        }
+    }
 }
 
 /// One change to the live session: its kind and the fields that kind reads.

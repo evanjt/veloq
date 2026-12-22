@@ -34,6 +34,7 @@ import type {
   FfiJobControl,
   FfiJobCommandOutcome,
   FfiJobDetail,
+  FfiJobRunDetail,
   FfiFailedActivity,
   FfiFailureCursor,
   FfiJobFailureReason,
@@ -443,6 +444,16 @@ export function jobCommand(
 export function getJobDetailData(host: DelegateHost, job: string): FfiJobDetail | undefined {
   if (!host.ready) return undefined;
   return host.timed('getJobDetailData', () => host.engine.settings().jobDetailData(job));
+}
+
+/**
+ * One past run of a job, by the id its page lists it under: start, finish,
+ * counts, why it ended, what it left and the errors it left standing.
+ * Undefined when the history no longer holds it.
+ */
+export function getJobRunData(host: DelegateHost, id: number): FfiJobRunDetail | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getJobRunData', () => host.engine.settings().jobRunData(id));
 }
 
 /**

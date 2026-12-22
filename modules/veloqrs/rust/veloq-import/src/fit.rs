@@ -601,8 +601,21 @@ fn device_of(record: &fitparser::FitDataRecord) -> Option<String> {
     text("product_name").or_else(|| text("manufacturer"))
 }
 
-/// The speed, in metres per second, below which a recording is stopped.
-pub const MOVING_SPEED_FLOOR: f64 = 1.0;
+/// The speed, in metres per second, below which a recording of `sport` (the
+/// profile's Sport number) is stopped. It is the recorder's auto-pause default
+/// for the sport's family: 2 km/h cycling, 1 km/h running, and 0.5 km/h for
+/// every other sport, which keeps a hike and an open water swim moving.
+pub fn moving_speed_floor(sport: Option<u8>) -> f64 {
+    const CYCLING_KMH: f64 = 2.0;
+    const RUNNING_KMH: f64 = 1.0;
+    const OTHER_KMH: f64 = 0.5;
+    let kmh = match sport {
+        Some(2) => CYCLING_KMH,
+        Some(1) => RUNNING_KMH,
+        _ => OTHER_KMH,
+    };
+    kmh / 3.6
+}
 
 /// The climb of a recording's altitudes by the engine's one gain rule: a
 /// 3-point mean with a hysteresis anchor, never the sum of every step. `None`
@@ -619,31 +632,54 @@ pub fn ascent(samples: &[FitSample]) -> Option<f64> {
     Some(tracematch::geo_utils::elevation_stats(&points).map_or(0.0, |(gain, _, _)| gain))
 }
 
-/// The seconds a recording spent moving: the sum of the gaps between
-/// consecutive samples whose speed is at least [`MOVING_SPEED_FLOOR`]. The
-/// speed of a gap is the distance covered over it where both samples carry a
-/// distance, else the later sample's own speed. `None` when no gap can be
-/// measured, so a recording with nothing to measure from is never given its
-/// elapsed span as moving time.
-pub fn moving_seconds(samples: &[FitSample]) -> Option<f64> {
-    let mut measured = false;
+/// The seconds a recording spent moving, at the sport's [`moving_speed_floor`].
+///
+/// Where samples carry a distance, the speed of a span is the distance
+/// between two neighbouring distance readings over the seconds between them,
+/// whatever other samples lie inside it, so a heart rate every second beside a
+/// distance every ten still measures. Outside the first and last distance
+/// reading a gap is measured by the later sample's own speed. `None` when the
+/// measured spans cover under half of the recording's elapsed time, so a
+/// recording with too little to measure from is never given moving time.
+pub fn moving_seconds(samples: &[FitSample], sport: Option<u8>) -> Option<f64> {
+    let floor = moving_speed_floor(sport);
+    let first = samples.iter().position(|s| s.distance.is_some());
+    let last = samples.iter().rposition(|s| s.distance.is_some());
+    let mut measured = 0.0;
     let mut moving = 0.0;
-    for pair in samples.windows(2) {
-        let seconds = (pair[1].timestamp - pair[0].timestamp) as f64;
-        if seconds <= 0.0 {
-            continue;
-        }
-        let speed = match (pair[0].distance, pair[1].distance) {
-            (Some(from), Some(to)) => Some((to - from) / seconds),
-            _ => pair[1].speed,
-        };
-        let Some(speed) = speed else { continue };
-        measured = true;
-        if speed >= MOVING_SPEED_FLOOR {
+    let mut count = |seconds: f64, speed: f64| {
+        measured += seconds;
+        if speed >= floor {
             moving += seconds;
         }
+    };
+    let mut anchor: Option<(i64, f64)> = None;
+    for (i, pair) in samples.windows(2).enumerate() {
+        let seconds = (pair[1].timestamp - pair[0].timestamp) as f64;
+        let inside = first.zip(last).is_some_and(|(f, l)| i >= f && i < l);
+        if inside {
+            continue;
+        }
+        if seconds > 0.0
+            && let Some(speed) = pair[1].speed
+        {
+            count(seconds, speed);
+        }
     }
-    measured.then_some(moving)
+    for sample in samples {
+        let Some(distance) = sample.distance else {
+            continue;
+        };
+        if let Some((from, start)) = anchor {
+            let seconds = (sample.timestamp - from) as f64;
+            if seconds > 0.0 {
+                count(seconds, (distance - start) / seconds);
+            }
+        }
+        anchor = Some((sample.timestamp, distance));
+    }
+    let elapsed = samples.last()?.timestamp - samples.first()?.timestamp;
+    (measured > 0.0 && measured * 2.0 >= elapsed as f64).then_some(moving)
 }
 
 /// The arithmetic mean of the values, `None` when there are none.
@@ -888,4 +924,87 @@ pub fn semicircles_to_degrees(value: &fitparser::Value) -> Option<f64> {
 }
 
 #[cfg(test)]
-mod tests {}
+mod tests {
+    use super::*;
+
+    const HIKING: Option<u8> = Some(17);
+    const SWIMMING: Option<u8> = Some(5);
+    const CYCLING: Option<u8> = Some(2);
+
+    fn steady(seconds: i64, metres_per_second: f64, sport_gap: i64) -> Vec<FitSample> {
+        (0..=seconds / sport_gap)
+            .map(|i| FitSample {
+                timestamp: 1_700_000_000 + i * sport_gap,
+                distance: Some((i * sport_gap) as f64 * metres_per_second),
+                ..FitSample::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_steep_hike_at_walking_pace_is_moving_the_whole_time() {
+        let moving = moving_seconds(&steady(3600, 0.8, 1), HIKING).expect("measured");
+        assert!((moving - 3600.0).abs() <= 1.0, "{moving}");
+    }
+
+    #[test]
+    fn a_slow_open_water_swim_is_moving_the_whole_time() {
+        let moving = moving_seconds(&steady(1800, 0.83, 1), SWIMMING).expect("measured");
+        assert!((moving - 1800.0).abs() <= 1.0, "{moving}");
+    }
+
+    #[test]
+    fn position_drift_is_not_moving_time_for_a_ride() {
+        // 0.3 m/s is a stand-still drift at cycling pace.
+        let moving = moving_seconds(&steady(600, 0.3, 1), CYCLING).expect("measured");
+        assert_eq!(moving, 0.0);
+    }
+
+    #[test]
+    fn a_sport_outside_the_three_families_takes_the_lowest_floor() {
+        let moving = moving_seconds(&steady(600, 0.3, 1), None).expect("measured");
+        assert!((moving - 600.0).abs() <= 1.0, "{moving}");
+    }
+
+    #[test]
+    fn distance_readings_ten_seconds_apart_measure_the_seconds_between_them() {
+        // A heart-rate-only sample every second, a distance every tenth.
+        let samples: Vec<FitSample> = (0..=600)
+            .map(|i| FitSample {
+                timestamp: 1_700_000_000 + i,
+                heart_rate: Some(120.0),
+                distance: (i % 10 == 0).then_some(i as f64 * 1.2),
+                ..FitSample::default()
+            })
+            .collect();
+        let moving = moving_seconds(&samples, Some(11)).expect("measured");
+        assert!((moving - 600.0).abs() <= 1.0, "{moving}");
+    }
+
+    #[test]
+    fn a_stop_between_distance_readings_is_not_moving_time() {
+        let mut samples = steady(600, 1.2, 10);
+        let held = samples[30].distance;
+        for sample in &mut samples[30..=40] {
+            sample.distance = held;
+        }
+        let moving = moving_seconds(&samples, Some(11)).expect("measured");
+        assert!((moving - 500.0).abs() <= 1.0, "{moving}");
+    }
+
+    #[test]
+    fn samples_covering_a_sliver_of_the_elapsed_time_leave_it_unknown() {
+        let mut samples = steady(10, 1.2, 1);
+        samples.push(FitSample {
+            timestamp: 1_700_000_000 + 3600,
+            heart_rate: Some(100.0),
+            ..FitSample::default()
+        });
+        assert_eq!(moving_seconds(&samples, Some(11)), None);
+    }
+
+    #[test]
+    fn nothing_to_measure_from_is_unknown() {
+        assert_eq!(moving_seconds(&[], HIKING), None);
+    }
+}

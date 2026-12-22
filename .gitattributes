@@ -44,6 +44,7 @@ modules/veloqrs/src/generated/veloqrs.ts merge=regenerated
 modules/veloqrs/src/generated/veloqrs-ffi.ts merge=regenerated
 modules/veloqrs/cpp/generated/veloqrs.cpp merge=regenerated
 modules/veloqrs/cpp/generated/veloqrs.hpp merge=regenerated
+modules/veloqrs/rust/veloqrs/tests/fixtures/schema/fresh.txt merge=regenerated
 
 # Locale files take every key either side added (scripts/merge-locale-json.mjs).
 src/i18n/locales/*.json merge=locale-json

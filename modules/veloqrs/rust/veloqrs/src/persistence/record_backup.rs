@@ -791,6 +791,7 @@ pub(crate) const RECORD_INTERNAL_SETTINGS: &[&str] = &[
 pub(crate) const EXPORT_HOME: &[&str] = &[
     super::settings_keys::EXPORT_HOME_LAT,
     super::settings_keys::EXPORT_HOME_LNG,
+    super::settings_keys::EXPORT_ZONE_SEED,
 ];
 
 /// What an automatic record leaves out. The home is not here because no record
@@ -1797,10 +1798,10 @@ mod tests {
     /// athlete types the recovery key as they wrote it down, in lower case
     /// with spaces and hyphens.
     /// Expected behaviour: the typed key opens the record to the same payload
-    /// the secret does, and another key is refused as a wrong secret.
+    /// the key as issued does, and another key is refused as a wrong secret.
     #[test]
     fn a_sealed_record_opens_with_its_recovery_key_as_typed() {
-        use crate::persistence::seal::{OsRandom, rewrap_recovery_key};
+        use crate::persistence::seal::{OsRandom, make_backup_key_with};
         let _guard = crate::test_globals::serial_global_state();
         let library = crate::test_globals::init_global_engine("record-source.db");
         let source = library.path().join("record-source.db");
@@ -1808,7 +1809,8 @@ mod tests {
         let documents = tempfile::tempdir().unwrap();
         let never = std::sync::atomic::AtomicBool::new(false);
         let recovery = "ABCDEFGHJKMNPQRSTVWXYZ2345";
-        let sealing = rewrap_recovery_key(&sealing_for_tests(), recovery, &mut OsRandom).unwrap();
+        let kdf = crate::persistence::seal::KdfParams::standard(&mut OsRandom).unwrap();
+        let sealing = make_backup_key_with(kdf, recovery, None, &mut OsRandom).unwrap();
         let requested = documents.path().join("recovery.zip");
         super::write_record_from_database(
             install,
@@ -1823,11 +1825,11 @@ mod tests {
 
         let typed = "abcd efgh-jkmn pqrs tvwx yz23 45";
         let by_recovery = super::read_record_file(&written, Some(typed.as_bytes())).unwrap();
-        let by_secret = super::read_record_file(&written, Some(b"correct horse")).unwrap();
+        let canonical = super::read_record_file(&written, Some(recovery.as_bytes())).unwrap();
         assert!(by_recovery.sealed);
         assert_eq!(
             serde_json::to_value(&by_recovery.payload.entries).unwrap(),
-            serde_json::to_value(&by_secret.payload.entries).unwrap()
+            serde_json::to_value(&canonical.payload.entries).unwrap()
         );
 
         let other = super::read_record_file(&written, Some(b"abcd efgh jkmn pqrs tvwx yz23 44"))
