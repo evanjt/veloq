@@ -7,7 +7,8 @@
 //! cannot disagree about which set is next or when the rest ends. Times are
 //! epoch seconds, the clock the session itself records in.
 
-use crate::persistence::strength_sessions::{SessionSet, StrengthSession};
+use crate::persistence::strength_sessions::{SessionSet, StrengthSession, projected_sets};
+use crate::strength::aggregate::aggregate_strength_sets;
 use crate::strength::catalogue::{self, Equipment};
 use crate::strength::loading::{self, BarKind, EquipmentSetup, FixedKind, Loading};
 use crate::strength::muscles::exercise_muscle_groups;
@@ -221,6 +222,13 @@ pub struct FocusState {
     pub rest_ends_at: Option<i64>,
     /// When the workout was stopped. None while it runs.
     pub ended_at: Option<i64>,
+    /// Whether a next set still to do lies elsewhere than the one in hand.
+    pub can_next_set: bool,
+    /// Whether another exercise has a set still to do.
+    pub can_next_exercise: bool,
+    /// The effort of the sets done so far on each muscle, by the rule a saved session's
+    /// summary uses. Empty before the first set is done.
+    pub session_volumes: Vec<crate::FfiMuscleVolume>,
 }
 
 fn neighbour(session: &StrengthSession, index: i64) -> Option<FocusNeighbour> {
@@ -318,6 +326,15 @@ impl StrengthSession {
             .zip(rest_secs)
             .filter(|_| resting)
             .map(|(start, secs)| start + i64::from(secs));
+        let can_next_set = position.is_some_and(|here| {
+            self.position_after(here.0, here.1)
+                .is_some_and(|next| next != here)
+        });
+        let can_next_exercise = position.is_some_and(|(e, _)| {
+            (0..self.exercises.len())
+                .filter(|&other| other != e as usize)
+                .any(|other| self.first_undone(other, 0).is_some())
+        });
         FocusState {
             phase,
             started_at: self.started_at,
@@ -328,7 +345,18 @@ impl StrengthSession {
             rest_secs,
             rest_ends_at,
             ended_at: self.ended_at,
+            can_next_set,
+            can_next_exercise,
+            session_volumes: self.session_volumes(),
         }
+    }
+
+    fn session_volumes(&self) -> Vec<crate::FfiMuscleVolume> {
+        let rows: Vec<(String, crate::fit::FitExerciseSet)> = projected_sets(self)
+            .into_iter()
+            .map(|set| (self.id.clone(), set))
+            .collect();
+        aggregate_strength_sets(&rows).muscle_volumes
     }
 }
 
@@ -336,6 +364,7 @@ impl StrengthSession {
 mod tests {
     use super::*;
     use crate::persistence::strength_sessions::{SessionExercise, SessionKind};
+    use crate::strength::live_edit::LiveEdit;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -406,6 +435,87 @@ mod tests {
         assert_eq!(display_weight(lb.weight_down_kg, WeightUnit::Pound), 39.1);
     }
 
+    fn position(s: &StrengthSession) -> (u32, u32) {
+        (s.current_exercise.unwrap(), s.current_set.unwrap())
+    }
+
+    /// Scenario: three exercises of three sets, focus on the first set.
+    /// Expected behaviour: next set and next exercise move the focus and mark nothing done,
+    /// a tick carries on from where the focus is, and skipped sets come round last.
+    #[test]
+    fn moving_the_focus_skips_sets_and_a_tick_carries_on_from_there() {
+        let mut s = session(vec![exercise(0, 3), exercise(7, 3), exercise(23, 3)]);
+        s.apply(&LiveEdit::NextSet, NOW).unwrap();
+        assert_eq!(position(&s), (0, 1));
+        s.apply(&LiveEdit::NextExercise, NOW).unwrap();
+        assert_eq!(position(&s), (1, 0));
+        assert!(
+            s.exercises
+                .iter()
+                .flat_map(|e| &e.sets)
+                .all(|set| !set.done)
+        );
+
+        s.complete_set(1, 0, None, NOW + 10).unwrap();
+        assert_eq!(position(&s), (1, 1));
+        for (e, set) in [(1, 1), (1, 2), (2, 0), (2, 1), (2, 2)] {
+            s.complete_set(e, set, None, NOW + 20).unwrap();
+        }
+        assert_eq!(position(&s), (0, 0));
+        assert!(!s.exercises[0].sets[0].done);
+
+        s.apply(
+            &LiveEdit::Focus {
+                exercise: 2,
+                set: 2,
+            },
+            NOW + 30,
+        )
+        .unwrap();
+        assert_eq!(position(&s), (2, 2));
+        assert!(
+            s.apply(
+                &LiveEdit::Focus {
+                    exercise: 3,
+                    set: 0
+                },
+                NOW
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn next_exercise_wraps_and_a_running_rest_ends_without_a_set_starting() {
+        let mut s = session(vec![exercise(0, 2), exercise(7, 2)]);
+        s.complete_set(0, 0, None, NOW).unwrap();
+        assert!(s.rest_started_at.is_some());
+        s.apply(&LiveEdit::NextExercise, NOW + 5).unwrap();
+        assert_eq!(position(&s), (1, 0));
+        assert!(s.rest_started_at.is_none());
+        assert_eq!(s.rests.len(), 1);
+        s.apply(&LiveEdit::NextExercise, NOW + 6).unwrap();
+        assert_eq!(position(&s), (0, 1));
+    }
+
+    #[test]
+    fn the_focus_read_says_whether_there_is_anywhere_to_move_on_to() {
+        let read =
+            |s: &StrengthSession| s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
+        let mut s = session(vec![exercise(0, 1)]);
+        let alone = read(&s);
+        assert!(!alone.can_next_set && !alone.can_next_exercise);
+
+        let mut s2 = session(vec![exercise(0, 2), exercise(7, 1)]);
+        let both = read(&s2);
+        assert!(both.can_next_set && both.can_next_exercise);
+        s2.complete_set(1, 0, None, NOW).unwrap();
+        s2.complete_set(0, 0, None, NOW).unwrap();
+        let last = read(&s2);
+        assert!(!last.can_next_set && !last.can_next_exercise);
+        s.complete_set(0, 0, None, NOW).unwrap();
+    }
+
     #[test]
     fn a_set_to_do_names_its_place_and_the_exercises_either_side() {
         let mut s = session(vec![exercise(0, 3), exercise(7, 2), exercise(23, 2)]);
@@ -463,6 +573,65 @@ mod tests {
             s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default())
                 .rest_ends_at,
             Some(NOW + 150)
+        );
+    }
+
+    fn chest_and_quads(focus: &FocusState) -> (Option<f64>, Option<f64>) {
+        let volume = |slug: &str| {
+            focus
+                .session_volumes
+                .iter()
+                .find(|m| m.slug == slug)
+                .map(|m| m.volume_kg)
+        };
+        (volume("chest"), volume("quadriceps"))
+    }
+
+    #[test]
+    fn the_session_volumes_grow_with_each_done_set_by_the_saved_summary_rule() {
+        let unit = WeightUnit::Kilogram;
+        let setup = EquipmentSetup::default();
+        let mut s = session(vec![exercise(0, 1), exercise(28, 1)]);
+        assert!(s.focus_state(unit, &setup).session_volumes.is_empty());
+
+        s.complete_set(0, 0, None, NOW).unwrap();
+        let bench = s.focus_state(unit, &setup);
+        let expected = crate::strength::aggregate::aggregate_strength_sets(&[(
+            "live-1".to_string(),
+            crate::fit::FitExerciseSet {
+                set_order: 0,
+                exercise_category: 0,
+                exercise_name: Some(1),
+                set_type: crate::fit::STORED_ACTIVE,
+                repetitions: Some(8),
+                weight_kg: Some(40.0),
+                duration_secs: None,
+                start_time: None,
+                corrected_from: None,
+            },
+        )])
+        .muscle_volumes;
+        assert_eq!(bench.session_volumes, expected);
+        assert_eq!(chest_and_quads(&bench), (Some(320.0), None));
+
+        s.complete_set(1, 0, None, NOW + 60).unwrap();
+        let both = s.focus_state(unit, &setup);
+        assert_eq!(chest_and_quads(&both), (Some(320.0), Some(320.0)));
+
+        s.reopen_set(0, 0).unwrap();
+        let reopened = s.focus_state(unit, &setup);
+        assert_eq!(chest_and_quads(&reopened), (None, Some(320.0)));
+    }
+
+    #[test]
+    fn a_warm_up_set_adds_nothing_to_the_session_volumes() {
+        let mut s = session(vec![exercise(0, 1)]);
+        s.exercises[0].sets[0].warm_up = true;
+        s.complete_set(0, 0, None, NOW).unwrap();
+        assert!(
+            s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default())
+                .session_volumes
+                .is_empty()
         );
     }
 }

@@ -847,3 +847,87 @@ fn an_upgraded_release_library_holding_both_rows_of_a_garmin_ride_opens_with_one
         .unwrap();
     assert_eq!(named.as_deref(), Some(copy));
 }
+
+fn stored_clusters(path: &Path) -> i64 {
+    Connection::open(path)
+        .expect("open")
+        .query_row("SELECT COUNT(*) FROM evidence_clusters", [], |row| {
+            row.get(0)
+        })
+        .expect("the cluster table")
+}
+
+fn ride_bounds(path: &Path) -> tracematch::Bounds {
+    Connection::open(path)
+        .expect("open")
+        .query_row(
+            "SELECT min_lat, max_lat, min_lng, max_lng FROM activities WHERE id = ?1",
+            [RIDE_IDS[0]],
+            |row| {
+                Ok(tracematch::Bounds {
+                    min_lat: row.get(0)?,
+                    max_lat: row.get(1)?,
+                    min_lng: row.get(2)?,
+                    max_lng: row.get(3)?,
+                })
+            },
+        )
+        .expect("the ride's bounds")
+}
+
+/// Scenario: a release library, written before the evidence clusters were
+/// stored beside the cache, is opened by this build and detected once.
+///
+/// Expected behaviour: every row is kept, the cluster table opens empty and a
+/// light run is refused, and the first detection run fills it so a ride on
+/// the library's ground joins its cluster.
+#[test]
+fn an_upgraded_release_library_stores_its_clusters_after_one_detection_run() {
+    let _serial_state = super::serial_state();
+    for (release, sql) in libraries() {
+        let name = release.name;
+        let (_dir, path) = replay(sql);
+        let before = snapshot(&Connection::open(&path).expect("open before"));
+        let bounds = ride_bounds(&path);
+
+        let mut engine = open_and_load(&path);
+        let lost = rows_lost(before, &Connection::open(&path).expect("open after"));
+        assert!(
+            lost.is_empty(),
+            "{name}: the upgrade lost\n{}",
+            lost.join("\n")
+        );
+        assert_eq!(
+            stored_clusters(&path),
+            0,
+            "{name}: clusters before any fold"
+        );
+        assert_eq!(
+            engine.cluster_projection_for("Ride", &bounds),
+            veloqrs::ClusterProjectionRead::Refused,
+            "{name}: a library no fold has stored clusters for routed a light run"
+        );
+
+        let handle = engine.detect_sections_background();
+        let (main, cache) = handle.recv_with_cache();
+        let (sections, processed) = main.unwrap_or_default();
+        engine
+            .apply_sections_with_cache(sections, cache)
+            .expect("apply");
+        engine
+            .save_processed_activity_ids(&processed)
+            .expect("save processed");
+
+        assert!(
+            stored_clusters(&path) > 0,
+            "{name}: the run stored no clusters"
+        );
+        assert!(
+            matches!(
+                engine.cluster_projection_for("Ride", &bounds),
+                veloqrs::ClusterProjectionRead::Joins(_)
+            ),
+            "{name}: a ride on the library's ground joined no stored cluster"
+        );
+    }
+}

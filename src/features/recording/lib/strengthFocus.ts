@@ -30,6 +30,36 @@ export function focusNames(
   };
 }
 
+/** One exercise in the list under the focus view. */
+export interface FocusListRow {
+  /** The exercise's place in the session. */
+  exercise: number;
+  name: string;
+  /** Sets done, warm-ups counted, as the engine counts them for a neighbour. */
+  setsDone: number;
+  setCount: number;
+  /** The set a tap moves the focus to: the first still to do, or the first when all are done. */
+  set: number;
+  current: boolean;
+}
+
+/** Every exercise of the session in session order, with the set a tap on it moves the focus to. */
+export function focusList(
+  session: Pick<FfiLiveStrengthSession, 'currentExercise' | 'exercises'>
+): FocusListRow[] {
+  return session.exercises.map((exercise, index) => {
+    const undone = exercise.sets.findIndex((s) => !s.done);
+    return {
+      exercise: index,
+      name: exercise.displayName,
+      setsDone: exercise.sets.filter((s) => s.done).length,
+      setCount: exercise.sets.length,
+      set: undone < 0 ? 0 : undone,
+      current: session.currentExercise === index,
+    };
+  });
+}
+
 /** The weight as the athlete reads it, with its unit. */
 function focusWeightText(set: FfiFocusSet, translate: FocusTranslate): string | null {
   if (set.displayWeight == null) return null;

@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "Das passt nicht zu deinem Schlüssel. Sieh nach, wo du ihn gesichert hast, und versuch es noch einmal.",
     "recoveryKeyConfirm": "Bestätigen",
     "recoveryKeyShowAgain": "Schlüssel noch einmal zeigen",
+    "recoveryKeySkip": "Überspringen",
+    "recoveryKeySkipNote": "Ohne diesen Schlüssel lässt sich das Backup auf einem neuen Telefon nicht öffnen.",
     "recoveryKeyFileBody": "Veloq-Wiederherstellungsschlüssel\n\n{{key}}\n\nDieser Schlüssel öffnet dein Veloq-Backup auf einem neuen Handy.",
     "recoveryKeyConsequence": "Backups und Exporte warten, bis du diesen Schlüssel sicherst.",
     "autoBackupScopeRides": "Sichert deine Fahrten, Abschnittsnamen, Änderungen und Einstellungen, jeden Tag nach der Synchronisierung.",
@@ -3354,6 +3356,8 @@
       "next": "Weiter",
       "rest": "Pause",
       "upNext": "Als Nächstes",
+      "moveNextSet": "Nächster Satz",
+      "moveNextExercise": "Nächste Übung",
       "progress": "{{done}} von {{total}} erledigt",
       "setOf": "Satz {{n}} von {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "Manuell erfassen",
       "forgottenTitle": "Training mit Stand {{time}} beenden?",
       "import": "Importieren",
-      "confirmSet": "Bestätigen"
+      "confirmSet": "Bestätigen",
+      "confirmSetCountdown": "Bestätigen ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Bestätigen, erfolgt von selbst in {{count}} Sekunde",
+      "confirmSetCountdownAccessible_other": "Bestätigen, erfolgt von selbst in {{count}} Sekunden"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Satz {{n}} von {{total}}",
@@ -3812,8 +3819,13 @@
         "other": "Etwas anderes ist schiefgelaufen"
       }
     },
-    "otherJobs": "Weitere Aufgaben",
-    "jobs": "Aufgaben",
+    "group": {
+      "syncAndDownloads": "Synchronisierung und Downloads",
+      "sectionsAndRoutes": "Abschnitte und Routen",
+      "libraryUpkeep": "Bibliothekspflege",
+      "maps": "Karten",
+      "backupsAndExports": "Sicherungen und Exporte"
+    },
     "jobTitle": {
       "detection": "Abschnitte werden gesucht",
       "elevationBackfill": "Höhendaten werden geladen",

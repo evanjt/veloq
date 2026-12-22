@@ -22253,6 +22253,109 @@ const FfiConverterTypeFfiFocusPhase = (() => {
 })();
 
 /**
+ * Aggregated muscle group volume over a time period.
+ */
+export type FfiMuscleVolume = {
+  /**
+   * Slug matching react-native-body-highlighter
+   */
+  slug: string;
+  /**
+   * Number of sets where this muscle is primary target
+   * Unit: count.
+   */
+  primarySets: number;
+  /**
+   * Number of sets where this muscle is secondary target
+   * Unit: count.
+   */
+  secondarySets: number;
+  /**
+   * Weighted set count: primary=1.0, secondary=0.5
+   * Unit: count.
+   */
+  weightedSets: number;
+  /**
+   * Reps targeting this muscle, with secondary work counted at half
+   * Unit: count.
+   */
+  totalReps: number;
+  /**
+   * Weight × reps in kg, with secondary work counted at half
+   * Unit: kilogram.
+   */
+  volumeKg: number;
+  /**
+   * Human-readable exercise names that targeted this muscle
+   */
+  exerciseNames: Array<string>;
+  /**
+   * Body-diagram shade, 1 (lightest) to `DIAGRAM_SHADES`, against the
+   * most trained muscle in the same summary
+   * Unit: code.
+   */
+  shade: number;
+};
+
+/**
+ * Generated factory for {@link FfiMuscleVolume} record objects.
+ */
+export const FfiMuscleVolume = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiMuscleVolume, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiMuscleVolume>,
+  });
+})();
+
+const FfiConverterTypeFfiMuscleVolume = (() => {
+  type TypeName = FfiMuscleVolume;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        slug: FfiConverterString.readFromCursor(c),
+        primarySets: FfiConverterUInt32.readFromCursor(c),
+        secondarySets: FfiConverterUInt32.readFromCursor(c),
+        weightedSets: FfiConverterFloat64.readFromCursor(c),
+        totalReps: FfiConverterFloat64.readFromCursor(c),
+        volumeKg: FfiConverterFloat64.readFromCursor(c),
+        exerciseNames: FfiConverterSequenceString.readFromCursor(c),
+        shade: FfiConverterUInt8.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.slug, c);
+      FfiConverterUInt32.writeIntoCursor(value.primarySets, c);
+      FfiConverterUInt32.writeIntoCursor(value.secondarySets, c);
+      FfiConverterFloat64.writeIntoCursor(value.weightedSets, c);
+      FfiConverterFloat64.writeIntoCursor(value.totalReps, c);
+      FfiConverterFloat64.writeIntoCursor(value.volumeKg, c);
+      FfiConverterSequenceString.writeIntoCursor(value.exerciseNames, c);
+      FfiConverterUInt8.writeIntoCursor(value.shade, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.slug) +
+        FfiConverterUInt32.allocationSize(value.primarySets) +
+        FfiConverterUInt32.allocationSize(value.secondarySets) +
+        FfiConverterFloat64.allocationSize(value.weightedSets) +
+        FfiConverterFloat64.allocationSize(value.totalReps) +
+        FfiConverterFloat64.allocationSize(value.volumeKg) +
+        FfiConverterSequenceString.allocationSize(value.exerciseNames) +
+        FfiConverterUInt8.allocationSize(value.shade)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What the focus view and the lock screen show of the live session.
  */
 export type FfiFocusState = {
@@ -22284,6 +22387,20 @@ export type FfiFocusState = {
    * Unit: epoch_second.
    */
   endedAt?: number;
+  /**
+   * Whether a set still to do lies elsewhere than the one in hand.
+   */
+  canNextSet: boolean;
+  /**
+   * Whether another exercise has a set still to do.
+   */
+  canNextExercise: boolean;
+  /**
+   * The effort of the sets done so far on each muscle, by the rule a saved session's
+   * summary uses; empty before the first set is done. `shade` is against the session's
+   * most worked muscle.
+   */
+  sessionVolumes: Array<FfiMuscleVolume>;
 };
 
 /**
@@ -22317,6 +22434,10 @@ const FfiConverterTypeFfiFocusState = (() => {
         restSecs: FfiConverterOptionalUInt32.readFromCursor(c),
         restEndsAt: FfiConverterOptionalFloat64.readFromCursor(c),
         endedAt: FfiConverterOptionalFloat64.readFromCursor(c),
+        canNextSet: FfiConverterBool.readFromCursor(c),
+        canNextExercise: FfiConverterBool.readFromCursor(c),
+        sessionVolumes:
+          FfiConverterSequenceTypeFfiMuscleVolume.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -22332,6 +22453,12 @@ const FfiConverterTypeFfiFocusState = (() => {
       FfiConverterOptionalUInt32.writeIntoCursor(value.restSecs, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.restEndsAt, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.endedAt, c);
+      FfiConverterBool.writeIntoCursor(value.canNextSet, c);
+      FfiConverterBool.writeIntoCursor(value.canNextExercise, c);
+      FfiConverterSequenceTypeFfiMuscleVolume.writeIntoCursor(
+        value.sessionVolumes,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -22345,7 +22472,12 @@ const FfiConverterTypeFfiFocusState = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.restStartedAt) +
         FfiConverterOptionalUInt32.allocationSize(value.restSecs) +
         FfiConverterOptionalFloat64.allocationSize(value.restEndsAt) +
-        FfiConverterOptionalFloat64.allocationSize(value.endedAt)
+        FfiConverterOptionalFloat64.allocationSize(value.endedAt) +
+        FfiConverterBool.allocationSize(value.canNextSet) +
+        FfiConverterBool.allocationSize(value.canNextExercise) +
+        FfiConverterSequenceTypeFfiMuscleVolume.allocationSize(
+          value.sessionVolumes,
+        )
       );
     }
   }
@@ -27345,109 +27477,6 @@ const FfiConverterTypeFfiRouteInsight = (() => {
 })();
 
 /**
- * Aggregated muscle group volume over a time period.
- */
-export type FfiMuscleVolume = {
-  /**
-   * Slug matching react-native-body-highlighter
-   */
-  slug: string;
-  /**
-   * Number of sets where this muscle is primary target
-   * Unit: count.
-   */
-  primarySets: number;
-  /**
-   * Number of sets where this muscle is secondary target
-   * Unit: count.
-   */
-  secondarySets: number;
-  /**
-   * Weighted set count: primary=1.0, secondary=0.5
-   * Unit: count.
-   */
-  weightedSets: number;
-  /**
-   * Reps targeting this muscle, with secondary work counted at half
-   * Unit: count.
-   */
-  totalReps: number;
-  /**
-   * Weight × reps in kg, with secondary work counted at half
-   * Unit: kilogram.
-   */
-  volumeKg: number;
-  /**
-   * Human-readable exercise names that targeted this muscle
-   */
-  exerciseNames: Array<string>;
-  /**
-   * Body-diagram shade, 1 (lightest) to `DIAGRAM_SHADES`, against the
-   * most trained muscle in the same summary
-   * Unit: code.
-   */
-  shade: number;
-};
-
-/**
- * Generated factory for {@link FfiMuscleVolume} record objects.
- */
-export const FfiMuscleVolume = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiMuscleVolume, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiMuscleVolume>,
-  });
-})();
-
-const FfiConverterTypeFfiMuscleVolume = (() => {
-  type TypeName = FfiMuscleVolume;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        slug: FfiConverterString.readFromCursor(c),
-        primarySets: FfiConverterUInt32.readFromCursor(c),
-        secondarySets: FfiConverterUInt32.readFromCursor(c),
-        weightedSets: FfiConverterFloat64.readFromCursor(c),
-        totalReps: FfiConverterFloat64.readFromCursor(c),
-        volumeKg: FfiConverterFloat64.readFromCursor(c),
-        exerciseNames: FfiConverterSequenceString.readFromCursor(c),
-        shade: FfiConverterUInt8.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.slug, c);
-      FfiConverterUInt32.writeIntoCursor(value.primarySets, c);
-      FfiConverterUInt32.writeIntoCursor(value.secondarySets, c);
-      FfiConverterFloat64.writeIntoCursor(value.weightedSets, c);
-      FfiConverterFloat64.writeIntoCursor(value.totalReps, c);
-      FfiConverterFloat64.writeIntoCursor(value.volumeKg, c);
-      FfiConverterSequenceString.writeIntoCursor(value.exerciseNames, c);
-      FfiConverterUInt8.writeIntoCursor(value.shade, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterString.allocationSize(value.slug) +
-        FfiConverterUInt32.allocationSize(value.primarySets) +
-        FfiConverterUInt32.allocationSize(value.secondarySets) +
-        FfiConverterFloat64.allocationSize(value.weightedSets) +
-        FfiConverterFloat64.allocationSize(value.totalReps) +
-        FfiConverterFloat64.allocationSize(value.volumeKg) +
-        FfiConverterSequenceString.allocationSize(value.exerciseNames) +
-        FfiConverterUInt8.allocationSize(value.shade)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * One opposing pair of muscle groups, and what their volumes say about it.
  *
  * The verdict is a function of the volumes beside it, so it is computed where
@@ -29324,6 +29353,72 @@ export type BackgroundJob = string;
 const FfiConverterTypeBackgroundJob = FfiConverterString;
 
 /**
+ * The heading a job is listed under.
+ */
+export enum FfiJobGroup {
+  /**
+   * Jobs that pull the athlete's data in.
+   */
+  SyncAndDownloads,
+  /**
+   * Jobs that find and keep sections and routes.
+   */
+  SectionsAndRoutes,
+  /**
+   * Jobs that check and repair what is stored.
+   */
+  LibraryUpkeep,
+  /**
+   * Jobs that draw or fetch maps.
+   */
+  Maps,
+  /**
+   * Jobs that write the library out.
+   */
+  BackupsAndExports,
+}
+
+const FfiConverterTypeFfiJobGroup = (() => {
+  type TypeName = FfiJobGroup;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiJobGroup.SyncAndDownloads;
+        case 2:
+          return FfiJobGroup.SectionsAndRoutes;
+        case 3:
+          return FfiJobGroup.LibraryUpkeep;
+        case 4:
+          return FfiJobGroup.Maps;
+        case 5:
+          return FfiJobGroup.BackupsAndExports;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiJobGroup.SyncAndDownloads:
+          return c.writeI32(1);
+        case FfiJobGroup.SectionsAndRoutes:
+          return c.writeI32(2);
+        case FfiJobGroup.LibraryUpkeep:
+          return c.writeI32(3);
+        case FfiJobGroup.Maps:
+          return c.writeI32(4);
+        case FfiJobGroup.BackupsAndExports:
+          return c.writeI32(5);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Where a job stands now.
  */
 export enum FfiJobState {
@@ -29879,6 +29974,10 @@ const FfiConverterTypeFfiJobRun = (() => {
  */
 export type FfiJobRow = {
   job: BackgroundJob;
+  /**
+   * The heading the job is listed under.
+   */
+  group: FfiJobGroup;
   state: FfiJobState;
   /**
    * What the run in flight has done of `total`, zero when the job counts
@@ -29947,6 +30046,7 @@ const FfiConverterTypeFfiJobRow = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         job: FfiConverterTypeBackgroundJob.readFromCursor(c),
+        group: FfiConverterTypeFfiJobGroup.readFromCursor(c),
         state: FfiConverterTypeFfiJobState.readFromCursor(c),
         done: FfiConverterUInt32.readFromCursor(c),
         total: FfiConverterUInt32.readFromCursor(c),
@@ -29961,6 +30061,7 @@ const FfiConverterTypeFfiJobRow = (() => {
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterTypeBackgroundJob.writeIntoCursor(value.job, c);
+      FfiConverterTypeFfiJobGroup.writeIntoCursor(value.group, c);
       FfiConverterTypeFfiJobState.writeIntoCursor(value.state, c);
       FfiConverterUInt32.writeIntoCursor(value.done, c);
       FfiConverterUInt32.writeIntoCursor(value.total, c);
@@ -29978,6 +30079,7 @@ const FfiConverterTypeFfiJobRow = (() => {
     allocationSize(value: TypeName): number {
       return (
         FfiConverterTypeBackgroundJob.allocationSize(value.job) +
+        FfiConverterTypeFfiJobGroup.allocationSize(value.group) +
         FfiConverterTypeFfiJobState.allocationSize(value.state) +
         FfiConverterUInt32.allocationSize(value.done) +
         FfiConverterUInt32.allocationSize(value.total) +
@@ -43631,6 +43733,18 @@ export enum FfiLiveEditKind {
   SetWarmUp,
   SelectSet,
   /**
+   * Move the focus to any set, done or not.
+   */
+  Focus,
+  /**
+   * Move the focus to the next set still to do.
+   */
+  NextSet,
+  /**
+   * Move the focus to the next exercise with a set still to do.
+   */
+  NextExercise,
+  /**
    * Mark a set done. `value` is the count really done on it, which the set keeps in place of
    * its planned value; empty keeps the planned value.
    */
@@ -43698,16 +43812,22 @@ const FfiConverterTypeFfiLiveEditKind = (() => {
         case 22:
           return FfiLiveEditKind.SelectSet;
         case 23:
-          return FfiLiveEditKind.CompleteSet;
+          return FfiLiveEditKind.Focus;
         case 24:
-          return FfiLiveEditKind.ReopenSet;
+          return FfiLiveEditKind.NextSet;
         case 25:
-          return FfiLiveEditKind.StartRest;
+          return FfiLiveEditKind.NextExercise;
         case 26:
-          return FfiLiveEditKind.EndRest;
+          return FfiLiveEditKind.CompleteSet;
         case 27:
-          return FfiLiveEditKind.AdjustRest;
+          return FfiLiveEditKind.ReopenSet;
         case 28:
+          return FfiLiveEditKind.StartRest;
+        case 29:
+          return FfiLiveEditKind.EndRest;
+        case 30:
+          return FfiLiveEditKind.AdjustRest;
+        case 31:
           return FfiLiveEditKind.Undo;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
@@ -43759,18 +43879,24 @@ const FfiConverterTypeFfiLiveEditKind = (() => {
           return c.writeI32(21);
         case FfiLiveEditKind.SelectSet:
           return c.writeI32(22);
-        case FfiLiveEditKind.CompleteSet:
+        case FfiLiveEditKind.Focus:
           return c.writeI32(23);
-        case FfiLiveEditKind.ReopenSet:
+        case FfiLiveEditKind.NextSet:
           return c.writeI32(24);
-        case FfiLiveEditKind.StartRest:
+        case FfiLiveEditKind.NextExercise:
           return c.writeI32(25);
-        case FfiLiveEditKind.EndRest:
+        case FfiLiveEditKind.CompleteSet:
           return c.writeI32(26);
-        case FfiLiveEditKind.AdjustRest:
+        case FfiLiveEditKind.ReopenSet:
           return c.writeI32(27);
-        case FfiLiveEditKind.Undo:
+        case FfiLiveEditKind.StartRest:
           return c.writeI32(28);
+        case FfiLiveEditKind.EndRest:
+          return c.writeI32(29);
+        case FfiLiveEditKind.AdjustRest:
+          return c.writeI32(30);
+        case FfiLiveEditKind.Undo:
+          return c.writeI32(31);
       }
     }
     allocationSize(value: TypeName): number {
@@ -86517,6 +86643,12 @@ export interface SyncManagerLike {
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<GarminKeyStatus>;
   /**
+   * Download every original the library owes, past the originals' tenth,
+   * for this process only. Refused unless the day cap is lifted on a
+   * personal key sign-in.
+   */
+  downloadEveryOriginalNow() /*throws*/ : void;
+  /**
    * Drop the scanned import `run_id` the athlete dismissed, with its
    * entries. Returns whether one was dropped: a confirmed run, one still
    * scanning and an unknown one stay.
@@ -87006,6 +87138,26 @@ export class SyncManager
       }
       throw __error;
     }
+  }
+
+  /**
+   * Download every original the library owes, past the originals' tenth,
+   * for this process only. Refused unless the day cap is lifted on a
+   * personal key sign-in.
+   */
+  downloadEveryOriginalNow(): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_syncmanager_download_every_original_now(
+          uniffiTypeSyncManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
   }
 
   /**
@@ -91427,6 +91579,11 @@ const FfiConverterOptionalTypeFfiFocusNeighbour = new FfiConverterOptional(
   FfiConverterTypeFfiFocusNeighbour,
 );
 
+// FfiConverter for Array<FfiMuscleVolume>
+const FfiConverterSequenceTypeFfiMuscleVolume = new FfiConverterArray(
+  FfiConverterTypeFfiMuscleVolume,
+);
+
 // FfiConverter for FfiGarminHalt | undefined
 const FfiConverterOptionalTypeFfiGarminHalt = new FfiConverterOptional(
   FfiConverterTypeFfiGarminHalt,
@@ -91560,11 +91717,6 @@ const FfiConverterSequenceTypeFfiRouteInsight = new FfiConverterArray(
 // FfiConverter for Array<FfiEfficiencyTrend>
 const FfiConverterSequenceTypeFfiEfficiencyTrend = new FfiConverterArray(
   FfiConverterTypeFfiEfficiencyTrend,
-);
-
-// FfiConverter for Array<FfiMuscleVolume>
-const FfiConverterSequenceTypeFfiMuscleVolume = new FfiConverterArray(
-  FfiConverterTypeFfiMuscleVolume,
 );
 
 // FfiConverter for Array<FfiStrengthBalancePair>
@@ -95856,6 +96008,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_download_every_original_now() !==
+    42022
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_syncmanager_download_every_original_now",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_syncmanager_drop_import_scan() !==
     60902
   ) {
@@ -96839,6 +96999,7 @@ export default Object.freeze({
     FfiConverterTypeFfiJobDetailRun,
     FfiConverterTypeFfiJobFailureCount,
     FfiConverterTypeFfiJobFailureReason,
+    FfiConverterTypeFfiJobGroup,
     FfiConverterTypeFfiJobLimits,
     FfiConverterTypeFfiJobProgress,
     FfiConverterTypeFfiJobRow,

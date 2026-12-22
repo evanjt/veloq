@@ -258,6 +258,9 @@ pub mod settings_keys {
     pub const REQUEST_BUDGET_ASKED_UNTIL: &str = "__request_budget_asked_until";
     pub const REQUEST_BUDGET_DAY: &str = "__request_budget_day";
     pub const REQUEST_BUDGET_BACKFILL_TODAY: &str = "__request_budget_backfill_today";
+    /// Original files admitted on the budget day, which the backfill's count
+    /// also holds.
+    pub const REQUEST_BUDGET_ORIGINALS_TODAY: &str = "__request_budget_originals_today";
     pub const REQUEST_BUDGET_DAY_OFFSET: &str = "__request_budget_day_offset";
     pub const REQUEST_BUDGET_LADDER_STEP: &str = "__request_budget_ladder_step";
     /// The budget day that carries the upgrade share (a `YYYY-MM-DD` date,
@@ -307,6 +310,7 @@ pub fn request_budget_from(
         asked_until,
         day,
         backfill_today: number(settings_keys::REQUEST_BUDGET_BACKFILL_TODAY)?,
+        originals_today: number(settings_keys::REQUEST_BUDGET_ORIGINALS_TODAY)?,
         day_offset_secs: number(settings_keys::REQUEST_BUDGET_DAY_OFFSET)?,
         ladder_step: number(settings_keys::REQUEST_BUDGET_LADDER_STEP)?,
         upgrade_day,
@@ -346,6 +350,10 @@ pub fn set_request_budget_on(
         (
             settings_keys::REQUEST_BUDGET_BACKFILL_TODAY,
             stored.backfill_today.to_string(),
+        ),
+        (
+            settings_keys::REQUEST_BUDGET_ORIGINALS_TODAY,
+            stored.originals_today.to_string(),
         ),
         (
             settings_keys::REQUEST_BUDGET_DAY_OFFSET,

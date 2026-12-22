@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "Det passer ikke med din nøgle. Tjek, hvor du gemte den, og prøv igen.",
     "recoveryKeyConfirm": "Bekræft",
     "recoveryKeyShowAgain": "Vis nøglen igen",
+    "recoveryKeySkip": "Spring over",
+    "recoveryKeySkipNote": "Uden denne nøgle kan sikkerhedskopien ikke åbnes på en ny telefon.",
     "recoveryKeyFileBody": "Veloq-gendannelsesnøgle\n\n{{key}}\n\nDenne nøgle åbner din Veloq-sikkerhedskopi på en ny telefon.",
     "recoveryKeyConsequence": "Sikkerhedskopier og eksporter venter, til du gemmer denne nøgle.",
     "autoBackupScopeRides": "Sikkerhedskopierer dine ture, sektionsnavne, redigeringer og indstillinger, hver dag efter synkronisering.",
@@ -3354,6 +3356,8 @@
       "next": "Næste",
       "rest": "Pause",
       "upNext": "Næste op",
+      "moveNextSet": "Næste sæt",
+      "moveNextExercise": "Næste øvelse",
       "progress": "{{done}} af {{total}} udført",
       "setOf": "Sæt {{n}} af {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "Registrer manuelt",
       "forgottenTitle": "Afslut træningen fra {{time}}?",
       "import": "Importér",
-      "confirmSet": "Bekræft"
+      "confirmSet": "Bekræft",
+      "confirmSetCountdown": "Bekræft ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Bekræft, sker af sig selv om {{count}} sekund",
+      "confirmSetCountdownAccessible_other": "Bekræft, sker af sig selv om {{count}} sekunder"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Sæt {{n}} af {{total}}",
@@ -3812,8 +3819,13 @@
         "other": "Noget andet gik galt"
       }
     },
-    "otherJobs": "Andre opgaver",
-    "jobs": "Opgaver",
+    "group": {
+      "syncAndDownloads": "Synkronisering og downloads",
+      "sectionsAndRoutes": "Sektioner og ruter",
+      "libraryUpkeep": "Vedligeholdelse af bibliotek",
+      "maps": "Kort",
+      "backupsAndExports": "Sikkerhedskopier og eksport"
+    },
     "jobTitle": {
       "detection": "Finder sektioner",
       "elevationBackfill": "Henter højdedata",

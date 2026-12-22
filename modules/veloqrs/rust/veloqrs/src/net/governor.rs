@@ -234,6 +234,10 @@ pub enum Intent {
     /// streams, time streams, record restore and the history behind the
     /// newest window. Draws on the install's own share of the shared limits.
     Backfill,
+    /// An activity's original file, fetched for the backup. Counted against
+    /// the backfill's share and also against its own, a tenth of the day's
+    /// figure, so the files cannot spend the share the other downloads draw on.
+    OriginalFile,
 }
 
 /// How a request asks for a slot: the lane it is paced in and what it is for.
@@ -314,6 +318,9 @@ pub const UPGRADE_DAY_BACKFILL_SHARE: u32 = 1_500;
 /// while the athlete has not asked for the catch-up faster. Asked faster, the
 /// install's own [`BACKFILL_ALLOWANCE`] applies.
 pub const UPGRADE_CATCH_UP_PER_DAY: u32 = 100;
+
+/// The originals' share of the backfill's day figure, as a divisor: one tenth.
+const ORIGINALS_SHARE_DIVISOR: u32 = 10;
 
 /// The backfill's window while its day cap is lifted: below the 2,500 requests
 /// in fifteen minutes a personal key allows, so the sync and the athlete's own
@@ -403,12 +410,15 @@ const MAX_DAY_OFFSET_SECS: u32 = 30 * 60;
 /// reset. A clock changed while the app was closed must not hold it for days.
 const STORED_COOLDOWN_CEILING: TimeDelta = TimeDelta::minutes(60);
 
-/// The day's counts, per intent. Only the backfill's is drawn against.
+/// The day's counts, per intent. The backfill's and the originals' are drawn
+/// against; `backfill` includes the original files.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DayCounts {
     pub user: u32,
     pub sync: u32,
     pub backfill: u32,
+    /// Original files admitted, which are also in `backfill`.
+    pub originals: u32,
 }
 
 /// What the budget keeps across a relaunch and between the processes that
@@ -423,6 +433,8 @@ pub struct StoredBudget {
     pub day: NaiveDate,
     /// Backfill requests admitted on `day`.
     pub backfill_today: u32,
+    /// Original files admitted on `day`, which `backfill_today` also holds.
+    pub originals_today: u32,
     /// This install's offset on the daily reset, in seconds.
     pub day_offset_secs: u32,
     /// Cooldowns since the last success, which is the ladder's rung.
@@ -589,6 +601,20 @@ impl FfiDailyLimit {
     }
 }
 
+/// The originals' daily figure from the process governor: what the original
+/// files have drawn of their own share, or `None` where it only paces.
+pub fn originals_daily_limit() -> Option<FfiDailyLimit> {
+    let now = GOVERNOR.now();
+    GOVERNOR.with_budget_state(now, |budget| {
+        let seen = budget.snapshot(now);
+        FfiDailyLimit {
+            used: seen.today.originals,
+            per_day: budget.originals_day_share(now),
+            resets_at_ms: seen.next_reset.timestamp_millis() as f64,
+        }
+    })
+}
+
 /// Whether the process governor holds an upgrade's catch-up at the slower pace.
 pub fn catch_up_pace_holds() -> bool {
     GOVERNOR.catch_up_pace_holds(GOVERNOR.now())
@@ -660,6 +686,9 @@ pub struct Budget {
     /// on any other sign-in, since the shared pool of the OAuth application
     /// is not the athlete's to spend.
     key_session: bool,
+    /// Whether original files may draw past their tenth of the day's figure
+    /// for this process. Never stored, so a restart returns to the tenth.
+    originals_share_waived: bool,
 }
 
 impl Budget {
@@ -692,12 +721,28 @@ impl Budget {
             backfill_cap_lifted: false,
             catch_up_faster: false,
             key_session: false,
+            originals_share_waived: false,
         }
+    }
+
+    /// Waive, for this process only, the originals' tenth of the day's
+    /// figure. It takes effect only while the day cap is lifted on a key
+    /// session, and putting the cap back clears it.
+    pub fn set_originals_share_waived(&mut self, waived: bool) {
+        self.originals_share_waived = waived;
+    }
+
+    /// Whether the originals' tenth is waived and in force.
+    pub fn originals_share_is_waived(&self) -> bool {
+        self.originals_share_waived && self.backfill_cap_is_lifted()
     }
 
     /// Set the stored switch that lifts the backfill's day cap.
     pub fn set_backfill_cap_lifted(&mut self, lifted: bool) {
         self.backfill_cap_lifted = lifted;
+        if !lifted {
+            self.originals_share_waived = false;
+        }
     }
 
     /// Set the stored switch that returns an upgrade's catch-up to the
@@ -819,6 +864,7 @@ impl Budget {
             Intent::User => None,
             Intent::Sync => window_full(&self.sync_recent, self.sync_allowance),
             Intent::Backfill => self.backfill_held_until(now),
+            Intent::OriginalFile => self.original_files_held_until(now),
         }
     }
 
@@ -856,6 +902,37 @@ impl Budget {
         .max()
     }
 
+    /// The originals' day figure on the budget day `now` falls in: a tenth of
+    /// the backfill's day figure, or while the cap is lifted a tenth of the
+    /// pool's daily limit as the last response reported it (the shared limit
+    /// before one has).
+    fn originals_day_share(&self, now: DateTime<Utc>) -> u32 {
+        if self.originals_share_is_waived() {
+            return u32::MAX;
+        }
+        let whole = match self.backfill_day_share(now) {
+            Some(share) => share,
+            None => {
+                let daily = self
+                    .pool_seen
+                    .map_or(SHARED_LIMITS.daily, |seen| seen.limit.daily);
+                u32::try_from(daily).unwrap_or(u32::MAX)
+            }
+        };
+        whole / ORIGINALS_SHARE_DIVISOR
+    }
+
+    /// Until when an original file is held at `now`: whatever holds the
+    /// backfill, or the originals' own day figure being spent.
+    fn original_files_held_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let own =
+            (self.today.originals >= self.originals_day_share(now)).then(|| self.next_reset(now));
+        [self.backfill_held_until(now), own]
+            .into_iter()
+            .flatten()
+            .max()
+    }
+
     /// Whether a request for `intent` may go at `now`. An admission is
     /// counted; a deferral sends nothing and counts nothing.
     pub fn admit(&mut self, intent: Intent, now: DateTime<Utc>) -> Admission {
@@ -870,7 +947,9 @@ impl Budget {
                         Admission::Probe
                     }
                 },
-                Intent::Sync | Intent::Backfill => Admission::Deferred { until },
+                Intent::Sync | Intent::Backfill | Intent::OriginalFile => {
+                    Admission::Deferred { until }
+                }
             };
         }
         match intent {
@@ -892,6 +971,15 @@ impl Budget {
                 }
                 self.backfill_recent.push_back(now);
                 self.today.backfill = self.today.backfill.saturating_add(1);
+                Admission::Admitted
+            }
+            Intent::OriginalFile => {
+                if let Some(until) = self.original_files_held_until(now) {
+                    return Admission::Deferred { until };
+                }
+                self.backfill_recent.push_back(now);
+                self.today.backfill = self.today.backfill.saturating_add(1);
+                self.today.originals = self.today.originals.saturating_add(1);
                 Admission::Admitted
             }
         }
@@ -1027,6 +1115,11 @@ impl Budget {
             } else {
                 0
             },
+            originals_today: if self.day == Some(day) {
+                self.today.originals
+            } else {
+                0
+            },
             day_offset_secs: u32::try_from(self.day_offset.num_seconds()).unwrap_or(0),
             ladder_step: self.ladder_step,
             upgrade_day: self.upgrade_day,
@@ -1058,6 +1151,7 @@ impl Budget {
         }
         if Some(stored.day) == self.day {
             self.today.backfill = self.today.backfill.max(stored.backfill_today);
+            self.today.originals = self.today.originals.max(stored.originals_today);
         }
         if let Some(asked) = stored.asked_until.filter(|asked| *asked > now) {
             let ceiling = self.cooldown_until.unwrap_or(now);
@@ -1682,6 +1776,24 @@ impl Governor {
         self.with_budget_state(now, |budget| budget.set_backfill_cap_lifted(lifted))
     }
 
+    /// Waive or restore the originals' tenth for this process, at `now`.
+    /// `None` on a pacing-only governor.
+    pub fn waive_originals_share(&self, now: DateTime<Utc>, waived: bool) -> Option<()> {
+        self.with_budget_state(now, |budget| budget.set_originals_share_waived(waived))
+    }
+
+    /// Whether the originals' tenth is waived and in force at `now`.
+    pub fn originals_share_waived(&self, now: DateTime<Utc>) -> bool {
+        self.with_budget_state(now, |budget| budget.originals_share_is_waived())
+            .unwrap_or(false)
+    }
+
+    /// Whether the day cap is lifted and in force at `now`.
+    pub fn backfill_cap_is_lifted(&self, now: DateTime<Utc>) -> bool {
+        self.with_budget_state(now, |budget| budget.backfill_cap_is_lifted())
+            .unwrap_or(false)
+    }
+
     /// Set or clear the stored switch that returns an upgrade's catch-up to the
     /// install's own daily share, at `now`. `None` on a pacing-only governor.
     pub fn set_catch_up_faster(&self, now: DateTime<Utc>, faster: bool) -> Option<()> {
@@ -1933,6 +2045,16 @@ mod tests {
         }
     }
 
+    fn remaining(fifteen_minutes: u64, daily: u64) -> RateBudget {
+        RateBudget {
+            remaining: Some(RateWindows {
+                fifteen_minutes,
+                daily,
+            }),
+            ..RateBudget::default()
+        }
+    }
+
     fn via_app(secs: u64) -> (RateBudget, Option<&'static str>) {
         (retry_after(secs), Some("1.1 Caddy"))
     }
@@ -1946,6 +2068,22 @@ mod tests {
                 "request {i}"
             );
         }
+    }
+
+    #[test]
+    fn a_low_daily_figure_holds_until_the_installs_own_midnight() {
+        let mut budget = Budget::new(900);
+        let now = at("2026-03-04T22:15:00Z");
+        budget.succeeded(&remaining(2_000, 100), now);
+        assert_eq!(
+            budget.pool_hold_until(now),
+            Some(at("2026-03-05T00:15:00Z"))
+        );
+        assert_eq!(
+            budget.backfill_held_until(now),
+            Some(at("2026-03-05T00:15:00Z")),
+            "the backfill holds on the same figure"
+        );
     }
 
     #[test]
@@ -2045,6 +2183,144 @@ mod tests {
                 "{i}"
             );
         }
+    }
+
+    /// Scenario: original files draw on a tenth of the backfill's day share.
+    /// Expected behaviour: the 81st original file of a day waits for the reset,
+    /// ordinary backfill still has the other 720 requests, and the originals
+    /// count against the day's 800 as well.
+    #[test]
+    fn original_files_take_a_tenth_of_the_backfill_day_share() {
+        let now = at("2026-03-04T10:00:00Z");
+        let reset = at("2026-03-05T00:00:00Z");
+        let mut budget = Budget::new(0);
+        admit_n(&mut budget, Intent::OriginalFile, 80, now);
+        assert_eq!(
+            budget.admit(Intent::OriginalFile, now),
+            Admission::Deferred { until: reset }
+        );
+        assert_eq!(
+            budget.deferred_until(Intent::OriginalFile, now),
+            Some(reset)
+        );
+        admit_n(&mut budget, Intent::Backfill, 720, now);
+        assert_eq!(budget.today.backfill, 800);
+        assert_eq!(
+            budget.admit(Intent::Backfill, now),
+            Admission::Deferred { until: reset }
+        );
+        assert_eq!(
+            budget.admit(Intent::OriginalFile, reset),
+            Admission::Admitted
+        );
+    }
+
+    /// Expected behaviour: ordinary backfill spending the day's 800 holds the
+    /// originals too, whatever the originals have drawn.
+    #[test]
+    fn a_spent_backfill_share_holds_original_files() {
+        let now = at("2026-03-04T10:00:00Z");
+        let mut budget = Budget::new(0);
+        admit_n(&mut budget, Intent::Backfill, 800, now);
+        assert_eq!(
+            budget.admit(Intent::OriginalFile, now),
+            Admission::Deferred {
+                until: at("2026-03-05T00:00:00Z")
+            }
+        );
+    }
+
+    /// Expected behaviour: the upgrade day's share of 1,500 gives the
+    /// originals 150, and the stored count is adopted by another process.
+    #[test]
+    fn the_originals_share_follows_the_upgrade_day_and_is_stored() {
+        let now = at("2026-03-04T10:00:00Z");
+        let mut budget = Budget::new(0);
+        budget.mark_upgrade_day(now);
+        admit_n(&mut budget, Intent::OriginalFile, 150, now);
+        assert!(matches!(
+            budget.admit(Intent::OriginalFile, now),
+            Admission::Deferred { .. }
+        ));
+        let stored = budget.stored(now);
+        assert_eq!(stored.originals_today, 150);
+        let mut other = Budget::new(0);
+        other.adopt(&stored, now);
+        assert_eq!(other.today.originals, 150);
+    }
+
+    /// Expected behaviour: with the cap lifted on a key session the originals
+    /// draw a tenth of the pool's daily limit as the last response reported
+    /// it, or of the shared limit before any response.
+    #[test]
+    fn a_lifted_cap_gives_original_files_a_tenth_of_the_pool_daily_limit() {
+        let now = at("2026-03-04T10:00:00Z");
+        let mut shared = lifted_key_budget();
+        let mut t = now;
+        for i in 0..800 {
+            if i % 500 == 0 {
+                t = now + FIFTEEN_MINUTES * (i / 500 + 1);
+            }
+            assert_eq!(shared.admit(Intent::OriginalFile, t), Admission::Admitted);
+        }
+        assert!(matches!(
+            shared.admit(Intent::OriginalFile, t),
+            Admission::Deferred { until } if until == at("2026-03-05T00:00:00Z")
+        ));
+
+        let mut seen = lifted_key_budget();
+        seen.pool_seen = Some(PoolFigure {
+            remaining: RateWindows {
+                fifteen_minutes: 2_000,
+                daily: 4_000,
+            },
+            limit: RateWindows {
+                fifteen_minutes: 2_500,
+                daily: 5_000,
+            },
+            seen_at: now,
+        });
+        let mut t = now;
+        for i in 0..500 {
+            if i % 500 == 0 {
+                t = now + FIFTEEN_MINUTES;
+            }
+            assert_eq!(seen.admit(Intent::OriginalFile, t), Admission::Admitted);
+        }
+        assert!(matches!(
+            seen.admit(Intent::OriginalFile, t),
+            Admission::Deferred { until } if until == at("2026-03-05T00:00:00Z")
+        ));
+    }
+
+    /// Expected behaviour: with the cap lifted on a key session and the
+    /// waiver set, original files draw past their tenth; the waiver does
+    /// nothing without a lifted cap, and putting the cap back clears it.
+    #[test]
+    fn the_originals_waiver_admits_past_the_tenth_only_while_the_cap_is_lifted() {
+        let now = at("2026-03-04T10:00:00Z");
+        let mut waived = lifted_key_budget();
+        waived.set_originals_share_waived(true);
+        let mut t = now;
+        for i in 0..1_500 {
+            if i % 500 == 0 {
+                t = now + FIFTEEN_MINUTES * (i / 500 + 1);
+            }
+            assert_eq!(waived.admit(Intent::OriginalFile, t), Admission::Admitted);
+        }
+
+        let mut unlifted = Budget::new(0);
+        unlifted.set_key_session(true);
+        unlifted.set_originals_share_waived(true);
+        assert!(!unlifted.originals_share_is_waived());
+
+        waived.set_backfill_cap_lifted(false);
+        assert!(!waived.originals_share_is_waived());
+        waived.set_backfill_cap_lifted(true);
+        assert!(
+            !waived.originals_share_is_waived(),
+            "the waiver does not return with the cap"
+        );
     }
 
     /// Expected behaviour: a lifted cap lifts neither the cooldown after a
@@ -2163,6 +2439,7 @@ mod tests {
             cooldown_until: Some(at("2026-03-04T10:30:00Z")),
             day: now.date_naive(),
             backfill_today: 7,
+            originals_today: 3,
             day_offset_secs: 900,
             ladder_step: 2,
             asked_until: None,
@@ -2173,6 +2450,7 @@ mod tests {
         let mut budget = Budget::new(0);
         budget.adopt(&stored, now);
         assert_eq!(budget.today.backfill, 7);
+        assert_eq!(budget.today.originals, 3);
         assert_eq!(budget.ladder_step, 2);
         assert_eq!(budget.day_offset, day_offset(900));
         assert_eq!(budget.cooldown_until(now), Some(at("2026-03-04T10:30:00Z")));

@@ -60,6 +60,7 @@ impl Listing {
 pub struct Index {
     files: HashMap<String, Listing>,
     starts: BTreeMap<i64, Listing>,
+    rows: usize,
 }
 
 /// Whether a file of this name may be an index.
@@ -165,6 +166,13 @@ impl Index {
         self.files.len() + self.starts.len()
     }
 
+    /// The rows the index files list that name something, counted as read: a
+    /// ride an export says it holds, once for each index file that lists it.
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        self.rows
+    }
+
     fn add_start(&mut self, listing: &Listing) {
         if let Some(start) = listing.start_unix {
             self.starts.entry(start).or_insert_with(|| listing.clone());
@@ -200,6 +208,7 @@ impl Index {
             if listing.is_empty() {
                 continue;
             }
+            self.rows += 1;
             self.add_start(&listing);
             if let Some(file) = cell(columns.file).filter(|f| f != "#error#") {
                 self.files.entry(file_key(&file)).or_insert(listing);
@@ -270,6 +279,7 @@ impl Index {
                         distance_m: millis("distance").map(|cm| cm / 100.0),
                     };
                     if !listing.is_empty() {
+                        self.rows += 1;
                         self.add_start(&listing);
                     }
                     return;

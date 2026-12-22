@@ -639,6 +639,7 @@ fn replay_off_lock(
                 .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
                 .ok()?;
             let pool = update.map(|u| &u.pool);
+            engine.identity_restore_if_owed();
             let snapshot = match IdentityReplaySnapshot::capture(engine, pool) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
@@ -1698,6 +1699,7 @@ impl PersistentEngine {
         rank: bool,
         prepared: Option<(super::identity::SectionIdentity, ReplayApplied)>,
     ) -> SqlResult<super::identity::SectionChangeCounts> {
+        self.identity_restore_if_owed();
         // A detected section with no portions at all is a producer bug, not an
         // input to handle: the detector cannot draw a line nobody traversed.
         // The unpooled case below is the ordinary one and stays a silent drop.
@@ -1835,6 +1837,7 @@ impl PersistentEngine {
     /// A restore that put a backed-up registry in place of this library's
     /// calls it, so the library shows the backed-up catalogue at once.
     pub(crate) fn apply_section_registry_view(&mut self) -> SqlResult<()> {
+        self.identity_restore_if_owed();
         let mut identity = self.identity.replay_origin();
         let applied =
             self.section_identity_apply_into(&mut identity, SectionReplay::<()>::new(Vec::new()))?;
@@ -2125,45 +2128,6 @@ impl PersistentEngine {
     /// the lock, and come back only for the write.
     pub fn evidence_config_digest(&self) -> String {
         super::section_config_digest(&self.section_config)
-    }
-
-    /// Write an already-encoded row. The lock is held for the `INSERT` alone.
-    ///
-    /// Returns whether the row took. Whatever it holds now, it is no longer
-    /// known to be the cache in memory, so a caller that wrote that cache says
-    /// so itself.
-    pub fn write_evidence_row(&mut self, row: &EvidenceRow) -> bool {
-        self.evidence_row_current = false;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-
-        if let Err(e) = self.db.execute(
-            "INSERT INTO evidence_cache (id, config_digest, folded_ids, cache, updated_at, dirty_clusters)
-             VALUES (1, ?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(id) DO UPDATE SET
-                 config_digest = excluded.config_digest,
-                 folded_ids = excluded.folded_ids,
-                 cache = excluded.cache,
-                 updated_at = excluded.updated_at,
-                 dirty_clusters = excluded.dirty_clusters",
-            params![row.digest, row.folded_blob, row.cache_blob, now, row.dirty_clusters as i64],
-        ) {
-            log::warn!("veloqrs: evidence cache not written, staying cold: {e}");
-            return false;
-        }
-        true
-    }
-
-    /// Drop the persisted evidence cache row. Paired with every in-memory
-    /// invalidation, so a restart can never adopt a cache the running engine
-    /// had already decided was stale.
-    pub(crate) fn clear_persisted_evidence_cache(&mut self) {
-        self.evidence_row_current = false;
-        if let Err(e) = self.db.execute("DELETE FROM evidence_cache", []) {
-            log::warn!("veloqrs: evidence cache row not cleared: {e}");
-        }
     }
 
     /// Drop the in-memory evidence cache when the stored row holds it, so the

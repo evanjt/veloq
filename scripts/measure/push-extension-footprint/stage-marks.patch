@@ -1,0 +1,261 @@
+diff --git a/modules/veloqrs/rust/veloqrs/src/net/tracks/run.rs b/modules/veloqrs/rust/veloqrs/src/net/tracks/run.rs
+index a6ff18ca0d..ae4ff5d363 100644
+--- a/modules/veloqrs/rust/veloqrs/src/net/tracks/run.rs
++++ b/modules/veloqrs/rust/veloqrs/src/net/tracks/run.rs
+@@ -1185,6 +1185,7 @@ pub(crate) fn fetch_and_index_activity_for(
+         Default::default(),
+         None,
+     ));
++    crate::push::measure_mark(c"track fetched");
+     let result = results.pop().ok_or_else(|| crate::VeloqError::NotFound {
+         msg: format!("no result for {}", activity_id),
+     })?;
+@@ -1232,6 +1233,7 @@ pub(crate) fn fetch_and_index_activity_for(
+         )));
+     }
+ 
++    crate::push::measure_mark(c"track stored");
+     let summary = index_stored_track(install, &activity_id)?.ok_or_else(|| {
+         crate::VeloqError::database(format!("no stored track to index for {activity_id}"))
+     })?;
+@@ -1259,6 +1261,7 @@ pub(crate) fn index_stored_track(
+             return Ok(None);
+         }
+         let indexed = engine.index_new_activity(activity_id);
++        crate::push::measure_mark(c"matcher indexed");
+         // Inside the take that indexed, so this costs no second one. A
+         // foreground engine in another process is now behind the file by a
+         // track, a metrics row and whatever junction rows the index wrote, and
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/mod.rs b/modules/veloqrs/rust/veloqrs/src/persistence/mod.rs
+index a3adc7d3ef..a210495816 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/mod.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/mod.rs
+@@ -1399,17 +1399,42 @@ impl PersistentEngine {
+     fn load_in_mode(&mut self, mode: EngineOpenMode) -> SqlResult<()> {
+         // Read before any loader: a write that lands during the load may be
+         // missed by a loader that already ran, so it must stay owed.
++        crate::push::measure_mark(c"open: database opened");
+         let token_before_load = self.external_write_token();
+         // Before the groups: whether they stand is a question about the rule
+         // they were made under, and the rule is what this loads.
+         let match_strictness = self.load_match_strictness_from_settings();
+         let outcomes = [
+-            ("metadata", self.load_metadata()),
+-            ("heatmap_hidden", self.load_heatmap_hidden()),
+-            ("groups", self.load_groups()),
+-            ("sections", self.load_sections()),
+-            ("processed_activity_ids", self.load_processed_activity_ids()),
+-            ("activity_metrics", self.load_activity_metrics()),
++            ("metadata", {
++                let loaded = self.load_metadata();
++                crate::push::measure_mark(c"open: metadata loaded");
++                loaded
++            }),
++            ("heatmap_hidden", {
++                let loaded = self.load_heatmap_hidden();
++                crate::push::measure_mark(c"open: heatmap hidden loaded");
++                loaded
++            }),
++            ("groups", {
++                let loaded = self.load_groups();
++                crate::push::measure_mark(c"open: groups loaded");
++                loaded
++            }),
++            ("sections", {
++                let loaded = self.load_sections();
++                crate::push::measure_mark(c"open: sections loaded");
++                loaded
++            }),
++            ("processed_activity_ids", {
++                let loaded = self.load_processed_activity_ids();
++                crate::push::measure_mark(c"open: processed activity ids loaded");
++                loaded
++            }),
++            ("activity_metrics", {
++                let loaded = self.load_activity_metrics();
++                crate::push::measure_mark(c"open: activity metrics loaded");
++                loaded
++            }),
+             ("match_strictness", match_strictness),
+             ("section_config", self.load_section_config_from_settings()),
+         ];
+@@ -1466,6 +1491,7 @@ impl PersistentEngine {
+                 self.section_identity_persist();
+             }
+         }
++        crate::push::measure_mark(c"open: section identity restored");
+ 
+         // Same for routes: restore the persisted registry (mint counter +
+         // seniority), else adopt the loaded group_ids as stable seeds. Must run
+@@ -1473,6 +1499,7 @@ impl PersistentEngine {
+         if !self.route_identity_restore() {
+             self.route_identity_reseed();
+         }
++        crate::push::measure_mark(c"open: route identity restored");
+ 
+         // Repair for libraries written before the activity write filled these
+         // itself. The fitness import remains authoritative.
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/regroup.rs b/modules/veloqrs/rust/veloqrs/src/persistence/regroup.rs
+index 59aa3bc9a9..54c0d474f4 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/regroup.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/regroup.rs
+@@ -467,6 +467,7 @@ pub(crate) fn recompute_and_save_groups(
+         pool
+     };
+     let bounded = near.is_some();
++    crate::push::measure_mark(c"regroup: near pool read");
+     let sig_ms = start.elapsed().as_millis();
+ 
+     let group_start = Instant::now();
+@@ -488,6 +489,7 @@ pub(crate) fn recompute_and_save_groups(
+         }
+     };
+     let group_ms = group_start.elapsed().as_millis();
++    crate::push::measure_mark(c"regroup: grouped");
+ 
+     // The same assign-once remap the foreground writer runs. Without it this
+     // path persists the raw Union-Find roots, re-keying the catalogue behind the
+@@ -497,6 +499,7 @@ pub(crate) fn recompute_and_save_groups(
+         return (existing_groups.to_vec(), GroupSave::Kept);
+     };
+     let (mut groups, id_map) = identity.remap(existing_groups.to_vec(), result.groups, &chosen);
++    crate::push::measure_mark(c"regroup: identity remapped");
+ 
+     for group in &mut groups {
+         group.sport_type.clear();
+@@ -525,6 +528,7 @@ pub(crate) fn recompute_and_save_groups(
+         return (existing_groups.to_vec(), GroupSave::Kept);
+     };
+ 
++    crate::push::measure_mark(c"regroup: matches measured");
+     // The save is refused unless the stored catalogue is still the one at
+     // `generation`, which is `existing_groups`. After a near grouping it
+     // writes only the rows of the routes that differ from it; a whole regroup
+@@ -560,6 +564,7 @@ pub(crate) fn recompute_and_save_groups(
+         }
+     };
+ 
++    crate::push::measure_mark(c"regroup: saved");
+     let total_ms = start.elapsed().as_millis();
+     log::info!(
+         "[BG Groups] Done: {} groups in {}ms (sigs={}ms, grouping={}ms)",
+@@ -1205,16 +1210,19 @@ impl PersistentEngine {
+         let adopt_start = Instant::now();
+         self.adopt_run_groups(computed.save.owes_regroup(), computed.epoch);
+         let adopt = adopt_start.elapsed();
++        crate::push::measure_mark(c"regroup: groups adopted");
+         let indicators_start = Instant::now();
+         if committed {
+             self.backfill_section_coverage();
+         }
++        crate::push::measure_mark(c"regroup: coverage backfilled");
+         // A route regroup moves no section badge. The coverage backfill above
+         // does, on the sections whose rows it measured, so only those are
+         // rewritten.
+         if committed && let Err(e) = self.recompute_owed_indicators() {
+             log::warn!("veloqrs: [regroup] Indicator recomputation failed: {}", e);
+         }
++        crate::push::measure_mark(c"regroup: indicators rewritten");
+         let indicators = indicators_start.elapsed();
+         log::info!(
+             "[RUST: PERF] regroup swap: {}ms (adopt={}ms, indicators={}ms, owed={})",
+diff --git a/modules/veloqrs/rust/veloqrs/src/persistence/sections/mutations/attach.rs b/modules/veloqrs/rust/veloqrs/src/persistence/sections/mutations/attach.rs
+index 01e06d25ab..1e5648a525 100644
+--- a/modules/veloqrs/rust/veloqrs/src/persistence/sections/mutations/attach.rs
++++ b/modules/veloqrs/rust/veloqrs/src/persistence/sections/mutations/attach.rs
+@@ -24,10 +24,12 @@ impl PersistentEngine {
+     > {
+         let mut summary = IndexActivitySummary::default();
+         let (matched, portions) = self.attach_activity_junctions(activity_id)?;
++        crate::push::measure_mark(c"matcher: junctions attached");
+         // The push path stores its stream through `store_time_streams_flat`,
+         // which leaves the backfill owed, and the attach writes its rows
+         // untimed. One activity, so one scan.
+         self.backfill_section_performance_cache();
++        crate::push::measure_mark(c"matcher: laps timed");
+         summary.matched_sections = matched;
+         summary.inserted_portions = portions;
+ 
+diff --git a/modules/veloqrs/rust/veloqrs/src/push/c.rs b/modules/veloqrs/rust/veloqrs/src/push/c.rs
+index 4a96a4b9fd..87634cbbab 100644
+--- a/modules/veloqrs/rust/veloqrs/src/push/c.rs
++++ b/modules/veloqrs/rust/veloqrs/src/push/c.rs
+@@ -182,7 +182,9 @@ pub unsafe extern "C" fn veloq_push_activity(
+ 
+         // SAFETY: the caller's contract above.
+         let event_type = unsafe { read(event_type) };
+-        match super::activity_push_json(activity_id, athlete_id, event_type) {
++        let answer = super::activity_push_json(activity_id, athlete_id, event_type);
++        super::measure_mark(c"sentence built");
++        match answer {
+             Ok(Some(json)) => hand_over(json),
+             Ok(None) => hand_over(super::SKIP_MARKER.to_string()),
+             Err(e) => {
+@@ -203,7 +205,9 @@ pub unsafe extern "C" fn veloq_push_activity(
+ #[unsafe(no_mangle)]
+ pub extern "C" fn veloq_push_widget_snapshot() -> *mut c_char {
+     crate::ffi_refuse_on_panic("push widget snapshot", std::ptr::null_mut(), || {
+-        match crate::widget_snapshot::native_snapshot_json() {
++        let snapshot = crate::widget_snapshot::native_snapshot_json();
++        super::measure_mark(c"widget snapshot composed");
++        match snapshot {
+             Some(json) => hand_over(json),
+             None => {
+                 log::warn!("[push] no widget snapshot: engine closed or no stored context");
+diff --git a/modules/veloqrs/rust/veloqrs/src/push/mod.rs b/modules/veloqrs/rust/veloqrs/src/push/mod.rs
+index 9acbe1c290..e22548559e 100644
+--- a/modules/veloqrs/rust/veloqrs/src/push/mod.rs
++++ b/modules/veloqrs/rust/veloqrs/src/push/mod.rs
+@@ -52,6 +52,16 @@ use crate::net::Source;
+ use crate::notifications::preferences::{NotificationGate, NotificationPreferences};
+ use chrono::{DateTime, Utc};
+ 
++unsafe extern "C" {
++    fn veloq_measure_mark(label: *const std::ffi::c_char);
++}
++
++/// Tell the measuring host a stage has ended.
++pub(crate) fn measure_mark(label: &std::ffi::CStr) {
++    // SAFETY: the host defines the symbol and reads the string before returning.
++    unsafe { veloq_measure_mark(label.as_ptr()) }
++}
++
+ /// Open the engine and set the credential for a caller that arrived without
+ /// JavaScript, and say whether a fetch can now be attempted.
+ ///
+@@ -865,6 +875,7 @@ fn activity_push_run(
+     gate: &NotificationGate,
+     now: DateTime<Utc>,
+ ) -> Result<Option<Pushed>, String> {
++    measure_mark(c"run start");
+     let session =
+         crate::net::sync::current_session().ok_or_else(|| "no credentials set".to_string())??;
+     // The upstream id is a read, so it comes off the pool rather than the
+@@ -894,8 +905,10 @@ fn activity_push_run(
+     // A ride too old to be news is still stored, readied and completed, but it
+     // is not announced. A webhook can arrive for each file of a bulk upload, and
+     // each old file would otherwise post an entry.
++    measure_mark(c"detail fetched");
+     let news = serde_json::from_str::<crate::net::intervals::wire::ActivityRecord>(&body)
+-        .is_ok_and(|record| pulled::is_recent_local(record.start_date_local.as_deref(), now));
++        .is_ok_and(|record| pulled::is_recent_local(record.start_date_local.as_deref(), now))
++        || std::env::var_os("VELOQ_MEASURE_FORCE_NEWS").is_some();
+ 
+     // The push names the activity by intervals.icu's id. The body goes through
+     // the ride door first, so a row that already holds the ride, an uploaded
+@@ -941,6 +954,7 @@ fn activity_push_run(
+         kind: "activity_detail".to_string(),
+         activity_id: library_key.to_string(),
+     });
++    measure_mark(c"detail stored");
+     let readied = ready_pushed_activity(install, &session, library_key, &upstream, &stored);
+     // The index only scheduled the regroup that puts the ride in a route, and
+     // the route rungs read committed membership, so the feed and the ladder
+@@ -948,6 +962,7 @@ fn activity_push_run(
+     let settled = readied
+         .is_ok()
+         .then(|| crate::persistence::regroup::settle_regroup(install, PUSH_REGROUP_LIMIT));
++    measure_mark(c"regroup settled");
+     if settled == Some(false) {
+         log::warn!("[push] {activity_id} is announced before its route settled");
+     }

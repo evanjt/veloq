@@ -92,11 +92,22 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Phones { listen } => phones(global, Duration::from_secs(listen)),
         Command::Import {
             yes,
+            dry_run,
+            names,
             watch,
             settle,
             rescan,
             paths,
         } => {
+            if dry_run {
+                let survey = veloq_import::survey::survey(&paths)?;
+                if global.json {
+                    println!("{}", survey.to_json(names));
+                } else {
+                    print!("{}", survey.render(names));
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
             if watch {
                 return watching(global, &paths, settle, rescan);
             }

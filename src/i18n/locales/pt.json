@@ -628,6 +628,8 @@
     "recoveryKeyConfirmWrong": "Não corresponde à sua chave. Veja onde a guardou e tente novamente.",
     "recoveryKeyConfirm": "Confirmar",
     "recoveryKeyShowAgain": "Mostrar a chave outra vez",
+    "recoveryKeySkip": "Ignorar",
+    "recoveryKeySkipNote": "Sem esta chave, a cópia de segurança não pode ser aberta num telemóvel novo.",
     "recoveryKeyFileBody": "Chave de recuperação do Veloq\n\n{{key}}\n\nEsta chave abre a sua cópia de segurança do Veloq num telemóvel novo.",
     "recoveryKeyConsequence": "As cópias de segurança e as exportações esperam até guardar esta chave.",
     "autoBackupScopeRides": "Faz a cópia das suas saídas, dos nomes das secções, das edições e das definições, todos os dias após a sincronização.",
@@ -3436,6 +3438,8 @@
       "next": "Seguinte",
       "rest": "Descanso",
       "upNext": "A seguir",
+      "moveNextSet": "Próxima série",
+      "moveNextExercise": "Próximo exercício",
       "progress": "{{done}} de {{total}} concluídas",
       "setOf": "Série {{n}} de {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3566,7 +3570,10 @@
       "logManually": "Registar manualmente",
       "forgottenTitle": "Terminar o treino a partir das {{time}}?",
       "import": "Importar",
-      "confirmSet": "Confirmar"
+      "confirmSet": "Confirmar",
+      "confirmSetCountdown": "Confirmar ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Confirmar, acontece sozinho em {{count}} segundo",
+      "confirmSetCountdownAccessible_other": "Confirmar, acontece sozinho em {{count}} segundos"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Série {{n}} de {{total}}",
@@ -3916,8 +3923,13 @@
         "other": "Ocorreu outro problema"
       }
     },
-    "otherJobs": "Outras tarefas",
-    "jobs": "Tarefas",
+    "group": {
+      "syncAndDownloads": "Sincronização e transferências",
+      "sectionsAndRoutes": "Secções e rotas",
+      "libraryUpkeep": "Manutenção da biblioteca",
+      "maps": "Mapas",
+      "backupsAndExports": "Cópias de segurança e exportações"
+    },
     "jobTitle": {
       "detection": "A procurar secções",
       "elevationBackfill": "A transferir a altitude",

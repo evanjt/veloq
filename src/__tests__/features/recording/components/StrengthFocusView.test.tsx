@@ -17,6 +17,7 @@ import {
 } from 'veloqrs';
 
 import { StrengthFocusView } from '@/features/recording/components/StrengthFocusView';
+import type { FocusListRow } from '@/features/recording/lib/strengthFocus';
 
 jest.mock('react-i18next', () => require('../../../__shared__/i18nMock').keysWithValues());
 
@@ -49,15 +50,26 @@ const current: FfiFocusSet = {
 
 const names = { current: 'Squat', previous: 'Deadlift', next: 'Row' };
 
+const exerciseRows: FocusListRow[] = [
+  { exercise: 0, name: 'Bench press', setsDone: 3, setCount: 3, set: 0, current: false },
+  { exercise: 1, name: 'Deadlift', setsDone: 3, setCount: 3, set: 0, current: false },
+  { exercise: 2, name: 'Squat', setsDone: 1, setCount: 3, set: 1, current: true },
+  { exercise: 3, name: 'Row', setsDone: 0, setCount: 4, set: 0, current: false },
+];
+
 const props = {
   focus: undefined as unknown as FfiFocusState,
   names,
+  exercises: [] as FocusListRow[],
+  onFocusSet: jest.fn(),
   lift: { weighted: true, timed: false },
   gender: 'male' as const,
   nowMs: 0,
   onAdvance: jest.fn(),
   onStep: jest.fn(),
   onAdjustRest: jest.fn(),
+  onNextSet: jest.fn(),
+  onNextExercise: jest.fn(),
   onFinish: jest.fn(),
   onAddExercise: jest.fn(),
   onClose: jest.fn(),
@@ -75,11 +87,37 @@ function focus(overrides: Partial<FfiFocusState> = {}): FfiFocusState {
     current,
     previous: { exerciseCategory: 5, setsDone: 3, setCount: 3 },
     next: { exerciseCategory: 23, setsDone: 0, setCount: 4 },
+    canNextSet: true,
+    canNextExercise: true,
+    sessionVolumes: [],
     ...overrides,
   };
 }
 
 describe('StrengthFocusView', () => {
+  it('skips to the next set or exercise from its buttons, and hides one with nowhere to go', () => {
+    const onNextSet = jest.fn();
+    const onNextExercise = jest.fn();
+    const both = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus()}
+        onNextSet={onNextSet}
+        onNextExercise={onNextExercise}
+      />
+    );
+    fireEvent.press(both.getByTestId('strength-focus-next-set'));
+    fireEvent.press(both.getByTestId('strength-focus-next-exercise'));
+    expect(onNextSet).toHaveBeenCalledTimes(1);
+    expect(onNextExercise).toHaveBeenCalledTimes(1);
+
+    const none = render(
+      <StrengthFocusView {...props} focus={focus({ canNextSet: false, canNextExercise: false })} />
+    );
+    expect(none.queryByTestId('strength-focus-next-set')).toBeNull();
+    expect(none.queryByTestId('strength-focus-next-exercise')).toBeNull();
+  });
+
   it('shows the set in hand with the previous and next exercise', () => {
     const { getByTestId } = render(<StrengthFocusView {...props} focus={focus()} />);
     expect(getByTestId('strength-focus-exercise').props.children).toBe('Squat');
@@ -95,6 +133,27 @@ describe('StrengthFocusView', () => {
       <StrengthFocusView {...props} focus={focus({ current: { ...current, muscles: [] } })} />
     );
     expect(none.queryByTestId('strength-focus-muscles')).toBeNull();
+  });
+
+  it('draws a second body for the effort done so far, and none before the first set', () => {
+    const volume = {
+      slug: 'chest',
+      primarySets: 3,
+      secondarySets: 0,
+      weightedSets: 3,
+      totalReps: 24,
+      volumeKg: 960,
+      exerciseNames: ['Bench Press'],
+      shade: 5,
+    };
+    const done = render(
+      <StrengthFocusView {...props} focus={focus({ sessionVolumes: [volume] })} />
+    );
+    expect(done.getByTestId('strength-focus-session-muscles')).toBeTruthy();
+    expect(done.getByTestId('strength-focus-muscles')).toBeTruthy();
+
+    const fresh = render(<StrengthFocusView {...props} focus={focus()} />);
+    expect(fresh.queryByTestId('strength-focus-session-muscles')).toBeNull();
   });
 
   it('draws the equipment for a loading, once per dumbbell, and nothing for none', () => {
@@ -156,6 +215,22 @@ describe('StrengthFocusView', () => {
       />
     );
     expect(getByTestId('strength-focus-rest').props.children).toBe('1:00');
+  });
+
+  it('lists every exercise under the focus view and moves the focus to the one tapped', () => {
+    const onFocusSet = jest.fn();
+    const { getAllByTestId, getByTestId } = render(
+      <StrengthFocusView
+        {...props}
+        focus={focus()}
+        exercises={exerciseRows}
+        onFocusSet={onFocusSet}
+      />
+    );
+    expect(getAllByTestId(/^strength-focus-list-row-/)).toHaveLength(exerciseRows.length);
+    fireEvent.press(getByTestId('strength-focus-list-row-2'));
+    expect(onFocusSet).toHaveBeenCalledTimes(1);
+    expect(onFocusSet).toHaveBeenCalledWith(2, 1);
   });
 
   it('shows no previous exercise on the first one', () => {

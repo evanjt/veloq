@@ -232,9 +232,139 @@ describe('strength set sheet', () => {
       await expect(result).resolves.toEqual({ kind: 'cancelled' });
     });
 
-    it('offers no field switch', async () => {
+    it('offers the weight beside the count for a weighted set', async () => {
       await open(liveSession({ reps: 6, weightKg: 40, displayWeight: 40 }), 'reps', true);
+      expect(screen.getByTestId('strength-set-field-weight')).toBeTruthy();
+      expect(screen.getByTestId('strength-set-field-reps')).toBeTruthy();
+      expect(screen.queryByTestId('strength-set-add-weight')).toBeNull();
+    });
+
+    it('offers Add weight and no switch for an unweighted set', async () => {
+      await open(liveSession({ reps: 6 }, { weighted: false }), 'reps', true);
       expect(screen.queryByTestId('strength-set-field-weight')).toBeNull();
+      expect(screen.getByTestId('strength-set-add-weight')).toBeTruthy();
+    });
+
+    it('steps the weight at once, keeps the count stepped, and settles the count', async () => {
+      const { result } = await open(
+        liveSession({ reps: 6, weightKg: 40, displayWeight: 40 }),
+        'reps',
+        true
+      );
+      fireEvent.press(screen.getByTestId('strength-set-minus'));
+      fireEvent.press(screen.getByTestId('strength-set-field-weight'));
+      fireEvent.press(screen.getByTestId('strength-set-plus'));
+      expect(edits()).toEqual([
+        expect.objectContaining({ kind: 'StepWeight', exercise: 0, set: 0, value: 1 }),
+      ]);
+      fireEvent.press(screen.getByTestId('strength-set-field-reps'));
+      expect(screen.getByTestId('strength-set-value').props.children).toBe('5');
+      await confirm();
+      expect(edits()).toEqual([
+        expect.objectContaining({ kind: 'StepWeight', exercise: 0, set: 0, value: 1 }),
+      ]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 5 });
+    });
+
+    it('sends typed weight once when the field is left, and the count still settles on Done', async () => {
+      const { result } = await open(
+        liveSession({ reps: 6, weightKg: 40, displayWeight: 40 }),
+        'reps',
+        true
+      );
+      fireEvent.press(screen.getByTestId('strength-set-field-weight'));
+      type('5', '0');
+      fireEvent.press(screen.getByTestId('strength-set-field-reps'));
+      expect(edits()).toEqual([
+        expect.objectContaining({ kind: 'SetWeightEntered', exercise: 0, set: 0, value: 50 }),
+      ]);
+      await confirm();
+      expect(edits()).toHaveLength(1);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 6 });
+    });
+
+    describe('left alone', () => {
+      beforeEach(() => {
+        jest.useFakeTimers();
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      const elapse = (ms: number) =>
+        act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+
+      it('confirms the shown count after 10 seconds with no touch', async () => {
+        const { result } = await open(liveSession({ reps: 6, weightKg: 40 }), 'reps', true);
+        let settled: unknown = null;
+        result.then((value) => (settled = value));
+        await elapse(9_999);
+        expect(settled).toBeNull();
+        await elapse(1);
+        expect(settled).toEqual({ kind: 'selected', value: 6 });
+        expect(edits()).toEqual([]);
+      });
+
+      it('shows the count left in the confirm label, 3 at 7 seconds', async () => {
+        await open(liveSession({ reps: 6 }), 'reps', true);
+        expect(screen.getByTestId('strength-set-done-label').props.children).toBe(
+          'strength.recorder.confirmSetCountdown:10'
+        );
+        await elapse(7_000);
+        expect(screen.getByTestId('strength-set-done-label').props.children).toBe(
+          'strength.recorder.confirmSetCountdown:3'
+        );
+      });
+
+      it('reads its accessibility text once, at the full count, not each second', async () => {
+        await open(liveSession({ reps: 6 }), 'reps', true);
+        await elapse(7_000);
+        expect(screen.getByTestId('strength-set-done').props.accessibilityLabel).toBe(
+          'strength.recorder.confirmSetCountdownAccessible:10'
+        );
+      });
+
+      it('a stepper tap at 4 seconds stops the count for good and restores Confirm', async () => {
+        const { result } = await open(liveSession({ reps: 6 }), 'reps', true);
+        let settled = false;
+        result.then(() => (settled = true));
+        await elapse(4_000);
+        expect(screen.getByTestId('strength-set-done-label').props.children).toBe(
+          'strength.recorder.confirmSetCountdown:6'
+        );
+        fireEvent.press(screen.getByTestId('strength-set-plus'));
+        expect(screen.getByTestId('strength-set-done-label').props.children).toBe(
+          'strength.recorder.confirmSet'
+        );
+        await elapse(20_000);
+        expect(settled).toBe(false);
+        expect(screen.getByTestId('strength-set-done-label').props.children).toBe(
+          'strength.recorder.confirmSet'
+        );
+      });
+
+      it('a keypad press stops the count, so nothing settles after 20 seconds', async () => {
+        const { result } = await open(liveSession({ reps: 6 }), 'reps', true);
+        let settled = false;
+        result.then(() => (settled = true));
+        await elapse(4_000);
+        type('2');
+        await elapse(20_000);
+        expect(settled).toBe(false);
+        expect(edits()).toEqual([]);
+      });
+
+      it('closing by Back while counting settles nothing', async () => {
+        const { result, view } = await open(liveSession({ reps: 6 }), 'reps', true);
+        await elapse(3_000);
+        await act(async () => {
+          view.unmount();
+        });
+        await expect(result).resolves.toEqual({ kind: 'cancelled' });
+        expect(edits()).toEqual([]);
+      });
     });
   });
 

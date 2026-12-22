@@ -1554,6 +1554,8 @@ const ALLOWED: &[Allowed] = &[
     ("activity_indicators", "computed_at", DETECTED_HERE),
     ("evidence_cache", "cache", DETECTED_HERE),
     ("evidence_cache", "updated_at", DETECTED_HERE),
+    ("evidence_clusters", "projection_lat", DETECTED_HERE),
+    ("evidence_cluster_members", ROWS, DETECTED_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),

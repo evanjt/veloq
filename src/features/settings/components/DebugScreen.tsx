@@ -34,6 +34,7 @@ import {
   overrideDaysOfUse,
   overrideSessionAsk,
   setBackfillCapLifted,
+  downloadEveryOriginalNow,
   useDaysOfUse,
   type PreviewableOffer,
 } from '@/features/settings';
@@ -554,6 +555,15 @@ function RequestBudgetDebug({
     }
     onChanged();
   };
+  const downloadAll = () => {
+    try {
+      downloadEveryOriginalNow();
+      setCapError(null);
+    } catch (error) {
+      setCapError(engineErrorText(error));
+    }
+    onChanged();
+  };
   const instant = (seconds: number) => new Date(seconds * 1000).toLocaleString(); // true-instant: a recorded moment shown in the device's clock
   const share = (used: number, allowance: number | undefined) =>
     allowance == null ? String(used) : `${used} / ${allowance}`;
@@ -660,6 +670,13 @@ function RequestBudgetDebug({
                 testID="debug-backfill-cap-switch"
               />
               <Txt style={[styles.emptyText, { color: mutedColor }]}>{CAP_WARNING}</Txt>
+              {lifted && (
+                <Button
+                  testID="debug-download-every-original"
+                  label="Download every original now"
+                  onPress={downloadAll}
+                />
+              )}
               {capError != null && (
                 <Txt
                   style={[styles.emptyText, { color: mutedColor }]}

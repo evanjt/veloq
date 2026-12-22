@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use tracematch::{GpsPoint, MatchConfig, RouteGroup, RouteSignature};
 
 use super::*;
+use crate::persistence::regroup::{Reach, ReachComponent, reach_components};
 
 fn signature(id: &str, lat: f64) -> RouteSignature {
     let points: Vec<GpsPoint> = (0..8)
@@ -201,7 +202,7 @@ fn rides_grouped_from_the_signatures_they_reach_form_the_routes_the_whole_pool_d
         &HashSet::new(),
     )
     .expect("three new rides among thirteen are grouped near");
-    let near = group_near(pool, &HashSet::new(), &engine.match_config);
+    let near = group_near(&engine.db, pool, &HashSet::new(), &engine.match_config).unwrap();
     let (pool, corrupt) = load_all_signatures(&engine.db).unwrap();
     assert!(corrupt.is_empty());
     let (whole, _) = group_pool(&pool, &[], &HashSet::new(), false, &engine.match_config);
@@ -216,4 +217,41 @@ fn rides_grouped_from_the_signatures_they_reach_form_the_routes_the_whole_pool_d
         .expect("the route the rides do not reach keeps its id");
     assert_eq!(kept.representative_id, far.representative_id);
     assert_eq!(kept.activity_ids, far.activity_ids);
+}
+
+#[test]
+fn reach_components_keep_unlinked_routes_apart_and_join_a_bridging_ride() {
+    // Rides 0 and 1 each reach their own route; ride 2 reaches ride 1's route
+    // and ride 3, which reaches route 2. Route 3 is reached by no ride.
+    let reaches = vec![
+        vec![Reach::Group(0)],
+        vec![Reach::Group(1)],
+        vec![Reach::Group(1), Reach::New(3)],
+        vec![Reach::Group(2)],
+    ];
+    let components = reach_components(4, 4, &reaches);
+    assert_eq!(
+        components,
+        vec![
+            ReachComponent {
+                new: vec![0],
+                groups: vec![0]
+            },
+            ReachComponent {
+                new: vec![1, 2, 3],
+                groups: vec![1, 2]
+            },
+            ReachComponent {
+                new: vec![],
+                groups: vec![3]
+            },
+        ]
+    );
+}
+
+#[test]
+fn reach_components_hold_one_route_whatever_its_member_count_and_no_ride_reaches_nothing() {
+    let components = reach_components(2, 1, &[vec![], vec![]]);
+    assert_eq!(components.len(), 3);
+    assert!(components.iter().all(|c| c.new.len() + c.groups.len() == 1));
 }

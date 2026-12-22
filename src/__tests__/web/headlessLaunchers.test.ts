@@ -35,6 +35,72 @@ async function argumentsPassedTo(
   }
 }
 
+// findChromium asks `which` through the real child_process module, which reads the real
+// environment rather than the sandbox's process.env, so a missing Chromium is set by
+// making that lookup fail.
+const childProcess = require('node:child_process') as typeof import('node:child_process');
+
+function withEnv<T>(env: Record<string, string | undefined>, run: () => T): T {
+  const before = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  try {
+    return run();
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+function withoutChromium<T>(run: () => T): T {
+  const lookup = jest.spyOn(childProcess, 'execFileSync').mockImplementation(() => {
+    throw new Error('which: no chromium in PATH');
+  });
+  try {
+    return run();
+  } finally {
+    lookup.mockRestore();
+  }
+}
+
+type HeadlessMapPage = typeof import('../__shared__/headlessMapPage');
+
+function loadHeadlessMapPage(): HeadlessMapPage {
+  let loaded: HeadlessMapPage | undefined;
+  jest.isolateModules(() => {
+    loaded = require('../__shared__/headlessMapPage') as HeadlessMapPage;
+  });
+  return loaded as HeadlessMapPage;
+}
+
+describe('the browser suite gate', () => {
+  vaultIt('a browser run without Chromium fails when its suite loads', () => {
+    withoutChromium(() =>
+      withEnv({ VELOQ_BROWSER: '1', CHROME_PATH: undefined }, () => {
+        expect(loadHeadlessMapPage).toThrow(/Chromium/);
+      })
+    );
+  });
+
+  vaultIt('a run that is not a browser run loads without Chromium and skips the suites', () => {
+    withoutChromium(() =>
+      withEnv({ VELOQ_BROWSER: undefined, CHROME_PATH: undefined }, () => {
+        expect(loadHeadlessMapPage().describeWithChromium).toBe(describe.skip);
+      })
+    );
+  });
+
+  vaultIt('a browser run with Chromium found runs its suites', () => {
+    withEnv({ VELOQ_BROWSER: '1', CHROME_PATH: '/unused/chromium' }, () => {
+      expect(loadHeadlessMapPage().describeWithChromium).toBe(describe);
+    });
+  });
+});
+
 describe('headless Chromium launchers', () => {
   it('the connect page launcher keeps the cookie store off the keyring', async () => {
     const argv = await argumentsPassedTo((executable) =>

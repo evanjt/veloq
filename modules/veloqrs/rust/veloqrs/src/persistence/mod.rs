@@ -550,6 +550,12 @@ pub struct PersistentEngine {
     /// reseeded from the loaded sections when there is none.
     identity: sections::SectionIdentity,
 
+    /// A push open leaves the registry unread: nothing a push runs reads it,
+    /// and its blob is megabytes in memory against the extension's limit. Every
+    /// reader and writer of `identity` calls `identity_restore_if_owed` first,
+    /// which restores it once.
+    identity_unrestored: bool,
+
     /// The last RAW detection catalogue applied, before the identity + hysteresis
     /// remap. `sections` is the DAMPED view the app renders; this is the
     /// convergence truth (order-free, tracks the batch every step) the parity
@@ -1023,6 +1029,7 @@ impl PersistentEngine {
             named_overlay_stamp: std::sync::atomic::AtomicI64::new(-1),
             durable_sections: sections::DurableSectionsHeld::default(),
             identity: sections::SectionIdentity::default(),
+            identity_unrestored: false,
             raw_sections: None,
             idle_batch: None,
             processed_activity_ids: HashSet::new(),
@@ -1460,10 +1467,15 @@ impl PersistentEngine {
         // A reseed off a truncated `sections` (a loader error this function
         // deliberately continues past) stays in memory, so the next open reseeds
         // from the whole catalogue instead of restoring the truncation.
-        if !self.section_identity_restore() {
-            self.section_identity_reseed();
-            if loaded_whole && mode == EngineOpenMode::Foreground {
-                self.section_identity_persist();
+        if mode == EngineOpenMode::Push {
+            self.identity_unrestored = true;
+        } else {
+            self.identity_unrestored = false;
+            if !self.section_identity_restore() {
+                self.section_identity_reseed();
+                if loaded_whole {
+                    self.section_identity_persist();
+                }
             }
         }
 

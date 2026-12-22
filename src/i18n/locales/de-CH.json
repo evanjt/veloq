@@ -602,6 +602,8 @@
     "recoveryKeyConfirmWrong": "Das passt nöd zu dim Schlüssel. Lueg nomal, wo du en gspeicheret häsch, und probier's no einisch.",
     "recoveryKeyConfirm": "Bestätige",
     "recoveryKeyShowAgain": "Schlüssel nomal zeige",
+    "recoveryKeySkip": "Überspringe",
+    "recoveryKeySkipNote": "Ohne dä Schlüssel cha das Backup uf emne neue Handy nöd ufgmacht werde.",
     "recoveryKeyFileBody": "Veloq-Wiederherstelligsschlüssel\n\n{{key}}\n\nMit dem Schlüssel gaht dis Veloq-Backup uf emne neue Handy uf.",
     "recoveryKeyConsequence": "Backups und Exporte warted, bis du de Schlüssel gspeicheret häsch.",
     "autoBackupScopeRides": "Sichert dini Fahrte, Abschnittsnamen, Änderige und Istellige, jede Tag nach em Sync.",

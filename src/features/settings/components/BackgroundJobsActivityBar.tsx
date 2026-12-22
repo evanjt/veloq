@@ -23,6 +23,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { formatClockOrDate, formatDayHeading } from '@/shared/format/format';
 import type { ParseKeys, TFunction } from 'i18next';
 import {
+  FfiJobGroup,
   FfiJobState,
   FfiJobWait_Tags,
   type FfiDailyLimit,
@@ -304,9 +305,31 @@ export function waitLine(t: TFunction, row: FfiJobRow, dailyLimit: FfiDailyLimit
   }
 }
 
-/** Whether a job is working now, which lifts it under the Now heading. */
-function isActive(row: FfiJobRow): boolean {
-  return row.state === FfiJobState.Running;
+const GROUP_TITLES = {
+  [FfiJobGroup.SyncAndDownloads]: 'backgroundJobs.group.syncAndDownloads',
+  [FfiJobGroup.SectionsAndRoutes]: 'backgroundJobs.group.sectionsAndRoutes',
+  [FfiJobGroup.LibraryUpkeep]: 'backgroundJobs.group.libraryUpkeep',
+  [FfiJobGroup.Maps]: 'backgroundJobs.group.maps',
+  [FfiJobGroup.BackupsAndExports]: 'backgroundJobs.group.backupsAndExports',
+} as const satisfies Record<FfiJobGroup, ParseKeys>;
+
+const GROUP_IDS = {
+  [FfiJobGroup.SyncAndDownloads]: 'syncAndDownloads',
+  [FfiJobGroup.SectionsAndRoutes]: 'sectionsAndRoutes',
+  [FfiJobGroup.LibraryUpkeep]: 'libraryUpkeep',
+  [FfiJobGroup.Maps]: 'maps',
+  [FfiJobGroup.BackupsAndExports]: 'backupsAndExports',
+} as const satisfies Record<FfiJobGroup, string>;
+
+/** The rows in the order the engine gave them, split into runs of one group. */
+function groupRows(rows: readonly FfiJobRow[]): { group: FfiJobGroup; rows: FfiJobRow[] }[] {
+  const groups: { group: FfiJobGroup; rows: FfiJobRow[] }[] = [];
+  for (const row of rows) {
+    const last = groups[groups.length - 1];
+    if (last?.group === row.group) last.rows.push(row);
+    else groups.push({ group: row.group, rows: [row] });
+  }
+  return groups;
 }
 
 /**
@@ -480,10 +503,18 @@ function groupByDay(history: readonly FfiJobRunEntry[]): JobDay[] {
 }
 
 /** A titled card of rows. */
-function JobsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+function JobsGroup({
+  title,
+  testID,
+  children,
+}: {
+  title: string;
+  testID?: string;
+  children: React.ReactNode;
+}) {
   return (
     <View style={styles.card}>
-      <SectionTitle level="group" inset={false}>
+      <SectionTitle level="group" inset={false} {...(testID ? { testID } : {})}>
         {title}
       </SectionTitle>
       <Card variant="flat" padding="none">
@@ -494,13 +525,13 @@ function JobsGroup({ title, children }: { title: string; children: React.ReactNo
 }
 
 /**
- * The jobs screen's body: every job the engine runs, those working now first,
- * then the dated history of past runs, newest first.
+ * The jobs screen's body: every job the engine runs under its group heading,
+ * in the order the engine gives them, then the dated history of past runs, newest first.
  */
 export function BackgroundJobsActivityBar() {
   const { offlineIndicator } = useNetwork();
   const paused = usePausedSync();
-  const { rows, dailyLimit, history } = useJobsList();
+  const { rows, dailyLimit, history } = useJobsList({ live: true });
   return (
     <BackgroundJobsList
       rows={rows}
@@ -527,9 +558,7 @@ export function BackgroundJobsList({
   paused?: { until: number; source: FfiSourceKind | null } | null;
 }) {
   const { t } = useTranslation();
-  const active = rows.filter(isActive);
-  const rest = rows.filter((row) => !isActive(row));
-  const hasNow = offline || paused !== null || active.length > 0;
+  const hasNow = offline || paused !== null;
 
   return (
     <View testID="background-jobs-activity" style={styles.frame}>
@@ -555,18 +584,19 @@ export function BackgroundJobsList({
               detail={t('emptyState.syncError.pausedDetail')}
             />
           ) : null}
-          {active.map((row) => (
+        </JobsGroup>
+      ) : null}
+      {groupRows(rows).map(({ group, rows: members }) => (
+        <JobsGroup
+          key={group}
+          testID={`background-jobs-group-${GROUP_IDS[group]}`}
+          title={t(GROUP_TITLES[group])}
+        >
+          {members.map((row) => (
             <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
           ))}
         </JobsGroup>
-      ) : null}
-      {rest.length > 0 ? (
-        <JobsGroup title={t(hasNow ? 'backgroundJobs.otherJobs' : 'backgroundJobs.jobs')}>
-          {rest.map((row) => (
-            <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
-          ))}
-        </JobsGroup>
-      ) : null}
+      ))}
       {rows.length === 0 && !hasNow ? (
         <EmptyState
           variant="inline"

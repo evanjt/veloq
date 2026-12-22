@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "キーと一致しません。保存した場所を確認して、もう一度お試しください。",
     "recoveryKeyConfirm": "確認",
     "recoveryKeyShowAgain": "キーをもう一度表示",
+    "recoveryKeySkip": "スキップ",
+    "recoveryKeySkipNote": "このキーがないと、新しい端末ではバックアップを開けません。",
     "recoveryKeyFileBody": "Veloq 復元キー\n\n{{key}}\n\nこのキーで、新しいスマートフォンでも Veloq のバックアップを開けます。",
     "recoveryKeyConsequence": "このキーを保存するまで、バックアップとエクスポートは待機します。",
     "autoBackupScopeRides": "ライド、セクション名、編集内容、設定を、同期後に毎日バックアップします。",
@@ -3354,6 +3356,8 @@
       "next": "次へ",
       "rest": "休憩",
       "upNext": "次の予定",
+      "moveNextSet": "次のセット",
+      "moveNextExercise": "次の種目",
       "progress": "{{total}}セット中{{done}}セット完了",
       "setOf": "{{total}}セット中{{n}}セット目",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "手動で記録",
       "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？",
       "import": "読み込む",
-      "confirmSet": "確定"
+      "confirmSet": "確定",
+      "confirmSetCountdown": "確定 ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "確定します。{{count}}秒後に自動で確定されます",
+      "confirmSetCountdownAccessible_other": "確定します。{{count}}秒後に自動で確定されます"
     },
     "nowBar": {
       "setOf": "{{exercise}} · {{total}}セット中{{n}}セット目",
@@ -3812,8 +3819,13 @@
         "other": "その他の問題が発生しました"
       }
     },
-    "otherJobs": "その他のジョブ",
-    "jobs": "ジョブ",
+    "group": {
+      "syncAndDownloads": "同期とダウンロード",
+      "sectionsAndRoutes": "セクションとルート",
+      "libraryUpkeep": "ライブラリの保守",
+      "maps": "マップ",
+      "backupsAndExports": "バックアップとエクスポート"
+    },
     "jobTitle": {
       "detection": "区間を検出中",
       "elevationBackfill": "標高をダウンロード中",

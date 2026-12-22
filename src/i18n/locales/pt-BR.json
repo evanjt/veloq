@@ -619,6 +619,8 @@
     "recoveryKeyConfirmWrong": "Não confere com sua chave. Veja onde você a salvou e tente de novo.",
     "recoveryKeyConfirm": "Confirmar",
     "recoveryKeyShowAgain": "Mostrar a chave de novo",
+    "recoveryKeySkip": "Pular",
+    "recoveryKeySkipNote": "Sem esta chave, o backup não pode ser aberto em um celular novo.",
     "recoveryKeyFileBody": "Chave de recuperação do Veloq\n\n{{key}}\n\nEsta chave abre seu backup do Veloq em um celular novo.",
     "recoveryKeyConsequence": "Backups e exportações esperam até você salvar esta chave.",
     "autoBackupScopeRides": "Faz backup das suas pedaladas, nomes de seções, edições e configurações, todos os dias após a sincronização.",
@@ -3318,6 +3320,8 @@
       "next": "Próxima",
       "rest": "Descanso",
       "upNext": "A seguir",
+      "moveNextSet": "Próxima série",
+      "moveNextExercise": "Próximo exercício",
       "progress": "{{done}} de {{total}} concluídas",
       "setOf": "Série {{n}} de {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3448,7 +3452,10 @@
       "logManually": "Registrar manualmente",
       "forgottenTitle": "Terminar o treino a partir das {{time}}?",
       "import": "Importar",
-      "confirmSet": "Confirmar"
+      "confirmSet": "Confirmar",
+      "confirmSetCountdown": "Confirmar ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Confirmar, acontece sozinho em {{count}} segundo",
+      "confirmSetCountdownAccessible_other": "Confirmar, acontece sozinho em {{count}} segundos"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Série {{n}} de {{total}}",

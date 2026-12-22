@@ -57,6 +57,8 @@ import { PressTarget } from './PressTarget';
 
 export interface SheetConfirm {
   label: string;
+  /** What a screen reader says in place of the label, for a label that changes while open. */
+  accessibilityLabel?: string | undefined;
   onPress: () => void;
   disabled?: boolean | undefined;
   testID?: string | undefined;
@@ -174,6 +176,7 @@ export function SheetHeader({
           {confirm ? (
             <BarButton
               label={confirm.label}
+              accessibilityLabel={confirm.accessibilityLabel}
               onPress={confirm.onPress}
               disabled={confirm.disabled}
               testID={confirm.testID}
@@ -221,6 +224,9 @@ export function SheetActions({
       <Button
         {...(confirm.testID !== undefined && { testID: confirm.testID })}
         label={confirm.label}
+        {...(confirm.accessibilityLabel !== undefined && {
+          accessibilityLabel: confirm.accessibilityLabel,
+        })}
         onPress={confirm.onPress}
         disabled={confirm.disabled ?? false}
       />
@@ -230,6 +236,7 @@ export function SheetActions({
 
 interface BarButtonProps {
   label: string;
+  accessibilityLabel?: string | undefined;
   onPress: () => void;
   bold?: boolean;
   disabled?: boolean | undefined;
@@ -237,7 +244,14 @@ interface BarButtonProps {
 }
 
 /** A text action in an iOS sheet's top bar: the tint colour, the confirm in bold. */
-function BarButton({ label, onPress, bold = false, disabled = false, testID }: BarButtonProps) {
+function BarButton({
+  label,
+  accessibilityLabel,
+  onPress,
+  bold = false,
+  disabled = false,
+  testID,
+}: BarButtonProps) {
   const { isDark } = useTheme();
   const tint = paint('ghost', isDark).color;
 
@@ -245,7 +259,7 @@ function BarButton({ label, onPress, bold = false, disabled = false, testID }: B
     <PressTarget
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       hitSlop={BAR_SLOP}
       disabled={disabled}

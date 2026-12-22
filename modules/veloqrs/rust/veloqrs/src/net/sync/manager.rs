@@ -209,6 +209,15 @@ impl SyncManager {
         SYNC_SERVICE.set_backfill_cap_lifted(&governor::GOVERNOR, lifted)
     }
 
+    /// Download every original the library owes, past the originals' tenth,
+    /// for this process only. Refused unless the day cap is lifted on a
+    /// personal key sign-in.
+    pub(super) fn download_every_original_now(&self) -> Result<(), VeloqError> {
+        SYNC_SERVICE.waive_originals_share(&governor::GOVERNOR)?;
+        crate::net::original_backfill::autostart_original_backfill();
+        Ok(())
+    }
+
     /// Draw an upgrade's catch-up at the install's own daily share, or put the
     /// slower pace back.
     pub(super) fn set_catch_up_faster(&self, faster: bool) {

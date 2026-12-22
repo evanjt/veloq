@@ -655,6 +655,8 @@
     "recoveryKeyConfirmWrong": "To nie pasuje do Twojego klucza. Sprawdź, gdzie go zapisano, i spróbuj ponownie.",
     "recoveryKeyConfirm": "Potwierdź",
     "recoveryKeyShowAgain": "Pokaż klucz ponownie",
+    "recoveryKeySkip": "Pomiń",
+    "recoveryKeySkipNote": "Bez tego klucza kopii zapasowej nie da się otworzyć na nowym telefonie.",
     "recoveryKeyFileBody": "Klucz odzyskiwania Veloq\n\n{{key}}\n\nTen klucz otwiera kopię zapasową Veloq na nowym telefonie.",
     "recoveryKeyConsequence": "Kopie zapasowe i eksporty czekają, aż zapiszesz ten klucz.",
     "autoBackupScopeRides": "Tworzy kopię przejazdów, nazw sekcji, edycji i ustawień, codziennie po synchronizacji.",
@@ -3670,6 +3672,8 @@
       "next": "Następne",
       "rest": "Odpoczynek",
       "upNext": "Następne w kolejce",
+      "moveNextSet": "Następna seria",
+      "moveNextExercise": "Następne ćwiczenie",
       "progress": "Zrobione: {{done}} z {{total}}",
       "setOf": "Seria {{n}} z {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3808,7 +3812,12 @@
       "logManually": "Wpisz ręcznie",
       "forgottenTitle": "Zakończyć trening od godziny {{time}}?",
       "import": "Importuj",
-      "confirmSet": "Potwierdź"
+      "confirmSet": "Potwierdź",
+      "confirmSetCountdown": "Potwierdź ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Potwierdź, nastąpi samoczynnie za {{count}} sekundę",
+      "confirmSetCountdownAccessible_few": "Potwierdź, nastąpi samoczynnie za {{count}} sekundy",
+      "confirmSetCountdownAccessible_many": "Potwierdź, nastąpi samoczynnie za {{count}} sekund",
+      "confirmSetCountdownAccessible_other": "Potwierdź, nastąpi samoczynnie za {{count}} sekundy"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Seria {{n}} z {{total}}",
@@ -4178,8 +4187,13 @@
         "other": "Wystąpił inny problem"
       }
     },
-    "otherJobs": "Inne zadania",
-    "jobs": "Zadania",
+    "group": {
+      "syncAndDownloads": "Synchronizacja i pobieranie",
+      "sectionsAndRoutes": "Odcinki i trasy",
+      "libraryUpkeep": "Konserwacja biblioteki",
+      "maps": "Mapy",
+      "backupsAndExports": "Kopie zapasowe i eksporty"
+    },
     "jobTitle": {
       "detection": "Wyszukiwanie odcinków",
       "elevationBackfill": "Pobieranie wysokości",

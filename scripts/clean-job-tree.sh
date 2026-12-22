@@ -20,8 +20,12 @@ fi
 ancestors=" $$ "
 p=$$
 while [ "$p" -gt 1 ]; do
-  p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') || break
-  [ -n "$p" ] || break
+  parent=
+  while read -r key value _; do
+    if [ "$key" = "PPid:" ]; then parent=$value; break; fi
+  done < "/proc/$p/status" 2>/dev/null || break
+  [ -n "$parent" ] || break
+  p=$parent
   ancestors="$ancestors$p "
 done
 

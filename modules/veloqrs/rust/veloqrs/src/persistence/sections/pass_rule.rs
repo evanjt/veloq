@@ -61,8 +61,11 @@ pub struct PassRecountReport {
     pub thread: std::thread::ThreadId,
     /// Sections it took on.
     pub sections: usize,
-    /// Whether every section recounted and the rule was stamped.
+    /// Whether every section recounted and the rule was stamped. A member
+    /// whose track does not read keeps its rows and does not hold this back.
     pub complete: bool,
+    /// Members whose stored track did not read, so their rows were kept.
+    pub unreadable: usize,
 }
 
 impl PersistentEngine {
@@ -75,7 +78,9 @@ impl PersistentEngine {
     /// settles, each section swapping atomically from its old rows to its new,
     /// then the engine reloads and announces. The stamp is written only when
     /// every section recounted, so an interrupted or failed run is retried on
-    /// the next open. Failure is logged, not propagated: a stale count is a
+    /// the next open. A member whose track does not read keeps its rows and is
+    /// counted, not retried: a recount cannot read a track that is not there,
+    /// and a track arriving later rematches its own sections. Failure is logged, not propagated: a stale count is a
     /// wrong number, and refusing to open over it would cost the athlete
     /// everything else.
     pub(crate) fn recount_passes_if_stale(&mut self) {
@@ -107,7 +112,7 @@ impl PersistentEngine {
         Some(report)
     }
 
-    fn stored_pass_rule(&self) -> i32 {
+    pub(crate) fn stored_pass_rule(&self) -> i32 {
         schema_info::get_integer(&self.db, STAMP_KEY)
             .ok()
             .flatten()
@@ -129,10 +134,12 @@ impl PersistentEngine {
                     thread,
                     sections: 0,
                     complete: false,
+                    unreadable: 0,
                 };
             }
         };
         let mut complete = true;
+        let mut unreadable_members = 0;
         for id in &ids {
             let recounted = guarded_write(install, || {
                 self.stored_section_polyline(id).and_then(|line| {
@@ -146,7 +153,7 @@ impl PersistentEngine {
                         "veloqrs: [pass rule] recount of {id} left {} members whose track does not read",
                         unreadable.len()
                     );
-                    complete = false;
+                    unreadable_members += unreadable.len();
                 }
                 Err(e) => {
                     log::warn!("veloqrs: [pass rule] recount of {id} failed: {e}");
@@ -193,6 +200,7 @@ impl PersistentEngine {
             thread,
             sections: ids.len(),
             complete,
+            unreadable: unreadable_members,
         }
     }
 
@@ -268,6 +276,7 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
                     thread,
                     sections: 0,
                     complete: false,
+                    unreadable: 0,
                 },
                 None,
             )
@@ -302,7 +311,7 @@ fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport, st
             added: 0,
             changed: handled,
             retired: 0,
-            failed: 0,
+            failed: u32::try_from(report.unreadable).unwrap_or(u32::MAX),
         },
         Some(started_at),
     );

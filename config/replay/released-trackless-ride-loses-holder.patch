@@ -1,5 +1,5 @@
 # bug: an upgrade holds an intervals.icu holder only for rides with a track row, so a released ride with no track loses its holder
-# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --test migration migration_pool_swims
+# catches: cd modules/veloqrs/rust/veloqrs && cargo nextest run -p veloqrs --features synthetic --test migration migration_pool_swims
 
 diff --git a/modules/veloqrs/rust/veloqrs/src/migrations/m20261214_210231_trackless_ride_holders.sql b/modules/veloqrs/rust/veloqrs/src/migrations/m20261214_210231_trackless_ride_holders.sql
 index 831eb6fd62..64ffc3818d 100644

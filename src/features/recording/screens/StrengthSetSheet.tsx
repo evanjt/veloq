@@ -30,6 +30,12 @@ type Field = KeypadMode;
 /** The engine's fixed step of a held time, in seconds, which the ending stepper repeats locally. */
 const END_TIME_STEP_SECS = 5;
 
+/**
+ * The seconds an ending sheet waits, untouched, before it confirms the count it shows. Any touch
+ * in the sheet ends the wait for good.
+ */
+const ENDING_COUNTDOWN_SECS = 10;
+
 const KEY_ROWS: KeypadKey[][] = [
   ['1', '2', '3'],
   ['4', '5', '6'],
@@ -71,13 +77,38 @@ export function StrengthSetSheet() {
   const [typed, setTyped] = useState<KeypadState | null>(null);
   const [addedWeight, setAddedWeight] = useState(input?.field === 'weight');
   const [refused, setRefused] = useState(false);
-  // Ending a set: the count stepped to so far, held here and sent by the caller on confirm.
+  // Ending a set: the count stepped to so far, held here and sent by the caller on confirm. A
+  // weight change in the same sheet goes to the engine at once, as it does when editing a set.
   const [stepped, setStepped] = useState<number | null>(null);
   // The digits typed and not yet sent, read when the sheet leaves by any route.
   const pending = useRef<{ field: Field; state: KeypadState } | null>(null);
+  // Ending a set: the seconds left before the sheet confirms itself, null once it is touched.
+  const [countdown, setCountdown] = useState<number | null>(
+    input?.ending === true ? ENDING_COUNTDOWN_SECS : null
+  );
+  // Set once `done` exists, below the early return, so the countdown can confirm the sheet.
+  const finish = useRef<() => void>(() => undefined);
   const exerciseIndex = input?.exercise;
   const setIndex = input?.set;
   const ending = input?.ending === true;
+  // The count the set is ended with: reps or time, fixed by the caller.
+  const countField: Field = input?.field ?? 'reps';
+
+  const counting = countdown !== null && countdown > 0;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(
+      () => setCountdown((left) => (left === null || left === 0 ? left : left - 1)),
+      1000
+    );
+    return () => clearInterval(timer);
+  }, [counting]);
+  useEffect(() => {
+    if (countdown === 0) finish.current();
+  }, [countdown]);
+
+  /** A touch in the sheet stops the countdown for good. */
+  const halt = () => setCountdown(null);
 
   const send = useCallback(
     (kind: Field, value: number | undefined): boolean => {
@@ -94,15 +125,21 @@ export function StrengthSetSheet() {
     [edit, exerciseIndex, setIndex]
   );
 
-  /** Sends what is typed, once. False when the engine refused it. */
+  /**
+   * Sends what is typed, once. False when the engine refused it. Ending a set, typed weight goes to
+   * the engine as it does when editing a set; a typed count is held until confirm.
+   */
   const commit = useCallback((): boolean => {
-    if (ending) return true;
     const held = pending.current;
     pending.current = null;
     setTyped(null);
     if (!held) return true;
     const value = entryValue(held.state, held.field);
     if (value === undefined) return true;
+    if (ending && held.field !== 'weight') {
+      setStepped(value);
+      return true;
+    }
     return send(held.field, value);
   }, [send, ending]);
 
@@ -118,14 +155,17 @@ export function StrengthSetSheet() {
     session.weightUnit === FfiWeightUnit.Pound
       ? 'strength.recorder.weightLb'
       : 'strength.recorder.weightKg';
+  const weighted = exercise.weighted || addedWeight || set.weightKg != null;
   const fields: Field[] = ending
-    ? [field]
-    : exercise.weighted || addedWeight || set.weightKg != null
+    ? weighted
+      ? ['weight', countField]
+      : [countField]
+    : weighted
       ? exercise.timed
         ? ['weight', 'time']
         : ['weight', 'reps']
       : ['reps', 'time'];
-  const canAddWeight = !ending && !fields.includes('weight');
+  const canAddWeight = !fields.includes('weight');
   const fieldLabel = (f: Field) =>
     t(
       f === 'weight'
@@ -137,8 +177,9 @@ export function StrengthSetSheet() {
 
   const planned =
     field === 'weight' ? set.displayWeight : field === 'reps' ? set.reps : set.durationSecs;
-  const endCount = stepped ?? planned ?? 0;
-  const current = ending ? endCount : planned;
+  const countPlanned = countField === 'time' ? set.durationSecs : set.reps;
+  const endCount = stepped ?? countPlanned ?? 0;
+  const current = ending && field === countField ? endCount : planned;
   const reading =
     typed !== null
       ? entryText(typed, field) || ABSENT
@@ -151,6 +192,7 @@ export function StrengthSetSheet() {
             : String(current);
 
   const press = (key: KeypadKey) => {
+    halt();
     setRefused(false);
     const next = keypadEntry(typed ?? emptyEntry, key, field);
     pending.current = { field, state: next };
@@ -158,15 +200,19 @@ export function StrengthSetSheet() {
   };
 
   const pickField = (next: Field) => {
+    halt();
     if (next === field) return;
     if (!commit()) setRefused(true);
-    if (next === 'time' && field === 'reps') send('reps', undefined);
-    else if (next === 'reps' && field === 'time') send('time', undefined);
+    // Editing a set, the other count is cleared to make way for this one. Ending a set, the count
+    // stays held here until confirm, so nothing is cleared.
+    if (!ending && next === 'time' && field === 'reps') send('reps', undefined);
+    else if (!ending && next === 'reps' && field === 'time') send('time', undefined);
     setField(next);
   };
 
   const step = (direction: 1 | -1) => {
-    if (ending) {
+    halt();
+    if (ending && field === countField) {
       const held = pending.current;
       const base = (held ? entryValue(held.state, held.field) : undefined) ?? endCount;
       const unit = field === 'time' ? END_TIME_STEP_SECS : 1;
@@ -187,8 +233,13 @@ export function StrengthSetSheet() {
   const done = () => {
     if (ending) {
       const held = pending.current;
-      const typedValue = held ? entryValue(held.state, held.field) : undefined;
-      resolve(typedValue ?? endCount);
+      const typedCount =
+        held?.field === countField ? entryValue(held.state, held.field) : undefined;
+      if (!commit()) {
+        setRefused(true);
+        return;
+      }
+      resolve(typedCount ?? endCount);
       return;
     }
     if (!commit()) {
@@ -197,6 +248,7 @@ export function StrengthSetSheet() {
     }
     resolve(true);
   };
+  finish.current = done;
 
   const lastParts: string[] = [];
   if (set.lastDisplayWeight != null) lastParts.push(t(weightKey, { value: set.lastDisplayWeight }));
@@ -212,11 +264,22 @@ export function StrengthSetSheet() {
     n: input.set + 1,
   });
 
+  const confirmLabel = !ending
+    ? t('common.done')
+    : countdown === null
+      ? t('strength.recorder.confirmSet')
+      : t('strength.recorder.confirmSetCountdown', { seconds: countdown });
+
   const actions = {
     onCancel: () => goBack(),
     cancelTestID: 'strength-set-cancel',
     confirm: {
-      label: t(ending ? 'strength.recorder.confirmSet' : 'common.done'),
+      label: confirmLabel,
+      // Fixed at the full count while counting, so a screen reader does not repeat it each second.
+      accessibilityLabel:
+        ending && countdown !== null
+          ? t('strength.recorder.confirmSetCountdownAccessible', { count: ENDING_COUNTDOWN_SECS })
+          : undefined,
       onPress: done,
       testID: 'strength-set-done',
     },
@@ -231,14 +294,14 @@ export function StrengthSetSheet() {
       />
       <View style={styles.body}>
         {session.restStartedAt != null ? <RestLine startedAt={session.restStartedAt} /> : null}
-        {ending ? null : (
+        {fields.length > 1 ? (
           <SegmentedSwitch
             testID="strength-set-field"
             value={field}
             options={fields.map((f) => ({ value: f, label: fieldLabel(f) }))}
             onChange={pickField}
           />
-        )}
+        ) : null}
         {canAddWeight ? (
           <Button
             testID="strength-set-add-weight"

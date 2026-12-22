@@ -130,6 +130,22 @@ impl SyncService {
             });
         }
         gov.lift_backfill_cap(gov.now(), lifted);
+        if lifted {
+            crate::net::resume::bring_forward_now();
+        }
+        Ok(())
+    }
+
+    /// Waive the originals' tenth for this process. Refused unless the day
+    /// cap is lifted on a personal key sign-in.
+    pub(super) fn waive_originals_share(&self, gov: &governor::Governor) -> Result<(), VeloqError> {
+        if self.held_kind() != Some(AuthKind::ApiKey) || !gov.backfill_cap_is_lifted(gov.now()) {
+            return Err(VeloqError::ParseError {
+                msg: "the originals share can be waived only while the backfill day cap is lifted on a personal key sign-in"
+                    .to_string(),
+            });
+        }
+        gov.waive_originals_share(gov.now(), true);
         Ok(())
     }
 

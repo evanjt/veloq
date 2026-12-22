@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -18,6 +18,7 @@ import { useStrengthFocus } from '@/features/recording/hooks/useStrengthFocus';
 import { useRestAnnouncements } from '@/features/recording/hooks/useRestAnnouncements';
 import { useStrengthHeartRate } from '@/features/recording/hooks/useStrengthHeartRate';
 import { dropPoint, resolveDrop, type CardBox } from '@/features/recording/lib/strengthDrop';
+import { focusList } from '@/features/recording/lib/strengthFocus';
 import { Button } from '@/shared/ui/Button';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { raiseNotices, showNotice } from '@/shared/ui/Notice';
@@ -135,6 +136,14 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
     (direction: 1 | -1) => edit({ kind: 'AdjustRest', value: direction }),
     [edit]
   );
+
+  const nextSet = useCallback(() => edit({ kind: 'NextSet' }), [edit]);
+  const focusRows = useMemo(() => (session ? focusList(session) : []), [session]);
+  const focusSet = useCallback(
+    (exercise: number, set: number) => edit({ kind: 'Focus', exercise, set }),
+    [edit]
+  );
+  const nextExercise = useCallback(() => edit({ kind: 'NextExercise' }), [edit]);
 
   // Moving on ends the rest if one runs, and otherwise ends the set in hand.
   const advance = useCallback(() => {
@@ -477,12 +486,16 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
           <StrengthFocusView
             focus={focus}
             names={names}
+            exercises={focusRows}
+            onFocusSet={focusSet}
             lift={{ weighted: inHand?.weighted ?? false, timed: inHand?.timed ?? false }}
             gender={athlete?.sex === 'F' ? 'female' : 'male'}
             nowMs={nowMs}
             onAdvance={advance}
             onStep={step}
             onAdjustRest={adjustRest}
+            onNextSet={nextSet}
+            onNextExercise={nextExercise}
             onFinish={finish}
             onAddExercise={addExercise}
             onClose={() => setFocusing(false)}

@@ -6,6 +6,7 @@
     "apply_sections_with_cache": "called only from tests, benches or examples",
     "catalogue_config_digest": "digest read by tests",
     "clear_routes_and_sections": "called only from tests, benches or examples",
+    "cluster_projection_for": "the light run's cluster latitude read, whose caller is the narrow-pool detection entry still to be built",
     "compute_hrv_trend": "HRV trend read by the insights bench and tests",
     "cutover_diff": "cutover comparison read by tests",
     "detect_sections_background": "called only from tests, benches or examples",

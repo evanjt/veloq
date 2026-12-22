@@ -1103,7 +1103,11 @@ impl PersistentEngine {
                 ) else {
                     return Ok(false);
                 };
-                if points.len() < 2 {
+                // A suppression intent recorded while its section's line would
+                // not decode carries an empty line, and is kept; any other
+                // kind is matched by its ground and needs one.
+                let suppresses = matches!(kind, "disabled" | "deleted");
+                if points.len() < 2 && !(suppresses && points.is_empty()) {
                     return Ok(false);
                 }
                 self.db

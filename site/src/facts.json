@@ -78,7 +78,7 @@
     "symbol": "Cli"
   },
   "cli.veloq.import": {
-    "value": "Import ride files: scan them here, send what the phone lacks, show its preview\n\nUsage: veloq import [OPTIONS] <PATH>...\n\nArguments:\n  <PATH>...  Folders, files or archives of FIT, GPX and TCX files\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n  -y, --yes                   Confirm the phone's preview without asking\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --watch                 Keep running: import each ride file that appears or changes in the folders, with no preview to confirm, so it needs --yes\n      --relay <URL>           A relay of your own, in place of the default\n      --settle <SECONDS>      With --watch, how long a file's size and time must stay unchanged before it is taken, in seconds [default: 2]\n      --rescan <SECONDS>      With --watch, how often the folders are listed again, in seconds, for drives that send no change notifications [default: 10]\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
+    "value": "Import ride files: scan them here, send what the phone lacks, show its preview\n\nUsage: veloq import [OPTIONS] <PATH>...\n\nArguments:\n  <PATH>...  Folders, files or archives of FIT, GPX and TCX files\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n  -y, --yes                   Confirm the phone's preview without asking\n      --dry-run               Read the folders, files or archives with no phone and print what they hold, counted: entries per container, rides by format and sport, the rides the index names, what is not a ride, failures by reason and wellness days per field. Stores nothing\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --names                 With --dry-run, print the names of the rides and the failed files as well. Export names carry the account, so they are left out unless asked for\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --watch                 Keep running: import each ride file that appears or changes in the folders, with no preview to confirm, so it needs --yes\n      --direct-only           Never use the relay\n      --settle <SECONDS>      With --watch, how long a file's size and time must stay unchanged before it is taken, in seconds [default: 2]\n      --rescan <SECONDS>      With --watch, how often the folders are listed again, in seconds, for drives that send no change notifications [default: 10]\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n",
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
@@ -776,6 +776,11 @@
     ],
     "from": "src/features/recording/lib/strengthRest.ts",
     "symbol": "REST_PRESETS_SECS"
+  },
+  "recording.setConfirmSeconds": {
+    "value": 10,
+    "from": "src/features/recording/screens/StrengthSetSheet.tsx",
+    "symbol": "ENDING_COUNTDOWN_SECS"
   },
   "recording.sensorStaleSeconds": {
     "value": 5,

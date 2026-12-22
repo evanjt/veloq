@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -32,6 +32,30 @@ import {
 
 /** The ring's diameter: it clears the glyph by one small step on each side. */
 const RING_SIZE = iconSize.md + spacing.sm;
+
+/** The share of the circle a held ring shows: work in hand, no count moving. */
+const STILL_FRACTION = 0.25;
+
+/** How long after a count moved the ring still turns. */
+const MOVING_WINDOW_MS = 5000;
+
+/**
+ * Whether `signature` changed within the last window. The jobs read and the
+ * sync status notify only on a changed read, so a new signature is a count
+ * that moved; the flag falls back once the window passes without another.
+ */
+function useRecentlyChanged(signature: string): boolean {
+  const last = useRef(signature);
+  const [moving, setMoving] = useState(false);
+  useEffect(() => {
+    if (last.current === signature) return undefined;
+    last.current = signature;
+    setMoving(true);
+    const timer = setTimeout(() => setMoving(false), MOVING_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [signature]);
+  return moving;
+}
 
 interface BackgroundJobsMark {
   summary: BackgroundJobsSummary;
@@ -68,11 +92,19 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
   useEffect(() => {
     useStoppedJobs.getState().publish(stoppedCount);
   }, [stoppedCount]);
+  const moving = useRecentlyChanged(
+    JSON.stringify([
+      jobs.map((row) => [row.job, row.state, row.done, row.total]),
+      syncStatus?.completed ?? null,
+      syncStatus?.total ?? null,
+    ])
+  );
   const ring = jobsMarkRing({
     kind: summary.kind,
     indicator,
     progress: markProgress(jobs, syncStatus),
     signInRefused: refused !== null,
+    moving,
   });
   const label = (() => {
     if (refused !== null && summary.kind !== 'offline') {
@@ -162,6 +194,15 @@ function BackgroundJobsMarkGlyph({
       {ring.shape === 'spin' ? (
         <SpinningRing size={RING_SIZE} style={styles.ring} testID={`${testIDPrefix}-ring`} />
       ) : null}
+      {ring.shape === 'still' ? (
+        <ProgressRing
+          size={RING_SIZE}
+          fraction={STILL_FRACTION}
+          color={ringColour(ring.tone, palette)}
+          style={styles.ring}
+          testID={`${testIDPrefix}-ring`}
+        />
+      ) : null}
       {ring.shape === 'fill' ? (
         <ProgressRing
           size={RING_SIZE}
@@ -236,6 +277,7 @@ export function BackgroundJobsHeaderItem() {
         accessibilityLabel={mark.label}
         onPress={mark.bar.toggle}
         ripple="none"
+        style={styles.unclipped}
       >
         <BackgroundJobsMarkGlyph mark={mark} testIDPrefix="background-jobs-header" />
       </IconButton>
@@ -264,4 +306,7 @@ const styles = StyleSheet.create({
     borderRadius: layout.borderRadiusFull,
   },
   badge: { position: 'absolute', top: -spacing.sm, right: -spacing.md },
+  // The count badge overhangs the glyph's corner, past the button's box, and the button clips
+  // to that box by default. This mark draws no ripple, so nothing else relies on the clip.
+  unclipped: { overflow: 'visible' },
 });

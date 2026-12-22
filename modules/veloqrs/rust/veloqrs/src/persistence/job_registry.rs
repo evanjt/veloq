@@ -45,6 +45,76 @@ pub enum FfiJobState {
     Idle,
 }
 
+/// The heading a job is listed under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiJobGroup {
+    /// Jobs that pull the athlete's data in.
+    SyncAndDownloads,
+    /// Jobs that find and keep sections and routes.
+    SectionsAndRoutes,
+    /// Jobs that check and repair what is stored.
+    LibraryUpkeep,
+    /// Jobs that draw or fetch maps.
+    Maps,
+    /// Jobs that write the library out.
+    BackupsAndExports,
+}
+
+/// The groups in listed order, each with its jobs in listed order.
+const GROUPS: [(FfiJobGroup, &[BackgroundJob]); 5] = [
+    (
+        FfiJobGroup::SyncAndDownloads,
+        &[
+            BackgroundJob::Sync,
+            BackgroundJob::StreamBackfill,
+            BackgroundJob::ElevationBackfill,
+            BackgroundJob::TemperatureBackfill,
+            BackgroundJob::TrackDownload,
+            BackgroundJob::ActivityRefetch,
+            BackgroundJob::GarminPull,
+            BackgroundJob::OriginalFiles,
+        ],
+    ),
+    (
+        FfiJobGroup::SectionsAndRoutes,
+        &[
+            BackgroundJob::Detection,
+            BackgroundJob::Cutover,
+            BackgroundJob::PassRecount,
+            BackgroundJob::RouteGrouping,
+            BackgroundJob::NewGround,
+        ],
+    ),
+    (
+        FfiJobGroup::LibraryUpkeep,
+        &[
+            BackgroundJob::LibraryCheck,
+            BackgroundJob::PartRepair,
+            BackgroundJob::PartRederive,
+            BackgroundJob::CollectionImport,
+            BackgroundJob::RecordingUpload,
+        ],
+    ),
+    (
+        FfiJobGroup::Maps,
+        &[BackgroundJob::HeatmapTiles, BackgroundJob::OfflineMap],
+    ),
+    (
+        FfiJobGroup::BackupsAndExports,
+        &[BackgroundJob::Backup, BackgroundJob::GpxExport],
+    ),
+];
+
+/// Where a job sits within its group: running, then waiting, then the rest.
+fn state_rank(state: FfiJobState) -> u8 {
+    match state {
+        FfiJobState::Running => 0,
+        FfiJobState::Waiting => 1,
+        _ => 2,
+    }
+}
+
 /// What a job waits on while it rests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +144,8 @@ pub enum FfiJobWait {
 #[serde(rename_all = "camelCase")]
 pub struct FfiJobRow {
     pub job: BackgroundJob,
+    /// The heading the job is listed under.
+    pub group: FfiJobGroup,
     pub state: FfiJobState,
     /// What the run in flight has done of `total`, zero when the job counts
     /// nothing.
@@ -167,6 +239,8 @@ pub(crate) struct LiveJobs {
     pub(crate) hold: Option<DownloadsHold>,
     pub(crate) offline: bool,
     pub(crate) daily_limit: Option<crate::net::governor::FfiDailyLimit>,
+    /// The original files' own day figure, a tenth of the backfill's.
+    pub(crate) originals_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// The slower pace of an upgrade's catch-up holds, so the athlete can ask
     /// for the faster one.
     pub(crate) catch_up_offered: bool,
@@ -220,6 +294,7 @@ impl LiveJobs {
             hold: None,
             offline: false,
             daily_limit: None,
+            originals_limit: None,
             catch_up_offered: false,
             now_ms: 0,
             marks: Vec::new(),
@@ -321,6 +396,7 @@ impl LiveJobs {
             hold: crate::net::resume::downloads_hold(),
             offline: crate::net::connectivity::is_offline(),
             daily_limit: crate::net::governor::daily_limit(),
+            originals_limit: crate::net::governor::originals_daily_limit(),
             catch_up_offered: crate::net::governor::catch_up_pace_holds(),
         }
     }
@@ -976,33 +1052,50 @@ fn gpx_export(f: &Facts<'_>) -> Status {
     }
 }
 
-/// Every job's row, in [`BackgroundJob::ALL`] order.
+/// Every job's row, grouped in listed order. Within a group a running job
+/// leads, then a waiting one, then the rest in the listed order.
 pub(crate) fn job_rows(live: &LiveJobs, owed: &OwedWork, runs: &[JobRun]) -> Vec<FfiJobRow> {
-    BackgroundJob::ALL
-        .into_iter()
-        .map(|job| {
-            let last = runs.iter().find(|run| run.job == job);
-            let facts = Facts { live, owed, last };
-            let status = status_of(job)(&facts);
-            FfiJobRow {
-                controls: controls::controls_of(job, &facts, &status),
-                not_stoppable: controls::not_stoppable(job),
-                job,
-                state: status.state,
-                done: status.counted.done,
-                total: status.counted.total,
-                owed: u32::try_from(status.owed).unwrap_or(u32::MAX),
-                waits_on: status.waits_on,
-                until_ms: status.until_ms.map(crate::WholeNumber),
-                last_run: last.cloned(),
-                failed_activities: owed
-                    .failed
-                    .iter()
-                    .find(|(failed, _)| *failed == job)
-                    .map_or(0, |(_, count)| *count),
-            }
+    GROUPS
+        .iter()
+        .flat_map(|&(group, jobs)| {
+            let mut rows: Vec<FfiJobRow> = jobs
+                .iter()
+                .map(|&job| job_row(group, job, live, owed, runs))
+                .collect();
+            rows.sort_by_key(|row| state_rank(row.state));
+            rows
         })
         .collect()
+}
+
+fn job_row(
+    group: FfiJobGroup,
+    job: BackgroundJob,
+    live: &LiveJobs,
+    owed: &OwedWork,
+    runs: &[JobRun],
+) -> FfiJobRow {
+    let last = runs.iter().find(|run| run.job == job);
+    let facts = Facts { live, owed, last };
+    let status = status_of(job)(&facts);
+    FfiJobRow {
+        controls: controls::controls_of(job, &facts, &status),
+        not_stoppable: controls::not_stoppable(job),
+        job,
+        group,
+        state: status.state,
+        done: status.counted.done,
+        total: status.counted.total,
+        owed: u32::try_from(status.owed).unwrap_or(u32::MAX),
+        waits_on: status.waits_on,
+        until_ms: status.until_ms.map(crate::WholeNumber),
+        last_run: last.cloned(),
+        failed_activities: owed
+            .failed
+            .iter()
+            .find(|(failed, _)| *failed == job)
+            .map_or(0, |(_, count)| *count),
+    }
 }
 
 mod controls;

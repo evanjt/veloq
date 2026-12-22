@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
@@ -84,7 +84,13 @@ interface ActionsProps {
   onFinish: () => void;
 }
 
-/** The ⋯ menu and Finish, on the right of the live workout's header. */
+/**
+ * The narrowest window, in dp per unit of text scale, at which Discard keeps its label beside
+ * Finish. Narrower, the label becomes the icon button's accessibility label.
+ */
+const DISCARD_LABEL_MIN_WIDTH = 360;
+
+/** The ⋯ menu, Discard and Finish, on the right of the live workout's header. */
 export function StrengthHeaderActions({
   setsDone,
   onFocus,
@@ -95,6 +101,7 @@ export function StrengthHeaderActions({
 }: ActionsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
   const palette = isDark ? darkColors : colors;
   const [open, setOpen] = useState(false);
   const entries: MenuPopupAction[] = [
@@ -114,22 +121,19 @@ export function StrengthHeaderActions({
           },
         ]
       : []),
-    setsDone === 0
-      ? {
-          key: 'change-workout',
-          testID: 'strength-menu-change-workout',
-          label: t('strength.recorder.changeWorkout'),
-          destructive: true,
-          onPress: onChangeWorkout,
-        }
-      : {
-          key: 'discard',
-          testID: 'strength-menu-discard',
-          label: t('strength.recorder.discardWorkout'),
-          destructive: true,
-          onPress: onDiscard,
-        },
+    ...(setsDone === 0
+      ? [
+          {
+            key: 'change-workout',
+            testID: 'strength-menu-change-workout',
+            label: t('strength.recorder.changeWorkout'),
+            destructive: true,
+            onPress: onChangeWorkout,
+          },
+        ]
+      : []),
   ];
+  const labelled = width / fontScale >= DISCARD_LABEL_MIN_WIDTH;
   return (
     <Stack row style={styles.actions}>
       <MenuPopup
@@ -149,6 +153,27 @@ export function StrengthHeaderActions({
           <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
         </IconButton>
       </MenuPopup>
+      {setsDone > 0 ? (
+        labelled ? (
+          <Button
+            testID="strength-discard"
+            size="sm"
+            variant="destructive"
+            label={t('strength.recorder.discard')}
+            onPress={onDiscard}
+          />
+        ) : (
+          <IconButton
+            testID="strength-discard"
+            compact
+            variant="destructive"
+            accessibilityLabel={t('strength.recorder.discard')}
+            onPress={onDiscard}
+          >
+            <IconButton.Glyph name="delete" />
+          </IconButton>
+        )
+      ) : null}
       <Button
         testID="strength-finish"
         size="sm"

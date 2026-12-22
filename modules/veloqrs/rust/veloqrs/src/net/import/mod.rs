@@ -936,6 +936,7 @@ struct Decoded {
 struct Pending {
     record: EntryRecord,
     decoded: Option<Decoded>,
+    held: Option<HeldText>,
 }
 
 /// Entries walked and not yet written. A batch commits its rows, their
@@ -952,9 +953,13 @@ struct Batch {
 }
 
 impl Batch {
-    fn push(&mut self, record: EntryRecord, decoded: Option<Decoded>) {
+    fn push(&mut self, record: EntryRecord, decoded: Option<Decoded>, held: Option<HeldText>) {
         self.held += decoded.as_ref().map_or(0, |d| d.bytes.len());
-        self.pending.push(Pending { record, decoded });
+        self.pending.push(Pending {
+            record,
+            decoded,
+            held,
+        });
     }
 
     fn is_full(&self) -> bool {
@@ -983,6 +988,7 @@ impl Batch {
                 let Pending {
                     mut record,
                     decoded,
+                    held,
                 } = entry;
                 if let Some(decoded) = decoded {
                     store_decoded(
@@ -992,6 +998,14 @@ impl Batch {
                         progress,
                         &mut stored_keys,
                         &mut tracked,
+                    );
+                }
+                if let Some(held) = held {
+                    fill_listed(
+                        e,
+                        &held.row,
+                        held.name.as_deref(),
+                        held.description.as_deref(),
                     );
                 }
                 progress.current = Some(record.path.clone());
@@ -1049,15 +1063,6 @@ fn holds(key: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Whether the library holds a ride read from a file of this digest, under
-/// whichever row took it.
-fn holds_source(digest: &str) -> bool {
-    crate::error::with_reader(|conn| {
-        crate::persistence::ride_sources::file_is_settled(conn, digest).unwrap_or(false)
-    })
-    .unwrap_or(false)
-}
-
 /// The row `import_seen` keeps for a file of this digest that was refused as
 /// not an activity, read off the engine's lock. The file's type is a function
 /// of its bytes, so a repeat takes the refusal from that row, as a held ride is
@@ -1105,20 +1110,24 @@ fn settle_entry(
     progress: &mut Progress,
     batch: &mut Batch,
 ) {
-    let (record, decoded) = match entry {
+    let (record, decoded, held) = match entry {
         Entry::Skipped { name } => {
             progress.skipped += 1;
-            (unread(idx, name, Outcome::Unsupported, None), None)
+            (unread(idx, name, Outcome::Unsupported, None), None, None)
         }
         Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => match bytes {
             Err(reason) => {
                 note_failure(progress, &name, None, reason.clone());
-                (unread(idx, name, Outcome::Unreadable, Some(reason)), None)
+                (
+                    unread(idx, name, Outcome::Unreadable, Some(reason)),
+                    None,
+                    None,
+                )
             }
             Ok(bytes) => read_file(idx, name, bytes, expected, progress, &batch.index),
         },
     };
-    batch.push(record, decoded);
+    batch.push(record, decoded, held);
 }
 
 /// The reason a GPX or TCX with no timed recording is counted under.
@@ -1147,10 +1156,7 @@ fn prepare_decoded(
     index: &sidecar::Index,
 ) -> Result<Prepared, IngestError> {
     let Some(text) = text else {
-        let listing = index.for_file(name).or_else(|| {
-            let peeked = crate::fit::peek(bytes).ok()?;
-            index.for_ride(peeked.start_unix?, peeked.elapsed_secs)
-        });
+        let listing = listing_of_fit(index, name, bytes);
         return prepare_file_listed(key, bytes, listing.map(listed).as_ref());
     };
     let (activity, format) = text.map_err(|fault| IngestError::Storage(fault.to_string()))?;
@@ -1165,6 +1171,78 @@ fn prepare_decoded(
         listing.map(listed).as_ref(),
         format,
     )
+}
+
+/// The entry of `index` a FIT file named `name` is listed by: its name, else
+/// the one whose start and length the file's own header matches.
+fn listing_of_fit<'a>(
+    index: &'a sidecar::Index,
+    name: &str,
+    bytes: &[u8],
+) -> Option<&'a sidecar::Listing> {
+    index.for_file(name).or_else(|| {
+        let peeked = crate::fit::peek(bytes).ok()?;
+        index.for_ride(peeked.start_unix?, peeked.elapsed_secs)
+    })
+}
+
+/// The row a file of this digest is held as, or the row a ride with this key
+/// is held under.
+fn held_row(key: &str, digest: &str) -> Option<String> {
+    if holds(key) {
+        return Some(key.to_string());
+    }
+    crate::error::with_reader(|conn| {
+        crate::persistence::ride_sources::settled_file_row(conn, digest).ok()
+    })
+    .ok()
+    .flatten()
+    .flatten()
+}
+
+/// What an index lists for a file the library already holds as `row`, and
+/// which the batch writes onto that row. A text ride is decoded only when the
+/// collection has an index at all, since its entry may match by start.
+fn held_text(row: String, index: &sidecar::Index, name: &str, bytes: &[u8]) -> Option<HeldText> {
+    if index.is_empty() {
+        return None;
+    }
+    let listing = match veloq_import::read_text_ride(bytes) {
+        None => listing_of_fit(index, name, bytes),
+        Some(Ok((activity, _))) => index.listing(
+            name,
+            Some(activity.start_unix),
+            activity.totals.elapsed_secs,
+        ),
+        Some(Err(_)) => None,
+    }?;
+    Some(HeldText {
+        row,
+        name: listing.name.clone(),
+        description: listing.description.clone(),
+    })
+}
+
+/// What a collection's index gives a held ride, to be written after the
+/// batch's rides are stored.
+struct HeldText {
+    row: String,
+    name: Option<String>,
+    description: Option<String>,
+}
+
+/// Fill the listed name and description onto `row`, as far as the athlete's
+/// own words and the row's existing name allow. A failure is logged; the ride
+/// keeps the name it had.
+fn fill_listed(
+    e: &mut crate::persistence::PersistentEngine,
+    row: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) {
+    if let Err(error) = e.fill_listed_text(row, name, description) {
+        log::warn!("veloqrs: [import] the listed names of {row} were not written: {error}");
+    }
 }
 
 /// What a decoded file says about its ride.
@@ -1199,12 +1277,16 @@ fn read_file(
     expected: Option<&str>,
     progress: &mut Progress,
     index: &sidecar::Index,
-) -> (EntryRecord, Option<Decoded>) {
+) -> (EntryRecord, Option<Decoded>, Option<HeldText>) {
     let digest = file_digest(&bytes);
     if expected.is_some_and(|expected| expected != digest) {
         let reason = "the file changed since the import was scanned".to_string();
         note_failure(progress, &name, None, reason.clone());
-        return (unread(idx, name, Outcome::Unreadable, Some(reason)), None);
+        return (
+            unread(idx, name, Outcome::Unreadable, Some(reason)),
+            None,
+            None,
+        );
     }
     let key = file_source_key_of_digest(&digest);
     let mut record = EntryRecord {
@@ -1218,9 +1300,10 @@ fn read_file(
         facts: FileFacts::default(),
         rivals: Vec::new(),
     };
-    if holds(&key) || holds_source(&digest) {
+    if let Some(row) = held_row(&key, &digest) {
         progress.already_stored += 1;
-        return (record, None);
+        let held = held_text(row, index, &record.path, &bytes);
+        return (record, None, held);
     }
     if let Some(refused) = refused_before(&digest) {
         progress.not_activity += 1;
@@ -1228,7 +1311,7 @@ fn read_file(
         record.activity_id = None;
         record.reason = refused.reason;
         record.facts = refused.facts;
-        return (record, None);
+        return (record, None, None);
     }
     if let Some(kind) =
         crate::fit::file_type(&bytes).filter(|kind| *kind != crate::fit::FILE_TYPE_ACTIVITY)
@@ -1238,7 +1321,7 @@ fn read_file(
         record.activity_id = None;
         record.reason = Some("the file is not an activity".to_string());
         record.facts.file_type = Some(crate::fit::file_type_name(kind));
-        return (record, None);
+        return (record, None, None);
     }
     let text = veloq_import::read_text_ride(&bytes);
     if let Some(Err(veloq_import::TextFault::NoRecording { format })) = &text {
@@ -1247,7 +1330,7 @@ fn read_file(
         record.activity_id = None;
         record.reason = Some(ROUTE_REASON.to_string());
         record.facts.file_type = Some((*format).to_string());
-        return (record, None);
+        return (record, None, None);
     }
     // The decode runs before the engine is taken, so the lock is held for the
     // writes alone.
@@ -1261,7 +1344,7 @@ fn read_file(
         bytes,
         prepared,
     };
-    (record, Some(decoded))
+    (record, Some(decoded), None)
 }
 
 /// Write one decoded file inside the batch's transaction and say what became
@@ -1284,7 +1367,16 @@ fn store_decoded(
     let file = crate::persistence::SourceKind::Files;
     let stored = match place_file(e, &prepared, file, &digest, &[]) {
         Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
-            link_to_row(e, &row, file, &bytes, &prepared, (file, digest.as_str()))
+            let linked = link_to_row(e, &row, file, &bytes, &prepared, (file, digest.as_str()));
+            if let Ok(prepared) = &prepared {
+                fill_listed(
+                    e,
+                    &row,
+                    prepared.listed_name.as_deref(),
+                    prepared.listed_description.as_deref(),
+                );
+            }
+            linked
         }
         Placed::New { rivals } => {
             ambiguous = !rivals.is_empty();

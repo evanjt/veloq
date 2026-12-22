@@ -3700,6 +3700,20 @@ export type FfiFocusState = {
    * Unit: epoch_second.
    */
   endedAt: number | null;
+  /**
+   * Whether a set still to do lies elsewhere than the one in hand.
+   */
+  canNextSet: boolean;
+  /**
+   * Whether another exercise has a set still to do.
+   */
+  canNextExercise: boolean;
+  /**
+   * The effort of the sets done so far on each muscle, by the rule a saved session's
+   * summary uses; empty before the first set is done. `shade` is against the session's
+   * most worked muscle.
+   */
+  sessionVolumes: FfiMuscleVolume[];
 };
 
 /**
@@ -4965,10 +4979,20 @@ export type FfiJobControlState = {
 };
 
 /**
+ * The heading a job is listed under.
+ */
+export type FfiJobGroup =
+  'syncAndDownloads' | 'sectionsAndRoutes' | 'libraryUpkeep' | 'maps' | 'backupsAndExports';
+
+/**
  * One job as the jobs list shows it.
  */
 export type FfiJobRow = {
   job: BackgroundJob;
+  /**
+   * The heading the job is listed under.
+   */
+  group: FfiJobGroup;
   state: FfiJobState;
   /**
    * What the run in flight has done of `total`, zero when the job counts
@@ -9652,6 +9676,9 @@ export type FfiLiveEditKind =
   | 'setSide'
   | 'setWarmUp'
   | 'selectSet'
+  | 'focus'
+  | 'nextSet'
+  | 'nextExercise'
   | 'completeSet'
   | 'reopenSet'
   | 'startRest'

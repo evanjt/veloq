@@ -529,6 +529,85 @@ impl PersistentEngine {
         let Some(held) = self.get_activity_body(id) else {
             return Ok(false);
         };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let before = raw.clone();
+        for key in keys {
+            match measured.get(*key) {
+                Some(value) => raw.insert((*key).to_string(), value.clone()),
+                None => raw.remove(*key),
+            };
+        }
+        self.store_body_fields(id, &before, raw)
+    }
+
+    /// Fill the name and description the stored body of `id` takes from an
+    /// index that lists the ride. A name is filled when the body has none of
+    /// its own: it is blank, or it is the sport the engine names a ride by
+    /// when no source gave one. A description is filled when the body has
+    /// none. A field the athlete has edited is theirs, so it is left alone.
+    /// False when nothing is filled, or the ride has no body or metrics row.
+    pub(crate) fn fill_listed_text(
+        &mut self,
+        id: &str,
+        name: Option<&str>,
+        description: Option<&str>,
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let before = raw.clone();
+        let edited: (bool, bool) = self
+            .db
+            .query_row(
+                "SELECT name IS NOT NULL, description IS NOT NULL
+                 FROM activity_edits WHERE activity_id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .unwrap_or((false, false));
+        let stored = |key: &str| {
+            raw.get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let sport = stored("type");
+        let own_name = stored("name");
+        let own_description = stored("description");
+        if let Some(listed) = name.map(str::trim).filter(|n| !n.is_empty())
+            && !edited.0
+            && (own_name.is_empty() || own_name == sport)
+        {
+            raw.insert("name".to_string(), listed.into());
+        }
+        if let Some(listed) = description.map(str::trim).filter(|d| !d.is_empty())
+            && !edited.1
+            && own_description.is_empty()
+        {
+            raw.insert("description".to_string(), listed.into());
+        }
+        self.store_body_fields(id, &before, raw)
+    }
+
+    /// Store `raw` as the body of `id`, with the metrics row it makes, in one
+    /// transaction, when it differs from `before`. False when it does not, or
+    /// the ride has no metrics row.
+    fn store_body_fields(
+        &mut self,
+        id: &str,
+        before: &serde_json::Map<String, serde_json::Value>,
+        raw: serde_json::Map<String, serde_json::Value>,
+    ) -> SqlResult<bool> {
+        if raw == *before {
+            return Ok(false);
+        }
         let date: Option<i64> = self
             .db
             .query_row(
@@ -540,19 +619,6 @@ impl PersistentEngine {
         let Some(date) = date else {
             return Ok(false);
         };
-        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
-        let mut raw: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&held).map_err(invalid)?;
-        let before = raw.clone();
-        for key in keys {
-            match measured.get(*key) {
-                Some(value) => raw.insert((*key).to_string(), value.clone()),
-                None => raw.remove(*key),
-            };
-        }
-        if raw == before {
-            return Ok(false);
-        }
         let raw = serde_json::Value::Object(raw).to_string();
         let metrics = metrics_from_body(&raw, date, id)?;
         crate::persistence::begin_write_txn(&self.db)?;
@@ -2874,6 +2940,8 @@ mod tests {
         // `activity_terrain_pose` is reached by its foreign key cascade.
         // `section_history_activity` indexes the ids the ledger rows name; the
         // ledger is kept past a removal, and the index follows its rows.
+        // `evidence_cluster_members` goes with the whole evidence cache, which
+        // the removal of any activity with a track clears.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -2893,6 +2961,7 @@ mod tests {
             "pace_history",
             "activity_terrain_pose",
             "section_history_activity",
+            "evidence_cluster_members",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

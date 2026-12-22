@@ -19,6 +19,10 @@ fn stored_names(install: u64) -> Vec<(String, Option<String>)> {
     names
 }
 
+fn gpx_of_ride() -> Vec<u8> {
+    veloq_import::testkit::gpx_ride(outdoor_ride().start_unix, 5, None)
+}
+
 fn archive_at(dir: &Path, entries: &[(&str, Vec<u8>)]) -> std::path::PathBuf {
     let path = dir.join("export.zip");
     std::fs::write(&path, zip_of(entries)).unwrap();
@@ -170,6 +174,135 @@ fn a_ride_no_row_lists_keeps_its_sport_for_a_name() {
     assert_eq!(progress.stored, 1, "{progress:#?}");
     assert_eq!(progress.failed, 0);
     assert_ne!(stored_names(install)[0].0, "Ghost");
+}
+
+/// The stored row of the ride starting at `start_unix`.
+fn row_starting_at(install: u64, start_unix: i64) -> String {
+    let start = chrono::DateTime::from_timestamp(start_unix, 0)
+        .unwrap()
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
+    test_engine(install, |e| {
+        e.db.query_row(
+            "SELECT activity_id FROM activity_bodies WHERE json_extract(raw, '$.start_date') = ?1",
+            [start],
+            |row| row.get(0),
+        )
+        .unwrap()
+    })
+    .unwrap()
+}
+
+/// Scenario: a first export names none of its rides, so each is stored under
+/// its sport. The athlete renames one ride. A second export of the same files
+/// names all three.
+///
+/// Expected behaviour: the ride the first export left at its sport takes the
+/// second export's name and description, the ride the first export named keeps
+/// that name, and the athlete's name survives the second import.
+#[test]
+fn a_second_export_names_held_rides_that_carry_only_a_default_name() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_index_held_default.db");
+    let install = crate::persistence::engine_install();
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let first_export = format!(
+        "{HEADER}\n\
+         1,x,,Ride,,activities/1.fit.gz\n\
+         2,x,Dawn ride,Ride,,activities/2.fit.gz\n\
+         3,x,,Ride,,activities/3.fit.gz\n"
+    );
+    let archive = archive_at(
+        first.path(),
+        &[
+            ("activities.csv", first_export.into_bytes()),
+            ("activities/1.fit.gz", gzip(&ride_at(0))),
+            ("activities/2.fit.gz", gzip(&ride_at(3_600))),
+            ("activities/3.fit.gz", gzip(&ride_at(7_200))),
+        ],
+    );
+    run(install, &archive);
+    let renamed = row_starting_at(install, outdoor_ride().start_unix + 7_200);
+    test_engine(install, |e| {
+        e.set_activity_edit(
+            &renamed,
+            &crate::persistence::activity_edits::ActivityEdit {
+                name: Some("Mine".to_string()),
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap()
+    .unwrap();
+
+    let second_export = format!(
+        "{HEADER}\n\
+         1,x,Quarry circuit,Ride,\"Wet, windy\",activities/1.fit.gz\n\
+         2,x,Other label,Ride,Ignored,activities/2.fit.gz\n\
+         3,x,Ignored name,Ride,,activities/3.fit.gz\n"
+    );
+    let archive = archive_at(
+        second.path(),
+        &[
+            ("activities.csv", second_export.into_bytes()),
+            ("activities/1.fit.gz", gzip(&ride_at(0))),
+            ("activities/2.fit.gz", gzip(&ride_at(3_600))),
+            ("activities/3.fit.gz", gzip(&ride_at(7_200))),
+        ],
+    );
+    let progress = run(install, &archive);
+
+    assert_eq!(progress.failed, 0, "{progress:#?}");
+    assert_eq!(
+        stored_names(install),
+        vec![
+            ("Dawn ride".to_string(), Some("Ignored".to_string())),
+            ("Mine".to_string(), None),
+            ("Quarry circuit".to_string(), Some("Wet, windy".to_string())),
+        ]
+    );
+}
+
+/// Scenario: a first export stores a ride from its FIT file with no name. A
+/// second export holds the same ride as a GPX file, which the library links to
+/// that row, and its index names the ride.
+///
+/// Expected behaviour: the ride is linked, not stored again, and the row takes
+/// the second export's name and description.
+#[test]
+fn a_second_export_names_the_row_a_linked_ride_is_held_as() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_index_linked_default.db");
+    let install = crate::persistence::engine_install();
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let first_export = format!("{HEADER}\n1,x,,Ride,,activities/1.fit.gz\n");
+    let archive = archive_at(
+        first.path(),
+        &[
+            ("activities.csv", first_export.into_bytes()),
+            ("activities/1.fit.gz", gzip(&ride_at(0))),
+        ],
+    );
+    run(install, &archive);
+
+    let second_export =
+        format!("{HEADER}\n2,x,Quarry circuit,Ride,\"Wet, windy\",activities/2.gpx\n");
+    let archive = archive_at(
+        second.path(),
+        &[
+            ("activities.csv", second_export.into_bytes()),
+            ("activities/2.gpx", gpx_of_ride()),
+        ],
+    );
+    let progress = run(install, &archive);
+
+    assert_eq!(progress.linked, 1, "{progress:#?}");
+    assert_eq!(
+        stored_names(install),
+        vec![("Quarry circuit".to_string(), Some("Wet, windy".to_string()))]
+    );
 }
 
 mod whole_exports {

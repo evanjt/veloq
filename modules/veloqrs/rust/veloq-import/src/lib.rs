@@ -12,6 +12,7 @@ pub mod fit_raw;
 mod gpx;
 pub mod scan;
 pub mod sidecar;
+pub mod survey;
 mod tcx;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

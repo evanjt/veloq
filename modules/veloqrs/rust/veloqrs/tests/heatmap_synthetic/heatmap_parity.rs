@@ -169,7 +169,11 @@ fn deep_tiles_drawn_on_request_match_fixture() {
         .collect();
     let mut per_tile: BTreeMap<String, String> = BTreeMap::new();
     for (x, y) in reached {
-        if let Some(png) = veloqrs::persistence::tiles::heatmap_tile_bytes(z, x, y) {
+        // A tile with no heat is answered the blank tile, which is not part of
+        // the digest: the digest covers the tiles with heat, as it always has.
+        if let Some(png) = veloqrs::persistence::tiles::heatmap_tile_bytes(z, x, y)
+            && png != veloqrs::heatmap::raster::blank_tile()
+        {
             per_tile.insert(format!("{z}/{x}/{y}.png"), hash_png_pixels(&png));
         }
     }

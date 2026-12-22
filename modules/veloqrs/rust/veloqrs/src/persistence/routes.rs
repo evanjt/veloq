@@ -1705,7 +1705,9 @@ impl PersistentEngine {
                 },
                 &moved_tracks,
             )
-            .map(|pool| super::regroup::group_near(pool, &chosen, &self.match_config))
+            .and_then(|pool| {
+                super::regroup::group_near(&self.db, pool, &chosen, &self.match_config)
+            })
         };
         let near_grouped = near.is_some();
         let result = match near {

@@ -127,19 +127,19 @@ pub fn kept_heatmap_tile_bytes(
     }
     let key = (kept.token, (z, x, y));
     if let Some(tile) = held_tile(&source, &key) {
-        return Some(served(tile.as_deref()));
+        return Some(served_tile(tile.as_deref()));
     }
     count_on_request(|c| c.misses += 1);
     let _flight = TileDraw::claim((Some(kept.token), (z, x, y)));
     if let Some(tile) = held_tile(&source, &key) {
-        return Some(served(tile.as_deref()));
+        return Some(served_tile(tile.as_deref()));
     }
     let tile: KeptTile = draw_kept_tile(&source, kept, (z, x, y))?.map(Arc::from);
     // Turned off, or another library opened, while it was drawn.
     if heatmap_source()?.db_path != source.db_path {
         return None;
     }
-    let bytes = served(tile.as_deref());
+    let bytes = served_tile(tile.as_deref());
     let mut heat = KEPT_HEAT.lock_recover();
     if heat.is_of(&source) {
         let draw = heat.next_draw();
@@ -147,11 +147,6 @@ pub fn kept_heatmap_tile_bytes(
         heat.tiles.hold(key, tile, size, draw, kept_tile_cap());
     }
     Some(bytes)
-}
-
-fn served(tile: Option<&[u8]>) -> Vec<u8> {
-    tile.unwrap_or_else(|| crate::heatmap::raster::blank_tile())
-        .to_vec()
 }
 
 /// Draw one tile from the kept tracks that reach it. `Some(None)` when no heat

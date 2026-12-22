@@ -940,6 +940,7 @@ impl PersistentEngine {
     #[cfg(feature = "synthetic")]
     #[doc(hidden)]
     pub fn section_identity_set_tombstone_horizon(&mut self, steps: u64) {
+        self.identity_restore_if_owed();
         self.identity.hysteresis.set_tombstone_horizon_steps(steps);
     }
 
@@ -1015,6 +1016,20 @@ impl PersistentEngine {
         identity_blob_for(&self.identity)
     }
 
+    /// The one owner of a push open's deferred restore: restore the registry,
+    /// or reseed it from the loaded sections when no blob stands, the first
+    /// time anything reads or writes it. A push's reseed stays in memory, as
+    /// it did when it ran at open.
+    pub(crate) fn identity_restore_if_owed(&mut self) {
+        if !self.identity_unrestored {
+            return;
+        }
+        self.identity_unrestored = false;
+        if !self.section_identity_restore() {
+            self.section_identity_reseed();
+        }
+    }
+
     /// Restore the section registry from its persisted blob. Returns false, so
     /// the caller reseeds from the DB rows, when there is no blob (a fresh
     /// install), the version byte does not match, or it fails to decode.
@@ -1024,10 +1039,13 @@ impl PersistentEngine {
     /// tombstone state is back, so a pending dissolve resumes its streak and a
     /// tombstoned ground still re-emerges under its old id.
     pub(crate) fn section_identity_restore(&mut self) -> bool {
+        self.identity_unrestored = false;
         self.section_identity_restore_key(SECTION_IDENTITY_KEY)
     }
 
     fn section_identity_restore_key(&mut self, key: &str) -> bool {
+        #[cfg(test)]
+        REGISTRY_READS.with(|n| n.set(n.get() + 1));
         let bytes: Option<Vec<u8>> = self
             .db
             .query_row(
@@ -1068,6 +1086,11 @@ impl PersistentEngine {
     /// process died. Best-effort: a failed write leaves the older blob, which the
     /// next apply's ground remap heals.
     pub(crate) fn section_identity_persist(&self) {
+        // Nothing has changed a registry that was never restored, and writing
+        // the empty one would replace the stored registry.
+        if self.identity_unrestored {
+            return;
+        }
         #[cfg(test)]
         REGISTRY_WRITES.with(|n| n.set(n.get() + 1));
         let Some(blob) = self.section_identity_blob() else {
@@ -1085,12 +1108,14 @@ impl PersistentEngine {
     }
 
     /// Whether the registry holds `id`, visible or retired.
-    pub(crate) fn section_identity_holds(&self, id: &str) -> bool {
+    pub(crate) fn section_identity_holds(&mut self, id: &str) -> bool {
+        self.identity_restore_if_owed();
         self.identity.real_ids().any(|held| held == id)
     }
 
     /// Every id the registry holds, visible or retired.
-    pub(crate) fn section_identity_real_ids(&self) -> Vec<String> {
+    pub(crate) fn section_identity_real_ids(&mut self) -> Vec<String> {
+        self.identity_restore_if_owed();
         self.identity.real_ids().map(str::to_string).collect()
     }
 
@@ -1098,6 +1123,7 @@ impl PersistentEngine {
     /// one kept for the drain's final re-cut, and write both. The caller
     /// moves the rows in the same transaction.
     pub(crate) fn section_identity_rekey(&mut self, from: &str, to: &str) -> Result<(), String> {
+        self.identity_restore_if_owed();
         self.identity.rekey(from, to);
         let blob = self
             .section_identity_blob()
@@ -1169,6 +1195,7 @@ impl PersistentEngine {
     /// becomes graves, so ground that re-emerges in the cut returns under the
     /// id it already had.
     pub(crate) fn section_identity_restore_for_final_cut(&mut self) -> bool {
+        self.identity_restore_if_owed();
         let live = self.identity.clone();
         if !self.section_identity_restore_key(SECTION_IDENTITY_CUTOVER_KEY) {
             self.identity = live;
@@ -1257,6 +1284,7 @@ impl PersistentEngine {
         indices: impl IntoIterator<Item = usize>,
         mut edit: impl FnMut(usize, &mut FrequentSection),
     ) {
+        self.identity_restore_if_owed();
         let indices: Vec<usize> = indices.into_iter().collect();
         // The registry an open ingest began on takes the edit too, so the
         // ingest's next run replays onto the section as it now is.
@@ -1322,6 +1350,7 @@ impl PersistentEngine {
     /// is a row holding the members the athlete excluded, which the view
     /// leaves out and the registry must not lose.
     pub(crate) fn share_loaded_sections(&mut self) {
+        self.identity_restore_if_owed();
         let loaded: HashMap<&str, usize> = self
             .sections
             .iter()
@@ -1369,6 +1398,7 @@ impl PersistentEngine {
     /// so the caller decides whether to persist it (see
     /// [`section_identity_reseed_decisive`](Self::section_identity_reseed_decisive)).
     pub(crate) fn section_identity_reseed(&mut self) {
+        self.identity_restore_if_owed();
         let managed: Vec<Arc<FrequentSection>> = self
             .sections
             .iter()
@@ -1424,6 +1454,7 @@ impl PersistentEngine {
     /// Held in memory until a run records where the ingest began, which the
     /// save makes durable.
     pub fn ingest_download_started(&mut self) {
+        self.identity_restore_if_owed();
         self.identity
             .ingest
             .get_or_insert_with(Default::default)
@@ -1439,6 +1470,7 @@ impl PersistentEngine {
     /// stored ride, nothing else would ask for the run that counts those, so
     /// it is owed here.
     pub fn ingest_download_ended(&mut self) {
+        self.identity_restore_if_owed();
         let Some(ingest) = self.identity.ingest.as_deref_mut() else {
             return;
         };
@@ -1469,6 +1501,7 @@ impl PersistentEngine {
     /// ride has been detected: the last run replayed all of them, so its view
     /// is the ingest's and nothing supersedes it. True when it closed.
     pub(crate) fn settle_open_ingest(&mut self) -> bool {
+        self.identity_restore_if_owed();
         let Some(ingest) = self.identity.ingest.as_deref() else {
             return false;
         };
@@ -1490,7 +1523,8 @@ impl PersistentEngine {
 
     /// Whether the saved catalogue does not yet show what the registry would,
     /// which owes a detect even with every ride detected.
-    pub(crate) fn section_identity_owes_apply(&self) -> bool {
+    pub(crate) fn section_identity_owes_apply(&mut self) -> bool {
+        self.identity_restore_if_owed();
         self.identity.owes_apply
     }
 
@@ -2498,10 +2532,11 @@ impl PersistentEngine {
     /// restore then leaves the library's own registry, and its next detect cuts
     /// as before.
     pub(crate) fn section_registry_from_backup(
-        &self,
+        &mut self,
         carried: &str,
         recorded: &BTreeSet<String>,
     ) -> Option<SeededRegistry> {
+        self.identity_restore_if_owed();
         use base64::Engine as _;
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(carried)
@@ -2541,6 +2576,7 @@ impl PersistentEngine {
     /// applies the seeded registry even with every ride already detected. A
     /// download already open carries on, begun afresh on the seeded registry.
     pub(crate) fn section_identity_install_seeded(&mut self, seeded: SeededRegistry) {
+        self.identity_restore_if_owed();
         let SeededRegistry(mut identity) = seeded;
         identity.ingest = self
             .identity
@@ -2568,6 +2604,7 @@ impl PersistentEngine {
 
     /// Relinquish each of the real ids in one pass, and write the registry once.
     pub(crate) fn section_identity_relinquish_many(&mut self, real_ids: &[String]) {
+        self.identity_restore_if_owed();
         let mut changed = false;
         for real_id in real_ids {
             if let Some(base) = self.identity.ingest_base_mut() {
@@ -2613,6 +2650,7 @@ impl PersistentEngine {
     /// Whether the registry took the section in or was rebuilt for it, so the
     /// caller owes a write.
     fn admit_without_write(&mut self, real_id: &str) -> bool {
+        self.identity_restore_if_owed();
         if self.identity.rows.values().any(|r| r.real_id == real_id) {
             return false;
         }
@@ -2645,6 +2683,13 @@ impl PersistentEngine {
 #[cfg(test)]
 thread_local! {
     static REGISTRY_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REGISTRY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Times the stored registry blob has been read on this thread.
+#[cfg(test)]
+pub(crate) fn registry_reads() -> usize {
+    REGISTRY_READS.with(std::cell::Cell::get)
 }
 
 /// Times the registry has been serialised and written on this thread.
@@ -3045,6 +3090,128 @@ mod tests {
             },
         );
         engine
+    }
+
+    /// A library whose stored registry holds one section resting on `a1`,
+    /// closed so the file can be opened again and copied.
+    fn stored_registry_library(dir: &TempDir, name: &str) -> String {
+        let path = dir.path().join(name).to_str().unwrap().to_string();
+        let mut engine = PersistentEngine::new(&path).expect("engine");
+        engine
+            .add_activity(
+                "a1".to_string(),
+                vec![GpsPoint::new(46.0, 7.0), GpsPoint::new(46.001, 7.0)],
+                "Ride".to_string(),
+            )
+            .expect("add_activity");
+        engine.identity.rows.insert(
+            "s_1".to_string(),
+            IdentityRow {
+                real_id: "s_1700000000000__ab12cd".to_string(),
+                section: Arc::new(sample_registry_section()),
+            },
+        );
+        engine.section_identity_persist();
+        path
+    }
+
+    /// What the stored registry holds: its row ids, its grave ids and its mint
+    /// counter. The blob's bytes differ between writes of the same state.
+    fn stored_registry(path: &str) -> (Vec<String>, Vec<String>, u64) {
+        let bytes: Vec<u8> = Connection::open(path)
+            .expect("open")
+            .query_row(
+                "SELECT blob FROM identity_state WHERE key = ?",
+                rusqlite::params![SECTION_IDENTITY_KEY],
+                |row| row.get(0),
+            )
+            .expect("stored registry");
+        let body = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &bytes).expect("version");
+        let state =
+            codec::deserialize_gps_composite::<SectionIdentity>(body).expect("decode registry");
+        (
+            state.rows.values().map(|r| r.real_id.clone()).collect(),
+            state.graves.keys().cloned().collect(),
+            state.mint_seq as u64,
+        )
+    }
+
+    /// Scenario: a push opens the engine on a library holding a stored registry.
+    /// Expected behaviour: the open reads no registry blob, because nothing a
+    /// push runs reads the registry; the first reader restores it.
+    #[test]
+    fn a_push_open_reads_no_registry_until_something_needs_it() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = stored_registry_library(&dir, "push.db");
+
+        let before = registry_reads();
+        let mut push = PersistentEngine::new_for_push(&path).expect("engine");
+        push.load_for_push().expect("load");
+        assert_eq!(registry_reads(), before, "the open read the registry");
+
+        assert!(push.section_identity_holds("s_1700000000000__ab12cd"));
+        assert!(registry_reads() > before, "the first reader restores it");
+    }
+
+    /// Scenario: a push-opened engine removes an activity a section rests on.
+    /// Expected behaviour: the stored registry is what a foreground-opened
+    /// engine leaves after the same removal, with no row, grave or mint
+    /// counter lost to the lazy restore.
+    #[test]
+    fn a_removal_on_a_push_opened_engine_leaves_the_registry_a_foreground_open_leaves() {
+        let dir = TempDir::new().expect("tempdir");
+        let push_path = stored_registry_library(&dir, "push.db");
+        let foreground_path = dir
+            .path()
+            .join("foreground.db")
+            .to_str()
+            .unwrap()
+            .to_string();
+        std::fs::copy(&push_path, &foreground_path).expect("copy");
+
+        let mut push = PersistentEngine::new_for_push(&push_path).expect("engine");
+        push.load_for_push().expect("load");
+        push.remove_activity("a1").expect("remove");
+        drop(push);
+        let mut foreground = PersistentEngine::new(&foreground_path).expect("engine");
+        foreground.load().expect("load");
+        foreground.remove_activity("a1").expect("remove");
+        drop(foreground);
+
+        assert_eq!(
+            stored_registry(&push_path),
+            stored_registry(&foreground_path)
+        );
+    }
+
+    /// Scenario: a push-opened engine applies the registry's view to the
+    /// catalogue, which persists the registry beside it.
+    /// Expected behaviour: the stored registry still holds the row it held.
+    #[test]
+    fn a_catalogue_apply_on_a_push_opened_engine_keeps_the_stored_registry() {
+        let dir = TempDir::new().expect("tempdir");
+        let push_path = stored_registry_library(&dir, "push.db");
+        let foreground_path = dir
+            .path()
+            .join("foreground.db")
+            .to_str()
+            .unwrap()
+            .to_string();
+        std::fs::copy(&push_path, &foreground_path).expect("copy");
+
+        let mut push = PersistentEngine::new_for_push(&push_path).expect("engine");
+        push.load_for_push().expect("load");
+        push.apply_section_registry_view().expect("apply");
+        drop(push);
+        let mut foreground = PersistentEngine::new(&foreground_path).expect("engine");
+        foreground.load().expect("load");
+        foreground.apply_section_registry_view().expect("apply");
+        drop(foreground);
+
+        assert_eq!(
+            stored_registry(&push_path),
+            stored_registry(&foreground_path)
+        );
     }
 
     /// Write the registry the way a catalogue save does, then read it the way

@@ -647,6 +647,7 @@ const ALLOWED: &[Allowed] = &[
     ("lap_backfill_owed", ROWS, LAPS_OWED_HERE),
     ("evidence_cache", "cache", DETECTED_HERE),
     ("evidence_cache", "updated_at", DETECTED_HERE),
+    ("evidence_clusters", ROWS, DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),
     ("job_runs", "handled", DETECTED_HERE),
     ("job_run_log", ROWS, RAN_HERE),

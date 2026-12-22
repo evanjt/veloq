@@ -7,8 +7,9 @@
 # lane's wall seconds (`gate: lane types 79 s`) ahead of the failing blocks.
 #
 # The gate proves the merged tree builds: `tsc -b`, and `cargo build` of the engine and its tests when the
-# landing touches Rust, and it runs the commit guards. When the landing touches Rust it also runs the
-# core engine tests with nextest (the vault tests are ignored), so a failing test refuses the batch
+# landing touches Rust, and it runs the commit guards. When the landing touches Rust it also checks the
+# library for an Android target through cargo-ndk, and runs the core engine tests with nextest (the
+# vault tests are ignored), so a failing test or device-only compile error refuses the batch
 # before main moves. It runs no rustfmt, no doctest and no vault test. When a
 # landing touches app source, tests or their config it runs the app and dom Jest projects once, in
 # the first CI zone, and the tooling project when `land-jest.sh` finds a path it tests. A landing
@@ -167,6 +168,7 @@ planned_lanes() {
     echo goldens
   elif touches "$RUST_PATHS"; then
     echo rust-check
+    echo rust-device-check
     echo rust-core-tests
   fi
   # The Jest lane covers the locale suites, so a landing that plans it plans no locale lane.
@@ -244,7 +246,7 @@ if [ -z "$canary" ]; then
 fi
 
 logs=$(mktemp -d)
-trap 'bounded_reap; rm -rf "$logs"' EXIT
+trap 'bounded_reap; [ -z "${load_sampler:-}" ] || kill "$load_sampler" 2>/dev/null || true; rm -rf "$logs"' EXIT
 : >"$logs/.exits"
 
 # Each lane is timed with a function, since the lanes are functions of this shell.
@@ -292,6 +294,22 @@ lane_died() {
 
 start_load=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
 
+# The highest one-minute load seen while the lanes run, sampled every 5 seconds into a file. The
+# budget judges a run only when the load stayed under its ceiling, since other work starting
+# mid-run stretches the wall time as much as a loaded start does.
+echo "$start_load" >"$logs/.peak_load"
+(
+  peak=$start_load
+  while sleep 5; do
+    now=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || echo 0)
+    if awk -v a="$now" -v b="$peak" 'BEGIN { exit !(a > b) }'; then
+      peak=$now
+      echo "$peak" >"$logs/.peak_load"
+    fi
+  done
+) &
+load_sampler=$!
+
 # The test lanes run through the lane wrapper: no global git config, as in CI, and workers capped
 # from the free memory so the OOM killer is not what ends them.
 LANE_ENV="$PWD/scripts/gate-lane-env.sh"
@@ -301,6 +319,13 @@ rust_check() {
   # One compile serves the type check and the link-file generators: the generator examples run from
   # this build, so the regeneration compiles no engine of its own.
   cargo build -p veloqrs --tests --examples --features synthetic
+}
+# Device-only code (the Android and iOS logging setup) is compiled by no host build, so the library is
+# checked for an Android target through cargo-ndk, which supplies the NDK compilers the native
+# dependencies need. Check only: nothing links.
+rust_device_check() {
+  cd modules/veloqrs/rust || return 1
+  cargo ndk -t x86_64 check -p veloqrs --lib
 }
 # The core engine tests of a landing that touches Rust: the vault tests are ignored without their
 # feature, so this is the set the canary runs, less the doctests and the empty-target check. It
@@ -400,6 +425,7 @@ for name in $(planned_lanes); do
   case $name in
     types) lane "$name" types ;;
     rust-check) lane "$name" rust_check ;;
+    rust-device-check) lane "$name" rust_device_check ;;
     rust-core-tests) lane "$name" rust_core_tests ;;
     jest-*)
       # The canary's zones are queued and run in turn below, once the other lanes are running.
@@ -535,7 +561,9 @@ summary_lanes=$(cut -d' ' -f1 "$logs/.pids" "$logs/.exits")
 if [ -n "$summary_lanes" ]; then
   if [ -n "$canary" ]; then summary_mode=canary; else summary_mode=gate; fi
   # shellcheck disable=SC2086
-  node scripts/gate-lane-summary.mjs --mode "$summary_mode" "$logs" "$start_load" $summary_lanes || over_budget=yes
+  kill "$load_sampler" 2>/dev/null || true
+  peak_load=$(cat "$logs/.peak_load" 2>/dev/null || echo "$start_load")
+  node scripts/gate-lane-summary.mjs --mode "$summary_mode" --peak-load "$peak_load" "$logs" "$start_load" $summary_lanes || over_budget=yes
 fi
 
 if [ -z "$failed" ] && [ -n "$landing" ] && [ -n "$(planned_steps)" ]; then

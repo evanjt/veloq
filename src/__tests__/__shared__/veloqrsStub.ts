@@ -364,6 +364,15 @@ export enum FfiHoldCause {
   Budget,
 }
 
+/** `FfiJobGroup` as generated, the heading a job is listed under. */
+export enum FfiJobGroup {
+  SyncAndDownloads,
+  SectionsAndRoutes,
+  LibraryUpkeep,
+  Maps,
+  BackupsAndExports,
+}
+
 /** `FfiJobState` as generated, where a job stands now. */
 export enum FfiJobState {
   Running,
@@ -1606,6 +1615,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiRemoteSearchStatus,
     FfiUnderPointKind,
     FfiHoldCause,
+    FfiJobGroup,
     FfiJobState,
     FfiJobWait,
     FfiJobControl,

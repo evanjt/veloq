@@ -694,3 +694,43 @@ fn a_webhook_starts_a_garmin_pass_only_for_a_garmin_activity() {
     }
     crate::net::garmin_key::clear_garmin_key();
 }
+
+/// Scenario: a pass is deferred to tomorrow's reset, then the day cap is
+/// lifted on a key sign-in.
+///
+/// Expected behaviour: the pending wake comes forward to now. The originals
+/// waiver is refused on an OAuth sign-in and on a key with the cap down, and
+/// is cleared when the cap is put back.
+#[test]
+fn lifting_the_cap_resumes_held_downloads_and_the_originals_waiver_follows_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("originals_waiver.db");
+    let _base = test_base_url("http://127.0.0.1:9".to_string());
+    let _live = governor::GOVERNOR.live_budget();
+    let manager = SyncManager::new();
+    let waived = || governor::GOVERNOR.originals_share_waived(governor::GOVERNOR.now());
+
+    give_credentials("oauth", "t".into(), "i1".into()).unwrap();
+    assert!(manager.download_every_original_now().is_err());
+    give_credentials("api_key", "k".into(), "i1".into()).unwrap();
+    assert!(
+        manager.download_every_original_now().is_err(),
+        "the cap is still down"
+    );
+    assert!(!waived());
+
+    let tomorrow = chrono::Utc::now() + chrono::Duration::hours(12);
+    crate::net::resume::resume_at(tomorrow);
+    manager.set_backfill_cap_lifted(true).unwrap();
+    let wake = crate::net::resume::pending_wake().expect("a wake is pending");
+    assert!(
+        wake <= chrono::Utc::now(),
+        "lifting the cap brings the wake to now"
+    );
+
+    manager.download_every_original_now().unwrap();
+    assert!(waived());
+    manager.set_backfill_cap_lifted(false).unwrap();
+    assert!(!waived(), "putting the cap back clears the waiver");
+    manager.clear_credentials();
+}

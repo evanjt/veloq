@@ -233,10 +233,22 @@ pub fn retry_downloads_with(
 /// A request answered inside a cooldown and ended it, so whatever was waiting
 /// for the cooldown can go now.
 pub fn cooldown_cleared() {
+    bring_forward_now();
+}
+
+/// Bring any pending wake forward to now, so every held job asks the governor
+/// again at once.
+pub fn bring_forward_now() {
     let moved = SLEEPER.due.lock_recover().bring_forward(Utc::now());
     if moved {
         SLEEPER.wake.notify_all();
     }
+}
+
+/// When the sleeper next wakes, if a wake is pending.
+#[cfg(test)]
+pub(crate) fn pending_wake() -> Option<DateTime<Utc>> {
+    SLEEPER.due.lock_recover().at
 }
 
 /// Holds the sleeper thread's claim on the schedule. However the thread body

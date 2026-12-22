@@ -376,6 +376,43 @@ describe('backupKey', () => {
     });
   });
 
+  describe('markRecoverySaved', () => {
+    it("marks an unsaved key saved on the athlete's word, which releases the backups it held", async () => {
+      const { instance, held } = owner();
+      await instance.ensureBackupKey();
+      expect(await instance.sealForRun()).toBeUndefined();
+
+      await expect(instance.markRecoverySaved()).resolves.toEqual({
+        saved: true,
+        savedOn: '2026-12-03',
+      });
+
+      expect(await instance.recoveryStatus()).toEqual({ saved: true, savedOn: '2026-12-03' });
+      expect(await instance.recoverySetupDue()).toBe(false);
+      expect((await instance.sealForRun())?.wraps.map((w) => w.by)).toEqual([
+        'recovery',
+        'platform',
+      ]);
+      expect(JSON.parse(held.get('entry')!).savedBy).toBe('declared');
+    });
+
+    it('keeps the typed-back confirmation when the key is already saved', async () => {
+      const { instance, held } = owner();
+      await instance.ensureBackupKey();
+      await instance.confirmRecoverySaved([{ index: 0, text: 'ABCD' }]);
+
+      await instance.markRecoverySaved();
+
+      expect(JSON.parse(held.get('entry')!).savedBy).toBe('typed');
+    });
+
+    it('does nothing without a key', async () => {
+      const { instance, held } = owner();
+      await instance.markRecoverySaved();
+      expect(held.size).toBe(0);
+    });
+  });
+
   describe('pickConfirmGroups', () => {
     it('picks two distinct groups in key order', () => {
       const draws = [0.9, 0.9, 0.1];

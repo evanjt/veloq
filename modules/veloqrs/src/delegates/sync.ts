@@ -89,6 +89,15 @@ export function setBackfillCapLifted(host: DelegateHost, lifted: boolean): void 
 }
 
 /**
+ * Download every original the library owes, past the originals' tenth, for
+ * this process only. The engine refuses unless the daily cap is lifted on a
+ * personal key, and the refusal reaches the caller.
+ */
+export function downloadEveryOriginalNow(host: DelegateHost): void {
+  host.write('downloadEveryOriginalNow', () => host.engine.sync().downloadEveryOriginalNow());
+}
+
+/**
  * Draw an upgrade's catch-up at the install's own daily share, or put the slower pace back.
  */
 export function setCatchUpFaster(host: DelegateHost, faster: boolean): void {

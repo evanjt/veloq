@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "Dat klopt niet met je sleutel. Kijk waar je hem bewaarde en probeer het opnieuw.",
     "recoveryKeyConfirm": "Bevestigen",
     "recoveryKeyShowAgain": "Sleutel opnieuw tonen",
+    "recoveryKeySkip": "Overslaan",
+    "recoveryKeySkipNote": "Zonder deze sleutel kan de back-up niet op een nieuwe telefoon worden geopend.",
     "recoveryKeyFileBody": "Veloq-herstelsleutel\n\n{{key}}\n\nMet deze sleutel open je je Veloq-back-up op een nieuwe telefoon.",
     "recoveryKeyConsequence": "Back-ups en exports wachten tot je deze sleutel bewaart.",
     "autoBackupScopeRides": "Maakt elke dag na de synchronisatie een back-up van je ritten, sectienamen, bewerkingen en instellingen.",
@@ -3354,6 +3356,8 @@
       "next": "Volgende",
       "rest": "Rust",
       "upNext": "Hierna",
+      "moveNextSet": "Volgende set",
+      "moveNextExercise": "Volgende oefening",
       "progress": "{{done}} van {{total}} klaar",
       "setOf": "Set {{n}} van {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "Handmatig invoeren",
       "forgottenTitle": "Training afronden vanaf {{time}}?",
       "import": "Importeren",
-      "confirmSet": "Bevestigen"
+      "confirmSet": "Bevestigen",
+      "confirmSetCountdown": "Bevestigen ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Bevestigen, gebeurt vanzelf over {{count}} seconde",
+      "confirmSetCountdownAccessible_other": "Bevestigen, gebeurt vanzelf over {{count}} seconden"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Set {{n}} van {{total}}",
@@ -3812,8 +3819,13 @@
         "other": "Er ging iets anders mis"
       }
     },
-    "otherJobs": "Andere taken",
-    "jobs": "Taken",
+    "group": {
+      "syncAndDownloads": "Synchronisatie en downloads",
+      "sectionsAndRoutes": "Secties en routes",
+      "libraryUpkeep": "Onderhoud van de bibliotheek",
+      "maps": "Kaarten",
+      "backupsAndExports": "Back-ups en exports"
+    },
     "jobTitle": {
       "detection": "Secties zoeken",
       "elevationBackfill": "Hoogtegegevens downloaden",

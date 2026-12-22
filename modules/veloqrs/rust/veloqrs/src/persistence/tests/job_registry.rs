@@ -9,7 +9,7 @@
 use crate::poison::Recover;
 use std::sync::Mutex;
 
-use super::{Counted, FfiJobRow, FfiJobState, FfiJobWait, LiveJobs};
+use super::{Counted, FfiJobGroup, FfiJobRow, FfiJobState, FfiJobWait, LiveJobs};
 use crate::persistence::PersistentEngine;
 use crate::persistence::job_runs::BackgroundJob;
 use crate::persistence::screens::jobs_list_data_under;
@@ -74,7 +74,9 @@ fn every_job_in_the_registry_reads_exactly_one_row_in_its_order() {
     let engine = PersistentEngine::in_memory().unwrap();
     let rows = rows(&engine, &LiveJobs::resting());
     let jobs: Vec<BackgroundJob> = rows.iter().map(|row| row.job).collect();
-    assert_eq!(jobs, BackgroundJob::ALL.to_vec());
+    let mut sorted = jobs.clone();
+    sorted.sort_by_key(|job| BackgroundJob::ALL.iter().position(|all| all == job));
+    assert_eq!(sorted, BackgroundJob::ALL.to_vec());
     for token in ["originalFiles", "garminPull", "collectionImport", "backup"] {
         assert!(
             jobs.iter().any(|job| job.token() == token),
@@ -95,6 +97,64 @@ fn every_job_in_the_registry_reads_exactly_one_row_in_its_order() {
         );
         assert!(row.last_run.is_none());
     }
+}
+
+#[test]
+fn the_list_puts_every_job_in_one_group_in_the_listed_order() {
+    use BackgroundJob::*;
+    use FfiJobGroup::{
+        BackupsAndExports, LibraryUpkeep, Maps, SectionsAndRoutes, SyncAndDownloads,
+    };
+    let engine = PersistentEngine::in_memory().unwrap();
+    let rows = rows(&engine, &LiveJobs::resting());
+    let listed: Vec<_> = rows.iter().map(|row| (row.group, row.job)).collect();
+    let expected = vec![
+        (SyncAndDownloads, Sync),
+        (SyncAndDownloads, StreamBackfill),
+        (SyncAndDownloads, ElevationBackfill),
+        (SyncAndDownloads, TemperatureBackfill),
+        (SyncAndDownloads, TrackDownload),
+        (SyncAndDownloads, ActivityRefetch),
+        (SyncAndDownloads, GarminPull),
+        (SyncAndDownloads, OriginalFiles),
+        (SectionsAndRoutes, Detection),
+        (SectionsAndRoutes, Cutover),
+        (SectionsAndRoutes, PassRecount),
+        (SectionsAndRoutes, RouteGrouping),
+        (SectionsAndRoutes, NewGround),
+        (LibraryUpkeep, LibraryCheck),
+        (LibraryUpkeep, PartRepair),
+        (LibraryUpkeep, PartRederive),
+        (LibraryUpkeep, CollectionImport),
+        (LibraryUpkeep, RecordingUpload),
+        (Maps, HeatmapTiles),
+        (Maps, OfflineMap),
+        (BackupsAndExports, Backup),
+        (BackupsAndExports, GpxExport),
+    ];
+    assert_eq!(listed, expected);
+}
+
+#[test]
+fn within_a_group_a_running_job_leads_its_group() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let live = LiveJobs {
+        temperature: true,
+        ..LiveJobs::resting()
+    };
+    let rows = rows(&engine, &live);
+    let group: Vec<_> = rows
+        .iter()
+        .filter(|row| row.group == FfiJobGroup::SyncAndDownloads)
+        .collect();
+    assert_eq!(group[0].job, BackgroundJob::TemperatureBackfill);
+    assert_eq!(group[0].state, FfiJobState::Running);
+    assert_eq!(group[1].job, BackgroundJob::Sync);
+    assert!(
+        group[1..]
+            .iter()
+            .all(|row| row.state != FfiJobState::Running)
+    );
 }
 
 #[test]

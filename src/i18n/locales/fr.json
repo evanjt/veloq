@@ -628,6 +628,8 @@
     "recoveryKeyConfirmWrong": "Cela ne correspond pas à votre clé. Vérifiez où vous l'avez enregistrée et réessayez.",
     "recoveryKeyConfirm": "Confirmer",
     "recoveryKeyShowAgain": "Afficher à nouveau la clé",
+    "recoveryKeySkip": "Passer",
+    "recoveryKeySkipNote": "Sans cette clé, la sauvegarde ne peut pas être ouverte sur un nouveau téléphone.",
     "recoveryKeyFileBody": "Clé de récupération Veloq\n\n{{key}}\n\nCette clé ouvre votre sauvegarde Veloq sur un nouveau téléphone.",
     "recoveryKeyConsequence": "Les sauvegardes et les exports attendent que vous ayez enregistré cette clé.",
     "autoBackupScopeRides": "Sauvegarde vos sorties, vos noms de sections, vos modifications et vos réglages, chaque jour après la synchronisation.",
@@ -3436,6 +3438,8 @@
       "next": "Suivant",
       "rest": "Repos",
       "upNext": "À suivre",
+      "moveNextSet": "Série suivante",
+      "moveNextExercise": "Exercice suivant",
       "progress": "{{done}} sur {{total}} terminées",
       "setOf": "Série {{n}} sur {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3566,7 +3570,10 @@
       "logManually": "Saisir manuellement",
       "forgottenTitle": "Terminer la séance à partir de {{time}} ?",
       "import": "Importer",
-      "confirmSet": "Confirmer"
+      "confirmSet": "Confirmer",
+      "confirmSetCountdown": "Confirmer ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Confirmer, automatique dans {{count}} seconde",
+      "confirmSetCountdownAccessible_other": "Confirmer, automatique dans {{count}} secondes"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Série {{n}} sur {{total}}",
@@ -3916,8 +3923,13 @@
         "other": "Une autre erreur s'est produite"
       }
     },
-    "otherJobs": "Autres tâches",
-    "jobs": "Tâches",
+    "group": {
+      "syncAndDownloads": "Synchronisation et téléchargements",
+      "sectionsAndRoutes": "Sections et parcours",
+      "libraryUpkeep": "Entretien de la bibliothèque",
+      "maps": "Cartes",
+      "backupsAndExports": "Sauvegardes et exports"
+    },
     "jobTitle": {
       "detection": "Recherche des sections",
       "elevationBackfill": "Téléchargement de l'altitude",

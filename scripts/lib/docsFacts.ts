@@ -1075,6 +1075,11 @@ export const FACTS: FactSpec[] = [
     tsNumberList('REST_PRESETS_SECS')
   ),
   textFact(
+    'recording.setConfirmSeconds',
+    'src/features/recording/screens/StrengthSetSheet.tsx',
+    tsConst('ENDING_COUNTDOWN_SECS')
+  ),
+  textFact(
     'recording.forgottenHours',
     `${ENGINE}/strength/live_edit.rs`,
     rustConst('FORGOTTEN_AFTER_SECS'),

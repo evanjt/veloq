@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "与你的密钥不符。请检查保存的位置后再试一次。",
     "recoveryKeyConfirm": "确认",
     "recoveryKeyShowAgain": "再次显示密钥",
+    "recoveryKeySkip": "跳过",
+    "recoveryKeySkipNote": "没有这个密钥，备份就无法在新手机上打开。",
     "recoveryKeyFileBody": "Veloq 恢复密钥\n\n{{key}}\n\n用这个密钥，可以在新手机上打开你的 Veloq 备份。",
     "recoveryKeyConsequence": "在你保存这个密钥之前，备份和导出会一直等待。",
     "autoBackupScopeRides": "每天同步后备份你的骑行记录、路段名称、编辑和设置。",
@@ -3354,6 +3356,8 @@
       "next": "下一个",
       "rest": "休息",
       "upNext": "接下来",
+      "moveNextSet": "下一组",
+      "moveNextExercise": "下一个动作",
       "progress": "已完成 {{done}}/{{total}} 组",
       "setOf": "第 {{n}} 组，共 {{total}} 组",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "手动记录",
       "forgottenTitle": "按 {{time}} 结束本次训练？",
       "import": "导入",
-      "confirmSet": "确认"
+      "confirmSet": "确认",
+      "confirmSetCountdown": "确认 ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "确认，{{count}} 秒后自动完成",
+      "confirmSetCountdownAccessible_other": "确认，{{count}} 秒后自动完成"
     },
     "nowBar": {
       "setOf": "{{exercise}} · 第 {{n}} 组，共 {{total}} 组",
@@ -3812,8 +3819,13 @@
         "other": "出现了其他问题"
       }
     },
-    "otherJobs": "其他任务",
-    "jobs": "任务",
+    "group": {
+      "syncAndDownloads": "同步和下载",
+      "sectionsAndRoutes": "路段和路线",
+      "libraryUpkeep": "资料库维护",
+      "maps": "地图",
+      "backupsAndExports": "备份和导出"
+    },
     "jobTitle": {
       "detection": "查找路段",
       "elevationBackfill": "下载海拔数据",

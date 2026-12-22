@@ -11,6 +11,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { removeTrees, runScript, writeTree } from '../__shared__/scriptFixture';
+
 const ROOT = resolve(__dirname, '../../..');
 
 const BUILDER = join(ROOT, 'modules/veloqrs/scripts/build-rust.js');
@@ -662,6 +664,12 @@ pub const LATE: &str = include_str!("../late.sql");
       expect(hashRustInputsRustInputs(rustDir)).toBe(before);
     });
 
+    it('names every embed in the checked-in Rust tree, so every native build can hash it', () => {
+      const tree = join(ROOT, 'modules/veloqrs/rust');
+      expect(() => rustInputFiles(tree)).not.toThrow();
+      expect(rustInputFiles(tree)).toContain(join(tree, 'veloqrs/src/lib.rs'));
+    });
+
     it('leaves out the command line crate, which only the library tests build', () => {
       const before = hashRustInputsRustInputs(rustDir);
       writeRustInputs('veloq-cli/Cargo.toml', '[package]\nname = "veloq-cli"\n');
@@ -669,5 +677,43 @@ pub const LATE: &str = include_str!("../late.sql");
       writeRustInputs('veloq-cli/src/main.rs', 'fn main() {}\n');
       expect(hashRustInputsRustInputs(rustDir)).toBe(before);
     });
+  });
+});
+
+describe('check:rust-embeds', () => {
+  /**
+   * Scenario: a vendored crate ships its source without the test fixtures that
+   * its `#[cfg(test)]` module embeds, so the hasher cannot name one of its inputs
+   * and every native build stops before Cargo runs.
+   * Expected behaviour: the guard passes when every embed in the Rust tree
+   * resolves and fails, naming the embed, when one does not.
+   */
+
+  const GUARD = join(ROOT, 'scripts/check-rust-embeds.mjs');
+  const CRATE = 'modules/veloqrs/rust/vendor/crate';
+  const CRATE_SOURCE = `pub fn t() -> &'static str {
+    include_str!("../tests/fixtures/data.txt")
+}
+`;
+
+  afterAll(() => removeTrees());
+
+  it('passes when every embed in the tree resolves', () => {
+    const root = writeTree(
+      {
+        [`${CRATE}/src/lib.rs`]: CRATE_SOURCE,
+        [`${CRATE}/tests/fixtures/data.txt`]: 'fixture\n',
+      },
+      { repo: false }
+    );
+    const run = runScript(GUARD, ['--root', root]);
+    expect(run.status).toBe(0);
+  });
+
+  it('fails, naming the embed, when a vendored crate embeds a file the tree lacks', () => {
+    const root = writeTree({ [`${CRATE}/src/lib.rs`]: CRATE_SOURCE }, { repo: false });
+    const run = runScript(GUARD, ['--root', root]);
+    expect(run.status).toBe(1);
+    expect(run.output).toContain('../tests/fixtures/data.txt, which does not exist');
   });
 });

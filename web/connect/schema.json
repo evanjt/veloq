@@ -10179,6 +10179,21 @@
           ],
           "description": "Epoch seconds the workout was stopped; none while it runs.",
           "unit": "epoch_second"
+        },
+        "canNextSet": {
+          "type": "boolean",
+          "description": "Whether a set still to do lies elsewhere than the one in hand."
+        },
+        "canNextExercise": {
+          "type": "boolean",
+          "description": "Whether another exercise has a set still to do."
+        },
+        "sessionVolumes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiMuscleVolume"
+          },
+          "description": "The effort of the sets done so far on each muscle, by the rule a saved session's\nsummary uses; empty before the first set is done. `shade` is against the session's\nmost worked muscle."
         }
       },
       "required": [
@@ -10190,7 +10205,10 @@
         "restStartedAt",
         "restSecs",
         "restEndsAt",
-        "endedAt"
+        "endedAt",
+        "canNextSet",
+        "canNextExercise",
+        "sessionVolumes"
       ],
       "additionalProperties": false,
       "description": "What the focus view and the lock screen show of the live session."
@@ -12326,11 +12344,26 @@
       "additionalProperties": false,
       "description": "A control a job offers, and whether it can be taken now."
     },
+    "FfiJobGroup": {
+      "type": "string",
+      "enum": [
+        "syncAndDownloads",
+        "sectionsAndRoutes",
+        "libraryUpkeep",
+        "maps",
+        "backupsAndExports"
+      ],
+      "description": "The heading a job is listed under."
+    },
     "FfiJobRow": {
       "type": "object",
       "properties": {
         "job": {
           "$ref": "#/$defs/BackgroundJob"
+        },
+        "group": {
+          "$ref": "#/$defs/FfiJobGroup",
+          "description": "The heading the job is listed under."
         },
         "state": {
           "$ref": "#/$defs/FfiJobState"
@@ -12395,6 +12428,7 @@
       },
       "required": [
         "job",
+        "group",
         "state",
         "done",
         "total",
@@ -21858,6 +21892,9 @@
         "setSide",
         "setWarmUp",
         "selectSet",
+        "focus",
+        "nextSet",
+        "nextExercise",
         "completeSet",
         "reopenSet",
         "startRest",

@@ -1,11 +1,13 @@
 import React from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { fireEvent, render, act } from '@testing-library/react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import {
   FfiControlReason,
   FfiGarminPullPhase,
   FfiJobCommandOutcome,
   FfiJobControl,
+  FfiJobGroup,
   FfiJobState,
   FfiJobWait,
   settings,
@@ -175,6 +177,7 @@ function testIDsInOrder(node: unknown): string[] {
 function jobRow(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
     done: 0,
     total: 0,
@@ -394,22 +397,41 @@ describe('BackgroundJobsActivityBar', () => {
         });
       });
 
-      it('lists the jobs working now before the rest, the rest in the engine order', async () => {
+      it('draws a heading per group in the read order, each job under its group, a running job in place', async () => {
         mockUseJobsList.mockReturnValue(
           listData([
-            jobRow('detection', { state: FfiJobState.Done }),
-            jobRow('elevationBackfill', { state: FfiJobState.Running, done: 1, total: 4 }),
-            jobRow('backup', { state: FfiJobState.Idle }),
+            jobRow('elevationBackfill', {
+              group: FfiJobGroup.SyncAndDownloads,
+              state: FfiJobState.Running,
+              done: 1,
+              total: 4,
+            }),
+            jobRow('sync', { group: FfiJobGroup.SyncAndDownloads }),
+            jobRow('detection', {
+              group: FfiJobGroup.SectionsAndRoutes,
+              state: FfiJobState.Done,
+            }),
+            jobRow('backup', { group: FfiJobGroup.BackupsAndExports }),
           ])
         );
         const tree = await render(<BackgroundJobsActivityBar />);
 
-        const order = testIDsInOrder(tree.toJSON()).filter((id) => /^background-job-\w+$/.test(id));
+        const order = testIDsInOrder(tree.toJSON()).filter((id) =>
+          /^(background-jobs-group-\w+|background-job-\w+)$/.test(id)
+        );
         expect(order).toEqual([
+          'background-jobs-group-syncAndDownloads',
           'background-job-elevationBackfill',
+          'background-job-sync',
+          'background-jobs-group-sectionsAndRoutes',
           'background-job-detection',
+          'background-jobs-group-backupsAndExports',
           'background-job-backup',
         ]);
+        expect(tree.getByTestId('background-jobs-group-syncAndDownloads')).toHaveTextContent(
+          'Sync and downloads'
+        );
+        expect(tree.queryByText('Now')).toBeNull();
       });
 
       it('names a failed job and a held job by their state word', async () => {
@@ -621,12 +643,53 @@ describe('BackgroundJobsHeaderItem as the notice anchor', () => {
   });
 });
 
+/**
+ * Scenario: a job runs while the header mark is drawn, so the mark carries its count badge.
+ *
+ * Expected behaviour: the badge overhangs the glyph's corner, so no view above it clips its children.
+ */
+describe('BackgroundJobsHeaderItem count badge', () => {
+  beforeAll(() => {
+    useVariant('veloqrs', 2);
+    useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/routes', 0);
+    useVariant('@/shared/app/navigation', 1);
+  });
+
+  beforeEach(() => {
+    mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
+    mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
+    mockUseSyncStatus.mockReturnValue(null);
+    mockUseReduceMotion.mockReturnValue(false);
+  });
+
+  it('is not a descendant of any view that clips its children', async () => {
+    mockRows([job('detection', { state: FfiJobState.Running, done: 3, total: 10 })]);
+    const tree = await render(<BackgroundJobsHeaderItem />);
+
+    const badge = tree.getByTestId('background-jobs-header-count');
+    expect(badge).toHaveTextContent('1');
+    const clipping: ReactTestInstance[] = [];
+    for (let at: ReactTestInstance | null = badge.parent; at; at = at.parent) {
+      if (
+        typeof at.type === 'string' &&
+        StyleSheet.flatten(at.props.style)?.overflow === 'hidden'
+      ) {
+        clipping.push(at);
+      }
+    }
+    expect(clipping.map((host) => host.props.testID ?? host.type)).toEqual([]);
+  });
+});
+
 const getJobDetailData = jest.mocked(settings.getJobDetailData);
 
 function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
   return {
     row: {
       job: 'elevationBackfill',
+      group: FfiJobGroup.SyncAndDownloads,
       state: FfiJobState.Idle,
       done: 0,
       total: 0,
@@ -649,6 +712,7 @@ function runningDownload(): FfiJobDetail {
   return detail({
     row: {
       job: 'elevationBackfill',
+      group: FfiJobGroup.SyncAndDownloads,
       state: FfiJobState.Running,
       done: 210,
       total: 500,

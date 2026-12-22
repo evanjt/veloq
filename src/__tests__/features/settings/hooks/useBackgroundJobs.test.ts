@@ -9,7 +9,7 @@
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { SyncState } from 'veloqrs';
+import { FfiJobState, SyncState } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import {
   useDailyLimit,
@@ -33,6 +33,7 @@ jest.mock('@/shared/native/engine', () => ({
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
 let listReads = 0;
+let jobRows: Record<string, unknown>[] = [];
 let dailyLimit: { used: number; perDay: number; resetsAtMs: number } | undefined;
 let stagedHistory: { done: number; total: number; daysToFinish?: number } | undefined;
 const listeners = new Map<string, Set<() => void>>();
@@ -42,7 +43,7 @@ function engine() {
     getSyncStatus: () => ({ state: SyncState.Idle, inFlight: 0, completed: 0, total: 0 }),
     getJobsListData: () => {
       listReads += 1;
-      return { rows: [], history: [], dailyLimit, stagedHistory };
+      return { rows: jobRows, history: [], dailyLimit, stagedHistory };
     },
     subscribe: (event: string, callback: () => void) => {
       const forEvent = listeners.get(event) ?? new Set<() => void>();
@@ -57,6 +58,7 @@ describe('jobs reads', () => {
   beforeEach(() => {
     listeners.clear();
     listReads = 0;
+    jobRows = [];
     dailyLimit = undefined;
     stagedHistory = undefined;
     mockGetEngine.mockImplementation(() => engine());
@@ -113,5 +115,54 @@ describe('jobs reads', () => {
 
     expect(listReads).toBeGreaterThan(before);
     expect(result.current.dailyLimit?.used).toBe(5);
+  });
+
+  describe('while a job runs', () => {
+    const running = (done: number) => ({
+      job: 'elevation',
+      state: FfiJobState.Running,
+      done,
+      total: 10,
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jobRows = [running(3)];
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('notifies a reader once for a changed count and not for an identical read', async () => {
+      let renders = 0;
+      const reader = renderHook(() => {
+        renders += 1;
+        return useJobsList({ live: true });
+      });
+      const settled = renders;
+
+      await act(() => {
+        jest.advanceTimersByTime(10_000);
+      });
+      expect(renders).toBe(settled);
+
+      jobRows = [running(4)];
+      await act(() => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(renders).toBe(settled + 1);
+      expect(reader.result.current.rows[0]).toMatchObject({ done: 4 });
+      reader.unmount();
+    });
+
+    it('starts no interval for a reader that is only a header mark', async () => {
+      const reader = renderHook(() => useJobsList());
+      const mounted = listReads;
+      await act(() => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(listReads).toBe(mounted);
+      reader.unmount();
+    });
   });
 });

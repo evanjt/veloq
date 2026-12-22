@@ -152,6 +152,41 @@ fn a_deep_tile_on_a_track_is_drawn_as_the_pass_draws_it_and_kept() {
     );
 }
 
+fn fully_transparent(png: &[u8]) -> bool {
+    pixels(png).chunks_exact(4).all(|px| px[3] == 0)
+}
+
+/// Scenario: a tile with no track through it is drawn empty, by the pass or by
+/// a request. Expected behaviour: the map is answered a transparent tile, so it
+/// does not stretch another zoom's tile over the bare ground. A pass-zoom tile
+/// nothing has drawn is still answered as missing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_tile_drawn_empty_is_answered_transparent_and_an_undrawn_pass_tile_missing() {
+    let _serial_state = super::serial_state();
+    let _serial = serial();
+    let lib = library();
+    let far = (-33.0, 151.0);
+
+    let (x, y) = tile_at(far, 8);
+    veloqrs::heatmap::raster::mark_tile_empty(&lib.served, 8, x, y).expect("marked");
+    let marked = heatmap_tile_bytes(8, x, y).expect("a tile marked empty is answered");
+    assert!(fully_transparent(&marked), "z8 marked empty");
+
+    let (x, y) = tile_at(far, 16);
+    let drawn = heatmap_tile_bytes(16, x, y).expect("a deep tile drawn empty is answered");
+    assert!(
+        fully_transparent(&drawn),
+        "z16 drawn on request with no track"
+    );
+
+    let (x, y) = tile_at(far, 9);
+    assert!(
+        heatmap_tile_bytes(9, x, y).is_none(),
+        "a pass-zoom tile with no file and no marker is missing"
+    );
+}
+
 fn keeping(ids: &[&str]) -> KeptActivities {
     KeptActivities::new(ids.iter().map(|id| id.to_string()))
 }

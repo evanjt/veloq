@@ -83,6 +83,7 @@ impl PersistentEngine {
     /// the registry's view of the catalogue, so the stored rows follow and the
     /// changed passes are timed afresh. Returns the members changed.
     pub(crate) fn recut_registry_portions(&mut self) -> usize {
+        self.identity_restore_if_owed();
         let config = self.section_config.clone();
         let mut identity = std::mem::take(&mut self.identity);
         let changed = identity.recut_portions(&mut |aid| self.get_gps_track(aid), &config);
@@ -105,6 +106,7 @@ impl PersistentEngine {
     /// holds nothing cut over another line and is stamped without a read.
     /// Returns whether it ran.
     pub(crate) fn recut_registry_portions_once(&mut self) -> bool {
+        self.identity_restore_if_owed();
         if schema_info::get(&self.db, RECUT_KEY)
             .ok()
             .flatten()

@@ -62,6 +62,10 @@ impl std::error::Error for IngestError {}
 pub struct Prepared {
     pub key: String,
     pub body: FfiActivityBody,
+    /// The name and description the list entry gave the ride, before the
+    /// sport stands in for a missing name.
+    pub listed_name: Option<String>,
+    pub listed_description: Option<String>,
     /// The track, empty for an activity with no usable fix.
     pub coords: Vec<GpsPoint>,
     pub streams: Vec<StreamDto>,
@@ -292,6 +296,8 @@ pub fn prepare_activity(
     .identity();
     Ok(Prepared {
         key,
+        listed_name: listed.and_then(|l| l.activity_name.clone()),
+        listed_description: listed.and_then(|l| l.description.clone()),
         body,
         identity,
         samples,

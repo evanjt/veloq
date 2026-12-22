@@ -430,6 +430,7 @@ describe('connectPageLibrary', () => {
       };
       const jobRow = (job: string, over: object = {}) => ({
         job,
+        group: 'syncAndDownloads',
         state: 'resting',
         done: 0,
         total: 0,

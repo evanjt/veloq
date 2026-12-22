@@ -10,7 +10,7 @@ import {
 } from '@/features/recording/lib/recordingNotification';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
 import { FfiFocusPhase, FfiWeightUnit, type FfiFocusSet, type FfiFocusState } from 'veloqrs';
-import { focusNames, focusSetText } from '@/features/recording/lib/strengthFocus';
+import { focusList, focusNames, focusSetText } from '@/features/recording/lib/strengthFocus';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/features/recording/lib/storage/recordingBackup', () =>
@@ -508,6 +508,43 @@ describe('recordingNotification', () => {
           previous: null,
           next: null,
         });
+      });
+    });
+
+    describe('focusList', () => {
+      const exercise = (displayName: string, done: boolean[]) => ({
+        displayName,
+        sets: done.map((isDone) => ({ done: isDone })),
+      });
+
+      it('lists every exercise in session order with its sets done, warm-ups counted, and marks the one in hand', () => {
+        const session = {
+          currentExercise: 1,
+          exercises: [
+            exercise('Squat', [true, true, false]),
+            exercise('Row', [false, false]),
+            exercise('Press', [true]),
+          ],
+        };
+        expect(focusList(session as never)).toEqual([
+          { exercise: 0, name: 'Squat', setsDone: 2, setCount: 3, set: 2, current: false },
+          { exercise: 1, name: 'Row', setsDone: 0, setCount: 2, set: 0, current: true },
+          { exercise: 2, name: 'Press', setsDone: 1, setCount: 1, set: 0, current: false },
+        ]);
+      });
+
+      it('points a tap at the first set still to do, or the first set when all are done', () => {
+        const session = {
+          currentExercise: undefined,
+          exercises: [exercise('Squat', [true, false, true, false]), exercise('Row', [true, true])],
+        };
+        const rows = focusList(session as never);
+        expect(rows.map((row) => row.set)).toEqual([1, 0]);
+        expect(rows.every((row) => !row.current)).toBe(true);
+      });
+
+      it('gives no rows for a session with no exercises', () => {
+        expect(focusList({ currentExercise: undefined, exercises: [] } as never)).toEqual([]);
       });
     });
   });

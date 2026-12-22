@@ -12,7 +12,7 @@ export {
   shownSupportingMetrics,
   type MetricId,
 } from './stores/summaryCardPreferences';
-export { setBackfillCapLifted } from './lib/backfillCap';
+export { setBackfillCapLifted, downloadEveryOriginalNow } from './lib/backfillCap';
 export { useNotificationPreferences } from './stores/NotificationPreferencesStore';
 export { LibraryRebuiltNotice } from './components/LibraryRebuiltNotice';
 export { RestoreOfferCard } from './components/RestoreOfferCard';

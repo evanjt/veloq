@@ -1566,13 +1566,17 @@ pub(super) fn fitness_hr_curve(conn: &Connection, ask: Value) -> Result<Value, S
     let ask: FfiLinkHeartRateCurveAsk = params(ask)?;
     let days = day_window(ask.days)?;
     let clock = crate::clock::Clock::now();
-    let end = window_end(ask.end_ts)?.unwrap_or(clock.now_wall_seconds);
+    let pinned = window_end(ask.end_ts)?;
+    let end = pinned.unwrap_or(clock.now_wall_seconds);
+    // A window the ask pins is stamped with its own end, so one ask has one
+    // answer text; an open window ends now and is stamped now.
+    let computed_at = pinned.unwrap_or(clock.now_seconds);
     let curve = crate::persistence::fitness::hr_curve::heart_rate_curve_ending(
         conn,
         &ask.sport,
         days,
         end,
-        clock.now_seconds,
+        computed_at,
     )
     .map_err(|error| error.to_string())?;
     to_result(&FfiLinkHeartRateCurve { curve })

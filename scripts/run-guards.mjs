@@ -270,7 +270,7 @@ const GUARDS = [
     kind: 'correctness',
     cmd: ['bash', 'scripts/check-no-private-data.sh', '--all'],
     catches:
-      'a GPS track, a database or a private/ file tracked from a hookless commit, which stays public once pushed',
+      'a GPS track, a database, a private/ file or a real whole-account export (its index, summaries or nested ride archive) tracked from a hookless commit, which stays public once pushed',
   },
   {
     name: 'check:oauth-proxy-types',
@@ -400,6 +400,13 @@ const GUARDS = [
     cmd: node('check-rust-file-locks.mjs'),
     catches:
       'a std File lock in the engine, which Android refuses at runtime and which closed the engine on every Android launch',
+  },
+  {
+    name: 'check:rust-embeds',
+    kind: 'correctness',
+    cmd: node('check-rust-embeds.mjs'),
+    catches:
+      'a vendored or new Rust source embedding a path the tree lacks, such as a crate shipped without its test fixture, which stops every native build before Cargo runs',
   },
   {
     name: 'lint:engine-bridge',

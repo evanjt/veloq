@@ -345,6 +345,7 @@ function focusOf(next: FfiLiveStrengthSession | null | undefined): FfiFocusState
       resting && (next as unknown as { restSecs?: number }).restSecs != null
         ? next!.restStartedAt! + (next as unknown as { restSecs: number }).restSecs
         : undefined,
+    sessionVolumes: [],
   } as unknown as FfiFocusState;
 }
 
@@ -1189,20 +1190,61 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
   });
 
-  it('Discard workout after a tick asks first, and discards on confirm', () => {
+  it('Discard workout after a tick is a button beside Finish, asks first, and discards on confirm', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
+    );
+    renderRecorder();
+
+    fireEvent.press(screen.getByTestId('strength-discard'));
+    expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
+    act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
+
+    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
+  });
+
+  it('after a tick the header menu holds focus and reorder, and no discard', () => {
     strength.getLiveStrengthSession.mockReturnValue(
       session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
     );
     renderRecorder();
 
     fireEvent.press(screen.getByTestId('strength-header-menu'));
-    expect(screen.queryByTestId('strength-menu-change-workout')).toBeNull();
-    fireEvent.press(screen.getByTestId('strength-menu-discard'));
-    expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
-    act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
 
+    expect(screen.getByTestId('strength-menu-focus')).toBeTruthy();
+    expect(screen.queryByTestId('strength-menu-discard')).toBeNull();
+    expect(screen.queryByTestId('strength-menu-change-workout')).toBeNull();
+  });
+
+  it('Discard keeps its label beside Finish on a wide window', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true)])])
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-discard')).toBeTruthy();
+    expect(screen.getByText('strength.recorder.discard')).toBeTruthy();
+  });
+
+  it('Discard becomes an icon named by its label when the window is too narrow for both', () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true)])])
+    );
+    const get = Dimensions.get.bind(Dimensions);
+    const spy = jest
+      .spyOn(Dimensions, 'get')
+      .mockImplementation((dim) => ({ ...get(dim), width: 500, fontScale: 2 }));
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-discard').props.accessibilityLabel).toBe(
+      'strength.recorder.discard'
+    );
+    expect(screen.queryByText('strength.recorder.discard')).toBeNull();
+    fireEvent.press(screen.getByTestId('strength-discard'));
+    act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
     expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
+    spy.mockRestore();
   });
 
   it('opens the focus view from the header menu, and the old button bar is gone', () => {

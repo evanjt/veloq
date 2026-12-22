@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { Text } from 'react-native-paper';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -15,10 +15,11 @@ import { StepperControl } from '@/shared/ui/Stepper';
 import { FitText } from '@/shared/ui/FitText';
 import { Stack } from '@/shared/ui/Stack';
 import { Button } from '@/shared/ui/Button';
+import { pressable, pressRipple } from '@/shared/ui/pressFeedback';
 import { useGestureCallback } from '@/shared/ui/useGestureCallback';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { formatDecimalTrimmed } from '@/shared/format/number';
-import type { FocusNames } from '@/features/recording/lib/strengthFocus';
+import type { FocusListRow, FocusNames } from '@/features/recording/lib/strengthFocus';
 import { holdClock } from '@/features/recording/lib/strengthSetColumns';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 
@@ -32,6 +33,13 @@ const clock = (seconds: number) => holdClock(Math.max(0, Math.ceil(seconds)));
 
 /** The scale of the body pair beside the set in hand. */
 const BODY_SCALE = 0.25;
+/** The scale of the body that accumulates the session's effort, under the set in hand's. */
+const SESSION_BODY_SCALE = 0.2;
+/** From this engine shade up, a muscle takes the primary colour of the two the body draws. */
+const SESSION_PRIMARY_SHADE = 3;
+
+/** How many exercise rows the list shows at once; the rest scroll inside its fixed height. */
+const LIST_ROWS = 3;
 
 /** The value a stepper changes: the load, the repetitions or the length of a hold. */
 export type FocusStepField = 'weight' | 'reps' | 'time';
@@ -40,6 +48,10 @@ interface StrengthFocusViewProps {
   /** The engine's focus read. The view keeps none of it. */
   focus: FfiFocusState;
   names: FocusNames;
+  /** Every exercise of the session, in order, for the list under the focus. */
+  exercises: FocusListRow[];
+  /** A row of the list was tapped: move the focus to that exercise's set. Nothing is marked done. */
+  onFocusSet: (exercise: number, set: number) => void;
   /** How the lift in hand is measured, as the session says it. */
   lift: { weighted: boolean; timed: boolean };
   /** Which body figure the muscles are drawn on. */
@@ -52,6 +64,10 @@ interface StrengthFocusViewProps {
   onStep: (field: FocusStepField, direction: 1 | -1) => void;
   /** Lengthen (1) or shorten (-1) the running timed rest. */
   onAdjustRest: (direction: 1 | -1) => void;
+  /** Skip to the next set still to do, marking nothing done. */
+  onNextSet: () => void;
+  /** Skip to the next exercise with a set still to do, marking nothing done. */
+  onNextExercise: () => void;
   onFinish: () => void;
   onAddExercise: () => void;
   /** Back was pressed: show the list again. */
@@ -93,12 +109,16 @@ function Neighbour({
 export function StrengthFocusView({
   focus,
   names,
+  exercises,
+  onFocusSet,
   lift,
   gender,
   nowMs,
   onAdvance,
   onStep,
   onAdjustRest,
+  onNextSet,
+  onNextExercise,
   onFinish,
   onAddExercise,
   onClose,
@@ -123,6 +143,8 @@ export function StrengthFocusView({
 
   const set = focus.phase === FfiFocusPhase.Finished ? undefined : focus.current;
   const resting = focus.phase === FfiFocusPhase.Rest;
+  // The list opens with the exercise in hand at its top, or at its first row with none in hand.
+  const openRow = exercises.findIndex((row) => row.current);
   const muscles = useMemo<ExtendedBodyPart[]>(
     () =>
       (set?.muscles ?? []).map((m) => ({
@@ -130,6 +152,14 @@ export function StrengthFocusView({
         intensity: m.intensity,
       })),
     [set?.muscles]
+  );
+  const sessionMuscles = useMemo<ExtendedBodyPart[]>(
+    () =>
+      focus.sessionVolumes.map((m) => ({
+        slug: m.slug as NonNullable<ExtendedBodyPart['slug']>,
+        intensity: m.shade >= SESSION_PRIMARY_SHADE ? 2 : 1,
+      })),
+    [focus.sessionVolumes]
   );
   const remaining =
     focus.restEndsAt != null
@@ -229,6 +259,15 @@ export function StrengthFocusView({
                 />
               ) : null}
             </Stack>
+            {sessionMuscles.length > 0 ? (
+              <StrengthCardBodies
+                testID="strength-focus-session-muscles"
+                muscles={sessionMuscles}
+                gender={gender}
+                scale={SESSION_BODY_SCALE}
+                neutralUntrained
+              />
+            ) : null}
             {set.loading && set.displayWeight != null ? (
               <StrengthEquipmentDrawing
                 loading={set.loading}
@@ -280,7 +319,68 @@ export function StrengthFocusView({
         />
       ) : null}
 
-      <View style={{ paddingBottom: bottomClearance }}>
+      {/* Fixed height: the content above does not move as the list scrolls or the session changes. */}
+      {exercises.length > 0 ? (
+        <ScrollView
+          testID="strength-focus-list"
+          style={styles.list}
+          contentOffset={{ x: 0, y: Math.max(0, openRow) * layout.minTapTarget }}
+        >
+          {exercises.map((row) => {
+            const progress = t('strength.focus.progress', {
+              done: row.setsDone,
+              total: row.setCount,
+            });
+            const text = `${row.name} · ${progress}`;
+            return (
+              <Pressable
+                key={row.exercise}
+                testID={`strength-focus-list-row-${row.exercise}`}
+                accessibilityRole="button"
+                accessibilityLabel={text}
+                accessibilityState={{ selected: row.current }}
+                onPress={() => onFocusSet(row.exercise, row.set)}
+                android_ripple={pressRipple}
+                style={pressable(styles.listRow)}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    row.current ? styles.listCurrent : styles.listText,
+                    { color: row.current ? palette.textPrimary : palette.textSecondary },
+                  ]}
+                >
+                  {text}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+
+      <View style={{ paddingBottom: bottomClearance, gap: spacing.sm }}>
+        {set && (focus.canNextSet || focus.canNextExercise) ? (
+          <Stack row gap="sm">
+            {focus.canNextSet ? (
+              <Button
+                testID="strength-focus-next-set"
+                label={t('strength.focus.moveNextSet')}
+                variant="secondary"
+                onPress={onNextSet}
+                style={styles.skip}
+              />
+            ) : null}
+            {focus.canNextExercise ? (
+              <Button
+                testID="strength-focus-next-exercise"
+                label={t('strength.focus.moveNextExercise')}
+                variant="secondary"
+                onPress={onNextExercise}
+                style={styles.skip}
+              />
+            ) : null}
+          </Stack>
+        ) : null}
         <Button {...action} style={styles.action} />
       </View>
     </View>
@@ -300,6 +400,11 @@ const styles = StyleSheet.create({
   exercise: { ...typography.screenTitle, textAlign: 'center' },
   set: { ...typography.headlineNumber, textAlign: 'center' },
   neighbour: { ...typography.bodySmall },
+  list: { height: layout.minTapTarget * LIST_ROWS, flexGrow: 0 },
+  listRow: { minHeight: layout.minTapTarget, justifyContent: 'center' },
+  listText: { ...typography.bodySmall },
+  listCurrent: { ...typography.bodySmallBold },
   stepper: { alignItems: 'center', gap: spacing.xs },
   action: { minHeight: layout.largeControl },
+  skip: { flex: 1 },
 });

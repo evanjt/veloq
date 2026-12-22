@@ -73,6 +73,9 @@ pub(crate) fn focus_to_ffi(state: FocusState) -> FfiFocusState {
         rest_secs: state.rest_secs,
         rest_ends_at: state.rest_ends_at.map(|at| at as f64),
         ended_at: state.ended_at.map(|at| at as f64),
+        can_next_set: state.can_next_set,
+        can_next_exercise: state.can_next_exercise,
+        session_volumes: state.session_volumes,
     }
 }
 
@@ -384,6 +387,12 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
             exercise: exercise()?,
             set: set()?,
         },
+        Kind::Focus => LiveEdit::Focus {
+            exercise: exercise()?,
+            set: set()?,
+        },
+        Kind::NextSet => LiveEdit::NextSet,
+        Kind::NextExercise => LiveEdit::NextExercise,
         Kind::CompleteSet => LiveEdit::CompleteSet {
             exercise: exercise()?,
             set: set()?,

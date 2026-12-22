@@ -173,6 +173,20 @@ function focusState(phase: FfiFocusPhase): FfiFocusState {
     startedAt: now - 900,
     current,
     next: { exerciseCategory: 23, setsDone: 0, setCount: 2 },
+    canNextSet: true,
+    canNextExercise: true,
+    sessionVolumes: [
+      {
+        slug: 'chest',
+        primarySets: 3,
+        secondarySets: 0,
+        weightedSets: 3,
+        totalReps: 15,
+        volumeKg: 900,
+        exerciseNames: ['Bench press'],
+        shade: 5,
+      },
+    ],
     ...(resting ? { restStartedAt: now - 40, restSecs: 120, restEndsAt: now + 80 } : {}),
   };
 }
@@ -181,12 +195,19 @@ function focusProps(phase: FfiFocusPhase): FocusFixture {
   return {
     focus: focusState(phase),
     names: { current: 'Back squat', previous: null, next: 'Barbell row' },
+    exercises: [
+      { exercise: 0, name: 'Back squat', setsDone: 1, setCount: 3, set: 1, current: true },
+      { exercise: 1, name: 'Barbell row', setsDone: 0, setCount: 3, set: 0, current: false },
+    ],
+    onFocusSet: noop,
     lift: { weighted: true, timed: false },
     gender: 'male',
     nowMs: Date.now(),
     onAdvance: noop,
     onStep: noop,
     onAdjustRest: noop,
+    onNextSet: noop,
+    onNextExercise: noop,
     onFinish: noop,
     onAddExercise: noop,
     onClose: noop,

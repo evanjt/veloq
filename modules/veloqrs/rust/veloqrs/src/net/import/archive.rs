@@ -30,7 +30,7 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
     let done = import_rides(&conn, path, prepared, &mut |name, bytes| {
         // A library export is restored rather than walked as a run, so the
         // entry's record has nowhere to go.
-        let (record, decoded) = read_file(
+        let (record, decoded, held) = read_file(
             0,
             name.to_string(),
             bytes.to_vec(),
@@ -44,7 +44,7 @@ pub(crate) fn rides(install: u64, path: &Path, prepared: &Prepared) -> Result<Ri
             None if record.outcome == Outcome::Held => FitOutcome::Skipped,
             None => FitOutcome::Refused,
         };
-        batch.push(record, decoded);
+        batch.push(record, decoded, held);
         if batch.is_full() && batch.finish(install, None, &mut progress).is_err() {
             closed = true;
             return FitOutcome::Refused;

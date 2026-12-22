@@ -4,6 +4,7 @@ import {
   FfiControlReason,
   FfiJobControl,
   FfiJobFailureReason,
+  FfiJobGroup,
   FfiJobState,
   FfiJobWait,
   FfiMaxHrSource,
@@ -77,6 +78,7 @@ const RESUMES_AT = Date.UTC(2026, 11, 6, 8, 30);
 function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
     done: 0,
     total: 0,

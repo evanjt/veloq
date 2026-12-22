@@ -748,7 +748,12 @@ fn walk_track_tiles(
             // nobody rode.
             let span = f64::from(max_drawn_segment_tiles(zoom));
             if (gx - px).abs() <= span && (gy - py).abs() <= span {
-                sweep_line_tiles(&mut tiles, &mut add, px, py, gx, gy);
+                let margin = if halo {
+                    f64::from(DRAW_MARGIN) / f64::from(TILE_SIZE as u32)
+                } else {
+                    0.0
+                };
+                sweep_line_tiles(&mut tiles, &mut add, (px, py), (gx, gy), margin, max_xy);
             }
         }
 
@@ -757,53 +762,52 @@ fn walk_track_tiles(
     tiles
 }
 
-/// Bresenham-style supercover: walk integer tile coords from (x0,y0) to
-/// (x1,y1) in fractional-tile space and call `add` at each step.
-/// `add` handles out-of-bounds; the caller adds each point's margin halo.
+/// Every tile the segment from (x0,y0) to (x1,y1) reaches, in fractional tile
+/// space, calling `add` for each; `add` handles out-of-bounds.
+///
+/// Column by column: for each tile column the segment's span within that
+/// column, widened by `margin` tiles on every side, gives the range of rows it
+/// reaches. With no margin that is exactly the tiles the line enters; with the
+/// drawing margin it is the tiles whose edge the stroke can bleed across,
+/// which is what the per-point halo gives a fix.
 fn sweep_line_tiles<F>(
     tiles: &mut std::collections::HashSet<(u32, u32)>,
     add: &mut F,
-    x0: f64,
-    y0: f64,
-    x1: f64,
-    y1: f64,
+    (x0, y0): (f64, f64),
+    (x1, y1): (f64, f64),
+    margin: f64,
+    max_xy: i64,
 ) where
     F: FnMut(&mut std::collections::HashSet<(u32, u32)>, i64, i64),
 {
-    let ix0 = x0.floor() as i64;
-    let iy0 = y0.floor() as i64;
-    let ix1 = x1.floor() as i64;
-    let iy1 = y1.floor() as i64;
-
-    let dx = (ix1 - ix0).abs();
-    let dy = -(iy1 - iy0).abs();
-    let sx: i64 = if ix0 < ix1 { 1 } else { -1 };
-    let sy: i64 = if iy0 < iy1 { 1 } else { -1 };
-    let mut err = dx + dy;
-    let mut x = ix0;
-    let mut y = iy0;
-    // Cap iterations to defend against pathologically long jumps (e.g. a
-    // GPS glitch across the globe). 2^17 * 2 is larger than any real ride
-    // touches.
-    let limit = 400_000i64;
-    let mut steps = 0i64;
-    loop {
-        add(tiles, x, y);
-        if x == ix1 && y == iy1 {
-            break;
+    let (xa, ya, xb, yb) = if x0 <= x1 {
+        (x0, y0, x1, y1)
+    } else {
+        (x1, y1, x0, y0)
+    };
+    let dx = xb - xa;
+    let y_at = |x: f64| {
+        if dx <= f64::EPSILON {
+            ya
+        } else {
+            ya + (yb - ya) * ((x - xa) / dx)
         }
-        let e2 = 2 * err;
-        if e2 >= dy {
-            err += dy;
-            x += sx;
-        }
-        if e2 <= dx {
-            err += dx;
-            y += sy;
-        }
-        steps += 1;
-        if steps > limit {
-            break;
+    };
+    let first = ((xa - margin).floor() as i64).max(0);
+    let last = ((xb + margin).floor() as i64).min(max_xy - 1);
+    for col in first..=last {
+        let from = xa.max(col as f64 - margin);
+        let to = xb.min((col + 1) as f64 + margin);
+        let (y_from, y_to) = if dx <= f64::EPSILON {
+            (ya.min(yb), ya.max(yb))
+        } else {
+            let (p, q) = (y_at(from), y_at(to));
+            (p.min(q), p.max(q))
+        };
+        let row_first = ((y_from - margin).floor() as i64).max(0);
+        let row_last = ((y_to + margin).floor() as i64).min(max_xy - 1);
+        for row in row_first..=row_last {
+            add(tiles, col, row);
         }
     }
 }
@@ -1706,6 +1710,61 @@ mod tests {
         assert_eq!(max_drawn_segment_tiles(14), 4.0);
         assert_eq!(max_drawn_segment_tiles(9), 0.125);
         assert_eq!(max_drawn_segment_tiles(0), 16.0 / TILE_SIZE as f32);
+    }
+
+    fn track_through(zoom: u8, fixes: &[(f64, f64)]) -> ProjectedTrack {
+        let n = zoom_scale(zoom);
+        ProjectedTrack::placed(fixes.iter().map(|&(x, y)| (x / n, y / n)).collect())
+    }
+
+    /// Scenario: two fixes a tile apart, each sitting at the far corner of its
+    /// tile, so the line between them spends half its length in the tile beside.
+    ///
+    /// Expected behaviour: that tile is planned, because the line is ink in it.
+    #[test]
+    fn a_tile_the_line_crosses_between_two_fixes_is_planned() {
+        let track = track_through(17, &[(100.99, 50.01), (101.01, 51.01)]);
+        let tiles = track.tiles_along(17);
+        assert!(tiles.contains(&(101, 50)), "{tiles:?}");
+        assert!(tiles.contains(&(100, 50)));
+        assert!(tiles.contains(&(101, 51)));
+        assert!(!tiles.contains(&(103, 52)));
+    }
+
+    /// Scenario: random pairs of fixes up to the drawn-segment cap apart.
+    ///
+    /// Expected behaviour: every tile the rasteriser puts ink in is a planned
+    /// tile, and the plan stays far smaller than the pair's bounding box.
+    #[test]
+    fn every_tile_the_rasteriser_inks_is_planned() {
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut canvas = TileCanvas::new();
+        for trial in 0..48 {
+            let zoom = 12 + (trial % 6) as u8;
+            let span = f64::from(max_drawn_segment_tiles(zoom)).min(6.0);
+            let (x0, y0) = (500.0 + next() * 3.0, 500.0 + next() * 3.0);
+            let x1 = x0 + (next() * 2.0 - 1.0) * span;
+            let y1 = y0 + (next() * 2.0 - 1.0) * span;
+            let track = track_through(zoom, &[(x0, y0), (x1, y1)]);
+            let planned = track.tiles_along(zoom);
+            let (lo_x, hi_x) = (x0.min(x1).floor() as u32 - 1, x0.max(x1).floor() as u32 + 1);
+            let (lo_y, hi_y) = (y0.min(y1).floor() as u32 - 1, y0.max(y1).floor() as u32 + 1);
+            for tx in lo_x..=hi_x {
+                for ty in lo_y..=hi_y {
+                    let inked = draw_heatmap_tile_on(&mut canvas, zoom, tx, ty, &[&track]);
+                    assert!(
+                        inked.is_none() || planned.contains(&(tx, ty)),
+                        "z{zoom} ({tx}, {ty}) is inked and not planned: ({x0}, {y0}) to ({x1}, {y1})"
+                    );
+                }
+            }
+        }
     }
 
     /// The contract the enumeration is swapped under: what the sweep deletes,

@@ -207,6 +207,17 @@ pub enum LiveEdit {
         exercise: u32,
         set: u32,
     },
+    /// Move the focus to any set, done or not. Nothing is marked done.
+    Focus {
+        exercise: u32,
+        set: u32,
+    },
+    /// Move the focus to the next set still to do, in the group's round order
+    /// for a grouped exercise, wrapping to the first one left. Marks nothing done.
+    NextSet,
+    /// Move the focus to the first set still to do of the next exercise that
+    /// has one, wrapping. Marks nothing done.
+    NextExercise,
     /// Mark a set done. `done` is the count really done on it: the set keeps
     /// it in place of its planned value, and the sets below keep theirs.
     CompleteSet {
@@ -587,7 +598,7 @@ impl StrengthSession {
         self.started_at.is_none()
     }
 
-    fn first_undone(&self, exercise: usize, from: usize) -> Option<(u32, u32)> {
+    pub(crate) fn first_undone(&self, exercise: usize, from: usize) -> Option<(u32, u32)> {
         let sets = &self.exercises.get(exercise)?.sets;
         (from..sets.len())
             .find(|&i| !sets[i].done)
@@ -618,7 +629,7 @@ impl StrengthSession {
     }
 
     /// The set to go to once `(exercise, set)` is done.
-    fn position_after(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
+    pub(crate) fn position_after(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
         let here = exercise as usize;
         let count = self.exercises.len();
         if let Some(group) = self.exercises[here].group_no {
@@ -1075,6 +1086,42 @@ impl StrengthSession {
         Ok(())
     }
 
+    /// Move the focus to any set without marking anything. A rest in progress
+    /// ends unrecorded as a set.
+    pub fn focus_set(&mut self, exercise: u32, set: u32, now: i64) -> Result<(), LiveError> {
+        self.check_set(exercise, set)?;
+        self.end_rest(now);
+        self.put_position(Some((exercise, set)));
+        Ok(())
+    }
+
+    /// Move the focus to the next set still to do. With none left the focus stays.
+    pub fn next_set(&mut self, now: i64) {
+        let Some((exercise, set)) = self.current_exercise.zip(self.current_set) else {
+            return;
+        };
+        if let Some(next) = self.position_after(exercise, set) {
+            self.end_rest(now);
+            self.put_position(Some(next));
+        }
+    }
+
+    /// Move the focus to the first set still to do of the next exercise that
+    /// has one, wrapping. With no other exercise left to do the focus stays.
+    pub fn next_exercise(&mut self, now: i64) {
+        let count = self.exercises.len();
+        let Some(here) = self.current_exercise.map(|e| e as usize) else {
+            return;
+        };
+        let next = (1..count)
+            .map(|offset| (here + offset) % count)
+            .find_map(|e| self.first_undone(e, 0));
+        if let Some(next) = next {
+            self.end_rest(now);
+            self.put_position(Some(next));
+        }
+    }
+
     /// Mark a set done at `now`. A rest in progress ends, and a session still
     /// being prepared begins. When a set is left and the round is over, a rest
     /// starts: timed when a rest is planned, else open-ended and counting up.
@@ -1358,6 +1405,18 @@ impl StrengthSession {
             }
             LiveEdit::SelectSet { exercise, set } => {
                 self.select_set(*exercise, *set)?;
+                Vec::new()
+            }
+            LiveEdit::Focus { exercise, set } => {
+                self.focus_set(*exercise, *set, now)?;
+                Vec::new()
+            }
+            LiveEdit::NextSet => {
+                self.next_set(now);
+                Vec::new()
+            }
+            LiveEdit::NextExercise => {
+                self.next_exercise(now);
                 Vec::new()
             }
             LiveEdit::CompleteSet {

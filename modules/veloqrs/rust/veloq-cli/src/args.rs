@@ -87,11 +87,20 @@ pub enum Command {
     /// Import ride files: scan them here, send what the phone lacks, show its preview.
     Import {
         /// Confirm the phone's preview without asking.
-        #[arg(long, short)]
+        #[arg(long, short, conflicts_with = "dry_run")]
         yes: bool,
+        /// Read the folders, files or archives with no phone and print what they hold, counted:
+        /// entries per container, rides by format and sport, the rides the index names, what is
+        /// not a ride, failures by reason and wellness days per field. Stores nothing.
+        #[arg(long, conflicts_with_all = ["yes", "watch"])]
+        dry_run: bool,
+        /// With --dry-run, print the names of the rides and the failed files as well. Export
+        /// names carry the account, so they are left out unless asked for.
+        #[arg(long, requires = "dry_run")]
+        names: bool,
         /// Keep running: import each ride file that appears or changes in the folders, with no
         /// preview to confirm, so it needs --yes.
-        #[arg(long, requires = "yes")]
+        #[arg(long, requires = "yes", conflicts_with = "dry_run")]
         watch: bool,
         /// With --watch, how long a file's size and time must stay unchanged before it is
         /// taken, in seconds.
@@ -266,6 +275,22 @@ mod tests {
         assert_eq!(moment("2026-03-14", 0, true), Ok(1_773_446_400 + 86_399));
         assert_eq!(moment("1773471600", 3_600, true), Ok(1_773_471_600));
         assert!(moment("14/03/2026", 0, false).is_err());
+    }
+
+    #[test]
+    fn a_dry_run_reads_nothing_and_takes_no_confirmation() {
+        let cli = Cli::try_parse_from(["veloq", "import", "--dry-run", "--names", "dir"]).unwrap();
+        let Command::Import { dry_run, names, .. } = cli.command else {
+            panic!("not an import");
+        };
+        assert!(dry_run);
+        assert!(names);
+        assert!(Cli::try_parse_from(["veloq", "import", "--dry-run", "--yes", "dir"]).is_err());
+        assert!(
+            Cli::try_parse_from(["veloq", "import", "--dry-run", "--watch", "--yes", "dir"])
+                .is_err()
+        );
+        assert!(Cli::try_parse_from(["veloq", "import", "--names", "dir"]).is_err());
     }
 
     #[test]

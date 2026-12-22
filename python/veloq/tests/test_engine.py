@@ -52,7 +52,13 @@ def needs(reason):
 class Engine:
     """The test engine as a process, driven one line at a time."""
 
-    def __init__(self, folder: Path, command=None, answer_within: float = ANSWER_WITHIN):
+    def __init__(
+        self,
+        folder: Path,
+        command=None,
+        answer_within: float = ANSWER_WITHIN,
+        ready_within: float = ANSWER_WITHIN,
+    ):
         self.answer_within = answer_within
         self.process = subprocess.Popen(
             command or [ENGINE, str(folder)],
@@ -63,7 +69,7 @@ class Engine:
         )
         self.lines = queue.Queue()
         threading.Thread(target=self.pump, daemon=True).start()
-        ready = self.next_line("ready").split()
+        ready = self.next_line("ready", ready_within).split()
         assert ready[:1] == ["ready"], ready
         self.address = f"127.0.0.1:{ready[1]}"
 
@@ -72,13 +78,14 @@ class Engine:
             self.lines.put(line)
         self.lines.put(None)
 
-    def next_line(self, waiting_for: str) -> str:
+    def next_line(self, waiting_for: str, within: float | None = None) -> str:
         """The engine's next line, or a failure when it says nothing within its bound."""
+        bound = self.answer_within if within is None else within
         try:
-            line = self.lines.get(timeout=self.answer_within)
+            line = self.lines.get(timeout=bound)
         except queue.Empty:
             self.process.kill()
-            pytest.fail(f"the engine said nothing for {self.answer_within} s, waiting for {waiting_for}")
+            pytest.fail(f"the engine said nothing for {bound} s, waiting for {waiting_for}")
         assert line is not None, f"the engine ended, waiting for {waiting_for}"
         return line
 
@@ -104,9 +111,21 @@ class Engine:
                 self.process.kill()
 
 
+def test_a_slow_start_does_not_spend_the_bound_on_answering(tmp_path):
+    slow = [
+        sys.executable, "-c",
+        "import time; time.sleep(1.5); print('ready 1', flush=True); time.sleep(300)",
+    ]
+    engine = Engine(tmp_path, command=slow, answer_within=1.0, ready_within=30.0)
+    try:
+        assert engine.address == "127.0.0.1:1"
+    finally:
+        engine.process.kill()
+
+
 def test_an_engine_that_never_answers_fails_its_test_within_the_bound(tmp_path):
     silent = [sys.executable, "-c", "import time; print('ready 1', flush=True); time.sleep(300)"]
-    stuck = Engine(tmp_path, command=silent, answer_within=1.0)
+    stuck = Engine(tmp_path, command=silent, answer_within=1.0, ready_within=30.0)
     try:
         with pytest.raises(pytest.fail.Exception, match="said nothing"):
             stuck.command("invite anything")
@@ -117,7 +136,7 @@ def test_an_engine_that_never_answers_fails_its_test_within_the_bound(tmp_path):
 def test_an_engine_that_never_says_ready_fails_its_test_within_the_bound(tmp_path):
     silent = [sys.executable, "-c", "import time; time.sleep(300)"]
     with pytest.raises(pytest.fail.Exception, match="waiting for ready"):
-        Engine(tmp_path, command=silent, answer_within=1.0)
+        Engine(tmp_path, command=silent, answer_within=1.0, ready_within=1.0)
 
 
 @pytest.fixture

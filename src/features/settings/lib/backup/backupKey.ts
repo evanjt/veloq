@@ -9,8 +9,9 @@
  *
  * Nothing leaves the phone unencrypted and nothing is sealed under a key the
  * athlete cannot recover on a new phone. The one wrap confirmed recoverable is
- * the recovery key once the athlete has typed part of it back, so until then a
- * run writes nothing. The key never passes through a log.
+ * the recovery key once the athlete has saved it: either by typing part of it
+ * back, or by saying so, which the entry records as the athlete's word. Until
+ * one of those a run writes nothing. The key never passes through a log.
  */
 
 import * as SecureStore from 'expo-secure-store';
@@ -53,11 +54,19 @@ interface PlatformKeys {
   ): Promise<{ status: 'stored'; key: Uint8Array } | { status: 'recovery-required' }>;
 }
 
+/** How the athlete marked the recovery key saved: typed back, or declared. */
+export type SavedBy = 'typed' | 'declared';
+
 interface Entry {
   seal: SerialSeal;
   recoveryKey: string;
-  /** Local date the athlete typed part of the key back, or null. */
+  /** Local date the athlete saved the key, or null. */
   savedOn: string | null;
+  /**
+   * How the key was marked saved. Absent on an entry written before Skip existed,
+   * when every save was typed back.
+   */
+  savedBy?: SavedBy | undefined;
 }
 
 interface SerialSeal {
@@ -139,7 +148,7 @@ function groupsOf(text: string): string[] {
 
 export interface BackupKeyState {
   seal: FfiSeal | undefined;
-  /** The recovery key is not yet typed back, so no wrap is confirmed recoverable. */
+  /** The recovery key is not yet saved, so no wrap is confirmed recoverable. */
   recoveryRequired: boolean;
 }
 
@@ -280,6 +289,13 @@ export function createBackupKeyOwner(deps: {
     return held ? groupsOf(held.recoveryKey).join(' ') : null;
   }
 
+  /** Record the key saved, on the given evidence, and return the day it was saved. */
+  async function writeSaved(held: Entry, savedBy: SavedBy): Promise<string> {
+    const savedOn = formatLocalDate(now());
+    await writeEntry({ ...held, savedOn, savedBy });
+    return savedOn;
+  }
+
   /** Mark the key saved when every group typed back matches. */
   async function confirmRecoverySaved(typed: ConfirmGroup[]): Promise<boolean> {
     const held = await readEntry();
@@ -289,8 +305,20 @@ export function createBackupKeyOwner(deps: {
       (g) => groups[g.index] !== undefined && normalise(g.text) === groups[g.index]
     );
     if (!matches) return false;
-    await writeEntry({ ...held, savedOn: formatLocalDate(now()) });
+    await writeSaved(held, 'typed');
     return true;
+  }
+
+  /**
+   * Mark the key saved on the athlete's word, without typing it back. A key
+   * already saved keeps its first record, so a typed-back confirmation is not
+   * relabelled as declared. Resolves the saved state after the call.
+   */
+  async function markRecoverySaved(): Promise<RecoveryStatus> {
+    const held = await readEntry();
+    if (!held) return { saved: false };
+    if (held.savedOn) return { saved: true, savedOn: held.savedOn };
+    return { saved: true, savedOn: await writeSaved(held, 'declared') };
   }
 
   /**
@@ -303,7 +331,13 @@ export function createBackupKeyOwner(deps: {
     if (!held) return null;
     const recoveryKey = engine.makeRecoveryKey();
     const seal = engine.rewrapBackupKey(deserialise(held.seal), recoveryKey);
-    await writeEntry({ ...held, seal: serialise(seal), recoveryKey, savedOn: null });
+    await writeEntry({
+      ...held,
+      seal: serialise(seal),
+      recoveryKey,
+      savedOn: null,
+      savedBy: undefined,
+    });
     return seal;
   }
 
@@ -367,6 +401,7 @@ export function createBackupKeyOwner(deps: {
     onRecoveryStatusChanged,
     showRecoveryKey,
     confirmRecoverySaved,
+    markRecoverySaved,
     changeRecoveryKey,
     removeBackupKey,
     openWithRecoveryKey,

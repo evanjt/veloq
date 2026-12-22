@@ -628,6 +628,8 @@
     "recoveryKeyConfirmWrong": "No coincide con tu clave. Revisa dónde la guardaste e inténtalo de nuevo.",
     "recoveryKeyConfirm": "Confirmar",
     "recoveryKeyShowAgain": "Mostrar la clave otra vez",
+    "recoveryKeySkip": "Omitir",
+    "recoveryKeySkipNote": "Sin esta clave, la copia de seguridad no se puede abrir en un teléfono nuevo.",
     "recoveryKeyFileBody": "Clave de recuperación de Veloq\n\n{{key}}\n\nEsta clave abre tu copia de seguridad de Veloq en un teléfono nuevo.",
     "recoveryKeyConsequence": "Las copias de seguridad y las exportaciones esperan hasta que guardes esta clave.",
     "autoBackupScopeRides": "Hace copia de tus salidas, los nombres de tus secciones, tus ediciones y tus ajustes, cada día tras la sincronización.",
@@ -3436,6 +3438,8 @@
       "next": "Siguiente",
       "rest": "Descanso",
       "upNext": "A continuación",
+      "moveNextSet": "Siguiente serie",
+      "moveNextExercise": "Siguiente ejercicio",
       "progress": "{{done}} de {{total}} hechas",
       "setOf": "Serie {{n}} de {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3566,7 +3570,10 @@
       "logManually": "Registrar manualmente",
       "forgottenTitle": "¿Terminar el entrenamiento desde las {{time}}?",
       "import": "Importar",
-      "confirmSet": "Confirmar"
+      "confirmSet": "Confirmar",
+      "confirmSetCountdown": "Confirmar ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Confirmar, se hace solo en {{count}} segundo",
+      "confirmSetCountdownAccessible_other": "Confirmar, se hace solo en {{count}} segundos"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Serie {{n}} de {{total}}",
@@ -3916,8 +3923,13 @@
         "other": "Algo más salió mal"
       }
     },
-    "otherJobs": "Otras tareas",
-    "jobs": "Tareas",
+    "group": {
+      "syncAndDownloads": "Sincronización y descargas",
+      "sectionsAndRoutes": "Secciones y rutas",
+      "libraryUpkeep": "Mantenimiento de la biblioteca",
+      "maps": "Mapas",
+      "backupsAndExports": "Copias de seguridad y exportaciones"
+    },
     "jobTitle": {
       "detection": "Buscando secciones",
       "elevationBackfill": "Descargando la altitud",

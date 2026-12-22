@@ -1,4 +1,5 @@
 import {
+  FfiJobGroup,
   FfiJobState,
   FfiJobWait,
   FfiSourceKind,
@@ -16,6 +17,7 @@ import {
 function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
     done: 0,
     total: 0,
@@ -105,7 +107,12 @@ describe('summariseBackgroundJobs', () => {
  * as a full error ring.
  */
 describe('jobsMarkRing', () => {
-  const AT_REST = { indicator: 'none', progress: null, signInRefused: false } as const;
+  const AT_REST = {
+    indicator: 'none',
+    progress: null,
+    signInRefused: false,
+    moving: true,
+  } as const;
 
   it('fills by the share done when the running work knows its length', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.25 })).toEqual({
@@ -130,6 +137,22 @@ describe('jobsMarkRing', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'waiting', indicator: 'notice' })).toEqual({
       shape: 'spin',
       tone: 'progress',
+    });
+  });
+
+  it('holds still when the running work of unknown length has not moved within the window', () => {
+    const still = { shape: 'still', tone: 'progress' };
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running', moving: false })).toEqual(still);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'ring', moving: false })).toEqual(
+      still
+    );
+  });
+
+  it('still fills by the share done when the count has not moved', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.25, moving: false })).toEqual({
+      shape: 'fill',
+      tone: 'progress',
+      fraction: 0.25,
     });
   });
 

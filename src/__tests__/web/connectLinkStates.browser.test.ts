@@ -96,6 +96,27 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     TIMEOUT_MS
   );
 
+  vaultIt(
+    'swaps the code for the checking step, marked current in the steps, once the phone has scanned',
+    async () => {
+      const script = await phoneScript('demo');
+      const connect = await visit({ ...script, silent: ['pair.prove'] });
+      await connect.until(
+        `document.querySelector('#status[data-state="proving"]') !== null`,
+        TIMEOUT_MS
+      );
+
+      expect(await connect.evaluate(`document.querySelector('#pair #code') === null`)).toBe(true);
+      expect(
+        await connect.evaluate(`document.querySelector('#pair #pair-status progress') !== null`)
+      ).toBe(true);
+      expect(await connect.evaluate(text('#pair li[aria-current="step"]'))).toBe(
+        enGB.connectPage.status.proving
+      );
+    },
+    TIMEOUT_MS
+  );
+
   it(
     'keeps the link up and says in place that a read failed when the phone answers none',
     async () => {

@@ -465,6 +465,26 @@ describeWithChromium('the connect page in a narrow window of 960 by 600', () => 
     await browser.close();
   });
 
+  vaultIt(
+    'keeps the feed filter, with its count, clear of the period picker',
+    async () => {
+      await connect.evaluate(`location.hash = '#/activities'`);
+      await connect.until(
+        `document.querySelector('#filters [data-kit=filter-count]')?.textContent !== ''`
+      );
+      const seen = await connect.evaluate<{ filterRight: number; periodLeft: number }>(`(() => {
+        const filter = document.querySelector('#filters .feed-filter');
+        const parts = [filter, ...filter.querySelectorAll('*')];
+        return {
+          filterRight: Math.max(...parts.map((el) => el.getBoundingClientRect().right)),
+          periodLeft: filter.nextElementSibling.getBoundingClientRect().left,
+        };
+      })()`);
+      expect(seen.filterRight).toBeLessThanOrEqual(seen.periodLeft);
+    },
+    TIMEOUT_MS
+  );
+
   it(
     'keeps the activity name column at least 160 px wide, which the list collapsed to nothing',
     async () => {

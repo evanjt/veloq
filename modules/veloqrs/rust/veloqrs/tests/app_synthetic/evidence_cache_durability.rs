@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use tracematch::SectionConfig;
 use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus};
-use veloqrs::PersistentEngine;
+use veloqrs::{ClusterProjectionRead, PersistentEngine};
 
 fn corpus() -> Vec<LifecycleActivity> {
     LifecycleCorpus::generate(&LifecycleConfig {
@@ -215,4 +215,131 @@ fn a_cache_carrying_the_rebuildable_memos_restores_warm_and_is_rewritten_without
         rewritten < old,
         "the next persist wrote {rewritten} B over a {old} B row carrying every memo"
     );
+}
+
+/// `count` rides along one two-kilometre north-south road starting at
+/// `(lat, lng)`, each a few metres east of the last.
+fn road(prefix: &str, lat: f64, lng: f64, count: usize) -> Vec<(String, Vec<veloqrs::GpsPoint>)> {
+    (0..count)
+        .map(|i| {
+            let east = lng + 0.00003 * i as f64;
+            let points = (0..200)
+                .map(|step| veloqrs::GpsPoint::new(lat + 0.0001 * step as f64, east))
+                .collect();
+            (format!("{prefix}-{i}"), points)
+        })
+        .collect()
+}
+
+fn bounds(min_lat: f64, max_lat: f64, min_lng: f64, max_lng: f64) -> tracematch::Bounds {
+    tracematch::Bounds {
+        min_lat,
+        max_lat,
+        min_lng,
+        max_lng,
+    }
+}
+
+fn stored_clusters(dir: &TempDir) -> i64 {
+    let conn = Connection::open(dir.path().join("evidence.db")).expect("open");
+    conn.query_row("SELECT COUNT(*) FROM evidence_clusters", [], |r| r.get(0))
+        .expect("the cluster table")
+}
+
+/// Scenario: a library rides two roads a degree of latitude apart, so each
+/// road's cluster projects on its own band, and a light run asks where a new
+/// activity's pool projects.
+///
+/// Expected behaviour: the answer comes from the stored clusters with the
+/// evidence row never decoded. An activity on either road joins that road's
+/// cluster at the latitude the fold projected it at; one far from both starts
+/// its own; one spanning both bridges them and is refused, as is every
+/// activity in a library no fold has written clusters for.
+#[test]
+fn a_new_activity_reads_its_cluster_latitude_without_decoding_the_cache() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = open(&dir);
+    let south = bounds(46.52, 46.54, 6.60, 6.61);
+    let north = bounds(47.53, 47.55, 6.60, 6.61);
+    assert_eq!(
+        engine.cluster_projection_for("Ride", &south),
+        ClusterProjectionRead::Refused,
+        "a library with no fold stored routed a light run"
+    );
+    let rides: Vec<_> = road("south", 46.52, 6.60, 4)
+        .into_iter()
+        .chain(road("north", 47.53, 6.60, 4))
+        .collect();
+    for (at, (id, points)) in rides.iter().enumerate() {
+        engine
+            .add_activity(id.clone(), points.clone(), "Ride".to_string())
+            .expect("add_activity");
+        engine
+            .update_activity_metadata(
+                id,
+                Some(1_700_000_000 + 86_400 * at as i64),
+                None,
+                None,
+                None,
+            )
+            .expect("update_activity_metadata");
+    }
+    assert_eq!(
+        engine.cluster_projection_for("Ride", &south),
+        ClusterProjectionRead::Refused,
+        "a library whose activities no fold has taken routed a light run"
+    );
+    detect(&mut engine);
+    drop(engine);
+    assert_eq!(
+        stored_clusters(&dir),
+        2,
+        "the apply stored no clusters beside its row"
+    );
+
+    let mut engine = open(&dir);
+    let joined_south = engine.cluster_projection_for("Ride", &south);
+    let joined_north = engine.cluster_projection_for("Ride", &north);
+    let far = engine.cluster_projection_for("Ride", &bounds(47.0, 47.01, 8.1, 8.11));
+    let bridge = engine.cluster_projection_for("Ride", &bounds(46.53, 47.54, 6.60, 6.61));
+    assert_eq!(
+        engine.evidence_cache_decode_count(),
+        0,
+        "the read decoded the evidence row"
+    );
+
+    let (cache, _folded) = engine.shared_evidence_cache();
+    let mut projected: Vec<f64> = cache.debug_summary().iter().map(|c| c.2).collect();
+    projected.sort_by(f64::total_cmp);
+    assert_eq!(projected.len(), 2, "the fold made {projected:?}");
+    assert!(
+        (projected[1] - projected[0]).abs() > 0.5,
+        "the two roads projected on one band: {projected:?}"
+    );
+    assert_eq!(joined_south, ClusterProjectionRead::Joins(projected[0]));
+    assert_eq!(joined_north, ClusterProjectionRead::Joins(projected[1]));
+    assert_eq!(far, ClusterProjectionRead::Starts);
+    assert_eq!(bridge, ClusterProjectionRead::Refused);
+}
+
+/// Scenario: the evidence cache is invalidated, as a new section config does.
+///
+/// Expected behaviour: the stored clusters go with the row, and a light run
+/// is refused rather than routed against clusters no cache holds.
+#[test]
+fn clearing_the_evidence_cache_clears_its_clusters() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = open(&dir);
+    ingest(&mut engine, &corpus());
+    detect(&mut engine);
+    assert!(stored_clusters(&dir) > 0, "the apply stored no clusters");
+
+    engine
+        .set_section_config(SectionConfig {
+            min_activities: unified_config().min_activities + 1,
+            ..unified_config()
+        })
+        .expect("config accepted");
+    assert_eq!(stored_clusters(&dir), 0, "the clusters outlived their row");
+    assert!(cache_row(&dir).is_none());
 }

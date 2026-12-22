@@ -93,7 +93,10 @@ const mockSetBackfillCapLifted = jest.fn((lifted: boolean) => {
   mockEngine.backfillCapLifted = lifted;
 });
 
+const mockDownloadEveryOriginalNow = jest.fn();
+
 const mockSyncManager = {
+  downloadEveryOriginalNow: mockDownloadEveryOriginalNow,
   setBackfillCapLifted: mockSetBackfillCapLifted,
   getSyncStatus: () => undefined,
 };
@@ -184,5 +187,46 @@ describe('the lifted backfill cap switch', () => {
 
     expect(screen.getByTestId('debug-backfill-cap-error')).toBeTruthy();
     expect(switchOn(screen, false)).toBeTruthy();
+  });
+});
+
+/**
+ * Scenario: the Download every original now button sits beside the lifted
+ * switch and asks the engine to waive the originals' share for this run.
+ *
+ * Expected behaviour: absent while the cap is down, one engine call when
+ * pressed with it lifted, and a refusal shown on screen.
+ */
+describe('the download every original button', () => {
+  beforeEach(() => {
+    mockRequestBudget.mockImplementation(requestBudget);
+    mockEngine.backfillCapLifted = false;
+    mockDownloadEveryOriginalNow.mockReset();
+  });
+
+  it('is absent while the cap is down', async () => {
+    const screen = await openRequestBudget();
+    expect(screen.queryByTestId('debug-download-every-original')).toBeNull();
+  });
+
+  it('asks the engine once when pressed with the cap lifted', async () => {
+    mockEngine.backfillCapLifted = true;
+    const screen = await openRequestBudget();
+
+    await fireEvent.press(screen.getByTestId('debug-download-every-original'));
+
+    expect(mockDownloadEveryOriginalNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the engine error when the call is refused', async () => {
+    mockEngine.backfillCapLifted = true;
+    mockDownloadEveryOriginalNow.mockImplementationOnce(() => {
+      throw new Error('refused');
+    });
+    const screen = await openRequestBudget();
+
+    await fireEvent.press(screen.getByTestId('debug-download-every-original'));
+
+    expect(screen.getByTestId('debug-backfill-cap-error')).toBeTruthy();
   });
 });

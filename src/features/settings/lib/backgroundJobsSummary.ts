@@ -87,6 +87,7 @@ export type MarkRingTone = 'progress' | 'warning' | 'error';
 export type JobsMarkRing =
   | { shape: 'none' }
   | { shape: 'spin'; tone: 'progress' }
+  | { shape: 'still'; tone: 'progress' }
   | { shape: 'fill'; tone: MarkRingTone; fraction: number };
 
 export interface JobsMarkRingInput {
@@ -97,6 +98,8 @@ export interface JobsMarkRingInput {
   progress: number | null;
   /** Whether a connected source refused its sign-in on its last run. */
   signInRefused: boolean;
+  /** Whether a count of the held jobs read changed within the last window. */
+  moving: boolean;
 }
 
 const NO_RING: JobsMarkRing = { shape: 'none' };
@@ -108,17 +111,18 @@ const NO_RING: JobsMarkRing = { shape: 'none' };
  * colour, then a source refusing sign-in in the error colour, ahead of any
  * work, since no sync gets through until the athlete signs in again. Running
  * work fills the ring by its share done, or turns it when its length is not
- * known, and a stopped job takes the error ring once nothing runs. A sync
- * draws its ring only past its grace, so a quick refresh draws nothing.
+ * known and a count moved within the window, holding it still otherwise, and
+ * a stopped job takes the error ring once nothing runs. A sync draws its ring only past its grace, so a quick refresh draws nothing.
  */
 export function jobsMarkRing(input: JobsMarkRingInput): JobsMarkRing {
-  const { kind, indicator, progress, signInRefused } = input;
+  const { kind, indicator, progress, signInRefused, moving } = input;
   if (kind === 'offline') return { shape: 'fill', tone: 'warning', fraction: 1 };
   if (signInRefused) return { shape: 'fill', tone: 'error', fraction: 1 };
   if (kind === 'running' || (kind !== 'failed' && indicator !== 'none')) {
-    return progress === null
-      ? { shape: 'spin', tone: 'progress' }
-      : { shape: 'fill', tone: 'progress', fraction: progress };
+    if (progress === null) {
+      return { shape: moving ? 'spin' : 'still', tone: 'progress' };
+    }
+    return { shape: 'fill', tone: 'progress', fraction: progress };
   }
   if (kind === 'failed') return { shape: 'fill', tone: 'error', fraction: 1 };
   return NO_RING;

@@ -36,6 +36,18 @@ export function useDailyLimit(): DailyLimit | null {
   return useJobsList().dailyLimit ?? null;
 }
 
+/** Structural equality over a plain FFI record: objects, arrays and primitives, bigints included. */
+function sameRecord(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((key) => key in right && sameRecord(left[key], right[key]));
+}
+
 const NO_LIST: FfiJobsListData = { rows: [], history: [] };
 
 const LIST_CHANNELS = [
@@ -59,7 +71,7 @@ const listStore = {
   focused: 0,
   lastKey: null as string | null,
   listeners: new Set<() => void>(),
-  unsubscribes: [] as Array<() => void>,
+  unsubscribes: [] as (() => void)[],
   timer: null as ReturnType<typeof setInterval> | null,
 
   read(): FfiJobsListData {
@@ -76,10 +88,13 @@ const listStore = {
     return listStore.data;
   },
 
+  /** Read again; readers are told only when the read differs from the one held. */
   refresh() {
-    listStore.data = listStore.read();
+    const next = listStore.read();
+    const changed = listStore.data === null || !sameRecord(listStore.data, next);
+    if (changed) listStore.data = next;
     listStore.syncTimer();
-    listStore.listeners.forEach((listener) => listener());
+    if (changed) listStore.listeners.forEach((listener) => listener());
   },
 
   /** Read again for a reason the engine does not announce, once however many readers share it. */
@@ -121,7 +136,7 @@ const listStore = {
     };
   },
 
-  /** A reader in front of the athlete, which is the only reader a tick is for. */
+  /** A live reader in front of the athlete, which is the only reader a tick is for. */
   focus(): () => void {
     listStore.focused += 1;
     listStore.syncTimer();
@@ -150,16 +165,19 @@ const listStore = {
  * Every job the engine runs as one row, the day's request share and the newest
  * past runs, from the one screen read. One read serves every mounted reader:
  * it is taken on the channels that move a job's state, and on a one-second
- * tick only while a reader is in front and a job is running, so a count and a
- * wait's time stay current without the read running on every frame.
+ * tick only while a live reader is in front and a job is running, so a count
+ * and a wait's time stay current without the read running on every frame. A
+ * reader that is not live, such as a header mark, follows the channels alone.
+ * A read equal to the held one notifies nobody.
  */
-export function useJobsList(): FfiJobsListData {
+export function useJobsList(options: { live?: boolean } = {}): FfiJobsListData {
+  const live = options.live ?? false;
   const syncState = useSyncState();
   const focused = useIsFocused();
   const ready = useEngineReady();
   const opened = useEngineStatus((s) => s.readyNonce);
   useEffect(() => (ready ? listStore.attach() : undefined), [ready]);
-  useEffect(() => (focused ? listStore.focus() : undefined), [focused]);
+  useEffect(() => (live && focused ? listStore.focus() : undefined), [live, focused]);
   useEffect(() => {
     listStore.refreshFor(`${syncState}:${opened}`);
   }, [syncState, opened]);
@@ -202,6 +220,13 @@ export function useJobDetail(job: string): {
       }),
     [readEngine, job]
   );
+  // An identical read keeps the object already held, so the page does not repaint for it.
+  const [held, setHeld] = useState(data);
+  let detail = held;
+  if (!sameRecord(held, data)) {
+    setHeld(data);
+    detail = data;
+  }
   const running = data?.row.state === FfiJobState.Running;
   useEffect(() => {
     if (!focused || !running) return undefined;
@@ -209,7 +234,7 @@ export function useJobDetail(job: string): {
     return () => clearInterval(timer);
   }, [focused, running]);
   const reread = useCallback(() => setTick((value) => value + 1), []);
-  return { detail: data, reread };
+  return { detail, reread };
 }
 
 /** The staged cut's history still joining, or null once the counts are written. */

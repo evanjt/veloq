@@ -589,6 +589,42 @@ fn test_restore_named_intent_reports_dormancy_until_ground_exists() {
     assert!(engine.unplaced_records().unwrap().is_empty());
 }
 
+/// Scenario: a disabled or removed corridor was recorded while its section's
+/// line would not decode, so the backup carries the intent with an empty line.
+/// Expected behaviour: the intent restores and keeps suppressing by id; a
+/// named intent with no line stays dropped, since it is matched by ground.
+#[test]
+fn test_restore_keeps_a_suppression_intent_recorded_with_an_empty_line() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("empty-line.db").to_str().unwrap()).unwrap();
+    let payload = json!({"version": 1, "entries": [
+        {"table": "section_intents",
+         "values": {"id": "s-disabled", "kind": "disabled", "polyline_json": "[]"}},
+        {"table": "section_intents",
+         "values": {"id": "s-deleted", "kind": "deleted", "polyline_json": "[]"}},
+        {"table": "section_intents",
+         "values": {"id": "s-named", "kind": "named", "polyline_json": "[]"}}
+    ]});
+    engine.restore_record_json(&payload.to_string()).unwrap();
+    let mut held: Vec<(String, String)> = engine
+        .db
+        .prepare("SELECT id, kind FROM section_intents ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    held.sort();
+    assert_eq!(
+        held,
+        vec![
+            ("ri_s-deleted".to_string(), "deleted".to_string()),
+            ("ri_s-disabled".to_string(), "disabled".to_string()),
+        ]
+    );
+}
+
 #[test]
 fn test_restore_ledger_waits_outside_retired_sections_then_rekeys_by_ground() {
     let dir = TempDir::new().unwrap();

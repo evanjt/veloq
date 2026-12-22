@@ -326,19 +326,18 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     times: Record<string, string>,
     load: string,
     lanes: string[],
-    mode = 'canary'
+    mode = 'canary',
+    peakLoad?: string
   ): { status: number | null; output: string } {
     const logs = dir();
     for (const [name, text] of Object.entries(times))
       writeFileSync(join(logs, `${name}.time`), text);
-    const run = spawnSync(
-      'node',
-      [join(ROOT, 'scripts/gate-lane-summary.mjs'), '--mode', mode, logs, load, ...lanes],
-      {
-        encoding: 'utf8',
-        env: gitFreeEnv(),
-      }
-    );
+    const peak = peakLoad === undefined ? [] : ['--peak-load', peakLoad];
+    const script = join(ROOT, 'scripts/gate-lane-summary.mjs');
+    const run = spawnSync('node', [script, '--mode', mode, ...peak, logs, load, ...lanes], {
+      encoding: 'utf8',
+      env: gitFreeEnv(),
+    });
     return { status: run.status, output: `${run.stdout}${run.stderr}` };
   }
 
@@ -369,6 +368,19 @@ busy() { i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; return 3; }
     expect(run.output).toContain('types');
     expect(run.output).toContain('suite budget: unjudged');
     expect(run.output).toContain('not judged');
+  });
+
+  it('judges nothing when the load rose over the ceiling during a run that started under it', () => {
+    const over = String(budget.canaryWallSeconds + 60);
+    const run = summary({ types: `${over} 100\n` }, '20', ['types'], 'canary', '160');
+    expect(run.status).toBe(0);
+    expect(run.output).toContain('suite budget: unjudged');
+    expect(run.output).toContain('peak load 160.0');
+  });
+
+  it('still fails a run over its ceiling when the peak load stayed under the ceiling', () => {
+    const over = String(budget.canaryWallSeconds + 60);
+    expect(summary({ types: `${over} 100\n` }, '10', ['types'], 'canary', '12').status).toBe(1);
   });
 
   it('passes a run under the budget', () => {
@@ -1270,6 +1282,35 @@ appendFileSync(${JSON.stringify(times)}, 'regen-end ' + Date.now() + '\\n');
     const result = gate(root);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-check failed');
+  });
+
+  /**
+   * Scenario: the engine's device-only code (the Android and iOS logging setup) was removed from
+   * a landing that passed every host lane, so no device target compiled it and main could not
+   * build for a handset.
+   * Expected behaviour: with a Rust path in the batch the gate checks the library for an Android
+   * target through `cargo ndk`, and a device check that fails fails the gate with
+   * `--- gate: rust-device-check failed`.
+   */
+  it('checks the library for an Android target through cargo ndk', () => {
+    const { root, calls } = gateFixture();
+    write(root, 'bin/cargo', `#!/bin/sh\necho "$*" >> ${calls}\nexit 0\n`);
+    gate(root);
+    const runs = readFileSync(calls, 'utf8').trim().split('\n');
+    expect(runs).toContain('ndk -t x86_64 check -p veloqrs --lib');
+  });
+
+  it('fails the gate when the Android-target check does not compile', () => {
+    const { root, calls } = gateFixture();
+    write(root, 'scripts/gate-lane-summary.mjs', '');
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\necho "$*" >> ${calls}\ncase " $* " in *" ndk "*) echo "error[E0425]: cannot find function"; exit 1 ;; esac\nexit 0\n`
+    );
+    const result = gate(root);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-device-check failed');
   });
 });
 

@@ -370,6 +370,16 @@ static TABLES: &[Table] = &[
         Derived,
         "why a section was cut, recomputed with it",
     ).feeds_none(),
+    t(
+        "evidence_clusters",
+        Derived,
+        "the clusters the evidence cache holds and the latitude each projects at, written and cleared with it",
+    ).feeds_none(),
+    t(
+        "evidence_cluster_members",
+        Derived,
+        "which activities each stored evidence cluster holds, written and cleared with it",
+    ).feeds_none(),
     claimed(
         "exercise_sets",
         Mirror,

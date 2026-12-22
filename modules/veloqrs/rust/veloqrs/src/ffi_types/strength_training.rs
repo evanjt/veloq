@@ -340,6 +340,14 @@ pub struct FfiFocusState {
     /// Epoch seconds the workout was stopped; none while it runs.
     /// Unit: epoch_second.
     pub ended_at: Option<f64>,
+    /// Whether a set still to do lies elsewhere than the one in hand.
+    pub can_next_set: bool,
+    /// Whether another exercise has a set still to do.
+    pub can_next_exercise: bool,
+    /// The effort of the sets done so far on each muscle, by the rule a saved session's
+    /// summary uses; empty before the first set is done. `shade` is against the session's
+    /// most worked muscle.
+    pub session_volumes: Vec<FfiMuscleVolume>,
 }
 
 /// The live session after an edit.
@@ -387,6 +395,12 @@ pub enum FfiLiveEditKind {
     SetSide,
     SetWarmUp,
     SelectSet,
+    /// Move the focus to any set, done or not.
+    Focus,
+    /// Move the focus to the next set still to do.
+    NextSet,
+    /// Move the focus to the next exercise with a set still to do.
+    NextExercise,
     /// Mark a set done. `value` is the count really done on it, which the set keeps in place of
     /// its planned value; empty keeps the planned value.
     CompleteSet,
@@ -543,7 +557,7 @@ pub struct FfiStrengthCardSummary {
 }
 
 /// Aggregated muscle group volume over a time period.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiMuscleVolume {
     /// Slug matching react-native-body-highlighter

@@ -81,7 +81,8 @@ pub extern "system" fn Java_com_veloq_TileBridge_nativeAnswer<'local>(
                 null
             }
             // A basemap tile is the listener's to fetch. The heatmap, which is
-            // what this serves, never misses.
+            // what this serves, is answered with its tile, the blank tile
+            // where it was drawn empty, or a refusal, and never a miss.
             TileLookup::Miss(_) => {
                 report(&mut env, super::NO_TILE);
                 null

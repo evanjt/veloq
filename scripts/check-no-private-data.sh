@@ -120,6 +120,12 @@ $(echo "$staged" | grep -E '(^|/)[^/]*_bitwise_golden[^/]*$' |
 blocked="$blocked
 $(echo "$staged" | grep -iE '^screenshots/|^[^/]+\.png$' || true)"
 
+# A whole-account export: the files a platform's account download holds beside
+# its rides, the activity index, the wellness summaries and the archive of ride
+# files it nests. Each names the account, so none may be tracked in any folder.
+blocked="$blocked
+$(echo "$staged" | grep -E '(UDSFile_|summarizedActivities|DI_CONNECT|(^|/)activities\.csv$)|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_[0-9]+\.zip$' || true)"
+
 blocked="$(echo "$blocked" | grep -v '^$' | sort -u || true)"
 
 if [ -n "$blocked" ]; then

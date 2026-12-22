@@ -735,6 +735,7 @@ impl PersistentEngine {
 
     /// What [`Self::remove_activity_rows`] removes, over `scope`.
     fn remove_rows(&mut self, id: &str, scope: Removal) -> SqlResult<RemovalMemory> {
+        self.identity_restore_if_owed();
         let metric_date = self
             .db
             .query_row(
@@ -827,7 +828,7 @@ impl PersistentEngine {
         // was never detected against, so it owes no re-analysis.
         if had_track {
             self.db.execute("DELETE FROM processed_activities", [])?;
-            self.db.execute("DELETE FROM evidence_cache", [])?;
+            super::super::sections::detection::delete_evidence_rows(&self.db)?;
         }
 
         Ok(RemovalMemory {
@@ -924,6 +925,8 @@ impl PersistentEngine {
              DELETE FROM pace_history;
              DELETE FROM overlap_cache;
              DELETE FROM evidence_cache;
+             DELETE FROM evidence_clusters;
+             DELETE FROM evidence_cluster_members;
              DELETE FROM processed_activities;
              DELETE FROM athlete_profile;
              DELETE FROM job_attempts;
@@ -1074,6 +1077,7 @@ impl PersistentEngine {
         // deleted athlete's grounds stay live for the debounce window, so the
         // next athlete's first detect adopts their ids, names and tombstones.
         self.identity = super::super::sections::SectionIdentity::default();
+        self.identity_unrestored = false;
         self.route_identity = super::super::route_identity::RouteIdentity::default();
         // The stored generation went with `identity_state`, and a background
         // regroup compares against this one, so a stale count refuses it.
@@ -1152,6 +1156,7 @@ impl PersistentEngine {
     /// stay even when linked to an intervals.icu page, and `activities_kept`
     /// counts them.
     pub fn clear_derived(&mut self) -> SqlResult<DerivedClear> {
+        self.identity_restore_if_owed();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let sections_removed = wipe_derived_catalogue(&tx)?;
         // Only a row every part of which comes back is the engine's to delete:
@@ -1179,7 +1184,7 @@ impl PersistentEngine {
         let activities_kept: u32 =
             tx.query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))?;
         tx.execute("DELETE FROM processed_activities", [])?;
-        tx.execute("DELETE FROM evidence_cache", [])?;
+        super::super::sections::detection::delete_evidence_rows(&tx)?;
         super::super::attempts::release_held_leases_in(&tx, self.lease_generation()?)?;
         // Every section and many activities are about to be derived again, so
         // a copy made before the clear is read again rather than patched.

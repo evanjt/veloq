@@ -587,8 +587,8 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
 
 /// The tables holding an activity id that a removal reaches some other way,
 /// or that are not the activity's to lose: the ones the foreign key cascade
-/// empties, the processed list the clear empties whole, and the push worker's
-/// run log.
+/// empties, the processed list and the evidence cache's cluster members the
+/// clear empties whole, and the push worker's run log.
 const REACHED_OTHERWISE: &[&str] = &[
     "activity_climb_bests",
     "activity_curves",
@@ -599,6 +599,7 @@ const REACHED_OTHERWISE: &[&str] = &[
     "time_streams",
     "section_activities",
     "processed_activities",
+    "evidence_cluster_members",
     "push_runs",
 ];
 

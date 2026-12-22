@@ -50,6 +50,9 @@ struct Store {
 
 /// The experimental row with the Garmin update chosen, which a fixture starts with.
 const CHOSEN: &str = r#"{"features":{"garminUpdate":true}}"#;
+/// The same choice as a row written under a master switch that is off: the
+/// choice never showed, so it does not count.
+const UNDER_OFF_MASTER: &str = r#"{"enabled":false,"features":{"garminUpdate":true}}"#;
 
 impl Store {
     /// A store whose switch is `switch` and whose Garmin update is chosen.
@@ -114,6 +117,16 @@ fn run_with(store: &Store, answers: &[(&str, FfiSwapOutcome)]) -> Vec<String> {
         result(outcome)
     });
     sent.into_inner()
+}
+
+#[test]
+fn a_choice_made_under_an_off_master_swaps_nothing() {
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![("i1", "2026-10-26T10:00:00Z")],
+    );
+    store.set_experimental(Some(UNDER_OFF_MASTER));
+    assert!(run_with(&store, &[]).is_empty());
 }
 
 #[test]

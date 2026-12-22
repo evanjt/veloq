@@ -759,7 +759,7 @@ fn sample_params(method: &str) -> &'static str {
         "fitness.totals" => r#"{"startTs":0,"endTs":86400,"bucket":"week","sportFamilies":[]}"#,
         "fitness.powerCurve" => r#"{"sport":"Ride","days":42}"#,
         "fitness.paceCurve" => r#"{"sport":"Run","days":42,"gap":false}"#,
-        "fitness.hrCurve" => r#"{"sport":"Ride","days":42}"#,
+        "fitness.hrCurve" => r#"{"sport":"Ride","days":42,"endTs":1737050000}"#,
         "fitness.curveSet" => r#"{"kind":"power","sport":"Ride","windows":[{"days":42}]}"#,
         "fitness.bestEfforts" => r#"{"days":42}"#,
         "compare.series" => r#"{"ids":["i1","i2"],"axis":"time","types":["watts"]}"#,
@@ -4360,6 +4360,16 @@ fn one_read_asked_twice_gives_identical_result_text_for_every_held_read() {
         checked += 1;
     }
     assert!(checked > 10);
+}
+
+#[test]
+fn a_heart_rate_curve_over_a_pinned_window_is_stamped_with_its_end() {
+    let engine = engine_with_rides();
+    let got = reply(
+        &engine,
+        r#"{"id":1,"method":"fitness.hrCurve","params":{"sport":"Ride","days":42,"endTs":1737050000}}"#,
+    );
+    assert_eq!(got["result"]["curve"]["computedAt"], 1_737_050_000.0);
 }
 
 #[test]

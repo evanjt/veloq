@@ -352,6 +352,7 @@ impl PersistentEngine {
         from_detect: bool,
         unchanged: &HashSet<String>,
     ) -> SqlResult<HashSet<String>> {
+        self.identity_restore_if_owed();
         let mut skipped = HashSet::new();
         // Immediate, because a detect reads the outgoing catalogue before it
         // writes: a deferred one whose read predates a regroup's commit on

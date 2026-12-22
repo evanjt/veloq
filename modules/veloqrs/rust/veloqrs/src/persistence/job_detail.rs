@@ -34,6 +34,16 @@ fn draws_on_share(job: BackgroundJob) -> bool {
     )
 }
 
+/// The day figure the job draws against: the original files' own tenth, or the
+/// backfill's for every other download.
+fn share_for(job: BackgroundJob, live: &LiveJobs) -> Option<crate::net::governor::FfiDailyLimit> {
+    if job == BackgroundJob::OriginalFiles {
+        live.originals_limit
+    } else {
+        live.daily_limit
+    }
+}
+
 /// The job's page. `live` is the process state and `conn` the library.
 pub(crate) fn job_detail(
     conn: &Connection,
@@ -120,7 +130,7 @@ fn progress_of(
 fn seconds_left(row: &FfiJobRow, live: &LiveJobs, rate_per_minute: Option<f64>) -> Option<u32> {
     let remaining = u64::from(row.total - row.done);
     if draws_on_share(row.job)
-        && let Some(limit) = live.daily_limit
+        && let Some(limit) = share_for(row.job, live)
     {
         let left_today = limit.per_day.saturating_sub(limit.used);
         let allowance = Allowance {
@@ -156,7 +166,7 @@ fn current_activity(conn: &Connection, id: &str) -> rusqlite::Result<FfiCurrentA
 
 fn limits_of(row: &FfiJobRow, live: &LiveJobs) -> FfiJobLimits {
     let shared = draws_on_share(row.job);
-    let daily_share = live.daily_limit.filter(|_| shared);
+    let daily_share = share_for(row.job, live).filter(|_| shared);
     let hold = live.hold.filter(|_| shared);
     FfiJobLimits {
         share_left: daily_share.map(|limit| limit.per_day.saturating_sub(limit.used)),

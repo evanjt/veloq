@@ -125,8 +125,17 @@ function jobCheck(changed: string[]): { status: number; out: string; calls: stri
     `${ENGINE}/src/lib.rs`,
     `${ENGINE}/tests/ride_store.rs`,
     `${ENGINE}/tests/app/main.rs`,
+    `${ENGINE}/tests/ledger_support/mod.rs`,
+    `${ENGINE}/tests/ledger_support/sealed.rs`,
+    `${ENGINE}/tests/orphan_support/mod.rs`,
   ];
   for (const f of files) jobCheckWrite(root, f, 'one\n');
+  jobCheckWrite(
+    root,
+    `${ENGINE}/tests/ledger/main.rs`,
+    '#[path = "../ledger_support/mod.rs"]\nmod ledger_support;\n'
+  );
+  jobCheckWrite(root, `${ENGINE}/tests/replay_probe.rs`, 'mod ledger_support;\n');
   const sources: Record<string, string> = {
     'src/features/alpha.ts': 'export const alpha = 1;\n',
     'src/features/beta.ts': 'export const beta = 2;\n',
@@ -259,6 +268,25 @@ describe('job-check', () => {
     const cargo = r.calls.filter((c) => c.startsWith('cargo'));
     expect(cargo).toHaveLength(1);
     expect(cargo[0]).toContain('binary(ride_store)');
+  });
+
+  it('runs the binaries that include a changed support module, never a binary named for it', () => {
+    for (const file of ['mod.rs', 'sealed.rs']) {
+      const r = jobCheck([`${ENGINE}/tests/ledger_support/${file}`]);
+      expect(r.status).toBe(0);
+      const cargo = r.calls.filter((c) => c.startsWith('cargo'));
+      expect(cargo).toHaveLength(1);
+      expect(cargo[0]).toContain('binary(ledger)');
+      expect(cargo[0]).toContain('binary(replay_probe)');
+      expect(cargo[0]).not.toContain('binary(ledger_support)');
+    }
+  });
+
+  it('stops when a changed support module is included by no binary', () => {
+    const r = jobCheck([`${ENGINE}/tests/orphan_support/mod.rs`]);
+    expect(r.status).not.toBe(0);
+    expect(r.calls.some((c) => c.startsWith('cargo'))).toBe(false);
+    expect(r.out).toMatch(/no filter/);
   });
 
   it('stops without running cargo when Rust changed and no filter can be built', () => {

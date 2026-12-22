@@ -53,6 +53,8 @@ An exercise you add brings in the sets from the last session that had it, marked
 
 The bar at the bottom names the set in hand. During a rest it counts down, with a button to lengthen or shorten it and one to start the next set.
 
+When you end a set, its sheet shows the count you did and counts down in its confirm button from {{fact recording.setConfirmSeconds}}. Leave it alone and the count is confirmed when the countdown reaches zero. A tap on the sheet stops the countdown, and the set waits for you to confirm it.
+
 {{gallery strength-live-workout resting}}
 
 **{{label strength.focus.open}}** shows one set at a time in large type, with the rest countdown and the muscles worked.

@@ -625,6 +625,8 @@
     "recoveryKeyConfirmWrong": "That doesn't match your key. Check where you saved it and try again.",
     "recoveryKeyConfirm": "Confirm",
     "recoveryKeyShowAgain": "Show the key again",
+    "recoveryKeySkip": "Skip",
+    "recoveryKeySkipNote": "Without this key, your backup cannot be opened on a new phone.",
     "recoveryKeyFileBody": "Veloq recovery key\n\n{{key}}\n\nThis key opens your Veloq backup on a new phone.",
     "recoveryKeyConsequence": "Backups and exports wait until you save this key.",
     "autoBackupScopeRides": "Backs up your activities, section names, edits and settings, each day after sync.",
@@ -3354,6 +3356,8 @@
       "next": "Next",
       "rest": "Rest",
       "upNext": "Up next",
+      "moveNextSet": "Next set",
+      "moveNextExercise": "Next exercise",
       "progress": "{{done}} of {{total}} done",
       "setOf": "Set {{n}} of {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3480,7 +3484,10 @@
       "logManually": "Log as a manual entry",
       "forgottenTitle": "Finish the workout from {{time}}?",
       "import": "Import",
-      "confirmSet": "Confirm"
+      "confirmSet": "Confirm",
+      "confirmSetCountdown": "Confirm ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Confirm, which happens by itself in {{count}} second",
+      "confirmSetCountdownAccessible_other": "Confirm, which happens by itself in {{count}} seconds"
     },
     "nowBar": {
       "setOf": "{{exercise}} · set {{n}} of {{total}}",
@@ -3737,8 +3744,13 @@
     "headerPaused": "Sync paused until {{time}}",
     "headerRefreshing": "Updating",
     "now": "Now",
-    "otherJobs": "Other jobs",
-    "jobs": "Jobs",
+    "group": {
+      "syncAndDownloads": "Sync and downloads",
+      "sectionsAndRoutes": "Sections and routes",
+      "libraryUpkeep": "Library upkeep",
+      "maps": "Maps",
+      "backupsAndExports": "Backups and exports"
+    },
     "history": "History",
     "jobTitle": {
       "detection": "Finding sections",

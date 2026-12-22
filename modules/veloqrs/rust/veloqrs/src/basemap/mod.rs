@@ -839,7 +839,7 @@ fn next_candidate(
 }
 
 /// The heatmap tile at `z/x/y` in the palette of `base`, `None` while the pass
-/// has not drawn it or it holds no heat.
+/// has not drawn it. A tile drawn with no heat in it is the blank tile.
 pub(crate) fn heatmap_tile(
     base: crate::heatmap::raster::HeatmapBase,
     z: u8,

@@ -16,8 +16,14 @@ pub(super) const ON_REQUEST_ZOOMS: (u8, u8) = {
 };
 
 /// One heatmap tile's PNG bytes, or `None` when the athlete has the heatmap
-/// off, the tile holds no heat, or it is shallower than
+/// off, the tracks could not be read, or the tile is shallower than
 /// [`ON_REQUEST_MIN_ZOOM`] and the pass has not drawn it yet.
+///
+/// A tile drawn with no heat in it is answered
+/// [`crate::heatmap::raster::blank_tile`], not `None`: the map covers a missing
+/// tile with another zoom's, so a bare tile has to say so. That holds for a
+/// pass-zoom tile the pass marked empty and for a deep tile drawn here with
+/// nothing in it.
 ///
 /// A deep tile no pass has drawn is drawn here, from the stored tracks whose
 /// bounds reach it, and written for the next read. A miss is not a failure:
@@ -32,7 +38,7 @@ pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         if deep {
             crate::persistence::deep_tiles::tile_read(base, on_request_zooms(), (z, x, y));
         }
-        return drawn;
+        return Some(served_tile(drawn.as_deref()));
     }
     if !deep {
         return None;
@@ -43,13 +49,20 @@ pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
     let _flight = TileDraw::claim((None, (z, x, y)));
     if let Some(drawn) = read_drawn_tile(base, z, x, y) {
         crate::persistence::deep_tiles::tile_read(base, on_request_zooms(), (z, x, y));
-        return drawn;
+        return Some(served_tile(drawn.as_deref()));
     }
     let png = draw_tile_on_request(&source, z, x, y)?;
     match keep_tile_drawn_on_request(&source, wipes, (z, x, y), png.as_deref()) {
-        Kept::Written | Kept::NotWritten => png,
+        Kept::Written | Kept::NotWritten => Some(served_tile(png.as_deref())),
         Kept::Withdrawn => None,
     }
+}
+
+/// The bytes a drawn tile is answered with: its PNG, or [`blank_tile`] when
+/// it was drawn with no heat in it. The one place that substitution is made.
+pub(super) fn served_tile(tile: Option<&[u8]>) -> Vec<u8> {
+    tile.unwrap_or_else(|| crate::heatmap::raster::blank_tile())
+        .to_vec()
 }
 
 pub(super) fn on_request_zooms() -> std::ops::RangeInclusive<u8> {

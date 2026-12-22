@@ -2157,6 +2157,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     key: Uint8Array,
   ): bigint;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_download_every_original_now(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_syncmanager_drop_import_scan(
     uniffiSelf: bigint,
     runId: number,
@@ -2953,6 +2957,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_clear_garmin_key(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_confirm_import(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_connect_garmin(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_download_every_original_now(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_drop_import_scan(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_account(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_check(): number;

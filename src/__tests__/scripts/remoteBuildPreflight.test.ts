@@ -12,6 +12,11 @@
  * two machines with a tree of the same name never share a build directory.
  */
 
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
 const { planPreflight } = require('../../../scripts/lib/remote-build-prune.js');
 
 const GB = 1024 ** 3;
@@ -93,5 +98,98 @@ describe('planPreflight', () => {
     expect(plan.prune).toEqual(['orchard-slot3']);
     expect(plan.refuse).toMatch(/7\.0 GB free/);
     expect(plan.refuse).toMatch(/orchard-slot4/);
+  });
+});
+
+/*
+ * remote-lanes.sh: the landing gate and the canary run on the machine that lands, which also runs
+ * the job slots. The script pushes the candidate commit and its engine submodule pin to a warm tree
+ * on the named host, runs the gate there with the same environment and exits with the remote
+ * status. When the host cannot be reached before the run starts, the gate runs locally and the log
+ * says so.
+ */
+const SCRIPT = path.resolve(__dirname, '../../../scripts/remote-lanes.sh');
+const COMMIT = '1111111111111111111111111111111111111111';
+const PIN = '2222222222222222222222222222222222222222';
+
+let dir: string;
+
+function stub(name: string, body: string) {
+  const file = path.join(dir, 'bin', name);
+  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+}
+
+function run(env: Record<string, string>, args: string[] = []) {
+  const result = spawnSync('sh', [SCRIPT, ...args], {
+    encoding: 'utf8',
+    env: {
+      NODE_ENV: 'test',
+      PATH: `${path.join(dir, 'bin')}:/usr/bin:/bin`,
+      HOME: dir,
+      VELOQ_LANES_GATE: path.join(dir, 'gate.sh'),
+      ...env,
+    },
+  });
+  const log = spawnSync('cat', [path.join(dir, 'calls.log')], { encoding: 'utf8' }).stdout;
+  const calls = log.split('\n').filter(Boolean);
+  return { ...result, calls };
+}
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-lanes-'));
+  fs.mkdirSync(path.join(dir, 'bin'));
+  fs.writeFileSync(path.join(dir, 'gate.sh'), '#!/bin/sh\necho "local gate $*"\nexit 7\n', {
+    mode: 0o755,
+  });
+  stub(
+    'git',
+    `echo "git $*" >> "${dir}/calls.log"
+case "$*" in
+  *rev-parse*) echo ${COMMIT} ;;
+  *ls-tree*) printf '160000 commit ${PIN}\\tmodules/veloqrs/rust/tracematch\\n' ;;
+esac
+exit 0`
+  );
+});
+
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+describe('remote-lanes.sh', () => {
+  it.each([0, 1, 5])('pushes the commit and its pin, runs the gate there, exits %i', (status) => {
+    stub(
+      'ssh',
+      `echo "ssh $*" >> "${dir}/calls.log"\ncase "$*" in *land-gate*) exit ${status} ;; esac\nexit 0`
+    );
+    const r = run(
+      { VELOQ_LANES_HOST: 'build-host', VELOQ_LAND_BASE: 'abc', VELOQ_STEP_TIMEOUT: '1800' },
+      ['--canary']
+    );
+    expect(r.status).toBe(status);
+    expect(r.calls.some((c) => c.startsWith('git push') && c.includes(COMMIT))).toBe(true);
+    expect(r.calls.some((c) => c.startsWith('git') && c.includes('push') && c.includes(PIN))).toBe(
+      true
+    );
+    const gateCall = r.calls.find((c) => c.startsWith('ssh') && c.includes('land-gate'));
+    expect(gateCall).toContain('build-host');
+    expect(gateCall).toContain('--canary');
+    expect(gateCall).toContain("VELOQ_LAND_BASE='abc'");
+    expect(gateCall).toContain("VELOQ_STEP_TIMEOUT='1800'");
+    expect(r.stdout).not.toContain('local gate');
+  });
+
+  it('runs the gate locally and says so when the host cannot be reached', () => {
+    stub('ssh', `echo "ssh $*" >> "${dir}/calls.log"\nexit 255`);
+    const r = run({ VELOQ_LANES_HOST: 'build-host' }, ['--canary']);
+    expect(r.stdout).toContain('local gate --canary');
+    expect(r.stderr + r.stdout).toMatch(/build-host unreachable.*running locally/);
+    expect(r.status).toBe(7);
+  });
+
+  it('runs locally when no host is named', () => {
+    stub('ssh', 'exit 99');
+    const r = run({});
+    expect(r.stdout).toContain('local gate');
+    expect(r.calls.filter((c) => c.startsWith('ssh'))).toEqual([]);
+    expect(r.status).toBe(7);
   });
 });

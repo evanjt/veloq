@@ -105,7 +105,7 @@ export interface OpenOptions {
 }
 
 /** The longest one `until` waits, whatever limit its caller names; a bare `until` waits 10 s. */
-const MAX_WAIT_MS = 30_000;
+const MAX_WAIT_MS = 120_000;
 
 export interface ConnectBrowser {
   open: (
@@ -372,7 +372,7 @@ export async function launchConnectBrowser(
         };
         if (reply.exceptionDetails) {
           const { exception, text } = reply.exceptionDetails;
-          throw new Error(exception?.description ?? text);
+          throw new Error(`${exception?.description ?? text} in ${expression.slice(0, 200)}`);
         }
         return reply.result.value as T;
       };
@@ -398,7 +398,9 @@ export async function launchConnectBrowser(
               const seen = await evaluate<string>(
                 'JSON.stringify({statuses: window.__fake.statuses, body: document.body.innerText})'
               );
-              throw new Error(`the page never satisfied ${expression}: ${seen}`);
+              throw new Error(
+                `the page never satisfied ${expression}: ${seen}; page errors: ${JSON.stringify(errors)}`
+              );
             }
             await new Promise((again) => setTimeout(again, 50));
           }

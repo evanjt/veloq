@@ -628,6 +628,8 @@
     "recoveryKeyConfirmWrong": "Non corrisponde alla tua chiave. Controlla dove l'hai salvata e riprova.",
     "recoveryKeyConfirm": "Conferma",
     "recoveryKeyShowAgain": "Mostra di nuovo la chiave",
+    "recoveryKeySkip": "Salta",
+    "recoveryKeySkipNote": "Senza questa chiave, il backup non può essere aperto su un nuovo telefono.",
     "recoveryKeyFileBody": "Chiave di recupero di Veloq\n\n{{key}}\n\nQuesta chiave apre il tuo backup di Veloq su un nuovo telefono.",
     "recoveryKeyConsequence": "Backup ed esportazioni restano in attesa finché non salvi questa chiave.",
     "autoBackupScopeRides": "Salva le uscite, i nomi delle sezioni, le modifiche e le impostazioni, ogni giorno dopo la sincronizzazione.",
@@ -3436,6 +3438,8 @@
       "next": "Successivo",
       "rest": "Recupero",
       "upNext": "Prossimo",
+      "moveNextSet": "Serie successiva",
+      "moveNextExercise": "Esercizio successivo",
       "progress": "{{done}} di {{total}} completate",
       "setOf": "Serie {{n}} di {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3566,7 +3570,10 @@
       "logManually": "Registra manualmente",
       "forgottenTitle": "Terminare l’allenamento alle {{time}}?",
       "import": "Importa",
-      "confirmSet": "Conferma"
+      "confirmSet": "Conferma",
+      "confirmSetCountdown": "Conferma ({{seconds}})",
+      "confirmSetCountdownAccessible_one": "Conferma, avviene da sola tra {{count}} secondo",
+      "confirmSetCountdownAccessible_other": "Conferma, avviene da sola tra {{count}} secondi"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Serie {{n}} di {{total}}",
@@ -3916,8 +3923,13 @@
         "other": "Si è verificato un altro problema"
       }
     },
-    "otherJobs": "Altre attività",
-    "jobs": "Attività",
+    "group": {
+      "syncAndDownloads": "Sincronizzazione e download",
+      "sectionsAndRoutes": "Sezioni e percorsi",
+      "libraryUpkeep": "Manutenzione della libreria",
+      "maps": "Mappe",
+      "backupsAndExports": "Backup ed esportazioni"
+    },
     "jobTitle": {
       "detection": "Ricerca delle sezioni",
       "elevationBackfill": "Download dell'altitudine",

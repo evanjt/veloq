@@ -58,6 +58,17 @@ if [ -n "$rust" ]; then
       "$CRATE"/tests/*.rs)
         t=${f#"$CRATE"/tests/}
         case $t in
+          *_support/*)
+            # A support module is no test binary: it runs inside every binary that declares it.
+            sup=${t%%/*}
+            for root in "$CRATE"/tests/*.rs "$CRATE"/tests/*/main.rs; do
+              [ -f "$root" ] || continue
+              grep -Eq "^[[:space:]]*(pub )?mod $sup;" "$root" || continue
+              r=${root#"$CRATE"/tests/}
+              case $r in */main.rs) r=${r%/main.rs} ;; *) r=${r%.rs} ;; esac
+              term="${term:+$term | }binary($r)"
+            done
+            ;;
           */*)
             bin=${t%%/*}
             stem=${t##*/}

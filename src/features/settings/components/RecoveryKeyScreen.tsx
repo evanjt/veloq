@@ -30,6 +30,11 @@ type Phase =
 /** The groups a line of the key holds past the dense text cap, where four no longer fit. */
 const LARGE_TEXT_GROUPS_PER_LINE = 3;
 
+/** Once the key is saved, the backup that waited on it runs, when automatic backup is on. */
+function releaseWaitingBackup(): void {
+  if (isAutoBackupEnabled()) void performBackup(true).catch(() => undefined);
+}
+
 /**
  * The key's groups on two lines, the first holding the rounded-up half: seven
  * groups read as four then three, eight as four then four, and none gives no
@@ -145,11 +150,19 @@ export function RecoveryKeyScreen() {
         .confirmRecoverySaved(asked.map((index, at) => ({ index, text: typed[at] ?? '' })))
         .catch(() => false);
       if (ok) {
-        if (isAutoBackupEnabled()) void performBackup(true).catch(() => undefined);
+        releaseWaitingBackup();
         goBack();
         return;
       }
       setWrong(true);
+    };
+    const skip = async () => {
+      const next = await backupKey.markRecoverySaved().catch(() => null);
+      if (!next) return;
+      releaseWaitingBackup();
+      setStatus(next);
+      setWrong(false);
+      setPhase({ kind: 'showing', groups: phase.groups });
     };
     const complete = asked.every((_, at) => (typed[at] ?? '').trim() !== '');
     return (
@@ -185,6 +198,15 @@ export function RecoveryKeyScreen() {
             variant="primary"
             disabled={!complete}
             onPress={() => void confirm()}
+          />
+          <Text testID="recovery-key-skip-note" style={[styles.body, { color: secondary }]}>
+            {t('backup.recoveryKeySkipNote')}
+          </Text>
+          <Button
+            testID="recovery-key-skip"
+            label={t('backup.recoveryKeySkip')}
+            variant="ghost"
+            onPress={() => void skip()}
           />
           <Button
             testID="recovery-key-back-to-key"

@@ -270,7 +270,7 @@ impl StrengthSession {
 /// The sets a finished session puts in the library: the done working sets, in
 /// the order they sit. Warm-ups and rests stay in the session tables; the
 /// strength screens count working sets.
-fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
+pub(crate) fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
     let mut order = 0u32;
     let mut sets = Vec::new();
     for exercise in &session.exercises {

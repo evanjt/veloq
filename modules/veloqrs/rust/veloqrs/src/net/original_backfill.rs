@@ -17,11 +17,14 @@
 //! first and settled as they land (see
 //! [`recorded_climbs`](crate::persistence::recorded_climbs)).
 //!
-//! The pass starts with no ask at any size; the governor's backfill pace limits
-//! how many files it draws in a day, and only the athlete's stop holds it.
+//! The pass starts with no ask at any size. Each file is requested as an
+//! original file, which the governor counts against the backfill's day share
+//! and against a tenth of it, so the files cannot spend the share the other
+//! downloads draw on. When that tenth is spent the pass waits for the reset,
+//! and only the athlete's stop holds it besides.
 
 use crate::net::LiveSource;
-use crate::net::governor::Lane;
+use crate::net::governor::{Dispatch, Intent, Lane};
 use crate::net::source::Source;
 use crate::net::stream_backfill::SeriesPermission;
 use crate::net::transport::NetError;
@@ -169,7 +172,13 @@ fn means_no_file(e: &NetError) -> bool {
 }
 
 async fn fetch_one(source: &impl Source, upstream: &str) -> Fetched {
-    match source.original_file(upstream, Lane::Backfill.into()).await {
+    match source
+        .original_file(
+            upstream,
+            Dispatch::new(Lane::Backfill, Intent::OriginalFile),
+        )
+        .await
+    {
         Ok(bytes) if bytes.is_empty() => Fetched::NoFile,
         Ok(bytes) => Fetched::File(bytes),
         Err(e) if means_no_file(&e) => Fetched::NoFile,

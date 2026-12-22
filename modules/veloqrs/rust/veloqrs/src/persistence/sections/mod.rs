@@ -17,7 +17,7 @@ pub(crate) mod detection_slot;
 // The encode is the caller's now, not the apply's: a worker pays it before it
 // takes the write lock and hands the row in. Both halves are re-exported so a
 // gate can put the two encodes side by side.
-pub use detection::{EvidenceRow, encode_evidence_row};
+pub use detection::{ClusterProjectionRead, EvidenceRow, encode_evidence_row};
 pub(crate) mod attempt_histogram;
 mod catalogue;
 pub(crate) use catalogue::wipe_detected_sections;

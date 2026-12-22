@@ -1708,6 +1708,30 @@ function liveFocus(): NonNullable<Result<'strength.live'>['focus']> {
     restSecs: 90,
     restEndsAt: seconds(LIBRARY_END) + 50,
     endedAt: null,
+    canNextSet: true,
+    canNextExercise: true,
+    sessionVolumes: [
+      {
+        slug: 'chest',
+        primarySets: 3,
+        secondarySets: 0,
+        weightedSets: 3,
+        totalReps: 24,
+        volumeKg: 960,
+        exerciseNames: ['Bench Press'],
+        shade: 5,
+      },
+      {
+        slug: 'deltoids',
+        primarySets: 0,
+        secondarySets: 3,
+        weightedSets: 1.5,
+        totalReps: 12,
+        volumeKg: 480,
+        exerciseNames: ['Bench Press'],
+        shade: 3,
+      },
+    ],
   };
 }
 

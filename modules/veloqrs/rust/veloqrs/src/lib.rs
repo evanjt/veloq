@@ -17,7 +17,7 @@ pub mod persistence;
 
 /// The remote link: a linked browser reading the library over WebRTC.
 pub mod remote;
-pub use persistence::sections::{EvidenceRow, encode_evidence_row};
+pub use persistence::sections::{ClusterProjectionRead, EvidenceRow, encode_evidence_row};
 pub use persistence::{
     CacheUpdate, ExportPrivacyPreview, FitOutcome, GroupSummary, PERSISTENT_ENGINE,
     PersistentEngine, PersistentEngineStats, SectionDetectionHandle, mint_local_activity_id,
@@ -196,6 +196,12 @@ fn log_level() -> log::LevelFilter {
     } else {
         log::LevelFilter::Warn
     }
+}
+
+/// Applies `log_level` to the `log` crate's global maximum, after the device logger is installed.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn initialise_log_level() {
+    log::set_max_level(log_level());
 }
 
 /// Initialise logging for Android

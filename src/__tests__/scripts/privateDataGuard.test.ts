@@ -82,6 +82,12 @@ const PRIVATE = [
   'fullcorpus/_bitwise_golden.txt',
   'tests/fixtures/_bitwise_golden.txt',
   'tests/fixtures/city_bitwise_golden.txt',
+  // Whole-account exports: the files a platform's account download holds beside its rides.
+  'exports/UDSFile_0001.json',
+  'exports/summarizedActivities.json',
+  'exports/activities.csv',
+  'DI_CONNECT/DI-Connect-Fitness/sample.json',
+  'exports/00000000-0000-4000-8000-000000000001_1.zip',
 ];
 
 // The public corpus's golden is fetched data run on public tracks, and the

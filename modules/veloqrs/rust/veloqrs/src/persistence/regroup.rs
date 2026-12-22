@@ -7,7 +7,7 @@
 
 use crate::poison::Recover;
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 #[cfg(test)]
 use std::sync::mpsc;
 use std::sync::{Condvar, Mutex};
@@ -154,6 +154,28 @@ fn signatures_of<'a>(
     Some(signatures)
 }
 
+/// The signatures of every one of `ids`, `None` when one has none or cannot
+/// be read.
+fn every_signature_of(conn: &Connection, ids: &[&str]) -> Option<Vec<RouteSignature>> {
+    let signatures = signatures_of(conn, ids.iter().copied())?;
+    (signatures.len() == ids.len()).then_some(signatures)
+}
+
+/// Members whose signatures are read at once to take their outlines.
+const OUTLINE_READ_CHUNK: usize = 32;
+
+/// The outline of every one of `ids`, each signature read a chunk at a time
+/// and dropped once its outline is taken. `None` when one has no signature or
+/// cannot be read.
+fn outlines_of(conn: &Connection, ids: &[&str]) -> Option<Vec<tracematch::MemberOutline>> {
+    let mut outlines = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(OUTLINE_READ_CHUNK) {
+        let signatures = every_signature_of(conn, chunk)?;
+        outlines.extend(signatures.iter().map(tracematch::MemberOutline::of));
+    }
+    Some(outlines)
+}
+
 /// The signatures a regroup may group over, or `None` when it must keep the
 /// catalogue it holds: the pool could not be read, too much of it is
 /// unreadable, or nothing is left of it. Both regroup writers go through this,
@@ -258,8 +280,67 @@ pub(super) fn reach_metres(match_config: &MatchConfig) -> f64 {
 pub(super) struct NearPool {
     new: Vec<RouteSignature>,
     reached: Vec<RouteGroup>,
-    members: Vec<RouteSignature>,
+    /// Which new rides and reached routes can group with one another. Each is
+    /// grouped and measured alone, so only its members are held at once.
+    components: Vec<ReachComponent>,
     untouched: Vec<RouteGroup>,
+}
+
+/// Indices into [`NearPool`]'s `new` and `reached`: the rides and routes that
+/// are linked, directly or through each other, by what one ride reaches.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct ReachComponent {
+    pub(super) new: Vec<usize>,
+    pub(super) groups: Vec<usize>,
+}
+
+/// What a new ride reaches: another new ride or a reached route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    New(usize),
+    Group(usize),
+}
+
+/// Split `new_count` new rides and `group_count` reached routes into the sets
+/// that cannot affect one another, given what each new ride reaches. A ride
+/// only groups with what it reaches, so two sets share no pair to compare and
+/// grouping one at a time gives the grouping of all of them at once. Every
+/// ride and route lands in exactly one set, in index order.
+pub(super) fn reach_components(
+    new_count: usize,
+    group_count: usize,
+    reaches: &[Vec<Reach>],
+) -> Vec<ReachComponent> {
+    fn root(parent: &mut [usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        at
+    }
+    let node = |reach: Reach| match reach {
+        Reach::New(at) => at,
+        Reach::Group(at) => new_count + at,
+    };
+    let mut parent: Vec<usize> = (0..new_count + group_count).collect();
+    for (from, reached) in reaches.iter().enumerate() {
+        for &to in reached {
+            let (a, b) = (root(&mut parent, from), root(&mut parent, node(to)));
+            if a != b {
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let mut at_root: BTreeMap<usize, ReachComponent> = BTreeMap::new();
+    for at in 0..new_count + group_count {
+        let found = at_root.entry(root(&mut parent, at)).or_default();
+        if at < new_count {
+            found.new.push(at);
+        } else {
+            found.groups.push(at - new_count);
+        }
+    }
+    at_root.into_values().collect()
 }
 
 /// Read what grouping the rides no held route holds into `existing_groups`
@@ -320,21 +401,42 @@ pub(super) fn near_pool(
     if new.is_empty() {
         return None;
     }
+    let new_at: HashMap<&str, usize> = new
+        .iter()
+        .enumerate()
+        .map(|(at, signature)| (signature.activity_id.as_str(), at))
+        .collect();
+    let mut reaches: Vec<Vec<(usize, Option<usize>)>> = Vec::with_capacity(new.len());
     for signature in &new {
+        let mut found = Vec::new();
         for id in near(signature) {
             if let Some(&at) = holder.get(id.as_str()) {
                 touched.insert(at);
+                found.push((at, None));
+            } else if let Some(&at) = new_at.get(id.as_str()) {
+                found.push((0, Some(at)));
             }
         }
+        reaches.push(found);
     }
-    let wanted: Vec<&str> = touched
+    let reached_at: HashMap<usize, usize> = touched
         .iter()
-        .flat_map(|&at| seed[at].activity_ids.iter().map(String::as_str))
+        .enumerate()
+        .map(|(reached, &seeded)| (seeded, reached))
         .collect();
-    let members = signatures_of(conn, wanted.iter().copied())?;
-    if members.len() != wanted.len() {
-        return None;
-    }
+    let reaches: Vec<Vec<Reach>> = reaches
+        .into_iter()
+        .map(|found| {
+            found
+                .into_iter()
+                .map(|(seeded, other)| match other {
+                    Some(at) => Reach::New(at),
+                    None => Reach::Group(reached_at[&seeded]),
+                })
+                .collect()
+        })
+        .collect();
+    let components = reach_components(new.len(), touched.len(), &reaches);
     let mut reached = Vec::with_capacity(touched.len());
     let mut untouched = Vec::with_capacity(seed.len() - touched.len());
     for (at, group) in seed.into_iter().enumerate() {
@@ -347,33 +449,68 @@ pub(super) fn near_pool(
     Some(NearPool {
         new,
         reached,
-        members,
+        components,
         untouched,
     })
 }
 
 /// Group a [`NearPool`]: the new rides incrementally into the routes they
 /// reach, as `group_pool` groups them into the whole catalogue, and every
-/// route they do not reach as it is held.
+/// route they do not reach as it is held. The members of one set of linked
+/// rides and routes are grouped before the next set's: their outlines are
+/// held, and their signatures read a chunk at a time and dropped, so what is
+/// held does not rise with a reached route's member count. `None` when a
+/// member's signature cannot be read.
 pub(super) fn group_near(
+    conn: &Connection,
     pool: NearPool,
     chosen: &HashSet<String>,
     match_config: &MatchConfig,
-) -> tracematch::GroupingResult {
+) -> Option<tracematch::GroupingResult> {
     log::info!(
         "[regroup] NEAR: {} new against {} of {} routes",
         pool.new.len(),
         pool.reached.len(),
         pool.reached.len() + pool.untouched.len()
     );
-    let mut result = tracematch::group_incremental_with_matches(
-        &pool.new,
-        &super::routes::groups_keeping_chosen_representatives(&pool.reached, chosen),
-        &pool.members,
-        match_config,
-    );
-    result.groups.extend(pool.untouched);
-    result
+    let mut groups: Vec<RouteGroup> = Vec::new();
+    let mut activity_matches = HashMap::new();
+    for component in &pool.components {
+        let reached: Vec<RouteGroup> = component
+            .groups
+            .iter()
+            .map(|&at| pool.reached[at].clone())
+            .collect();
+        if component.new.is_empty() {
+            groups.extend(reached);
+            continue;
+        }
+        let new: Vec<RouteSignature> = component
+            .new
+            .iter()
+            .map(|&at| pool.new[at].clone())
+            .collect();
+        let wanted: Vec<&str> = reached
+            .iter()
+            .flat_map(|group| group.activity_ids.iter().map(String::as_str))
+            .collect();
+        let outlines = outlines_of(conn, &wanted)?;
+        let result = tracematch::group_incremental_with_loader(
+            &new,
+            &super::routes::groups_keeping_chosen_representatives(&reached, chosen),
+            &outlines,
+            |ids: &[&str]| every_signature_of(conn, ids),
+            match_config,
+        )?;
+        groups.extend(result.groups);
+        activity_matches.extend(result.activity_matches);
+    }
+    groups.sort_by(|a, b| a.group_id.cmp(&b.group_id));
+    groups.extend(pool.untouched);
+    Some(tracematch::GroupingResult {
+        groups,
+        activity_matches,
+    })
 }
 
 /// The catalogue a background regroup starts from, as the engine held it when
@@ -466,12 +603,13 @@ pub(crate) fn recompute_and_save_groups(
         };
         pool
     };
-    let bounded = near.is_some();
     let sig_ms = start.elapsed().as_millis();
 
     let group_start = Instant::now();
+    let near = near.and_then(|pool| group_near(conn, pool, &chosen, match_config));
+    let bounded = near.is_some();
     let result = match near {
-        Some(pool) => group_near(pool, &chosen, match_config),
+        Some(result) => result,
         None => {
             let Some(signatures) = read_piece(|| usable_signatures(conn, "BG Groups")).flatten()
             else {
