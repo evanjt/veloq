@@ -487,6 +487,7 @@ fn imported_files(engine: &mut PersistentEngine) {
                 sport: "Ride".to_string(),
                 elapsed_secs: None,
                 multisport: false,
+                distance_m: None,
             },
         )
         .unwrap();
@@ -2394,6 +2395,7 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
             sport,
             elapsed_secs: None,
             multisport: false,
+            distance_m: None,
         },
     )
     .unwrap();
@@ -2558,6 +2560,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
             sport: "Ride".to_string(),
             elapsed_secs: None,
             multisport: false,
+            distance_m: None,
         },
     )
     .unwrap();
@@ -2902,6 +2905,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
                 sport: sport.clone(),
                 elapsed_secs: None,
                 multisport: false,
+                distance_m: None,
             },
         )
         .unwrap();
@@ -2974,6 +2978,7 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
                 sport: "Ride".to_string(),
                 elapsed_secs: None,
                 multisport: false,
+                distance_m: None,
             },
         )
         .unwrap();

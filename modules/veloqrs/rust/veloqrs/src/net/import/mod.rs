@@ -38,8 +38,8 @@ pub(crate) mod repair;
 mod scan;
 
 use crate::net::garmin::ingest::{
-    IngestError, Ingested, Kept, Prepared, finish_batch, link_to_row_owing, place_file,
-    prepare_activity, prepare_file_listed, settle,
+    IngestError, Ingested, Kept, Prepared, finish_batch, lies_on_leg, link_to_row_owing,
+    place_file, prepare_activity, prepare_file_listed, settle,
 };
 use crate::net::garmin::wire::ListedActivity;
 use crate::net::writer::FfiWriterHolder;
@@ -1951,7 +1951,7 @@ fn store_decoded(
     let decoded = prepared.is_ok();
     let file = crate::persistence::SourceKind::Files;
     let stored = match place_file(e, &prepared, file, &digest, &[]) {
-        Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
+        Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) | Placed::Within(row) => {
             let linked = link_to_row_owing(
                 e,
                 &row,
@@ -1961,7 +1961,10 @@ fn store_decoded(
                 (file, digest.as_str()),
                 owed,
             );
-            if let Ok(prepared) = &prepared {
+            // A race lying on its first leg names nothing of the leg.
+            if let Ok(prepared) = &prepared
+                && !lies_on_leg(&e.db, prepared, &row).unwrap_or(true)
+            {
                 fill_listed(
                     e,
                     &row,

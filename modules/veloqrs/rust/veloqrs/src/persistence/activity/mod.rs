@@ -10,6 +10,7 @@ mod feed;
 pub mod held_back;
 pub mod labels;
 pub mod lines;
+mod races;
 mod removal;
 pub mod sync_failures;
 mod upstream_link;

@@ -2,7 +2,7 @@
 //! place.
 //!
 //! Every source that brings a ride asks [`place`] before it writes a row. The
-//! door answers in four steps, the first that finds a row deciding:
+//! door answers in five steps, the first that finds a row deciding:
 //!
 //! 1. **Held.** The source's own reference is already held in `ride_sources`,
 //!    or the row is keyed by it: an intervals.icu id that is its own key, or a
@@ -21,18 +21,26 @@
 //!    and health sessions are not exclusive, so two files or two sessions of
 //!    one ride share a row. A phone recording the athlete parted from its pair
 //!    by hand is placed by none of this ([`super::lift_pairing`]).
-//! 4. **New.** No row holds it. The candidates the identity found, when there
+//! 4. **Within.** A multisport arrival no race row holds is a race the library
+//!    holds as its legs when the single-sport rows inside its span cover it
+//!    ([`covering_first_leg`]): the legs are the activities, so the race lies
+//!    on its first leg and is no row. A source naming the race once does not
+//!    make that leg another ride, since the race is not one.
+//! 5. **New.** No row holds it. The candidates the identity found, when there
 //!    were several, are returned so the caller can count the ambiguity.
 //!
-//! A claimed row keeps its key and gains the arrival's source. The door only
-//! reads: what joining or storing writes is the caller's.
+//! A claimed row keeps its key and gains the arrival's source. Placing only
+//! reads: what joining or storing writes is the caller's. How a race is held
+//! on its first leg is written here ([`hold_race`], [`hold_race_row`]), since
+//! the first step reads it back.
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde::{Deserialize, Serialize};
 
 use super::origin::{garmin_id_named, garmin_source_key};
 use super::ride_identity::{
-    Existing, RideIdentity, existing_ride_for, legs_within, overlapping_lift_for, zoned_rivals,
+    Existing, RideIdentity, covering_first_leg, existing_ride_for, legs_within,
+    overlapping_lift_for, zoned_rivals,
 };
 use super::ride_sources::{garmin_id_of, live_holder_sql};
 use super::source_kind::SourceKind;
@@ -61,6 +69,9 @@ pub enum Placed {
     Declared(String),
     /// The row holds the same ride by identity.
     Same(String),
+    /// The arrival is a race the library holds as its legs: the row is the
+    /// first leg's, which the race lies on and gives nothing.
+    Within(String),
     /// No row holds the ride. `rivals` are the candidates when more than one
     /// row could have been it, so none was chosen; empty otherwise.
     New { rivals: Vec<String> },
@@ -97,21 +108,65 @@ fn holder_of(conn: &Connection, kind: SourceKind, upstream_ref: &str) -> SqlResu
     if held.is_some() {
         return Ok(held);
     }
-    if kind == SourceKind::Garmin {
-        // A Garmin original is stored under a key minted from its id.
-        let Ok(id) = upstream_ref.parse::<i64>() else {
-            return Ok(None);
-        };
-        return conn
-            .prepare_cached(
-                "SELECT activity_id FROM activity_bodies WHERE activity_id = ?1
-                 UNION ALL SELECT id FROM activities WHERE id = ?1
-                 LIMIT 1",
-            )?
-            .query_row(params![garmin_source_key(id)], |row| row.get(0))
-            .optional();
+    // A Garmin original is stored under a key minted from its id, and a race
+    // that lies on its first leg is held there under the key it would have
+    // been stored under ([`hold_race`]).
+    let Some(minted) = minted_key(kind, upstream_ref) else {
+        return Ok(None);
+    };
+    if let Some(row) = stored_row(conn, &minted)? {
+        return Ok(Some(row));
     }
-    Ok(None)
+    match super::ride_sources::merged_into(conn, &minted)? {
+        Some(kept) => stored_row(conn, &kept),
+        None => Ok(None),
+    }
+}
+
+/// The key a row the source `kind` brings is stored under, for a source whose
+/// rows are keyed by its own reference: Garmin's, minted from its id.
+fn minted_key(kind: SourceKind, upstream_ref: &str) -> Option<String> {
+    match kind {
+        SourceKind::Garmin => upstream_ref.parse::<i64>().ok().map(garmin_source_key),
+        _ => None,
+    }
+}
+
+/// `key`, when a ride is stored under it.
+fn stored_row(conn: &Connection, key: &str) -> SqlResult<Option<String>> {
+    conn.prepare_cached(
+        "SELECT activity_id FROM activity_bodies WHERE activity_id = ?1
+         UNION ALL SELECT id FROM activities WHERE id = ?1
+         LIMIT 1",
+    )?
+    .query_row(params![key], |row| row.get(0))
+    .optional()
+}
+
+/// Hold the race the source `kind` calls `upstream_ref` on the row of its
+/// first leg, `leg`, so the race arriving again is [`Placed::Held`] there. A
+/// source that names a ride once names the leg by the leg's own reference, so
+/// the race is held by the key it would have been stored under, written as
+/// joined to the leg; any other source holds the leg as a joining file does.
+///
+/// # Errors
+///
+/// A write to the library that failed.
+pub fn hold_race(
+    conn: &Connection,
+    leg: &str,
+    kind: SourceKind,
+    upstream_ref: &str,
+    now: i64,
+) -> SqlResult<()> {
+    if exclusive(kind) {
+        return match minted_key(kind, upstream_ref) {
+            Some(minted) => super::ride_sources::record_merge(conn, &minted, leg),
+            None => Ok(()),
+        };
+    }
+    let account = super::ride_sources::account_for(conn, kind)?;
+    super::ride_sources::record(conn, leg, kind, &account, upstream_ref, now)
 }
 
 /// The Garmin id the stored body of `key` names, from its `source` and
@@ -233,6 +288,43 @@ pub fn place(conn: &Connection, arrival: &Arrival<'_>) -> SqlResult<Placed> {
     })
 }
 
+/// Hold every source of the stored race `race` on `leg`, the row of its first
+/// leg, inside the caller's transaction and before the race's row is removed.
+/// A source that names a ride once holds the race by the key it was stored
+/// under ([`hold_race`]); any other holder moves to the leg. The race's own key
+/// is written as joined to the leg, so an address naming it opens the leg.
+///
+/// # Errors
+///
+/// A read or write of the library that failed.
+pub fn hold_race_row(conn: &Connection, race: &str, leg: &str) -> SqlResult<()> {
+    let holders: Vec<(String, String, String)> = conn
+        .prepare_cached(
+            "SELECT kind, account_ref, upstream_ref FROM ride_sources WHERE activity_id = ?1",
+        )?
+        .query_map(params![race], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<SqlResult<_>>()?;
+    for (word, account_ref, upstream_ref) in holders {
+        let Some(kind) = SourceKind::parse_any(&word) else {
+            continue;
+        };
+        if exclusive(kind) {
+            if let Some(minted) = minted_key(kind, &upstream_ref) {
+                super::ride_sources::record_merge(conn, &minted, leg)?;
+            }
+            continue;
+        }
+        conn.prepare_cached(
+            "UPDATE ride_sources SET activity_id = ?2
+             WHERE activity_id = ?1 AND kind = ?3 AND account_ref = ?4 AND upstream_ref = ?5",
+        )?
+        .execute(params![race, leg, word, account_ref, upstream_ref])?;
+    }
+    super::ride_sources::record_merge(conn, race, leg)
+}
+
 /// Where a ride that names no source belongs: the row that holds it by
 /// identity, or none.
 ///
@@ -245,9 +337,10 @@ pub fn place_by_identity(conn: &Connection, identity: Option<&RideIdentity>) -> 
     })
 }
 
-/// The door's last two steps: the row `identity` finds, less any that `other`
-/// says is another ride. `from_phone` says the arrival is a phone recording,
-/// which a lift it overlaps can be.
+/// The door's last three steps: the row `identity` finds, less any that
+/// `other` says is another ride, or the first leg of a race its legs cover.
+/// `from_phone` says the arrival is a phone recording, which a lift it
+/// overlaps can be.
 fn same_by_identity(
     conn: &Connection,
     identity: Option<&RideIdentity>,
@@ -271,6 +364,14 @@ fn same_by_identity(
         if !other(&key)? {
             candidates.push(key);
         }
+    }
+    // A race no race row holds is no ride of its own when its legs are held,
+    // whichever sources those legs and the race came from.
+    if candidates.is_empty()
+        && identity.multisport
+        && let Some(leg) = covering_first_leg(conn, identity)?
+    {
+        return Ok(Placed::Within(leg));
     }
     Ok(match candidates.len() {
         1 => Placed::Same(candidates.remove(0)),
@@ -453,6 +554,7 @@ pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
             .unwrap_or_else(|| "Other".to_string()),
         elapsed_secs: None,
         multisport: false,
+        distance_m: None,
     });
     let Some(first) = reference.holders.first() else {
         return place_by_identity(conn, identity.as_ref());

@@ -370,8 +370,9 @@ impl PullStore for InstallStore {
 }
 
 /// Every Garmin activity id the library holds complete: the originals a Garmin
-/// holder names, and the activities intervals.icu serves in full that it
-/// imported from Garmin. An activity it holds back as an empty stub is not
+/// holder names, the activities intervals.icu serves in full that it imported
+/// from Garmin, and the races held on their first leg under the key they would
+/// have been stored under. An activity it holds back as an empty stub is not
 /// complete, which is what the original is downloaded to fill.
 pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
     let mut held = HashSet::new();
@@ -392,6 +393,12 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
         crate::persistence::ride_sources::refs_of(conn, crate::persistence::SourceKind::Garmin)?
     {
         if let Ok(id) = id.parse() {
+            held.insert(id);
+        }
+    }
+    let mut joined = conn.prepare_cached("SELECT gone_key FROM merged_rides")?;
+    for gone in joined.query_map([], |row| row.get::<_, String>(0))? {
+        if let Some(id) = crate::persistence::origin::garmin_id_of_source_key(&gone?) {
             held.insert(id);
         }
     }

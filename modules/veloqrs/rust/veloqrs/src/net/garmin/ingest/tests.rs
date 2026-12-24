@@ -333,14 +333,22 @@ mod triathlon {
     use super::*;
     use crate::fit::synthetic::{Leg, SessionTotals};
     use crate::persistence::SourceKind;
-    use crate::persistence::ride_door::Placed;
+    use crate::persistence::origin::{file_digest, file_source_key_of_digest};
+    use crate::persistence::ride_door::{self, Placed};
 
     const SWIM: u8 = 5;
     const BIKE: u8 = 2;
     const RUN: u8 = 1;
 
+    /// The Garmin id of the race's parent, apart from every leg's.
+    const PARENT_ID: i64 = GARMIN_ID + 100;
+
+    /// The seconds between one leg's end and the next one's start.
+    const TRANSITION_SECS: i64 = 100;
+
     /// A leg as its own recording: the sport, when it started after the race
     /// did, how long it lasted and how far it went.
+    #[derive(Clone, Copy)]
     struct Part {
         sport: u8,
         word: &'static str,
@@ -349,29 +357,37 @@ mod triathlon {
         metres: f64,
     }
 
-    const PARTS: [Part; 3] = [
-        Part {
-            sport: SWIM,
-            word: "Swim",
-            after: 0,
-            secs: 1_800.0,
-            metres: 1_500.0,
-        },
-        Part {
-            sport: BIKE,
-            word: "Ride",
-            after: 1_900,
-            secs: 3_500.0,
-            metres: 40_000.0,
-        },
-        Part {
-            sport: RUN,
-            word: "Run",
-            after: 5_600,
-            secs: 1_700.0,
-            metres: 10_000.0,
-        },
-    ];
+    /// The legs of a race of `count` legs, each starting a transition after
+    /// the one before ends: a swim, a ride and a run, then a ride and a run
+    /// again.
+    fn parts(count: usize) -> Vec<Part> {
+        const KINDS: [(u8, &str, f64, f64); 5] = [
+            (SWIM, "Swim", 1_800.0, 1_500.0),
+            (BIKE, "Ride", 3_500.0, 40_000.0),
+            (RUN, "Run", 1_700.0, 10_000.0),
+            (BIKE, "Ride", 1_200.0, 12_000.0),
+            (RUN, "Run", 900.0, 3_000.0),
+        ];
+        let mut after = 0;
+        KINDS[..count]
+            .iter()
+            .map(|&(sport, word, secs, metres)| {
+                let part = Part {
+                    sport,
+                    word,
+                    after,
+                    secs,
+                    metres,
+                };
+                after += secs as i64 + TRANSITION_SECS;
+                part
+            })
+            .collect()
+    }
+
+    fn total_metres(parts: &[Part]) -> f64 {
+        parts.iter().map(|p| p.metres).sum()
+    }
 
     fn leg_file(part: &Part) -> Vec<u8> {
         let mut ride = outdoor_ride();
@@ -384,13 +400,13 @@ mod triathlon {
     }
 
     /// The watch's one file for the whole race: a session per leg.
-    fn race_file() -> Vec<u8> {
+    fn race_file(parts: &[Part]) -> Vec<u8> {
         let mut ride = outdoor_ride();
-        ride.sport = SWIM;
-        ride.totals.distance = Some(PARTS[0].metres);
-        ride.totals.elapsed_secs = Some(PARTS[0].secs);
-        ride.totals.timer_secs = Some(PARTS[0].secs);
-        ride.legs = PARTS[1..]
+        ride.sport = parts[0].sport;
+        ride.totals.distance = Some(parts[0].metres);
+        ride.totals.elapsed_secs = Some(parts[0].secs);
+        ride.totals.timer_secs = Some(parts[0].secs);
+        ride.legs = parts[1..]
             .iter()
             .map(|part| Leg {
                 sport: part.sport,
@@ -406,171 +422,352 @@ mod triathlon {
         ride.to_fit()
     }
 
-    /// Where each leg is stored: one row of its own, under the Garmin key or
-    /// the intervals.icu id it arrived by.
-    fn store_legs(engine: &mut PersistentEngine, from_garmin: bool) -> Vec<String> {
-        PARTS
-            .iter()
-            .enumerate()
-            .map(|(i, part)| {
-                if from_garmin {
-                    let id = GARMIN_ID + i as i64;
-                    let stored =
-                        ingest_into(engine, false, &listed(id), &leg_file(part)).expect("stored");
-                    assert_eq!(stored, Ingested::Stored { tracked: true }, "{}", part.word);
-                    garmin_source_key(id)
-                } else {
-                    let key = format!("i{i}");
-                    let start = outdoor_ride().start_unix + part.after;
-                    let stamp = chrono::DateTime::from_timestamp(start, 0)
-                        .unwrap()
-                        .format("%Y-%m-%dT%H:%M:%SZ");
-                    engine
-                        .db
-                        .execute(
-                            "INSERT INTO activity_bodies (activity_id, date, raw)
-                             VALUES (?1, ?2, ?3)",
-                            rusqlite::params![
-                                key,
-                                start + 7_200,
-                                json!({
-                                    "type": part.word,
-                                    "start_date": stamp.to_string(),
-                                    "distance": part.metres
-                                })
-                                .to_string()
-                            ],
-                        )
-                        .unwrap();
-                    crate::persistence::ride_sources::hold_for_test(&engine.db, &key, &key);
-                    key
-                }
-            })
-            .collect()
+    /// Where a leg comes from.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum LegsFrom {
+        Garmin,
+        Intervals,
     }
 
-    /// The race file arrives as an import, placed by the door as an import is.
-    fn import_race(engine: &mut PersistentEngine) -> (String, Placed) {
-        let fit = race_file();
-        let key = crate::persistence::origin::file_source_key(&fit);
-        let prepared = prepare_file(&key, &fit);
-        let placed = place_file(engine, &prepared, SourceKind::Files, &key, &[]);
-        if matches!(placed, Placed::New { .. }) {
-            settle(
-                engine,
-                &key,
-                Kept::Table {
-                    source: SourceKind::Files,
-                },
-                &fit,
-                prepared,
-            )
-            .expect("imported");
-        }
-        (key, placed)
+    /// Where the race comes from.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum RaceFrom {
+        /// A file the athlete imports.
+        File,
+        /// The parent Garmin lists for the race.
+        GarminParent,
     }
 
-    /// The legs arriving after the race: Garmin's are stored through the
-    /// ingest, an intervals.icu page's are placed as the sync places them.
-    fn legs_after_race(engine: &mut PersistentEngine, from_garmin: bool) -> Vec<String> {
-        if from_garmin {
-            return store_legs(engine, true);
+    /// The key a leg is stored under: the Garmin key or the intervals.icu id
+    /// it arrived by.
+    fn leg_key(from: LegsFrom, index: usize) -> String {
+        match from {
+            LegsFrom::Garmin => garmin_source_key(GARMIN_ID + index as i64),
+            LegsFrom::Intervals => format!("i{index}"),
         }
-        let keys = PARTS
-            .iter()
-            .enumerate()
-            .map(|(i, part)| {
+    }
+
+    /// The leg `index` of `parts` arrives: Garmin's through the ingest, an
+    /// intervals.icu page's through the sync's store.
+    fn arrive_leg(engine: &mut PersistentEngine, from: LegsFrom, parts: &[Part], index: usize) {
+        let part = &parts[index];
+        match from {
+            LegsFrom::Garmin => {
+                let id = GARMIN_ID + index as i64;
+                let stored =
+                    ingest_into(engine, false, &listed(id), &leg_file(part)).expect("stored");
+                assert_eq!(stored, Ingested::Stored { tracked: true }, "{}", part.word);
+            }
+            LegsFrom::Intervals => {
+                let key = leg_key(from, index);
                 let start = outdoor_ride().start_unix + part.after;
-                let reference = crate::persistence::ride_door::RideRef {
-                    holders: vec![crate::persistence::ride_door::HolderRef {
-                        kind: SourceKind::Intervals,
-                        account_ref: String::new(),
-                        upstream_ref: format!("i{i}"),
-                    }],
-                    start_local: Some(start + 7_200),
-                    start_utc: Some(start),
-                    sport: Some(part.word.to_string()),
-                    device_serial: None,
-                    created_unix: None,
+                let stamp = chrono::DateTime::from_timestamp(start, 0)
+                    .unwrap()
+                    .format("%Y-%m-%dT%H:%M:%SZ")
+                    .to_string();
+                let raw = json!({
+                    "id": key,
+                    "type": part.word,
+                    "start_date": stamp,
+                    "elapsed_time": part.secs,
+                    "distance": part.metres
+                })
+                .to_string();
+                let metrics = crate::ActivityMetrics {
+                    activity_id: key.clone(),
+                    date: start + 7_200,
+                    sport_type: part.word.to_string(),
+                    ..Default::default()
                 };
-                let placed = crate::persistence::ride_door::find(&engine.db, &reference).unwrap();
-                assert_eq!(placed, Placed::New { rivals: Vec::new() }, "{}", part.word);
-                format!("i{i}")
-            })
-            .collect::<Vec<_>>();
-        store_legs(engine, false);
+                engine
+                    .store_synced_activity_bodies(
+                        "i1",
+                        &[(key.clone(), start + 7_200, raw)],
+                        std::slice::from_ref(&key),
+                        vec![metrics],
+                    )
+                    .expect("synced");
+            }
+        }
+    }
+
+    /// The race arrives, placed and stored as its source's path places and
+    /// stores it. Answers the key it would be stored under.
+    fn arrive_race(engine: &mut PersistentEngine, from: RaceFrom, parts: &[Part]) -> String {
+        let fit = race_file(parts);
+        match from {
+            RaceFrom::File => {
+                let digest = file_digest(&fit);
+                let key = file_source_key_of_digest(&digest);
+                let prepared = prepare_file(&key, &fit);
+                match place_file(engine, &prepared, SourceKind::Files, &digest, &[]) {
+                    Placed::New { .. } => {
+                        settle(
+                            engine,
+                            &key,
+                            Kept::Table {
+                                source: SourceKind::Files,
+                            },
+                            &fit,
+                            prepared,
+                        )
+                        .expect("imported");
+                        finish_batch(engine, std::slice::from_ref(&key));
+                    }
+                    Placed::Held(row)
+                    | Placed::Declared(row)
+                    | Placed::Same(row)
+                    | Placed::Within(row) => {
+                        link_to_row(
+                            engine,
+                            &row,
+                            SourceKind::Files,
+                            &fit,
+                            &prepared,
+                            (SourceKind::Files, digest.as_str()),
+                        )
+                        .expect("linked");
+                    }
+                }
+                key
+            }
+            RaceFrom::GarminParent => {
+                ingest_into(engine, false, &listed(PARENT_ID), &fit).expect("ingested");
+                garmin_source_key(PARENT_ID)
+            }
+        }
+    }
+
+    /// The kind and reference the race's source holds it by.
+    fn race_ref(from: RaceFrom, parts: &[Part]) -> (SourceKind, String) {
+        match from {
+            RaceFrom::File => (SourceKind::Files, file_digest(&race_file(parts))),
+            RaceFrom::GarminParent => (SourceKind::Garmin, PARENT_ID.to_string()),
+        }
+    }
+
+    /// Every stored row and the distance they sum to: the rows that count.
+    fn counted(engine: &PersistentEngine) -> (Vec<String>, f64) {
+        let rows: Vec<(String, f64)> = engine
+            .db
+            .prepare(
+                "SELECT activity_id, COALESCE(json_extract(raw, '$.distance'), 0)
+                 FROM activity_bodies ORDER BY activity_id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let metres = rows.iter().map(|(_, m)| m).sum();
+        (rows.into_iter().map(|(key, _)| key).collect(), metres)
+    }
+
+    fn sorted(mut keys: Vec<String>) -> Vec<String> {
+        keys.sort();
         keys
     }
 
-    fn body_value(engine: &PersistentEngine, key: &str) -> serde_json::Value {
-        body_of_row(engine, key)
-    }
-
-    /// Scenario: a triathlon's three legs and the watch's one file for the
-    /// race, in either order, the legs from Garmin or from an intervals.icu
-    /// page and the race as an imported file.
+    /// Scenario: a triathlon's three legs and the race as one recording, in
+    /// either order: the legs from Garmin or from an intervals.icu page, the
+    /// race as an imported file or as the parent Garmin lists. The athlete
+    /// named the race while it stood alone.
     ///
-    /// Expected behaviour: each leg keeps its own row, type and distance, the
-    /// race is a row of its own typed Other with the legs' distances summed,
-    /// and the race file is the source of the race row alone.
+    /// Expected behaviour: the legs are the activities. Three rows count,
+    /// summing to the race's 51,500 m, each leg keeping its type, distance and
+    /// source. The race is no row: it is held on its first leg, which it gives
+    /// nothing, its file kept beside that leg's and never as its original, and
+    /// the name the athlete gave it moves to that leg. The race arriving a
+    /// second time is held there and changes nothing.
     #[test]
-    fn a_race_file_and_its_legs_are_separate_rows_in_every_order() {
-        for from_garmin in [true, false] {
-            for legs_first in [true, false] {
-                let case = format!("garmin legs: {from_garmin}, legs first: {legs_first}");
-                let (_dir, mut engine) = engine();
-                let (legs, race, placed) = if legs_first {
-                    let legs = store_legs(&mut engine, from_garmin);
-                    let (race, placed) = import_race(&mut engine);
-                    (legs, race, placed)
-                } else {
-                    let (race, placed) = import_race(&mut engine);
-                    (legs_after_race(&mut engine, from_garmin), race, placed)
-                };
+    fn a_race_held_with_its_legs_counts_once_in_every_order() {
+        let parts = parts(3);
+        for legs_from in [LegsFrom::Garmin, LegsFrom::Intervals] {
+            for race_from in [RaceFrom::File, RaceFrom::GarminParent] {
+                for legs_first in [true, false] {
+                    let case =
+                        format!("{legs_from:?} legs, race {race_from:?}, legs first: {legs_first}");
+                    let (_dir, mut engine) = engine();
+                    let legs: Vec<String> =
+                        (0..parts.len()).map(|i| leg_key(legs_from, i)).collect();
+                    let race_key = if legs_first {
+                        for i in 0..parts.len() {
+                            arrive_leg(&mut engine, legs_from, &parts, i);
+                        }
+                        arrive_race(&mut engine, race_from, &parts)
+                    } else {
+                        let race_key = arrive_race(&mut engine, race_from, &parts);
+                        assert!(
+                            engine.has_stored_activity(&race_key),
+                            "{case}: alone it is a row"
+                        );
+                        engine
+                            .set_activity_edit(
+                                &race_key,
+                                &crate::persistence::activity::edits::ActivityEdit {
+                                    name: Some("Lake triathlon".to_string()),
+                                    ..Default::default()
+                                },
+                            )
+                            .unwrap();
+                        for i in 0..parts.len() {
+                            arrive_leg(&mut engine, legs_from, &parts, i);
+                        }
+                        race_key
+                    };
 
-                let Placed::New { rivals } = placed else {
-                    panic!("{case}: the race joined a row: {placed:?}");
-                };
-                if legs_first {
-                    let mut held = legs.clone();
-                    held.sort();
-                    assert_eq!(rivals, held, "{case}: the legs are named as rivals");
-                }
-                let rows: i64 = engine
-                    .db
-                    .query_row("SELECT COUNT(*) FROM activity_bodies", [], |r| r.get(0))
-                    .unwrap();
-                assert_eq!(rows, 4, "{case}");
-                for (key, part) in legs.iter().zip(&PARTS) {
-                    let body = body_value(&engine, key);
-                    assert_eq!(body["type"], part.word, "{case}");
-                    assert_eq!(body["distance"], part.metres, "{case}");
-                    let from_file: i64 = engine
+                    let (rows, metres) = counted(&engine);
+                    assert_eq!(rows, sorted(legs.clone()), "{case}");
+                    assert_eq!(metres, 51_500.0, "{case}");
+                    for (key, part) in legs.iter().zip(&parts) {
+                        let body = body_of_row(&engine, key);
+                        assert_eq!(body["type"], part.word, "{case}");
+                        assert_eq!(body["distance"], part.metres, "{case}");
+                    }
+                    let first = &legs[0];
+                    let marked: Option<bool> = engine
                         .db
                         .query_row(
-                            "SELECT COUNT(*) FROM ride_sources WHERE activity_id = ?1
-                               AND kind = 'files'",
-                            [key],
+                            "SELECT multisport FROM ride_identity WHERE activity_id = ?1",
+                            [first],
                             |r| r.get(0),
                         )
                         .unwrap();
-                    assert_eq!(from_file, 0, "{case}: {} holds the race file", part.word);
+                    assert_ne!(marked, Some(true), "{case}: the first leg is not the race");
+                    let fit = race_file(&parts);
+                    assert_ne!(
+                        original_of(&engine.db, first).unwrap(),
+                        Some(fit.clone()),
+                        "{case}: the race file is not the leg's original"
+                    );
+                    if race_from == RaceFrom::File {
+                        let beside: i64 = engine
+                            .db
+                            .query_row(
+                                "SELECT COUNT(*) FROM ride_original_extras
+                                 WHERE activity_id = ?1 AND raw_len = ?2",
+                                rusqlite::params![first, fit.len() as i64],
+                                |r| r.get(0),
+                            )
+                            .unwrap();
+                        assert_eq!(beside, 1, "{case}: the race file is kept beside the leg");
+                    }
+                    let (kind, reference) = race_ref(race_from, &parts);
+                    assert_eq!(
+                        ride_door::held(&engine.db, kind, &reference).unwrap(),
+                        Some(first.clone()),
+                        "{case}: the race is held on its first leg"
+                    );
+                    if race_from == RaceFrom::GarminParent {
+                        assert!(
+                            crate::net::garmin::pull::held_garmin_ids(&engine.db)
+                                .unwrap()
+                                .contains(&PARENT_ID),
+                            "{case}: the parent is not downloaded again"
+                        );
+                    }
+                    if !legs_first {
+                        let edits =
+                            crate::persistence::activity::edits::of(&engine.db, first).unwrap();
+                        assert_eq!(
+                            edits.edited.name.as_deref(),
+                            Some("Lake triathlon"),
+                            "{case}: the race's name moves to its first leg"
+                        );
+                        assert_eq!(
+                            crate::persistence::ride_sources::merged_into(&engine.db, &race_key)
+                                .unwrap()
+                                .as_ref(),
+                            Some(first),
+                            "{case}: the race's key opens its first leg"
+                        );
+                    }
+
+                    let before = (counted(&engine), body_of_row(&engine, first));
+                    arrive_race(&mut engine, race_from, &parts);
+                    assert_eq!(
+                        (counted(&engine), body_of_row(&engine, first)),
+                        before,
+                        "{case}: the race arriving again changes nothing"
+                    );
                 }
-                let body = body_value(&engine, &race);
-                assert_eq!(body["type"], "Other", "{case}");
-                assert_eq!(body["distance"], 51_500.0, "{case}");
-                let held_by_race: i64 = engine
-                    .db
-                    .query_row(
-                        "SELECT COUNT(*) FROM ride_sources WHERE activity_id = ?1
-                           AND kind IN ('garmin', 'intervals')",
-                        [&race],
-                        |r| r.get(0),
-                    )
-                    .unwrap();
-                assert_eq!(held_by_race, 0, "{case}: a leg's source is on the race");
             }
         }
+    }
+
+    /// Scenario: races of two to five legs, the race arriving before every
+    /// leg, between any two or after them all, the legs in their own order or
+    /// the reverse, the race as a file and as Garmin's parent.
+    ///
+    /// Expected behaviour: whatever the order, the rows that count are the
+    /// legs and sum to the race's distance.
+    #[test]
+    fn a_race_counts_once_for_any_leg_count_and_arrival_order() {
+        for count in 2..=5 {
+            let parts = parts(count);
+            for race_from in [RaceFrom::File, RaceFrom::GarminParent] {
+                for reversed in [false, true] {
+                    for race_at in 0..=count {
+                        let case = format!(
+                            "{count} legs, race {race_from:?} after {race_at}, reversed: {reversed}"
+                        );
+                        let (_dir, mut engine) = engine();
+                        let mut order: Vec<usize> = (0..count).collect();
+                        if reversed {
+                            order.reverse();
+                        }
+                        for (at, &index) in order.iter().enumerate() {
+                            if at == race_at {
+                                arrive_race(&mut engine, race_from, &parts);
+                            }
+                            arrive_leg(&mut engine, LegsFrom::Garmin, &parts, index);
+                        }
+                        if race_at == count {
+                            arrive_race(&mut engine, race_from, &parts);
+                        }
+
+                        let (rows, metres) = counted(&engine);
+                        let legs: Vec<String> =
+                            (0..count).map(|i| leg_key(LegsFrom::Garmin, i)).collect();
+                        assert_eq!(rows, sorted(legs), "{case}");
+                        assert_eq!(metres, total_metres(&parts), "{case}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Scenario: a race whose legs the library holds only in part: the swim
+    /// and the ride of a triathlon.
+    ///
+    /// Expected behaviour: the race is a row of its own, typed Other, with the
+    /// held legs named as its rivals, since they do not cover it.
+    #[test]
+    fn a_race_its_held_legs_do_not_cover_stays_a_row() {
+        let parts = parts(3);
+        let (_dir, mut engine) = engine();
+        arrive_leg(&mut engine, LegsFrom::Garmin, &parts, 0);
+        arrive_leg(&mut engine, LegsFrom::Garmin, &parts, 1);
+        let fit = race_file(&parts);
+        let digest = file_digest(&fit);
+        let key = file_source_key_of_digest(&digest);
+        let prepared = prepare_file(&key, &fit);
+
+        let placed = place_file(&engine, &prepared, SourceKind::Files, &digest, &[]);
+
+        assert_eq!(
+            placed,
+            Placed::New {
+                rivals: sorted(vec![
+                    leg_key(LegsFrom::Garmin, 0),
+                    leg_key(LegsFrom::Garmin, 1)
+                ])
+            }
+        );
+        arrive_race(&mut engine, RaceFrom::File, &parts);
+        let body = body_of_row(&engine, &key);
+        assert_eq!(body["type"], "Other");
+        assert_eq!(body["distance"], 51_500.0);
     }
 }
 

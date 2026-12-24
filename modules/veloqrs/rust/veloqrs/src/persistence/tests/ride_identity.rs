@@ -32,6 +32,7 @@ fn ride(start: i64, sport: &str) -> RideIdentity {
         sport: sport.to_string(),
         elapsed_secs: None,
         multisport: false,
+        distance_m: None,
     }
 }
 
@@ -666,6 +667,180 @@ fn the_legs_of_a_multisport_ride_are_the_single_sport_rows_inside_its_span() {
     );
     arrival.multisport = false;
     assert!(super::legs_within(&engine.db, &arrival).unwrap().is_empty());
+}
+
+/// A stored leg: its sport, when it started, how long it lasted and, when its
+/// source gave one, how far it went.
+fn leg(
+    engine: &PersistentEngine,
+    key: &str,
+    start: i64,
+    sport: &str,
+    secs: i64,
+    metres: Option<f64>,
+) {
+    let mut raw = serde_json::json!({ "type": sport, "elapsed_time": secs });
+    if let Some(metres) = metres {
+        raw["distance"] = serde_json::json!(metres);
+    }
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+            rusqlite::params![key, start, raw.to_string()],
+        )
+        .unwrap();
+}
+
+/// A multisport arrival that started at `START`, lasted `secs` and went
+/// `metres`, when it says.
+fn race(secs: i64, metres: Option<f64>) -> RideIdentity {
+    let mut identity = multisport(lasting(ride(START, "Other"), secs));
+    identity.distance_m = metres;
+    identity
+}
+
+/// Scenario: a triathlon's legs are stored singly, each with its distance,
+/// and the watch's one file for the race arrives, its legs' distances summed.
+///
+/// Expected behaviour: the legs cover the race when their distances sum to
+/// within 5 % of its own, and the leg that started first is named, whatever
+/// its key; short of that, or with a leg missing, nothing covers it, and an
+/// arrival that is not multisport is covered by nothing.
+#[test]
+fn the_legs_cover_a_race_when_their_distances_sum_to_its_own() {
+    let engine = engine();
+    leg(&engine, "z-swim", START, "Swim", 1_800, Some(1_500.0));
+    leg(
+        &engine,
+        "a-ride",
+        START + 1_900,
+        "Ride",
+        3_500,
+        Some(40_000.0),
+    );
+    leg(
+        &engine,
+        "m-run",
+        START + 5_500,
+        "Run",
+        1_700,
+        Some(10_000.0),
+    );
+    leg(
+        &engine,
+        "after",
+        START + 9_000,
+        "Run",
+        1_700,
+        Some(10_000.0),
+    );
+
+    for (metres, covered) in [
+        (51_500.0, true),
+        (53_000.0, true),
+        (50_000.0, true),
+        (54_500.0, false),
+        (48_500.0, false),
+        (100_000.0, false),
+    ] {
+        assert_eq!(
+            super::covering_first_leg(&engine.db, &race(7_000, Some(metres))).unwrap(),
+            covered.then(|| "z-swim".to_string()),
+            "a race of {metres} m"
+        );
+    }
+    let mut single = race(7_000, Some(51_500.0));
+    single.multisport = false;
+    assert_eq!(
+        super::covering_first_leg(&engine.db, &single).unwrap(),
+        None
+    );
+    assert_eq!(
+        super::covering_first_leg(&engine.db, &race(1_000, Some(51_500.0))).unwrap(),
+        None,
+        "a race too short to hold the later legs is covered by the swim alone, which falls short"
+    );
+}
+
+/// Scenario: a triathlon's legs are stored singly, one of them with no
+/// distance, or the race file says none.
+///
+/// Expected behaviour: the legs' elapsed times are summed against the race's
+/// instead, within the same 5 %; a leg or race with neither is covered by
+/// nothing.
+#[test]
+fn the_legs_cover_a_race_by_time_when_a_side_has_no_distance() {
+    let bare = engine();
+    let engine = engine();
+    leg(&engine, "swim", START, "Swim", 1_800, None);
+    leg(
+        &engine,
+        "ride",
+        START + 1_900,
+        "Ride",
+        3_500,
+        Some(40_000.0),
+    );
+    leg(&engine, "run", START + 5_500, "Run", 1_700, Some(10_000.0));
+
+    for (secs, covered) in [(7_000, true), (7_300, true), (7_400, false)] {
+        assert_eq!(
+            super::covering_first_leg(&engine.db, &race(secs, Some(51_500.0))).unwrap(),
+            covered.then(|| "swim".to_string()),
+            "a race of {secs} s"
+        );
+    }
+
+    leg(&bare, "swim", START, "Swim", 1_800, Some(1_500.0));
+    leg(&bare, "ride", START + 1_900, "Ride", 3_500, Some(40_000.0));
+    leg(&bare, "run", START + 5_500, "Run", 1_700, Some(10_000.0));
+    assert_eq!(
+        super::covering_first_leg(&bare.db, &race(7_000, None)).unwrap(),
+        Some("swim".to_string()),
+        "a race file with no distance is held to its time"
+    );
+    assert_eq!(
+        super::covering_first_leg(&bare.db, &race(9_000, None)).unwrap(),
+        None
+    );
+}
+
+/// Scenario: a triathlon file was stored as a row of its own before its legs,
+/// and the legs then arrive one at a time.
+///
+/// Expected behaviour: the stored race is covered only once its last leg is
+/// held, and then names its first leg.
+#[test]
+fn a_stored_race_is_covered_once_its_last_leg_lands() {
+    let engine = engine();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('race', ?1, ?2)",
+            rusqlite::params![
+                START,
+                r#"{"type":"Other","elapsed_time":7000,"distance":51500.0}"#
+            ],
+        )
+        .unwrap();
+    record(&engine.db, "race", &race(7_000, Some(51_500.0))).unwrap();
+
+    leg(&engine, "swim", START, "Swim", 1_800, Some(1_500.0));
+    leg(
+        &engine,
+        "ride",
+        START + 1_900,
+        "Ride",
+        3_500,
+        Some(40_000.0),
+    );
+    assert!(super::covered_races(&engine.db).unwrap().is_empty());
+    leg(&engine, "run", START + 5_500, "Run", 1_700, Some(10_000.0));
+    assert_eq!(
+        super::covered_races(&engine.db).unwrap(),
+        vec![("race".to_string(), "swim".to_string())]
+    );
 }
 
 /// Scenario: a library stored before the mark existed holds a triathlon file

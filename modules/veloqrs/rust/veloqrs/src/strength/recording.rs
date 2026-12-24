@@ -429,6 +429,7 @@ impl PersistentEngine {
                     .elapsed_secs(),
             )),
             multisport: false,
+            distance_m: None,
         };
         match place_by_identity(&self.db, Some(&identity))? {
             Placed::Held(row) | Placed::Declared(row) => return Ok(Some(row)),
@@ -436,6 +437,8 @@ impl PersistentEngine {
             // joins it. One a session claims already holds the athlete's own.
             Placed::Same(row) if claims(&self.db, &row)? => return Ok(Some(row)),
             Placed::Same(_) => {}
+            // A lift is never a race lying on its legs.
+            Placed::Within(_) => {}
             // A rival is a row that might be the lift, not one that is, so it does not hold it.
             Placed::New { .. } => {}
         }

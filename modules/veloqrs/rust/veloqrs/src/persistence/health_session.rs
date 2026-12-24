@@ -1244,7 +1244,7 @@ fn place_session(
             offer_original(engine, &row, source, text.as_deref())?;
             return Ok(Stored::AlreadyHeld);
         }
-        Placed::Declared(row) | Placed::Same(row) => {
+        Placed::Declared(row) | Placed::Same(row) | Placed::Within(row) => {
             let bytes = text.as_deref().map(str::as_bytes).unwrap_or_default();
             ingest::link_to_row_owing(
                 engine,

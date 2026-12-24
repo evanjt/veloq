@@ -473,6 +473,7 @@ pub fn prepare_activity(
         device_serial: activity.serial_number,
         created_unix: activity.time_created,
         elapsed_secs: activity.totals.elapsed_secs.map(|s| s.round() as i64),
+        distance_m: activity.totals.distance,
     }
     .identity();
     Ok(Prepared {
@@ -496,7 +497,7 @@ pub fn prepare_activity(
 }
 
 /// What a file says about which ride it is, read by a full decode or a peek.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FileRide {
     pub start_unix: i64,
     /// The file's wall clock against UTC, zero when it carries none.
@@ -509,6 +510,8 @@ pub struct FileRide {
     pub created_unix: Option<i64>,
     /// The seconds the file says the ride lasted on the clock.
     pub elapsed_secs: Option<i64>,
+    /// How far the file says the ride went, in metres.
+    pub distance_m: Option<f64>,
 }
 
 impl FileRide {
@@ -523,6 +526,7 @@ impl FileRide {
             sport: crate::sport::from_fit(self.sport, self.sub_sport).to_string(),
             elapsed_secs: self.elapsed_secs,
             multisport: self.multisport,
+            distance_m: self.distance_m,
         }
     }
 }
@@ -701,7 +705,8 @@ pub(crate) fn reset_finished_batches() {
 /// every ride and so grow with the library.
 ///
 /// A batch of one is a push or a swap; a window of rides or a whole import is
-/// one batch.
+/// one batch. A leg the batch stored may complete a race stored before it,
+/// which then goes onto its first leg before the curves take in the library.
 pub fn finish_batch(engine: &mut PersistentEngine, keys: &[String]) {
     #[cfg(test)]
     FINISHED_BATCHES.with(|n| n.set(n.get() + 1));
@@ -710,6 +715,7 @@ pub fn finish_batch(engine: &mut PersistentEngine, keys: &[String]) {
             log::warn!("veloqrs: [garmin] zone times of {key} not worked out: {e}");
         }
     }
+    engine.settle_covered_races();
     if let Err(e) = crate::persistence::fitness::curves_local::refresh(
         &engine.db,
         crate::persistence::streams::wall_now_seconds(),
@@ -853,6 +859,9 @@ pub(crate) fn named_row_on(
 /// The file is kept by [`ride_supply::keep_offered`]: a health store's copy that
 /// gave nothing is held beside the original, and a device's file that gave the
 /// parts replaces a health copy as the original.
+///
+/// A multisport file joining a row not marked multisport is a race lying on its
+/// first leg ([`Placed::Within`]), and is laid there by [`lay_race`] instead.
 pub fn link_to_row(
     engine: &mut PersistentEngine,
     row: &str,
@@ -882,6 +891,11 @@ pub fn link_to_row_owing(
     owed: &mut Vec<String>,
 ) -> Result<Ingested, IngestError> {
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    if let Ok(prepared) = prepared
+        && lies_on_leg(&engine.db, prepared, row).map_err(storage)?
+    {
+        return lay_race(engine, row, source, fit, prepared, known_as);
+    }
     let now = chrono::Utc::now().timestamp();
     let supply = match prepared {
         Ok(prepared) => {
@@ -992,6 +1006,52 @@ pub fn link_to_row_owing(
     {
         log::warn!("veloqrs: [garmin] sets of {row} not filled from the watch: {e}");
     }
+    Ok(Ingested::Linked {
+        to: row.to_string(),
+    })
+}
+
+/// Whether the file `prepared`, joining the row `row`, is a race lying on its
+/// first leg: a multisport file, and a row that is not a race's own.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub(crate) fn lies_on_leg(
+    conn: &rusqlite::Connection,
+    prepared: &Prepared,
+    row: &str,
+) -> rusqlite::Result<bool> {
+    Ok(prepared.identity.multisport && !ride_identity::marked_multisport(conn, row)?)
+}
+
+/// Lay the race file `fit` on `row`, the row of its first leg: the legs are the
+/// activities, so the race gives the leg nothing, no name, track, series, laps,
+/// figures or sets. Its file is held beside the leg's and never becomes its
+/// original, and the race is held there ([`ride_door::hold_race`]), so it
+/// arriving again from the same source changes nothing.
+fn lay_race(
+    engine: &PersistentEngine,
+    row: &str,
+    source: SourceKind,
+    fit: &[u8],
+    prepared: &Prepared,
+    known_as: (SourceKind, &str),
+) -> Result<Ingested, IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let now = chrono::Utc::now().timestamp();
+    if !fit.is_empty() {
+        crate::persistence::originals::set_aside(
+            &engine.db,
+            row,
+            source,
+            prepared.format,
+            fit,
+            now,
+        )
+        .map_err(storage)?;
+    }
+    ride_door::hold_race(&engine.db, row, known_as.0, known_as.1, now).map_err(storage)?;
     Ok(Ingested::Linked {
         to: row.to_string(),
     })
@@ -1209,7 +1269,7 @@ fn placed_original(
         {
             None
         }
-        Placed::Same(row) => {
+        Placed::Same(row) | Placed::Within(row) => {
             let known_as = (SourceKind::Garmin, id.as_str());
             Some(link_to_row(
                 engine,
@@ -1381,6 +1441,7 @@ pub fn prepare_typed(listed: &ListedActivity) -> Result<Prepared, IngestError> {
             .filter(|s| s.is_finite())
             .map(|s| s.round() as i64),
         multisport: false,
+        distance_m: None,
     };
     Ok(Prepared {
         key,
@@ -1417,7 +1478,7 @@ pub fn ingest_typed_into(
     let id = listed.activity_id.to_string();
     match place_file(engine, &prepared, SourceKind::Garmin, &id, &[]) {
         Placed::Held(_) => return Ok(Ingested::AlreadyStored),
-        Placed::Same(row) => return Ok(Ingested::Linked { to: row }),
+        Placed::Same(row) | Placed::Within(row) => return Ok(Ingested::Linked { to: row }),
         Placed::Declared(_) | Placed::New { .. } => {}
     }
     let kept = Kept::Nowhere {

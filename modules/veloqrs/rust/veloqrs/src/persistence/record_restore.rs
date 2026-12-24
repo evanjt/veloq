@@ -572,7 +572,10 @@ impl PersistentEngine {
                 #[cfg(test)]
                 DOOR_ASKS.with(|asks| asks.set(asks.get() + 1));
                 match super::ride_door::find(&self.db, &reference).map_err(|e| e.to_string())? {
-                    Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
+                    Placed::Held(row)
+                    | Placed::Declared(row)
+                    | Placed::Same(row)
+                    | Placed::Within(row) => {
                         moves.insert(key, row);
                         continue;
                     }

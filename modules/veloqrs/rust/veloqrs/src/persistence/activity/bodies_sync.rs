@@ -540,6 +540,8 @@ impl PersistentEngine {
         for metric in metrics {
             self.cache_metrics(metric);
         }
+        // A leg the page brought may complete a race stored before it.
+        self.settle_covered_races();
         self.invalidate_perf_cache();
         Ok(StoredBodies { ambiguous, changed })
     }

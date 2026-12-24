@@ -83,6 +83,7 @@ impl Candidate {
                 sport,
                 elapsed_secs: elapsed_of(raw),
                 multisport: false,
+                distance_m: None,
             };
             self.holds = match existing_ride_other_than(conn, &identity, own.as_deref())? {
                 Existing::Nothing => Vec::new(),
@@ -174,6 +175,7 @@ pub fn served_import_of_listed(conn: &Connection, listed: &ListedActivity) -> Sq
             .to_string(),
         elapsed_secs: listed.elapsed_duration.map(|s| s.round() as i64),
         multisport: false,
+        distance_m: None,
     };
     let Existing::One(key) = existing_ride_for(conn, &identity)? else {
         return Ok(false);
@@ -429,6 +431,7 @@ pub fn place_incoming(
             sport,
             elapsed_secs: elapsed_of(entry.raw),
             multisport: false,
+            distance_m: None,
         });
         let arrival = Arrival {
             kind: SourceKind::Intervals,

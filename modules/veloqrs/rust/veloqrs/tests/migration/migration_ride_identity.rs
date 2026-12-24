@@ -92,6 +92,7 @@ fn upgrade_from(version: u32) {
         sport: sport.into(),
         elapsed_secs: None,
         multisport: false,
+        distance_m: None,
     };
     assert_eq!(
         existing_ride_for(&conn, &ride(START + 30, "Ride")).unwrap(),

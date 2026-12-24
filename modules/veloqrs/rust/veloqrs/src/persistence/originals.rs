@@ -215,6 +215,22 @@ pub(crate) fn move_files(conn: &Connection, from: &str, to: &str) -> SqlResult<(
            AND NOT EXISTS (SELECT 1 FROM ride_originals WHERE activity_id = ?2)",
         params![from, to],
     )?;
+    set_files_beside(conn, from, to)?;
+    if became_original > 0 {
+        super::ride_parts::owe_again(conn, to)?;
+    }
+    Ok(())
+}
+
+/// Hold every file kept for the ride `from` beside the ride `to`, inside the
+/// caller's transaction, none of them as `to`'s original: a race that lies on
+/// its first leg keeps its file there and names nothing of the leg. A file
+/// `to` already keeps is not kept twice. The rows under `from` stay for its
+/// removal to take.
+pub(crate) fn set_files_beside(conn: &Connection, from: &str, to: &str) -> SqlResult<()> {
+    if from == to {
+        return Ok(());
+    }
     for table in ["ride_originals", "ride_original_extras"] {
         conn.execute(
             &format!(
@@ -228,9 +244,6 @@ pub(crate) fn move_files(conn: &Connection, from: &str, to: &str) -> SqlResult<(
             ),
             params![from, to],
         )?;
-    }
-    if became_original > 0 {
-        super::ride_parts::owe_again(conn, to)?;
     }
     Ok(())
 }

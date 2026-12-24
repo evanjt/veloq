@@ -32,6 +32,12 @@
 //! race. The single-sport rows that start inside its span are
 //! [`legs_within`], which the door reports as rivals.
 //!
+//! When those legs cover the race, their distances summing to within 5 % of
+//! its own, or their elapsed times when a side says no distance, the legs are
+//! the activities and the race is no row of its own: [`covering_first_leg`]
+//! names the leg it lies on, and [`covered_races`] finds a race stored before
+//! its legs, for its row to be retired onto that leg.
+//!
 //! More than one candidate links nothing: the caller stores the file as a row
 //! of its own and counts the ambiguity, as the Garmin link does.
 
@@ -50,7 +56,7 @@ const ELAPSED_SLACK_SECS: i64 = 10;
 const ELAPSED_SLACK_PERCENT: i64 = 2;
 
 /// What a stored ride is compared by.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RideIdentity {
     /// The recording device's serial number, from the file's `file_id`.
     pub device_serial: Option<u64>,
@@ -67,6 +73,8 @@ pub struct RideIdentity {
     /// file does. Its sport reads as [`UNNAMED`], which it is not: it is
     /// several, and matches only a row marked the same.
     pub multisport: bool,
+    /// How far the ride went, in metres, when the source says.
+    pub distance_m: Option<f64>,
 }
 
 impl RideIdentity {
@@ -227,6 +235,30 @@ struct Candidate {
 /// `identity`: the legs it may hold. None for a ride that is not multisport or
 /// that records no length.
 pub fn legs_within(conn: &Connection, identity: &RideIdentity) -> SqlResult<Vec<String>> {
+    let mut keys: Vec<String> = held_legs(conn, identity)?
+        .into_iter()
+        .map(|leg| leg.key)
+        .collect();
+    keys.sort();
+    Ok(keys)
+}
+
+/// How far the legs' summed distance, or failing that their summed time, may
+/// lie from the race's own for the legs to be the race, as a percentage of the
+/// race's.
+const COVER_SLACK_PERCENT: f64 = 5.0;
+
+/// A single-sport row held inside a race's span.
+struct HeldLeg {
+    key: String,
+    elapsed_secs: Option<i64>,
+    distance_m: Option<f64>,
+}
+
+/// The single-sport rows that start inside the span of the multisport ride
+/// `identity`, the first to start first. None for a ride that is not
+/// multisport or that records no length.
+fn held_legs(conn: &Connection, identity: &RideIdentity) -> SqlResult<Vec<HeldLeg>> {
     let Some(length) = identity.elapsed_secs.filter(|_| identity.multisport) else {
         return Ok(Vec::new());
     };
@@ -234,17 +266,112 @@ pub fn legs_within(conn: &Connection, identity: &RideIdentity) -> SqlResult<Vec<
         Some(utc) => ("start_utc", utc),
         None => ("start_local", identity.start_local),
     };
-    keys_of(
-        conn,
-        &format!(
-            "SELECT i.activity_id FROM ride_identity i
+    conn.prepare_cached(&format!(
+        "SELECT i.activity_id, i.elapsed_secs,
+                CASE WHEN json_valid(b.raw)
+                     THEN CAST(json_extract(b.raw, '$.distance') AS REAL) END
+         FROM ride_identity i
+         JOIN activity_bodies b ON b.activity_id = i.activity_id
+         WHERE COALESCE(i.multisport, 0) = 0
+           AND i.{column} BETWEEN ?1 - ?3 AND ?1 + ?2
+         ORDER BY i.{column}, i.activity_id"
+    ))?
+    .query_map(params![start, length, START_TOLERANCE_SECS], |row| {
+        Ok(HeldLeg {
+            key: row.get(0)?,
+            elapsed_secs: row.get(1)?,
+            distance_m: row.get(2)?,
+        })
+    })?
+    .collect()
+}
+
+/// Whether `legs` are the whole of the race `race`: their distances sum to
+/// within [`COVER_SLACK_PERCENT`] of its own, or, when the race or a leg says
+/// no distance, their elapsed times do. A race or a leg that says neither is
+/// covered by nothing.
+fn legs_cover(race: &RideIdentity, legs: &[HeldLeg]) -> bool {
+    if legs.is_empty() {
+        return false;
+    }
+    let near =
+        |sum: f64, own: f64| own > 0.0 && (sum - own).abs() <= own * COVER_SLACK_PERCENT / 100.0;
+    let distances: Option<Vec<f64>> = legs
+        .iter()
+        .map(|leg| leg.distance_m.filter(|metres| *metres > 0.0))
+        .collect();
+    if let (Some(own), Some(distances)) = (race.distance_m.filter(|m| *m > 0.0), distances) {
+        return near(distances.iter().sum(), own);
+    }
+    let times: Option<Vec<i64>> = legs
+        .iter()
+        .map(|leg| leg.elapsed_secs.filter(|secs| *secs > 0))
+        .collect();
+    match (race.elapsed_secs.filter(|secs| *secs > 0), times) {
+        (Some(own), Some(times)) => near(times.iter().sum::<i64>() as f64, own as f64),
+        _ => false,
+    }
+}
+
+/// The first leg of the multisport ride `identity`, when the single-sport rows
+/// the library holds inside its span cover it: the race is then those legs,
+/// and no row of its own. None for a ride that is not multisport, and for one
+/// its held legs do not cover.
+pub fn covering_first_leg(conn: &Connection, identity: &RideIdentity) -> SqlResult<Option<String>> {
+    let legs = held_legs(conn, identity)?;
+    if !legs_cover(identity, &legs) {
+        return Ok(None);
+    }
+    Ok(legs.into_iter().next().map(|leg| leg.key))
+}
+
+/// Each stored multisport row the legs the library holds now cover, with its
+/// first leg: a race stored before its legs, whose row a leg's arrival leaves
+/// counting the event twice.
+pub fn covered_races(conn: &Connection) -> SqlResult<Vec<(String, String)>> {
+    let races = conn
+        .prepare_cached(
+            "SELECT i.activity_id, i.start_local, i.start_utc, i.sport, i.elapsed_secs,
+                    CASE WHEN json_valid(b.raw)
+                         THEN CAST(json_extract(b.raw, '$.distance') AS REAL) END
+             FROM ride_identity i
              JOIN activity_bodies b ON b.activity_id = i.activity_id
-             WHERE COALESCE(i.multisport, 0) = 0
-               AND i.{column} BETWEEN ?1 - ?3 AND ?1 + ?2
-             ORDER BY i.activity_id"
-        ),
-        params![start, length, START_TOLERANCE_SECS],
-    )
+             WHERE i.multisport = 1
+             ORDER BY i.activity_id",
+        )?
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                RideIdentity {
+                    device_serial: None,
+                    created_unix: None,
+                    start_local: row.get(1)?,
+                    start_utc: row.get(2)?,
+                    sport: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    elapsed_secs: row.get(4)?,
+                    multisport: true,
+                    distance_m: row.get(5)?,
+                },
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let mut covered = Vec::new();
+    for (race, identity) in races {
+        if let Some(leg) = covering_first_leg(conn, &identity)? {
+            covered.push((race, leg));
+        }
+    }
+    Ok(covered)
+}
+
+/// Whether the stored row `key` is marked multisport: a race's own row.
+pub fn marked_multisport(conn: &Connection, key: &str) -> SqlResult<bool> {
+    Ok(conn
+        .prepare_cached("SELECT multisport FROM ride_identity WHERE activity_id = ?1")?
+        .query_row(params![key], |row| row.get::<_, Option<bool>>(0))
+        .optional()?
+        .flatten()
+        .unwrap_or(false))
 }
 
 /// The farthest a zone sits from UTC, in seconds.

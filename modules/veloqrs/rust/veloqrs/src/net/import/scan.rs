@@ -540,6 +540,13 @@ fn classify_first(
                 }
             }
         }
+        // A race whose legs the library holds lies on its first leg and fills
+        // nothing there.
+        Placed::Within(row) => {
+            scanned.class = Class::Enhances;
+            scanned.activity_id = Some(row);
+            scanned.adds = Vec::new();
+        }
         Placed::New { rivals } => {
             scanned.rivals = rivals;
             scanned.class = Class::New;
@@ -699,6 +706,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
                 device_serial: activity.serial_number,
                 created_unix: activity.time_created,
                 elapsed_secs: whole_seconds(activity.totals.elapsed_secs),
+                distance_m: activity.totals.distance,
             },
             format,
             records: u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
@@ -727,6 +735,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
             device_serial: peeked.serial_number,
             created_unix: peeked.time_created,
             elapsed_secs: whole_seconds(peeked.elapsed_secs),
+            distance_m: peeked.distance,
         },
         format: "fit",
         records: peeked.records,

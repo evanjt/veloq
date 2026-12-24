@@ -1097,6 +1097,7 @@ fn packed_identity(
         sport: sport.unwrap_or_else(|| "Other".to_string()),
         elapsed_secs: None,
         multisport: false,
+        distance_m: None,
     }))
 }
 
@@ -1145,7 +1146,9 @@ fn held_as(conn: &Connection, ride: &PackedRide) -> Result<Option<String>, RowsE
         created_unix: identity.as_ref().and_then(|i| i.created_unix),
     };
     Ok(match ride_door::find(conn, &reference)? {
-        Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => Some(row),
+        Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) | Placed::Within(row) => {
+            Some(row)
+        }
         Placed::New { .. } => None,
     })
 }
